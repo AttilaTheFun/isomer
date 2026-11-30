@@ -49,12 +49,8 @@
 #                       the desktops' pictures (default: the PATH's python3)
 #   PROOF_VERSION       the version the proof is of (default: the Storybook's
 #                       committed MAJOR.MINOR.0)
-#   GH_TOKEN            gh's token (the job's)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-# gh, installed where the image lacks it.
-# shellcheck source=tools/ci/gh_ready.sh
-. "$ROOT/tools/ci/gh_ready.sh"
 # Tier 1 only for now (2026-11-05: the runs take the time; Linux and
 # Windows are still built by every CI run, in container_build.sh). proof.py
 # still pictures them when named: add them back here.
@@ -252,10 +248,10 @@ elif [ "$(uname -s)" = Darwin ]; then
     "$work/venv/bin/pip" install -q pillow
     shoot_python="$work/venv/bin/python3"
 else
-    # A Linux container: gh, git, Python with Pillow, unzip.
+    # A Linux container: git, Python with Pillow, unzip.
     echo "::group::The container's tools"
     root_do() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-    packages=(gh git python3 python3-pil unzip)
+    packages=(git python3 python3-pil unzip)
     root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${packages[@]}" > /dev/null ||
         { root_do apt-get update -qq > /dev/null &&
           root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${packages[@]}" > /dev/null; }
