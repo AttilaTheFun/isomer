@@ -40,9 +40,11 @@ runs:
         eval "$("$nimbus" job lease macos --config=xcode_27_2 --minutes=60 --key="$k.pub" --label="$GITHUB_REPOSITORY $GITHUB_JOB")"
         ( while sleep 600; do "$nimbus" job renew "$NIMBUS_ID" --minutes=60 >/dev/null || true; done ) & renew=$!
         trap 'kill "$renew" 2>/dev/null || true; "$nimbus" job release "$NIMBUS_ID"' EXIT
+        # A network-locked job reaches its VM through Nimbus' proxy (nimbus.internal resolves nowhere else).
+        proxy=(); [ -n "${NIMBUS_SSH_PROXY_COMMAND:-}" ] && proxy=(-o "ProxyCommand=$NIMBUS_SSH_PROXY_COMMAND")
         vm() { ssh -p "$NIMBUS_SSH_PORT" -i "$k" -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=30 \
                  -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$RUNNER_TEMP/mac_vm_known_hosts" \
-                 "$NIMBUS_SSH_USER@$NIMBUS_HOST" "$@"; }
+                 "${proxy[@]}" "$NIMBUS_SSH_USER@$NIMBUS_HOST" "$@"; }
         for _ in $(seq 60); do vm true 2>/dev/null && break; sleep 5; done
         exclude=(--exclude=.bazelrc.user --exclude=./.git); [ "$WITH_GIT" = true ] && exclude=(--exclude=.bazelrc.user)
         tar -cf - "${exclude[@]}" . | vm 'rm -rf ~/w && mkdir ~/w && tar -xf - -C ~/w'
