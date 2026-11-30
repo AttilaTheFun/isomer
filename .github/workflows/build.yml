@@ -740,23 +740,23 @@ jobs:
             PUBLISHED_APPLE=${{ env.PUBLISHED_APPLE }}
           out: .ci/platform-tests .ci/proof-review .ci/packages
           run: |
-            status=0
+            failed=0
             if [ "$TESTS" = true ]; then
               HOSTED_APPLE_PLATFORMS=macos tools/ci/hosted_apple_test.sh "" \
-                "$(ls .ci/apple/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple || status=1
+                "$(ls .ci/apple/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple || failed=1
               HEADFUL_APPLE_PARTS="ios macos" tools/ci/hosted_headful_test.sh apple "$(ls .ci/headful/*storybook_ios*.ipa | head -1)" \
-                "$(ls .ci/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || status=1
+                "$(ls .ci/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || failed=1
               (cd examples && bazel test --test_output=errors //tests/side_modules:mixed_render_test \
-                //tests/side_modules:mixed_interpreted_render_test) || status=1
+                //tests/side_modules:mixed_interpreted_render_test) || failed=1
             fi
             if [ "$PROOF" = true ]; then
               tools/ci/proof.sh --stage shoot --platform macos --kind "$PROOF_KIND" \
-                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-review" || status=1
+                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-review" || failed=1
             fi
             if [ "$ALPHA" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || status=1
+              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || failed=1
             fi
-            exit $status
+            exit $failed
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         with:
