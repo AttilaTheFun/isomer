@@ -35,6 +35,11 @@ runs:
         WITH_GIT: ${{ inputs.git }}
       run: |
         set -euo pipefail
+        # The VM isn't network-locked: a checkout's token (actions/checkout's persisted extraheader) never goes in.
+        if [ "$WITH_GIT" = true ] && git config --get-regexp '^http\..*extraheader$' > /dev/null 2>&1; then
+          echo "::error::.git holds the job's token (actions/checkout's persist-credentials): check out with persist-credentials: false to copy .git"
+          exit 1
+        fi
         nimbus=/opt/nimbus/bin/nimbus k="$RUNNER_TEMP/mac_vm_key"
         rm -f "$k" "$k.pub"; ssh-keygen -q -t ed25519 -N '' -f "$k"
         eval "$("$nimbus" job lease macos --config=xcode_27_2 --minutes=60 --key="$k.pub" --label="$GITHUB_REPOSITORY $GITHUB_JOB")"
