@@ -63,7 +63,20 @@ hosted_sim_start() {
     hosted_sim_name="$1"
     hosted_sim_prepare="$2"
     hosted_sim_settle
-    hosted_sim_create
+    hosted_sim_create && return 0
+    # Said, and tried once more on a new simulator: a boot that failed in a
+    # fresh macOS VM left the caller's tests to end without a word.
+    echo "hosted_simulator: $hosted_sim_name didn't boot (${udid:-not made}); trying a new one" >&2
+    if [ -n "$udid" ]; then
+        xcrun simctl shutdown "$udid" > /dev/null 2>&1
+        xcrun simctl delete "$udid" > /dev/null 2>&1
+        udid=""
+    fi
+    hosted_sim_settle
+    hosted_sim_create && return 0
+    echo "hosted_simulator: $hosted_sim_name didn't boot again; simctl says:" >&2
+    xcrun simctl list devices 2>&1 | grep -F "$hosted_sim_name" >&2
+    return 1
 }
 
 # CoreSimulator answering, and the simulator booted.
