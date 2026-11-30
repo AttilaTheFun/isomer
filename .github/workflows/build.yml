@@ -708,6 +708,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # .git goes into the Mac VM (.github/actions/mac_vm): no token in it.
+          persist-credentials: false
       - name: Version
         if: env.ALPHA == 'true'
         env:
