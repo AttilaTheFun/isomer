@@ -71,6 +71,23 @@ if has ios; then
         [ ! -d "$work/webview/Payload" ] || xcrun simctl install "$udid" "$work/webview/Payload/"*.app
     }
     hosted_sim_start "isomer-test-$$" prepare_ios || exit 1
+    # Booted isn't ready for launches: an agent-sim phone's SpringBoard
+    # can still be starting (the first four stories once got no reply in
+    # 30 s each). The app launched until a launch is answered, at most
+    # about five minutes, before the first story.
+    ios_ready() {
+        local try
+        for try in 1 2 3 4 5 6 7 8; do
+            if xcrun simctl launch "$udid" "$BUNDLE" > /dev/null 2>&1; then
+                xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1
+                [ "$try" -eq 1 ] || echo "hosted_apple_test: launches answered after $try tries" >&2
+                return 0
+            fi
+            sleep 10
+        done
+        echo "hosted_apple_test: launches still unanswered after $try tries; going on" >&2
+    }
+    ios_ready
     ios_shot() { xcrun simctl io "$udid" screenshot --mask=black "$1" >/dev/null 2>&1; }
     # A story opened and pictured; once more if the simulator went down under it.
     ios_story() {
