@@ -97,14 +97,14 @@ hosted_xctest() {
     mkdir -p "$root" "$out/$name"
     if [ "$(uname -s)" != Darwin ]; then
         # The phone hosted_sim_start booted and prepared, not whichever is
-        # free: agent-sim names a phone by its folder, whose sim.env holds
-        # its UDID.
-        local phone=() sim_env
-        local data="${X86SIM_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/x86sim}"
-        for sim_env in "$data"/var/device-a64*/sim.env; do
-            [ -n "$udid" ] && grep -qix "SIMULATOR_UDID=$udid" "$sim_env" 2> /dev/null &&
-                { phone=(--device "$(dirname "$sim_env")"); break; }
-        done
+        # free: agent-sim names a phone by its folder, the parent of the
+        # dataPath its simctl lists for the UDID (each phone's keys sorted:
+        # dataPath before udid; no jq on the image).
+        local phone=() data_path=""
+        [ -n "$udid" ] && data_path="$(xcrun simctl list devices -j 2> /dev/null | awk -v u="$udid" '
+            /"dataPath"/ { p = $0; sub(/.*"dataPath": *"/, "", p); sub(/".*/, "", p) }
+            /"udid"/ { v = $0; sub(/.*"udid": *"/, "", v); sub(/".*/, "", v); if (tolower(v) == tolower(u)) { print p; exit } }')"
+        [ -n "$data_path" ] && phone=(--device "$(dirname "$data_path")")
         [ ${#phone[@]} -gt 0 ] || echo "hosted_headful_test: no agent-sim phone has UDID ${udid:-(none)}; any free one" >&2
         agent-sim "${phone[@]}" xctest "$(ls "$hosted_dir"/*.zip | head -1)" --app "$(ls "$hosted_dir"/*.ipa | head -1)" \
             --junit "$out/$name/junit.xml" --out "$out/$name" > "$out/$name/test.log" 2>&1
