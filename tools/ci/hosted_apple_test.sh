@@ -193,7 +193,7 @@ EOF
         pid=""
     done
 fi
-count=$webview_count
+count=${webview_count:-0}
 has ios && count=$((count + ${#stories[@]}))
 has macos && count=$((count + ${#stories[@]}))
 echo "hosted_apple_test: $count pictures, $failures failed"

@@ -47,12 +47,15 @@ runs:
                  "${proxy[@]}" "$NIMBUS_SSH_USER@$NIMBUS_HOST" "$@"; }
         for _ in $(seq 60); do vm true 2>/dev/null && break; sleep 5; done
         exclude=(--exclude=.bazelrc.user --exclude=./.git); [ "$WITH_GIT" = true ] && exclude=(--exclude=.bazelrc.user)
-        tar -cf - "${exclude[@]}" . | vm 'rm -rf ~/w && mkdir ~/w && tar -xf - -C ~/w'
+        # The copy keeps the checkout's own folder name: a local Swift package is named after its folder
+        # (rules_swift_package_manager), so examples' `..` must stay `isomer`, not `w`.
+        dir="mac-vm/$(basename "$PWD")"
+        tar -cf - "${exclude[@]}" . | vm "rm -rf ~/mac-vm && mkdir -p ~/$dir && tar -xf - -C ~/$dir"
         envs=(); while IFS= read -r line; do [ -n "$line" ] && envs+=("$line"); done <<< "$RUN_ENV"
-        command="cd ~/w && sudo launchctl asuser \$(id -u) sudo -u \$(id -un) env ${envs[*]+$(printf '%q ' "${envs[@]}")}zsh -lc $(printf '%q' "$RUN")"
+        command="cd ~/$dir && sudo launchctl asuser \$(id -u) sudo -u \$(id -un) env ${envs[*]+$(printf '%q ' "${envs[@]}")}zsh -lc $(printf '%q' "$RUN")"
         status=0; vm "$command" || status=$?
         for path in $OUT; do
-          vm "cd ~/w && [ -e $(printf '%q' "$path") ] && tar -chf - $(printf '%q' "$path")" | tar -xf - 2>/dev/null ||
+          vm "cd ~/$dir && [ -e $(printf '%q' "$path") ] && tar -chf - $(printf '%q' "$path")" | tar -xf - 2>/dev/null ||
             echo "::warning::nothing at $path"
         done
         exit "$status"
