@@ -266,7 +266,12 @@ if stages compare; then
     swiftc -O -o "$work/proof_write" "$ROOT/tools/ci/proof_write.swift"
 fi
 python="${PROOF_PYTHON:-${shoot_python:-python3}}"
-"$python" -c 'import PIL' 2> /dev/null || { echo "::error::$python has no Pillow (PROOF_PYTHON names one that has)"; exit 1; }
+# Pillow only where pictures are made or compared: building the apps
+# (--build-to) copies files and never draws, so a build stage runs on a
+# machine without it (a Nimbus -ci runner's image).
+if stages shoot || stages compare; then
+    "$python" -c 'import PIL' 2> /dev/null || { echo "::error::$python has no Pillow (PROOF_PYTHON names one that has)"; exit 1; }
+fi
 
 quick=()
 if [ "$kind" = quick ]; then quick=(--quick --base "origin/${GITHUB_BASE_REF:-main}"); fi
