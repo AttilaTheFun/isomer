@@ -192,10 +192,6 @@ shoot_setup() {
     fi
     case "$platform" in
         ios)
-            # agent-sim's WebKit (tools/ci/hosted_simulator.sh says why).
-            # shellcheck source=tools/ci/hosted_simulator.sh
-            . "$ROOT/tools/ci/hosted_simulator.sh"
-            agent_sim_overcommit
             if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode_27.2.app ]; then
                 export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
             fi
