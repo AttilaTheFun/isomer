@@ -20,6 +20,17 @@
 # (its appearance, status bar, apps installed); it returns non-zero if it
 # could not.
 
+# agent-sim's phones run on this Linux kernel: WebKit's processes reserve a
+# large block of address space at start, which Linux's default overcommit
+# refuses (WebContent then traps, and a web view's app quits). The lease's
+# own kernel, so nothing shared; best effort, until agent-sim maps such
+# memory without commit accounting itself.
+agent_sim_overcommit() {
+    [ "$(uname -s)" = Linux ] && [ -w /proc/sys/vm/overcommit_memory ] || return 0
+    [ "$(cat /proc/sys/vm/overcommit_memory)" = 1 ] || echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null ||
+        echo "::warning::vm.overcommit_memory stays $(cat /proc/sys/vm/overcommit_memory): a web view may not draw" >&2
+}
+
 hosted_sim_name=""
 hosted_sim_prepare=""
 hosted_sim_recoveries=0
@@ -62,6 +73,7 @@ hosted_sim_create() {
 hosted_sim_start() {
     hosted_sim_name="$1"
     hosted_sim_prepare="$2"
+    agent_sim_overcommit
     hosted_sim_settle
     hosted_sim_create && return 0
     # Said, and tried once more on a new simulator: a boot that failed in a
