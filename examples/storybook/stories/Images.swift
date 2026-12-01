@@ -107,7 +107,7 @@ struct TemplateImageStory: View {
 
 // story: images.async
 struct AsyncImageStory: View {
-    private let url = URL(string: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/25.png")
+    private let url = URL(string: isoLogoDataURL)
 
     var body: some View {
         HStack(spacing: 20) {
@@ -123,3 +123,9 @@ struct AsyncImageStory: View {
     }
 }
 // end story
+
+/// The AsyncImage story's picture: the Storybook's own logo (its asset
+/// catalog's iso-logo.png) as a data: URL, so the story loads the same image
+/// everywhere with no network: the proof's phones have none, and a proof
+/// shows no live network images.
+let isoLogoDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAGYklEQVR42u2dh3ZVVRCGz+Ng7713sfeS3ntCEkpCSQEFLGAFC6CS0GsSil1RFEVRFMWGvst4zux9nmD2rPWvM/Ov9T/B993k3nNmz87mrfqP5q38l86LPZ97ji4oOnmOLuT+QxflvTj2kom/uZfGXjbxF/fyvFeMh145/if3qtirx/7gXhN77dhZuq7oirN0Pfd3uiH2xtiblv9GN8fewj1DtxZddoZu4/5Kt+e9I/bOpb9w74q9m3ua7ik6epruzTt/9GfufbH3j/zEfSD2wZFT9FDRJafoYe6P9Ejso7GPLf6B+3jeJ7gn6cmii07SU9zv6enYZ/I+u/A7bk1sLfcE1RUdPkH1eRuGv+U2xjYNfcNtjm0ZOs5tHTxObbHtg19zO2I7F3zF7crbzT1GPUUHjlEv90vqi+3PO5A3c/h24Q/0f0GZw7cLf0EpgMO3CZ8FcPh24Q8GARy+VfiD/Z9T5vDtwh9iARy+WfhDfbkADt8u/OEggMO3Cn+47zPKHL5d+AsLARy+XfiLSgEcvk34LIDDtwt/ce+nQQCHbxM+C+Dw7cJfUgrg8G3CZwEcvl34I72fBAEcvk34LIDDtwt/tBDA4duFv7QnCuDwbcJnARy+XfjLej4OAjh8m/BZAIdvF/7yUgCHbxM+C+Dw7cJf0f1REMDh24TPAjh8u/DHSgEcvk34LIDDtwt/vPtDyhy+XfgTLAAYfGm04UuDBH+iKxcA7ZMvF0D3k59CABT4k0EArD/70mj/2ZcGCf5k11HK0P7npxBA83++NEjwV5YCIH3hk0b7C59YACD4LADat31ptL/tS4MEf1UpANJPvRQCaP7USyEACnwWAO13vjTav/OlQYL/XOcRytAe8qQQQPMhj1wAHPjPlwIgPeGTRvsJnzRI8FkAtMe7cgF0H++KBQCCvzoIgPVsXxrtZ/vSIMFf3XmYMrQXO2IBlF/syAXAgb+GBQB7qyeN9ls9aZDgr+nIBUB7pSuN9itdaZDgrw0CYL3PTyGA5vv8FAKgwF/bcYgytGEOabSHOaRBgv9CIQDaJE8KATQneVIIgAL/xVIApDEuabTHuKRBgs8CoM3wpRBAc4YvhQAo8F9qnwsCIA1wSqM9wCkNEnwWAG16N4UAmtO7KQRAgf9yKQDS6LY02qPb0iDBZwHQ5vZTCKA5ty8NEvx1QQCsQxvSaB/aSCEACvx17bOUoZ3YkUb7xI40SPDXswBgx7VSCKB5XCuFACjw17flAqCd1ZNG+6yeNEjwXykEQDuomUIAzYOaKQRAgf9q20wQAOmUrjTap3SlQYLPAqAd0U4hgOYR7RQCoMB/rRQA6Xy+NNrn86VBgs8CoC1nSCGA5nKGFAKgwH+99WAQAGkzhzTamzmkQYLPAqCtZZFGey2LNEjw3ygFQNrJIxdAdyePWAAg+CwA2kImabQXMkmDBP/N1gOUoW3jEgugvI1LLgAO/A0sANgqNmm0V7FJgwR/Q0suANoePrkAunv4UgiAAn9jEABrCaM02nv4pEGCv7FlP2VoGzhTCKC5ii2FACjw3yoFQFq/Ko32Hj5pkOCzAGi7d6XR3sMnDRL8t0sBkBYvVz1I8FkAtK3bVQ8S/Hea9wUBkFauV18AHPgsANq+/aoHCf67hQBoly1UXgAg+JuCAFg3bVQ9SPA3Ne+lDO2aleoLgAN/MwsAdsdO1YMEf3NTLgDaBUtVDxL8LUEArNu1LAiAAn9L0x7K0K5Wq3qQ4L9XCoB0r54FAVDgswBolypWPUjw3y8EQLtR04IAKPA/aNwdBEC6TrXqQYLPAqDdpVt9AXDgby0FQLpIuepBgs8CoN2iXXkBgOBPBQGwrlCvepDgTzXuogwJvgUBkOBPswBA8NEuVUQb4EwNf7ohF8Dh24W/rRDA4duFv71hZxDA4duEzwI4fLvwd5QCOHyb8FkAh28X/s76HUEAh28TPgvg8O3C31UK4PBtwmcBHL5d+LvrtwcBHL5N+CyAw7cLf09dLoDDtwt/bymAw7cJnwVw+Hbh76vbFgRw+DbhswAO3y78/aUADt8mfBbA4duFf6B2Ogjg8G3CZwEcvl34BwsBHL5d+DNBAIdvFf5M7RRlDt8u/FkWwOGbhT9bkwvg8O3CnwsCOHyr8OdqtlLm8O3CP1QK4PBtwmcBHL5d+IcLARy+XfhH8v4PWoWk/awcLE4AAAAASUVORK5CYII="
