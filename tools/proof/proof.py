@@ -677,7 +677,16 @@ def ios(review, story_list, builds):
             time.sleep(wait)
             steady_shot(simulator.screenshot, path)
 
+        # On agent-sim's phones (Linux), a story opened in place can lose its
+        # large title (the Confirmation dialog story did, every time), while
+        # one launched is always right: each story launched there, as 0.62
+        # did. A Mac's simulator opens them in place; PROOF_IN_PLACE=1 asks
+        # for it anywhere.
+        in_place = sys.platform == "darwin" or os.environ.get("PROOF_IN_PLACE") == "1"
+
         def switcher(app):
+            if not in_place:
+                return None
             control, request, shown = simulator.control(app)
             return Switcher(start=lambda path: launcher(app, {"ISO_STORYBOOK_CONTROL": control}, 5, path),
                             request=request, shown=shown, shoot=simulator.screenshot)
