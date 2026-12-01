@@ -111,7 +111,10 @@ public struct StorybookView: View {
                 let pushed = compact && id != "stories"
                 if pushed, shown != nil, shown != "stories" {
                     show("stories")
-                    try? await Task.sleep(for: .milliseconds(500))
+                    // The list's own slide back has to finish first: pushed
+                    // sooner (half a second on an agent-sim phone), the next
+                    // page came up without its large title.
+                    try? await Task.sleep(for: .milliseconds(1500))
                 }
                 shown = id
                 show(id)
