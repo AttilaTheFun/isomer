@@ -1,0 +1,55 @@
+# A step that needs macOS itself (an iPhone simulator, a Mac app on
+# screen), from a job on a Nimbus runner (`[self-hosted, isomer-ci]`): a
+# macOS VM with Xcode 27.2 leased from Nimbus in the job's name
+# (`nimbus job lease macos`, renewed while it runs, released however the
+# step ends), the job's folder copied in (its checkout and what it
+# downloaded), `run` run there in the VM's desktop session, and `out`
+# copied back. Nimbus lends two such VMs to everyone at once, so a job
+# holds one for as little as it can. No secret goes in: the VMs aren't
+# network-locked yet (Nimbus' docs/vm-egress.md).
+# The work is build_tools' `mac-vm` (examples' //tools/ci_tools:mac_vm,
+# built here by Bazel): it leases, renews, copies in as
+# ~/mac-vm/<checkout's name>, runs, copies back and releases on every way
+# out, signals included, through Nimbus' proxy in a network-locked job.
+name: A macOS VM's step
+description: Runs a command in a Nimbus macOS VM, the job's folder copied in and its results out
+inputs:
+  run:
+    description: The command, run in the copied folder with zsh -lc (Homebrew's tools, Xcode 27.2)
+    required: true
+  env:
+    description: "NAME=VALUE lines set for the command"
+    default: ""
+  out:
+    description: Paths in the folder (space-separated) copied back after the command, whatever it returned; those it didn't make are skipped
+    default: ""
+  git:
+    description: "true: the checkout's .git copied in too (a quick proof reads the branch's history)"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RUN: ${{ inputs.run }}
+        RUN_ENV: ${{ inputs.env }}
+        OUT: ${{ inputs.out }}
+        WITH_GIT: ${{ inputs.git }}
+      run: |
+        set -euo pipefail
+        # The VM isn't network-locked: a checkout's token (actions/checkout's persisted extraheader) never goes in.
+        if [ "$WITH_GIT" = true ] && git config --get-regexp '^http\..*extraheader$' > /dev/null 2>&1; then
+          echo "::error::.git holds the job's token (actions/checkout's persist-credentials): check out with persist-credentials: false to copy .git"
+          exit 1
+        fi
+        # The tool, built by Bazel (cached): the binary itself, not a wrapper.
+        (cd examples && bazel build //tools/ci_tools:mac_vm)
+        path="$(cd examples && bazel cquery --output=files //tools/ci_tools:mac_vm 2> /dev/null | grep -m1 '__impl$' ||
+                (cd examples && bazel cquery --output=files //tools/ci_tools:mac_vm 2> /dev/null | head -1))"
+        [ -n "$path" ] || { echo "::error::no mac-vm built"; exit 1; }
+        tool="$(cd examples && bazel info execution_root)/$path"
+        args=()
+        while IFS= read -r line; do [ -n "$line" ] && args+=(--env "$line"); done <<< "$RUN_ENV"
+        for path in $OUT; do args+=(--out "$path"); done
+        [ "$WITH_GIT" = true ] && args+=(--git)
+        exec "$tool" "${args[@]}" -- "$RUN"

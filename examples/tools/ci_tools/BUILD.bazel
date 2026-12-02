@@ -16,6 +16,13 @@ alias(
     actual = "@swiftpkg_build_tools//:sign",
 )
 
+# build_tools' `mac-vm`: a step that needs macOS, in a leased Nimbus VM
+# (.github/actions/mac_vm runs it). No key ever goes in.
+alias(
+    name = "mac_vm",
+    actual = "@swiftpkg_build_tools//:mac-vm",
+)
+
 alias(
     name = "proof_diff",
     actual = "@swiftpkg_build_tools//:proof-diff",

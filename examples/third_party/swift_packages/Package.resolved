@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/build_tools.git",
       "state" : {
-        "revision" : "2c78af3d58ce52b031f56a74906c1d93a56fab73",
-        "version" : "0.4.2"
+        "revision" : "68583778cfe712da5de9a6162a0f3b99c80780fb",
+        "version" : "0.10.0"
       }
     },
     {
@@ -34,6 +34,24 @@
       "state" : {
         "revision" : "176c5a434fd76f6f479848d1a8f7d44967534168",
         "version" : "2.4.1"
+      }
+    },
+    {
+      "identity" : "kscrash",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kstenerud/KSCrash.git",
+      "state" : {
+        "revision" : "c3882b4db5e810a8ed4148b79cab29a173d4c5c5",
+        "version" : "2.6.1"
+      }
+    },
+    {
+      "identity" : "shireworks_kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AttilaTheFun/shireworks_kit.git",
+      "state" : {
+        "revision" : "ad0a314212859541e9d1c2bb5ff1424309bccc42",
+        "version" : "0.3.0"
       }
     },
     {
@@ -241,15 +259,6 @@
       "state" : {
         "revision" : "feb21a6e9fe3aeac72c055c4092c34106a4f19df",
         "version" : "0.35.0"
-      }
-    },
-    {
-      "identity" : "update_kit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/AttilaTheFun/update_kit.git",
-      "state" : {
-        "revision" : "2acaad86637246bc7297a3a999ea153a52dd9d40",
-        "version" : "0.18.0"
       }
     }
   ],
