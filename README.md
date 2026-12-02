@@ -939,8 +939,11 @@ resilient too, for generated modules built with library evolution. An app
 whose own SwiftProtobuf is one module several of its binaries share (a
 framework of its own) points `--@isomer//:swift_protobuf` at it, and Isomer
 links that one in place of the graph's (BUILD.bazel says what it must
-provide). docs/compatibility.md lists every Bazel module isomer asks for, at
-what version and why.
+provide). On Apple's platforms, an app that links SwiftProtobuf itself
+beside Isomer's tree views also sets
+`--@isomer//:swift_protobuf_in_app_configuration`, so the two are one build
+(docs/compatibility.md, "Swift packages"). docs/compatibility.md lists every
+Bazel module isomer asks for, at what version and why.
 
 **The complete, always-current reference is
 [`examples/MODULE.bazel`](examples/MODULE.bazel)** — the examples are
