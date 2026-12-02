@@ -185,7 +185,7 @@ func _frameLogVolatile(_ view: any View) {
 // frame's, then apart: `build` the views' bodies and the tree (the `.onChange`
 // passes included), `render` the renderer's (an encoder's diff, or the layout
 // and drawing of a renderer that draws), in microseconds, which
-// tools/bench/headless_frames.py reads.
+// tools/bench/headless_frames reads.
 // The same counts are kept with the log off (`Runtime.frameStats`), for
 // tests. ISO_FRAME_LOG (above) says, for one frame, which views were built
 // and why.
