@@ -46,7 +46,8 @@ private func drawnChromeView(for spec: HostViewSpec) -> (any View)? {
     let onChange = spec.onChange
     switch spec.kind {
     case "toggle":
-        return DrawnToggle(on: value == "1", onToggle: { onChange?(value == "1" ? "0" : "1") })
+        return DrawnToggle(on: value == "1", disabled: spec.params["disabled"] == "1",
+                           onToggle: { onChange?(value == "1" ? "0" : "1") })
     case "navbar":
         let split = { (key: String) -> [String] in
             (spec.params[key] ?? "").split(separator: "\n").map(String.init)
@@ -146,6 +147,7 @@ private func drawnSubtree(
 /// previously built inline by `Toggle.makeNode` under the drawn branch.
 struct DrawnToggle {
     let on: Bool
+    var disabled = false
     let onToggle: () -> Void
 
     typealias Body = Never
@@ -174,7 +176,12 @@ extension DrawnToggle: _InternalPrimitiveView {
         zstack.children = [track, knobBox]
 
         let switchBox = RenderNode.box(child: zstack)
-        switchBox.tapAction = onToggle
+        // Disabled: faded, as the system's switch, and untappable.
+        if disabled {
+            switchBox.opacity = 0.5
+        } else {
+            switchBox.tapAction = onToggle
+        }
         return switchBox
     }
 }
