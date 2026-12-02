@@ -256,10 +256,16 @@ is WasmKit parsing the runtime module: 230 to 300 ms for a 29 MB module, about
   (tools/wasmkit/BUILD.wasmkit.bazel), so only the guest's mode matters.
 - **A reload builds once.** Before 0.62 a page's first poll of a hot-reload
   server reloaded even an unchanged build, launching the runtime twice.
-- **Planned:** a parsed runtime module kept for the process, so a reload or
-  a second page doesn't parse it again; and the launch off the main thread
-  everywhere, its first frame posted back (Android's WasmView has it as
-  `offMainInit`), so opening a page doesn't freeze the app's frames.
+- **A module is parsed once a process** (0.63): a reload or a second page
+  reuses the parsed runtime module, and the cache is dropped when the last
+  page closes or the system is short of memory. On Apple,
+  `WasmViewModel.prepare(bundle:)` parses an updated bundle off the main
+  thread.
+- **Planned:** the first launch off the main thread on both platforms, its
+  first frame posted back to it. On Apple the first parse (the 230 to 300 ms
+  above) still runs on the main thread, and on Android all of it does
+  (`WasmView`'s `offMainInit` is off by default), which drops frames as a
+  page opens.
 
 ## Measurements
 
