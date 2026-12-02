@@ -72,6 +72,17 @@ def _language_feature(feature):
 # (SwiftCompile runs unsandboxed, .bazelrc).
 _CONFIGURATION = str(Label("//foundation:configuration"))
 
+# What `_clear_minimum_os` changes, kept so `in_app_configuration` can give
+# it back (below).
+_CHANGED = _OPTIONS + ["//command_line_option:features", _CONFIGURATION] + LIBRARY_EVOLUTION_OUTPUTS
+
+# `--@isomer//:swift_protobuf_in_app_configuration` (BUILD.bazel), and where
+# `_clear_minimum_os` keeps the configuration it was reached in while that is
+# on: `_CHANGED`'s values as they were, as JSON, set by the outermost
+# one_configuration and cleared again by `in_app_configuration`.
+_IN_APP = str(Label("//:swift_protobuf_in_app_configuration"))
+_APP_CONFIGURATION = str(Label("//foundation:app_configuration"))
+
 def _clear_minimum_os_impl(settings, attr):
     cleared = {option: None for option in _OPTIONS}
     cleared["//command_line_option:features"] = [
@@ -84,12 +95,30 @@ def _clear_minimum_os_impl(settings, attr):
     # asks (tools/library_evolution/defs.bzl): the one place their copts can
     # be set, as every dependent reaches them through here.
     cleared.update(package_library_evolution(settings))
+    app = settings[_APP_CONFIGURATION]
+    if settings[_IN_APP] and not app:
+        app = json.encode({option: settings[option] for option in _CHANGED})
+    cleared[_APP_CONFIGURATION] = app
     return cleared
 
 _clear_minimum_os = transition(
     implementation = _clear_minimum_os_impl,
-    inputs = ["//command_line_option:features", _CONFIGURATION] + LIBRARY_EVOLUTION_INPUTS,
-    outputs = _OPTIONS + ["//command_line_option:features", _CONFIGURATION] + LIBRARY_EVOLUTION_OUTPUTS,
+    inputs = _CHANGED + LIBRARY_EVOLUTION_INPUTS + [_IN_APP, _APP_CONFIGURATION],
+    outputs = _CHANGED + [_APP_CONFIGURATION],
+)
+
+def _back_in_app_impl(settings, _attr):
+    app = settings[_APP_CONFIGURATION]
+    if not app:
+        return {option: settings[option] for option in _CHANGED + [_APP_CONFIGURATION]}
+    restored = json.decode(app)
+    restored[_APP_CONFIGURATION] = ""
+    return restored
+
+_back_in_app = transition(
+    implementation = _back_in_app_impl,
+    inputs = _CHANGED + [_APP_CONFIGURATION],
+    outputs = _CHANGED + [_APP_CONFIGURATION],
 )
 
 def _one_configuration_impl(ctx):
@@ -118,4 +147,28 @@ one_configuration = rule(
         ),
     },
     doc = "Forwards `actual`'s Swift and C providers, `actual` built with the minimum OS versions cleared.",
+)
+
+in_app_configuration = rule(
+    implementation = _one_configuration_impl,
+    attrs = {
+        "actual": attr.label(
+            cfg = _back_in_app,
+            mandatory = True,
+            providers = [[SwiftInfo], [CcInfo]],
+        ),
+        "_allowlist_function_transition": attr.label(
+            default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
+        ),
+    },
+    doc = """Forwards `actual`'s Swift and C providers, `actual` built in the
+configuration the outermost `one_configuration` above it was reached in,
+while `--@isomer//:swift_protobuf_in_app_configuration` is on; otherwise in
+the configuration it is reached in, as an alias would be.
+
+What Isomer's package's modules depend on outside the package
+(SwiftProtobuf, `//:package_swift_protobuf`) is reached through it, so that
+an app linking the same library itself links one build of it, not a second
+one in the package's configuration (on Apple's platforms, two archives that
+`-ObjC` loads both of).""",
 )
