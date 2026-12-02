@@ -121,3 +121,22 @@ both roots depend on (its archive with a `MODULE.bazel` and a
 `BUILD.bazel` added, built with library evolution if the roots' modules
 are), and point `--@isomer//:swift_protobuf` at its library in each root.
 Keep it at 1.38.1 or later, Isomer's floor.
+
+On Apple's platforms, an app that shows Isomer's tree views beside Apple's
+SwiftUI (`WasmView`, a remote head) also sets
+`--@isomer//:swift_protobuf_in_app_configuration`. Isomer's package's
+modules are built there in a configuration of their own
+(`@isomer//shared/isomer_swift_ui:beside_own_swift_ui`), and without the flag
+their SwiftProtobuf is built in it too: a second archive beside the app's,
+which a static app links both of (`-ObjC` loads every member with Swift
+classes), so thousands of duplicate symbols. With it, Isomer's SwiftProtobuf
+is built in the app's own configuration, the same build the app links,
+whether that is the graph's or, with `--@isomer//:swift_protobuf`, a module
+of the app's own:
+
+```
+build --@isomer//:swift_protobuf=//third_party:SwiftProtobuf
+build --@isomer//:swift_protobuf_in_app_configuration
+```
+
+It applies where the package is taken by revision, as apps take it.
