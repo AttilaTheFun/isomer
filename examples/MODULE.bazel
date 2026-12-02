@@ -427,7 +427,20 @@ use_repo(maven, "examples_maven", "isomer_maven")
 # Hermetic Go >= 1.24 for gazelle's repo tooling (rules_android's `ak` Go
 # tools request it; the host Go is not consulted).
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
-go_sdk.download(version = "1.24.12")
+go_sdk.download(
+    version = "1.24.12",
+    # Each host's archive by its sha256 (go.dev's), so rules_go fetches it
+    # without asking go.dev/dl for the list: CI's network-locked jobs can't
+    # reach go.dev (or its golang.google.cn mirror).
+    sdks = {
+        "darwin_amd64": ("go1.24.12.darwin-amd64.tar.gz", "4b9cc6771b56645da35a83a5424ae507f3250829b0d227e75f57b73e72da1f76"),
+        "darwin_arm64": ("go1.24.12.darwin-arm64.tar.gz", "098d0c039357c3652ec6c97d5451bc4dc24f7cf30ed902373ed9a8134aab2d29"),
+        "linux_amd64": ("go1.24.12.linux-amd64.tar.gz", "bddf8e653c82429aea7aec2520774e79925d4bb929fe20e67ecc00dd5af44c50"),
+        "linux_arm64": ("go1.24.12.linux-arm64.tar.gz", "4e02e2979e53b40f3666bba9f7e5ea0b99ea5156e0824b343fd054742c25498d"),
+        "windows_amd64": ("go1.24.12.windows-amd64.zip", "20e4bb6417117150d486181b16eaea4f1a9e7d8a2407a77da65d2b4e28dca53d"),
+        "windows_arm64": ("go1.24.12.windows-arm64.zip", "752e862a4479c7f5b231c2cdc7b5d33d2e7ac71fbe5d9eab3121b2f991090cbc"),
+    },
+)
 
 
 # Chrome for Testing, the browser the web apps' tests load their sites in on
