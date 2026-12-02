@@ -2213,6 +2213,7 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
         "toggle" -> Switch(
             checked = n.optString("v") == "1",
             onCheckedChange = { events.send(edit, if (it) "1" else "0") },
+            enabled = n.optJSONObject("params")?.optString("disabled") != "1",
             modifier = m,
         )
         "picker" -> {

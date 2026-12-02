@@ -856,6 +856,7 @@ extension View {
             if disabled {
                 env.isEnabled = false
                 env.opacity *= 0.45
+                env.disabledDimming *= 0.45
             }
         }
     }

@@ -625,6 +625,9 @@ final class _EnvironmentStorage {
     var lineSpacing: Double?
     var tracking: Double?
     var opacity: Double = 1
+    /// How much of `opacity` the `.disabled` modifiers above took (a Toggle's
+    /// label gives it back: Apple's keeps its colour and fades the switch).
+    var disabledDimming: Double = 1
     var _isEnabled: Bool = true
     var lineLimit: Int?
     var lineRange: ClosedRange<Int>?

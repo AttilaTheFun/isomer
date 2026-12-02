@@ -2693,6 +2693,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           type: "checkbox",
           className: "iso-switch",
           checked: n.v === "1",
+          // Disabled, as Apple's: the switch faded and inert, its label not dimmed.
+          disabled: p.disabled === "1",
+          style: p.disabled === "1" ? { opacity: 0.5 } : undefined,
           onChange: (e) => sendEvent(n.edit, e.target.checked ? "1" : "0"),
         });
       case "picker":
