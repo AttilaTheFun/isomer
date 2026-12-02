@@ -31,5 +31,12 @@ need nothing from you are in each release's notes, not here.
 - **The wasm threads bundle is registered again** (isomer-6.4.2.4): a threads
   SDK you pinned yourself in 0.62 can go.
 
+## From 0.63 to 0.64
+
+- **The wasm threads bundle is isomer-6.4.2.5's:** move a threads
+  `swift.wasm_sdk` you pinned to its URL and sha256 (README, "Isomer's Swift
+  SDKs"). It adds `import CxxStdlib` and emulated signals; nothing that
+  built with isomer-6.4.2.4's needs changing.
+
 From 0.64 on, each release's notes end with an "Upgrading" section for its
 own changes, and this page gathers them.
