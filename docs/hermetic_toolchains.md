@@ -278,6 +278,75 @@ swift.wasm_sdk(
 and the `-i18n` URL (with its own sha256) if the app formats dates or
 numbers. An app that builds for Android alone registers no wasm SDK.
 
+### WebAssembly with threads
+
+A reactor whose code needs threads (C++ with `std::thread`, Swift's
+Concurrency on guest threads) builds for wasm32-unknown-wasip1-threads with
+the threads SDK. A root registers it beside the plain one, `threads = True`,
+and registers its host's two threads toolchains, as isomer's own
+MODULE.bazel does:
+
+```starlark
+swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "…",
+)
+swift.wasm_sdk(
+    threads = True,
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "…",
+)
+use_repo(swift, "swift_toolchain")
+
+register_toolchains(
+    # A Mac host (`_xcode`); on Linux, `_ubuntu24.04` or `_ubuntu24.04-aarch64`.
+    "@swift_toolchain//:cc_toolchain_wasm32_threads_xcode",
+    "@swift_toolchain//:swift_toolchain_wasm32_threads_xcode",
+)
+```
+
+A reactor is a `swift_binary` built for isomer's threads platform:
+
+```starlark
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("@isomer//swift_ffi/rules:swift_wasm_reactor.bzl", "transition_binary")
+
+swift_binary(
+    name = "feature_threads_reactor",
+    linkshared = True,
+    linkopts = [
+        # Wasi-threads' memory: shared, imported and exported, with a
+        # maximum. Then the reactor's exports (the single-threaded
+        # reactor's: examples/wasm/tap_counter_feature/BUILD.bazel lists
+        # them all) and a stack for each thread.
+        "-Xlinker", "--import-memory", "-Xlinker", "--export-memory",
+        "-Xlinker", "--shared-memory", "-Xlinker", "--max-memory=268435456",
+        "-Xlinker", "--export=_initialize",
+        "-Xlinker", "-z", "-Xlinker", "stack-size=16777216",
+    ],
+    deps = [":feature_lib"],
+    tags = ["manual"],
+)
+
+transition_binary(
+    name = "feature_threads.wasm",
+    binary = ":feature_threads_reactor",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1-threads",
+)
+```
+
+What the SDK's toolset gives every compile there, so a target asks for none
+of it: atomics, bulk memory, POSIX threads and local-exec TLS; C++ exceptions
+(WebAssembly's, the standard proposal); libunwind at the link; and, from
+isomer-6.4.2.5, emulated signals
+(`_WASI_EMULATED_SIGNAL`, `-lwasi-emulated-signal`) and the C++ standard
+library's Swift overlay (`import CxxStdlib`: `String` to `std.string` and
+back). It runs on an engine with WASI Threads and exception handling
+(WasmKit's, `WasmKitRuntime` with threads). The threads SDK is plain (no
+ICU): a reactor that formats dates or numbers needs an i18n threads SDK,
+which isn't built yet.
+
 After changing an SDK's URL (or upgrading Isomer or rules_swift), a build
 that kept its output base may report a module "defined in both" (`module
 '_Builtin_stddef' is defined in both '…/_swift_module_cache/…' and '…'`):
