@@ -22,7 +22,7 @@ esac
 
 # Each command, by the package that has it.
 wanted=(git:git curl:curl python3:python3 unzip:unzip zip:zip zstd:zstd xz:xz-utils openssl:openssl
-        file:file gzip:gzip sha256sum:coreutils sudo:sudo)
+        file:file gzip:gzip sha256sum:coreutils sudo:sudo jq:jq)
 packages=(ca-certificates)
 for pair in "${wanted[@]}"; do
     command -v "${pair%%:*}" > /dev/null || packages+=("${pair#*:}")
@@ -44,7 +44,8 @@ if [ ${#packages[@]} -gt 1 ]; then
 fi
 if ! command -v bazel > /dev/null; then
     work="$(mktemp -d)"
-    curl -fsSL --retry 3 -o "$work/bazel" "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/$bazelisk"
+    # Every error retried: github.com's release downloads have answered HTTP 618.
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$work/bazel" "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/$bazelisk"
     echo "$sha  $work/bazel" | sha256sum -c --quiet - || { echo "job_tools: Bazelisk isn't the pinned $sha" >&2; exit 1; }
     root_do install -m 755 "$work/bazel" /usr/local/bin/bazel
     rm -rf "$work"

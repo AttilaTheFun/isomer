@@ -292,7 +292,7 @@ platform, drawn by the platform's renderer: Apple's SwiftUI on iOS and the
 Mac, DOM on the web, Compose on Android, OpenGL on Linux, DirectX on
 Windows. The shell is a `NavigationSplitView`: the stories beside the page
 on a wide window, one column at a time on a phone. Each Storybook app
-(com.LoganShire.IsomerStorybook) is released with Isomer, and its proof is
+(com.LoganShire.Storybook) is released with Isomer, and its proof is
 a screenshot of every story's page on every platform. A story's view is
 written once, between `// story: <id>` and `// end story` lines, and the
 build copies that source into the page, so the code shown is the code that
@@ -742,7 +742,7 @@ version, and loads the macro from it (`@isomer_apple//:defs.bzl`):
 bazel_dep(name = "isomer_apple", version = "0.58.1")
 ```
 
-It brings rules_apple 5.3.1.applecross.6 (as `build_bazel_rules_apple`),
+It brings rules_apple 5.3.1.applecross.7 (as `build_bazel_rules_apple`),
 rules_applecross and apple_support 2.11.0; the root still registers the
 bundling toolchains ("Upgrading isomer", 0.40). An app that declares its
 Apple applications with rules_apple itself needs no isomer_apple.
@@ -820,7 +820,7 @@ swift_deps.from_package(
 inject_repo(swift_deps, "isomer")
 
 # Android: the NDK and SDK, and rules_android pointed at that SDK.
-bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.2")
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
 android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android")
 android.sdk(build_tools_version = "35.0.0", version = "35")
 android.ndk(api_level = 28, version = "r30")
@@ -861,8 +861,8 @@ If you build for Android:
 
 ```starlark
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "19094e58e92669d26a4ce31e5a05f85963eeb5af9cafa35475f2a55e4d69451c",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "10d59835319276b5de6395da25b9dbb90424fbf59533b50e3f013a6cc2d8e5d4",
 )
 ```
 
@@ -870,8 +870,8 @@ If you build for the web:
 
 ```starlark
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "9bd7e1808fc9fb5027b89becbf2559946e19e9a365aac6876eedf834cceb68cf",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "0d9f6dfc4dd288f3bd634ee36dcfb6f7e8b6fa5cb74e55f6a4e3848ebb4c5926",
 )
 ```
 
@@ -883,13 +883,27 @@ and ICU (tens of megabytes of data, which `icu_locales` trims on the web):
 ```starlark
 # Android, formatting:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
-    sha256 = "ab250666b10586a507abf4b80b55bf453ddeae1a7d499c788c4d347d5b55ce93",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "dfe6095d83fe478590730ce5ce55cb25e7c6a99b97f868d2cde14702ea787907",
 )
 # The web, formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
-    sha256 = "86cb53c7af7808fd0b07e2f37b7a66a7a64f379b18348aedaaff7ddab24fb36b",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "f00bd04a717c7c8289bb0d4253d5c1a365a9fd71323b4d90b5eeb915211fe7fa",
+)
+```
+
+If you build threaded reactors (`@isomer//swift_ffi/rules:wasm32-wasip1-threads`:
+Swift's Concurrency on guest threads, shared memory, C++ exceptions; run by
+WasmKit's WASI Threads, plain, no ICU), take the threads SDK beside your wasm
+one, and register its toolchains (`@swift_toolchain//:cc_toolchain_wasm32_threads_<host>`
+and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
+
+```starlark
+swift.wasm_sdk(
+    threads = True,
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.5/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "ec704298489dca6c07a05ddcc31872f0ee9704d98bc1acef475c7ce8a06df32a",
 )
 ```
 
@@ -925,8 +939,11 @@ resilient too, for generated modules built with library evolution. An app
 whose own SwiftProtobuf is one module several of its binaries share (a
 framework of its own) points `--@isomer//:swift_protobuf` at it, and Isomer
 links that one in place of the graph's (BUILD.bazel says what it must
-provide). docs/compatibility.md lists every Bazel module isomer asks for, at
-what version and why.
+provide). On Apple's platforms, an app that links SwiftProtobuf itself
+beside Isomer's tree views also sets
+`--@isomer//:swift_protobuf_in_app_configuration`, so the two are one build
+(docs/compatibility.md, "Swift packages"). docs/compatibility.md lists every
+Bazel module isomer asks for, at what version and why.
 
 **The complete, always-current reference is
 [`examples/MODULE.bazel`](examples/MODULE.bazel)** — the examples are
@@ -964,7 +981,10 @@ bazel aquery 'mnemonic(CppArchive, @isomer//swift_ffi/swift_ffi)' | grep 'Inputs
 
 ### Upgrading isomer
 
-Each release's notes have an Upgrading section; these things are easy to miss:
+Each release's notes have an Upgrading section, and docs/upgrading.md gathers
+the changes a consumer may need to make, release by release (renamed or
+re-ordered parameters, new enum cases, changed behaviour). These things are
+easy to miss:
 
 - **Android's rules are isomer_android's (since 0.59,
   docs/platform_modules.md).** isomer no longer asks for rules_android,
@@ -1011,6 +1031,28 @@ Each release's notes have an Upgrading section; these things are easy to miss:
   - swift_map's Apple example apps and XCFramework are the examples'
     (`examples/swift_map/…`), not `@isomer//swift_map/apple/applications`
     and `@isomer//swift_map/apple/xcframework`.
+- **Isomer's Swift SDKs isomer-6.4.2.5 (0.64): the wasm threads SDK gains
+  `import CxxStdlib` and signals.** Move the threads `swift.wasm_sdk` to its
+  line. Its toolset defines `_WASI_EMULATED_SIGNAL` and links
+  `-lwasi-emulated-signal`, so C and C++ that include `<signal.h>` or
+  `<csignal>` build there, and it carries the C++ standard library's Swift
+  overlay (`String` to `std.string` and back). The other bundles are
+  unchanged in what they give; isomer keeps them at isomer-6.4.2.4.
+- **Isomer's Swift SDKs isomer-6.4.2.4 (0.63): a wasm threads SDK, and
+  downloads to a file.** Move `swift.android_sdk` and `swift.wasm_sdk` to its
+  lines. It adds `swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz`
+  (Swift's threads and C++ exceptions on wasm32-unknown-wasip1-threads;
+  isomer registers it, and builds and tests its threaded reactors again,
+  "Isomer's Swift SDKs" above has the line), and `URLSession`'s download tasks write their body to a file as it arrives
+  where the host's transport can (IsomerFoundation's
+  `HTTPTransport.download(_:to:)`; its default sends, then writes).
+- **Isomer's Swift SDKs isomer-6.4.2.3 (0.63): Swift's C++ interop on
+  wasm, and `NSLog`.** Move `swift.android_sdk` and `swift.wasm_sdk` to its
+  lines ("Isomer's Swift SDKs" above, or the release's notes). A Swift
+  library with `-cxx-interoperability-mode=default` now builds for wasm
+  (isomer-6.4.2.2's wasi-libc module map made a cycle with libc++'s, and
+  `-lswiftCxx` wasn't found); there is no CxxStdlib Swift overlay on wasm,
+  so `std.string` doesn't convert to and from `String` there.
 - **Isomer's Swift SDKs isomer-6.4.2.2 (since 0.58): Android at API 23.**
   isomer-6.4.2.2's Android SDKs are built at API 23; move to it: both
   `swift.android_sdk` and `swift.wasm_sdk` to its lines ("Isomer's Swift
@@ -1140,7 +1182,7 @@ Each release's notes have an Upgrading section; these things are easy to miss:
   moves into the package's output directory, and a stale one left elsewhere
   by an earlier build can shadow it (Swift compiles run unsandboxed).
 - **Apple apps bundle through rules_applecross (since 0.40).** The
-  registry's rules_apple (5.3.1.applecross.6) bundles through
+  registry's rules_apple (5.3.1.applecross.7) bundles through
   `@rules_applecross//toolchain:apple_bundling_toolchain_type`, and
   rules_applecross registers its toolchains only as a dev dependency. A root
   that builds iOS or Mac apps depends on rules_applecross and registers the
@@ -1148,7 +1190,7 @@ Each release's notes have an Upgrading section; these things are easy to miss:
   found for …apple_bundling_toolchain_type":
 
   ```starlark
-  bazel_dep(name = "rules_applecross", version = "0.0.3.382f8c3")
+  bazel_dep(name = "rules_applecross", version = "0.0.3.1f03f48")
   register_toolchains("@rules_applecross//toolchain:apple_bundling_on_macos")
   # Building Apple apps on Linux too: also
   # "@rules_applecross//toolchain:apple_bundling_on_linux" (examples/MODULE.bazel).
@@ -1271,7 +1313,7 @@ MODULE.bazel declares it, at API 23 and under a name of its own (the
 host's NDK may be `@androidndk` already):
 
 ```starlark
-bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.2")
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
 android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android")
 android.sdk(build_tools_version = "35.0.0", version = "35")
 android.ndk(api_level = 23, version = "r30")
@@ -1292,6 +1334,27 @@ Swift's: the host's own native code built with it targets API 23 too. Code
 that must load on Android 5 (API 21 and 22) comes from a build without the
 flag (a prebuilt library), and the host opens the Isomer app only from
 API 23 (`Build.VERSION.SDK_INT >= 23`); its Swift can't load below that.
+
+**C++ compiled for a lower API than the Swift link** (a host's native
+libraries built at API 21, linked into the Isomer app's library at 23, so
+the app shares those objects with the host's own build): the check reads
+the C++ toolchain of the Swift target's own configuration, since the
+Swift SDK's libraries need API 23's symbols at link time. Objects compiled
+for 21 link into a library at 23 and run there (an Android API only
+grows), so two ways work, and the check stays as it is:
+
+- **A prebuilt archive** of the C++ (`cc_import` of a `.a` built by the
+  host's API-21 build, as "Prebuilt Swift libraries" says for Swift:
+  docs/prebuilt_swift_libraries.md), linked into the app's library;
+- **another configuration** for the C++ targets: a platform of the host's
+  whose NDK toolchain is at 21, with the C++ libraries built for it through
+  a transition (as `@isomer//tools/platforms:transition.bzl`'s
+  `transition_binary` builds a target for another platform), while the
+  Swift and the link stay on Isomer's platform at 23.
+
+The second shares cache entries with the host's build only where the two
+configurations are the same, with the same flags and output paths: the
+same platform, toolchain and copts as the host's API-21 build.
 
 ### Android release size
 
