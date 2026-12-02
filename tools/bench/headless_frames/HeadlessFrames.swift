@@ -236,7 +236,7 @@ enum Launch {
         for _ in 0..<cycles {
             for command in workload.cycle { measured += try send(command) }
         }
-        try? input.fileHandleForWriting.write(contentsOf: Data(#"{"cmd":"quit"}"#.utf8 + "\n".utf8))
+        try? input.fileHandleForWriting.write(contentsOf: Data("{\"cmd\":\"quit\"}\n".utf8))
         return measured
     }
 
