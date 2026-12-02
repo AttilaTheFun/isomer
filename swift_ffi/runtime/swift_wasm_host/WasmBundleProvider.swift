@@ -44,6 +44,19 @@ public enum WasmModuleSource: Sendable, Hashable {
 
     /// The module's bytes: the bytes themselves, or the file's, read now
     /// (each call reads it again: a host keeps them only while it needs them).
+    /// The module's size in bytes, without reading it (a file's from its
+    /// attributes); nil where it can't be told.
+    public var byteCount: Int? {
+        switch self {
+        case .bytes(let bytes):
+            return bytes.count
+        case .file(let path, let offset, let length):
+            if let length { return length }
+            guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int else { return nil }
+            return max(size - offset, 0)
+        }
+    }
+
     public func read() throws -> [UInt8] {
         switch self {
         case .bytes(let bytes):
