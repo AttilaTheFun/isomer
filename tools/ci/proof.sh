@@ -49,12 +49,8 @@
 #                       the desktops' pictures (default: the PATH's python3)
 #   PROOF_VERSION       the version the proof is of (default: the Storybook's
 #                       committed MAJOR.MINOR.0)
-#   GH_TOKEN            gh's token (the job's)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-# gh, installed where the image lacks it.
-# shellcheck source=tools/ci/gh_ready.sh
-. "$ROOT/tools/ci/gh_ready.sh"
 # Tier 1 only for now (2026-11-05: the runs take the time; Linux and
 # Windows are still built by every CI run, in container_build.sh). proof.py
 # still pictures them when named: add them back here.
@@ -180,15 +176,20 @@ build() {
 }
 
 # --stage shoot, before anything else: what the platform's machine needs.
-# GitHub's runners: Python's own (Pillow in a venv of the run's), Xcode
-# 27.2 for the simulator, the Mac's screen made the proof's 1920 by 1200
-# (its own is 1024 by 768), an emulator booted on the Ubuntu runner's KVM,
-# its Chrome.
+# Python with Pillow (the machine's own where it has it, as a Nimbus
+# runner's image does, else in a venv of the run's), Xcode 27.2 or
+# agent-sim's `xcrun simctl` for the simulator, the Mac's screen made the
+# proof's 1920 by 1200 (its own is 1024 by 768), an emulator booted on the
+# Ubuntu runner's KVM, its Chrome.
 shoot_setup() {
     echo "::group::This machine, for $platform's pictures"
-    python3 -m venv "$work/venv"
-    "$work/venv/bin/pip" install -q pillow
-    shoot_python="$work/venv/bin/python3"
+    if python3 -c 'import PIL' 2> /dev/null; then
+        shoot_python="$(command -v python3)"
+    else
+        python3 -m venv "$work/venv"
+        "$work/venv/bin/pip" install -q pillow
+        shoot_python="$work/venv/bin/python3"
+    fi
     case "$platform" in
         ios)
             if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode_27.2.app ]; then
@@ -247,10 +248,10 @@ elif [ "$(uname -s)" = Darwin ]; then
     "$work/venv/bin/pip" install -q pillow
     shoot_python="$work/venv/bin/python3"
 else
-    # A Linux container: gh, git, Python with Pillow, unzip.
+    # A Linux container: git, Python with Pillow, unzip.
     echo "::group::The container's tools"
     root_do() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-    packages=(gh git python3 python3-pil unzip)
+    packages=(git python3 python3-pil unzip)
     root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${packages[@]}" > /dev/null ||
         { root_do apt-get update -qq > /dev/null &&
           root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${packages[@]}" > /dev/null; }
@@ -261,7 +262,12 @@ if stages compare; then
     swiftc -O -o "$work/proof_write" "$ROOT/tools/ci/proof_write.swift"
 fi
 python="${PROOF_PYTHON:-${shoot_python:-python3}}"
-"$python" -c 'import PIL' 2> /dev/null || { echo "::error::$python has no Pillow (PROOF_PYTHON names one that has)"; exit 1; }
+# Pillow only where pictures are made or compared: building the apps
+# (--build-to) copies files and never draws, so a build stage runs on a
+# machine without it (a Nimbus -ci runner's image).
+if stages shoot || stages compare; then
+    "$python" -c 'import PIL' 2> /dev/null || { echo "::error::$python has no Pillow (PROOF_PYTHON names one that has)"; exit 1; }
+fi
 
 quick=()
 if [ "$kind" = quick ]; then quick=(--quick --base "origin/${GITHUB_BASE_REF:-main}"); fi
