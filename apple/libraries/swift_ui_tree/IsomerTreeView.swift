@@ -1265,6 +1265,7 @@ struct HostViewBody: View {
                     if let edit = node.edit { send(edit, on ? "1" : "0") }
                 }))
                 .labelsHidden()
+                .disabled(param("disabled") == "1")
         case "picker":
             // The system's Picker as the app made it: its title shown where
             // SwiftUI shows one (a Form row) unless `.labelsHidden()`, its

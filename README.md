@@ -978,7 +978,10 @@ bazel aquery 'mnemonic(CppArchive, @isomer//swift_ffi/swift_ffi)' | grep 'Inputs
 
 ### Upgrading isomer
 
-Each release's notes have an Upgrading section; these things are easy to miss:
+Each release's notes have an Upgrading section, and docs/upgrading.md gathers
+the changes a consumer may need to make, release by release (renamed or
+re-ordered parameters, new enum cases, changed behaviour). These things are
+easy to miss:
 
 - **Android's rules are isomer_android's (since 0.59,
   docs/platform_modules.md).** isomer no longer asks for rules_android,
