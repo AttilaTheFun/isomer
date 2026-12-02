@@ -329,7 +329,28 @@ public final class WasmViewModel: ObservableObject {
         }.value
     }
 
+    /// Whether `bundle`'s launch has a parse worth doing off the main thread
+    /// first (`prepare(bundle:)`): WasmKit's, of a module of 2 MB or more. A
+    /// smaller one loads at once, so a packaged page draws from its first
+    /// frame.
+    public func parsesAhead(_ bundle: WasmServiceBundle) -> Bool {
+        let source: WasmModuleSource
+        switch bundle.kind {
+        case .reactor:
+            guard engines.wasmKit else { return false }
+            source = bundle.module
+        case .sideModule:
+            guard let runtimeModule else { return false }
+            source = runtimeModule.source
+        }
+        return (source.byteCount ?? 0) >= 2 << 20
+    }
+
+    /// Whether a bundle has been launched (`load(bundle:)`).
+    public private(set) var hasLoaded = false
+
     public func load(bundle: WasmServiceBundle) {
+        hasLoaded = true
         // Each reactor gets network hosts of its own (a reload's sockets go
         // with the reactor that opened them).
         core.dependencies = isomerNetworkDependencies().merging(dependencies) { _, app in app }

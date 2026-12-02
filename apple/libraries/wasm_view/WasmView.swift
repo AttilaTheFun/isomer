@@ -201,11 +201,26 @@ public struct WasmView: View {
         // host set one on itself keeps it).
         if let runtimeModule { runtime.runtimeModule = runtimeModule }
 
-        // The initial bundle loads synchronously so the first frame renders
-        // immediately (no ProgressView flash for a packaged feature).
+        // A small initial bundle loads synchronously, so the first frame
+        // renders immediately (no ProgressView flash for a packaged feature).
+        // A large one (a runtime module of tens of megabytes) is parsed off
+        // the main thread first by the `.task`, so opening the page doesn't
+        // hold the app's frames for its parse.
         if let initial = provider.initialBundle() {
-            runtime.load(bundle: initial)
-            onStatus?(runtime.status)
+            if runtime.parsesAhead(initial) {
+                let runtime = runtime
+                let onStatus = onStatus
+                Task { @MainActor in
+                    await runtime.prepare(bundle: initial)
+                    // A newer bundle (an update) that launched meanwhile wins.
+                    guard !runtime.hasLoaded else { return }
+                    runtime.load(bundle: initial)
+                    onStatus?(runtime.status)
+                }
+            } else {
+                runtime.load(bundle: initial)
+                onStatus?(runtime.status)
+            }
         }
     }
 }

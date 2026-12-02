@@ -59,11 +59,12 @@ fun WasmView(
     treeState: IsoTreeState = ComposeTreeState,
     ffiPrefix: String? = null,
     dependencies: List<WasmDependency> = emptyList(),
-    // Init-threading A/B (benchmark): move the reactor instantiate + first
-    // render off the main thread (see the threading note below — create-off-
-    // main / drive-on-main is safe; Compose snapshot state accepts writes
-    // from any thread). Default stays the simple all-on-main model.
-    offMainInit: Boolean = false,
+    // The reactor's launch (parse, `_initialize`, first render) off the main
+    // thread, handed back to it (see the threading note below: created off
+    // main, driven on main; Compose snapshot state accepts writes from any
+    // thread), so opening a page doesn't drop the app's frames. False runs
+    // it all on the main thread, as before 0.64.
+    offMainInit: Boolean = true,
     // The engine seam (Apple's WasmRuntimeRegistry, as a parameter): default
     // WasmKit; an app may pass a factory of its own.
     engineFactory: (ByteArray, WasmEngineCallbacks, String?, List<WasmDependency>) -> WasmEngine =
@@ -97,9 +98,9 @@ fun WasmView(
     // runs on the MAIN thread: the tree callback writes Compose state and events
     // call straight into the reactor, no marshaling. The one heavy, one-time cost
     // is instantiating the reactor (parse + `_initialize` + first render),
-    // inline on the main thread, which keeps the model dead simple (one
-    // thread, no handoff); `offMainInit` moves it to Dispatchers.Default for a
-    // comparison (the engine is only ever driven on the main thread afterward).
+    // done on Dispatchers.Default by default (`offMainInit`) and handed to the
+    // main thread, which alone drives the engine afterward; `offMainInit =
+    // false` keeps it inline on the main thread.
     val holder = remember { object { var runtime: WasmEngine? = null } }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     // Foundation's networking (WasmNetworkHosts) joins the app's table for a
@@ -247,8 +248,8 @@ fun WasmView(
             return created
         }
 
-        // On the main thread by default (see the note above); on
-        // Dispatchers.Default when [offMainInit]. Off the main thread the
+        // On Dispatchers.Default by default ([offMainInit], see the note
+        // above); on the main thread when it's false. Off the main thread the
         // reactor is created and started there and handed over here; it is
         // only driven from main afterward.
         suspend fun launch(bundle: WasmServiceBundle) {
