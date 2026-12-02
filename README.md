@@ -902,8 +902,8 @@ and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "1767e9a2d2bb542c5efaf2090d690e1d0d42aa1692967d5156df8aa72e2de8eb",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.5/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "ec704298489dca6c07a05ddcc31872f0ee9704d98bc1acef475c7ce8a06df32a",
 )
 ```
 
@@ -1031,6 +1031,13 @@ easy to miss:
   - swift_map's Apple example apps and XCFramework are the examples'
     (`examples/swift_map/…`), not `@isomer//swift_map/apple/applications`
     and `@isomer//swift_map/apple/xcframework`.
+- **Isomer's Swift SDKs isomer-6.4.2.5 (0.64): the wasm threads SDK gains
+  `import CxxStdlib` and signals.** Move the threads `swift.wasm_sdk` to its
+  line. Its toolset defines `_WASI_EMULATED_SIGNAL` and links
+  `-lwasi-emulated-signal`, so C and C++ that include `<signal.h>` or
+  `<csignal>` build there, and it carries the C++ standard library's Swift
+  overlay (`String` to `std.string` and back). The other bundles are
+  unchanged in what they give; isomer keeps them at isomer-6.4.2.4.
 - **Isomer's Swift SDKs isomer-6.4.2.4 (0.63): a wasm threads SDK, and
   downloads to a file.** Move `swift.android_sdk` and `swift.wasm_sdk` to its
   lines. It adds `swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz`

@@ -102,7 +102,9 @@ released as `isomer-6.4.2.N` (from .1), at
 `https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.N/<name>`.
 isomer registered isomer-6.4.2.1 in 0.56 and 0.57, isomer-6.4.2.2
 (its Android SDKs at API 23, "The SDKs' checks") from 0.58, and
-isomer-6.4.2.3, then isomer-6.4.2.4, in 0.63. .3: Swift's C++ interop on
+isomer-6.4.2.3, then isomer-6.4.2.4, in 0.63, and isomer-6.4.2.5's threads
+bundle from 0.64 (emulated signals and the CxxStdlib overlay in the threads
+SDK; the other bundles stay at .4). .3: Swift's C++ interop on
 wasm (the wasi-libc module map's cycle with libc++'s broken, libswiftCxx.a
 beside the static stdlib) and `NSLog` on Android (logcat) and wasm (standard
 error). .4: a third wasm bundle,
@@ -294,7 +296,7 @@ swift.wasm_sdk(
 )
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.5/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "…",
 )
 use_repo(swift, "swift_toolchain")
