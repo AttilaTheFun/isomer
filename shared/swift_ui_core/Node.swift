@@ -682,6 +682,7 @@ final class _EnvironmentStorage {
         lineSpacing = other.lineSpacing
         tracking = other.tracking
         opacity = other.opacity
+        disabledDimming = other.disabledDimming
         _isEnabled = other._isEnabled
         lineLimit = other.lineLimit
         lineRange = other.lineRange
@@ -891,6 +892,11 @@ public struct EnvironmentValues {
     var opacity: Double {
         get { _storage.opacity }
         set { _makeUnique(); _storage.opacity = newValue }
+    }
+    /// How much of `opacity` the `.disabled` modifiers above took.
+    var disabledDimming: Double {
+        get { _storage.disabledDimming }
+        set { _makeUnique(); _storage.disabledDimming = newValue }
     }
     var _isEnabled: Bool {
         get { _storage._isEnabled }
