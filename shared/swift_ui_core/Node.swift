@@ -632,6 +632,9 @@ final class _EnvironmentStorage {
     var lineSpacing: Double?
     var tracking: Double?
     var opacity: Double = 1
+    /// How much of `opacity` the `.disabled` modifiers above took (a Toggle's
+    /// label gives it back: Apple's keeps its colour and fades the switch).
+    var disabledDimming: Double = 1
     var _isEnabled: Bool = true
     var lineLimit: Int?
     var lineRange: ClosedRange<Int>?
@@ -686,6 +689,7 @@ final class _EnvironmentStorage {
         lineSpacing = other.lineSpacing
         tracking = other.tracking
         opacity = other.opacity
+        disabledDimming = other.disabledDimming
         _isEnabled = other._isEnabled
         lineLimit = other.lineLimit
         lineRange = other.lineRange
@@ -895,6 +899,11 @@ public struct EnvironmentValues {
     var opacity: Double {
         get { _storage.opacity }
         set { _makeUnique(); _storage.opacity = newValue }
+    }
+    /// How much of `opacity` the `.disabled` modifiers above took.
+    var disabledDimming: Double {
+        get { _storage.disabledDimming }
+        set { _makeUnique(); _storage.disabledDimming = newValue }
     }
     var _isEnabled: Bool {
         get { _storage._isEnabled }
@@ -1191,17 +1200,23 @@ private func _viewKindByCasts(_ view: any View) -> _ViewKind {
 
 nonisolated(unsafe) private var _viewKinds: [ObjectIdentifier: _ViewKind] = [:]
 
+/// A view built through its own `_makeView` (View.swift), opened to its
+/// type: what it is answers there, statically.
 @MainActor
 private func buildUnidentifiedNode(view: any View, ctx: inout BuildContext) -> RenderNode {
+    func make<V: View>(_ view: V) -> RenderNode {
+        withUnsafeMutablePointer(to: &ctx) { V._makeView(view: _GraphValue(view), inputs: _ViewInputs(context: $0)).node }
+    }
+    return make(view)
+}
+
+/// The build of a view that doesn't say what it is (`View`'s default
+/// `_makeView`): what it is is asked of its type, once.
+@MainActor
+func buildNodeByKind(view: any View, ctx: inout BuildContext) -> RenderNode {
     let kind = _viewKind(view)
     if kind.contains(.primitive), let primitive = view as? _PrimitiveView {
-        // Built-in views that don't say they build purely read or register
-        // runtime state: nothing around them is reused (Reuse.swift).
-        if !(kind.contains(.reusable) && primitive._buildIsPure(ctx)) {
-            Runtime.shared.markBuildVolatile(registersForFrame: Swift.type(of: primitive)._impureBuildRegistersForFrame)
-            _frameLogVolatile(view)
-        }
-        return primitive.makeNode(&ctx)
+        return buildPrimitive(primitive, ctx: &ctx)
     }
     // An app's own `Shape` (a `path(in:)` of its own): filled with the
     // foreground colour, as a bare `Circle()` is.
@@ -1209,20 +1224,7 @@ private func buildUnidentifiedNode(view: any View, ctx: inout BuildContext) -> R
         return shape.makeNode(&ctx)
     }
     if kind.contains(.multi), let multi = view as? _MultiView {
-        // A multi-view outside a stack container (e.g. an `if` at the top of
-        // a body). Zero children render as nothing; one renders direct;
-        // several overlap like an implicit ZStack.
-        let children = multi.childViews()
-        if children.count == 1 {
-            var sub = ctx.descend(children[0].suffix)
-            return buildNode(view: children[0].view, ctx: &sub)
-        }
-        let node = RenderNode(kind: .stack(.depth))
-        node.children = children.map { entry in
-            var sub = ctx.descend(entry.suffix)
-            return buildNode(view: entry.view, ctx: &sub)
-        }
-        return node
+        return buildMulti(multi, ctx: &ctx)
     }
 
     // Composite view: reuse last frame's subtree when nothing it depends on
@@ -1238,8 +1240,28 @@ func buildChildren(of view: any View, ctx: inout BuildContext) -> [RenderNode] {
     return result
 }
 
+/// A container's children from one of its content's views, through the
+/// view's own `_makeViewList` (View.swift), opened to its type.
 @MainActor
 func appendChildren(
+    of view: any View,
+    ctx: inout BuildContext,
+    into result: inout [RenderNode]
+) {
+    func list<V: View>(_ view: V) {
+        withUnsafeMutablePointer(to: &ctx) { context in
+            withUnsafeMutablePointer(to: &result) { nodes in
+                _ = V._makeViewList(view: _GraphValue(view), inputs: _ViewListInputs(context: context, nodes: nodes))
+            }
+        }
+    }
+    list(view)
+}
+
+/// The children of a view that doesn't say what it stands for (`View`'s
+/// default `_makeViewList`): what it is is asked of its type, once.
+@MainActor
+func appendChildrenByKind(
     of view: any View,
     ctx: inout BuildContext,
     into result: inout [RenderNode]
@@ -1329,4 +1351,22 @@ private func _modifiedParts(_ view: any View) -> [(String, any View)]? {
         return parts.map { ($0.0, _EnvironmentModifier(child: $0.1, descend: environment.descend, transform: environment.transform)) }
     }
     return nil
+}
+
+/// A multi-view outside a stack container (e.g. an `if` at the top of a
+/// body). Zero children render as nothing; one renders direct; several
+/// overlap like an implicit ZStack.
+@MainActor
+func buildMulti<M: _MultiView>(_ multi: M, ctx: inout BuildContext) -> RenderNode {
+    let children = multi.childViews()
+    if children.count == 1 {
+        var sub = ctx.descend(children[0].suffix)
+        return buildNode(view: children[0].view, ctx: &sub)
+    }
+    let node = RenderNode(kind: .stack(.depth))
+    node.children = children.map { entry in
+        var sub = ctx.descend(entry.suffix)
+        return buildNode(view: entry.view, ctx: &sub)
+    }
+    return node
 }

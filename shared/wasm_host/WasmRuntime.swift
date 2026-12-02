@@ -27,6 +27,14 @@ public typealias WasmScalar = SwiftFFIScalar
 /// render ABI. The engine binds each to its own linear memory; the values here
 /// are already materialized (the engine reads `(ptr, len)` out of guest memory
 /// before invoking `onRenderTree` / `onLog`), so this surface is engine-neutral.
+///
+/// Which thread calls them is the engine's: `WasmKitRuntime` calls each on
+/// the thread that called into the guest (the main thread, as hosts drive
+/// it), but `MixedWasmKitRuntime` runs its guest on a thread of its own and
+/// calls `epochMillis` there, for speed (the rest it hands to the main
+/// thread). So `epochMillis` must be callable from any thread: one that
+/// asserts the main queue, or is a `@MainActor` closure, traps under the
+/// mixed runtime.
 public struct WasmHostImports {
     /// The reactor pushed a fresh serialized render tree (tree.proto).
     public var onRenderTree: ([UInt8]) -> Void
@@ -99,11 +107,62 @@ public protocol WasmRuntime: AnyObject {
     /// the host's scheduled render, which a frame already built since may
     /// have made empty.
     func renderPending()
+
+    /// Lets go of the feature: the host calls nothing on it after this. For
+    /// an engine that holds what a process has one of (mixed mode's native
+    /// part, `MixedWasmKitRuntime`), so the next engine made can have it:
+    /// `WasmFeatureRuntime` releases the running engine before making the
+    /// next on a reload. Engines with nothing of the kind do nothing (the
+    /// default); they let go of everything when they are deinitialized.
+    func release()
 }
 
 extension WasmRuntime {
     public func pumpGuestJobs() {}
     public func renderPending() { _ = try? call("iso_hot_render", []) }
+    public func release() {}
+}
+
+/// An engine that can run a feature linked as a side module over a runtime
+/// module (docs/side_modules.md): `launch` starts the runtime module, then
+/// `loadSideModule` places the feature in its memory and table and runs its
+/// constructors, before the feature starts (`iso_hot_start`).
+/// `WasmKitRuntime` (interpreted) and `MixedWasmKitRuntime` (mixed mode) are
+/// two.
+@MainActor
+public protocol WasmSideModuleRuntime: WasmRuntime {
+    /// Loads `wasm`, a side module, over the launched runtime module.
+    func loadSideModule(wasm: [UInt8]) throws
+}
+
+/// The runtime module a host runs side-module features over (a bundle of
+/// kind `.sideModule(runtime:)`), given to `WasmFeatureRuntime` (and the
+/// views over it) once: its name, which a side module's bundle names; where
+/// its bytes are; and the engine to make for each launch.
+///
+/// A side module can't be unloaded, so each bundle loaded (a reload too) is
+/// a new engine with the runtime module launched again in it, and only the
+/// side module differs. The engine modules make the usual ones:
+/// `WasmRuntimeModule.interpreted(…)` (IsomerWasmKitRuntime) and
+/// `.mixed(…)` (IsomerMixedRuntime: native code while the process's native
+/// part is free, interpreted otherwise).
+public struct WasmRuntimeModule {
+    /// The runtime build's name: a side module's bundle names the runtime
+    /// module it was linked against (`.sideModule(runtime:)`).
+    public var name: String
+    /// Where the runtime module's bytes are: read at each launch, not kept.
+    public var source: WasmModuleSource
+    /// Makes the engine for one launch, after the running engine was
+    /// released (so one holding what a process has one of finds it free).
+    public var makeEngine: @MainActor () -> any WasmSideModuleRuntime
+
+    public init(
+        name: String, source: WasmModuleSource, engine: @escaping @MainActor () -> any WasmSideModuleRuntime
+    ) {
+        self.name = name
+        self.source = source
+        self.makeEngine = engine
+    }
 }
 
 /// The engine registration point: the host app picks the wasm engine once

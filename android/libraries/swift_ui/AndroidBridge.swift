@@ -74,6 +74,15 @@ package protocol AndroidHost {
     /// A timed job (`Task.sleep`) is waiting: call `nativeRunMainJobs` on
     /// the runtime's thread after `milliseconds`, when it will be due.
     func scheduleMainJobsAfter(milliseconds: Int32)
+    /// The app's window as it is on screen, a PNG (`IsomerScreenshot`);
+    /// empty when it can't be taken.
+    func captureScreen() async -> [UInt8]
+    /// A value the host holds, read now (HostBridge's `hostValue`:
+    /// "pasteboard", "package.installed:<id>"…); empty for none.
+    func hostValue(key: String) -> String
+    /// Something the host does and answers when done (HostBridge's
+    /// `hostRequest`: "package.install"…).
+    func hostRequest(key: String, value: String) async -> String
 }
 
 /// The active host, installed by `nativeStart`. The generated foreign proxy
@@ -443,6 +452,13 @@ package func nativeSetScenePhase(phase: String) {
 @ExportedFunction
 package func nativeOpenURL(url: String) {
     Runtime.shared.openURL(external: url)
+}
+
+/// The device was shaken (ShakeDetector.kt, listening while a view has the
+/// Isomer module's `.onShake`).
+@ExportedFunction
+package func nativeShake() {
+    Runtime.shared.deviceShaken()
 }
 
 /// Edge overscroll distance (logical points) for the native scroller `path`.

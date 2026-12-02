@@ -69,7 +69,7 @@ import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, threadi
 ISOMER = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLES = os.path.join(ISOMER, "examples")
 APPS = {
-    "storybook": {"name": "Storybook", "bundle": "com.LoganShire.IsomerStorybook"},
+    "storybook": {"name": "Storybook", "bundle": "com.LoganShire.Storybook"},
 }
 # The Storybook compiled against Isomer's frameworks (iPhone only; a test,
 # not released): every story shot again and set beside the Storybook's own,
@@ -221,6 +221,19 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
         os.replace(again, path)
         if same:
             return
+
+
+def drawn_below_status_bar(path):
+    """Whether a phone's picture shows anything under its status bar: not
+    the black of an app that hasn't drawn yet (Pillow; True without it)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return True
+    with Image.open(path) as image:
+        width, height = image.size
+        darkest, brightest = image.convert("L").crop((0, height // 10, width, height - height // 10)).getextrema()
+    return brightest > 40
 
 
 def wait_until(check, seconds):
@@ -603,7 +616,18 @@ class LocalSimulator:
         sh(["xcrun", "simctl", "io", self.udid, "screenshot", "--mask=black", path])
 
     def control(self, app):
-        control = os.path.join(tempfile.mkdtemp(prefix=f"proof-ios-{app}-"), "control")
+        """The control file in the app's own data container (simctl's
+        get_app_container), which the app reads relative to its home: the
+        same on a Mac's simulator and agent-sim's phone, whose apps see the
+        host's other paths differently."""
+        bundle = ISOMER_STORYBOOK["bundle"] if app == "storybook-isomer" else APPS[app]["bundle"]
+        home = sh(["xcrun", "simctl", "get_app_container", self.udid, bundle, "data"]).stdout.strip()
+        relative = f"tmp/proof-{app}-control"
+        control = os.path.join(home, relative)
+        os.makedirs(os.path.dirname(control), exist_ok=True)
+        for stale in (control, control + ".shown"):
+            if os.path.exists(stale):
+                os.remove(stale)
 
         def request(story):
             with open(control, "w") as file:
@@ -612,7 +636,7 @@ class LocalSimulator:
         def shown():
             path = control + ".shown"
             return open(path).read().strip() if os.path.exists(path) else None
-        return control, request, shown
+        return relative, request, shown
 
 
 def here_simulator():
@@ -664,9 +688,22 @@ def ios(review, story_list, builds):
                 simulator.terminate(other["bundle"])
             simulator.launch(bundle, {**HELD_ENVIRONMENT, **environment})
             time.sleep(wait)
+            # Drawn first: an agent-sim phone can take longer than `wait`
+            # to draw a fresh launch, and its black screen is as steady as
+            # any (nine of a proof's stories were pictured black).
+            wait_until(lambda: (simulator.screenshot(path), drawn_below_status_bar(path))[1], 40)
             steady_shot(simulator.screenshot, path)
 
+        # On agent-sim's phones (Linux), a story opened in place can lose its
+        # large title (the Confirmation dialog story did, every time), while
+        # one launched is always right: each story launched there, as 0.62
+        # did. A Mac's simulator opens them in place; PROOF_IN_PLACE=1 asks
+        # for it anywhere.
+        in_place = sys.platform == "darwin" or os.environ.get("PROOF_IN_PLACE") == "1"
+
         def switcher(app):
+            if not in_place:
+                return None
             control, request, shown = simulator.control(app)
             return Switcher(start=lambda path: launcher(app, {"ISO_STORYBOOK_CONTROL": control}, 5, path),
                             request=request, shown=shown, shoot=simulator.screenshot)

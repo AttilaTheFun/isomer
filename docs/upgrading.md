@@ -1,0 +1,42 @@
+# Upgrading
+
+What a consumer may need to change from one release to the next: renamed or
+re-ordered parameters, new enum cases, and changed behaviour. Additions that
+need nothing from you are in each release's notes, not here.
+
+## From 0.61 to 0.62 and 0.63
+
+- **Kotlin's `WasmView` takes `treeState` third:** `WasmView(provider, modifier,
+  treeState, ffiPrefix, dependencies, …)`. A call that passed `ffiPrefix`
+  positionally now passes it as `treeState` and doesn't compile: name it
+  (`ffiPrefix = …`).
+- **`WasmServiceBundle`'s primary constructor is `(label, module, assets,
+  sideModuleOf)`**, `module` a `WasmModuleSource` (`Bytes`, `File`, or `Asset`,
+  read in place by the engine). Its `wasm` getter gives a `Bytes` or `File`
+  source's bytes and throws for an `Asset`, which has none on the JVM side.
+- **`MixedRuntimeError` has two new cases:** `released` (the runtime was
+  released while a call waited) and `handOverTimedOut` (the next runtime
+  waited too long for the native part). A `switch` over it needs them, or a
+  `default`.
+- **`isomer_android_app` and `isomer_android_aar` package Swift libraries'
+  resources themselves** (each library's `data`, `.lproj` folders included),
+  and always declare `<name>_assets` and `<name>_swift_resources`. Remove any
+  rule of your own that did this, or the files are packaged twice, and don't
+  declare targets with those names beside the app.
+- **The hot-reload server listens on `127.0.0.1` by default.** A phone or an
+  emulator that isn't on the same host reaches it only with `--host=` (or
+  `ISO_HOT_RELOAD_HOST`), for example `--host=0.0.0.0` on a trusted network.
+- **Building Apple targets on Linux** takes Xcode 27.2's SDK archive and
+  Swift 6.4.2 (0.63).
+- **The wasm threads bundle is registered again** (isomer-6.4.2.4): a threads
+  SDK you pinned yourself in 0.62 can go.
+
+## From 0.63 to 0.64
+
+- **The wasm threads bundle is isomer-6.4.2.5's:** move a threads
+  `swift.wasm_sdk` you pinned to its URL and sha256 (README, "Isomer's Swift
+  SDKs"). It adds `import CxxStdlib` and emulated signals; nothing that
+  built with isomer-6.4.2.4's needs changing.
+
+From 0.64 on, each release's notes end with an "Upgrading" section for its
+own changes, and this page gathers them.

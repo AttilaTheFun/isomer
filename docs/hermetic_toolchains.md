@@ -100,8 +100,20 @@ Each a swift.org 6.4.2 SDK with the family switched in, in two variants:
 
 released as `isomer-6.4.2.N` (from .1), at
 `https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.N/<name>`.
-isomer registered isomer-6.4.2.1 in 0.56 and 0.57, and isomer-6.4.2.2
-(its Android SDKs at API 23, "The SDKs' checks") since 0.58.
+isomer registered isomer-6.4.2.1 in 0.56 and 0.57, isomer-6.4.2.2
+(its Android SDKs at API 23, "The SDKs' checks") from 0.58, and
+isomer-6.4.2.3, then isomer-6.4.2.4, in 0.63, and isomer-6.4.2.5's threads
+bundle from 0.64 (emulated signals and the CxxStdlib overlay in the threads
+SDK; the other bundles stay at .4). .3: Swift's C++ interop on
+wasm (the wasi-libc module map's cycle with libc++'s broken, libswiftCxx.a
+beside the static stdlib) and `NSLog` on Android (logcat) and wasm (standard
+error). .4: a third wasm bundle,
+`swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz`
+(wasm32-unknown-wasip1-threads: Swift 6.4.2 with swiftlang/swift#92018's
+multi-threaded Concurrency, libc++ with threads and WebAssembly exceptions;
+plain, no ICU; isomer registers it beside the wasm SDK, `threads = True`,
+and builds and tests its threaded reactors with it), and `URLSession`'s downloads written to a file as they
+arrive (IsomerFoundation's `HTTPTransport.download(_:to:)`).
 
 - **Minimum**: the Android SDKs' is API 23, swift.org's: every library in
   them is compiled for `<arch>-unknown-linux-android23` (from
@@ -130,6 +142,23 @@ isomer registered isomer-6.4.2.1 in 0.56 and 0.57, and isomer-6.4.2.2
   FoundationXML, and, on Android, curl, libxml2 and OpenSSL, which only
   corelibs' FoundationNetworking used. The Android SDKs' dynamic resources
   stay swift.org's: rules_swift links Swift statically.
+- **What `import Foundation` links**: a library that imports nothing of
+  Isomer's but Foundation still links some of Isomer's modules, because the
+  SDK's Foundation is built on them, as Apple's is on its neighbours:
+  - CoreGraphics, which Foundation re-exports (`CGFloat`, `CGPoint`…);
+  - Combine, whose `ObservableObject` and `Published` Foundation names;
+  - IsomerFoundation (the host's network transports and UserDefaults' store)
+    and IsomerDispatchTime (Dispatch's time types), folded into Foundation's
+    own archive;
+  - in the -i18n SDKs, IsomerFoundationInternationalization (and through it
+    swift-foundation's FoundationInternationalization and the SDK's ICU).
+
+  That is the SDK's Foundation itself, not an app's Isomer: a library on
+  these SDKs links them whether or not the app uses Isomer's SwiftUI, and
+  `--config=android_release`'s linker drops what of them nothing reaches. A
+  library that must link only the toolchain's runtime imports neither
+  Foundation nor anything that imports it (FoundationEssentials stays
+  swift-foundation's own, with no Isomer modules beneath it).
 
 ## The SDKs' checks (0.58)
 
@@ -238,18 +267,87 @@ has them with their checksums):
 ```starlark
 # If you build for Android:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "…",
 )
 # If you build for the web:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
 )
 ```
 
 and the `-i18n` URL (with its own sha256) if the app formats dates or
 numbers. An app that builds for Android alone registers no wasm SDK.
+
+### WebAssembly with threads
+
+A reactor whose code needs threads (C++ with `std::thread`, Swift's
+Concurrency on guest threads) builds for wasm32-unknown-wasip1-threads with
+the threads SDK. A root registers it beside the plain one, `threads = True`,
+and registers its host's two threads toolchains, as isomer's own
+MODULE.bazel does:
+
+```starlark
+swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "…",
+)
+swift.wasm_sdk(
+    threads = True,
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.5/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "…",
+)
+use_repo(swift, "swift_toolchain")
+
+register_toolchains(
+    # A Mac host (`_xcode`); on Linux, `_ubuntu24.04` or `_ubuntu24.04-aarch64`.
+    "@swift_toolchain//:cc_toolchain_wasm32_threads_xcode",
+    "@swift_toolchain//:swift_toolchain_wasm32_threads_xcode",
+)
+```
+
+A reactor is a `swift_binary` built for isomer's threads platform:
+
+```starlark
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("@isomer//swift_ffi/rules:swift_wasm_reactor.bzl", "transition_binary")
+
+swift_binary(
+    name = "feature_threads_reactor",
+    linkshared = True,
+    linkopts = [
+        # Wasi-threads' memory: shared, imported and exported, with a
+        # maximum. Then the reactor's exports (the single-threaded
+        # reactor's: examples/wasm/tap_counter_feature/BUILD.bazel lists
+        # them all) and a stack for each thread.
+        "-Xlinker", "--import-memory", "-Xlinker", "--export-memory",
+        "-Xlinker", "--shared-memory", "-Xlinker", "--max-memory=268435456",
+        "-Xlinker", "--export=_initialize",
+        "-Xlinker", "-z", "-Xlinker", "stack-size=16777216",
+    ],
+    deps = [":feature_lib"],
+    tags = ["manual"],
+)
+
+transition_binary(
+    name = "feature_threads.wasm",
+    binary = ":feature_threads_reactor",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1-threads",
+)
+```
+
+What the SDK's toolset gives every compile there, so a target asks for none
+of it: atomics, bulk memory, POSIX threads and local-exec TLS; C++ exceptions
+(WebAssembly's, the standard proposal); libunwind at the link; and, from
+isomer-6.4.2.5, emulated signals
+(`_WASI_EMULATED_SIGNAL`, `-lwasi-emulated-signal`) and the C++ standard
+library's Swift overlay (`import CxxStdlib`: `String` to `std.string` and
+back). It runs on an engine with WASI Threads and exception handling
+(WasmKit's, `WasmKitRuntime` with threads). The threads SDK is plain (no
+ICU): a reactor that formats dates or numbers needs an i18n threads SDK,
+which isn't built yet.
 
 After changing an SDK's URL (or upgrading Isomer or rules_swift), a build
 that kept its output base may report a module "defined in both" (`module
@@ -327,7 +425,10 @@ consumer.
   same apps with no other change. rules_swift's `swift` extension takes its
   tags from the root module only, so until then the consumer's own block
   registers the SDKs.
-- **The threads SDK** follows Swift 6.5 (TODO.md, "wasi-threads").
+- **The threads SDK** is isomer-6.4.2.4's third wasm bundle (Swift 6.4.2
+  with swiftlang/swift#92018 patched in), registered beside the wasm SDK
+  (`swift.wasm_sdk(threads = True, …)`) since 0.63; it builds over
+  swift.org's own once 6.5 has one (TODO.md, "wasi-threads").
 - **swift-collections inside the SDK under its own module names**: an app
   that builds swift-collections itself would see two. Private names in the
   SDK (as swift.org's `_FoundationCollections`) are the likely answer.

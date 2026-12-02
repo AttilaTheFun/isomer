@@ -89,6 +89,43 @@ stories, before and after.
    identical-expansion check, and the expansion's helpers live in the binding
    module the SDK rework creates.
 
+## Embedded Swift: a kernel without reflection, then an e-ink host
+
+Embedded Swift as a platform, starting with an e-ink reader on an ESP32-C3
+(RISC-V, about 400 KB of RAM, a 160 MHz core; Embedded Swift builds for it
+through ESP-IDF). Isomer's core as it is won't compile there: Embedded Swift
+has no reflection (`Mirror`), no unspecialized generics, few existentials
+(`AnyView`, the type-erased view boxes, `Any`-typed state slots), no
+metatype-keyed lookups (the environment's keys), and no Foundation or
+Observation. Most of what it rules out is also what the allocation work
+above measures as cost, so the work is shared: static dispatch, no boxing,
+no reflection and fewer heap objects per view per frame speed up every
+platform. What it adds is code size (every generic specialized), which the
+web, where the wasm is downloaded, has to measure.
+
+Apple's interface keeps what can't be embedded (`AnyView`, `ObservableObject`
+and Combine, any value in the environment), so it is a layering, not a
+replacement, much as Apple's SwiftUI stands on its own SwiftUICore: a
+**fast core that compiles for Embedded Swift** (layout, the diff, state
+storage, the tree and its wire format, and every view and modifier that can
+be written without what Embedded Swift lacks) under the **full SwiftUI
+interface** for every other platform, built on that core, with the
+compatibility unmodified apps need. As much as possible goes in the core,
+as long as it costs neither the full interface's compatibility nor its
+speed; 0.62's split of SwiftUI's interface from its implementation is where
+the line is drawn.
+
+1. **The measure** (after 0.62): the core compiled with Embedded Swift
+   (`-enable-experimental-feature Embedded`, `riscv32-none-none-eabi`) in a
+   container, its errors sorted by kind. That sizes the rest. Check
+   `KeyPath` and Observation's registrar early: `@Observable` stands on both.
+2. **The kernel, a piece at a time**, each benchmarked with the headless
+   Storybook on desktop before and after, with the arena and interned paths
+   above.
+3. **An e-ink host on the ESP32-C3**: the display's controller over SPI,
+   frames as 1- or 2-bit framebuffers with partial-refresh regions, buttons
+   as input, a simple executor for `.task` and the frame loop.
+
 ## Research: running an app's own Apple build on Android
 
 A mode for apps whose source isn't available, or that build with another
@@ -118,6 +155,36 @@ unencrypted builds import (the Storybook's iPhone app, Visor, Reviews), by
 library (SwiftUI, Foundation, libswiftCore, libobjc, libSystem), and count
 how many Isomer already provides under the same mangled names. That turns
 "theoretically possible" into a number. After 0.62.
+
+## Dispatch, for apps as they are
+
+Isomer's own code, its examples and its advice use Swift Concurrency
+(`Task`, actors, `@MainActor`), not `DispatchQueue`, and that stays the
+answer for new code. But Isomer's aim is an app's iOS source building for
+the other platforms as it is, and real apps and the libraries they take
+(gRPC callback queues, database executors) use Dispatch. Where it stands:
+
+- **Apple's platforms:** Apple's Dispatch.
+- **Android, Linux and Windows:** the toolchain's libdispatch, whose main
+  queue each host drains (on Android the main looper watches its wake
+  handle), so a library's `DispatchQueue.main.async` runs there.
+- **The web (wasm):** none (`#if canImport(Dispatch)`). Until there is one,
+  code that must build for the web moves its queues to actors and tasks.
+
+The plan, in two steps:
+
+1. **`DispatchQueue` over the host's event loop on single-threaded wasm**:
+   Dispatch's interface (serial and concurrent queues, `async`, `asyncAfter`,
+   groups, work items, `DispatchQueue.main`), its work run on the one thread
+   in order, from the same loop that runs Swift Concurrency's jobs.
+   Concurrency in name only, as a single-threaded reactor has, but the same
+   source builds.
+2. **libdispatch on the threaded wasm target** once Isomer's Swift SDKs
+   have one (wasm32-wasip1-threads, with Swift 6.5's threads support, carried
+   in Isomer's 6.4.2 SDK build ahead of it): queues on the guest's threads,
+   as on Android.
+
+Not started.
 
 ## Also open
 
