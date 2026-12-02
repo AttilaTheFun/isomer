@@ -479,6 +479,14 @@ extension Toggle: _PrimitiveView {
             return makeStyledNode(custom, ctx: &ctx)
         }
         var sub = ctx.descend("toggle")
+        // Disabled, Apple's Toggle keeps its label's colour and draws the
+        // switch disabled: the label gets back what `.disabled` dimmed, and
+        // the switch is told (each renderer's own disabled switch).
+        let enabled = ctx.env.isEnabled
+        if !enabled, sub.env.disabledDimming > 0 {
+            sub.env.opacity /= sub.env.disabledDimming
+            sub.env.disabledDimming = 1
+        }
         let labelNode = buildNode(view: label, ctx: &sub)
 
         // Canonical semantic node: component systems render the platform's
@@ -486,7 +494,7 @@ extension Toggle: _PrimitiveView {
         // chrome expansion (ChromeExpansion.swift).
         let binding = isOn
         let spec = HostViewSpec(
-            id: ctx.path, kind: "toggle", params: [:],
+            id: ctx.path, kind: "toggle", params: enabled ? [:] : ["disabled": "1"],
             value: binding.wrappedValue ? "1" : "0", options: [],
             onChange: { binding.wrappedValue = $0 == "1" })
         let toggle = RenderNode(kind: .hostView(spec))
