@@ -103,7 +103,11 @@ def _clear_minimum_os_impl(settings, attr):
 
 _clear_minimum_os = transition(
     implementation = _clear_minimum_os_impl,
-    inputs = _CHANGED + LIBRARY_EVOLUTION_INPUTS + [_IN_APP, _APP_CONFIGURATION],
+    inputs = _CHANGED + [
+        setting
+        for setting in LIBRARY_EVOLUTION_INPUTS
+        if setting not in _CHANGED
+    ] + [_IN_APP, _APP_CONFIGURATION],
     outputs = _CHANGED + [_APP_CONFIGURATION],
 )
 
