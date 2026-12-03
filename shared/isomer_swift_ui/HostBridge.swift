@@ -158,13 +158,23 @@ public protocol HostBridge {
     /// A value the host holds, read synchronously ("pasteboard": the system
     /// clipboard's text); nil where it has none or can't say. Default: nil.
     func hostValue(_ key: String) -> String?
+    /// The app's window as it is on screen, a PNG (the Isomer module's
+    /// `IsomerScreenshot.capture()`); nil where the host can't take one.
+    /// Default: nil.
+    func captureScreenshot() async -> [UInt8]?
+    /// Something the host does and answers when it is done ("package.install":
+    /// an app installed from a file, the Isomer module's `AppPackages`); nil
+    /// where the host does no such thing. Default: nil.
+    func hostRequest(_ key: String, _ value: String) async -> String?
 }
 
 extension HostBridge {
     public func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    public func captureScreenshot() async -> [UInt8]? { nil }
     public func registerImage(_ source: String, bytes: [UInt8]) {}
+    public func hostRequest(_ key: String, _ value: String) async -> String? { nil }
     /// "env:<NAME>" is the process's environment variable (the runtime's
     /// debug switches: ISO_FRAME_LOG, ISO_RENDER_LOG, ISO_VERIFY_PARTIAL,
     /// ISO_PARTIAL), set on Android from the launch intent's ISO_ extras;

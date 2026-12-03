@@ -105,7 +105,9 @@ func runChecked(_ arguments: [String], in directory: String? = nil, capture: Boo
 func fetch(_ url: String) throws -> String {
     guard let parsed = URL(string: url) else { throw ToolFailure("not a URL: \(url)") }
     if parsed.isFileURL { return try String(contentsOf: parsed, encoding: .utf8) }
-    return try runChecked(["curl", "-fsSL", "--retry", "3", url], capture: true)
+    // Every error retried, with a pause: github.com's release downloads have
+    // answered a job with HTTP 618, which curl's --retry alone doesn't retry.
+    return try runChecked(["curl", "-fsSL", "--retry", "5", "--retry-all-errors", "--retry-delay", "10", url], capture: true)
 }
 
 /// A path made absolute against the directory `bazel run` was started in.

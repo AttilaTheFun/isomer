@@ -1,0 +1,12 @@
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+
+# Frame times of the examples' headless Storybook, one build against another,
+# from the render log's build and render times (HeadlessFrames.swift says how
+# to build the binaries it compares).
+#   bazel run //tools/bench/headless_frames -- base=/tmp/storybook_base new=/tmp/storybook_new
+swift_binary(
+    name = "headless_frames",
+    srcs = glob(["*.swift"]),
+    module_name = "HeadlessFrames",
+    deps = ["@swift_argument_parser//:ArgumentParser"],
+)

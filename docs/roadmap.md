@@ -62,7 +62,9 @@ Its phases:
 Retain, release, deallocation and malloc were about a fifth of an Android
 profile's samples in a downstream app on 0.58. Each step is measured with
 the headless Storybook (whole and partial frames, `-c opt`) against the same
-stories, before and after.
+stories, before and after: tools/bench/headless_frames runs two builds
+through the same workloads, rotated round by round, from the render log's
+build and render times.
 
 1. **`borrowing` and `consuming` on the hot paths** (tried for 0.61:
    neutral, 0.98–1.03 of the time before). The copies the compiler made were
@@ -155,6 +157,36 @@ unencrypted builds import (the Storybook's iPhone app, Visor, Reviews), by
 library (SwiftUI, Foundation, libswiftCore, libobjc, libSystem), and count
 how many Isomer already provides under the same mangled names. That turns
 "theoretically possible" into a number. After 0.62.
+
+## Dispatch, for apps as they are
+
+Isomer's own code, its examples and its advice use Swift Concurrency
+(`Task`, actors, `@MainActor`), not `DispatchQueue`, and that stays the
+answer for new code. But Isomer's aim is an app's iOS source building for
+the other platforms as it is, and real apps and the libraries they take
+(gRPC callback queues, database executors) use Dispatch. Where it stands:
+
+- **Apple's platforms:** Apple's Dispatch.
+- **Android, Linux and Windows:** the toolchain's libdispatch, whose main
+  queue each host drains (on Android the main looper watches its wake
+  handle), so a library's `DispatchQueue.main.async` runs there.
+- **The web (wasm):** none (`#if canImport(Dispatch)`). Until there is one,
+  code that must build for the web moves its queues to actors and tasks.
+
+The plan, in two steps:
+
+1. **`DispatchQueue` over the host's event loop on single-threaded wasm**:
+   Dispatch's interface (serial and concurrent queues, `async`, `asyncAfter`,
+   groups, work items, `DispatchQueue.main`), its work run on the one thread
+   in order, from the same loop that runs Swift Concurrency's jobs.
+   Concurrency in name only, as a single-threaded reactor has, but the same
+   source builds.
+2. **libdispatch on the threaded wasm target** once Isomer's Swift SDKs
+   have one (wasm32-wasip1-threads, with Swift 6.5's threads support, carried
+   in Isomer's 6.4.2 SDK build ahead of it): queues on the guest's threads,
+   as on Android.
+
+Not started.
 
 ## Also open
 
