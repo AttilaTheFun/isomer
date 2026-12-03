@@ -1,5 +1,6 @@
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//foundation:defs.bzl", "in_app_configuration")
 
 # Marks the repository root as a Bazel package. rules_jvm_external reads the
 # Maven lock file via its label (`//:rules_android_maven_install.json`, isomer's
@@ -181,6 +182,38 @@ string_flag(
 label_flag(
     name = "swift_protobuf",
     build_setting_default = "@swiftpkg_swift_protobuf//:SwiftProtobuf",
+    visibility = ["//visibility:public"],
+)
+
+# The flag's SwiftProtobuf as Isomer's package's modules and messages reach
+# it. On Apple's platforms the package's modules that Apple's SwiftUI links
+# beside its own (tree views: //shared/isomer_swift_ui:beside_own_swift_ui)
+# are built in a configuration of their own, and what they depend on is
+# built there too: an app that links SwiftProtobuf itself, statically, would
+# link two builds of it. With
+#
+#   build --@isomer//:swift_protobuf=//third_party:SwiftProtobuf
+#   build --@isomer//:swift_protobuf_in_app_configuration
+#
+# this target is built in the app's own configuration (the one the package's
+# modules were reached from), and so is the app's SwiftProtobuf: one build,
+# linked once. Off by default: an app whose code reaches Isomer's package
+# from more than one configuration (a SwiftPM package of its own at an older
+# minimum OS that imports Isomer's modules, say) would then build the
+# package once for each, which the configuration of their own exists to
+# prevent. It needs the package taken by revision, as apps take it, whose
+# manifest's SwiftProtobuf is this target (MODULE.bazel); a package taken by
+# path (isomer's own graph, the examples') keeps its manifest's too, in the
+# package's configuration.
+bool_flag(
+    name = "swift_protobuf_in_app_configuration",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
+in_app_configuration(
+    name = "package_swift_protobuf",
+    actual = ":swift_protobuf",
     visibility = ["//visibility:public"],
 )
 

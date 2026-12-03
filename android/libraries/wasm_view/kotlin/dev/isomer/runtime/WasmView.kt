@@ -12,8 +12,9 @@ package dev.isomer.runtime
 // The reactor's render tree is the tree.proto the native path also emits, so the
 // only wasm-specific glue is (1) launching the reactor with a bundle's bytes
 // and (2) routing node events back to the reactor via `WasmEngine.event`
-// (IsoEventRouter). Feature-flag / analytics DI is answered natively through
-// the `WasmEngineCallbacks` (the swift_ffi dependency transport).
+// (its tree state's events: IsoEventRouter for the app's own tree).
+// Feature-flag / analytics DI is answered natively through the
+// `WasmEngineCallbacks` (the swift_ffi dependency transport).
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,28 +38,43 @@ import kotlinx.coroutines.isActive
 
 /**
  * Embed a wasm feature. [provider] supplies the initial bundle (a packaged
- * asset) and any newer bundles (a dev hot-reload shadow / dynamic delivery);
+ * asset) and any newer bundles (a dev hot-reload shadow / dynamic delivery):
+ * reactors, or side modules over [runtimeModule];
  * [ffiPrefix] + [dependencies] are the APP's swift_ffi dependency table
  * (opaque to this view — keys, ordinals, and blob dispatchers belong to the
  * app), injected into the feature's `dependencies` dictionary. With them
  * goes Foundation's networking (WasmNetworkHosts: URLSession's HTTP and
  * WebSockets on Android's), unless the app injects its own under those keys.
+ *
+ * [treeState] is the tree the reactor draws into: the app's own
+ * (ComposeTreeState) for a whole-app WasmView, or one of its own
+ * (`remember { IsoTreeState() }`) for a page inside an app that draws a tree
+ * too (a compiled Isomer app's host view), whose tree and taps it then
+ * leaves alone.
  */
 @Composable
 fun WasmView(
     provider: WasmBundleProvider,
     modifier: Modifier = Modifier,
+    treeState: IsoTreeState = ComposeTreeState,
     ffiPrefix: String? = null,
     dependencies: List<WasmDependency> = emptyList(),
-    // Init-threading A/B (benchmark): move the reactor instantiate + first
-    // render off the main thread (see the threading note below — create-off-
-    // main / drive-on-main is safe; Compose snapshot state accepts writes
-    // from any thread). Default stays the simple all-on-main model.
-    offMainInit: Boolean = false,
+    // The reactor's launch (parse, `_initialize`, first render) off the main
+    // thread, handed back to it (see the threading note below: created off
+    // main, driven on main; Compose snapshot state accepts writes from any
+    // thread), so opening a page doesn't drop the app's frames. False runs
+    // it all on the main thread, as before 0.64.
+    offMainInit: Boolean = true,
     // The engine seam (Apple's WasmRuntimeRegistry, as a parameter): default
     // WasmKit; an app may pass a factory of its own.
     engineFactory: (ByteArray, WasmEngineCallbacks, String?, List<WasmDependency>) -> WasmEngine =
         { w, h, prefix, deps -> WasmKitRuntime(w, h, prefix, deps) },
+    // The runtime module the provider's side-module bundles run over
+    // (docs/side_modules.md), given once; a reload launches it again with
+    // the new side module. Those bundles, and any whose module is a file or
+    // an asset (read by the engine's Swift, not the JVM), run on WasmKit
+    // (`WasmKitRuntime`); reactors in memory go to [engineFactory], as before.
+    runtimeModule: WasmRuntimeModule? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -82,9 +98,9 @@ fun WasmView(
     // runs on the MAIN thread: the tree callback writes Compose state and events
     // call straight into the reactor, no marshaling. The one heavy, one-time cost
     // is instantiating the reactor (parse + `_initialize` + first render),
-    // inline on the main thread, which keeps the model dead simple (one
-    // thread, no handoff); `offMainInit` moves it to Dispatchers.Default for a
-    // comparison (the engine is only ever driven on the main thread afterward).
+    // done on Dispatchers.Default by default (`offMainInit`) and handed to the
+    // main thread, which alone drives the engine afterward; `offMainInit =
+    // false` keeps it inline on the main thread.
     val holder = remember { object { var runtime: WasmEngine? = null } }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     // Foundation's networking (WasmNetworkHosts) joins the app's table for a
@@ -103,7 +119,7 @@ fun WasmView(
                 // apply to the retained UNode tree so only changed views
                 // recompose (the first patch is a full root op).
                 val t0 = if (WasmPerf.on) System.nanoTime() else 0L
-                ComposeTreeState.applyPatch(tree)
+                treeState.applyPatch(tree)
                 if (WasmPerf.on) WasmPerf.patch(System.nanoTime() - t0, tree.size)
             }
             // The guest's "render again soon" (an animation's next frame, a
@@ -142,16 +158,41 @@ fun WasmView(
         holder.runtime?.setColorScheme(darkTheme)
     }
 
-    // Node events go straight to THIS reactor on the main thread while alive.
+    // The parsed modules (WasmKitModules) are kept while a WasmView lives,
+    // dropped with the last one and when the system trims the app's memory.
     DisposableEffect(Unit) {
-        val previous = IsoEventRouter.sink
-        IsoEventRouter.sink = { id, value ->
+        WasmEngineBridge.wasmKitViewOpened()
+        val trims = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                @Suppress("DEPRECATION")
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) WasmEngineBridge.wasmKitForgetModules()
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+            @Deprecated("onTrimMemory is called instead")
+            override fun onLowMemory() {}
+        }
+        context.applicationContext.registerComponentCallbacks(trims)
+        onDispose {
+            context.applicationContext.unregisterComponentCallbacks(trims)
+            WasmEngineBridge.wasmKitViewClosed()
+        }
+    }
+
+    // Node events go straight to THIS reactor on the main thread while alive,
+    // its fields' keys (`.onKeyPress`) too, answered at once.
+    DisposableEffect(Unit) {
+        val events = treeState.events
+        val previous = events.sink
+        val previousKeys = events.keySink
+        events.sink = { id, value ->
             val t0 = if (WasmPerf.on) System.nanoTime() else 0L
             holder.runtime?.event(id, value)
             if (WasmPerf.on) WasmPerf.call("event", System.nanoTime() - t0)
         }
+        events.keySink = { id, value -> holder.runtime?.keyEvent(id, value) ?: false }
         onDispose {
-            IsoEventRouter.sink = previous
+            events.sink = previous
+            events.keySink = previousKeys
             holder.runtime?.destroy()
             holder.runtime = null
         }
@@ -176,12 +217,25 @@ fun WasmView(
 
         // Instantiate + first render. The [wasm-init] logs bracket the whole
         // create+start so it's visible in adb.
-        fun create(wasm: ByteArray, widthPt: Double, heightPt: Double): WasmEngine? {
+        fun create(bundle: WasmServiceBundle, widthPt: Double, heightPt: Double): WasmEngine? {
             val t0 = android.os.SystemClock.uptimeMillis()
+            val module = bundle.module
+            val described = when (module) {
+                is WasmModuleSource.Bytes -> "${module.bytes.size} bytes"
+                is WasmModuleSource.File -> module.path
+                is WasmModuleSource.Asset -> "asset ${module.name}"
+            } + (bundle.sideModuleOf?.let { " over $it" } ?: "")
             android.util.Log.i(
-                "Isomer", "[wasm-init] start — ${wasm.size} bytes (offMain=$offMainInit)")
+                "Isomer", "[wasm-init] start — $described (offMain=$offMainInit)")
             val created = try {
-                engineFactory(wasm, host, ffiPrefix, injected).also {
+                val engine = if (module is WasmModuleSource.Bytes && bundle.sideModuleOf == null) {
+                    engineFactory(module.bytes, host, ffiPrefix, injected)
+                } else {
+                    WasmKitRuntime(
+                        bundle, host, ffiPrefix, injected,
+                        runtimeModule = runtimeModule, context = context.applicationContext)
+                }
+                engine.also {
                     it.start(widthPt, heightPt)
                     it.setColorScheme(currentDark)
                 }
@@ -194,28 +248,35 @@ fun WasmView(
             return created
         }
 
-        // On the main thread by default (see the note above); on
-        // Dispatchers.Default when [offMainInit]. Off the main thread the
+        // On Dispatchers.Default by default ([offMainInit], see the note
+        // above); on the main thread when it's false. Off the main thread the
         // reactor is created and started there and handed over here; it is
         // only driven from main afterward.
-        suspend fun launch(wasm: ByteArray) {
+        suspend fun launch(bundle: WasmServiceBundle) {
             holder.runtime?.destroy()
             holder.runtime = null
             // Fresh reactor => fresh diff state; drop the retained tree so the
             // first patch (a root op carrying the whole tree) rebuilds it.
-            ComposeTreeState.clear()
+            treeState.clear()
             val started = size
             val widthPt = started.first / density.toDouble()
             val heightPt = started.second / density.toDouble()
             // Not cancellable: a reactor made while the view was leaving is
             // destroyed below rather than leaked.
             val elsewhere = kotlinx.coroutines.NonCancellable
+            // A compressed asset's copy (once per install, tens of megabytes)
+            // made on an IO thread, so the start below finds it made.
+            val appContext = context.applicationContext
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + elsewhere) {
+                prepareModule(bundle.module, appContext)
+                runtimeModule?.let { prepareModule(it.source, appContext) }
+            }
             val created = if (offMainInit) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default + elsewhere) {
-                    create(wasm, widthPt, heightPt)
+                    create(bundle, widthPt, heightPt)
                 }
             } else {
-                create(wasm, widthPt, heightPt)
+                create(bundle, widthPt, heightPt)
             }
             if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
                 created?.destroy()
@@ -232,12 +293,12 @@ fun WasmView(
                 created.render()
             }
         }
-        provider.initialBundle()?.let { bundle -> launch(bundle.wasm) }
-        provider.bundleUpdates().collect { bundle -> launch(bundle.wasm) }
+        provider.initialBundle()?.let { bundle -> launch(bundle) }
+        provider.bundleUpdates().collect { bundle -> launch(bundle) }
     }
 
     Box(modifier.fillMaxSize().onSizeChanged { size = it.width to it.height }) {
-        val root = ComposeTreeState.tree.value
+        val root = treeState.tree.value
         // The system's appearance, as the guest is told it (setColorScheme
         // above): dark text on light, or light on dark — never one of each.
         // Grounds as iOS's: white or black, grouped greys for sidebars.
@@ -247,7 +308,7 @@ fun WasmView(
                 surfaceVariant = androidx.compose.ui.graphics.Color(0xFFF2F2F7))
         MaterialTheme(colorScheme = scheme) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                if (root != null) IsoRoot(root)
+                if (root != null) IsoRoot(root, treeState.events)
             }
         }
     }

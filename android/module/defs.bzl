@@ -562,7 +562,7 @@ def _without(deps, own):
         return deps  # a select(): taken as it is
     return [dep for dep in deps if native.package_relative_label(dep) not in own]
 
-def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_deps = [], libcxx = None, shared_platform = None, testonly = False, visibility = None):
+def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_deps = [], bound_libraries = [], libcxx = None, shared_platform = None, testonly = False, visibility = None):
     """Level 3 building block: the app's Swift + the Isomer Android
     runtime, packaged for embedding in an existing app.
 
@@ -589,6 +589,11 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
     (`isomer_android_shared_library`) needs it. False never does; None (the
     default) follows the flag.
 
+    `bound_libraries` are further annotated Swift libraries bound in the
+    app's library (kt_swift_library's): linked in, their Kotlin facades in
+    dev.isomer.runtime loading it, with no `.so` or Swift runtime of their
+    own.
+
     Declares:
       <name>        kt_android_library — dep this from your app's Kotlin.
       <name>_native cc_library carrying the .so — dep it from android_binary.
@@ -599,6 +604,7 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
         module_name = "SwiftUI",
         swift = swift_library,
         link_deps = [Label("@isomer//android/libraries/swift_ui:application_entry")],
+        bound_libraries = bound_libraries,
         libcxx = libcxx,
         testonly = testonly,
         **_shared_platform_args(shared_platform)
@@ -725,7 +731,11 @@ def isomer_android_app(
         services_kt = None,
         services_installer = None,
         services_deps = [],
+        bound_libraries = [],
+        wasm_view = False,
         permissions = [],
+        queries_packages = [],
+        queries_intents = [],
         uses_cleartext_traffic = False,
         version_name = None,
         version_code = None,
@@ -778,8 +788,27 @@ def isomer_android_app(
     the app's Kotlin loads (@isomer_android//wasm_view:engine_native,
     WasmKit for WasmView). `extra_application` is manifest XML placed
     inside `<application>`: a second activity the app's Kotlin declares.
+    `queries_packages` are the other apps' packages the app looks up
+    through PackageManager (their installed versions): Android 11 and later
+    shows an app only those its manifest's `<queries>` names.
+    `queries_intents` names apps by an intent they answer instead, for an
+    app that can't list them: each a dict of `action`, and optionally
+    `category` and `scheme` (`{"action": "android.intent.action.MAIN",
+    "category": "android.intent.category.LAUNCHER"}`, every app with a
+    launcher entry).
     App-authored host views (`kind` of a PlatformViewRepresentable) are
     composables the services installer puts in `AppHostViews.factories`.
+
+    `bound_libraries` are annotated Swift libraries (swift_ffi's
+    `@Exported…`) whose Kotlin bindings the app's own library carries:
+    each linked into it with its JNI adapter, its `<Module>Bridge` facade
+    compiled beside the runtime and loading the app's library, so the
+    module brings no second Swift runtime into the process.
+    `wasm_view = True` binds WasmView's engine so (`WasmEngine`, WasmKit)
+    and compiles WasmView's Kotlin into the runtime: a compiled app shows
+    wasm pages, each a `WasmView(provider, treeState = remember {
+    IsoTreeState() })` drawn by an `AppHostViews` factory, with no
+    @isomer_android//wasm_view:engine_native beside it.
     `icon` is the launcher icon: a square PNG at 192 × 192 (the launcher's
     largest density, xxxhdpi; Android scales it down for the others), put
     in the APK as `@mipmap/ic_launcher` and named by the application's
@@ -849,12 +878,17 @@ def isomer_android_app(
     if exec_compatible_with != None:
         outer["exec_compatible_with"] = exec_compatible_with
 
+    # One label or a list of them.
+    runtime_kotlin = (services_kt if type(services_kt) == "list" else [services_kt]) if services_kt else []
+    if wasm_view:
+        bound_libraries = bound_libraries + [Label("@isomer//android/libraries/wasm_view:engine")]
+        runtime_kotlin = runtime_kotlin + [Label("@isomer//android/libraries/wasm_view:runtime_kotlin")]
     isomer_android_library(
         name = name + "_runtime",
         swift_library = swift_library,
-        # One label or a list of them.
-        extra_kotlin_srcs = (services_kt if type(services_kt) == "list" else [services_kt]) if services_kt else [],
+        extra_kotlin_srcs = runtime_kotlin,
         extra_deps = services_deps,
+        bound_libraries = bound_libraries,
         libcxx = libcxx,
         shared_platform = shared_platform,
         testonly = testonly,
@@ -891,6 +925,22 @@ def isomer_android_app(
         for permission in permissions
         if permission not in ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"]
     ])
+    # The other apps the app looks up (PackageManager: their installed
+    # versions, whether they're there): Android 11 and later shows an app
+    # only the packages its manifest's <queries> names, a child of
+    # <manifest>, where the permissions are.
+    if queries_packages or queries_intents:
+        entries = ['\n        <package android:name="%s" />' % package_name for package_name in queries_packages]
+        for intent in queries_intents:
+            # An intent the apps it looks for answer (MAIN in LAUNCHER: any
+            # app with a launcher entry), where it can't name them.
+            lines = ['\n        <intent>', '\n            <action android:name="%s" />' % intent["action"]]
+            if intent.get("category"):
+                lines.append('\n            <category android:name="%s" />' % intent["category"])
+            if intent.get("scheme"):
+                lines.append('\n            <data android:scheme="%s" />' % intent["scheme"])
+            entries.append("".join(lines) + "\n        </intent>")
+        extra_permissions += "\n\n    <queries>" + "".join(entries) + "\n    </queries>"
     application_attrs = ""
     if uses_cleartext_traffic:
         application_attrs = '\n        android:usesCleartextTraffic="true"'

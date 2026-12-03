@@ -670,7 +670,10 @@ final class MixedGuest: @unchecked Sendable {
     }
 
     func setUp(runtime runtimeBytes: [UInt8]) throws {
-        let engine = Engine(configuration: EngineConfiguration(stackSize: stackSize, memoryBoundsChecking: .mprotect))
+        var configuration = EngineConfiguration(stackSize: stackSize, memoryBoundsChecking: .mprotect)
+        // The features its runtime module was parsed with (WasmKitModules).
+        WasmKitModules.useFeatures(in: &configuration)
+        let engine = Engine(configuration: configuration)
         let store = Store(engine: engine)
         let b = MixedBridge(engine: engine, store: store)
         mixedBridge = b
@@ -678,7 +681,9 @@ final class MixedGuest: @unchecked Sendable {
         let wasi = try WASIBridgeToHost(args: ["app"])
         self.wasi = wasi
 
-        let runtimeModule = try parseWasm(bytes: runtimeBytes)
+        // Parsed once a process (WasmKitModules): a reload of the same
+        // runtime module skips most of its launch.
+        let runtimeModule = try WasmKitModules.module(runtimeBytes)
         var imports = Imports()
         wasi.link(to: &imports, store: store)
         bindHostImports(for: runtimeModule, into: &imports, store: store)
@@ -945,6 +950,33 @@ final class MixedGuest: @unchecked Sendable {
                 continue
             }
             imports.define(module: item.module, name: name, Function(store: store, type: type, body: implementation))
+        }
+    }
+}
+
+// MARK: - Features over a runtime module
+
+/// `launch` then `loadSideModule`: a feature over the runtime module in
+/// mixed mode, for `WasmFeatureRuntime`'s side-module bundles.
+extension MixedWasmKitRuntime: WasmSideModuleRuntime {}
+
+extension WasmRuntimeModule {
+    /// A runtime module in mixed mode with `native`, its native part (the
+    /// app links its C; `wasm_mixed_native`), while the process's native
+    /// part is free (`MixedWasmKitRuntime.isAvailable`), else interpreted by
+    /// WasmKit (`WasmKitRuntime`, set up by `configure`), as a host that
+    /// finds it held (another view's feature runs in mixed mode) must.
+    /// `WasmFeatureRuntime` releases the running engine before it makes the
+    /// next, so a reload of the same view finds it free and stays native.
+    public static func mixed(
+        name: String, source: WasmModuleSource, native: MixedNativePart,
+        configure: @escaping @MainActor (WasmKitRuntime) -> Void = { _ in }
+    ) -> WasmRuntimeModule {
+        WasmRuntimeModule(name: name, source: source) {
+            if MixedWasmKitRuntime.isAvailable { return MixedWasmKitRuntime(native: native) }
+            let runtime = WasmKitRuntime()
+            configure(runtime)
+            return runtime
         }
     }
 }
