@@ -73,6 +73,20 @@ object NativeBridge {
 
         override fun displayScale(): Double = density.toDouble()
 
+        override suspend fun captureScreen(): ByteArray = ScreenCapture.capture(activity?.get())
+
+        override fun hostValue(key: String): String = when {
+            key == "pasteboard" -> appContext?.getSystemService(android.content.ClipboardManager::class.java)
+                ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: ""
+            key.startsWith("package.") -> AppPackages.value(key)
+            else -> ""
+        }
+
+        override suspend fun hostRequest(key: String, value: String): String = when {
+            key.startsWith("package.") -> AppPackages.request(key, value)
+            else -> ""
+        }
+
         override fun platformCommand(key: String, value: String) {
             platformCommandHandler?.invoke(key, value)
         }
@@ -205,6 +219,10 @@ object NativeBridge {
     /** Applies runtime platform commands (window title, status bar, …) to the
      * current Activity; installed by [IsomerRuntime.attach]. */
     var platformCommandHandler: ((String, String) -> Unit)? = null
+
+    /** The activity the runtime is attached to (IsomerRuntime.attach), for
+     *  what needs its window: a screenshot. */
+    var activity: java.lang.ref.WeakReference<android.app.Activity>? = null
 
     /** Where serialized trees go under a component-system renderer. Null =
      * the Compose interpreter (ComposeTreeState). */

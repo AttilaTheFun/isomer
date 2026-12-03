@@ -8,11 +8,12 @@
 #   GitHub's arm64 runners have nothing to run (no Rosetta), and the
 #   project's own image (ghcr.io/attilathefun/visor-agent, which an agent's
 #   arm64 container runs this in) is built for arm64 alone;
-# - apple: on GitHub's `xcode-27` Macs (a standard runner, free for a public
-#   repository), with their own Xcode (the owner, 2026-11-15): Apple's SDKs
-#   may not be redistributed, so CI never takes the SDK archive the Apple
-#   targets take on Linux (rules_applecross; tools/linux/build.sh
-#   --apple-sdks, for an agent that has it);
+# - apple: on Nimbus' self-hosted Linux runners (the owner, 2026-11-27: no
+#   paid GitHub runners), with rules_applecross (.bazelrc's apple_on_linux)
+#   and Xcode 27.2's SDK served by Nimbus (ISOMER_APPLE_ON_LINUX=1, which
+#   .github/actions/nimbus_bazel sets): Apple's SDKs may not be
+#   redistributed, so no GitHub runner takes the archive; or on a Mac, with
+#   its own Xcode;
 # - windows: on Linux, with ISOMER_WINDOWS_SDKS alone (Microsoft's sysroot,
 #   which may not be redistributed either: tools/windows/README.md); CI
 #   builds Windows on Windows instead (tools/ci/windows_build.ps1).
@@ -81,8 +82,8 @@ for platform in $platforms; do
     if [ "$(uname -s)" = Darwin ] && [ "$platform" != apple ]; then
         echo "container_build.sh: a Mac builds the Apple platforms alone here; $platform is built on Linux" >&2; exit 2
     fi
-    if [ "$(uname -s)" != Darwin ] && [ "$platform" = apple ]; then
-        echo "container_build.sh: the Apple platforms are built on a Mac, with its Xcode" >&2; exit 2
+    if [ "$(uname -s)" != Darwin ] && [ "$platform" = apple ] && [ "${ISOMER_APPLE_ON_LINUX:-}" != 1 ]; then
+        echo "container_build.sh: the Apple platforms are built on a Mac, or on Linux with Xcode's SDK served (ISOMER_APPLE_ON_LINUX=1: a Nimbus runner)" >&2; exit 2
     fi
 done
 if [ "$(uname -s)" != Darwin ]; then
@@ -139,7 +140,8 @@ elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
     if has android; then
         apps+=(//android/storybook_android_application:storybook_android_application
                //android/storybook_android_application:storybook_android_application_apk
-               //android/webview_android_application:webview_android_application_apk)
+               //android/webview_android_application:webview_android_application_apk
+               //android/wasm_page_android_application:wasm_page_android_application_apk)
         add_probes android_compiled_apk android_webview_apk android_remote_apk
         # The release jobs' tools (build_tools' sign and proof-diff, and
         # what they run), built where the release jobs build them: a pull
@@ -295,11 +297,13 @@ if has android; then
         //tests/library_evolution:library_evolution_test
     results+=($?)
 fi
-if has apple; then
+if has apple && [ "$(uname -s)" = Darwin ]; then
     # Mixed mode on the Mac (docs/side_modules.md): the Storybook as a side
     # module over its runtime module, native code beside WasmKit, and
     # interpreted throughout (ISO_MIXED_NATIVE=0), each rendering what its
-    # reactor renders, byte for byte. Nothing drawn.
+    # reactor renders, byte for byte. Nothing drawn. On a Mac alone: on Linux
+    # (a Nimbus runner) the analysis of them finds a cycle through the wasm
+    # build of the side module, so the apple job runs them in its macOS VM.
     run_tests --test_output=errors //tests/side_modules:mixed_render_test //tests/side_modules:mixed_interpreted_render_test
     results+=($?)
 fi
@@ -307,8 +311,14 @@ if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook
     # in Chrome, the headful apps) in headful mode, container-verify, at
     # verify. The web-view session test drives a page in Chrome that draws
-    # nothing.
-    run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test
+    # nothing. Beside them the builds of the threads SDK (wasm32-wasip1-threads,
+    # run under the WASI Threads of WasmKit): the SQLite check, and the
+    # threaded tap counter frame for frame with the single-threaded one. And a
+    # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
+    # and the parsed modules WasmKit keeps, dropped with the last view.
+    run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
+        //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
+        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test
     results+=($?)
 fi
 if has linux; then

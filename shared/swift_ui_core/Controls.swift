@@ -80,6 +80,12 @@ extension Button: _AnyButton {
 }
 
 extension Button: _PrimitiveView {
+    /// Built as a primitive, statically, through its own `_makeView`
+    /// (View.swift): the requirement every view has, Apple's included.
+    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
+    }
+
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let style = Runtime.shared.buttonStyleStack.last ?? .automatic
@@ -210,10 +216,22 @@ public struct PrimitiveButtonStyleConfiguration {
 }
 
 extension ButtonStyleConfiguration.Label: _PrimitiveView {
+    /// Built as a primitive, statically, through its own `_makeView`
+    /// (View.swift): the requirement every view has, Apple's included.
+    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
+    }
+
     func makeNode(_ ctx: inout BuildContext) -> RenderNode { content.makeNode(&ctx) }
 }
 
 extension PrimitiveButtonStyleConfiguration.Label: _PrimitiveView {
+    /// Built as a primitive, statically, through its own `_makeView`
+    /// (View.swift): the requirement every view has, Apple's included.
+    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
+    }
+
     func makeNode(_ ctx: inout BuildContext) -> RenderNode { content.makeNode(&ctx) }
 }
 
@@ -416,7 +434,7 @@ struct _StackScopedView<Content: View, Value> {
     var body: Never { fatalError("primitive view") }
 }
 
-extension _StackScopedView: _PrimitiveView {
+extension _StackScopedView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         Runtime.shared[keyPath: keyPath].append(value)
@@ -447,6 +465,12 @@ extension Toggle where Label == Text {
 }
 
 extension Toggle: _PrimitiveView {
+    /// Built as a primitive, statically, through its own `_makeView`
+    /// (View.swift): the requirement every view has, Apple's included.
+    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
+    }
+
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         // An app's `ToggleStyle` (or `.button`) makes the toggle itself
@@ -455,6 +479,14 @@ extension Toggle: _PrimitiveView {
             return makeStyledNode(custom, ctx: &ctx)
         }
         var sub = ctx.descend("toggle")
+        // Disabled, Apple's Toggle keeps its label's colour and draws the
+        // switch disabled: the label gets back what `.disabled` dimmed, and
+        // the switch is told (each renderer's own disabled switch).
+        let enabled = ctx.env.isEnabled
+        if !enabled, sub.env.disabledDimming > 0 {
+            sub.env.opacity /= sub.env.disabledDimming
+            sub.env.disabledDimming = 1
+        }
         let labelNode = buildNode(view: label, ctx: &sub)
 
         // Canonical semantic node: component systems render the platform's
@@ -462,7 +494,7 @@ extension Toggle: _PrimitiveView {
         // chrome expansion (ChromeExpansion.swift).
         let binding = isOn
         let spec = HostViewSpec(
-            id: ctx.path, kind: "toggle", params: [:],
+            id: ctx.path, kind: "toggle", params: enabled ? [:] : ["disabled": "1"],
             value: binding.wrappedValue ? "1" : "0", options: [],
             onChange: { binding.wrappedValue = $0 == "1" })
         let toggle = RenderNode(kind: .hostView(spec))

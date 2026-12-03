@@ -563,6 +563,13 @@ package final class RenderNode {
     var frame = CGRect.zero
     var measuredChildSizes: [CGSize] = []
     var scrollContentSize = CGSize.zero
+    /// The last measure's question and answer (Layout.swift's `measure`):
+    /// the layout pass it was in (`LayoutContext.generation`), what was
+    /// proposed, the enclosing stack's axis, and the size.
+    var measuredInPass = 0
+    var measuredProposal = ProposedSize()
+    var measuredAxis = StackAxis.vertical
+    var measuredSize = CGSize.zero
 
     init(kind: Kind) {
         self.kind = kind
@@ -625,6 +632,9 @@ final class _EnvironmentStorage {
     var lineSpacing: Double?
     var tracking: Double?
     var opacity: Double = 1
+    /// How much of `opacity` the `.disabled` modifiers above took (a Toggle's
+    /// label gives it back: Apple's keeps its colour and fades the switch).
+    var disabledDimming: Double = 1
     var _isEnabled: Bool = true
     var lineLimit: Int?
     var lineRange: ClosedRange<Int>?
@@ -679,6 +689,7 @@ final class _EnvironmentStorage {
         lineSpacing = other.lineSpacing
         tracking = other.tracking
         opacity = other.opacity
+        disabledDimming = other.disabledDimming
         _isEnabled = other._isEnabled
         lineLimit = other.lineLimit
         lineRange = other.lineRange
@@ -888,6 +899,11 @@ public struct EnvironmentValues {
     var opacity: Double {
         get { _storage.opacity }
         set { _makeUnique(); _storage.opacity = newValue }
+    }
+    /// How much of `opacity` the `.disabled` modifiers above took.
+    var disabledDimming: Double {
+        get { _storage.disabledDimming }
+        set { _makeUnique(); _storage.disabledDimming = newValue }
     }
     var _isEnabled: Bool {
         get { _storage._isEnabled }
@@ -1200,13 +1216,7 @@ private func buildUnidentifiedNode(view: any View, ctx: inout BuildContext) -> R
 func buildNodeByKind(view: any View, ctx: inout BuildContext) -> RenderNode {
     let kind = _viewKind(view)
     if kind.contains(.primitive), let primitive = view as? _PrimitiveView {
-        // Built-in views that don't say they build purely read or register
-        // runtime state: nothing around them is reused (Reuse.swift).
-        if !(kind.contains(.reusable) && primitive._buildIsPure(ctx)) {
-            Runtime.shared.markBuildVolatile(registersForFrame: Swift.type(of: primitive)._impureBuildRegistersForFrame)
-            _frameLogVolatile(view)
-        }
-        return primitive.makeNode(&ctx)
+        return buildPrimitive(primitive, ctx: &ctx)
     }
     // An app's own `Shape` (a `path(in:)` of its own): filled with the
     // foreground colour, as a bare `Circle()` is.
@@ -1214,20 +1224,7 @@ func buildNodeByKind(view: any View, ctx: inout BuildContext) -> RenderNode {
         return shape.makeNode(&ctx)
     }
     if kind.contains(.multi), let multi = view as? _MultiView {
-        // A multi-view outside a stack container (e.g. an `if` at the top of
-        // a body). Zero children render as nothing; one renders direct;
-        // several overlap like an implicit ZStack.
-        let children = multi.childViews()
-        if children.count == 1 {
-            var sub = ctx.descend(children[0].suffix)
-            return buildNode(view: children[0].view, ctx: &sub)
-        }
-        let node = RenderNode(kind: .stack(.depth))
-        node.children = children.map { entry in
-            var sub = ctx.descend(entry.suffix)
-            return buildNode(view: entry.view, ctx: &sub)
-        }
-        return node
+        return buildMulti(multi, ctx: &ctx)
     }
 
     // Composite view: reuse last frame's subtree when nothing it depends on
@@ -1354,4 +1351,22 @@ private func _modifiedParts(_ view: any View) -> [(String, any View)]? {
         return parts.map { ($0.0, _EnvironmentModifier(child: $0.1, descend: environment.descend, transform: environment.transform)) }
     }
     return nil
+}
+
+/// A multi-view outside a stack container (e.g. an `if` at the top of a
+/// body). Zero children render as nothing; one renders direct; several
+/// overlap like an implicit ZStack.
+@MainActor
+func buildMulti<M: _MultiView>(_ multi: M, ctx: inout BuildContext) -> RenderNode {
+    let children = multi.childViews()
+    if children.count == 1 {
+        var sub = ctx.descend(children[0].suffix)
+        return buildNode(view: children[0].view, ctx: &sub)
+    }
+    let node = RenderNode(kind: .stack(.depth))
+    node.children = children.map { entry in
+        var sub = ctx.descend(entry.suffix)
+        return buildNode(view: entry.view, ctx: &sub)
+    }
+    return node
 }

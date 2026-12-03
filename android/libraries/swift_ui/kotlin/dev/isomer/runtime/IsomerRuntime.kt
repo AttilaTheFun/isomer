@@ -67,6 +67,7 @@ object IsomerRuntime {
      * Embedded surfaces (`embedded = true`, the default for the composable /
      * fragment) don't reconfigure the host's window title. */
     fun attach(activity: Activity, embedded: Boolean = true) {
+        NativeBridge.activity = java.lang.ref.WeakReference(activity)
         NativeBridge.platformCommandHandler = { key, value ->
             if (!(embedded && key == "windowTitle")) {
                 activity.runOnUiThread { apply(activity, key, value) }
@@ -75,6 +76,9 @@ object IsomerRuntime {
         // Initial system appearance; call [setColorScheme] again from
         // onConfigurationChanged for live dark-mode toggles.
         setColorScheme(activity.resources.configuration)
+        // The activity the system's screens start from (an app opened, an
+        // install's confirmation).
+        AppPackages.activity = java.lang.ref.WeakReference(activity)
     }
 
     /** Forward the system appearance (initially via [attach]; on change from
@@ -164,6 +168,11 @@ object IsomerRuntime {
             // `.sensoryFeedback`: the view's haptic, as the system's
             // settings allow.
             "haptic" -> activity.window.decorView.performHapticFeedback(hapticConstant(value))
+            // The Isomer module's `.onShake`: the accelerometer watched while
+            // a view has one ("1"), let go when none has ("0").
+            "shake" -> ShakeDetector.listen(activity, value == "1") {
+                NativeBridge.dispatchToRuntime { SwiftUIBridge.nativeShake() }
+            }
             // Unknown keys are ignored by design (forward-compatible channel).
         }
     }

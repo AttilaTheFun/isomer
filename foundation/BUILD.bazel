@@ -21,7 +21,7 @@
 # (internationalization/), so a build that asks for it can't quietly get
 # the plain SDK.
 
-load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag", "string_setting")
 load("@rules_swift//swift:swift_library_group.bzl", "swift_library_group")
 
 package(default_visibility = ["//visibility:public"])
@@ -35,6 +35,15 @@ bool_flag(
 # one_configuration sets it): "" for the one applications link.
 string_flag(
     name = "configuration",
+    build_setting_default = "",
+)
+
+# The configuration the outermost one_configuration was reached in, kept
+# while `--@isomer//:swift_protobuf_in_app_configuration` is on, so that
+# in_app_configuration can go back to it (defs.bzl). Not a flag: only
+# transitions set it.
+string_setting(
+    name = "app_configuration",
     build_setting_default = "",
 )
 
