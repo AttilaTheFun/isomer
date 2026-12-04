@@ -20,5 +20,8 @@ swift_library(
     srcs = ["os.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "os",
-    deps = ["//frameworks/os_log"],
+    deps = [
+        "//:foundation",
+        "//frameworks/os_log",
+    ],
 )
