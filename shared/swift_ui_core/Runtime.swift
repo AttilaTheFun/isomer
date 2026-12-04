@@ -222,6 +222,11 @@ package final class Runtime {
     var tabSelection: [String: Int] = [:]
     /// Internal DisclosureGroup expansion (when no `isExpanded:` binding given).
     var disclosureExpanded: [String: Bool] = [:]
+    /// A toolbar Menu shown as an action sheet, by its item's path, on hosts
+    /// that draw no menu of their own in a bar (`_BarItem.menuItems`).
+    var barMenuOpen: [String: Bool] = [:]
+    /// The toolbar items already reported as dropped (once each).
+    var droppedBarItemsReported: Set<String> = []
     /// Effective color scheme for this frame (read by `Color` resolution). Set
     /// each frame from the system preference, overridden by `.preferredColorScheme`.
     public var colorScheme: ColorScheme = .light
