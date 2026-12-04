@@ -247,6 +247,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawOutline
@@ -1148,6 +1150,8 @@ fun IsoNode(
         }
         "image" -> IsoImage(j.optString("src"), j.optBoolean("remote"), j.optBoolean("fit"), m,
             resizable = j.optBoolean("resizable") && !j.has("width") && !j.has("height"),
+            ownSize = j.optBoolean("remote") && !j.optBoolean("resizable") &&
+                !j.optString("src").startsWith("isomer-image:"),
             tint = j.optJSONObject("params")?.optString("template")?.let(::hexColorOf))
         "textField" -> IsoTextField(
             id = j.optString("id"),
@@ -1513,11 +1517,30 @@ private fun boxChildModifier(c: UNode): Modifier {
 }
 
 @Composable
-private fun IsoImage(source: String, remote: Boolean, fit: Boolean, m: Modifier, resizable: Boolean = false, tint: Color? = null) {
+private fun IsoImage(source: String, remote: Boolean, fit: Boolean, m: Modifier, resizable: Boolean = false,
+                     tint: Color? = null, ownSize: Boolean = false) {
     // Read imageTick HERE so this leaf subscribes to it directly: when an async
     // load completes the tick bumps and this composable re-queries the cache
     // even if its parent IsoNode skipped (unchanged node identity).
     @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
+    // A picture from a URL that isn't `.resizable()` (`AsyncImage(url:)`):
+    // its own size (its pixels at scale 1, in dp),
+    // centred in whatever frame it is given and spilling over it, as
+    // SwiftUI draws it, not scaled to the frame.
+    if (ownSize) {
+        HostServices.imageBitmap(source, remote)?.let { bitmap ->
+            Box(m, contentAlignment = Alignment.Center) {
+                Image(
+                    bitmap.asImageBitmap(),
+                    contentDescription = source,
+                    modifier = Modifier.wrapContentSize(unbounded = true)
+                        .requiredSize(bitmap.width.dp, bitmap.height.dp),
+                    contentScale = ContentScale.FillBounds,
+                )
+            }
+        } ?: Spacer(m.size(24.dp))
+        return
+    }
     HostServices.imageBitmap(source, remote)?.let { bitmap ->
         // `.resizable()` with `.aspectRatio(contentMode: .fit)`: the picture
         // takes the room it is offered at its own proportions, as SwiftUI's
