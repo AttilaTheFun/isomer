@@ -223,6 +223,45 @@ void NotifyTextEditChanged() {
   g.textChangedCb(utf8.c_str(), static_cast<int>(utf8.size()));
 }
 
+// The family text is set in: Segoe UI, Windows' own, when the system has
+// it; else the first of a few that most systems carry, else the
+// collection's first family. DirectWrite draws nothing for a family the
+// system lacks (Wine has no Segoe UI, and its DirectWrite doesn't fall
+// back as GDI's CreateFont does), so asking for one blindly left every
+// Text blank there.
+const std::wstring& UIFontFamily() {
+  static std::wstring family;
+  if (!family.empty()) return family;
+  family = L"Segoe UI";
+  IDWriteFontCollection* fonts = nullptr;
+  if (FAILED(g.dwriteFactory->GetSystemFontCollection(&fonts, FALSE)) || !fonts) return family;
+  const wchar_t* candidates[] = {L"Segoe UI", L"Tahoma", L"Arial", L"Liberation Sans", L"DejaVu Sans"};
+  for (const wchar_t* name : candidates) {
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists) {
+      family = name;
+      fonts->Release();
+      return family;
+    }
+  }
+  IDWriteFontFamily* first = nullptr;
+  IDWriteLocalizedStrings* names = nullptr;
+  UINT32 length = 0;
+  if (fonts->GetFontFamilyCount() > 0 && SUCCEEDED(fonts->GetFontFamily(0, &first)) &&
+      SUCCEEDED(first->GetFamilyNames(&names)) && SUCCEEDED(names->GetStringLength(0, &length))) {
+    std::wstring name(static_cast<size_t>(length) + 1, L'\0');
+    if (SUCCEEDED(names->GetString(0, &name[0], length + 1))) {
+      name.resize(length);
+      family = name;
+    }
+  }
+  if (names) names->Release();
+  if (first) first->Release();
+  fonts->Release();
+  return family;
+}
+
 IDWriteTextFormat* TextFormat(double fontSize, int weight) {
   uint64_t key = (static_cast<uint64_t>(static_cast<int>(fontSize * 100)) << 16) ^
                  static_cast<uint64_t>(weight);
@@ -231,7 +270,7 @@ IDWriteTextFormat* TextFormat(double fontSize, int weight) {
   IDWriteTextFormat* fmt = nullptr;
   DWRITE_FONT_WEIGHT w = static_cast<DWRITE_FONT_WEIGHT>(weight <= 0 ? 400 : weight);
   g.dwriteFactory->CreateTextFormat(
-      L"Segoe UI", nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+      UIFontFamily().c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
       static_cast<float>(fontSize), L"en-us", &fmt);
   g.textFormats[key] = fmt;
   return fmt;
