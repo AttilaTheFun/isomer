@@ -115,14 +115,23 @@ public enum IsomerProcessServer {
 
     /// Serves each connection to the Unix socket at `path` (made only its
     /// user can open), a call each, until the process ends.
+    ///
+    /// The socket is bound under a name of its own and moved to `path` once
+    /// it listens: `bind` makes the file before `listen` accepts anything,
+    /// and a client that waits for the file to appear (the iso CLI starting
+    /// an app, a test starting a headless one) could otherwise connect in
+    /// between and be refused.
     public static func listen(unixSocket path: String, _ server: any IsomerServer) throws {
+        let pending = path + ".new"
         unlink(path)
+        unlink(pending)
         let listener = streamSocket()
         guard listener >= 0 else { throw IsomerCallError(.unavailable, "no socket: errno \(errno)") }
-        let bound = try withSocketAddress(path) { bind(listener, $0, $1) }
-        guard bound == 0 else { throw IsomerCallError(.unavailable, "can't bind \(path): errno \(errno)") }
-        chmod(path, 0o600)
-        guard systemListen(listener, 16) == 0 else { throw IsomerCallError(.unavailable, "can't listen on \(path): errno \(errno)") }
+        let bound = try withSocketAddress(pending) { bind(listener, $0, $1) }
+        guard bound == 0 else { throw IsomerCallError(.unavailable, "can't bind \(pending): errno \(errno)") }
+        chmod(pending, 0o600)
+        guard systemListen(listener, 16) == 0 else { throw IsomerCallError(.unavailable, "can't listen on \(pending): errno \(errno)") }
+        guard rename(pending, path) == 0 else { throw IsomerCallError(.unavailable, "can't move \(pending) to \(path): errno \(errno)") }
         Thread.detachNewThread {
             while true {
                 let connection = accept(listener, nil, nil)
