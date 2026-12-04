@@ -79,7 +79,12 @@ extension DisclosureGroup: _PrimitiveView {
         // The row's width, so its spacer puts the label at the leading edge
         // (the box would otherwise center a content-wide stack).
         header.expandsWidth = true
+        // The parts hosts with the system's DisclosureGroup draw it from
+        // (host hint "native" "disclosure"): the label, the header whose tap
+        // expands it, the content.
+        labelNode.hostHints.append(("part", "label"))
         let headerBox = RenderNode.box(child: header)
+        headerBox.hostHints.append(("part", "header"))
         headerBox.expandsWidth = true
         headerBox.padding = EdgeInsets(top: 7, leading: 0, bottom: 7, trailing: 0)
         let binding = isExpanded
@@ -97,6 +102,8 @@ extension DisclosureGroup: _PrimitiveView {
         column.stackSpacing = 0
         column.expandsWidth = true
         column.children = [headerBox]
+        column.hostHints.append(("native", "disclosure"))
+        column.hostHints.append(("expanded", expanded ? "1" : "0"))
 
         if expanded {
             var csub = ctx.descend("dgcontent")
@@ -114,6 +121,7 @@ extension DisclosureGroup: _PrimitiveView {
             let indented = RenderNode.box(child: contentStack)
             indented.padding = EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 0)
             indented.expandsWidth = true
+            indented.hostHints.append(("part", "content"))
             column.children.append(indented)
         }
         return column
@@ -141,18 +149,16 @@ public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Leaf: Vie
     }
 
     public var body: some View {
-        // VStack so the rows stack vertically in the reimplementation (a bare
-        // ForEach body would be laid out as an overlapping ZStack). On Apple
-        // the real SwiftUI `OutlineGroup` is used instead.
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(data, id: idKey) { element in
-                _OutlineRow(
-                    element: element,
-                    idKey: idKey,
-                    childrenKey: childrenKey,
-                    leaf: leaf
-                )
-            }
+        // A row an element, as Apple's: in a List each is a row of its own
+        // (a VStack made the whole outline one row), and in a stack or a
+        // DisclosureGroup's content the rows stack as its children do.
+        ForEach(data, id: idKey) { element in
+            _OutlineRow(
+                element: element,
+                idKey: idKey,
+                childrenKey: childrenKey,
+                leaf: leaf
+            )
         }
     }
 }
