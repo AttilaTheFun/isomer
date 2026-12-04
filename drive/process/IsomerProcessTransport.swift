@@ -127,11 +127,25 @@ public enum IsomerProcessServer {
         unlink(pending)
         let listener = streamSocket()
         guard listener >= 0 else { throw IsomerCallError(.unavailable, "no socket: errno \(errno)") }
-        let bound = try withSocketAddress(pending) { bind(listener, $0, $1) }
-        guard bound == 0 else { throw IsomerCallError(.unavailable, "can't bind \(pending): errno \(errno)") }
+        // On a failure from here on, nothing is left behind: the descriptor
+        // closed and the file `bind` made removed, so a retry starts clean.
+        func failed(_ message: String) -> IsomerCallError {
+            let error = IsomerCallError(.unavailable, "\(message): errno \(errno)")
+            systemClose(listener)
+            unlink(pending)
+            return error
+        }
+        let bound: Int32
+        do {
+            bound = try withSocketAddress(pending) { bind(listener, $0, $1) }
+        } catch {
+            systemClose(listener)
+            throw error
+        }
+        guard bound == 0 else { throw failed("can't bind \(pending)") }
         chmod(pending, 0o600)
-        guard systemListen(listener, 16) == 0 else { throw IsomerCallError(.unavailable, "can't listen on \(pending): errno \(errno)") }
-        guard rename(pending, path) == 0 else { throw IsomerCallError(.unavailable, "can't move \(pending) to \(path): errno \(errno)") }
+        guard systemListen(listener, 16) == 0 else { throw failed("can't listen on \(pending)") }
+        guard rename(pending, path) == 0 else { throw failed("can't move \(pending) to \(path)") }
         Thread.detachNewThread {
             while true {
                 let connection = accept(listener, nil, nil)
