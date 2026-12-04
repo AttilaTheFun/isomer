@@ -75,11 +75,18 @@ object NativeBridge {
 
         override suspend fun captureScreen(): ByteArray = ScreenCapture.capture(activity?.get())
 
-        override fun hostValue(key: String): String = when {
-            key == "pasteboard" -> appContext?.getSystemService(android.content.ClipboardManager::class.java)
-                ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: ""
-            key.startsWith("package.") -> AppPackages.value(key)
-            else -> ""
+        // A value the host can't give is "", never an exception: one would
+        // cross JNI into the Swift side's call and end the process.
+        override fun hostValue(key: String): String = try {
+            when {
+                key == "pasteboard" -> appContext?.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: ""
+                key.startsWith("package.") -> AppPackages.value(key)
+                else -> ""
+            }
+        } catch (e: RuntimeException) {
+            android.util.Log.w("Isomer", "hostValue($key) failed", e)
+            ""
         }
 
         override suspend fun hostRequest(key: String, value: String): String = when {

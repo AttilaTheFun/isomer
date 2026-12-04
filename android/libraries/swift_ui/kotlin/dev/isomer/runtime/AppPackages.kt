@@ -80,9 +80,18 @@ internal object AppPackages {
         }
     }
 
+    /** False, not a crash, for an app that doesn't declare
+     *  REQUEST_INSTALL_PACKAGES: Android 8 and later throw a
+     *  SecurityException from canRequestPackageInstalls() then, and an
+     *  exception here would cross JNI from the Swift side's hostValue and
+     *  end the process (the Storybook's App packages story did). */
     private fun mayInstall(app: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 26) {
-            app.packageManager.canRequestPackageInstalls()
+            try {
+                app.packageManager.canRequestPackageInstalls()
+            } catch (_: SecurityException) {
+                false
+            }
         } else {
             @Suppress("DEPRECATION")
             Settings.Secure.getInt(app.contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1

@@ -79,6 +79,9 @@ extension Generator {
                 jmethodID mid = (*env)->GetMethodID(env, cls, "invoke", "([B)[B");
                 jbyteArray jres = (jbyteArray)(*env)->CallObjectMethod(env, ctx->global, mid, jargs);
                 if ((*env)->ExceptionCheck(env)) {
+                    /* Its stack to logcat (System.err) before it's cleared:
+                       the Swift side sees only the message below. */
+                    (*env)->ExceptionDescribe(env);
                     (*env)->ExceptionClear(env);
                     /* An ERROR blob: i32 tag, i32 aux, i64 len, message bytes. */
                     static const char message[] = "Kotlin callback threw";
