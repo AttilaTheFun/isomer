@@ -37,6 +37,15 @@ need nothing from you are in each release's notes, not here.
   `swift.wasm_sdk` you pinned to its URL and sha256 (README, "Isomer's Swift
   SDKs"). It adds `import CxxStdlib` and emulated signals; nothing that
   built with isomer-6.4.2.4's needs changing.
+- **An Apple app that links SwiftProtobuf statically beside Isomer's tree
+  views** (`WasmView`, a remote head): add
+  `build --@isomer//:swift_protobuf_in_app_configuration` to its `.bazelrc`
+  (and, if its SwiftProtobuf is a module of its own,
+  `build --@isomer//:swift_protobuf=<that target>`), so the two are one build
+  (docs/compatibility.md, "Swift packages").
+- **The render log's line** (`ISO_RENDER_LOG`) now ends
+  `… ms (build N µs, render N µs)`: a script that parsed it up to `ms` should
+  allow for the addition.
 
 From 0.64 on, each release's notes end with an "Upgrading" section for its
 own changes, and this page gathers them.
