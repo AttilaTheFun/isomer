@@ -137,6 +137,10 @@ struct NodeView: View, Equatable {
         } else if nodeParam("native") == "unavailable" {
             // The core's ContentUnavailableView: the system's, from its parts.
             NativeUnavailable(pnode: pnode, send: send)
+        } else if nodeParam("native") == "disclosure" {
+            // The core's DisclosureGroup: the system's, from its parts (in a
+            // List, its header and content are rows, its chevron trailing).
+            NativeDisclosure(pnode: pnode, send: send)
         } else {
             kindContent
         }
@@ -871,6 +875,41 @@ struct NativeUnavailable: View {
             // too, which Decorations leaves to this).
             ForEach(keyedNodes(pnode.children)) { child in NodeView(pnode: child.node, send: send) }
                 .padding(.horizontal, 16)
+        }
+    }
+}
+
+/// The core's DisclosureGroup, as the system's: its label and content the
+/// core's nodes, its expansion the guest's (a change taps the header, as the
+/// core's own chevron does).
+struct NativeDisclosure: View {
+    let pnode: PatchedNode
+    let send: (String, String) -> Void
+
+    private static func part(_ name: String, in node: PatchedNode) -> PatchedNode? {
+        if node.flat.params.contains(where: { $0.key == "part" && $0.value == name }) { return node }
+        for child in node.children {
+            // Not into a group inside this one: its parts are its own.
+            if child.flat.params.contains(where: { $0.key == "native" && $0.value == "disclosure" }) { continue }
+            if let found = part(name, in: child) { return found }
+        }
+        return nil
+    }
+
+    var body: some View {
+        let expanded = pnode.flat.params.contains { $0.key == "expanded" && $0.value == "1" }
+        let tap = Self.part("header", in: pnode)?.flat.tap
+        let label = Self.part("label", in: pnode)
+        // The content's rows: the children of the stack the core indents.
+        let rows = Self.part("content", in: pnode)?.children.first?.children ?? []
+        DisclosureGroup(isExpanded: Binding(
+            get: { expanded },
+            set: { wanted in
+                if wanted != expanded, let tap { send(tap, "") }
+            })) {
+            ForEach(keyedNodes(rows)) { row in NodeView(pnode: row.node, send: send) }
+        } label: {
+            if let label { NodeView(pnode: label, send: send) }
         }
     }
 }
