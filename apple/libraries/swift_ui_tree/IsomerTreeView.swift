@@ -635,7 +635,7 @@ struct NodeView: View, Equatable {
                 Color(white: 0.5, opacity: 0.08)
             }
         } else if node.remote == true, let url = URL(string: source) {
-            RemoteImageView(url: url, fit: node.fit == true, pixelated: pixelated)
+            RemoteImageView(url: url, fit: node.fit == true, resizable: node.resizable == true, pixelated: pixelated)
         } else if let tint = nodeParam("template").flatMap(colorFromHex) {
             // `.renderingMode(.template)`: the picture's shape in the colour.
             fitted(Image(source).renderingMode(.template).resizable().interpolation(pixelated ? .none : .medium))
@@ -2966,6 +2966,10 @@ final class RemoteImageStore: @unchecked Sendable {
 struct RemoteImageView: View {
     let url: URL
     let fit: Bool
+    /// Whether the app made it `.resizable()`: if not, it is drawn at its
+    /// own size (its pixels at scale 1, as `AsyncImage(url:)`'s are), and
+    /// a frame around it doesn't scale it.
+    var resizable = true
     var pixelated = false
     @State private var loaded: TreePlatformImage?
 
@@ -2975,10 +2979,15 @@ struct RemoteImageView: View {
         Group {
             if let image {
                 #if canImport(UIKit)
-                fitted(Image(uiImage: image).resizable().interpolation(pixelated ? .none : .medium))
+                let picture = Image(uiImage: image)
                 #else
-                fitted(Image(nsImage: image).resizable().interpolation(pixelated ? .none : .medium))
+                let picture = Image(nsImage: image)
                 #endif
+                if resizable {
+                    fitted(picture.resizable().interpolation(pixelated ? .none : .medium))
+                } else {
+                    picture.interpolation(pixelated ? .none : .medium)
+                }
             } else {
                 Color(white: 0.5, opacity: 0.08)
             }

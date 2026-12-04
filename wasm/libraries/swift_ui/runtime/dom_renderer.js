@@ -3979,6 +3979,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.maskRepeat = s.WebkitMaskRepeat = "no-repeat";
           s.maskPosition = s.WebkitMaskPosition = "center";
         }
+        // A picture from a URL that isn't `.resizable()` (`AsyncImage(url:)`)
+        // in a frame: its own size, centred in the
+        // frame and spilling over it, as SwiftUI draws it, not scaled to it.
+        if (n.remote && !n.resizable && !template && !n.src.startsWith("isomer-image:") && (n.width != null || n.height != null)) {
+          Object.assign(s, { display: "flex", alignItems: "center", justifyContent: "center", overflow: "visible" });
+          const { src: _src, ...box } = props;
+          return h("div", box, h("img", { src, alt: "", style: { flex: "none", maxWidth: "none", maxHeight: "none" } }));
+        }
         // scaledToFill: fill the frame box and crop (matching real SwiftUI
         // and the self-drawing renderers) — a bare <img> would render at its
         // natural size and overflow the frame into neighboring content. An
