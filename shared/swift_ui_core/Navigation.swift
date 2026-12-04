@@ -2429,8 +2429,9 @@ struct _BarMenuActions: View {
 /// said once: hosts show nothing for it.
 @MainActor
 func _reportDroppedBarItem(_ node: RenderNode, path: String) {
-    guard !node.children.isEmpty || node.kind != .box,
-          Runtime.shared.droppedBarItemsReported.insert(path).inserted else { return }
+    // An empty box is no content: nothing was dropped.
+    if case .box = node.kind, node.children.isEmpty { return }
+    guard Runtime.shared.droppedBarItemsReported.insert(path).inserted else { return }
     Runtime.shared.host?.log("[toolbar] an item at \(path) has no button, picker or menu: it isn't shown")
 }
 
