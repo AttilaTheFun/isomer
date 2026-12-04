@@ -261,11 +261,14 @@ is WasmKit parsing the runtime module: 230 to 300 ms for a 29 MB module, about
   page closes or the system is short of memory. On Apple,
   `WasmViewModel.prepare(bundle:)` parses an updated bundle off the main
   thread.
-- **Planned:** the first launch off the main thread on both platforms, its
-  first frame posted back to it. On Apple the first parse (the 230 to 300 ms
-  above) still runs on the main thread, and on Android all of it does
-  (`WasmView`'s `offMainInit` is off by default), which drops frames as a
-  page opens.
+- **The first launch is off the main thread** (0.64). On Android all of it
+  is: `WasmView`'s `offMainInit` is on by default, and its first frame is
+  posted back to the main thread. On Apple an initial bundle of 2 MB or more
+  is parsed off the main thread first (`WasmViewModel.parsesAhead`, the 230
+  to 300 ms above), and the view shows its loading state until then; the
+  instantiate, `_initialize` and first render still run on the main thread.
+- **Planned:** Apple's instantiate and first render off the main thread too,
+  if measurements show they matter once the parse is off it.
 
 ## Measurements
 
