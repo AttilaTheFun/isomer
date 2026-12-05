@@ -357,7 +357,7 @@ if has linux; then
         //foundation/tests:foundation_test //foundation/tests:internationalization_test \
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
-        //tools/wasm/sdk_bundle_test //swift_ffi/swift_ffi/tests:bridgeable_tests
+        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //swift_ffi/swift_ffi/tests:bridgeable_tests
     results+=($?)
     cd "$root/examples"
 fi

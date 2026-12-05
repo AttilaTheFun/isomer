@@ -1,0 +1,33 @@
+# Isomer's Metal on OpenGL ES 3.1 (Android, Linux): a MetalBackend that
+# performs the Metal module's command stream with GL calls, its shaders the
+# translator's GLSL ES 3.10. GL binds through @_extern(c) against the
+# platform's GLES library: no headers. docs/metal_gpu_plan.md (phase 2).
+
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+package(default_visibility = ["//visibility:public"])
+
+swift_library(
+    name = "gles",
+    package_name = "isomer",
+    srcs = [
+        "GLES31.swift",
+        "GLESFormats.swift",
+        "GLESMetalBackend.swift",
+    ],
+    copts = [
+        "-enable-experimental-feature",
+        "Extern",
+    ],
+    linkopts = select({
+        "@platforms//os:android": ["-lGLESv3"],
+        "//conditions:default": ["-lGLESv2"],
+    }),
+    module_name = "IsomerMetalGLES",
+    target_compatible_with = select({
+        "@platforms//os:android": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//metal/isomer_metal"],
+)

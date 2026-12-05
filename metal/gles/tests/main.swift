@@ -1,17 +1,23 @@
-// Runs the Metal checks (metal/tests/web/MetalCheck.swift's, the canvas's
-// aside) on the OpenGL ES backend in a headless context.
+// Runs the Metal checks (metal/tests/checks) on the OpenGL ES backend in a
+// headless context; exits non-zero if one fails.
 
 import IsomerMetal
 import IsomerMetalGLES
 import Metal
+import MetalChecks
 
-struct Printer: MetalCheckReporter {
-    func report(line: String) { print(line) }
-}
+#if canImport(Glibc)
+import Glibc
+#endif
 
 if let problem = makeHeadlessContext() {
     print("FAIL \(problem)")
-} else {
-    currentMetalBackend = GLESMetalBackend()
-    metalCheckRun(reporter: Printer())
+    exit(1)
 }
+currentMetalBackend = GLESMetalBackend()
+var failed = false
+runMetalChecks(report: { line in
+    print(line)
+    if line.hasPrefix("FAIL") { failed = true }
+})
+exit(failed ? 1 : 0)
