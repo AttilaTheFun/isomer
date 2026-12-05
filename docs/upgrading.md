@@ -59,3 +59,26 @@ need nothing from you are in each release's notes, not here.
 
 From 0.64 on, each release's notes end with an "Upgrading" section for its
 own changes, and this page gathers them.
+
+## From 0.64 to 0.65
+
+- **Every Swift SDK bundle is isomer-6.4.2.6's:** move `swift.android_sdk`
+  and each `swift.wasm_sdk` you pinned to its URL and sha256 (README,
+  "Isomer's Swift SDKs").
+- **On WebAssembly, `import Foundation` brings `Dispatch`**, as it does on
+  Apple's platforms and Android. Code that declared its own `DispatchQueue`
+  (or other Dispatch names) for wasm now clashes with it: remove the shim.
+  Code behind `#if canImport(Dispatch)` now takes that path on wasm too.
+  Waits never block the one thread there: a `DispatchSemaphore` or
+  `DispatchGroup` wait without a timeout that would block stops the program,
+  saying so (wait with a timeout, or use `notify`).
+- **A web app needs a browser with WebAssembly's exceptions (exnref):**
+  Chrome and Edge 137 or later, Firefox 131 or later, Safari 18.4 or later.
+  wasm32-unknown-wasip1's libc++ (which the Swift runtime links) is built
+  with them, so every module has them, whether or not its own code throws.
+  An older browser doesn't load the app ("Invalid opcode 0x1f"). Isomer's
+  WasmKit (0.5.0, Apple's and Android's hosts) runs them.
+- **C and C++ built for wasm32-unknown-wasip1 take WebAssembly exceptions**
+  (`-fwasm-exceptions`, `-lunwind`, the standard exnref proposal), as the
+  threads target's always have: a module built with the old SDK's
+  `-fno-exceptions` objects links as before.
