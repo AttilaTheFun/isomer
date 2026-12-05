@@ -151,3 +151,45 @@ build --@isomer//:swift_protobuf_in_app_configuration
 ```
 
 It applies where the package is taken by revision, as apps take it.
+
+## Patching Isomer
+
+An app builds Isomer from two copies of the same commit: its Swift from the
+`isomer` Swift package (taken by revision in the app's Package.swift, as
+`@swiftpkg_isomer`), and the rest (the Kotlin renderer, the rules) from the
+`isomer` Bazel module. A `git_override(patches = …)` of the module reaches
+only the second, and the app can't add a `swift_deps.configure_package` of
+its own for `isomer`: rules_swift_package_manager keeps one tag a package,
+and Isomer's (its SwiftProtobuf and wire messages) replaces the app's.
+
+Isomer's tag also applies the patch in `@isomer_swift_package_patches`,
+empty until the app replaces that repository with its own
+(tools/patches/swift_package_patches.bzl). So one `isomer.patch` (several
+diffs may follow one another in it, from the repository's root, `-p1`)
+serves both copies:
+
+```starlark
+new_local_repository = use_repo_rule(
+    "@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+new_local_repository(
+    name = "my_isomer_patches",
+    path = "third_party/isomer",  # holds isomer.patch
+    build_file_content = 'exports_files(["isomer.patch"])',
+)
+isomer_patches = use_extension(
+    "@isomer//tools/patches:swift_package_patches.bzl", "isomer_swift_package_patches")
+override_repo(isomer_patches, isomer_swift_package_patches = "my_isomer_patches")
+
+git_override(
+    module_name = "isomer",
+    remote = "…",
+    commit = "…",
+    patches = ["//third_party/isomer:isomer.patch"],
+    patch_strip = 1,
+)
+```
+
+The package's patches apply before Isomer's own `patch_cmds` (which take its
+manifest's SwiftProtobuf product out), and only to a package taken by
+revision. The commit is still named twice, in `git_override` and in
+Package.swift, and both move together on an update.

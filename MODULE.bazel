@@ -173,6 +173,15 @@ single_version_override(
 # repositories.
 swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swift_deps")
 
+# An app's own patches to the package, if it has any: the patch in
+# @isomer_swift_package_patches, which it may replace with its own
+# (`override_repo`), so one patch file serves the package and the module's
+# git_override alike (tools/patches/swift_package_patches.bzl). Empty unless
+# replaced; applied to the package an app takes by revision, before
+# patch_cmds.
+isomer_swift_package_patches = use_extension("//tools/patches:swift_package_patches.bzl", "isomer_swift_package_patches")
+use_repo(isomer_swift_package_patches, "isomer_swift_package_patches")
+
 # The wire protos' Swift, which the package generates with swift-protobuf's
 # build plugin, a plugin rules_swift_package_manager doesn't run:
 # swift_proto_library's modules, which IsomerSwiftUI and IsomerWire re-export
@@ -188,6 +197,8 @@ swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swi
 # same target) and the flag put in its place.
 swift_deps.configure_package(
     name = "isomer",
+    patch_args = ["-p1"],
+    patches = ["@isomer_swift_package_patches//:isomer.patch"],
     patch_cmds = [
         "sed -i.orig '/\\.product(name: \"SwiftProtobuf\", package: \"swift-protobuf\"),/d' Package.swift && rm Package.swift.orig",
     ],
