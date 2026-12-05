@@ -14,7 +14,40 @@ public struct OSAllocatedUnfairLock<State>: @unchecked Sendable {
     private final class Storage {
         let lock = NSLock()
         var state: State
+        /// The thread holding `lock` (`precondition`'s), guarded by a lock
+        /// of its own so a check from another thread reads it whole.
+        private let ownerLock = NSLock()
+        private var owner: ObjectIdentifier?
+
         init(_ state: State) { self.state = state }
+
+        func acquire() {
+            lock.lock()
+            setOwner(ObjectIdentifier(Thread.current))
+        }
+
+        func tryAcquire() -> Bool {
+            guard lock.try() else { return false }
+            setOwner(ObjectIdentifier(Thread.current))
+            return true
+        }
+
+        func release() {
+            setOwner(nil)
+            lock.unlock()
+        }
+
+        var heldByCurrentThread: Bool {
+            ownerLock.lock()
+            defer { ownerLock.unlock() }
+            return owner == ObjectIdentifier(Thread.current)
+        }
+
+        private func setOwner(_ thread: ObjectIdentifier?) {
+            ownerLock.lock()
+            owner = thread
+            ownerLock.unlock()
+        }
     }
 
     private let storage: Storage
@@ -28,8 +61,8 @@ public struct OSAllocatedUnfairLock<State>: @unchecked Sendable {
     }
 
     public func withLockUnchecked<R>(_ body: (inout State) throws -> R) rethrows -> R {
-        storage.lock.lock()
-        defer { storage.lock.unlock() }
+        storage.acquire()
+        defer { storage.release() }
         return try body(&storage.state)
     }
 
@@ -38,8 +71,8 @@ public struct OSAllocatedUnfairLock<State>: @unchecked Sendable {
     }
 
     public func withLockIfAvailableUnchecked<R>(_ body: (inout State) throws -> R) rethrows -> R? {
-        guard storage.lock.try() else { return nil }
-        defer { storage.lock.unlock() }
+        guard storage.tryAcquire() else { return nil }
+        defer { storage.release() }
         return try body(&storage.state)
     }
 
@@ -48,13 +81,21 @@ public struct OSAllocatedUnfairLock<State>: @unchecked Sendable {
     }
 
     /// Whether the calling thread holds the lock: what a precondition
-    /// checks. Accepted, not checked (NSLock doesn't say who holds it).
+    /// checks.
     public enum Ownership: Hashable, Sendable {
         case owner
         case notOwner
     }
 
-    public func precondition(_ condition: Ownership) {}
+    /// Stops the program unless the calling thread holds the lock (`.owner`)
+    /// or doesn't (`.notOwner`), as Apple's does.
+    public func precondition(_ condition: Ownership) {
+        let held = storage.heldByCurrentThread
+        switch condition {
+        case .owner: Swift.precondition(held, "OSAllocatedUnfairLock: not held by the calling thread")
+        case .notOwner: Swift.precondition(!held, "OSAllocatedUnfairLock: held by the calling thread")
+        }
+    }
 }
 
 extension OSAllocatedUnfairLock where State == () {
@@ -62,13 +103,13 @@ extension OSAllocatedUnfairLock where State == () {
         storage = Storage(())
     }
 
-    public func lock() { storage.lock.lock() }
-    public func unlock() { storage.lock.unlock() }
-    public func lockIfAvailable() -> Bool { storage.lock.try() }
+    public func lock() { storage.acquire() }
+    public func unlock() { storage.release() }
+    public func lockIfAvailable() -> Bool { storage.tryAcquire() }
 
     public func withLockUnchecked<R>(_ body: () throws -> R) rethrows -> R {
-        storage.lock.lock()
-        defer { storage.lock.unlock() }
+        storage.acquire()
+        defer { storage.release() }
         return try body()
     }
 
