@@ -34,11 +34,12 @@ public final class GLESMetalBackend: MetalBackend {
     /// `present` does with a drawable's texture (draws it to the surface).
     public struct Surfaces {
         public var size: (Int32) -> (width: Int, height: Int)?
-        public var present: (_ surface: Int32, _ texture: GLuint, _ width: Int, _ height: Int) -> Void
+        /// The texture is a GL texture name.
+        public var present: (_ surface: Int32, _ texture: UInt32, _ width: Int, _ height: Int) -> Void
 
         public init(
             size: @escaping (Int32) -> (width: Int, height: Int)?,
-            present: @escaping (_ surface: Int32, _ texture: GLuint, _ width: Int, _ height: Int) -> Void
+            present: @escaping (_ surface: Int32, _ texture: UInt32, _ width: Int, _ height: Int) -> Void
         ) {
             self.size = size
             self.present = present
