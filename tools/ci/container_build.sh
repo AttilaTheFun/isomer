@@ -168,6 +168,14 @@ for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
 if [ $targets -eq 1 ]; then
     bazel build --keep_going $(log_of build) "$@"
     built=$?
+    # Bazel 8 hands a transition some native options as objects of their
+    # own, which the in-app SwiftProtobuf flag records (foundation/defs.bzl,
+    # _json_value): the Mac Storybook analysed with the flag on, where Bazel
+    # 8 builds the Apple apps (bazel8-apple).
+    if has apple && [[ "${USE_BAZEL_VERSION:-}" == 8.* ]]; then
+        bazel build --nobuild --@isomer//:swift_protobuf_in_app_configuration \
+            //apple/storybook_macos_application:storybook_macos_application || built=1
+    fi
 fi
 if [ "$mode" = package ]; then
     [ $built -eq 0 ] || exit $built
