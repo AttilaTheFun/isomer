@@ -46,21 +46,24 @@ Metal     Apple's Metal (Apple's platforms)
 
 ## Phases
 
-1. **MetalRenderer on Apple's Metal and WebGPU.** SwiftGPU's Metal device
-   and `SwiftGPURenderer` become one `MetalRenderer` over an `MTLDevice`
-   and a drawable: `MTKView` or a `CAMetalLayer` on Apple's platforms,
-   `IsomerMetalLayer` off them. The web and Apple's GPU tree view move to it,
-   with the same pictures as today's proof.
-2. **Shaders per backend.** The translator gets a generator per language
+The renderer moves onto Metal once, when Metal runs where it draws: until
+then SwiftGPU's devices stay beneath it, and the backends come first.
+
+1. **Shaders per backend.** The translator gets a generator per language
    behind one protocol, and `createShader` carries the backend's language,
    with a binding scheme per backend (GL's uniform blocks and texture units
    in place of WebGPU's groups). A GLSL ES 3.00 generator joins WGSL's,
    checked against the same shaders.
-3. **The OpenGL ES 3 backend.** A `MetalBackend` in Swift that performs the
+2. **The OpenGL ES 3 backend.** A `MetalBackend` in Swift that performs the
    command stream on OpenGL ES 3: pipelines and state, the Y flip and
    scissor origin, MSAA resolve, fences for `waitUntilCompleted`, and a lost
-   EGL context restored. Android's and Linux's hosts move to MetalRenderer,
-   and `Metal` builds for them.
+   EGL context restored. `Metal` builds for Android and Linux, and the Metal
+   checks pass there.
+3. **MetalRenderer.** SwiftGPU's Metal device and `SwiftGPURenderer` become
+   one `MetalRenderer` over an `MTLDevice` and a drawable: `MTKView` or a
+   `CAMetalLayer` on Apple's platforms, `IsomerMetalLayer` off them. The web,
+   Apple's GPU tree view, Android and Linux move to it, with the same
+   pictures as before, and SwiftGPU's OpenGL devices are deleted.
 4. **Everything else off SwiftGPU.** SwiftMap's scene renderer and the
    Playground's GPU reactor (whose wasm guest calls OpenGL ES through
    imports today) move to Metal.
@@ -81,5 +84,5 @@ for code that isn't SwiftUI, and GPU diagnostics.
 - The Metal checks (metal/tests) render the same scenes on each backend and
   compare the pictures, a headless render on Linux among them, with Apple's
   Metal on macOS as the reference.
-- The proof's renderer pictures stay the same through phase 1, and change
-  only where a backend's rasterization does after it.
+- The proof's renderer pictures stay the same when the renderer moves onto
+  Metal (phase 3), and change only where a backend's rasterization does.
