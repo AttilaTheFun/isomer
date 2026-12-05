@@ -549,6 +549,9 @@ extension NavigationStack: _PrimitiveView {
                 // Menus in the bar, per item: their actions' titles (above).
                 "leadingMenus": _menusParam(leadingItems),
                 "trailingMenus": _menusParam(trailingItems),
+                // Items' Font.custom typefaces, per item (above).
+                "leadingFonts": _fontsParam(leadingItems),
+                "trailingFonts": _fontsParam(trailingItems),
                 "segmentSelected": trailingItems.map { String($0.selected) }.joined(separator: "\n"),
                 "prominent": trailingItems.map { $0.prominent ? "1" : "0" }.joined(separator: "\n"),
                 // Disabled items, per item ("1"/"0"); empty when none is.
@@ -695,6 +698,8 @@ extension NavigationStack {
             "segments": _segmentsParam(nav.trailingItems),
             "leadingMenus": _menusParam(nav.leadingItems),
             "trailingMenus": _menusParam(nav.trailingItems),
+            "leadingFonts": _fontsParam(nav.leadingItems),
+            "trailingFonts": _fontsParam(nav.trailingItems),
             "segmentSelected": nav.trailingItems.map { String($0.selected) }.joined(separator: "\n"),
             "prominent": nav.trailingItems.map { $0.prominent ? "1" : "0" }.joined(separator: "\n"),
             "leadingDisabled": _disabledParam(nav.leadingItems),
@@ -2133,6 +2138,7 @@ extension ToolbarItem: _PrimitiveView {
                             symbolName: words == nil ? symbol : nil,
                             prominent: firstButtonRole(node) == .confirm,
                             disabled: firstButtonDisabled(node))
+            if words != nil { item?.font = firstTextFont(node) }
         }
         if item == nil { _reportDroppedBarItem(node, path: ctx.path) }
         if let menuItem = item, menuItem.menuItems != nil { _presentBarMenu(menuItem, path: ctx.path, ctx: &ctx) }
@@ -2192,7 +2198,7 @@ extension ToolbarItemGroup: _PrimitiveView {
         var probe = ctx.descend("group")
         let node = buildToolbarContent(content, ctx: &probe)
         for (index, (button, label)) in barTargets(node).enumerated() {
-            let item: _BarItem
+            var item: _BarItem
             if case .hostView(let menu) = button.kind, menu.kind == "menu" {
                 let path = ctx.path + "#\(index)"
                 item = _menuBarItem(menu, in: button, path: path)
@@ -2206,6 +2212,7 @@ extension ToolbarItemGroup: _PrimitiveView {
                                 symbolName: words == nil ? symbol : nil,
                                 prominent: firstButtonRole(button) == .confirm,
                                 disabled: button.buttonDisabled)
+            if words != nil { item.font = firstTextFont(button) }
             }
             let nav = ctx.navigation, slot = placement.slot
             Runtime.shared.registerFrameEffect {
@@ -2367,6 +2374,34 @@ struct _BarItem {
     /// show the item as a button, whose `action` shows the actions as a
     /// confirmation dialog.
     var menuItems: [String]? = nil
+    /// The label's typeface, when its words are in a `Font.custom` one (an
+    /// icon font's glyph, a brand's face): hosts that draw the item's title
+    /// draw it in that family at that size.
+    var font: _BarFont? = nil
+}
+
+/// A bar item's `Font.custom` family and size.
+struct _BarFont {
+    var family: String
+    var size: Double
+}
+
+/// The `Font.custom` family and size of a subtree's first text (the text
+/// `firstText` finds), nil when it is in the system's.
+func firstTextFont(_ node: RenderNode) -> _BarFont? {
+    if case .text = node.kind, node.symbolName == nil {
+        return node.font.family.map { _BarFont(family: $0, size: Double(node.font.size)) }
+    }
+    for child in node.children where firstText(child) != nil {
+        return firstTextFont(child)
+    }
+    return nil
+}
+
+/// The bar's fonts param ("leadingFonts" / "trailingFonts"): per item,
+/// "<family>\t<size>", empty for an item in the system's typeface.
+func _fontsParam(_ items: [_BarItem]) -> String {
+    items.map { $0.font.map { "\($0.family)\t\($0.size)" } ?? "" }.joined(separator: "\n")
 }
 
 /// The menus' actions per item, U+001F-joined, newline-joined across items
@@ -2390,7 +2425,8 @@ func _menuBarItem(_ menu: HostViewSpec, in node: RenderNode, path: String) -> _B
         accessibilityIdentifier: firstAccessibilityIdentifier(node),
         symbolName: words == nil ? symbol : nil,
         onSelect: { menu.onChange?(String($0 + 1)) },
-        menuItems: actions)
+        menuItems: actions,
+        font: firstText(node) != nil ? firstTextFont(node) : nil)
 }
 
 /// While a toolbar Menu's fallback is open (`Runtime.barMenuOpen`): its
