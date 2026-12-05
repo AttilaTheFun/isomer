@@ -54,9 +54,14 @@ public struct TranslatedEntryPoint: Sendable {
     public var stage: MSLStage
     /// The function's name in the source.
     public var name: String
-    /// Its name in the WGSL (the same unless it collided with a WGSL word).
+    /// Its name in the WGSL (the same unless it collided with a WGSL word);
+    /// `main` in GLSL.
     public var entryName: String
-    public var wgsl: String
+    public var language: ShaderLanguage = .wgsl
+    /// The translated shader, in `language`.
+    public var source: String
+    /// The translated shader when it is WGSL.
+    public var wgsl: String { source }
     public var bindings: [ShaderBinding]
     public var vertexInputs: [ShaderVertexInput]
     /// The color attachments a fragment function writes.

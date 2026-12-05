@@ -1,5 +1,8 @@
 // The shader translator's back end: one MSL entry point (with the structs,
-// helper functions and constants it uses) to one WGSL module.
+// helper functions and constants it uses) to one WGSL module, or one GLSL ES
+// 3.10 shader (ShaderGenerator+GLSL.swift has what is GLSL's alone: the
+// entry point as `main`, its inputs and outputs, storage blocks, combined
+// textures and samplers).
 //
 // Expressions are typed as they are written out, so the conversions MSL
 // makes implicitly (an int where a float is wanted, a scalar where a vector
@@ -9,8 +12,16 @@
 // is assigned component by component, a parameter the function changes is
 // copied into a variable, `?:` becomes `select`, a do loop a `loop`.
 
-final class WGSLGenerator {
-    private struct Variable {
+/// The language a shader is translated to.
+public enum ShaderLanguage: String, Hashable, Sendable {
+    /// WebGPU's.
+    case wgsl
+    /// OpenGL ES 3.10's (`#version 310 es`).
+    case glsl
+}
+
+final class ShaderGenerator {
+    struct Variable {
         var name: String
         var type: ShaderType
         /// A reference (`device Foo& p = …`, a `thread T&` parameter):
@@ -20,45 +31,48 @@ final class WGSLGenerator {
         var isBufferArray = false
     }
 
-    private struct FunctionSignature {
+    struct FunctionSignature {
         var name: String
         var parameterTypes: [ShaderType]
         var parameterIsReference: [Bool]
         var returnType: ShaderType
     }
 
-    private let unit: MSLTranslationUnit
-    private let entry: MSLFunction
-    private let stage: MSLStage
-    private let structNames: Set<String>
-    private var structFields: [String: [(name: String, type: ShaderType, field: MSLStructField)]] = [:]
+    let unit: MSLTranslationUnit
+    let entry: MSLFunction
+    let stage: MSLStage
+    let structNames: Set<String>
+    var structFields: [String: [(name: String, type: ShaderType, field: MSLStructField)]] = [:]
 
-    private var scopes: [[String: Variable]] = [[:]]
-    private var usedNames: Set<String> = []
-    private var temporaryCounter = 0
+    var scopes: [[String: Variable]] = [[:]]
+    var usedNames: Set<String> = []
+    var temporaryCounter = 0
 
-    private var emittedStructs: [String] = []
-    private var structDecorations: [String: [String: String]] = [:]
-    private var bufferStructs: Set<String> = []
-    private var emittedFunctions: [String: FunctionSignature] = [:]
-    private var functionOrder: [String] = []
-    private var functionCode: [String: String] = [:]
-    private var functionsInProgress: Set<String> = []
-    private var globalLines: [String] = []
-    private var emittedGlobals: Set<String> = []
-    private var bindingLines: [String] = []
-    private var bindings: [ShaderBinding] = []
-    private var inlineSamplerCount = 0
-    private var workgroupLines: [String] = []
-    private var vertexInputs: [ShaderVertexInput] = []
-    private var fragmentOutputs: [Int] = []
-    private var usesGrid = false
-    private var usesWorkgroupOverrides = false
+    var emittedStructs: [String] = []
+    var structDecorations: [String: [String: String]] = [:]
+    var bufferStructs: Set<String> = []
+    var emittedFunctions: [String: FunctionSignature] = [:]
+    var functionOrder: [String] = []
+    var functionCode: [String: String] = [:]
+    var functionsInProgress: Set<String> = []
+    var globalLines: [String] = []
+    var emittedGlobals: Set<String> = []
+    var bindingLines: [String] = []
+    var bindings: [ShaderBinding] = []
+    var inlineSamplerCount = 0
+    var workgroupLines: [String] = []
+    var vertexInputs: [ShaderVertexInput] = []
+    var fragmentOutputs: [Int] = []
+    var usesGrid = false
+    var usesWorkgroupOverrides = false
     /// The function being written: its return type, for `return`.
-    private var currentReturnType: ShaderType = .void
-    private var currentIsEntry = false
+    var currentReturnType: ShaderType = .void
+    var currentIsEntry = false
 
-    init(unit: MSLTranslationUnit, entry: MSLFunction) throws {
+    let language: ShaderLanguage
+
+    init(unit: MSLTranslationUnit, entry: MSLFunction, language: ShaderLanguage = .wgsl) throws {
+        self.language = language
         guard let stage = entry.stage else {
             throw MSLTranslationError("'\(entry.name)' is not a vertex, fragment or kernel function", at: entry.location)
         }
@@ -102,13 +116,13 @@ final class WGSLGenerator {
         lines.append(entryCode)
         return TranslatedEntryPoint(
             stage: stage, name: entry.name, entryName: wgslIdentifier(entry.name, declare: false),
-            wgsl: lines.joined(separator: "\n") + "\n", bindings: bindings, vertexInputs: vertexInputs,
+            source: lines.joined(separator: "\n") + "\n", bindings: bindings, vertexInputs: vertexInputs,
             fragmentOutputs: fragmentOutputs, usesWorkgroupOverrides: usesWorkgroupOverrides)
     }
 
     // MARK: Types and names
 
-    private func resolve(_ spec: MSLTypeSpec, at location: MSLSourceLocation) throws -> ShaderType {
+    func resolve(_ spec: MSLTypeSpec, at location: MSLSourceLocation) throws -> ShaderType {
         do {
             return try resolveMSLType(spec, structs: structNames)
         } catch var error as MSLTranslationError {
@@ -117,7 +131,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func useType(_ type: ShaderType) {
+    func useType(_ type: ShaderType) {
         switch type {
         case .structure(let name):
             guard !emittedStructs.contains(name), let fields = structFields[name] else { return }
@@ -129,7 +143,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func structDeclaration(_ name: String) -> String {
+    func structDeclaration(_ name: String) -> String {
         let decorations = structDecorations[name] ?? [:]
         var lines = ["struct \(name) {"]
         for field in structFields[name] ?? [] {
@@ -144,11 +158,11 @@ final class WGSLGenerator {
         return lines.joined(separator: "\n")
     }
 
-    private var structFieldTypes: [String: [(String, ShaderType)]] {
+    var structFieldTypes: [String: [(String, ShaderType)]] {
         structFields.mapValues { $0.map { ($0.name, $0.type) } }
     }
 
-    private func markBufferStruct(_ type: ShaderType) {
+    func markBufferStruct(_ type: ShaderType) {
         switch type {
         case .structure(let name):
             if bufferStructs.insert(name).inserted {
@@ -161,7 +175,7 @@ final class WGSLGenerator {
 
     /// WGSL words an identifier must not be, and the names of WGSL's types
     /// and built-in functions (shadowing one would hide it).
-    private static let reserved: Set<String> = [
+    static let reserved: Set<String> = [
         "alias", "break", "case", "const", "const_assert", "continue", "continuing", "default", "diagnostic",
         "discard", "else", "enable", "false", "fn", "for", "if", "let", "loop", "override", "requires", "return",
         "struct", "switch", "true", "var", "while", "NULL", "Self", "abstract", "active", "alignas", "alignof",
@@ -194,13 +208,13 @@ final class WGSLGenerator {
         "textureLoad", "textureStore", "textureDimensions", "workgroupBarrier", "storageBarrier",
     ]
 
-    private func wgslIdentifier(_ name: String, declare: Bool) -> String {
+    func wgslIdentifier(_ name: String, declare: Bool) -> String {
         var result = name
-        if WGSLGenerator.reserved.contains(result) || result.hasPrefix("__") { result = "m_" + result }
+        if ShaderGenerator.reserved.contains(result) || result.hasPrefix("__") { result = "m_" + result }
         return result
     }
 
-    private func declareLocal(_ name: String, type: ShaderType, isPointer: Bool = false, isBufferArray: Bool = false) -> String {
+    func declareLocal(_ name: String, type: ShaderType, isPointer: Bool = false, isBufferArray: Bool = false) -> String {
         var wgsl = wgslIdentifier(name, declare: true)
         if scopes.last?[name] != nil || usedNames.contains(wgsl) && scopes.count == 1 {
             temporaryCounter += 1
@@ -211,21 +225,21 @@ final class WGSLGenerator {
         return wgsl
     }
 
-    private func lookup(_ name: String) -> Variable? {
+    func lookup(_ name: String) -> Variable? {
         for scope in scopes.reversed() {
             if let variable = scope[name] { return variable }
         }
         return nil
     }
 
-    private func temporary() -> String {
+    func temporary() -> String {
         temporaryCounter += 1
         return "_isomer_t\(temporaryCounter)"
     }
 
     // MARK: Entry point
 
-    private func emitEntry() throws -> String {
+    func emitEntry() throws -> String {
         currentIsEntry = true
         let entryName = wgslIdentifier(entry.name, declare: false)
         var parameters: [String] = []
@@ -378,7 +392,7 @@ final class WGSLGenerator {
         return code
     }
 
-    private func declareParameter(_ name: String, type: ShaderType, mutated: Set<String>, prologue: inout [String]) -> String {
+    func declareParameter(_ name: String, type: ShaderType, mutated: Set<String>, prologue: inout [String]) -> String {
         if mutated.contains(name) {
             let raw = wgslIdentifier(name, declare: true) + "_in"
             let local = declareLocal(name, type: type)
@@ -388,7 +402,7 @@ final class WGSLGenerator {
         return declareLocal(name, type: type)
     }
 
-    private func bindBuffer(_ parameter: MSLParameter, type: ShaderType, index: Int, group: Int, mutated: Set<String>) throws {
+    func bindBuffer(_ parameter: MSLParameter, type: ShaderType, index: Int, group: Int, mutated: Set<String>) throws {
         let binding = index
         let space = parameter.type.addressSpace ?? (parameter.type.isConst ? "constant" : "device")
         let writable = space == "device" && !parameter.type.isConst
@@ -411,7 +425,7 @@ final class WGSLGenerator {
             metalIndex: index, name: wgslIdentifier(parameter.name, declare: false)))
     }
 
-    private struct Builtin {
+    struct Builtin {
         var name: String
         var type: ShaderType
         /// How the parameter's value is read from the builtin (".xy").
@@ -419,7 +433,7 @@ final class WGSLGenerator {
         var extractedType: ShaderType
     }
 
-    private func builtinParameter(_ attributes: [String: MSLAttribute], type: ShaderType, at location: MSLSourceLocation) throws -> Builtin? {
+    func builtinParameter(_ attributes: [String: MSLAttribute], type: ShaderType, at location: MSLSourceLocation) throws -> Builtin? {
         func vectorBuiltin(_ name: String) -> Builtin {
             let full = ShaderType.vector(.uint, 3)
             switch type.componentCount {
@@ -460,7 +474,7 @@ final class WGSLGenerator {
         return nil
     }
 
-    private func decorateVertexInput(_ structName: String) throws {
+    func decorateVertexInput(_ structName: String) throws {
         var decorations: [String: String] = [:]
         for field in structFields[structName] ?? [] {
             guard let attribute = field.field.attributes.first(where: { $0.name == "attribute" }), let location = attribute.integerArgument else {
@@ -474,7 +488,7 @@ final class WGSLGenerator {
 
     /// A vertex function's output or a fragment function's input: the
     /// position is the builtin, the rest take locations in field order.
-    private func decorateVarying(_ structName: String, fragment: Bool) {
+    func decorateVarying(_ structName: String, fragment: Bool) {
         var decorations: [String: String] = [:]
         var location = 0
         for field in structFields[structName] ?? [] {
@@ -495,7 +509,7 @@ final class WGSLGenerator {
         structDecorations[structName] = decorations
     }
 
-    private func decorateFragmentOutput(_ structName: String) throws {
+    func decorateFragmentOutput(_ structName: String) throws {
         var decorations: [String: String] = [:]
         for field in structFields[structName] ?? [] {
             if let color = field.field.attributes.first(where: { $0.name == "color" }), let index = color.integerArgument {
@@ -512,7 +526,7 @@ final class WGSLGenerator {
 
     // MARK: Helper functions and globals
 
-    private func ensureFunction(_ name: String, at location: MSLSourceLocation) throws -> FunctionSignature? {
+    func ensureFunction(_ name: String, at location: MSLSourceLocation) throws -> FunctionSignature? {
         if let signature = emittedFunctions[name] { return signature }
         let candidates = unit.functions.filter { $0.name == name && $0.stage == nil }
         guard let function = candidates.first else { return nil }
@@ -588,7 +602,7 @@ final class WGSLGenerator {
         return signature
     }
 
-    private func ensureGlobal(_ name: String, at location: MSLSourceLocation) throws -> Variable? {
+    func ensureGlobal(_ name: String, at location: MSLSourceLocation) throws -> Variable? {
         if let variable = scopes.first?[name] { return variable }
         guard let global = unit.globals.first(where: { $0.name == name }) else { return nil }
         if global.type.name == "sampler" {
@@ -623,7 +637,7 @@ final class WGSLGenerator {
         return variable
     }
 
-    private func declareInlineSampler(_ name: String, _ sampler: ShaderInlineSampler) throws -> Variable {
+    func declareInlineSampler(_ name: String, _ sampler: ShaderInlineSampler) throws -> Variable {
         let group = stage == .fragment ? 1 : 0
         let binding = 96 + inlineSamplerCount
         inlineSamplerCount += 1
@@ -636,7 +650,7 @@ final class WGSLGenerator {
         return variable
     }
 
-    private func inlineSampler(_ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> ShaderInlineSampler {
+    func inlineSampler(_ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> ShaderInlineSampler {
         var sampler = ShaderInlineSampler()
         for argument in arguments {
             var parts: [String]
@@ -694,7 +708,7 @@ final class WGSLGenerator {
         return sampler
     }
 
-    private func constantInteger(_ expression: MSLExpr) throws -> Int {
+    func constantInteger(_ expression: MSLExpr) throws -> Int {
         switch expression.kind {
         case .integer(let text):
             let digits = text.filter { !"uUlL".contains($0) }
@@ -723,7 +737,7 @@ final class WGSLGenerator {
 
     // MARK: Statements
 
-    private func emitBlockBody(_ statements: [MSLStmt], indent: String) throws -> String {
+    func emitBlockBody(_ statements: [MSLStmt], indent: String) throws -> String {
         scopes.append([:])
         defer { scopes.removeLast() }
         var code = ""
@@ -733,7 +747,7 @@ final class WGSLGenerator {
         return code
     }
 
-    private func emitStatement(_ statement: MSLStmt, indent: String) throws -> String {
+    func emitStatement(_ statement: MSLStmt, indent: String) throws -> String {
         switch statement {
         case .empty:
             return ""
@@ -849,7 +863,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func emitBranch(_ statement: MSLStmt, indent: String) throws -> String {
+    func emitBranch(_ statement: MSLStmt, indent: String) throws -> String {
         if case .block(let statements) = statement {
             return try emitBlockBody(statements, indent: indent)
         }
@@ -858,14 +872,14 @@ final class WGSLGenerator {
         return try emitStatement(statement, indent: indent)
     }
 
-    private func commaParts(_ expression: MSLExpr) -> [MSLExpr] {
+    func commaParts(_ expression: MSLExpr) -> [MSLExpr] {
         if case .binary(",", let a, let b) = expression.kind {
             return commaParts(a) + commaParts(b)
         }
         return [expression]
     }
 
-    private func emitDeclaration(_ declaration: MSLVarDecl, indent: String) throws -> String {
+    func emitDeclaration(_ declaration: MSLVarDecl, indent: String) throws -> String {
         if declaration.type.name == "sampler", declaration.isConstexpr || declaration.constructorArguments != nil {
             let sampler = try inlineSampler(declaration.constructorArguments ?? [], at: declaration.location)
             let variable = try declareInlineSampler(declaration.name, sampler)
@@ -916,7 +930,7 @@ final class WGSLGenerator {
         return "\(indent)var \(name): \(type.wgsl)\(initializer);\n"
     }
 
-    private func emitExpressionStatement(_ expression: MSLExpr, indent: String) throws -> String {
+    func emitExpressionStatement(_ expression: MSLExpr, indent: String) throws -> String {
         switch expression.kind {
         case .assign(let op, let target, let value):
             return try emitAssignment(op, target, value, indent: indent)
@@ -940,7 +954,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func emitIncrement(_ op: String, _ target: MSLExpr, at location: MSLSourceLocation, indent: String) throws -> String {
+    func emitIncrement(_ op: String, _ target: MSLExpr, at location: MSLSourceLocation, indent: String) throws -> String {
         let (code, type) = try emitLValue(target)
         guard type.isNumeric else {
             throw MSLTranslationError("\(op) on a value that is not a number", at: location)
@@ -948,7 +962,7 @@ final class WGSLGenerator {
         return "\(indent)\(code)\(op);\n"
     }
 
-    private func emitAssignment(_ op: String, _ target: MSLExpr, _ value: MSLExpr, indent: String) throws -> String {
+    func emitAssignment(_ op: String, _ target: MSLExpr, _ value: MSLExpr, indent: String) throws -> String {
         // A swizzle of several components assigned to: one at a time.
         if case .member(let base, let swizzle) = target.kind, swizzle.count > 1, isSwizzle(swizzle) {
             let (baseCode, baseType) = try emitLValue(base)
@@ -992,7 +1006,7 @@ final class WGSLGenerator {
         return "\(indent)\(targetCode) \(op) \(valueCode);\n"
     }
 
-    private func emitLValue(_ expression: MSLExpr) throws -> (String, ShaderType) {
+    func emitLValue(_ expression: MSLExpr) throws -> (String, ShaderType) {
         switch expression.kind {
         case .identifier, .member, .index:
             return try emitExpression(expression)
@@ -1003,12 +1017,12 @@ final class WGSLGenerator {
         }
     }
 
-    private func emitCondition(_ expression: MSLExpr) throws -> String {
+    func emitCondition(_ expression: MSLExpr) throws -> String {
         let (code, type) = try emitExpression(expression, expected: .scalar(.bool))
         return toBool(code, type)
     }
 
-    private func toBool(_ code: String, _ type: ShaderType) -> String {
+    func toBool(_ code: String, _ type: ShaderType) -> String {
         switch type {
         case .scalar(.bool), .vector(.bool, _): return code
         case .scalar(let s): return "(\(code) != \(s.isFloat ? "0.0" : s == .uint ? "0u" : "0"))"
@@ -1019,7 +1033,7 @@ final class WGSLGenerator {
 
     // MARK: Expressions
 
-    private func emitExpression(_ expression: MSLExpr, expected: ShaderType? = nil) throws -> (String, ShaderType) {
+    func emitExpression(_ expression: MSLExpr, expected: ShaderType? = nil) throws -> (String, ShaderType) {
         switch expression.kind {
         case .integer(let text):
             var digits = text
@@ -1104,7 +1118,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func emitIdentifier(_ name: String, at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitIdentifier(_ name: String, at location: MSLSourceLocation) throws -> (String, ShaderType) {
         if let variable = try lookup(name) ?? ensureGlobal(name, at: location) {
             if variable.isPointer { return ("(*\(variable.name))", variable.type) }
             return (variable.name, variable.type)
@@ -1130,11 +1144,11 @@ final class WGSLGenerator {
         }
     }
 
-    private func isSwizzle(_ name: String) -> Bool {
+    func isSwizzle(_ name: String) -> Bool {
         name.count <= 4 && (name.allSatisfy { "xyzw".contains($0) } || name.allSatisfy { "rgba".contains($0) })
     }
 
-    private func emitMember(_ base: MSLExpr, _ name: String, at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitMember(_ base: MSLExpr, _ name: String, at location: MSLSourceLocation) throws -> (String, ShaderType) {
         // `buffer->field` on a buffer bound as an array: its first element.
         if case .identifier(let identifier) = base.kind, let variable = lookup(identifier), variable.isBufferArray,
            case .array(let element, _) = variable.type, case .structure(let structName) = element {
@@ -1160,7 +1174,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func emitUnary(_ op: String, _ operand: MSLExpr, at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitUnary(_ op: String, _ operand: MSLExpr, at location: MSLSourceLocation) throws -> (String, ShaderType) {
         switch op {
         case "-":
             let (code, type) = try emitExpression(operand)
@@ -1192,12 +1206,12 @@ final class WGSLGenerator {
         }
     }
 
-    private func parenthesized(_ code: String) -> String {
+    func parenthesized(_ code: String) -> String {
         let simple = code.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." }
         return simple ? code : "(\(code))"
     }
 
-    private func emitBinary(_ op: String, _ a: MSLExpr, _ b: MSLExpr, at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitBinary(_ op: String, _ a: MSLExpr, _ b: MSLExpr, at location: MSLSourceLocation) throws -> (String, ShaderType) {
         let left = try emitExpression(a)
         let right = try emitExpression(b, expected: left.1.isAbstract ? nil : left.1)
         let l = left.1.isAbstract && !right.1.isAbstract ? try emitExpression(a, expected: right.1) : left
@@ -1230,7 +1244,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func arithmetic(_ op: String, _ l: (String, ShaderType), _ r: (String, ShaderType), at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func arithmetic(_ op: String, _ l: (String, ShaderType), _ r: (String, ShaderType), at location: MSLSourceLocation) throws -> (String, ShaderType) {
         let (lc, lt) = l
         let (rc, rt) = r
         switch (lt, rt) {
@@ -1261,7 +1275,7 @@ final class WGSLGenerator {
         return ("(\(convert(lc, from: lt, to: leftTarget)) \(op) \(convert(rc, from: rt, to: rightTarget)))", result)
     }
 
-    private func commonScalar(_ a: ShaderScalar, _ b: ShaderScalar) -> ShaderScalar {
+    func commonScalar(_ a: ShaderScalar, _ b: ShaderScalar) -> ShaderScalar {
         if a.isAbstract && b.isAbstract {
             return (a == .abstractFloat || b == .abstractFloat) ? .abstractFloat : .abstractInt
         }
@@ -1272,7 +1286,7 @@ final class WGSLGenerator {
         return .int
     }
 
-    private func commonType(_ a: ShaderType, _ b: ShaderType) -> ShaderType {
+    func commonType(_ a: ShaderType, _ b: ShaderType) -> ShaderType {
         if a == b { return a }
         switch (a, b) {
         case (.structure, _), (.array, _), (.texture, _), (.sampler, _): return a
@@ -1287,7 +1301,7 @@ final class WGSLGenerator {
 
     /// The code with its value converted from one type to another, as MSL
     /// converts implicitly (and as a cast does, with `explicit`).
-    private func convert(_ code: String, from: ShaderType, to: ShaderType, explicit: Bool = false) -> String {
+    func convert(_ code: String, from: ShaderType, to: ShaderType, explicit: Bool = false) -> String {
         if from == to { return code }
         let target = to.concrete
         switch (from, target) {
@@ -1315,7 +1329,7 @@ final class WGSLGenerator {
     }
 
     /// `float4(…)`, `int(x)`, `(float)x`.
-    private func emitConstructor(_ type: ShaderType, _ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitConstructor(_ type: ShaderType, _ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> (String, ShaderType) {
         switch type {
         case .scalar(let s):
             guard arguments.count == 1 else { throw MSLTranslationError("\(type.wgsl)(…) takes one value", at: location) }
@@ -1366,7 +1380,7 @@ final class WGSLGenerator {
 
     /// `{a, b}` or `Foo{a, b}`: a struct's fields or an array's elements;
     /// missing fields are zero.
-    private func emitAggregate(_ elements: [MSLExpr], as type: ShaderType, at location: MSLSourceLocation) throws -> String {
+    func emitAggregate(_ elements: [MSLExpr], as type: ShaderType, at location: MSLSourceLocation) throws -> String {
         switch type {
         case .structure(let name):
             let fields = structFields[name] ?? []
@@ -1405,7 +1419,7 @@ final class WGSLGenerator {
 
     // MARK: Calls
 
-    private func emitCall(_ callee: MSLExpr, _ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitCall(_ callee: MSLExpr, _ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> (String, ShaderType) {
         // Methods: texture.sample(…), atomic loads…
         if case .member(let base, let method) = callee.kind {
             let (baseCode, baseType) = try emitExpression(base)
@@ -1447,7 +1461,7 @@ final class WGSLGenerator {
         return try emitBuiltinCall(name, arguments, at: location)
     }
 
-    private static let sameNameBuiltins: Set<String> = [
+    static let sameNameBuiltins: Set<String> = [
         "abs", "acos", "acosh", "asin", "asinh", "atan", "atanh", "ceil", "clamp", "cos", "cosh", "cross",
         "degrees", "determinant", "distance", "dot", "exp", "exp2", "floor", "fma", "fract", "length", "log",
         "log2", "max", "min", "mix", "normalize", "pow", "radians", "reflect", "refract", "round", "saturate",
@@ -1455,7 +1469,7 @@ final class WGSLGenerator {
         "all", "any",
     ]
 
-    private static let renamedBuiltins: [String: String] = [
+    static let renamedBuiltins: [String: String] = [
         "fabs": "abs", "fmin": "min", "fmax": "max", "rsqrt": "inverseSqrt", "powr": "pow", "rint": "round",
         "dfdx": "dpdx", "dfdy": "dpdy", "atan2": "atan2", "faceforward": "faceForward",
         "popcount": "countOneBits", "clz": "countLeadingZeros", "ctz": "countTrailingZeros",
@@ -1466,7 +1480,7 @@ final class WGSLGenerator {
         "pack_half_to_unorm2x16": "pack2x16float",
     ]
 
-    private func emitBuiltinCall(_ name: String, _ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> (String, ShaderType) {
+    func emitBuiltinCall(_ name: String, _ arguments: [MSLExpr], at location: MSLSourceLocation) throws -> (String, ShaderType) {
         var typed: [(String, ShaderType)] = []
         for argument in arguments { typed.append(try emitExpression(argument)) }
 
@@ -1521,7 +1535,7 @@ final class WGSLGenerator {
         default:
             break
         }
-        let wgslName = WGSLGenerator.renamedBuiltins[name] ?? (WGSLGenerator.sameNameBuiltins.contains(name) ? name : nil)
+        let wgslName = ShaderGenerator.renamedBuiltins[name] ?? (ShaderGenerator.sameNameBuiltins.contains(name) ? name : nil)
         guard let wgslName else {
             throw MSLTranslationError("function '\(name)' is not supported (or not defined)", at: location)
         }
@@ -1560,7 +1574,7 @@ final class WGSLGenerator {
         return ("\(wgslName)(\(parts.joined(separator: ", ")))", resultType)
     }
 
-    private func describe(_ expression: MSLExpr) -> String {
+    func describe(_ expression: MSLExpr) -> String {
         switch expression.kind {
         case .identifier(let n): return n
         case .qualified(let parts): return parts.joined(separator: "::")
@@ -1569,7 +1583,7 @@ final class WGSLGenerator {
         }
     }
 
-    private func emitTextureMethod(
+    func emitTextureMethod(
         _ texture: String, kind: ShaderTextureKind, scalar: ShaderScalar, method: String, _ arguments: [MSLExpr],
         at location: MSLSourceLocation
     ) throws -> (String, ShaderType) {
@@ -1676,7 +1690,7 @@ final class WGSLGenerator {
     // MARK: Analysis
 
     /// The names a body assigns to (its parameters among them).
-    private func mutatedNames(in statements: [MSLStmt]) -> Set<String> {
+    func mutatedNames(in statements: [MSLStmt]) -> Set<String> {
         var names: Set<String> = []
         func root(_ e: MSLExpr) -> String? {
             switch e.kind {
