@@ -19,6 +19,7 @@ swift_library(
     tags = ["manual"],
     deps = [
         "//metal/metal",
+        "//metal/tests/checks",
         "//metal/web",
         "//swift_ffi/swift_ffi",
     ],

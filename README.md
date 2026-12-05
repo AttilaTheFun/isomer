@@ -861,8 +861,8 @@ If you build for Android:
 
 ```starlark
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "10d59835319276b5de6395da25b9dbb90424fbf59533b50e3f013a6cc2d8e5d4",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "32089d23ed2c22ded7abf738f36f2e4ae00a98b29de4bc1c92d31ed49296e97a",
 )
 ```
 
@@ -870,8 +870,8 @@ If you build for the web:
 
 ```starlark
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "0d9f6dfc4dd288f3bd634ee36dcfb6f7e8b6fa5cb74e55f6a4e3848ebb4c5926",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "15bf932dbe39632c5ff45af3548ff7f79062ce115524a4f3307acc234fd7fb59",
 )
 ```
 
@@ -883,13 +883,13 @@ and ICU (tens of megabytes of data, which `icu_locales` trims on the web):
 ```starlark
 # Android, formatting:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
-    sha256 = "dfe6095d83fe478590730ce5ce55cb25e7c6a99b97f868d2cde14702ea787907",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "d61b3dc60a8bae306488e64dfc3157816f160354c81fe0906649306c3a0b1921",
 )
 # The web, formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.4/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
-    sha256 = "f00bd04a717c7c8289bb0d4253d5c1a365a9fd71323b4d90b5eeb915211fe7fa",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "59811291ab861721a76af05c24a0bb2c677ee27d90789604b7160a8deff8a930",
 )
 ```
 
@@ -902,8 +902,8 @@ and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.5/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "ec704298489dca6c07a05ddcc31872f0ee9704d98bc1acef475c7ce8a06df32a",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "b3d599204ab5594cb5caa79f0f320cc9c5b9613e9d2a931f38a25b09f8bf21b7",
 )
 ```
 
@@ -1031,6 +1031,20 @@ easy to miss:
   - swift_map's Apple example apps and XCFramework are the examples'
     (`examples/swift_map/…`), not `@isomer//swift_map/apple/applications`
     and `@isomer//swift_map/apple/xcframework`.
+- **Isomer's Swift SDKs isomer-6.4.2.6 (0.65): every bundle moves.** Move
+  `swift.android_sdk` and every `swift.wasm_sdk` to its lines (above). On
+  wasm32-unknown-wasip1 (the plain and -i18n wasm SDKs):
+  - C++ exceptions, and `String` to `std.string` and back
+    (`import CxxStdlib`), as the threads target has had them;
+  - emulated signals (`<signal.h>`, `<csignal>`) on every wasm target;
+  - a `Dispatch` module (WASI has no libdispatch), which Foundation
+    re-exports as Apple's does: `DispatchQueue.main`, serial and global
+    queues, `asyncAfter`, groups and semaphores, run on the event loop.
+
+  In every SDK: `URLSession.bytes(for:)` and session and task delegates
+  (bodies as they arrive), and `os` and `OSLog` (`Logger`, `os_log`,
+  signposts, `OSAllocatedUnfairLock`). docs/upgrading.md has what may need
+  changing.
 - **Isomer's Swift SDKs isomer-6.4.2.5 (0.64): the wasm threads SDK gains
   `import CxxStdlib` and signals.** Move the threads `swift.wasm_sdk` to its
   line. Its toolset defines `_WASI_EMULATED_SIGNAL` and links

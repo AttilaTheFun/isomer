@@ -1,0 +1,14 @@
+# The Metal checks every backend runs (MetalChecks.swift): the web's on
+# WebGPU (metal/tests/web), OpenGL ES's headless (metal/gles/tests).
+
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+swift_library(
+    name = "checks",
+    package_name = "isomer",
+    srcs = ["MetalChecks.swift"],
+    module_name = "MetalChecks",
+    tags = ["manual"],
+    visibility = ["//metal:__subpackages__"],
+    deps = ["//metal/metal"],
+)

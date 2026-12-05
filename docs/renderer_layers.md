@@ -52,7 +52,8 @@ gradients/shadows/images as textures, scissor clips), and forwards the
 services half (measurement, rasterization, IME, files, host views) to the
 platform bridge it wraps. The pluggable *GPU backends* (Metal, WebGPU,
 OpenGL ES, …) live one layer down, in swift_gpu — isomer only picks
-the surface:
+the surface (docs/metal_gpu_plan.md replaces SwiftGPU with Metal and its
+backends, and this renderer with a MetalRenderer):
 
 ```swift
 let renderer = SwiftGPURenderer(services: WasmHostBridge(), surface: surface)

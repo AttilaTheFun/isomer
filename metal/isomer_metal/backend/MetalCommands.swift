@@ -29,11 +29,12 @@ public enum MetalOpcode: UInt32, Sendable {
     /// max anisotropy, lod min clamp (float), lod max clamp (float),
     /// normalized coordinates
     case createSampler = 5
-    /// id, WGSL (string), reflection JSON (string)
+    /// id, source in the backend's shader language (WGSL, GLSL ES 3.10)
+    /// (string), reflection JSON (string)
     case createShader = 6
     /// id, descriptor JSON (string): see RenderPipelineJSON in Metal
     case createRenderPipeline = 7
-    /// id, shader id, threadgroup width, height, depth (0: from dispatch)
+    /// id, shader id (the threadgroup size comes with each dispatch)
     case createComputePipeline = 8
     /// id
     case destroy = 9

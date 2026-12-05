@@ -19,6 +19,10 @@ public enum ShaderBindingKind: Hashable, Sendable {
     case sampler(comparison: Bool)
     /// A `constexpr sampler` declared in the shader: the executor makes it.
     case inlineSampler(ShaderInlineSampler)
+    /// GLSL's: a texture combined with the sampler it is sampled with
+    /// (Metal's sampler(n), or `inline` the shader declares; neither when it
+    /// is only fetched from or measured).
+    case sampledTexture(ShaderTextureKind, ShaderScalar, sampler: Int, inline: ShaderInlineSampler?)
     /// The grid's size in threads (vec3<u32>), for a kernel.
     case gridSize
 }
@@ -54,9 +58,14 @@ public struct TranslatedEntryPoint: Sendable {
     public var stage: MSLStage
     /// The function's name in the source.
     public var name: String
-    /// Its name in the WGSL (the same unless it collided with a WGSL word).
+    /// Its name in the WGSL (the same unless it collided with a WGSL word);
+    /// `main` in GLSL.
     public var entryName: String
-    public var wgsl: String
+    public var language: ShaderLanguage = .wgsl
+    /// The translated shader, in `language`.
+    public var source: String
+    /// The translated shader when it is WGSL.
+    public var wgsl: String { source }
     public var bindings: [ShaderBinding]
     public var vertexInputs: [ShaderVertexInput]
     /// The color attachments a fragment function writes.
@@ -91,11 +100,13 @@ public struct TranslatedEntryPoint: Sendable {
                 fields.append("\"kind\":\"\(comparison ? "comparison-sampler" : "sampler")\"")
             case .inlineSampler(let s):
                 fields.append("\"kind\":\"inline-sampler\"")
-                var sampler = ["\"minFilter\":\"\(s.minFilter)\"", "\"magFilter\":\"\(s.magFilter)\"",
-                               "\"mipmapFilter\":\"\(s.mipFilter)\"", "\"addressModeU\":\"\(s.addressU)\"",
-                               "\"addressModeV\":\"\(s.addressV)\"", "\"addressModeW\":\"\(s.addressW)\""]
-                if let compare = s.compare { sampler.append("\"compare\":\"\(compare)\"") }
-                fields.append("\"sampler\":{\(sampler.joined(separator: ","))}")
+                fields.append("\"sampler\":\(samplerJSON(s))")
+            case .sampledTexture(let kind, let scalar, let sampler, let inline):
+                fields.append("\"kind\":\"sampled-texture\"")
+                fields.append("\"dimension\":\"\(kind.rawValue)\"")
+                fields.append("\"sampleType\":\"\(kind.isDepth ? "depth" : scalar.concrete == .float ? "float" : scalar.concrete == .uint ? "uint" : "sint")\"")
+                fields.append("\"samplerIndex\":\(sampler)")
+                if let inline { fields.append("\"sampler\":\(samplerJSON(inline))") }
             case .gridSize:
                 fields.append("\"kind\":\"grid\"")
             }
@@ -105,7 +116,16 @@ public struct TranslatedEntryPoint: Sendable {
         parts.append("\"vertexInputs\":[\(vertexInputs.map { "{\"location\":\($0.location),\"type\":\(jsonString($0.type.wgsl))}" }.joined(separator: ","))]")
         parts.append("\"fragmentOutputs\":[\(fragmentOutputs.map(String.init).joined(separator: ","))]")
         parts.append("\"workgroupOverrides\":\(usesWorkgroupOverrides)")
+        if language == .glsl { parts.append("\"language\":\"glsl\"") }
         return "{\(parts.joined(separator: ","))}"
+    }
+
+    private func samplerJSON(_ s: ShaderInlineSampler) -> String {
+        var sampler = ["\"minFilter\":\"\(s.minFilter)\"", "\"magFilter\":\"\(s.magFilter)\"",
+                       "\"mipmapFilter\":\"\(s.mipFilter)\"", "\"addressModeU\":\"\(s.addressU)\"",
+                       "\"addressModeV\":\"\(s.addressV)\"", "\"addressModeW\":\"\(s.addressW)\""]
+        if let compare = s.compare { sampler.append("\"compare\":\"\(compare)\"") }
+        return "{\(sampler.joined(separator: ","))}"
     }
 }
 

@@ -17,6 +17,10 @@ extension StoryCatalog {
             summary: "Buttons in the navigation bar, placed by role. These two join this page's bar while the story is open."
         ) { ToolbarStory() },
         Story(
+            "navigation.toolbar-menu", "Toolbar menu and fonts",
+            summary: "A toolbar Menu, whose items open from its bar button, and a bar button whose words are in a font the app bundles (Font.custom)."
+        ) { ToolbarMenuStory() },
+        Story(
             "navigation.tabs", "TabView",
             height: 300,
             summary: "Screens a tab bar switches between: a bottom bar on iOS, a navigation bar on Android, tabs on the Mac."
@@ -108,6 +112,34 @@ struct ToolbarStory: View {
                         Label("Settings", systemImage: "gearshape")
                     }
                     .accessibilityIdentifier("settings")
+                }
+            }
+    }
+}
+// end story
+
+// story: navigation.toolbar-menu
+struct ToolbarMenuStory: View {
+    @State private var order = "name"
+    @State private var done = 0
+
+    var body: some View {
+        Text("Sorted by \(order), done \(done)")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Name") { order = "name" }
+                        Button("Date") { order = "date" }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
+                    }
+                }
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        done += 1
+                    } label: {
+                        Text("Done").font(.custom("Karla", size: 17))
+                    }
                 }
             }
     }

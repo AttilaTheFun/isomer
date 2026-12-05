@@ -3,9 +3,9 @@
 // passes, draws, dispatches and copies) as a stream of commands in the
 // format of MetalCommands.swift, and hands each stream to a backend, which
 // performs it on the GPU API it has. In a browser that is WebGPU
-// (IsomerMetalWeb, over swift_ffi to its JavaScript executor); a native
-// Metal backend for wasm inside an Apple app, and WebGPU through
-// wgpu-native or Dawn for Android, Windows and Linux, are the plan.
+// (IsomerMetalWeb, over swift_ffi to its JavaScript executor). OpenGL ES 3
+// for Android and Linux, then DirectX for Windows, are the plan
+// (docs/metal_gpu_plan.md).
 //
 // The stream carries Metal's own values (pixel formats, blend factors,
 // load actions by their raw values), so a backend translates from Metal and
@@ -24,6 +24,14 @@ public protocol MetalBackend: AnyObject {
     /// The size in pixels of a surface's next drawable (the canvas it
     /// draws to), or nil when the surface is gone.
     func drawableSize(surface: Int32) -> (width: Int, height: Int)?
+
+    /// The language the backend's shaders are in: what `makeLibrary`
+    /// translates MSL to, and `createShader` carries. WGSL unless it says.
+    var shaderLanguage: ShaderLanguage { get }
+}
+
+extension MetalBackend {
+    public var shaderLanguage: ShaderLanguage { .wgsl }
 }
 
 /// The backend `MTLCreateSystemDefaultDevice()` uses: set by the platform
@@ -38,6 +46,13 @@ public struct MetalReadback: Sendable {
         public var slice: Int32
         public var level: Int32
         public var bytes: [UInt8]
+
+        public init(id: Int32, slice: Int32, level: Int32, bytes: [UInt8]) {
+            self.id = id
+            self.slice = slice
+            self.level = level
+            self.bytes = bytes
+        }
     }
 
     public var items: [Item]
