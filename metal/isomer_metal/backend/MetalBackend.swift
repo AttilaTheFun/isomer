@@ -3,9 +3,9 @@
 // passes, draws, dispatches and copies) as a stream of commands in the
 // format of MetalCommands.swift, and hands each stream to a backend, which
 // performs it on the GPU API it has. In a browser that is WebGPU
-// (IsomerMetalWeb, over swift_ffi to its JavaScript executor); a native
-// Metal backend for wasm inside an Apple app, and WebGPU through
-// wgpu-native or Dawn for Android, Windows and Linux, are the plan.
+// (IsomerMetalWeb, over swift_ffi to its JavaScript executor). OpenGL ES 3
+// for Android and Linux, then DirectX for Windows, are the plan
+// (docs/metal_gpu_plan.md).
 //
 // The stream carries Metal's own values (pixel formats, blend factors,
 // load actions by their raw values), so a backend translates from Metal and
