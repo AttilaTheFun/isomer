@@ -23,7 +23,10 @@ enum OSCheck {
         counter.withLock { $0 += seven }
         let plain = OSAllocatedUnfairLock()
         plain.lock()
+        plain.precondition(.owner)
         plain.unlock()
+        plain.precondition(.notOwner)
+        counter.withLockUnchecked { _ in counter.precondition(.owner) }
         Logger(log).notice("lock \(counter.withLock { $0 }) enabled \(signposter.isEnabled)")
     }
 }

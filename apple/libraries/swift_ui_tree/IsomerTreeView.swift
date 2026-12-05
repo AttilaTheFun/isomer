@@ -136,7 +136,16 @@ struct NodeView: View, Equatable {
             NativeLazyVGrid(pnode: pnode, send: send)
         } else if nodeParam("native") == "unavailable" {
             // The core's ContentUnavailableView: the system's, from its parts.
-            NativeUnavailable(pnode: pnode, send: send)
+            // In a scroll, at its ideal height, as Apple's lays out there:
+            // otherwise its stack, placing it with the height it measured,
+            // shares that between its flexible children, and the system
+            // centres the symbol, title and description in the extra (9 pt
+            // low beside another, iPhone parity's lists.empty).
+            if inScroll {
+                NativeUnavailable(pnode: pnode, send: send).fixedSize(horizontal: false, vertical: true)
+            } else {
+                NativeUnavailable(pnode: pnode, send: send)
+            }
         } else if nodeParam("native") == "disclosure" {
             // The core's DisclosureGroup: the system's, from its parts (in a
             // List, its header and content are rows, its chevron trailing).
