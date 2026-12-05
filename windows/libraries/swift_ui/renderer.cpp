@@ -1465,27 +1465,39 @@ void WriteRasterHeader(std::vector<unsigned char>& out, UINT px, UINT py) {
   out[7] = (py >> 24) & 0xff;
 }
 
-// Render `draw` (drawing in logical units) into [w u32][h u32][premultiplied
-// RGBA] at the window's DPI scale, via a WIC-bitmap D2D target (PBGRA is
-// premultiplied BGRA; rows swizzle to RGBA on readback).
+// Premultiplied BGRA rows (`stride` bytes apart) into `out` as
+// [w u32][h u32][premultiplied RGBA].
+void CopyBGRA(const BYTE* data, UINT stride, UINT px, UINT py, std::vector<unsigned char>& out) {
+  out.assign(8 + static_cast<size_t>(px) * py * 4, 0);
+  WriteRasterHeader(out, px, py);
+  for (UINT row = 0; row < py; ++row) {
+    const BYTE* src = data + static_cast<size_t>(row) * stride;
+    unsigned char* dst = out.data() + 8 + static_cast<size_t>(row) * px * 4;
+    for (UINT c = 0; c < px; ++c) {
+      dst[c * 4] = src[c * 4 + 2];      // R <- B slot
+      dst[c * 4 + 1] = src[c * 4 + 1];  // G
+      dst[c * 4 + 2] = src[c * 4];      // B <- R slot
+      dst[c * 4 + 3] = src[c * 4 + 3];  // A
+    }
+  }
+}
+
+D2D1_RENDER_TARGET_PROPERTIES RasterTargetProperties(double scale) {
+  return D2D1::RenderTargetProperties(
+      D2D1_RENDER_TARGET_TYPE_DEFAULT,
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+      96.0f * static_cast<float>(scale), 96.0f * static_cast<float>(scale));
+}
+
+// `draw` into a D2D target over a WIC bitmap (PBGRA: premultiplied BGRA).
 template <typename F>
-bool RasterizeD2D(double logicalW, double logicalH, F&& draw,
-                  std::vector<unsigned char>& out) {
-  if (!g.d2dFactory || !g.wicFactory) return false;
-  double scale = g.dpiScale > 0 ? g.dpiScale : 1.0;
-  UINT px = static_cast<UINT>(lround(logicalW * scale));
-  UINT py = static_cast<UINT>(lround(logicalH * scale));
-  if (px < 1) px = 1;
-  if (py < 1) py = 1;
+bool RasterizeOnWIC(UINT px, UINT py, double scale, F& draw, std::vector<unsigned char>& out) {
   IWICBitmap* wic = nullptr;
   if (FAILED(g.wicFactory->CreateBitmap(px, py, GUID_WICPixelFormat32bppPBGRA,
                                         WICBitmapCacheOnDemand, &wic))) {
     return false;
   }
-  D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-      D2D1_RENDER_TARGET_TYPE_DEFAULT,
-      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-      96.0f * static_cast<float>(scale), 96.0f * static_cast<float>(scale));
+  D2D1_RENDER_TARGET_PROPERTIES props = RasterTargetProperties(scale);
   ID2D1RenderTarget* rt = nullptr;
   bool ok = false;
   if (SUCCEEDED(g.d2dFactory->CreateWicBitmapRenderTarget(wic, &props, &rt))) {
@@ -1496,8 +1508,6 @@ bool RasterizeD2D(double logicalW, double logicalH, F&& draw,
   }
   SafeRelease(&rt);
   if (ok) {
-    out.assign(8 + static_cast<size_t>(px) * py * 4, 0);
-    WriteRasterHeader(out, px, py);
     WICRect all = {0, 0, static_cast<INT>(px), static_cast<INT>(py)};
     IWICBitmapLock* lock = nullptr;
     if (SUCCEEDED(wic->Lock(&all, WICBitmapLockRead, &lock))) {
@@ -1505,16 +1515,7 @@ bool RasterizeD2D(double logicalW, double logicalH, F&& draw,
       BYTE* data = nullptr;
       lock->GetStride(&stride);
       lock->GetDataPointer(&size, &data);
-      for (UINT row = 0; row < py; ++row) {
-        const BYTE* src = data + static_cast<size_t>(row) * stride;
-        unsigned char* dst = out.data() + 8 + static_cast<size_t>(row) * px * 4;
-        for (UINT c = 0; c < px; ++c) {
-          dst[c * 4] = src[c * 4 + 2];      // R <- B slot
-          dst[c * 4 + 1] = src[c * 4 + 1];  // G
-          dst[c * 4 + 2] = src[c * 4];      // B <- R slot
-          dst[c * 4 + 3] = src[c * 4 + 3];  // A
-        }
-      }
+      CopyBGRA(data, stride, px, py, out);
       lock->Release();
     } else {
       ok = false;
@@ -1522,6 +1523,68 @@ bool RasterizeD2D(double logicalW, double logicalH, F&& draw,
   }
   SafeRelease(&wic);
   return ok;
+}
+
+// `draw` into a D2D DC target bound to a top-down 32-bit DIB section, which
+// holds premultiplied BGRA as the WIC bitmap does. For where Direct2D can't
+// draw into a WIC bitmap: Wine's, whose WIC render target refuses PBGRA, so
+// the Windows proof under Wine had no text or rasterized shapes.
+template <typename F>
+bool RasterizeOnDIB(UINT px, UINT py, double scale, F& draw, std::vector<unsigned char>& out) {
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (!dc) return false;
+  BITMAPINFO info = {};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = static_cast<LONG>(px);
+  info.bmiHeader.biHeight = -static_cast<LONG>(py);  // top-down rows
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  void* bits = nullptr;
+  HBITMAP dib = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+  if (!dib || !bits) {
+    if (dib) DeleteObject(dib);
+    DeleteDC(dc);
+    return false;
+  }
+  HGDIOBJ previous = SelectObject(dc, dib);
+  D2D1_RENDER_TARGET_PROPERTIES props = RasterTargetProperties(scale);
+  ID2D1DCRenderTarget* rt = nullptr;
+  bool ok = false;
+  if (SUCCEEDED(g.d2dFactory->CreateDCRenderTarget(&props, &rt))) {
+    RECT bounds = {0, 0, static_cast<LONG>(px), static_cast<LONG>(py)};
+    if (SUCCEEDED(rt->BindDC(dc, &bounds))) {
+      rt->BeginDraw();
+      rt->Clear(D2D1::ColorF(0, 0, 0, 0.0f));
+      draw(rt);
+      ok = SUCCEEDED(rt->EndDraw());
+    }
+  }
+  SafeRelease(&rt);
+  if (ok) {
+    GdiFlush();
+    CopyBGRA(static_cast<const BYTE*>(bits), px * 4, px, py, out);
+  }
+  SelectObject(dc, previous);
+  DeleteObject(dib);
+  DeleteDC(dc);
+  return ok;
+}
+
+// Render `draw` (drawing in logical units) into [w u32][h u32][premultiplied
+// RGBA] at the window's DPI scale: through a WIC-bitmap D2D target, else
+// (Wine) a DC target over a DIB section.
+template <typename F>
+bool RasterizeD2D(double logicalW, double logicalH, F&& draw,
+                  std::vector<unsigned char>& out) {
+  if (!g.d2dFactory) return false;
+  double scale = g.dpiScale > 0 ? g.dpiScale : 1.0;
+  UINT px = static_cast<UINT>(lround(logicalW * scale));
+  UINT py = static_cast<UINT>(lround(logicalH * scale));
+  if (px < 1) px = 1;
+  if (py < 1) py = 1;
+  if (g.wicFactory && RasterizeOnWIC(px, py, scale, draw, out)) return true;
+  return RasterizeOnDIB(px, py, scale, draw, out);
 }
 
 bool RasterizeTextSpec(const std::string& spec, std::vector<unsigned char>& out) {
