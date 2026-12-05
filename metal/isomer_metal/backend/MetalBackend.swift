@@ -24,6 +24,14 @@ public protocol MetalBackend: AnyObject {
     /// The size in pixels of a surface's next drawable (the canvas it
     /// draws to), or nil when the surface is gone.
     func drawableSize(surface: Int32) -> (width: Int, height: Int)?
+
+    /// The language the backend's shaders are in: what `makeLibrary`
+    /// translates MSL to, and `createShader` carries. WGSL unless it says.
+    var shaderLanguage: ShaderLanguage { get }
+}
+
+extension MetalBackend {
+    public var shaderLanguage: ShaderLanguage { .wgsl }
 }
 
 /// The backend `MTLCreateSystemDefaultDevice()` uses: set by the platform

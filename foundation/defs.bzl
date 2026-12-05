@@ -97,7 +97,7 @@ def _clear_minimum_os_impl(settings, attr):
     cleared.update(package_library_evolution(settings))
     app = settings[_APP_CONFIGURATION]
     if settings[_IN_APP] and not app:
-        app = json.encode({option: settings[option] for option in _CHANGED})
+        app = json.encode({option: _json_value(settings[option]) for option in _CHANGED})
     cleared[_APP_CONFIGURATION] = app
     return cleared
 
@@ -110,6 +110,22 @@ _clear_minimum_os = transition(
     ] + [_IN_APP, _APP_CONFIGURATION],
     outputs = _CHANGED + [_APP_CONFIGURATION],
 )
+
+def _json_value(value):
+    """A setting's value as JSON can hold it: as it is, or its string.
+
+    Bazel 8 gives a transition some native options as objects of their own
+    (`--macos_minimum_os` as an `Option`), which `json.encode` refuses; their
+    string is what the option was set from, and what a transition may set it
+    back to.
+    """
+    if value == None or type(value) in ["string", "int", "bool"]:
+        return value
+    if type(value) == "list":
+        return [_json_value(item) for item in value]
+    if type(value) == "dict":
+        return {key: _json_value(item) for key, item in value.items()}
+    return str(value)
 
 def _back_in_app_impl(settings, _attr):
     app = settings[_APP_CONFIGURATION]

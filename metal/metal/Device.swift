@@ -185,7 +185,8 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
             let translator = try MSLTranslator(source: text)
             var entryPoints: [String: TranslatedEntryPoint] = [:]
             for (name, _) in translator.entryPoints {
-                entryPoints[name] = try translator.translate(entryPoint: name)
+                // In the backend's shader language (WGSL on the web).
+                entryPoints[name] = try translator.translate(entryPoint: name, to: backend.shaderLanguage)
             }
             return IsomerLibrary(device: self, entryPoints: entryPoints)
         } catch let error as MSLTranslationError {
@@ -676,7 +677,7 @@ final class IsomerFunction: MTLFunction, @unchecked Sendable {
         let id = isomerDevice.makeID()
         isomerDevice.pending.op(.createShader)
         isomerDevice.pending.int(id)
-        isomerDevice.pending.string(entryPoint.wgsl)
+        isomerDevice.pending.string(entryPoint.source)
         isomerDevice.pending.string(entryPoint.reflectionJSON)
         shaderID = id
         return id

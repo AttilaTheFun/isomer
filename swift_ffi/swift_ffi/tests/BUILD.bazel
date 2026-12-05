@@ -7,3 +7,11 @@ swift_test(
     srcs = ["BridgeableTests.swift"],
     deps = ["//swift_ffi/swift_ffi"],
 )
+
+# The blob format, decoded in place: every tag round-trips, truncated blobs
+# and corrupt counts throw.
+swift_test(
+    name = "blob_tests",
+    srcs = ["BlobTests.swift"],
+    deps = ["//swift_ffi/swift_ffi"],
+)
