@@ -43,6 +43,16 @@ need nothing from you are in each release's notes, not here.
   (and, if its SwiftProtobuf is a module of its own,
   `build --@isomer//:swift_protobuf=<that target>`), so the two are one build
   (docs/compatibility.md, "Swift packages").
+- **Wasm pages launch off the main thread** (d3e9304). On Android,
+  `WasmView`'s `offMainInit` is on by default: the whole launch runs on a
+  background thread (`Dispatchers.Default`), so host imports and
+  `engineFactory` are called there during it. A host import that touches
+  the UI must hop to the main thread itself, or pass `offMainInit = false`
+  for the old behaviour. On Apple, an initial bundle of 2 MB or more is
+  parsed off the main thread first (`WasmViewModel.parsesAhead`), so the
+  view shows its loading state until the parse is done instead of drawing
+  on its first frame; its instantiate and first render still run on the
+  main thread.
 - **The render log's line** (`ISO_RENDER_LOG`) now ends
   `… ms (build N µs, render N µs)`: a script that parsed it up to `ms` should
   allow for the addition.
