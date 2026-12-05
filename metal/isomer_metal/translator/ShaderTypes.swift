@@ -1,6 +1,7 @@
 // The shader translator's types: what an MSL type is once resolved, how it
-// is spelled in WGSL, and how it is laid out in memory (MSL's rules, which a
-// translated struct reproduces with @size where WGSL's differ).
+// is spelled in WGSL and in GLSL ES, and how it is laid out in memory (MSL's
+// rules, which a translated struct reproduces with @size where WGSL's
+// differ).
 
 public enum ShaderScalar: String, Hashable, Sendable {
     case bool
@@ -18,6 +19,44 @@ public enum ShaderScalar: String, Hashable, Sendable {
         case .int, .abstractInt: return "i32"
         case .uint: return "u32"
         case .float, .abstractFloat: return "f32"
+        }
+    }
+
+    var glsl: String {
+        switch self {
+        case .bool: return "bool"
+        case .int, .abstractInt: return "int"
+        case .uint: return "uint"
+        case .float, .abstractFloat: return "float"
+        }
+    }
+
+    /// GLSL's vector prefix: vec, ivec, uvec, bvec.
+    var glslVectorPrefix: String {
+        switch self {
+        case .bool: return "bvec"
+        case .int, .abstractInt: return "ivec"
+        case .uint: return "uvec"
+        case .float, .abstractFloat: return "vec"
+        }
+    }
+
+    /// The format qualifier of an image of this type in GLSL ES
+    /// (`layout(rgba8)`), as WGSL's storage textures take theirs.
+    var glslImageFormat: String {
+        switch concrete {
+        case .uint: return "rgba32ui"
+        case .int: return "rgba32i"
+        default: return "rgba8"
+        }
+    }
+
+    /// GLSL's prefix for a sampler or image of this sampled type: "", i, u.
+    var glslSampledPrefix: String {
+        switch self.concrete {
+        case .int: return "i"
+        case .uint: return "u"
+        default: return ""
         }
     }
 
@@ -55,6 +94,31 @@ public enum ShaderTextureKind: String, Hashable, Sendable {
         case .depth2dArray: return "texture_depth_2d_array"
         case .depth2dMS: return "texture_depth_multisampled_2d"
         case .depthCube: return "texture_depth_cube"
+        }
+    }
+
+    /// GLSL ES's sampler for the kind (a 1D texture is a 2D one there, one
+    /// texel high); a depth texture compared against is a shadow sampler.
+    func glslSampler(_ scalar: ShaderScalar, shadow: Bool = false) -> String {
+        let prefix = isDepth ? "" : scalar.glslSampledPrefix
+        switch self {
+        case .texture1d, .texture2d, .depth2d: return "\(prefix)sampler2D\(shadow ? "Shadow" : "")"
+        case .texture1dArray, .texture2dArray, .depth2dArray: return "\(prefix)sampler2DArray\(shadow ? "Shadow" : "")"
+        case .texture2dMS, .depth2dMS: return "\(prefix)sampler2DMS"
+        case .texture3d: return "\(prefix)sampler3D"
+        case .textureCube, .depthCube: return "\(prefix)samplerCube\(shadow ? "Shadow" : "")"
+        case .textureCubeArray: return "\(prefix)samplerCubeArray"
+        }
+    }
+
+    /// GLSL ES's image type for a texture written (or read and written).
+    func glslImage(_ scalar: ShaderScalar) -> String {
+        let prefix = scalar.glslSampledPrefix
+        switch self {
+        case .texture2dArray, .texture1dArray: return "\(prefix)image2DArray"
+        case .texture3d: return "\(prefix)image3D"
+        case .textureCube: return "\(prefix)imageCube"
+        default: return "\(prefix)image2D"
         }
     }
 
@@ -132,6 +196,29 @@ public indirect enum ShaderType: Hashable, Sendable, CustomStringConvertible {
         case .sampler: return "sampler"
         case .atomic(let s): return "atomic<\(s.wgsl)>"
         case .pointer(let pointee, let space): return "ptr<\(space), \(pointee.wgsl)>"
+        }
+    }
+
+    /// The type in GLSL ES 3.10. A texture's is its sampler's or image's,
+    /// a pointer's its pointee's (GLSL passes `inout`).
+    var glsl: String {
+        switch self {
+        case .void: return "void"
+        case .scalar(let s): return s.glsl
+        case .vector(let s, let n): return "\(s.glslVectorPrefix)\(n)"
+        case .matrix(let c, let r): return c == r ? "mat\(c)" : "mat\(c)x\(r)"
+        case .structure(let name): return name
+        case .array(let element, let count):
+            if let count { return "\(element.glsl)[\(count)]" }
+            return "\(element.glsl)[]"
+        case .texture(let kind, let scalar, let access):
+            switch access {
+            case .sample, .read: return kind.glslSampler(scalar)
+            case .write, .readWrite: return kind.glslImage(scalar)
+            }
+        case .sampler: return "sampler"
+        case .atomic(let s): return s.glsl
+        case .pointer(let pointee, _): return pointee.glsl
         }
     }
 
