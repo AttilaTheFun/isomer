@@ -861,8 +861,8 @@ If you build for Android:
 
 ```starlark
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "32089d23ed2c22ded7abf738f36f2e4ae00a98b29de4bc1c92d31ed49296e97a",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "20bdadfe6a6c9c888126ce03e82a60dfe1ec6acce88585c6285fc38a12dca074",
 )
 ```
 
@@ -870,8 +870,8 @@ If you build for the web:
 
 ```starlark
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "15bf932dbe39632c5ff45af3548ff7f79062ce115524a4f3307acc234fd7fb59",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "73a5efe69b757996dfe38cbd25ede39cd56756aadbe91f2d7b750535177bb5a5",
 )
 ```
 
@@ -883,13 +883,13 @@ and ICU (tens of megabytes of data, which `icu_locales` trims on the web):
 ```starlark
 # Android, formatting:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
-    sha256 = "d61b3dc60a8bae306488e64dfc3157816f160354c81fe0906649306c3a0b1921",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "1a401138d38029d32ad9fc860a4f634f8d5fb8e8a4d8fd713314ee5725977749",
 )
 # The web, formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
-    sha256 = "59811291ab861721a76af05c24a0bb2c677ee27d90789604b7160a8deff8a930",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "521d69a0bf0c34003242f0d684098e704b426951ed4887a5337abd93e60b9d21",
 )
 ```
 
@@ -902,8 +902,8 @@ and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.6/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "b3d599204ab5594cb5caa79f0f320cc9c5b9613e9d2a931f38a25b09f8bf21b7",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "37fc3ce8a551e5fc18aac5dc0c29056bbfa6eb317937105bb339b6cb7669f0b8",
 )
 ```
 
@@ -1031,23 +1031,24 @@ easy to miss:
   - swift_map's Apple example apps and XCFramework are the examples'
     (`examples/swift_map/…`), not `@isomer//swift_map/apple/applications`
     and `@isomer//swift_map/apple/xcframework`.
-- **Isomer's Swift SDKs isomer-6.4.2.6 (0.65): every bundle moves.** Move
-  `swift.android_sdk` and every `swift.wasm_sdk` to its lines (above). On
-  wasm32-unknown-wasip1 (the plain and -i18n wasm SDKs):
-  - C++ exceptions, and `String` to `std.string` and back
-    (`import CxxStdlib`), as the threads target has had them;
-  - emulated signals (`<signal.h>`, `<csignal>`) on every wasm target;
-  - a `Dispatch` module (WASI has no libdispatch), which Foundation
-    re-exports as Apple's does: `DispatchQueue.main`, serial and global
-    queues, `asyncAfter`, groups and semaphores, run on the event loop.
+- **Isomer's Swift SDKs isomer-6.4.2.7 (0.65): every bundle moves.** Move
+  `swift.android_sdk` and every `swift.wasm_sdk` to its lines (above). In
+  every SDK:
+  - a `Dispatch` module on WebAssembly (WASI has no libdispatch), which
+    Foundation re-exports as Apple's does: `DispatchQueue.main`, serial and
+    global queues, `asyncAfter`, groups and semaphores, run on the event
+    loop;
+  - `URLSession.bytes(for:)` and session and task delegates (bodies as they
+    arrive);
+  - `os` and `OSLog` (`Logger`, `os_log`, signposts, `OSAllocatedUnfairLock`);
+  - emulated signals (`<signal.h>`, `<csignal>`) on every wasm target.
 
-  Web apps then need a browser with WebAssembly's exceptions (exnref):
-  Chrome and Edge 137+, Firefox 131+, Safari 18.4+ (wasm32-unknown-wasip1's
-  libc++, which every module links, is built with them).
-
-  In every SDK: `URLSession.bytes(for:)` and session and task delegates
-  (bodies as they arrive), and `os` and `OSLog` (`Logger`, `os_log`,
-  signposts, `OSAllocatedUnfairLock`). docs/upgrading.md has what may need
+  The plain and -i18n wasm SDKs still have no C++ exceptions, so their
+  programs run in every browser. Code that needs C++ exceptions (and
+  `String` to `std.string` and back) on wasm32-unknown-wasip1 registers the
+  new `…_wasm-exceptions` or `…_wasm-exceptions-i18n` bundle in their place:
+  its programs need a browser with WebAssembly's exceptions (Chrome and Edge
+  137+, Firefox 131+, Safari 18.4+). docs/upgrading.md has what may need
   changing.
 - **Isomer's Swift SDKs isomer-6.4.2.5 (0.64): the wasm threads SDK gains
   `import CxxStdlib` and signals.** Move the threads `swift.wasm_sdk` to its
