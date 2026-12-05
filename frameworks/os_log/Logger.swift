@@ -261,7 +261,7 @@ public struct Logger: @unchecked Sendable {
     public func critical(_ message: OSLogMessage) { write(.fault, message.text) }
     public func fault(_ message: OSLogMessage) { write(.fault, message.text) }
 
-    private func write(_ level: OSLogType, _ text: String) {
+    func write(_ level: OSLogType, _ text: String) {
         guard log.enabled else { return }
         #if canImport(Android)
         // Android's priorities: DEBUG 3, INFO 4, WARN 5, ERROR 6, FATAL 7.
