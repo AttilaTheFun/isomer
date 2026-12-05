@@ -1041,6 +1041,10 @@ easy to miss:
     re-exports as Apple's does: `DispatchQueue.main`, serial and global
     queues, `asyncAfter`, groups and semaphores, run on the event loop.
 
+  Web apps then need a browser with WebAssembly's exceptions (exnref):
+  Chrome and Edge 137+, Firefox 131+, Safari 18.4+ (wasm32-unknown-wasip1's
+  libc++, which every module links, is built with them).
+
   In every SDK: `URLSession.bytes(for:)` and session and task delegates
   (bodies as they arrive), and `os` and `OSLog` (`Logger`, `os_log`,
   signposts, `OSAllocatedUnfairLock`). docs/upgrading.md has what may need
