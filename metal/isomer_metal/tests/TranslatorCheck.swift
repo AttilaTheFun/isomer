@@ -324,7 +324,7 @@ let cases: [Case] = [
             "layout(location = 1) flat out uint _isomer_v1;",
             "vec3 position;\n    float _isomer_pad0;",
             "uint iid = uint(gl_InstanceID);",
-            "out.color.rgb *= ((p.life > 0.5) ? 1.0 : 0.5);".replacingOccurrences(of: "out.", with: "m_out."),
+            "m_out.color.rgb *= ((p.life > 0.5) ? 1.0 : 0.5);",
         ],
         "particle_fs": [
             "const int kMode = 2;",
