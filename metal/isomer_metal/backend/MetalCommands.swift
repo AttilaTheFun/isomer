@@ -34,7 +34,7 @@ public enum MetalOpcode: UInt32, Sendable {
     case createShader = 6
     /// id, descriptor JSON (string): see RenderPipelineJSON in Metal
     case createRenderPipeline = 7
-    /// id, shader id, threadgroup width, height, depth (0: from dispatch)
+    /// id, shader id (the threadgroup size comes with each dispatch)
     case createComputePipeline = 8
     /// id
     case destroy = 9

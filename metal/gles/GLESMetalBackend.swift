@@ -124,7 +124,6 @@ public final class GLESMetalBackend: MetalBackend {
 
     private struct ComputePipeline {
         var shader: Int32
-        var threadgroup: (Int32, Int32, Int32)
         /// Programs by threadgroup size.
         var programs: [String: (GLuint, ProgramBindings)] = [:]
     }
@@ -224,8 +223,8 @@ public final class GLESMetalBackend: MetalBackend {
                 bindings: json["bindings"] as? [[String: Any]] ?? [])
         case .createRenderPipeline(let id, let json):
             if let pipeline = makeRenderPipeline(json) { renderPipelines[id] = pipeline }
-        case .createComputePipeline(let id, let shader, let w, let h, let d):
-            computePipelines[id] = ComputePipeline(shader: shader, threadgroup: (w, h, d))
+        case .createComputePipeline(let id, let shader):
+            computePipelines[id] = ComputePipeline(shader: shader)
         case .destroy(let id):
             destroy(id)
         case .createTextureView(let id, let source, _, _, _, _, _, _):
@@ -850,7 +849,7 @@ public final class GLESMetalBackend: MetalBackend {
 
     private func dispatch(groups: (Int32, Int32, Int32), threads: (Int32, Int32, Int32), grid: (Int32, Int32, Int32)) {
         guard var pipeline = computePipelines[computePipelineID], let shader = shaders[pipeline.shader] else { return }
-        let size = pipeline.threadgroup.0 > 0 ? pipeline.threadgroup : threads
+        let size = threads
         let key = "\(size.0)x\(size.1)x\(size.2)"
         if pipeline.programs[key] == nil {
             let defines = ["ISOMER_WG_X": String(max(size.0, 1)), "ISOMER_WG_Y": String(max(size.1, 1)), "ISOMER_WG_Z": String(max(size.2, 1))]

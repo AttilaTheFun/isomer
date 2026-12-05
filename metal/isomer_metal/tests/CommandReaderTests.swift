@@ -14,7 +14,7 @@ import Testing
                        compare: -1, maxAnisotropy: 1, lodMinClamp: 0, lodMaxClamp: 32, normalizedCoordinates: true),
         .createShader(id: 4, source: "#version 310 es\nvoid main() {}\n", reflectionJSON: #"{"stage":"vertex"}"#),
         .createRenderPipeline(id: 5, descriptorJSON: #"{"vertex":4}"#),
-        .createComputePipeline(id: 6, shader: 4, threadgroupWidth: 8, threadgroupHeight: 8, threadgroupDepth: 1),
+        .createComputePipeline(id: 6, shader: 4),
         .createTextureView(id: 7, source: 2, pixelFormat: 70, textureType: 2, firstLevel: 0, levelCount: 1,
                            firstSlice: 0, sliceCount: 1),
         .writeArena(bytes: [0, 0, 128, 63]),

@@ -70,7 +70,7 @@ public enum MetalCommand: Sendable, Equatable {
     /// The source is in the backend's shader language.
     case createShader(id: Int32, source: String, reflectionJSON: String)
     case createRenderPipeline(id: Int32, descriptorJSON: String)
-    case createComputePipeline(id: Int32, shader: Int32, threadgroupWidth: Int32, threadgroupHeight: Int32, threadgroupDepth: Int32)
+    case createComputePipeline(id: Int32, shader: Int32)
     case destroy(id: Int32)
     case createTextureView(
         id: Int32, source: Int32, pixelFormat: Int32, textureType: Int32, firstLevel: Int32, levelCount: Int32,
@@ -182,9 +182,7 @@ public struct MetalCommandReader: Sendable {
         case .createRenderPipeline:
             return .createRenderPipeline(id: try int(), descriptorJSON: try string())
         case .createComputePipeline:
-            return .createComputePipeline(
-                id: try int(), shader: try int(), threadgroupWidth: try int(), threadgroupHeight: try int(),
-                threadgroupDepth: try int())
+            return .createComputePipeline(id: try int(), shader: try int())
         case .destroy:
             return .destroy(id: try int())
         case .createTextureView:
@@ -363,8 +361,8 @@ extension MetalCommandWriter {
             op(.createShader); ints(id); string(source); string(reflection)
         case .createRenderPipeline(let id, let json):
             op(.createRenderPipeline); ints(id); string(json)
-        case .createComputePipeline(let id, let shader, let w, let h, let d):
-            op(.createComputePipeline); ints(id, shader, w, h, d)
+        case .createComputePipeline(let id, let shader):
+            op(.createComputePipeline); ints(id, shader)
         case .destroy(let id):
             op(.destroy); ints(id)
         case .createTextureView(let id, let source, let format, let type, let firstLevel, let levels, let firstSlice, let slices):
