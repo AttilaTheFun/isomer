@@ -518,7 +518,7 @@ extension ShaderGenerator {
         switch method {
         case "sample", "sample_compare":
             guard arguments.count >= 2 else { throw MSLTranslationError("\(method)(sampler, coordinate, …)", at: location) }
-            guard case .identifier(let samplerName) = arguments[0].kind, let samplerVariable = lookup(samplerName) ?? (try ensureGlobal(samplerName, at: location)) else {
+            guard case .identifier(let samplerName) = arguments[0].kind, let samplerVariable = try lookup(samplerName) ?? ensureGlobal(samplerName, at: location) else {
                 throw MSLTranslationError("sample(…)'s sampler must be a sampler parameter or a constexpr sampler", at: location)
             }
             let combined = try glslCombined(texture, sampler: samplerVariable.name)
