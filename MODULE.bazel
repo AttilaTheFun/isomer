@@ -242,23 +242,38 @@ inject_repo(swift_deps_root, "isomer")
 # CLI parsing for the analyzer / generator tools.
 bazel_dep(name = "swift_argument_parser", version = "1.7.0")
 
-# WasmKit (swiftwasm/WasmKit 0.5.0) — the Swift WebAssembly interpreter
-# behind `WasmKitRuntime` (//shared/wasm_host), Isomer's engine on every
-# native host (Apple, Android, Linux, Windows) since 0.38, when it replaced
-# WAMR. 0.5.0 has the engine work Isomer's fork (AttilaTheFun/WasmKit)
-# carried: shared memory and WASI Threads on iOS (#513), the interpreter's
-# fusions and call paths (#516, #517, #518, #529), guard pages on 64-bit
-# Android (#527) and C for MSVC (#528). One patch is left, until upstream
-# takes it: the side-modules author's commits (docs/side_modules.md), from the
-# fork's isomer/side-modules, whose tests are there:
-#   - the public API a dynamic loader needs, which WasmKit has inside but
-#     doesn't expose: `Table.count`, `Table.grow(by:value:store:)`,
-#     `Table.function(at:store:)`, `Function.reference`, `Instance.function(at:)`,
-#     `Memory.grow(by:store:)` and `Memory.unsafeBaseAddress` (side modules);
-#   - cheaper calls for a host that calls in very often (mixed mode's native
-#     code): `Function.invokeUnchecked` (raw slots, no type checks), no signal
-#     mask saved on each entry, and a return to the host that halts the
-#     direct-threaded handler chain instead of throwing.
+# WasmKit (swiftwasm/WasmKit, its main at e3d8c0df: 0.5.1 and #535) — the
+# Swift WebAssembly interpreter behind `WasmKitRuntime` (//shared/wasm_host),
+# Isomer's engine on every native host (Apple, Android, Linux, Windows) since
+# 0.38, when it replaced WAMR. 0.5.0 has the engine work Isomer's fork
+# (AttilaTheFun/WasmKit) carried: shared memory and WASI Threads on iOS
+# (#513), the interpreter's fusions and call paths (#516, #517, #518, #529),
+# guard pages on 64-bit Android (#527) and C for MSVC (#528). #535, after
+# 0.5.1, grows malloc-backed memories (software bounds checking, which
+# `WasmKitRuntime` gives single-threaded reactors) by `realloc` rather than
+# by copying the whole memory on each `memory.grow`. Pinned by commit until a
+# release has it, and back to a tag then.
+#
+# One patch is left, until upstream takes it (tools/patches/
+# wasmkit_host_linking.patch, from pawlowskialex/WasmKit's isomer-patch-main):
+#   - #534 (approved, not yet merged): a trap guard that saves no signal mask
+#     on each entry (two system calls saved per call from the host) and
+#     leaves its signal handler by returning to a landing function, so the
+#     kernel restores the mask and the alternate signal stack (the
+#     side-modules commits' own version jumped out of the handler, which left
+#     a Darwin thread marked as on its alternate signal stack after a trap);
+#   - the side-modules author's commits (docs/side_modules.md; AttilaTheFun/
+#     WasmKit's isomer/side-modules, whose tests are there), but for their
+#     trap guard: the public API a dynamic loader needs, which WasmKit has
+#     inside but doesn't expose (`Table.count`, `Table.grow(by:value:store:)`,
+#     `Table.function(at:store:)`, `Function.reference`,
+#     `Instance.function(at:)`, `Memory.grow(by:store:)` and
+#     `Memory.unsafeBaseAddress`), and cheaper calls for a host that calls in
+#     very often (mixed mode's native code): `Function.invokeUnchecked` (raw
+#     slots, no type checks) and a return to the host that halts the
+#     direct-threaded handler chain instead of throwing. Upstream's own
+#     loader (#546, open: WasmKitDynamicLoader) keeps the first three
+#     `package`; mixed mode's native code needs most of them public.
 # The Bazel build is ours (tools/wasmkit/BUILD.wasmkit.bazel, after its
 # Package.swift). Not in the BCR.
 wasmkit_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
@@ -268,9 +283,9 @@ wasmkit_archive(
     build_file = "//tools/wasmkit:BUILD.wasmkit.bazel",
     patch_args = ["-p1"],
     patches = ["//tools/patches:wasmkit_host_linking.patch"],
-    sha256 = "1bc11e9a46cdbd80ccaa22544c11afe25646983af16f4fb0475a11c1fb0c54ea",
-    strip_prefix = "WasmKit-0.5.0",
-    url = "https://github.com/swiftwasm/WasmKit/archive/refs/tags/0.5.0.tar.gz",
+    sha256 = "598f4219cb782071e9592badb9712345c0b5750b964aad353d6bf5778ba8d175",
+    strip_prefix = "WasmKit-e3d8c0df34c83865d04b24612e1022921cfb3708",
+    url = "https://github.com/swiftwasm/WasmKit/archive/e3d8c0df34c83865d04b24612e1022921cfb3708.tar.gz",
 )
 
 # Binaryen and WABT for mixed mode's native part (tools/wasm/mixed.bzl:

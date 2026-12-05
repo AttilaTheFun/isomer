@@ -361,7 +361,9 @@ JavaScript engine, and WasmKit goes:
 - Side modules and mixed mode (isomer#188 and #213, an outside
   contributor's; merged as #215 for 0.54, docs/side_modules.md): open, his
   WasmKit commits (AttilaTheFun/WasmKit's isomer/side-modules, a patch on
-  WasmKit 0.5.0 here) proposed to swiftwasm/WasmKit; the wasm-ld LOCREL fix
+  WasmKit's main here) to propose to swiftwasm/WasmKit, which merged #535
+  (memory growth), approved #534 (the trap guard) and has a loader of its own
+  open (#546); the wasm-ld LOCREL fix
   to LLVM; one mixed runtime and one feature per process until the runtime
   has a root per feature; the routed list is still the Storybook's; Android
   reactors on WasmKit's guard pages (upstream's #527) checked on an
