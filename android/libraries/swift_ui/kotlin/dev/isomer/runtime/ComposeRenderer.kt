@@ -976,7 +976,9 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
             val face = textFontFamily(JSONObject().put("family", family), weight)
             val glyph = title.codePointCount(0, title.length) <= 2
             BarButton(onClick = press, icon = glyph, enabled = !disabled) {
-                Text(title, fontFamily = face, fontSize = size.sp,
+                // Words stay on one line, as a bar's title does ("Log Out"
+                // wrapped inside an icon button's 48 dp).
+                Text(title, fontFamily = face, fontSize = size.sp, maxLines = 1, softWrap = false,
                     modifier = if (glyph) Modifier.semantics { contentDescription = label.ifEmpty { title } } else Modifier)
             }
         } else {
