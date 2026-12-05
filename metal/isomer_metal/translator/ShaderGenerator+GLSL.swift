@@ -423,7 +423,11 @@ extension ShaderGenerator {
         if attributes["instance_id"] != nil { return convert("uint(gl_InstanceID)", from: .scalar(.uint), to: type) }
         if attributes["position"] != nil, stage == .fragment { return "gl_FragCoord" }
         if attributes["front_facing"] != nil { return "gl_FrontFacing" }
-        if attributes["thread_position_in_grid"] != nil { return vector("gl_GlobalInvocationID") }
+        if attributes["thread_position_in_grid"] != nil {
+            // Metal runs the grid's threads alone; GL whole workgroups.
+            usesGrid = true
+            return vector("gl_GlobalInvocationID")
+        }
         if attributes["thread_position_in_threadgroup"] != nil { return vector("gl_LocalInvocationID") }
         if attributes["threadgroup_position_in_grid"] != nil { return vector("gl_WorkGroupID") }
         if attributes["threadgroups_per_grid"] != nil { return vector("gl_NumWorkGroups") }
