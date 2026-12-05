@@ -152,15 +152,14 @@ public enum SwiftFFIBlob {
         case Tag.bool:
             return .bool(try readI64(bytes, &cursor) != 0)
         case Tag.string, Tag.error:
-            let count = Int(try readI64(bytes, &cursor))
-            let value = String(decoding: try readBytes(bytes, &cursor, count), as: UTF8.self)
-            return .string(value)
+            let count = try readCount(bytes, &cursor)
+            return .string(try readString(bytes, &cursor, count))
         case Tag.bytes:
-            let count = Int(try readI64(bytes, &cursor))
+            let count = try readCount(bytes, &cursor)
             return .bytes(try readBytes(bytes, &cursor, count))
         case Tag.structure:
-            let name = String(decoding: try readBytes(bytes, &cursor, Int(aux)), as: UTF8.self)
-            let count = Int(try readI64(bytes, &cursor))
+            let name = try readString(bytes, &cursor, Int(aux))
+            let count = try readCount(bytes, &cursor)
             var fields: [BridgeValue] = []
             fields.reserveCapacity(count)
             for _ in 0..<count {
@@ -168,7 +167,7 @@ public enum SwiftFFIBlob {
             }
             return .structure(name: name, fields: fields)
         case Tag.list:
-            let count = Int(try readI64(bytes, &cursor))
+            let count = try readCount(bytes, &cursor)
             var items: [BridgeValue] = []
             items.reserveCapacity(count)
             for _ in 0..<count {
@@ -176,11 +175,11 @@ public enum SwiftFFIBlob {
             }
             return .list(items)
         case Tag.handle:
-            let name = String(decoding: try readBytes(bytes, &cursor, Int(aux)), as: UTF8.self)
+            let name = try readString(bytes, &cursor, Int(aux))
             let bits = UInt64(bitPattern: try readI64(bytes, &cursor))
             return .handle(bits: bits, interface: name)
         case Tag.foreign:
-            let name = String(decoding: try readBytes(bytes, &cursor, Int(aux)), as: UTF8.self)
+            let name = try readString(bytes, &cursor, Int(aux))
             let bits = UInt64(bitPattern: try readI64(bytes, &cursor))
             return .foreign(bits: bits, interface: name)
         default:
@@ -229,24 +228,51 @@ public enum SwiftFFIBlob {
         withUnsafeBytes(of: value.littleEndian) { out.append(contentsOf: $0) }
     }
 
+    // The readers read the blob in place: a number straight from its bytes,
+    // a string from a slice of them; only a `.bytes` value is copied out, once
+    // (every value's header is two or three numbers, so a copy each would be
+    // an allocation each).
+
     private static func readI32(_ bytes: [UInt8], _ cursor: inout Int) throws -> Int32 {
-        let slice = try readBytes(bytes, &cursor, 4)
-        return slice.withUnsafeBytes { Int32(littleEndian: $0.loadUnaligned(as: Int32.self)) }
+        let offset = try advance(bytes, &cursor, 4)
+        return bytes.withUnsafeBytes { Int32(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: Int32.self)) }
     }
 
     private static func readI64(_ bytes: [UInt8], _ cursor: inout Int) throws -> Int64 {
-        let slice = try readBytes(bytes, &cursor, 8)
-        return slice.withUnsafeBytes { Int64(littleEndian: $0.loadUnaligned(as: Int64.self)) }
+        let offset = try advance(bytes, &cursor, 8)
+        return bytes.withUnsafeBytes { Int64(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: Int64.self)) }
+    }
+
+    private static func readString(_ bytes: [UInt8], _ cursor: inout Int, _ count: Int) throws -> String {
+        let offset = try advance(bytes, &cursor, count)
+        return String(decoding: bytes[offset..<offset + count], as: UTF8.self)
     }
 
     private static func readBytes(
         _ bytes: [UInt8], _ cursor: inout Int, _ count: Int
     ) throws -> [UInt8] {
-        guard count >= 0, cursor + count <= bytes.count else {
+        let offset = try advance(bytes, &cursor, count)
+        return Array(bytes[offset..<offset + count])
+    }
+
+    /// A byte or item count: no more than the bytes left (every item takes at
+    /// least one), so a corrupt one throws rather than trapping in `Int(_:)`
+    /// on a 32-bit target or reserving more than the blob could hold.
+    private static func readCount(_ bytes: [UInt8], _ cursor: inout Int) throws -> Int {
+        let value = try readI64(bytes, &cursor)
+        guard value >= 0, value <= Int64(bytes.count - cursor) else {
+            throw BridgeDecodingError("blob truncated")
+        }
+        return Int(value)
+    }
+
+    /// Moves the cursor past `count` bytes, returning where they start.
+    private static func advance(_ bytes: [UInt8], _ cursor: inout Int, _ count: Int) throws -> Int {
+        guard count >= 0, cursor <= bytes.count - count else {
             throw BridgeDecodingError("blob truncated")
         }
         defer { cursor += count }
-        return Array(bytes[cursor..<cursor + count])
+        return cursor
     }
 }
 

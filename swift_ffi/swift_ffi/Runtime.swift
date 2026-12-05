@@ -61,11 +61,13 @@ extension SwiftFFIBridge {
         let jni = env.pointee!.pointee
         let length = Int(jni.GetArrayLength(env, array))
         guard length > 0 else { return [] }
-        var buffer = [Int8](repeating: 0, count: length)
-        buffer.withUnsafeMutableBufferPointer { pointer in
-            jni.GetByteArrayRegion(env, array, 0, jsize(length), pointer.baseAddress)
+        // Java's bytes copied once, straight into the array returned.
+        return [UInt8](unsafeUninitializedCapacity: length) { buffer, count in
+            buffer.withMemoryRebound(to: jbyte.self) { bytes in
+                jni.GetByteArrayRegion(env, array, 0, jsize(length), bytes.baseAddress)
+            }
+            count = length
         }
-        return buffer.withUnsafeBytes { Array($0) }
     }
 
     public static func string(_ env: UnsafeMutablePointer<JNIEnv?>, _ array: jbyteArray?) -> String {
