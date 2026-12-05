@@ -855,7 +855,9 @@ struct NativeUnavailable: View {
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *) {
             // With actions only where the app gave some: the system lays an
             // actions area out (it sat the rest 9 pt lower) even for none.
-            if let actions, !actions.children.isEmpty || actions.flat.kind != .box {
+            // None is an empty container: a box, or the empty stack an
+            // `EmptyView` builds (a multi-view of no views).
+            if let actions, !actions.children.isEmpty || (actions.flat.kind != .box && actions.flat.kind != .stack) {
                 ContentUnavailableView {
                     unavailableLabel(title: title, symbol: symbol)
                 } description: {

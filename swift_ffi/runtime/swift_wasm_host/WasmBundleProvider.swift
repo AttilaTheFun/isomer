@@ -42,8 +42,6 @@ public enum WasmModuleSource: Sendable, Hashable {
         public var description: String { "can't read the module at \(path): \(reason)" }
     }
 
-    /// The module's bytes: the bytes themselves, or the file's, read now
-    /// (each call reads it again: a host keeps them only while it needs them).
     /// The module's size in bytes, without reading it (a file's from its
     /// attributes); nil where it can't be told.
     public var byteCount: Int? {
@@ -57,6 +55,8 @@ public enum WasmModuleSource: Sendable, Hashable {
         }
     }
 
+    /// The module's bytes: the bytes themselves, or the file's, read now
+    /// (each call reads it again: a host keeps them only while it needs them).
     public func read() throws -> [UInt8] {
         switch self {
         case .bytes(let bytes):
