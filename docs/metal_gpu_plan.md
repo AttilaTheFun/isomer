@@ -21,14 +21,16 @@ Metal     Apple's Metal (Apple's platforms)
   Apple's Metal on Apple's platforms and on Isomer's everywhere else.
 - **Backends beneath Isomer's Metal.** A device records what it is asked to
   do as a command stream (metal/isomer_metal/backend/MetalCommands.swift)
-  and hands it to a `MetalBackend`. WebGPU in a browser exists. OpenGL ES 3
-  for Android (API 23, no Vulkan needed) and Linux comes next, then
-  DirectX for Windows. A native WebGPU backend (Dawn or wgpu-native) is
+  and hands it to a `MetalBackend`. WebGPU in a browser exists. OpenGL ES
+  3.1 for Android (API 23, no Vulkan needed) and Linux comes next, then
+  DirectX for Windows. 3.1 rather than 3.0: Metal's buffers are storage
+  buffers, and its kernels compute shaders, which OpenGL ES has from 3.1
+  (3.0's uniform blocks have their own layout and a 16 KB limit). A native WebGPU backend (Dawn or wgpu-native) is
   optional: it is not the default, which supersedes the plan in
   isomer_031_plan.md and MetalBackend.swift.
 - **One shader language.** Shaders are MSL. The translator
   (metal/isomer_metal/translator) emits each backend's language: WGSL
-  today, then GLSL ES 3.00, then HLSL. Its errors point at the MSL, and
+  today, then GLSL ES 3.10, then HLSL. Its errors point at the MSL, and
   shaders an app ships are translated when it is built, not at launch.
 
 ## Where it stands
@@ -52,13 +54,16 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
 1. **Shaders per backend.** The translator gets a generator per language
    behind one protocol, and `createShader` carries the backend's language,
    with a binding scheme per backend (GL's uniform blocks and texture units
-   in place of WebGPU's groups). A GLSL ES 3.00 generator joins WGSL's,
-   checked against the same shaders.
-2. **The OpenGL ES 3 backend.** A `MetalBackend` in Swift that performs the
-   command stream on OpenGL ES 3: pipelines and state, the Y flip and
+   in place of WebGPU's groups; a texture and the sampler it is sampled
+   with combined, as GLSL's `sampler2D` is). A GLSL ES 3.10 generator joins
+   WGSL's, checked against the same shaders and by Khronos' validator.
+2. **The OpenGL ES 3.1 backend.** A `MetalBackend` in Swift that performs
+   the command stream on OpenGL ES 3.1: pipelines and state, the Y flip and
    scissor origin, MSAA resolve, fences for `waitUntilCompleted`, and a lost
    EGL context restored. `Metal` builds for Android and Linux, and the Metal
-   checks pass there.
+   checks pass there. A GPU whose vertex shaders can't read storage buffers
+   (OpenGL ES 3.1 allows none) gets them as uniform blocks where their layout
+   allows, and says so where it doesn't.
 3. **MetalRenderer.** SwiftGPU's Metal device and `SwiftGPURenderer` become
    one `MetalRenderer` over an `MTLDevice` and a drawable: `MTKView` or a
    `CAMetalLayer` on Apple's platforms, `IsomerMetalLayer` off them. The web,
