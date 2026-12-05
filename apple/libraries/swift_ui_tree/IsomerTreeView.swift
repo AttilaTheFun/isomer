@@ -1959,6 +1959,8 @@ struct NavStackBody: View {
         let trailingSymbols = labels("trailingSymbols", count: trailing.count)
         let leadingDisabled = labels("leadingDisabled", count: leading.count)
         let trailingDisabled = labels("trailingDisabled", count: trailing.count)
+        let leadingMenus = menus("leadingMenus", count: leading.count)
+        let trailingMenus = menus("trailingMenus", count: trailing.count)
         content
             .navigationTitle(param("title") ?? "")
             .modifier(TitleDisplayModeModifier(mode: param("displayMode")))
@@ -1986,28 +1988,32 @@ struct NavStackBody: View {
                 if !cancels.isEmpty {
                     ToolbarItemGroup(placement: .cancellationAction) {
                         ForEach(cancels, id: \.self) { index in
-                            barButton(leading[index], symbol: leadingSymbols[index], label: leadingLabels[index], disabled: leadingDisabled[index] == "1", event: "leading:\(index)")
+                            barButton(leading[index], symbol: leadingSymbols[index], label: leadingLabels[index], disabled: leadingDisabled[index] == "1", event: "leading:\(index)",
+                                      menu: leadingMenus[index], menuEvent: "leadingMenu:\(index)")
                         }
                     }
                 }
                 if !navigation.isEmpty {
                     ToolbarItemGroup(placement: .navigation) {
                         ForEach(navigation, id: \.self) { index in
-                            barButton(leading[index], symbol: leadingSymbols[index], label: leadingLabels[index], disabled: leadingDisabled[index] == "1", event: "leading:\(index)")
+                            barButton(leading[index], symbol: leadingSymbols[index], label: leadingLabels[index], disabled: leadingDisabled[index] == "1", event: "leading:\(index)",
+                                      menu: leadingMenus[index], menuEvent: "leadingMenu:\(index)")
                         }
                     }
                 }
                 if !confirms.isEmpty {
                     ToolbarItemGroup(placement: .confirmationAction) {
                         ForEach(confirms, id: \.self) { index in
-                            barButton(trailing[index], symbol: trailingSymbols[index], label: trailingLabels[index], disabled: trailingDisabled[index] == "1", event: "trailingItem:\(index)")
+                            barButton(trailing[index], symbol: trailingSymbols[index], label: trailingLabels[index], disabled: trailingDisabled[index] == "1", event: "trailingItem:\(index)",
+                                      menu: trailingMenus[index], menuEvent: "trailingMenu:\(index)")
                         }
                     }
                 }
                 if !primary.isEmpty {
                     ToolbarItemGroup(placement: .primaryAction) {
                         ForEach(primary, id: \.self) { index in
-                            barButton(trailing[index], symbol: trailingSymbols[index], label: trailingLabels[index], disabled: trailingDisabled[index] == "1", event: "trailingItem:\(index)")
+                            barButton(trailing[index], symbol: trailingSymbols[index], label: trailingLabels[index], disabled: trailingDisabled[index] == "1", event: "trailingItem:\(index)",
+                                      menu: trailingMenus[index], menuEvent: "trailingMenu:\(index)")
                         }
                     }
                 }
@@ -2016,14 +2022,36 @@ struct NavStackBody: View {
 
     /// One bar item: the system's bar button, its tap the guest's event;
     /// disabled as the guest's button is (the system greys it).
-    private func barButton(_ title: String, symbol: String, label: String, disabled: Bool, event: String) -> some View {
-        Button {
-            if let edit = node.edit { send(edit, event) }
-        } label: {
-            BarItemContent(title: title, symbol: symbol)
+    @ViewBuilder
+    private func barButton(_ title: String, symbol: String, label: String, disabled: Bool, event: String,
+                           menu: [String] = [], menuEvent: String = "") -> some View {
+        if menu.isEmpty {
+            Button {
+                if let edit = node.edit { send(edit, event) }
+            } label: {
+                BarItemContent(title: title, symbol: symbol)
+            }
+            .modifier(BarItemLabel(label: label))
+            .disabled(disabled)
+        } else {
+            // A toolbar Menu: the system's, its actions reported by index
+            // ("<side>Menu:<item>:<index>").
+            Menu {
+                ForEach(menu.indices, id: \.self) { j in
+                    Button(menu[j]) { if let edit = node.edit { send(edit, "\(menuEvent):\(j)") } }
+                }
+            } label: {
+                BarItemContent(title: title, symbol: symbol)
+            }
+            .modifier(BarItemLabel(label: label))
+            .disabled(disabled)
         }
-        .modifier(BarItemLabel(label: label))
-        .disabled(disabled)
+    }
+
+    /// Each item's menu actions (the "leadingMenus" / "trailingMenus" param:
+    /// U+001F-joined per item), empty for an item that isn't a menu.
+    private func menus(_ key: String, count: Int) -> [[String]] {
+        labels(key, count: count).map { $0.isEmpty ? [] : $0.components(separatedBy: "\u{1F}") }
     }
 
     /// Each item's placement name ("" when the guest sent none).
