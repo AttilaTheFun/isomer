@@ -84,8 +84,8 @@ SwiftUI < Isomer. Metal names no CoreGraphics type; Isomer's MetalView does.
 | 12 | Consumers on Foundation's services: Visor Isomer's socket/HTTP/settings/cache bridges, other applications' file stores and host HTTP | Visor Isomer done (visor_isomer db8894b); the others are their own |
 | 13 | Reports, docs, AGENTS.md; 0.31 (3) pre-release builds | done (pre-releases up to 0.31 (5); what is open is docs/open_items.md, what each module lacks docs/parity/missing/) |
 
-Later (not 0.31): Metal backends for Android, Windows and Linux (WebGPU
-through wgpu-native or Dawn by default); wasm → native Metal on Apple and
+Later (not 0.31): Metal backends for Android, Windows and Linux (now
+OpenGL ES 3, then DirectX: docs/metal_gpu_plan.md); wasm → native Metal on Apple and
 Metal hot reload; SwiftUI's shader effects; Metal 4; a MapKit subset for
 `Map`; `URLSession` and `FileManager` over the web's own APIs; a separate
 `IsomerServer`; SwiftPM.
