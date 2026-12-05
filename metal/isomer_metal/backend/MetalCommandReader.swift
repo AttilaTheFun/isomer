@@ -370,11 +370,13 @@ public struct MetalCommandReader: Sendable {
 
     private mutating func data() throws -> [UInt8] {
         let count = Int(try int())
-        guard count >= 0, offset <= bytes.count - count else {
+        // The bytes and their padding to four: a stream cut inside either is cut.
+        let padded = (count + 3) & ~3
+        guard count >= 0, offset <= bytes.count - padded else {
             throw MetalCommandError(description: "a \(count)-byte operand past the stream's end (byte \(offset))")
         }
         let value = Array(bytes[offset..<offset + count])
-        offset += (count + 3) & ~3
+        offset += padded
         return value
     }
 
