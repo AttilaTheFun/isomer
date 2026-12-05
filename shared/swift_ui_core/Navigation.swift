@@ -546,6 +546,9 @@ extension NavigationStack: _PrimitiveView {
                 // by U+001F (empty for plain buttons) + the selected index;
                 // hosts report "segment:<item>:<index>".
                 "segments": _segmentsParam(trailingItems),
+                // Menus in the bar, per item: their actions' titles (above).
+                "leadingMenus": _menusParam(leadingItems),
+                "trailingMenus": _menusParam(trailingItems),
                 "segmentSelected": trailingItems.map { String($0.selected) }.joined(separator: "\n"),
                 "prominent": trailingItems.map { $0.prominent ? "1" : "0" }.joined(separator: "\n"),
                 // Disabled items, per item ("1"/"0"); empty when none is.
@@ -567,6 +570,14 @@ extension NavigationStack: _PrimitiveView {
                 } else if value.hasPrefix("leading:"), let i = Int(value.dropFirst(8)),
                           nav.leadingItems.indices.contains(i) {
                     nav.leadingItems[i].action()
+                } else if value.hasPrefix("trailingMenu:") || value.hasPrefix("leadingMenu:") {
+                    // A menu's action chosen in the host's own menu.
+                    let leading = value.hasPrefix("leadingMenu:")
+                    let parts = value.dropFirst(leading ? 12 : 13).split(separator: ":")
+                    let items = leading ? nav.leadingItems : nav.trailingItems
+                    if parts.count == 2, let i = Int(parts[0]), let j = Int(parts[1]), items.indices.contains(i) {
+                        items[i].onSelect(j)
+                    }
                 } else if value.hasPrefix("segment:") {
                     let parts = value.dropFirst(8).split(separator: ":")
                     if parts.count == 2, let i = Int(parts[0]), let j = Int(parts[1]),
@@ -682,6 +693,8 @@ extension NavigationStack {
             "leadingSymbols": nav.leadingItems.map { $0.symbolName ?? "" }.joined(separator: "\n"),
             "trailingSymbols": nav.trailingItems.map { $0.symbolName ?? "" }.joined(separator: "\n"),
             "segments": _segmentsParam(nav.trailingItems),
+            "leadingMenus": _menusParam(nav.leadingItems),
+            "trailingMenus": _menusParam(nav.trailingItems),
             "segmentSelected": nav.trailingItems.map { String($0.selected) }.joined(separator: "\n"),
             "prominent": nav.trailingItems.map { $0.prominent ? "1" : "0" }.joined(separator: "\n"),
             "leadingDisabled": _disabledParam(nav.leadingItems),
@@ -722,6 +735,14 @@ extension NavigationStack {
                 } else if value.hasPrefix("leading:"), let i = Int(value.dropFirst(8)),
                           nav.leadingItems.indices.contains(i) {
                     nav.leadingItems[i].action()
+                } else if value.hasPrefix("trailingMenu:") || value.hasPrefix("leadingMenu:") {
+                    // A menu's action chosen in the host's own menu.
+                    let leading = value.hasPrefix("leadingMenu:")
+                    let parts = value.dropFirst(leading ? 12 : 13).split(separator: ":")
+                    let items = leading ? nav.leadingItems : nav.trailingItems
+                    if parts.count == 2, let i = Int(parts[0]), let j = Int(parts[1]), items.indices.contains(i) {
+                        items[i].onSelect(j)
+                    }
                 } else if value.hasPrefix("segment:") {
                     let parts = value.dropFirst(8).split(separator: ":")
                     if parts.count == 2, let i = Int(parts[0]), let j = Int(parts[1]),
@@ -2096,6 +2117,8 @@ extension ToolbarItem: _PrimitiveView {
                 title: picker.params["title"] ?? "", action: {},
                 segments: picker.options, selected: Int(picker.value) ?? 0,
                 onSelect: { picker.onChange?(String($0)) })
+        } else if let menu = firstHostView(node, kind: "menu") {
+            item = _menuBarItem(menu, in: node, path: ctx.path)
         } else if let action = firstTapAction(node) {
             // An icon item's accessible name is its title (`Button("Settings",
             // systemImage:)`) unless `.accessibilityLabel` says otherwise.
@@ -2111,6 +2134,8 @@ extension ToolbarItem: _PrimitiveView {
                             prominent: firstButtonRole(node) == .confirm,
                             disabled: firstButtonDisabled(node))
         }
+        if item == nil { _reportDroppedBarItem(node, path: ctx.path) }
+        if let menuItem = item, menuItem.menuItems != nil { _presentBarMenu(menuItem, path: ctx.path, ctx: &ctx) }
         if let nav = ctx.navigation, var item {
             item.placement = placement.name
             let slot = placement.slot, registered = item
@@ -2166,15 +2191,22 @@ extension ToolbarItemGroup: _PrimitiveView {
         }
         var probe = ctx.descend("group")
         let node = buildToolbarContent(content, ctx: &probe)
-        for (button, label) in tapTargets(node) {
+        for (index, (button, label)) in barTargets(node).enumerated() {
+            let item: _BarItem
+            if case .hostView(let menu) = button.kind, menu.kind == "menu" {
+                let path = ctx.path + "#\(index)"
+                item = _menuBarItem(menu, in: button, path: path)
+                _presentBarMenu(item, path: path, ctx: &ctx)
+            } else {
             guard let action = button.tapAction else { continue }
             let symbol = firstSymbolName(button)
             let words = firstText(button)
-            let item = _BarItem(title: words ?? symbolGlyphIn(button) ?? "•", action: action,
+            item = _BarItem(title: words ?? symbolGlyphIn(button) ?? "•", action: action,
                                 accessibilityLabel: label ?? firstAccessibilityLabel(button) ?? (symbol != nil ? words : nil),
                                 symbolName: words == nil ? symbol : nil,
                                 prominent: firstButtonRole(button) == .confirm,
                                 disabled: button.buttonDisabled)
+            }
             let nav = ctx.navigation, slot = placement.slot
             Runtime.shared.registerFrameEffect {
                 switch slot {
@@ -2188,6 +2220,15 @@ extension ToolbarItemGroup: _PrimitiveView {
         }
         return RenderNode(kind: .box)
     }
+}
+
+/// `tapTargets`, with the toolbar's menus among them in order: what a
+/// `ToolbarItemGroup` makes bar items of.
+func barTargets(_ node: RenderNode, inheritedLabel: String? = nil) -> [(node: RenderNode, label: String?)] {
+    let label = node.accessibilityLabel ?? inheritedLabel
+    if node.tapAction != nil { return [(node, label)] }
+    if case .hostView(let spec) = node.kind, spec.kind == "menu" { return [(node, label)] }
+    return node.children.flatMap { barTargets($0, inheritedLabel: label) }
 }
 
 /// The outermost tappable nodes of a subtree, in order (each button once —
@@ -2320,6 +2361,78 @@ struct _BarItem {
     var disabled = false
     /// The placement it was given, by name.
     var placement = "automatic"
+    /// A `Menu` in the bar: its actions' titles (`onSelect` takes the
+    /// index). Hosts with a menu in their bar draw one and report
+    /// "leadingMenu:<item>:<index>" / "trailingMenu:<item>:<index>"; others
+    /// show the item as a button, whose `action` shows the actions as a
+    /// confirmation dialog.
+    var menuItems: [String]? = nil
+}
+
+/// The menus' actions per item, U+001F-joined, newline-joined across items
+/// (empty for an item that isn't a menu).
+func _menusParam(_ items: [_BarItem]) -> String {
+    items.map { ($0.menuItems ?? []).joined(separator: "\u{1F}") }.joined(separator: "\n")
+}
+
+/// A toolbar Menu as a bar item: its label's words or symbol, its actions
+/// by title, and an action that shows them as a confirmation dialog where
+/// the host has no menu in its bar.
+@MainActor
+func _menuBarItem(_ menu: HostViewSpec, in node: RenderNode, path: String) -> _BarItem {
+    let actions = Array(menu.options.dropFirst())
+    let symbol = firstSymbolName(node)
+    let words = firstText(node) ?? menu.options.first.flatMap { $0.isEmpty ? nil : $0 }
+    return _BarItem(
+        title: words ?? symbolGlyphIn(node) ?? "•",
+        action: { Runtime.shared.barMenuOpen[path] = true },
+        accessibilityLabel: firstAccessibilityLabel(node) ?? (symbol != nil ? words : nil),
+        accessibilityIdentifier: firstAccessibilityIdentifier(node),
+        symbolName: words == nil ? symbol : nil,
+        onSelect: { menu.onChange?(String($0 + 1)) },
+        menuItems: actions)
+}
+
+/// While a toolbar Menu's fallback is open (`Runtime.barMenuOpen`): its
+/// actions as a confirmation dialog, each closing it and doing its action.
+@MainActor
+func _presentBarMenu(_ item: _BarItem, path: String, ctx: inout BuildContext) {
+    guard Runtime.shared.barMenuOpen[path] == true, let actions = item.menuItems else { return }
+    let close = { Runtime.shared.barMenuOpen[path] = false }
+    var sub = ctx.descend("barmenu")
+    let content = buildNode(view: _BarMenuActions(titles: actions, select: { index in
+        close()
+        item.onSelect(index)
+    }), ctx: &sub)
+    Runtime.shared.pendingPresentations.append(PendingPresentation(
+        id: path + "#barmenu",
+        style: .alert(title: "", message: ""),
+        content: content,
+        dismiss: close
+    ))
+}
+
+/// A bar Menu's actions as a dialog's buttons, and a way out.
+struct _BarMenuActions: View {
+    let titles: [String]
+    let select: (Int) -> Void
+
+    var body: some View {
+        ForEach(Array(titles.enumerated()), id: \.offset) { entry in
+            Button(entry.element) { select(entry.offset) }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+}
+
+/// A toolbar item that makes no bar item (no button, picker or menu in it),
+/// said once: hosts show nothing for it.
+@MainActor
+func _reportDroppedBarItem(_ node: RenderNode, path: String) {
+    // An empty box is no content: nothing was dropped.
+    if case .box = node.kind, node.children.isEmpty { return }
+    guard Runtime.shared.droppedBarItemsReported.insert(path).inserted else { return }
+    Runtime.shared.host?.log("[toolbar] an item at \(path) has no button, picker or menu: it isn't shown")
 }
 
 /// Whether the first button in a subtree (the node `firstTapAction` finds)

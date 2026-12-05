@@ -955,18 +955,37 @@ private fun customPath(text: String, w: Float, h: Float): androidx.compose.ui.gr
 
 /** A toolbar item: its symbol as an icon button (named by its title), else its words. */
 @Composable
-private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false, onClick: () -> Unit) {
+private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false,
+                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, onClick: () -> Unit) {
     val entry = if (symbol.isNotEmpty()) Symbols.table[symbol] else null
-    // Material's: an icon button, or a text button with the words.
-    if (entry != null) {
-        val vector = remember(symbol, entry) { symbolVector(entry) }
-        BarButton(onClick = onClick, icon = true, enabled = !disabled) { Icon(vector, contentDescription = label.ifEmpty { title }) }
-    } else {
-        BarButton(onClick = onClick, enabled = !disabled) {
-            Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium)
+    // A toolbar Menu: the item opens Material's dropdown of its actions,
+    // anchored to it; a choice is reported by its index.
+    var expanded by remember { mutableStateOf(false) }
+    val press = if (menu.isEmpty()) onClick else ({ expanded = true })
+    Box {
+        // Material's: an icon button, or a text button with the words.
+        if (entry != null) {
+            val vector = remember(symbol, entry) { symbolVector(entry) }
+            BarButton(onClick = press, icon = true, enabled = !disabled) { Icon(vector, contentDescription = label.ifEmpty { title }) }
+        } else {
+            BarButton(onClick = press, enabled = !disabled) {
+                Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+        if (menu.isNotEmpty()) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                menu.forEachIndexed { j, action ->
+                    DropdownMenuItem(text = { Text(action) }, onClick = { expanded = false; onMenu(j) })
+                }
+            }
         }
     }
 }
+
+/** The bar's menus param ("leadingMenus" / "trailingMenus"): per item, its
+ *  actions' titles (U+001F-joined); empty for an item that isn't a menu. */
+private fun barMenus(p: JSONObject, key: String): List<List<String>> =
+    p.optString(key).split("\n").map { if (it.isEmpty()) emptyList() else it.split("\u001f") }
 
 private fun alignV(n: JSONObject): Alignment.Vertical = when (n.optString("alignV")) {
     "top" -> Alignment.Top
@@ -2144,8 +2163,10 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                         val symbols = p.optString("leadingSymbols").split("\n")
                         val labels = p.optString("leadingLabels").split("\n")
                         val disabled = p.optString("leadingDisabled").split("\n")
+                        val menus = barMenus(p, "leadingMenus")
                         leading.split("\n").forEachIndexed { i, title ->
-                            IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1") { events.send(edit, "leading:$i") }
+                            IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1",
+                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") }) { events.send(edit, "leading:$i") }
                         }
                     }
                 }
@@ -2161,11 +2182,13 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                     val prominent = p.optString("prominent").split("\n")
                     val disabled = p.optString("trailingDisabled").split("\n")
                     val principal = p.optString("principal").toIntOrNull() ?: -1
+                    val menus = barMenus(p, "trailingMenus")
                     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         trailingItems.split("\n").forEachIndexed { i, title ->
                             // The principal item sits in the title slot (its own view, or its words).
                             if (i == principal) return@forEachIndexed
-                            IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", prominent.getOrNull(i) == "1", disabled.getOrNull(i) == "1") { events.send(edit, "trailingItem:$i") }
+                            IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", prominent.getOrNull(i) == "1", disabled.getOrNull(i) == "1",
+                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") }) { events.send(edit, "trailingItem:$i") }
                         }
                     }
                 } else {
