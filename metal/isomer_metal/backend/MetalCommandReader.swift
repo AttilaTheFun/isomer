@@ -17,6 +17,23 @@ public struct MetalColorAttachmentCommand: Sendable, Equatable {
     public var resolveLevel: Int32
     public var resolveSlice: Int32
 
+    public init(
+        texture: Int32, level: Int32, slice: Int32, depthPlane: Int32, load: Int32, store: Int32,
+        clear: (red: Float, green: Float, blue: Float, alpha: Float), resolveTexture: Int32, resolveLevel: Int32,
+        resolveSlice: Int32
+    ) {
+        self.texture = texture
+        self.level = level
+        self.slice = slice
+        self.depthPlane = depthPlane
+        self.load = load
+        self.store = store
+        self.clear = clear
+        self.resolveTexture = resolveTexture
+        self.resolveLevel = resolveLevel
+        self.resolveSlice = resolveSlice
+    }
+
     public static func == (a: Self, b: Self) -> Bool {
         a.texture == b.texture && a.level == b.level && a.slice == b.slice && a.depthPlane == b.depthPlane
             && a.load == b.load && a.store == b.store && a.clear == b.clear && a.resolveTexture == b.resolveTexture
@@ -33,6 +50,15 @@ public struct MetalDepthStencilAttachmentCommand: Sendable, Equatable {
     public var store: Int32
     /// The clear depth (as its float) or stencil value.
     public var clear: Float
+
+    public init(texture: Int32, level: Int32, slice: Int32, load: Int32, store: Int32, clear: Float) {
+        self.texture = texture
+        self.level = level
+        self.slice = slice
+        self.load = load
+        self.store = store
+        self.clear = clear
+    }
 }
 
 /// Depth and stencil state as `setDepthStencil` carries it: Metal's raw
@@ -45,12 +71,28 @@ public struct MetalDepthStencilCommand: Sendable, Equatable {
         public var pass: Int32
         public var readMask: UInt32
         public var writeMask: UInt32
+
+        public init(compare: Int32, stencilFailure: Int32, depthFailure: Int32, pass: Int32, readMask: UInt32, writeMask: UInt32) {
+            self.compare = compare
+            self.stencilFailure = stencilFailure
+            self.depthFailure = depthFailure
+            self.pass = pass
+            self.readMask = readMask
+            self.writeMask = writeMask
+        }
     }
 
     public var depthCompare: Int32
     public var depthWrite: Bool
     public var front: Face
     public var back: Face
+
+    public init(depthCompare: Int32, depthWrite: Bool, front: Face, back: Face) {
+        self.depthCompare = depthCompare
+        self.depthWrite = depthWrite
+        self.front = front
+        self.back = back
+    }
 }
 
 /// One command of the stream.
