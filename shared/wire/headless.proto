@@ -17,7 +17,7 @@ option java_multiple_files = true;
 
 message Command {
   // ls, info, inspect, tap, type, set, select, swipe, longpress, back,
-  // dismiss, scene, wait or quit (drive/driver/IsomerAppDriver.swift says
+  // dismiss, scene, wait, freeze, thaw or quit (drive/driver/IsomerAppDriver.swift says
   // each).
   string cmd = 1;
   // The element: its name on the screen (`button-3`, `text-2`: its role and

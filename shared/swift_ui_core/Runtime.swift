@@ -649,6 +649,19 @@ package final class Runtime {
         requestFrame()
     }
 
+    /// Ends every animation where it was going and starts none until
+    /// `thawAnimations` (a driver's `freeze`, before a picture): the next
+    /// frame shows each animated value at its end.
+    package func freezeAnimations() {
+        animator.freeze()
+        setNeedsRender()
+    }
+
+    /// Animates again after `freezeAnimations`.
+    package func thawAnimations() {
+        animator.thaw()
+    }
+
     /// Asks for a frame; what changed is marked where it is.
     package func requestFrame() {
         if !needsRender, !isShuttingDown {

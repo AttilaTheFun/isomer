@@ -63,7 +63,27 @@ if [ -n "$logs" ]; then
     logcat=$!
 fi
 "$adb" shell am start -W -n "$package/$activity" "${extras[@]}" > /dev/null || exit 1
-take() { "$adb" exec-out screencap -p > "$1" && [ -s "$1" ]; }
+# A picture with the host's own animations held still (docs/drive.md,
+# "Pictures"; the driver's `freeze` holds the runtime's): the system's
+# animation scales at 0 while it is taken, which Compose follows (a spinner
+# drawn unturned), then as they were.
+scales=(animator_duration_scale transition_animation_scale window_animation_scale)
+take() {
+    local before=() scale value status i
+    for scale in "${scales[@]}"; do
+        before+=("$("$adb" shell settings get global "$scale" 2> /dev/null | tr -d '\r')")
+        "$adb" shell settings put global "$scale" 0 > /dev/null 2>&1 || true
+    done
+    sleep 0.3
+    "$adb" exec-out screencap -p > "$1"
+    status=$?
+    for i in "${!scales[@]}"; do
+        value="${before[$i]}"
+        [ -n "$value" ] && [ "$value" != null ] || value=1
+        "$adb" shell settings put global "${scales[$i]}" "$value" > /dev/null 2>&1 || true
+    done
+    [ $status = 0 ] && [ -s "$1" ]
+}
 # HeadlessApp's `scene` (requests.sh) through the activity's own lifecycle:
 # background, the app sent home (stopped); active, brought to the front again
 # as the launcher's icon brings it (its task as it was, the activity not

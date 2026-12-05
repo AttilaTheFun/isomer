@@ -494,7 +494,8 @@ public final class HeadlessApp: @unchecked Sendable {
     /// draws the app's own window there (HostedPicture.swift) and hands it
     /// to `onPicture`. An app built headless has nothing to picture, nor
     /// has a launcher that takes no pictures (it answers the request with
-    /// none): nil.
+    /// none): nil. Animations are held still while it is taken (docs/drive.md,
+    /// "Pictures").
     @discardableResult
     public func picture(_ name: String, device: String? = nil) throws -> String? {
         let hosted = local != nil
@@ -521,7 +522,13 @@ public final class HeadlessApp: @unchecked Sendable {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: file)
         // The screen settled first (the driver settles before it answers
-        // `info`, above).
+        // `info`, above), then every animation held at its end while the
+        // picture is taken (the driver's `freeze`: the runtime's, and an
+        // Apple app's windows'), so a spinner or a transition pictures the
+        // same in every run; an app whose driver predates `freeze` answers
+        // it with an error, and is pictured as it is.
+        _ = try? send("freeze")
+        defer { _ = try? send("thaw") }
         if hosted {
             // A test hosted in its app: the app's own window, drawn here.
             let png = Thread.isMainThread

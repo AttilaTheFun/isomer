@@ -29,6 +29,10 @@
 //                               background), as leaving the app and coming
 //                               back moves it
 //   wait <text> [timeout]       until the text shows
+//   freeze, thaw                every animation held at its end (the
+//                               runtime's; on Apple's platforms the windows'
+//                               too) until `thaw`: what a picture is taken
+//                               in (HeadlessApp.picture)
 //   quit                        ends the call (and a headless app)
 //
 // Each answer carries the screen once the UI has settled after the command
@@ -769,6 +773,12 @@ public final class IsomerAppDriver {
             break
         case "info":
             break
+        case "freeze":
+            runtime.freezeAnimations()
+            AnimationFreeze.freeze()
+        case "thaw":
+            runtime.thawAnimations()
+            AnimationFreeze.thaw()
         case "inspect":
             if let inspection = before?.inspection(target) {
                 var answer = Wire_Answer()
