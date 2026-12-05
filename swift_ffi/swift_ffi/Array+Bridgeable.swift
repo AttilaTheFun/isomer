@@ -7,9 +7,12 @@
 extension Array: Bridgeable where Element: Bridgeable {
     public init(bridgeValue: BridgeValue) throws {
         // `[UInt8]` keeps its dedicated `.bytes` wire form (a byte buffer,
-        // not an element list).
-        if case .bytes(let raw) = bridgeValue, let bytes = raw as? [Element] {
-            self = bytes
+        // not an element list). Taken by comparing the types, not by a cast:
+        // `raw as? [Element]` in generic code is a runtime array cast that
+        // checks every element, tens of thousands for a 30 KB body, on
+        // whichever thread decodes it (Android's main thread).
+        if case .bytes(let raw) = bridgeValue, Element.self == UInt8.self {
+            self = unsafeBitCast(raw, to: [Element].self)
             return
         }
         guard case .list(let items) = bridgeValue else {
@@ -19,7 +22,8 @@ extension Array: Bridgeable where Element: Bridgeable {
     }
 
     public var bridgeValue: BridgeValue {
-        if let bytes = self as? [UInt8] { return .bytes(bytes) }
+        // The same in reverse: one buffer, not a cast element by element.
+        if Element.self == UInt8.self { return .bytes(unsafeBitCast(self, to: [UInt8].self)) }
         return .list(map(\.bridgeValue))
     }
 }
