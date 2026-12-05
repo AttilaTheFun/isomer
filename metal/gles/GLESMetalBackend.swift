@@ -776,12 +776,15 @@ public final class GLESMetalBackend: MetalBackend {
             glDepthFunc(glCompare(state.depthCompare))
         }
         glDepthMask(state.depthWrite ? 1 : 0)
-        let stencilUsed = [state.front, state.back].contains {
-            $0.compare != 7 || $0.stencilFailure != 0 || $0.depthFailure != 0 || $0.pass != 0
+        func uses(_ face: MetalDepthStencilCommand.Face) -> Bool {
+            face.compare != 7 || face.stencilFailure != 0 || face.depthFailure != 0 || face.pass != 0
         }
-        if stencilUsed {
+        if uses(state.front) || uses(state.back) {
             glEnable(GL_STENCIL_TEST)
-            for (face, glFace, reference) in [(state.front, GL_FRONT, stencilReference.0), (state.back, GL_BACK, stencilReference.1)] {
+            let faces: [(MetalDepthStencilCommand.Face, GLenum, Int32)] = [
+                (state.front, GL_FRONT, stencilReference.0), (state.back, GL_BACK, stencilReference.1),
+            ]
+            for (face, glFace, reference) in faces {
                 glStencilFuncSeparate(glFace, glCompare(face.compare), reference, face.readMask)
                 glStencilOpSeparate(glFace, glStencilOperation(face.stencilFailure), glStencilOperation(face.depthFailure), glStencilOperation(face.pass))
                 glStencilMaskSeparate(glFace, face.writeMask)
