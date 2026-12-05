@@ -46,6 +46,13 @@ public struct MetalReadback: Sendable {
         public var slice: Int32
         public var level: Int32
         public var bytes: [UInt8]
+
+        public init(id: Int32, slice: Int32, level: Int32, bytes: [UInt8]) {
+            self.id = id
+            self.slice = slice
+            self.level = level
+            self.bytes = bytes
+        }
     }
 
     public var items: [Item]
