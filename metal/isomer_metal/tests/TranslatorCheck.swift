@@ -1,8 +1,10 @@
-// Translates Metal shaders to WGSL and checks what comes out: each case's
-// entry points must translate, and their WGSL must contain the given lines
-// (the spelling that matters: bindings, builtins, conversions). With
-// --print the WGSL is printed; tools/metal/validate_wgsl.py feeds that to a
-// browser's WebGPU to compile.
+// Translates Metal shaders to WGSL and to GLSL ES 3.10 and checks what comes
+// out: each case's entry points must translate to both, and the WGSL and the
+// GLSL must contain the given lines (the spelling that matters: bindings,
+// builtins, conversions). With --print the WGSL is printed;
+// tools/metal/validate_wgsl.py feeds that to a browser's WebGPU to compile.
+// With --print-glsl the GLSL is, for Khronos' glslangValidator (its binding
+// macros defined after the #version line, as the backend defines them).
 
 import IsomerMetal
 
@@ -11,6 +13,8 @@ struct Case {
     var source: String
     /// Entry point → substrings its WGSL must contain.
     var expectations: [String: [String]]
+    /// Entry point → substrings its GLSL must contain.
+    var glslExpectations: [String: [String]] = [:]
 }
 
 struct Failure {
@@ -135,6 +139,28 @@ let cases: [Case] = [
             "fn sdRoundBox(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {",
             "return vec4<f32>(in.color.rgb, (in.color.a * alpha));",
         ],
+    ], glslExpectations: [
+        "tex_vs": [
+            "#version 310 es",
+            "layout(std430, binding = ISOMER_BUFFER_V0) readonly buffer _IsomerVBuffer0 { float data[]; } verts;",
+            "layout(std430, binding = ISOMER_BUFFER_V1) readonly buffer _IsomerVBuffer1 { mat4 value; } transform;",
+            "uint vid = uint(gl_VertexID);",
+            "uint base = (vid * 4u);",
+            "verts.data[(base + 1u)]",
+            "layout(location = 0) out vec2 _isomer_v0;",
+            "gl_Position = _isomer_clip(_isomer_r.position);",
+            "return vec4(p.x, -p.y, p.z * 2.0 - p.w, p.w);",
+        ],
+        "tex_fs": [
+            "layout(location = 0) in vec2 _isomer_v0;",
+            "TexVSOut m_in = TexVSOut(gl_FragCoord, _isomer_v0);",
+            "layout(binding = ISOMER_UNIT_F_tex_s) uniform highp sampler2D _isomer_tex_s;",
+            "_isomer_color0 = texture(_isomer_tex_s, m_in.uv);",
+        ],
+        "rect_fs": [
+            "float sdRoundBox(vec2 p, vec2 b, float r) {",
+            "_isomer_color0 = vec4(m_in.color.rgb, (m_in.color.a * alpha));",
+        ],
     ]),
     Case(name: "compute", source: """
         #include <metal_stdlib>
@@ -167,6 +193,18 @@ let cases: [Case] = [
             "@compute @workgroup_size(_isomer_wg_x, _isomer_wg_y, _isomer_wg_z)",
             "if (any(_isomer_global_invocation_id >= _isomer_grid)) { return; }",
             "result[index] = (a[index] + b[index]);",
+        ],
+    ], glslExpectations: [
+        "scale": [
+            "uvec2 size = _isomer_grid.xy;",
+            "data.data[((gid.y * size.x) + gid.x)] *= factor.value;",
+        ],
+        "add_arrays": [
+            "layout(local_size_x = ISOMER_WG_X, local_size_y = ISOMER_WG_Y, local_size_z = ISOMER_WG_Z) in;",
+            "layout(std430, binding = ISOMER_BUFFER_K2) buffer _IsomerKBuffer2 { float data[]; } result;",
+            "uniform highp uvec3 _isomer_grid;",
+            "if (any(greaterThanEqual(gl_GlobalInvocationID, _isomer_grid))) { return; }",
+            "result.data[index] = (a.data[index] + b.data[index]);",
         ],
     ]),
     Case(name: "language", source: """
@@ -280,6 +318,30 @@ let cases: [Case] = [
             "@group(0) @binding(32) var output: texture_storage_2d<rgba8unorm, write>;",
             "textureStore(output,",
         ],
+    ], glslExpectations: [
+        "particle_vs": [
+            "layout(location = 2) in uint _isomer_a2;",
+            "layout(location = 1) flat out uint _isomer_v1;",
+            "vec3 position;\n    float _isomer_pad0;",
+            "uint iid = uint(gl_InstanceID);",
+            "m_out.color.rgb *= ((p.life > 0.5) ? 1.0 : 0.5);",
+        ],
+        "particle_fs": [
+            "const int kMode = 2;",
+            "const float[4] weights = float[4](0.1, 0.2, 0.3, 0.4);",
+            "void accumulate(inout float total, float value) {",
+            "accumulate(total, (weights[i] * x));",
+            "} while ((n < 3));",
+            "case 1: case 2:",
+            "discard;",
+            "if (((m_in.flags & 1u) != 0u)) {",
+        ],
+        "update": [
+            "layout(std430, binding = ISOMER_BUFFER_K0) buffer _IsomerKBuffer0 { Particle data[]; } particles;",
+            "layout(rgba8, binding = ISOMER_IMAGE_K0) writeonly uniform highp image2D m_output;",
+            "particles.data[id].position += (particles.data[id].velocity * dt.value);",
+            "imageStore(m_output, ivec2(uvec2(id, 0u)), vec4(particles.data[id].life));",
+        ],
     ]),
 ]
 
@@ -300,6 +362,7 @@ let failures: [Failure] = [
 enum TranslatorCheck {
     static func main() {
         let printWGSL = CommandLine.arguments.contains("--print")
+        let printGLSL = CommandLine.arguments.contains("--print-glsl")
         var failed = 0
 
         for testCase in cases {
@@ -315,6 +378,17 @@ enum TranslatorCheck {
                     for expected in testCase.expectations[name] ?? [] {
                         if !translated.wgsl.contains(expected) {
                             print("FAIL \(testCase.name)/\(name): missing \(expected)")
+                            failed += 1
+                        }
+                    }
+                    let glsl = try translator.translate(entryPoint: name, to: .glsl)
+                    if printGLSL {
+                        print("// ===== \(testCase.name) / \(name) (\(glsl.stage.rawValue))")
+                        print(glsl.source)
+                    }
+                    for expected in testCase.glslExpectations[name] ?? [] {
+                        if !glsl.source.contains(expected) {
+                            print("FAIL \(testCase.name)/\(name) (GLSL): missing \(expected)")
                             failed += 1
                         }
                     }
@@ -339,7 +413,7 @@ enum TranslatorCheck {
             }
         }
 
-        if failed == 0 && !printWGSL { print("ok") }
+        if failed == 0 && !printWGSL && !printGLSL { print("ok") }
         if printWGSL && failed == 0 { print("// ok") }
     }
 }
