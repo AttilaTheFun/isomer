@@ -252,6 +252,14 @@ struct StorybookHeadlessTests {
         #expect(screen.shows("last tapped: settings"))
     }
 
+    /// A bar button whose label is words in a bundled font, tapped by them.
+    @Test func toolbarTextItemTaps() throws {
+        let app = try launch(story: "navigation.toolbar-menu")
+        defer { app.quit() }
+        try app.tap("Done")
+        try app.wait(for: "Sorted by name, done 1")
+    }
+
     @Test func sheetPresentsAndDismisses() throws {
         let app = try launch(story: "presentation.sheet")
         defer { app.quit() }
