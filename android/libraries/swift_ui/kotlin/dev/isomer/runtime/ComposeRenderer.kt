@@ -956,7 +956,7 @@ private fun customPath(text: String, w: Float, h: Float): androidx.compose.ui.gr
 /** A toolbar item: its symbol as an icon button (named by its title), else its words. */
 @Composable
 private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false,
-                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, onClick: () -> Unit) {
+                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, font: String = "", onClick: () -> Unit) {
     val entry = if (symbol.isNotEmpty()) Symbols.table[symbol] else null
     // A toolbar Menu: the item opens Material's dropdown of its actions,
     // anchored to it; a choice is reported by its index.
@@ -967,6 +967,18 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
         if (entry != null) {
             val vector = remember(symbol, entry) { symbolVector(entry) }
             BarButton(onClick = press, icon = true, enabled = !disabled) { Icon(vector, contentDescription = label.ifEmpty { title }) }
+        } else if (font.isNotEmpty()) {
+            // A title in the label's own typeface (`Font.custom`, "<family>\t<size>"):
+            // an icon font's glyph as an icon button named by the item's label,
+            // words as a text button in that face.
+            val (family, size) = font.split("\t").let { it[0] to (it.getOrNull(1)?.toFloatOrNull() ?: 17f) }
+            val weight = if (prominent) 700 else 500
+            val face = textFontFamily(JSONObject().put("family", family), weight)
+            val glyph = title.codePointCount(0, title.length) <= 2
+            BarButton(onClick = press, icon = glyph, enabled = !disabled) {
+                Text(title, fontFamily = face, fontSize = size.sp,
+                    modifier = if (glyph) Modifier.semantics { contentDescription = label.ifEmpty { title } } else Modifier)
+            }
         } else {
             BarButton(onClick = press, enabled = !disabled) {
                 Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium)
@@ -2164,9 +2176,11 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                         val labels = p.optString("leadingLabels").split("\n")
                         val disabled = p.optString("leadingDisabled").split("\n")
                         val menus = barMenus(p, "leadingMenus")
+                        val fonts = p.optString("leadingFonts").split("\n")
                         leading.split("\n").forEachIndexed { i, title ->
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1",
-                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") }) { events.send(edit, "leading:$i") }
+                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
+                                font = fonts.getOrNull(i) ?: "") { events.send(edit, "leading:$i") }
                         }
                     }
                 }
@@ -2183,12 +2197,14 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                     val disabled = p.optString("trailingDisabled").split("\n")
                     val principal = p.optString("principal").toIntOrNull() ?: -1
                     val menus = barMenus(p, "trailingMenus")
+                    val fonts = p.optString("trailingFonts").split("\n")
                     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         trailingItems.split("\n").forEachIndexed { i, title ->
                             // The principal item sits in the title slot (its own view, or its words).
                             if (i == principal) return@forEachIndexed
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", prominent.getOrNull(i) == "1", disabled.getOrNull(i) == "1",
-                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") }) { events.send(edit, "trailingItem:$i") }
+                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") },
+                                font = fonts.getOrNull(i) ?: "") { events.send(edit, "trailingItem:$i") }
                         }
                     }
                 } else {

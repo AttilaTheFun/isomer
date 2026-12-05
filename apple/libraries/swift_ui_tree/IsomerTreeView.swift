@@ -1961,6 +1961,8 @@ struct NavStackBody: View {
         let trailingDisabled = labels("trailingDisabled", count: trailing.count)
         let leadingMenus = menus("leadingMenus", count: leading.count)
         let trailingMenus = menus("trailingMenus", count: trailing.count)
+        let leadingFonts = labels("leadingFonts", count: leading.count)
+        let trailingFonts = labels("trailingFonts", count: trailing.count)
         content
             .navigationTitle(param("title") ?? "")
             .modifier(TitleDisplayModeModifier(mode: param("displayMode")))
@@ -1989,7 +1991,7 @@ struct NavStackBody: View {
                     ToolbarItemGroup(placement: .cancellationAction) {
                         ForEach(cancels, id: \.self) { index in
                             barButton(leading[index], symbol: leadingSymbols[index], label: leadingLabels[index], disabled: leadingDisabled[index] == "1", event: "leading:\(index)",
-                                      menu: leadingMenus[index], menuEvent: "leadingMenu:\(index)")
+                                      menu: leadingMenus[index], menuEvent: "leadingMenu:\(index)", font: leadingFonts[index])
                         }
                     }
                 }
@@ -1997,7 +1999,7 @@ struct NavStackBody: View {
                     ToolbarItemGroup(placement: .navigation) {
                         ForEach(navigation, id: \.self) { index in
                             barButton(leading[index], symbol: leadingSymbols[index], label: leadingLabels[index], disabled: leadingDisabled[index] == "1", event: "leading:\(index)",
-                                      menu: leadingMenus[index], menuEvent: "leadingMenu:\(index)")
+                                      menu: leadingMenus[index], menuEvent: "leadingMenu:\(index)", font: leadingFonts[index])
                         }
                     }
                 }
@@ -2005,7 +2007,7 @@ struct NavStackBody: View {
                     ToolbarItemGroup(placement: .confirmationAction) {
                         ForEach(confirms, id: \.self) { index in
                             barButton(trailing[index], symbol: trailingSymbols[index], label: trailingLabels[index], disabled: trailingDisabled[index] == "1", event: "trailingItem:\(index)",
-                                      menu: trailingMenus[index], menuEvent: "trailingMenu:\(index)")
+                                      menu: trailingMenus[index], menuEvent: "trailingMenu:\(index)", font: trailingFonts[index])
                         }
                     }
                 }
@@ -2013,7 +2015,7 @@ struct NavStackBody: View {
                     ToolbarItemGroup(placement: .primaryAction) {
                         ForEach(primary, id: \.self) { index in
                             barButton(trailing[index], symbol: trailingSymbols[index], label: trailingLabels[index], disabled: trailingDisabled[index] == "1", event: "trailingItem:\(index)",
-                                      menu: trailingMenus[index], menuEvent: "trailingMenu:\(index)")
+                                      menu: trailingMenus[index], menuEvent: "trailingMenu:\(index)", font: trailingFonts[index])
                         }
                     }
                 }
@@ -2024,12 +2026,12 @@ struct NavStackBody: View {
     /// disabled as the guest's button is (the system greys it).
     @ViewBuilder
     private func barButton(_ title: String, symbol: String, label: String, disabled: Bool, event: String,
-                           menu: [String] = [], menuEvent: String = "") -> some View {
+                           menu: [String] = [], menuEvent: String = "", font: String = "") -> some View {
         if menu.isEmpty {
             Button {
                 if let edit = node.edit { send(edit, event) }
             } label: {
-                BarItemContent(title: title, symbol: symbol)
+                BarItemContent(title: title, symbol: symbol, font: font)
             }
             .modifier(BarItemLabel(label: label))
             .disabled(disabled)
@@ -2041,7 +2043,7 @@ struct NavStackBody: View {
                     Button(menu[j]) { if let edit = node.edit { send(edit, "\(menuEvent):\(j)") } }
                 }
             } label: {
-                BarItemContent(title: title, symbol: symbol)
+                BarItemContent(title: title, symbol: symbol, font: font)
             }
             .modifier(BarItemLabel(label: label))
             .disabled(disabled)
@@ -2106,6 +2108,9 @@ struct PreferredSchemeModifier: ViewModifier {
 struct BarItemContent: View {
     let title: String
     let symbol: String
+    /// The label's `Font.custom` typeface ("<family>\t<size>"), "" for the
+    /// system's.
+    var font: String = ""
 
     var body: some View {
         if !symbol.isEmpty, symbolExists(symbol), !title.isEmpty {
@@ -2114,6 +2119,9 @@ struct BarItemContent: View {
             Label(title, systemImage: symbol)
         } else if !symbol.isEmpty, symbolExists(symbol) {
             Image(systemName: symbol)
+        } else if !font.isEmpty {
+            let parts = font.components(separatedBy: "\t")
+            Text(title).font(.custom(parts[0], size: parts.count > 1 ? CGFloat(Double(parts[1]) ?? 17) : 17))
         } else {
             Text(title)
         }
