@@ -1,4 +1,4 @@
-# WasmKit (swiftwasm/WasmKit 0.5.0, the Swift WebAssembly interpreter) built
+# WasmKit (swiftwasm/WasmKit, the Swift WebAssembly interpreter) built
 # by Bazel the way its Package.swift builds it: each SwiftPM target a library of
 # the same module name, every Swift one in package `WasmKit` (its `package`
 # declarations cross modules) with the package's default traits as

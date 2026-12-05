@@ -1,24 +1,27 @@
-WasmKit's public API for hosts that link modules together, cheaper calls from
-the host, a trap guard that saves no signal mask, and malloc-backed memories
-that grow without copying: on swiftwasm/WasmKit 0.5.0 until upstream takes
-them (Sources/ only; the tests are on the branch).
+WasmKit's public API for hosts that link modules together and for cheaper
+calls from the host, and a trap guard that saves no signal mask: on
+swiftwasm/WasmKit's main at e3d8c0df (0.5.1, and #535: malloc-backed
+memories grown by `realloc`) until upstream takes the rest (Sources/ only;
+the tests are on the branch).
 
+- swiftwasm/WasmKit#534 (approved, not yet merged): the trap guard saves no
+  signal mask on entry and leaves its signal handler by returning to a
+  landing function, so the kernel's signal return restores the mask and the
+  alternate signal stack. The side-modules commits' own version
+  (`sigsetjmp(env, 0)` and a `siglongjmp` out of the handler) left a Darwin
+  thread marked as on its alternate signal stack after a trap.
 - The side-modules author's four commits (Alex Pawlowski), from
   AttilaTheFun/WasmKit's isomer/side-modules (251975d, 9e2ced1, 78a39ad,
-  80894bd), but for their trap-guard change: `sigsetjmp(env, 0)` with a
-  `siglongjmp` out of the signal handler left a Darwin thread marked as on
-  its alternate signal stack after a trap.
-- In its place, the trap guard proposed upstream: no mask saved on entry,
-  and on a fault the handler resumes the thread at a landing function that
-  jumps to the guard, so the kernel's signal return restores the mask and
-  the signal stack.
-- Malloc-backed memories (software bounds checking) grow by `realloc` when
-  the growth is smaller than the memory, rather than copying the whole
-  memory each time (quadratic: 21 s to grow from 16 MiB to 144 MiB a page
-  at a time, 0.07 s with `realloc`).
+  80894bd), but for their trap-guard change: the host-linking API
+  (`Table.count`, `Table.grow`, `Table.function(at:store:)`,
+  `Function.reference`, `Instance.function(at:)`, `Memory.grow`,
+  `Memory.unsafeBaseAddress`) and cheaper calls from the host
+  (`Function.invokeUnchecked`, the root frame's return without throwing).
+  Upstream's own dynamic loader (swiftwasm/WasmKit#546, open) keeps the
+  first three `package`; mixed mode still needs them public.
 
-Made from pawlowskialex/WasmKit's isomer-patch-0.5: git diff 0.5.0's commit
-(c60000ba) to its head, Sources/ only.
+Made from pawlowskialex/WasmKit's isomer-patch-main: git diff e3d8c0df to its
+head, Sources/ only.
 
 diff --git a/Sources/WasmKit/Execution/Execution.swift b/Sources/WasmKit/Execution/Execution.swift
 index 739e1e12..16fdef0f 100644
@@ -89,25 +92,6 @@ index 739e1e12..16fdef0f 100644
                  try runDirectThreaded(sp: sp, pc: pc, md: md, ms: ms)
              case .token:
                  try startTokenThreaded(sp: sp, pc: pc, md: md, ms: ms)
-diff --git a/Sources/WasmKit/Execution/FailableAllocation.swift b/Sources/WasmKit/Execution/FailableAllocation.swift
-index 08a881d8..521eefd7 100644
---- a/Sources/WasmKit/Execution/FailableAllocation.swift
-+++ b/Sources/WasmKit/Execution/FailableAllocation.swift
-@@ -12,6 +12,14 @@ enum FailableAllocation {
-         wasmkit_alloc_zeroed(byteCount)
-     }
- 
-+    /// Resizes storage from ``allocateZeroed(byteCount:)`` to `byteCount` bytes,
-+    /// keeping its contents, or answers `nil` and leaves it as it was (also
-+    /// where there is no C library to do it with). Bytes past the old size are
-+    /// not zeroed.
-+    static func reallocate(_ pointer: UnsafeMutableRawPointer, byteCount: Int) -> UnsafeMutableRawPointer? {
-+        wasmkit_realloc(pointer, byteCount)
-+    }
-+
-     /// Releases storage from ``allocateZeroed(byteCount:)``.
-     static func deallocate(_ pointer: UnsafeMutableRawPointer?) {
-         wasmkit_free(pointer)
 diff --git a/Sources/WasmKit/Execution/Function.swift b/Sources/WasmKit/Execution/Function.swift
 index 3f51ddcd..4ab81d9c 100644
 --- a/Sources/WasmKit/Execution/Function.swift
@@ -197,7 +181,7 @@ index 3f51ddcd..4ab81d9c 100644
      public func callAsFunction(_ arguments: [Value] = []) throws -> [Value] {
          return try invoke(arguments)
 diff --git a/Sources/WasmKit/Execution/Instances.swift b/Sources/WasmKit/Execution/Instances.swift
-index d6bb3155..fea990ea 100644
+index 518ca9bd..fea990ea 100644
 --- a/Sources/WasmKit/Execution/Instances.swift
 +++ b/Sources/WasmKit/Execution/Instances.swift
 @@ -195,6 +195,20 @@ public struct Instance {
@@ -293,30 +277,7 @@ index d6bb3155..fea990ea 100644
      /// Accesses the element at the given index.
      public subscript(index: Int) -> Reference {
          get { handle.withValue { $0.reference(at: index) } }
-@@ -626,6 +705,22 @@ struct MemoryEntity: ~Copyable {
-         var trapGuardReservationSize: Int { 0 }
- 
-         mutating func grow(to newByteCount: Int) throws {
-+            let oldByteCount = buffer.count
-+            let delta = newByteCount - oldByteCount
-+            // A guest's allocator grows its memory a little at a time, and copying the whole
-+            // memory into a new allocation each time made growing quadratic: a page at a time
-+            // to 128 MiB took over half a minute. Extending the allocation lets the allocator
-+            // grow a large block in place or move its pages instead. Only the new bytes are
-+            // zeroed, which touches them; a growth by at least the current size still goes
-+            // through a fresh zeroed allocation, whose pages cost nothing until used, and whose
-+            // copy is paid for by the doubling.
-+            if delta > 0, delta < oldByteCount, let old = buffer.baseAddress,
-+                let grown = FailableAllocation.reallocate(UnsafeMutableRawPointer(old), byteCount: newByteCount)
-+            {
-+                (grown + oldByteCount).initializeMemory(as: UInt8.self, repeating: 0, count: delta)
-+                buffer = UnsafeMutableBufferPointer(start: grown.assumingMemoryBound(to: UInt8.self), count: newByteCount)
-+                return
-+            }
-             guard let raw = FailableAllocation.allocateZeroed(byteCount: newByteCount) else {
-                 throw Trap(.initialMemorySizeExceedsLimit(byteSize: newByteCount))
-             }
-@@ -1087,6 +1182,59 @@ public struct Memory: Equatable {
+@@ -1103,6 +1182,59 @@ public struct Memory: Equatable {
      public var byteCount: Int {
          handle.withValue { $0.byteCount }
      }
@@ -490,7 +451,7 @@ index 8da5d6f8..6efb6343 100644
      fn(ctx);
      wasmkit_current_trap_guard = previous_guard;
 diff --git a/Sources/_CWasmKit/include/_CWasmKit.h b/Sources/_CWasmKit/include/_CWasmKit.h
-index f7fa651b..c6610537 100644
+index 5f527be5..c6610537 100644
 --- a/Sources/_CWasmKit/include/_CWasmKit.h
 +++ b/Sources/_CWasmKit/include/_CWasmKit.h
 @@ -132,6 +132,20 @@ static inline void wasmkit_tc_start(
@@ -514,27 +475,3 @@ index f7fa651b..c6610537 100644
  #endif
  
  int wasmkit_address_sanitizer_enabled(void);
-@@ -204,6 +218,23 @@ static inline void *WASMKIT_NULLABLE wasmkit_alloc_zeroed(size_t byteCount) {
- #endif
- }
- 
-+/// Resizes storage from ``wasmkit_alloc_zeroed`` to `byteCount` bytes, keeping
-+/// its contents, or returns NULL and leaves `ptr` as it was. The bytes past the
-+/// old size are NOT zeroed. Always NULL without a hosted C library, whose
-+/// callers fall back to allocating and copying.
-+///
-+/// For a large block the allocator can usually extend it in place or move its
-+/// pages rather than copy them, which allocating anew and copying cannot.
-+static inline void *WASMKIT_NULLABLE wasmkit_realloc(void *WASMKIT_NONNULL ptr, size_t byteCount) {
-+#ifdef WASMKIT_HOSTED_LIBC
-+    return realloc(ptr, byteCount ? byteCount : 1);
-+#else
-+    (void)ptr;
-+    (void)byteCount;
-+    return 0;
-+#endif
-+}
-+
- /// Releases storage from ``wasmkit_alloc_zeroed``. A NULL pointer is ignored.
- static inline void wasmkit_free(void *WASMKIT_NULLABLE ptr) {
-     free(ptr);

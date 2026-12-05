@@ -842,11 +842,12 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
 (measured against WAMR on the same reactor) is upstream's since WasmKit
 0.5.0; what is here is how Isomer runs it.
 
-- **WasmKit** (MODULE.bazel's `wasmkit`: swiftwasm/WasmKit 0.5.0, by tag,
-  with one patch until upstream takes it, tools/patches/
-  wasmkit_host_linking.patch: the side-modules author's host-linking API
-  and cheaper host calls, a trap guard that saves no signal mask, and
-  malloc-backed memories grown by `realloc` (MODULE.bazel says which and why);
+- **WasmKit** (MODULE.bazel's `wasmkit`: swiftwasm/WasmKit's main at
+  e3d8c0df, 0.5.1 and #535, by commit until a release has #535, with one
+  patch until upstream takes it, tools/patches/wasmkit_host_linking.patch:
+  #534's trap guard, which saves no signal mask, and the side-modules
+  author's host-linking API and cheaper host calls; MODULE.bazel says which
+  and why);
   built by tools/wasmkit/BUILD.wasmkit.bazel after its
   Package.swift, default traits, optimized in every build, for macOS, iOS,
   Android, Linux and Windows) is behind `WasmKitRuntime`
@@ -947,8 +948,8 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   one, which mixed mode's native code needs (MixedWasmKitRuntime keeps
   `.mprotect`). Such a memory moves when it grows: host code reaches guest
   memory through WasmKit's scoped accessors only, never a pointer kept
-  across calls. It grows by `realloc` (the WasmKit patch; 0.5.0 copied the
-  whole memory on every `memory.grow`, quadratic). `ISO_WASMKIT_BOUNDS=
+  across calls. It grows by `realloc` (swiftwasm/WasmKit#535, in the pinned
+  commit; 0.5.0 copied the whole memory on every `memory.grow`, quadratic). `ISO_WASMKIT_BOUNDS=
   mprotect|software` picks one mode for every reactor, for comparing.
 
 ## Apple apps compiled against Isomer (0.32)

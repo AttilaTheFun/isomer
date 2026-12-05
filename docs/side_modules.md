@@ -76,8 +76,11 @@ per-feature entry and a root per feature.
 What it needs of WasmKit: public API to place modules in a table and memory
 (`Table.grow`, `Table.function(at:)`, `Function.reference`, …), with its
 tests: commits on AttilaTheFun/WasmKit's isomer/side-modules, to propose to
-swiftwasm/WasmKit. Until a release has them, isomer takes WasmKit 0.5.0 with
-those commits as a patch (tools/patches/wasmkit_host_linking.patch).
+swiftwasm/WasmKit. Until a release has them, isomer takes WasmKit (upstream's
+main at e3d8c0df) with those commits as a patch
+(tools/patches/wasmkit_host_linking.patch). Upstream's own loader for
+`wasm-ld -shared` side modules is swiftwasm/WasmKit#546 (open,
+WasmKitDynamicLoader), which keeps the table and function API `package`.
 
 ## A feature over a runtime module, in a host
 
