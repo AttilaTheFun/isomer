@@ -2,7 +2,9 @@
 // as the hosts IsomerNetworkHost declares (shared/isomer_network_host/
 // NetworkHost.swift), which the guest installs as the transports `URLSession`
 // sends its work through. boot.js (and so mountIsomer and `<Isomer>`) and
-// hot_host.js inject them under `isomerHTTP` and `isomerWebSocket`, wrapped
+// hot_host.js inject them under `isomerHTTP`, `isomerHTTPStream` (bodies
+// read as they arrive: URLSession's `bytes(for:)`, a data delegate's
+// `didReceive data`) and `isomerWebSocket`, wrapped
 // with the page's generated `Dependencies` builders; a page's own entry under
 // either key replaces them. A page that must route requests through its own
 // endpoint (an API that sends no CORS headers, reached through the page's
@@ -22,8 +24,9 @@
 //     a cross-origin answer does not expose (Set-Cookie always);
 //   - give a WebSocket header fields, or close one with a code other than
 //     1000 or 3000 to 4999 (1000 goes instead);
-//   - stop an exchange the app cancelled: the interface has no cancel, so
-//     the answer arrives and Foundation drops it.
+//   - stop an exchange the app cancelled whose body it wanted whole: the
+//     interface has no cancel, so the answer arrives and Foundation drops it
+//     (one read as it arrives is stopped, its fetch aborted).
 
 // Header fields a page's `fetch` may not set (the Fetch standard's
 // forbidden request-header names, lowercased), besides any starting with
@@ -54,6 +57,10 @@ export function browserNetworkHosts(Dependencies, { fetch, WebSocket } = {}) {
     isomerHTTP: Dependencies.hTTPHost(() => createHTTPHost({ fetch })),
     isomerWebSocket: Dependencies.webSocketHost(() => createWebSocketHost({ WebSocket })),
   };
+  // Bodies read as they arrive, where the bindings have the interface.
+  if (Dependencies.hTTPStreamHost) {
+    hosts.isomerHTTPStream = Dependencies.hTTPStreamHost(() => createHTTPStreamHost({ fetch }));
+  }
   // The Isomer module's SecureStore, beside them (IsomerNetworkHost's
   // `SecureStoreHost`), where the bindings have it.
   if (Dependencies.secureStoreHost) {
@@ -142,6 +149,92 @@ export function createHTTPHost({ fetch: pageFetch } = {}) {
         body: bytes,
         url: response.redirected ? response.url : "",
       };
+    },
+  };
+}
+
+/** `HTTPStreamHost` over `fetch`: `open` answers with the response's head
+ *  and an id, `read` gives the body's next part from its `ReadableStream`
+ *  (empty at its end), `stop` aborts the fetch. The timeout is the server's
+ *  to keep: it starts again with every part, as `send`'s does. */
+export function createHTTPStreamHost({ fetch: pageFetch } = {}) {
+  const send = pageFetch || ((url, init) => globalThis.fetch(url, init));
+  const exchanges = new Map();
+  let nextId = 1;
+  const close = (id) => {
+    const exchange = exchanges.get(id);
+    if (!exchange) return;
+    clearTimeout(exchange.timer);
+    exchanges.delete(id);
+  };
+  return {
+    async open(method, url, headers, body, timeout) {
+      const name = String(method || "GET").toUpperCase();
+      if (FORBIDDEN_METHODS.has(name)) throw new Error(`unknown: a page cannot send ${name} requests`);
+      const exchange = { controller: new AbortController(), timedOut: false, timer: 0, reader: null, timeout };
+      exchange.wait = () => {
+        clearTimeout(exchange.timer);
+        if (timeout > 0 && Number.isFinite(timeout)) {
+          exchange.timer = setTimeout(() => { exchange.timedOut = true; exchange.controller.abort(); }, timeout * 1000);
+        }
+      };
+      const init = {
+        method: name,
+        headers: requestHeaders(headers),
+        redirect: "follow",
+        signal: exchange.controller.signal,
+      };
+      if (body && body.length && name !== "GET" && name !== "HEAD") init.body = body;
+      exchange.wait();
+      let response;
+      try {
+        response = await send(url, init);
+      } catch (error) {
+        clearTimeout(exchange.timer);
+        throw failure(error, exchange.timedOut, timeout, "cannotConnectToHost");
+      }
+      exchange.reader = response.body ? response.body.getReader() : null;
+      exchange.whole = response.body ? null : new Uint8Array(await response.arrayBuffer());
+      const id = nextId++;
+      exchanges.set(id, exchange);
+      return {
+        id,
+        status: response.status,
+        headers: JSON.stringify([...response.headers]),
+        url: response.redirected ? response.url : "",
+      };
+    },
+    async read(id) {
+      const exchange = exchanges.get(id);
+      if (!exchange) return EMPTY;
+      if (!exchange.reader) {
+        const whole = exchange.whole || EMPTY;
+        exchange.whole = EMPTY;
+        if (!whole.length) close(id);
+        return whole;
+      }
+      try {
+        // An empty part isn't the end: read on to one that isn't.
+        for (;;) {
+          const { done, value } = await exchange.reader.read();
+          if (done) {
+            close(id);
+            return EMPTY;
+          }
+          exchange.wait();
+          if (value && value.length) return value;
+        }
+      } catch (error) {
+        const timedOut = exchange.timedOut;
+        close(id);
+        throw failure(error, timedOut, exchange.timeout, "networkConnectionLost");
+      }
+    },
+    stop(id) {
+      const exchange = exchanges.get(id);
+      if (!exchange) return;
+      close(id);
+      exchange.controller.abort();
     },
   };
 }
