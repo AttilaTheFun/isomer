@@ -23,7 +23,9 @@ func makeHeadlessContext() -> String? {
     var major: Int32 = 0, minor: Int32 = 0
     guard eglInitialize(display, &major, &minor) != 0 else { return "eglInitialize failed: \(eglGetError())" }
     guard eglBindAPI(0x30A0) != 0 else { return "no OpenGL ES API" }
-    let attributes: [Int32] = [0x3040, 0x40, 0x3038]  // EGL_RENDERABLE_TYPE: EGL_OPENGL_ES3_BIT
+    // EGL_RENDERABLE_TYPE: EGL_OPENGL_ES3_BIT; EGL_SURFACE_TYPE: EGL_PBUFFER_BIT
+    // (its default, windows, the surfaceless platform has none of).
+    let attributes: [Int32] = [0x3040, 0x40, 0x3033, 0x1, 0x3038]
     var config: EGLConfig?
     var count: Int32 = 0
     guard eglChooseConfig(display, attributes, &config, 1, &count) != 0, count > 0 else { return "no ES 3 config" }
