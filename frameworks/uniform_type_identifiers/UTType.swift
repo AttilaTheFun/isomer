@@ -30,6 +30,19 @@ public struct UTType: Hashable, Sendable {
         self.preferredMIMEType = mimeType
     }
 
+    /// Whether content of this type is also of `type`: itself, the item,
+    /// content and data types every type is, or a family its MIME type is in
+    /// (`.png` conforms to `.image`).
+    public func conforms(to type: UTType) -> Bool {
+        if self == type || type == .item || type == .content || type == .data { return true }
+        guard let mine = preferredMIMEType, let theirs = type.preferredMIMEType else { return false }
+        if theirs == mine { return true }
+        if theirs.hasSuffix("/*") {
+            return mine.hasPrefix(String(theirs.dropLast()))
+        }
+        return false
+    }
+
     /// Its usual file extension.
     public var preferredFilenameExtension: String? {
         UTType.extensions.first { $0.value == preferredMIMEType }?.key
