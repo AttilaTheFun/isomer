@@ -96,7 +96,8 @@ extension View {
     }
 
     /// Files dropped on the view (a drag from the desktop, or from another
-    /// app), as their `URL`s or their bytes.
+    /// app), as their `URL`s, their bytes, or a type of the app's own made
+    /// from them by its `transferRepresentation`.
     #if !ISOMER_COMPILED_FEATURE
     @available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
     #endif
@@ -113,6 +114,19 @@ extension View {
                     _ = action(urls as! [T], .zero)
                 } else if T.self == Data.self {
                     _ = action(urls.compactMap { try? Data(contentsOf: $0) } as! [T], .zero)
+                } else {
+                    // Any other type: made from each file by its
+                    // representations (a ProxyRepresentation from the URL,
+                    // a FileRepresentation or DataRepresentation of its
+                    // content type), which may take their time; the files
+                    // none takes are left out.
+                    Task { @MainActor in
+                        var items: [T] = []
+                        for url in urls {
+                            if let item = try? await _transferredItem(T.self, from: url) { items.append(item) }
+                        }
+                        _ = action(items, .zero)
+                    }
                 }
             }
             box.dropTargeted = isTargeted

@@ -1,0 +1,12 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# Transferable's importing side: a ProxyRepresentation from a file's URL, a
+# FileRepresentation and a DataRepresentation of a content type.
+swift_test(
+    name = "transferable_test",
+    srcs = ["TransferableTests.swift"],
+    deps = [
+        "//frameworks/core_transferable",
+        "//frameworks/uniform_type_identifiers",
+    ],
+)

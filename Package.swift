@@ -114,8 +114,9 @@ let package = Package(
         ),
         .target(
             name: "CoreTransferable",
+            dependencies: [.target(name: "UniformTypeIdentifiers", condition: .when(platforms: offApple))],
             path: "frameworks/core_transferable",
-            exclude: ["BUILD.bazel"]
+            exclude: ["BUILD.bazel", "tests"]
         ),
         .target(
             name: "UniformTypeIdentifiers",
