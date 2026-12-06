@@ -86,11 +86,18 @@ extension ABIEmitter {
             }
             if method.isAsync {
                 body.append("let immediate = \(tryWord) dispatcher.invoke(args)")
-                body.append("let resultBytes = \(tryWord) await IsomerFFI.SwiftFFIAsyncCalls.wait(callId, immediate: immediate)")
                 if method.returnValue.kind == .void {
-                    body.append("_ = resultBytes")
-                } else {
+                    body.append("_ = \(tryWord) await IsomerFFI.SwiftFFIAsyncCalls.wait(callId, immediate: immediate)")
+                } else if case .interface = method.returnValue.kind {
+                    // An interface resolves to its proxy where the caller is.
+                    body.append("let resultBytes = \(tryWord) await IsomerFFI.SwiftFFIAsyncCalls.wait(callId, immediate: immediate)")
                     body.append("return \(tryWord) \(method.returnValue.decodeBytesExpr("resultBytes"))")
+                } else {
+                    // A value is decoded where the answer arrives (on
+                    // Android, off the main thread every job runs on).
+                    body.append("return \(tryWord) await IsomerFFI.SwiftFFIAsyncCalls.wait(callId, immediate: immediate) { resultBytes in")
+                    body.append("    try \(method.returnValue.decodeBytesExpr("resultBytes"))")
+                    body.append("}")
                 }
             } else if method.returnValue.kind == .void {
                 body.append("_ = \(tryWord) dispatcher.invoke(args)")
