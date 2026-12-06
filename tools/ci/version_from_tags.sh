@@ -1,16 +1,17 @@
 #!/bin/bash
-# Stamps a proposal job's builds with their version before they are built,
-# from the repository's own releases (docs/RELEASE_ASSETS.md, "Versions"),
-# with no server asked: MAJOR.MINOR.N, where MAJOR.MINOR is the committed
-# line (the first Info.plist's CFBundleShortVersionString) and N is
-# - the version of a release already on this commit (a proposal run again
-#   on it), drafts included, known by the commit the release was made at
-#   (its target_commitish: the sha CI's draft_release.sh gives; a release
-#   made at a branch's name isn't recognized, and gets the next N); else
-# - one past the highest `v<line>.N` among the repository's releases (a
-#   draft has its tag's name before its tag) and tags; else 1.
-# Every Info.plist's CFBundleShortVersionString is stamped with it, in the
-# checkout, never committed. CFBundleVersion stays as committed.
+# A proposal job's version (AGENTS.md, "Versions"): the committed one, which
+# is the next release's (the first Info.plist's CFBundleShortVersionString,
+# kept the same as MODULE.bazel's module() and every other place by
+# tools/ci/bump_version.swift, which CI's --check holds), MAJOR.MINOR.N with
+# N from 1. The release's tag is cut at the commit its run built, so the
+# tag's MODULE.bazel says the release's version. It fails, before anything
+# is built, when that version is already taken at another commit: a tag
+# v<version>, or a published release (pre-releases too). The next release
+# moves the version on first, in a commit of its own (bump_version.swift
+# <next>). A draft of the version at another commit (an earlier proposal
+# never published) is fine: the proposal's draft replaces it
+# (draft_release.sh). The same commit proposed again, or a published
+# release's own job, keeps its version.
 #
 #   tools/ci/version_from_tags.sh <Info.plist>…
 #
@@ -47,27 +48,22 @@ plist_version() {
 }
 
 committed="$(plist_version "$1")" || fail "$1's CFBundleShortVersionString has no <string>"
-line="$(printf '%s' "$committed" | awk -F. 'NF >= 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { print $1 "." $2 }')"
-[ -n "$line" ] || fail "$1's CFBundleShortVersionString, \"$committed\", is not MAJOR.MINOR.0"
+printf '%s' "$committed" | grep -q -E '^[0-9]+\.[0-9]+\.[1-9][0-9]*$' ||
+  fail "$1's CFBundleShortVersionString, \"$committed\", is not MAJOR.MINOR.N with N from 1 (the next release's: swift tools/ci/bump_version.swift <version>)"
+version="$committed"
+tag="v$version"
 
 # shellcheck source=tools/ci/gh_ready.sh
 . "$ROOT/tools/ci/gh_ready.sh"
 # Apart, so a failed API call fails the script (set -e on a bare
-# assignment): every release's tag name and commit, a line each, and every
-# tag's name.
-releases="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | "\(.tag_name)\t\(.target_commitish)"')"
-tags="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name')"
-
-version="$(printf '%s\n%s\n' "$releases" "$tags" | awk -F'\t' -v line="$line" -v commit="$commit" '
-  BEGIN { prefix = "v" line "." }
-  index($1, prefix) == 1 {
-    n = substr($1, length(prefix) + 1)
-    if (n !~ /^[0-9]+$/) next
-    n += 0
-    if (n > highest) highest = n
-    if ($2 == commit && n > mine) mine = n
-  }
-  END { print line "." (mine ? mine : highest + 1) }')"
+# assignment): the version's tag's commit, and its releases' commits and
+# whether each is a draft.
+tagged="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq ".[] | select(.name == \"$tag\") | .commit.sha")"
+released="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\" and .draft == false) | .target_commitish")"
+for taken in $tagged $released; do
+  [ "$taken" = "$commit" ] ||
+    fail "$tag is already taken at $taken, not this commit ($commit): move the version on first, in a commit of its own (swift tools/ci/bump_version.swift <next>)"
+done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -75,4 +71,4 @@ for plist in "$@"; do
   plist_version "$plist" "$version" > "$work/stamped" || fail "$plist's CFBundleShortVersionString was not stamped"
   cat "$work/stamped" > "$plist"
 done
-echo "version_from_tags: $version (of the $line line, for $commit): stamped into $*"
+echo "version_from_tags: $version, the committed version, for $commit: stamped into $*"

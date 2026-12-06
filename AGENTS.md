@@ -58,19 +58,30 @@ between releases) and lists that registry before the BCR in its .bazelrc:
 no override of isomer's dependencies since 0.40 (rules_swift 4.3.0.isomer.2
 sorts above the 4.2.2 rules_applecross asks for).
 
-**Versions (from 0.38).** A version is MAJOR.MINOR.BUILD; there are no
-point releases. MODULE.bazel and the Storybook's apps commit MAJOR.MINOR.0
-(the iPhone's build number is always 1, Android's versionCode MAJOR×1,000,000
-+ MINOR×1,000 + BUILD); CI stamps each build's own, 0.47.N, N the
-Storybook's build (the Playground's until 0.47), counted from the
-repository's own releases since 2026-11-15 (tools/ci/version_from_tags.sh,
-through stamp_apps.sh; Applications Server's number before): a release
-already made on the job's commit keeps its version (a proposal run again, or
-the release job of a published one), else one past the highest v<line>.N
-among the releases, drafts included, and tags, so a new line's first build
-is MAJOR.MINOR.1. A release is tagged v0.47.N, the build it releases. The registry's isomer 0.38.N entry is
-the tag with one patch setting module() to 0.38.N (its tools/add_version.py
---stamped). The examples' other apps are tests and stay at 1.0.
+**Versions (from 0.38; the committed version is the release's from 0.65).** A
+version is MAJOR.MINOR.BUILD; there are no point releases. The repository
+commits the next release's exact version, MAJOR.MINOR.N with N from 1, in
+MODULE.bazel's `module(version = …)`, the platform modules' (android/module,
+android/maven_module, apple/module) and their `bazel_dep`s on each other,
+the examples', and the Storybook's apps (the iPhone's build number is always
+1, Android's versionCode MAJOR×1,000,000 + MINOR×1,000 + BUILD):
+`swift tools/ci/bump_version.swift <version>` moves every place, and CI's
+container job runs `--check`, which fails a tree whose places differ. A
+release's run builds the committed version (tools/ci/version_from_tags.sh,
+through stamp_apps.sh), and its tag, v0.65.1, is cut at the commit the run
+built, so the tag's MODULE.bazel says the release's own version (Logan,
+2026-12-06). So:
+- a new line's commit (a minor bumped) sets MAJOR.MINOR.1, the line's first
+  release;
+- each later release on the line moves the version on (MAJOR.MINOR.2, …) in
+  a small commit of its own, merged before its release run: a proposal whose
+  version is already tagged, or published (pre-releases too), at another
+  commit fails before anything is built. A proposal run again on the same
+  commit keeps its version and replaces its draft.
+
+The registry's entry needs no patch for the version any more (its
+tools/add_version.py `--stamped` sets what the tag already says). The
+examples' other apps are tests and stay at 1.0.
 
 **Which number a release bumps (2026-11-04).** Semantic versioning, by the
 public interface (the Isomer module, the Apple-named modules, the Bazel
@@ -83,7 +94,7 @@ macros and rules a consumer loads):
 
 Before proposing a release, check what changed since the last one against
 that interface; a break means MODULE.bazel and the apps move to the next
-minor (MAJOR.MINOR.0) before the release's commit.
+minor (MAJOR.MINOR.1, with bump_version.swift) before the release's commit.
 
 **Pins by version (2026-10-20).** Pins between the project's repos are
 by version at a release (a commit is fine on a branch, or on main between

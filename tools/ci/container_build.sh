@@ -199,6 +199,10 @@ fi
 [ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || [ "$mode" = headful ] || exit $built
 start=$SECONDS
 results=()
+# The committed version, the same in every place it is written, and the next
+# release one (AGENTS.md, Versions).
+swift "$root/tools/ci/bump_version.swift" --check
+results+=($?)
 # The mode setting (--@isomer//:mode, docs/modes.md) picks each platform
 # app of an isomer_application: each mode built above by its own name, the
 # setting checked here by analysis alone (a flag on the command line puts
