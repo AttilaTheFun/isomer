@@ -8,3 +8,10 @@ filegroup(
     name = "srcs",
     srcs = ["MetalGPUDevice.swift"],
 )
+
+# Offscreen render-to-bytes (tests, snapshots): where a texture's bytes can be
+# read at once, Apple's Metal and Isomer's on OpenGL ES (not the browser's).
+filegroup(
+    name = "offscreen",
+    srcs = ["MetalOffscreen.swift"],
+)
