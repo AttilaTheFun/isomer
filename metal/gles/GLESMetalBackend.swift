@@ -691,8 +691,9 @@ public final class GLESMetalBackend: MetalBackend {
                 var value = [GLuint(color.clear.red), GLuint(color.clear.green), GLuint(color.clear.blue), GLuint(color.clear.alpha)]
                 glClearBufferuiv(GL_COLOR, GLint(i), &value)
             } else {
+                // (A BGRA texture's channels are in their places: only its
+                // bytes in memory are swizzled.)
                 var value = [color.clear.red, color.clear.green, color.clear.blue, color.clear.alpha]
-                if format.swapsRedAndBlue { value.swapAt(0, 2) }
                 glClearBufferfv(GL_COLOR, GLint(i), &value)
             }
         }
