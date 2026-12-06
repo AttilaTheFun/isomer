@@ -35,9 +35,18 @@ package protocol SwiftGPURendererSurface: AnyObject {
     func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass?
     /// Present the frame opened by `beginFrame`.
     func endFrame()
+    /// The frame's drawing is done: what the host draws itself over it
+    /// (its controls' cards, Linux's) comes next. A surface whose frame is
+    /// only performed when it ends (Metal's) performs and presents it here,
+    /// so the host's drawing lands on top; `endFrame` then only shows it.
+    func finishDrawing()
     var device: GPUDevice { get }
     /// Device pixels per logical point (for scissor rects).
     var displayScale: Double { get }
+}
+
+extension SwiftGPURendererSurface {
+    package func finishDrawing() {}
 }
 
 package final class SwiftGPURenderer: HostBridge, TreeRenderer {
@@ -465,7 +474,12 @@ package final class SwiftGPURenderer: HostBridge, TreeRenderer {
     }
 
     public func syncHostViews(_ viewsJSON: String) { services.syncHostViews(viewsJSON) }
-    public func beginHostViewSync() { services.beginHostViewSync() }
+    public func beginHostViewSync() {
+        // The tree is drawn: the host's own drawing goes over it.
+        flushRects()
+        surface.finishDrawing()
+        services.beginHostViewSync()
+    }
     public func syncWebView(id: String, url: String, frame: CGRect) { services.syncWebView(id: id, url: url, frame: frame) }
     public func syncNativeControl(id: String, kind: String, value: String, options: [String], frame: CGRect) {
         services.syncNativeControl(id: id, kind: kind, value: value, options: options, frame: frame)

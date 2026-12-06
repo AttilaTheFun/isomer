@@ -33,9 +33,9 @@ done
 # Isomer's Linux apps' libraries (linux/libraries/swift_ui), by pkg-config.
 platforms=" ${ISOMER_PLATFORMS:-linux} "
 if [[ $platforms == *" linux "* ]] &&
-    ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl gtk+-3.0 webkit2gtk-4.1 &&
+    ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl glesv2 gtk+-3.0 webkit2gtk-4.1 &&
         command -v ld.lld > /dev/null; }; then
-    packages+=(pkg-config lld libsdl2-dev libsdl2-ttf-dev libgl-dev libegl-dev libglvnd-dev libgtk-3-dev
+    packages+=(pkg-config lld libsdl2-dev libsdl2-ttf-dev libgl-dev libegl-dev libgles-dev libglvnd-dev libgtk-3-dev
                libwebkit2gtk-4.1-dev libcurl4-openssl-dev libsqlite3-dev libnss3)
 fi
 if [ ${#packages[@]} -gt 1 ]; then

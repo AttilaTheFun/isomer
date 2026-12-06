@@ -3,8 +3,8 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 package(default_visibility = ["//visibility:public"])
 
 # The SwiftMap module for Linux: the shared core + MapSceneRenderer over
-# swift_gpu's desktop GL backend (core 3.3; the host owns the SDL window and
-# context). The host half (window/input/fetch/decode) is the consumer's:
+# swift_gpu's Metal device on Isomer's Metal over OpenGL ES 3.1 (the host
+# owns the SDL window and its context). The host half (window/input/fetch/decode) is the consumer's:
 # see the example app here and isomer's Linux bridge.
 swift_library(
     name = "swift_map",
@@ -14,5 +14,5 @@ swift_library(
     ],
     module_name = "SwiftMap",
     target_compatible_with = ["@platforms//os:linux"],
-    deps = ["//swift_gpu/linux:swift_gpu"],
+    deps = ["//swift_gpu/gles:swift_gpu"],
 )
