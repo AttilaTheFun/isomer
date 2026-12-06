@@ -15,3 +15,11 @@ swift_test(
     srcs = ["BlobTests.swift"],
     deps = ["//swift_ffi/swift_ffi"],
 )
+
+# Async host calls: an answer decoded on the thread it arrives on, before the
+# caller resumes; early and immediate answers, and errors.
+swift_test(
+    name = "async_calls_tests",
+    srcs = ["AsyncCallsTests.swift"],
+    deps = ["//swift_ffi/swift_ffi"],
+)
