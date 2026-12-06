@@ -29,6 +29,7 @@ import IsomerMetal
 public final class GLESMetalBackend: MetalBackend {
     public let name: String
     public var shaderLanguage: ShaderLanguage { .glsl }
+    public var performsAtOnce: Bool { true }
 
     /// What the platform's surfaces are: their drawable sizes, and what
     /// `present` does with a drawable's texture (draws it to the surface).
