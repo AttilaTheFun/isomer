@@ -35,7 +35,7 @@ swift_binary(
         ":host",
         "//swift_map/linux/libraries/swift_map",
         "//swift_map/shared/stb_decode",
-        "//swift_gpu/linux:swift_gpu",
+        "//swift_gpu/gles:swift_gpu",
     ],
 )
 

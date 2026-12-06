@@ -204,48 +204,63 @@ func linuxControlChanged(
 }
 
 #if canImport(SwiftGPU)
-import SwiftGPU
 import IsomerGPURenderer
+import SwiftGPU
 
-/// The SwiftGPU surface for Linux: swift_gpu's GL device over the host's
-/// SDL2 window and core-3.3 context (created in iso_window_create; current
-/// on the main thread for the app's whole life). The host presents
-/// (SDL_GL_SwapWindow inside iso_end_frame, which also evicts stale text
-/// textures) after the pass closes.
-final class GLRendererSurface: SwiftGPURendererSurface {
-    let gpuDevice = GLGPUDevice()
-    var device: GPUDevice { gpuDevice }
+/// The SwiftGPU surface for Linux: swift_gpu's Metal device over Isomer's
+/// Metal on OpenGL ES 3.1 (MetalWindowSurface), in the host's SDL2 window
+/// and its ES 3.1 context (created in iso_window_create; current on the main
+/// thread for the app's whole life). The frame is copied into the window
+/// when the tree is drawn (`finishDrawing`), before the C renderer draws its
+/// controls' cards over it; iso_end_frame (which also evicts stale text
+/// textures) swaps the window's buffers after.
+final class MetalRendererSurface: SwiftGPURendererSurface {
+    let window: MetalWindowSurface
+    var device: GPUDevice { window.device }
     var displayScale: Double { iso_window_scale() }
 
+    init() {
+        guard let window = MetalWindowSurface(size: {
+            var widthPx: Double = 0
+            var heightPx: Double = 0
+            iso_window_size_px(&widthPx, &heightPx)
+            return widthPx > 0 && heightPx > 0 ? (Int(widthPx), Int(heightPx)) : nil
+        }) else {
+            fatalError("Isomer's Metal on OpenGL ES 3.1 has no device: the window has no ES 3.1 context")
+        }
+        self.window = window
+    }
+
     func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        // Query the drawable each frame: resizes need no explicit hook.
-        var widthPx: Double = 0
-        var heightPx: Double = 0
-        iso_window_size_px(&widthPx, &heightPx)
-        return gpuDevice.beginFrame(widthPx: Int(widthPx), heightPx: Int(heightPx), clear: clear)
+        // The drawable is the window's size each frame: resizes need no hook.
+        window.beginFrame(clear: clear)
+    }
+
+    func finishDrawing() {
+        window.present()
     }
 
     func endFrame() {
-        gpuDevice.endFrame()
+        window.present()
         iso_end_frame()  // text-cache eviction + SDL_GL_SwapWindow
     }
 }
 #endif
 
-/// The runtime host: the self-drawing SwiftGPURenderer over the GL backend
-/// wrapping the services bridge. SwiftGPU is the only self-drawing renderer;
-/// linking swift_gpu (OpenGL) for Linux is required.
+/// The runtime host: the self-drawing SwiftGPURenderer over Metal on OpenGL
+/// ES, wrapping the services bridge. SwiftGPU is the only self-drawing
+/// renderer; linking swift_gpu (//swift_gpu/gles) for Linux is required.
 package func linuxMakeHost() -> HostBridge {
     PlatformBridges.current = LinuxPlatformBridge()
     #if canImport(SwiftGPU)
     #if canImport(SwiftMap)
     Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
     #endif
-    let renderer = SwiftGPURenderer(services: LinuxHostBridge(), surface: GLRendererSurface())
+    let renderer = SwiftGPURenderer(services: LinuxHostBridge(), surface: MetalRendererSurface())
     Renderer.bind(renderer)
     return renderer
     #else
-    #error("HostDrawnRenderer has been removed; SwiftGPU is now the only self-drawing renderer. Link swift_gpu (OpenGL) for Linux — see docs/renderer_layers.md")
+    #error("HostDrawnRenderer has been removed; SwiftGPU is now the only self-drawing renderer. Link swift_gpu (//swift_gpu/gles) for Linux — see docs/renderer_layers.md")
     #endif
 }
 

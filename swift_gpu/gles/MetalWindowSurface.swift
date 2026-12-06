@@ -1,0 +1,41 @@
+// SwiftGPU in a window whose GL context the host owns (Linux's SDL2 window,
+// Android's EGL surface): the Metal backend's device (swift_gpu/metal) over
+// Isomer's Metal on OpenGL ES 3.1. A frame is drawn into a drawable the
+// window's size and copied into the window's default framebuffer when it is
+// presented; the host swaps the window's buffers after (and may draw over
+// the frame first). The counterpart of swift_gpu/wasm's canvas surface.
+
+import IsomerMetal
+import IsomerMetalGLES
+import Metal
+
+public final class MetalWindowSurface {
+    public let device: MetalGPUDevice
+    private var drawable: (any MTLDrawable)?
+
+    /// Installs Isomer's Metal on the current GL context (OpenGL ES 3.1),
+    /// its one surface the context's window of `size()` pixels; nil when
+    /// there is no device.
+    public init?(size: @escaping () -> (width: Int, height: Int)?) {
+        currentMetalBackend = GLESMetalBackend(surfaces: .window(size: size))
+        guard let device = MetalGPUDevice() else { return nil }
+        self.device = device
+    }
+
+    /// Opens a frame on the window's next drawable, cleared to `clear`.
+    public func beginFrame(clear: GPUColor) -> GPURenderPass? {
+        guard let next = _isomerNextDrawable(device: device.device, surface: 1, pixelFormat: .bgra8Unorm) else {
+            return nil
+        }
+        drawable = next
+        return device.beginFrame(texture: next.texture, clear: clear)
+    }
+
+    /// Performs the frame and copies it into the window (once a frame:
+    /// later calls do nothing until the next `beginFrame`).
+    public func present() {
+        guard let drawable else { return }
+        device.endFrame(present: drawable)
+        self.drawable = nil
+    }
+}

@@ -9,12 +9,10 @@
 // comfortably faster than vsync and keeps the renderer simple and exact.
 
 #define _GNU_SOURCE
-#define GL_GLEXT_PROTOTYPES
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_syswm.h>
 #include <SDL2/SDL_ttf.h>
-#include <GL/gl.h>
-#include <GL/glext.h>
+#include <GLES3/gl3.h>
 #include <curl/curl.h>
 
 #include <dirent.h>
@@ -220,7 +218,8 @@ static TTF_Font *fontFor(int px, int bold) {
 // ---------------------------------------------------------------------------
 
 static const char *VERT_SRC =
-    "#version 330 core\n"
+    "#version 300 es\n"
+    "precision highp float;\n"
     "layout(location=0) in vec2 aPos;\n"
     "uniform vec2 uViewport; uniform vec4 uRect; uniform mat3 uXform;\n"
     "out vec2 vPoint; out vec2 vScreen; out vec2 vUV; out vec2 vLocal;\n"
@@ -234,7 +233,8 @@ static const char *VERT_SRC =
     "}\n";
 
 static const char *FRAG_SRC =
-    "#version 330 core\n"
+    "#version 300 es\n"
+    "precision highp float; precision highp int;\n"
     "in vec2 vPoint; in vec2 vScreen; in vec2 vUV; in vec2 vLocal;\n"
     "out vec4 fragColor;\n"
     "uniform int uMode; uniform vec4 uColor;\n"
@@ -403,9 +403,12 @@ int iso_window_create(double width, double height, const char *title) {
   curl_global_init(CURL_GLOBAL_DEFAULT);
   pthread_mutex_init(&g.netMutex, NULL);
 
+  // OpenGL ES 3.1: what Isomer's Metal draws the frame through (LinuxHost's
+  // MetalRendererSurface); this file's own pipeline (the controls' cards
+  // and popups, over the frame) is ES 3.0's.
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
 
@@ -1218,6 +1221,21 @@ void iso_host_sync_begin(void) {
   g.frame++;
   g.clipCount = 0;
   g.xformCount = 0;
+  // Over the frame Metal copied into the window: the window's framebuffer,
+  // and the state Metal's passes may have left.
+  {
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(g.window, &dw, &dh);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, dw, dh);
+  }
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_STENCIL_TEST);
+  glDisable(GL_CULL_FACE);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glActiveTexture(GL_TEXTURE0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glBindBuffer(GL_ARRAY_BUFFER, g.vbo);
   glUseProgram(g.prog);
   glBindVertexArray(g.vao);
   glEnable(GL_BLEND);
