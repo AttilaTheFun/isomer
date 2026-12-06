@@ -186,6 +186,27 @@ final class NetworkChecks {
             request.timeoutInterval = 1
             return text(try await session.data(for: request).0)
         }
+        // Read as it arrives: three parts 400 ms apart, the first in hand
+        // well before the last is sent. On the web the page's fetch streams
+        // it (network.js's HTTPStreamHost); the other hosts hand a body over
+        // whole, so there it comes at once, at the end.
+        #if os(WASI)
+        let arrival = "early"
+        #else
+        let arrival = "at once"
+        #endif
+        await check("bytes(from:) reads a body as it arrives", "part 0;part 1;part 2; \(arrival)") {
+            let (bytes, _) = try await session.bytes(from: url("/drip?parts=3&gap=400"))
+            let clock = ContinuousClock()
+            var text = ""
+            var first: ContinuousClock.Instant?
+            for try await character in bytes.characters {
+                if first == nil { first = clock.now }
+                text.append(character)
+            }
+            let spread = first.map { clock.now - $0 } ?? .zero
+            return text + (spread >= .milliseconds(500) ? " early" : " at once")
+        }
         await checkFails("a refused connection", .cannotConnectToHost) {
             _ = try await session.data(from: URL(string: "http://127.0.0.1:1/")!)
         }

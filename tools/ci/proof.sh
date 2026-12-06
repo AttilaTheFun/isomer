@@ -48,7 +48,7 @@
 #   PROOF_PYTHON        the python3 that runs proof.py, with Pillow, which crops
 #                       the desktops' pictures (default: the PATH's python3)
 #   PROOF_VERSION       the version the proof is of (default: the Storybook's
-#                       committed MAJOR.MINOR.0)
+#                       committed version, the next release's)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # Tier 1 only for now (2026-11-05: the runs take the time; Linux and

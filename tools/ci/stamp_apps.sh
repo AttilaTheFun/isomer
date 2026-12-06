@@ -1,16 +1,11 @@
 #!/bin/bash
 # Stamps a publishing job's checkout with its builds' version, before they
 # are built: the Storybook's, on every platform (AGENTS.md, "Versions").
-# MODULE.bazel and the apps commit MAJOR.MINOR.0; a build is MAJOR.MINOR.N,
-# N the Storybook's (the number releases are tagged with, v0.47.N; the
-# Playground's until it moved to AttilaTheFun/playground in 0.47), from the
-# repository's own releases (tools/ci/version_from_tags.sh, which writes it
-# into the Info.plists' CFBundleShortVersionString): the version of a
-# release already made on the job's commit (a proposal run again, or the
-# release job of a published one), else one past the highest v<line>.N
-# among the releases, drafts included, and tags. A new line (a minor bumped
-# and committed as MAJOR.MINOR.0) has none yet, so its builds count from
-# MAJOR.MINOR.1. Then examples/tools/stamp_storybook.py writes the same
+# MODULE.bazel and the apps commit the next release's version, MAJOR.MINOR.N
+# (tools/ci/bump_version.swift moves it, and --check holds every place the
+# same); tools/ci/version_from_tags.sh takes it, and fails when its tag or a
+# published release of it is at another commit (move the version on first).
+# Then examples/tools/stamp_storybook.py writes the same
 # version wherever else the app shows it: Android's versionName and
 # versionCode (MAJOR x 1,000,000 + MINOR x 1,000 + N), the web page's, the
 # desktop hosts'. Never committed: each job checks out afresh.

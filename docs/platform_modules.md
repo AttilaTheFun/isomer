@@ -132,7 +132,8 @@ the NDK's modules.
 Each is released with isomer, at isomer's version, from isomer's tag,
 as isomer_android_maven is:
 
-- the module's MODULE.bazel says isomer's committed version (MAJOR.MINOR.0)
+- the module's MODULE.bazel says isomer's committed version (the next
+  release's; tools/ci/bump_version.swift moves them all)
   and depends on isomer at it; tools/released_pins.sh (CI's `pins`) checks
   both, for every such module;
 - isomer's own builds take it by `local_path_override` (a dev dependency),

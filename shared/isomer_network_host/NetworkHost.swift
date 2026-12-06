@@ -22,6 +22,9 @@ import IsomerFoundation
 public enum NetworkHostKey: String {
     case isomerHTTP
     case isomerWebSocket
+    /// An `HTTPStreamHost`, beside the `HTTPHost` (a host that can read a
+    /// body as it arrives).
+    case isomerHTTPStream
 }
 
 /// A host's answer to one HTTP request.
@@ -42,6 +45,36 @@ public protocol HTTPHost {
     /// seconds.
     func send(method: String, url: String, headers: String, body: [UInt8], timeout: Double) async throws
         -> HTTPHostResponse
+}
+
+/// The head of a response whose body is read as it arrives: the exchange's
+/// id for `HTTPStreamHost.read`, and the response as `HTTPHostResponse` has
+/// it.
+@ExportedStruct
+public struct HTTPHostStreamHead {
+    public let id: Int32
+    public let status: Int32
+    /// The header fields, as JSON: `[["name", "value"], …]`.
+    public let headers: String
+    /// The URL that answered, after redirects ("" for the request's own).
+    public let url: String
+}
+
+/// HTTP exchanges whose response bodies are read as they arrive (a browser's
+/// `fetch` and its `ReadableStream`): what `URLSession.bytes(for:)` and a
+/// data delegate's `didReceive data` are given a part at a time.
+@ExportedInterface(namespace: "isomer")
+public protocol HTTPStreamHost {
+    /// Sends the request and answers once the response's head has come, as
+    /// `HTTPHost.send` does but without the body. Throws as `send` does.
+    func open(method: String, url: String, headers: String, body: [UInt8], timeout: Double) async throws
+        -> HTTPHostStreamHead
+    /// The next part of the body, as much as has arrived; empty once it has
+    /// ended. Throws (`networkConnectionLost: …`, `timedOut: …`) when the
+    /// exchange breaks off.
+    func read(id: Int32) async throws -> [UInt8]
+    /// Stops the exchange: the app wants no more of it.
+    func stop(id: Int32)
 }
 
 /// One HTTP exchange whose body the host writes to a file as it arrives,
@@ -127,7 +160,8 @@ private final class InstalledDownloadHost: @unchecked Sendable {
 /// transports already installed where it injected none.
 public func installInjectedNetworkHosts() {
     if let http = injected(.isomerHTTP, as: (any HTTPHost).self) {
-        IsomerNetwork.http = HostHTTPTransport(host: http)
+        IsomerNetwork.http = HostHTTPTransport(
+            host: http, streamHost: injected(.isomerHTTPStream, as: (any HTTPStreamHost).self))
     }
     if let webSocket = injected(.isomerWebSocket, as: (any WebSocketHost).self) {
         IsomerNetwork.webSocket = HostWebSocketTransport(host: webSocket)
@@ -165,8 +199,37 @@ func headerFields(_ json: String) -> [(name: String, value: String)] {
 // ever from its one thread, a Kotlin or Swift one is safe from any.
 final class HostHTTPTransport: HTTPTransport, @unchecked Sendable {
     let host: any HTTPHost
+    /// Reads bodies as they arrive, where the host can.
+    let streamHost: (any HTTPStreamHost)?
 
-    init(host: any HTTPHost) { self.host = host }
+    init(host: any HTTPHost, streamHost: (any HTTPStreamHost)? = nil) {
+        self.host = host
+        self.streamHost = streamHost
+    }
+
+    /// Through the host's streams when it has them (the body read a part at
+    /// a time); else sent, and the body handed over in one part.
+    func stream(_ request: HTTPTransportRequest) async throws -> (response: HTTPTransportResponse, body: any HTTPTransportBody) {
+        guard let streamHost else {
+            var response = try await send(request)
+            let body = HTTPTransportWholeBody(response.body)
+            response.body = Data()
+            return (response, body)
+        }
+        let head: HTTPHostStreamHead
+        do {
+            head = try await streamHost.open(
+                method: request.method, url: request.url.absoluteString,
+                headers: headersJSON(request.headerFields), body: [UInt8](request.body),
+                timeout: request.timeoutInterval)
+        } catch {
+            throw transportError(error)
+        }
+        let response = HTTPTransportResponse(
+            statusCode: Int(head.status), headerFields: headerFields(head.headers),
+            body: Data(), url: head.url.isEmpty ? nil : URL(string: head.url))
+        return (response, HostStreamBody(host: streamHost, id: head.id))
+    }
 
     func send(_ request: HTTPTransportRequest) async throws -> HTTPTransportResponse {
         let answer: HTTPHostResponse
@@ -204,6 +267,57 @@ final class HostHTTPTransport: HTTPTransport, @unchecked Sendable {
         return HTTPTransportResponse(
             statusCode: Int(answer.status), headerFields: headerFields(answer.headers),
             body: Data(), url: answer.url.isEmpty ? nil : URL(string: answer.url))
+    }
+}
+
+/// A body read from the host's stream a part at a time.
+final class HostStreamBody: HTTPTransportBody, @unchecked Sendable {
+    let host: any HTTPStreamHost
+    let id: Int32
+    private let lock = NSLock()
+    private var ended = false
+
+    init(host: any HTTPStreamHost, id: Int32) {
+        self.host = host
+        self.id = id
+    }
+
+    func next() async throws -> Data? {
+        if isEnded { return nil }
+        let part: [UInt8]
+        do {
+            part = try await host.read(id: id)
+        } catch {
+            markEnded()
+            throw transportError(error)
+        }
+        if part.isEmpty {
+            markEnded()
+            return nil
+        }
+        return Data(part)
+    }
+
+    func cancel() {
+        guard !isEnded else { return }
+        markEnded()
+        host.stop(id: id)
+    }
+
+    private var isEnded: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return ended
+    }
+
+    private func markEnded() {
+        lock.lock()
+        ended = true
+        lock.unlock()
+    }
+
+    deinit {
+        if !ended { host.stop(id: id) }
     }
 }
 
