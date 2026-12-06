@@ -63,9 +63,14 @@ public func swiftFFILazyRelease(_ handle: UnsafeMutableRawPointer) {
 /// and suspends here until the host answers through `swift_ffi_async_resume`
 /// (the result blob, or an ERROR blob). A host may also answer synchronously
 /// by returning the result blob from the dispatch itself.
+///
+/// A result is decoded where the answer arrives (`wait(_:immediate:decode:)`),
+/// before the caller resumes: on Android the host answers on its own threads
+/// while every Swift job runs on the main one, so the decode stays off it.
 public enum SwiftFFIAsyncCalls {
     nonisolated(unsafe) private static var counter: Int32 = 0
-    nonisolated(unsafe) private static var pending: [Int32: CheckedContinuation<[UInt8], any Error>] = [:]
+    /// What takes each awaited answer: decodes it (or not) and resumes the caller.
+    nonisolated(unsafe) private static var pending: [Int32: @Sendable ([UInt8]) -> Void] = [:]
     /// Answers that arrived before the caller suspended.
     nonisolated(unsafe) private static var early: [Int32: [UInt8]] = [:]
     private static let lock = SwiftFFILock()
@@ -80,41 +85,61 @@ public enum SwiftFFIAsyncCalls {
     /// Awaits the answer for `callId`; `immediate` is the dispatch's own
     /// return blob — a non-empty, non-VOID blob IS the answer.
     public static func wait(_ callId: Int32, immediate: [UInt8]) async throws -> [UInt8] {
+        try await wait(callId, immediate: immediate) { $0 }
+    }
+
+    /// Awaits the answer for `callId`, made a value by `decode` on the thread
+    /// the answer arrives on (an answer that came before the caller suspended,
+    /// or `immediate`, on the caller's).
+    public static func wait<T>(
+        _ callId: Int32, immediate: [UInt8], decode: @escaping @Sendable ([UInt8]) throws -> T
+    ) async throws -> T {
         if !immediate.isEmpty, SwiftFFIBlob.tag(of: immediate) != SwiftFFIBlob.Tag.void {
             if let message = SwiftFFIBlob.errorMessage(of: immediate) { throw BridgeError(message) }
-            return immediate
+            return try decode(immediate)
         }
-        return try await withCheckedThrowingContinuation { continuation in
+        let answer = try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<_SwiftFFIDecoded<T>, any Error>) in
+            let take: @Sendable ([UInt8]) -> Void = { blob in
+                if let message = SwiftFFIBlob.errorMessage(of: blob) {
+                    continuation.resume(throwing: BridgeError(message))
+                    return
+                }
+                do {
+                    continuation.resume(returning: _SwiftFFIDecoded(value: try decode(blob)))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
             lock.lock()
             if let answer = early.removeValue(forKey: callId) {
                 lock.unlock()
-                deliver(answer, to: continuation)
+                take(answer)
             } else {
-                pending[callId] = continuation
+                pending[callId] = take
                 lock.unlock()
             }
         }
+        return answer.value
     }
 
-    /// The host's answer for `callId`.
+    /// The host's answer for `callId` (on the host's thread).
     public static func resume(_ callId: Int32, _ blob: [UInt8]) {
         lock.lock()
-        guard let continuation = pending.removeValue(forKey: callId) else {
+        guard let take = pending.removeValue(forKey: callId) else {
             early[callId] = blob
             lock.unlock()
             return
         }
         lock.unlock()
-        deliver(blob, to: continuation)
+        take(blob)
     }
+}
 
-    private static func deliver(_ blob: [UInt8], to continuation: CheckedContinuation<[UInt8], any Error>) {
-        if let message = SwiftFFIBlob.errorMessage(of: blob) {
-            continuation.resume(throwing: BridgeError(message))
-        } else {
-            continuation.resume(returning: blob)
-        }
-    }
+/// A decoded answer, handed from the thread it was decoded on to the caller
+/// (which alone uses it from then on).
+public struct _SwiftFFIDecoded<T>: @unchecked Sendable {
+    let value: T
 }
 
 /// Delivers a host's answer to an in-flight async interface call: `blob` is

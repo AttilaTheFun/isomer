@@ -870,3 +870,44 @@ public final class GLESMetalBackend: MetalBackend {
         glMemoryBarrier(GL_ALL_BARRIER_BITS)
     }
 }
+
+// MARK: - A window
+
+extension GLESMetalBackend.Surfaces {
+    /// One surface (1), the GL context's own window, its default
+    /// framebuffer: a drawable is `size()` (the window's pixels), and
+    /// presenting copies it there, its top row at the window's top. What a
+    /// host whose window owns the context (SDL's, an EGL window surface)
+    /// draws Metal's frames into; the host swaps the window's buffers after.
+    public static func window(size: @escaping () -> (width: Int, height: Int)?) -> Self {
+        let read = _WindowReadFramebuffer()
+        return Self(
+            size: { surface in surface == 1 ? size() : nil },
+            present: { _, texture, width, height in
+                read.copy(texture: texture, width: width, height: height, to: size() ?? (width, height))
+            })
+    }
+}
+
+/// The framebuffer a drawable's texture is read through when copied to the
+/// window.
+private final class _WindowReadFramebuffer: @unchecked Sendable {
+    private var framebuffer: GLuint = 0
+
+    func copy(texture: GLuint, width: Int, height: Int, to window: (width: Int, height: Int)) {
+        if framebuffer == 0 { glGenFramebuffers(1, &framebuffer) }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer)
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0)
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
+        glDisable(GL_SCISSOR_TEST)
+        // A texture's first row is Metal's top; the window's first is its
+        // bottom.
+        let same = window.width == width && window.height == height
+        glBlitFramebuffer(
+            0, 0, GLint(width), GLint(height),
+            0, GLint(window.height), GLint(window.width), 0,
+            GL_COLOR_BUFFER_BIT, GLenum(same ? GL_NEAREST : GL_LINEAR))
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, GLsizei(window.width), GLsizei(window.height))
+    }
+}

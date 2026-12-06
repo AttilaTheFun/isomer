@@ -1,5 +1,5 @@
-// SwiftMap on Linux: an SDL2 window (host.c) hosting swift_gpu's desktop GL
-// backend. The engine and MapSceneRenderer are the same code every platform
+// SwiftMap on Linux: an SDL2 window (host.c) hosting swift_gpu's Metal
+// device over Isomer's Metal on OpenGL ES 3.1 (MetalWindowSurface). The engine and MapSceneRenderer are the same code every platform
 // runs; this file is only the host half — input routing, URLSession tile
 // fetch, stb decode, and the attribution overlay the OSM tile policy
 // requires. Drag pans, the scroll wheel zooms about the cursor.
@@ -34,7 +34,9 @@ import SwiftMap
 
 final class AppState {
     let engine = MapEngine()
-    let device = GLGPUDevice()
+    /// Made once the window's context is current (`main`).
+    var surface: MetalWindowSurface!
+    var device: MetalGPUDevice { surface.device }
     var scene: MapSceneRenderer?
     let fetcher = FoundationTileFetcher()
     var needsRender = true
@@ -85,6 +87,15 @@ enum ExampleApp {
         let created = "SwiftMap".withCString { smw_create(900, 640, $0) }
         guard created != 0 else {
             fatalError("SDL window/GL context creation failed")
+        }
+        state.surface = MetalWindowSurface {
+            var width: Int32 = 0
+            var height: Int32 = 0
+            smw_size_px(&width, &height)
+            return width > 0 && height > 0 ? (Int(width), Int(height)) : nil
+        }
+        guard state.surface != nil else {
+            fatalError("Isomer's Metal on OpenGL ES 3.1 has no device")
         }
 
         state.scene = MapSceneRenderer(device: state.device)
@@ -157,14 +168,12 @@ enum ExampleApp {
             state.needsRender = false
             smw_size_px(&widthPx, &heightPx)
             let frame = state.engine.buildFrame()
-            state.device.renderFrame(
-                widthPx: Int(widthPx), heightPx: Int(heightPx),
-                clear: MapSceneRenderer.clearColor
-            ) { pass in
+            if let pass = state.surface.beginFrame(clear: MapSceneRenderer.clearColor) {
                 scene.draw(frame: frame, into: pass)
                 if let attribution {
                     drawAttribution(attribution, into: pass, frame: frame)
                 }
+                state.surface.present()
             }
             smw_swap()
         }

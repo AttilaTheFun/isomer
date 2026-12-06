@@ -96,6 +96,26 @@ final class ExportedInterfaceMacroTests: XCTestCase {
         XCTAssertTrue(peers.contains("Task { @MainActor in"), peers)
     }
 
+    /// An async method's value is decoded where the host's answer arrives
+    /// (a decode closure handed to the wait); a void one only waits.
+    func testAsyncValuesAreDecodedWhereTheAnswerArrives() throws {
+        let source = Parser.parse(source: """
+            @ExportedInterface
+            public protocol Tiles {
+                func tile(at index: Int) async throws -> String
+                func flush() async
+            }
+            """)
+        let proto = try XCTUnwrap(source.statements.first?.item.as(ProtocolDeclSyntax.self))
+        let attribute = try XCTUnwrap(proto.attributes.compactMap { $0.as(AttributeSyntax.self) }
+            .first { $0.attributeName.trimmedDescription == "ExportedInterface" })
+        let peers = try ExportedInterfaceMacro.expansion(
+            of: attribute, providingPeersOf: proto, in: BasicMacroExpansionContext())
+            .map(\.description).joined(separator: "\n")
+        XCTAssertTrue(peers.contains("return try await IsomerFFI.SwiftFFIAsyncCalls.wait(callId, immediate: immediate) { resultBytes in"), peers)
+        XCTAssertTrue(peers.contains("_ = try! await IsomerFFI.SwiftFFIAsyncCalls.wait(callId, immediate: immediate)"), peers)
+    }
+
     /// A `package` protocol's peers are `package` (a public declaration
     /// cannot name a package protocol).
     func testPackageProtocolPeersArePackage() throws {
