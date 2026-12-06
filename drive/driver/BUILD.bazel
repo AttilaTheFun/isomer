@@ -7,3 +7,6 @@ one_configuration(
     name = "driver",
     actual = "@swiftpkg_isomer//:IsomerDriver",
 )
+
+# Shared with the Apple driver (drive/apple), which isn't built from the package.
+exports_files(["AnimationFreeze.swift"])

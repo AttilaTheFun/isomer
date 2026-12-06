@@ -649,6 +649,19 @@ package final class Runtime {
         requestFrame()
     }
 
+    /// Ends every animation where it was going and starts none until
+    /// `thawAnimations` (a driver's `freeze`, before a picture): the next
+    /// frame shows each animated value at its end.
+    package func freezeAnimations() {
+        animator.freeze()
+        setNeedsRender()
+    }
+
+    /// Animates again after `freezeAnimations`.
+    package func thawAnimations() {
+        animator.thaw()
+    }
+
     /// Asks for a frame; what changed is marked where it is.
     package func requestFrame() {
         if !needsRender, !isShuttingDown {
@@ -673,6 +686,8 @@ package final class Runtime {
         var movedKeys: [String] = []
         // (Not those of views the last frame left out: stopped with them.)
         animator.suspendAnimationsNotAsked(now: animationTime)
+        // (Those `freezeAnimations` ended: shown at their ends now.)
+        for key in animator.takeFrozenKeys() { stateDidChange(key: key) }
         for key in animator.animatingKeys {
             // (In the tree built in place: not a presented layer's content.)
             if keepsRebuildSites, let tree = retainedTree, let hash = key.lastIndex(of: "#"),

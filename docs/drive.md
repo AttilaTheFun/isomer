@@ -308,7 +308,23 @@ signals: drive/launchers/requests.sh).
   window). An iPhone app that turns itself to landscape on an upright
   simulator is drawn on its side in the simulator's frame; its driver says
   how it stands (Info's `orientation`), and the iPhone's launcher turns the
-  picture to match. A launcher a platform, beside the
+  picture to match.
+- **Pictures hold still:** animations are no part of a picture, so a
+  spinner or a transition pictures the same in every run, with no change
+  to the app. `picture` asks the app's driver to `freeze` once the screen
+  has settled, and to `thaw` once the picture is taken. While frozen:
+  - Isomer's runtime shows every animated value at its end (a
+    `repeatForever` too), and starts no animation;
+  - on Apple's platforms, the app's windows have every Core Animation
+    animation removed, their layers' speed is 0, UIKit's view animations
+    are off, and spinners (`UIActivityIndicatorView`, `NSProgressIndicator`)
+    are stopped where they stand (drive/driver/AnimationFreeze.swift; both
+    drivers);
+  - the launchers hold their hosts' own: the web's (browser_check) turns
+    the page's CSS and Web Animations off, and Android's sets the system's
+    animation scales to 0, which Compose follows.
+
+  An app whose driver predates `freeze` is pictured as it is. A launcher a platform, beside the
 Storybook's tests (examples' headless/storybook_headless_application): the
 web's (headless Chrome under browser_check `--hold`), the iPhone's (simctl
 on a booted simulator), the Mac's, Android's (`am start` with the extras,

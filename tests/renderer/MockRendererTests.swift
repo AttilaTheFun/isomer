@@ -2949,6 +2949,7 @@ struct Main {
         checkPresentFromPartialFrame()
         checkVolatileSites()
         checkAnimatedTransforms(mock)
+        checkFrozenAnimations(mock)
         checkAnimationsEndWithTheirViews(mock)
         checkStateLifetime(mock)
         checkStateStorage(mock)
@@ -3636,6 +3637,45 @@ struct SpinnerSibling: View {
         let _ = spinnerSiblingBuilds += 1
         Text(title)
     }
+}
+
+/// A driver's `freeze` (before a picture): every animated value shown at
+/// its end, a `repeatForever` included, the same whenever it is frozen and in
+/// every frame after, until `thaw`.
+@MainActor
+func checkFrozenAnimations(_ mock: MockRenderer) {
+    defer {
+        Runtime.shared.thawAnimations()
+        stubHostNow = 0
+    }
+    func rotations() -> [String] {
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+        return allParams(getRoot(byteBuffer: &buffer) as IsoFlat_Node, key: "rotation")
+    }
+    func frozen(after elapsed: Double) -> [String] {
+        stubHostNow = 0
+        Runtime.shared.installRootView { SpinnerRoot(pass: 2) }
+        Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+        rootTurning?.wrappedValue = true
+        spinnerSpinning?.wrappedValue = true
+        var time = 0.0
+        while time < elapsed {
+            stubHostNow += 0.05
+            time += 0.05
+            Runtime.shared.renderFrame()
+        }
+        Runtime.shared.freezeAnimations()
+        Runtime.shared.renderFrame()
+        let shown = rotations()
+        stubHostNow += 0.37
+        Runtime.shared.renderFrame()
+        expect(rotations() == shown, "frozen after \(elapsed) s: a later frame shows the same (\(shown) then \(rotations()))")
+        Runtime.shared.thawAnimations()
+        return shown
+    }
+    let early = frozen(after: 0.2), late = frozen(after: 0.65)
+    expect(!early.isEmpty, "frozen: the spinners' rotations are drawn")
+    expect(early == late, "frozen: the same whenever frozen (\(early) and \(late))")
 }
 
 @MainActor

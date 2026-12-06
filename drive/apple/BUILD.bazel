@@ -16,6 +16,8 @@ swift_library(
         "AXClientAccessibility.swift",
         "AccessibilityDriver.swift",
         "UIKitAccessibility.swift",
+        # Shared with IsomerDriver (drive/driver).
+        "//drive/driver:AnimationFreeze.swift",
     ],
     alwayslink = True,
     module_name = "IsomerAppleDriver",

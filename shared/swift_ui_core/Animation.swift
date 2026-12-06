@@ -194,6 +194,41 @@ final class Animator {
 
     var isAnimating: Bool { !entries.isEmpty }
 
+    /// Animations held at their ends (`freeze`): every value shows its
+    /// target at once, a `repeatForever` included, until `thaw`.
+    private(set) var isFrozen = false
+
+    /// The values `freeze` ended, whose views build again in the next frame
+    /// (`takeFrozenKeys`): one built mid-animation would otherwise be
+    /// reused with the value it had.
+    private var frozenKeys: [String] = []
+
+    /// Ends every animation where it was going, and starts none until
+    /// `thaw`: what a driver asks for before a picture (docs/drive.md,
+    /// "Pictures"), so the picture is the same whenever it is taken, a
+    /// spinner's turn included.
+    func freeze() {
+        isFrozen = true
+        frozenKeys += entries.keys
+        frozenKeys += suspended.keys
+        for (key, entry) in entries { displayed[key] = entry.to }
+        for (key, entry) in suspended { displayed[key] = entry.to }
+        entries.removeAll()
+        suspended.removeAll()
+    }
+
+    /// The values `freeze` ended since this was last asked: their views
+    /// build again.
+    func takeFrozenKeys() -> [String] {
+        defer { frozenKeys.removeAll() }
+        return frozenKeys
+    }
+
+    /// Animates again after `freeze`.
+    func thaw() {
+        isFrozen = false
+    }
+
     /// Whether a value of the view at `path` (keyed "<path>#<property>") is
     /// animating.
     func isAnimating(at path: String) -> Bool {
@@ -266,6 +301,12 @@ final class Animator {
         guard let current = displayed[key] else {
             displayed[key] = target
             if let owner = Runtime.shared.compositePathStack.last { keysByOwner[owner, default: []].append(key) }
+            return target
+        }
+
+        if isFrozen {
+            // Held at its end (`freeze`).
+            displayed[key] = target
             return target
         }
 

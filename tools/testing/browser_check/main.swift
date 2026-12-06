@@ -239,6 +239,21 @@ func differingPixels(_ a: Data, _ b: Data, session: String) -> Int? {
     return ((result?["result"] as? [String: Any])?["value"] as? NSNumber)?.intValue
 }
 
+/// A picture's page held still: its animations off (a style), then two
+/// frames so the page draws without them.
+let freezePage = """
+    (() => {
+      const style = document.createElement("style");
+      style.id = "__isomer_freeze";
+      style.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }";
+      document.head.appendChild(style);
+      for (const animation of document.getAnimations()) { try { animation.cancel(); } catch (_) {} }
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))));
+    })()
+    """
+/// And free again.
+let thawPage = "document.getElementById('__isomer_freeze')?.remove()"
+
 for page in options.pages {
     let url = "http://127.0.0.1:\(server.port)/" + page.path.drop(while: { $0 == "/" })
     let name = page.out.isEmpty ? page.path : URL(fileURLWithPath: page.out).deletingPathExtension().lastPathComponent
@@ -310,10 +325,17 @@ if options.hold, let last = options.pages.last {
                     try? FileManager.default.removeItem(atPath: path)
                     continue
                 }
+                // The page's own animations (CSS ones, the Web Animations
+                // a renderer runs: a spinner, a transition) held still
+                // while it is pictured, as the app's driver holds the
+                // runtime's (docs/drive.md, "Pictures"): each shown as
+                // without its animation, the same in every run.
+                _ = chrome.send("Runtime.evaluate", ["expression": freezePage, "awaitPromise": true], session: session)
                 if let data = (chrome.send("Page.captureScreenshot", ["format": "png"], session: session)?["data"] as? String)
                     .flatMap({ Data(base64Encoded: $0) }) {
                     try? data.write(to: URL(fileURLWithPath: target.trimmingCharacters(in: .whitespacesAndNewlines)))
                 }
+                _ = chrome.send("Runtime.evaluate", ["expression": thawPage], session: session)
                 try? FileManager.default.removeItem(atPath: path)
             }
         }

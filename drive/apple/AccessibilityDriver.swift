@@ -269,6 +269,13 @@ final class AccessibilityDriver {
         switch command.cmd {
         case "ls", "info", "quit":
             break
+        case "freeze":
+            // Every animation held still before a picture (docs/drive.md,
+            // "Pictures"): the windows' animations removed, none started,
+            // spinners stopped where they stand, until `thaw`.
+            AnimationFreeze.freeze()
+        case "thaw":
+            AnimationFreeze.thaw()
         case "inspect":
             if let inspection = before.inspection(target) {
                 var answer = Wire_Answer()
