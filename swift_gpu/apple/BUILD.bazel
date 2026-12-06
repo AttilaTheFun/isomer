@@ -9,6 +9,7 @@ filegroup(
     name = "srcs",
     srcs = [
         "MetalSurface.swift",
+        "//swift_gpu/metal:offscreen",
         "//swift_gpu/metal:srcs",
     ],
 )
@@ -21,6 +22,7 @@ swift_library(
     srcs = [
         "MetalSurface.swift",
         "//swift_gpu/core:srcs",
+        "//swift_gpu/metal:offscreen",
         "//swift_gpu/metal:srcs",
     ],
     module_name = "SwiftGPU",

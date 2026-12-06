@@ -1,0 +1,29 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The SwiftGPU module over Isomer's Metal on OpenGL ES 3.1 (Android, Linux):
+# the shared API and the Metal backend's device (swift_gpu/metal), whose
+# commands the OpenGL ES backend (metal/gles) performs. What the renderer
+# moves to on Android and Linux (docs/metal_gpu_plan.md, phase 3), in place
+# of swift_gpu/android's OpenGL ES 2 and swift_gpu/linux's OpenGL 3.3
+# devices. The app installs the backend, its GL context current:
+# `currentMetalBackend = GLESMetalBackend(surfaces:)`.
+swift_library(
+    name = "swift_gpu",
+    srcs = [
+        "//swift_gpu/core:srcs",
+        "//swift_gpu/metal:offscreen",
+        "//swift_gpu/metal:srcs",
+    ],
+    module_name = "SwiftGPU",
+    target_compatible_with = select({
+        "@platforms//os:android": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//metal/gles",
+        "//metal/metal",
+    ],
+)

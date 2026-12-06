@@ -28,10 +28,17 @@ public protocol MetalBackend: AnyObject {
     /// The language the backend's shaders are in: what `makeLibrary`
     /// translates MSL to, and `createShader` carries. WGSL unless it says.
     var shaderLanguage: ShaderLanguage { get }
+
+    /// Whether `perform` has done a stream's work, and called its
+    /// completion, by the time it returns (OpenGL ES; not WebGPU, whose
+    /// work finishes later). Such a backend reads a texture's bytes when
+    /// they are asked for, as Apple's Metal does.
+    var performsAtOnce: Bool { get }
 }
 
 extension MetalBackend {
     public var shaderLanguage: ShaderLanguage { .wgsl }
+    public var performsAtOnce: Bool { false }
 }
 
 /// The backend `MTLCreateSystemDefaultDevice()` uses: set by the platform

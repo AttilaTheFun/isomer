@@ -524,6 +524,10 @@ final class IsomerTexture: MTLTexture {
     }
 
     func getBytes(_ pixelBytes: UnsafeMutableRawPointer, bytesPerRow: Int, bytesPerImage: Int, from region: MTLRegion, mipmapLevel level: Int, slice: Int) {
+        // A backend that works at once reads the texture as it is now, as
+        // Apple's Metal does; elsewhere the bytes are those a blit's
+        // `synchronize` read back.
+        if isomerDevice.backend.performsAtOnce { readNow(slice: slice, level: level) }
         guard let bytes = readback[slice << 8 | level] else { return }
         let bpp = pixelFormat.bytesPerPixel
         let levelWidth = max(width >> level, 1)
@@ -538,6 +542,22 @@ final class IsomerTexture: MTLTexture {
                 bytes.withUnsafeBytes { source in
                     (pixelBytes + destinationOffset).copyMemory(from: source.baseAddress! + sourceOffset, byteCount: rowBytes)
                 }
+            }
+        }
+    }
+
+    /// Reads the texture's bytes at `slice` and `level` now, after the work
+    /// asked for before (on a backend that `performsAtOnce`).
+    private func readNow(slice: Int, level: Int) {
+        guard pixelFormat.bytesPerPixel > 0 else { return }
+        var stream = isomerDevice.takePending()
+        stream.op(.readTexture)
+        stream.int(id)
+        stream.int(slice)
+        stream.int(level)
+        isomerDevice.backend.perform(stream.bytes) { readback in
+            for item in readback.items where item.id == self.id && Int(item.slice) == slice && Int(item.level) == level {
+                self.readback[slice << 8 | level] = item.bytes
             }
         }
     }
