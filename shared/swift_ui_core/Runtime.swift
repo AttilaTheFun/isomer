@@ -686,6 +686,8 @@ package final class Runtime {
         var movedKeys: [String] = []
         // (Not those of views the last frame left out: stopped with them.)
         animator.suspendAnimationsNotAsked(now: animationTime)
+        // (Those `freezeAnimations` ended: shown at their ends now.)
+        for key in animator.takeFrozenKeys() { stateDidChange(key: key) }
         for key in animator.animatingKeys {
             // (In the tree built in place: not a presented layer's content.)
             if keepsRebuildSites, let tree = retainedTree, let hash = key.lastIndex(of: "#"),
