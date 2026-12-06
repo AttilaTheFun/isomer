@@ -8,27 +8,32 @@ import Testing
 /// host answers on its own); one that came early, or the dispatch's own, on
 /// the caller's.
 @Suite struct AsyncCallsTests {
-    /// The names of the threads `decode` ran on.
+    /// Which threads `decode` ran on: the answering one is marked in its
+    /// thread dictionary (a thread's name, on Linux, isn't the one it was
+    /// given).
     final class Seen: Sendable {
-        let names = Mutex<[String]>([])
-        func note() { names.withLock { $0.append(Thread.current.name ?? "") } }
+        let threads = Mutex<[String]>([])
+        func note() {
+            let marked = Thread.current.threadDictionary["swift_ffi.test"] as? String
+            threads.withLock { $0.append(marked ?? "another") }
+        }
     }
 
     @Test func anAnswerIsDecodedWhereItArrives() async throws {
         let seen = Seen()
         let callId = SwiftFFIAsyncCalls.next()
         let answering = Thread {
+            Thread.current.threadDictionary["swift_ffi.test"] = "host-answer"
             Thread.sleep(forTimeInterval: 0.2)
             SwiftFFIAsyncCalls.resume(callId, SwiftFFIBlob.encode(.string("tiles")))
         }
-        answering.name = "host-answer"
         answering.start()
         let value = try await SwiftFFIAsyncCalls.wait(callId, immediate: []) { bytes in
             seen.note()
             return try String(bridgeValue: SwiftFFIBlob.decode(bytes))
         }
         #expect(value == "tiles")
-        #expect(seen.names.withLock { $0 } == ["host-answer"])
+        #expect(seen.threads.withLock { $0 } == ["host-answer"])
     }
 
     @Test func anEarlyAnswerIsDecodedForTheCaller() async throws {
