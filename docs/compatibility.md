@@ -100,15 +100,13 @@ common --registry=https://bcr.bazel.build
 
 and moves the commit forward when it takes a new isomer.
 
-**A release tag's own `MODULE.bazel` says MAJOR.MINOR.0.** A release is
-tagged vX.Y.N, but its `MODULE.bazel` files (the root, `android/module`,
-`android/maven_module`, `apple/module`) commit X.Y.0: CI stamps each build's
-version, and the registry's entry is the tag with one patch setting
-`module()` to X.Y.N (its tools/add_version.py `--stamped`). A consumer that
-takes isomer from the registry gets X.Y.N. One that takes the tag through a
-`git_override` (a fork of its own, say) gets X.Y.0 unless its override
-patches the versions too, as the registry's entry does: a `patches` of its
-own setting each module's `version` to the tag's.
+**A release tag's own `MODULE.bazel` says the release's version** (from
+0.65). A release tagged vX.Y.N is built from a commit whose `MODULE.bazel`
+files (the root, `android/module`, `android/maven_module`, `apple/module`)
+say X.Y.N (AGENTS.md, "Versions"), so a consumer that takes the tag through a
+`git_override` (a fork of its own, say) gets X.Y.N, as one that takes isomer
+from the registry does. (Tags up to v0.64.N say X.Y.0: an override of one
+still patches each module's `version` to the tag's.)
 
 ## Swift packages
 

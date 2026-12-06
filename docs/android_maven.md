@@ -240,7 +240,8 @@ import them): `REPIN=1 bazel run
   (the `isomer_maven` repository's artifacts and the `android_maven.set`
   tag), `BUILD.bazel` (Isomer's set, `:androidx`, and `:compose_compiler`)
   and the lock file, `isomer_maven_install.json`. Its version is isomer's
-  (MAJOR.MINOR.0 committed, as MODULE.bazel's: the two move together), and
+  (the next release's, committed as MODULE.bazel's: the two move together,
+  with tools/ci/bump_version.swift), and
   it asks for the same version of isomer; the project's registry adds it
   from each isomer release's tag (`strip_prefix` this directory), stamped
   to the release's version, its dependency on isomer too. `.bazelignore`
