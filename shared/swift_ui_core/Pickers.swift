@@ -123,7 +123,7 @@ extension View {
                     Task { @MainActor in
                         var items: [T] = []
                         for url in urls {
-                            if let item = try? await _transferredItem(T.self, from: url) { items.append(item) }
+                            if let item = await _droppedItem(T.self, from: url) { items.append(item) }
                         }
                         _ = action(items, .zero)
                     }
@@ -135,6 +135,32 @@ extension View {
     }
 }
 
+/// The item a dropped file makes, by its type's representations; nil when
+/// none takes it. On Apple's platforms the type's representations are Apple
+/// CoreTransferable's, which make it through the file's item provider; a
+/// feature compiled against Isomer's frameworks (ISOMER_COMPILED_FEATURE)
+/// and the other platforms have Isomer's.
+#if canImport(Darwin) && !ISOMER_COMPILED_FEATURE
+@available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
+private func _droppedItem<T: Transferable>(_ type: T.Type, from file: URL) async -> T? {
+    guard let provider = NSItemProvider(contentsOf: file) else { return nil }
+    let item = await withCheckedContinuation { (done: CheckedContinuation<_DroppedItem<T>, Never>) in
+        _ = provider.loadTransferable(type: T.self) { result in
+            done.resume(returning: _DroppedItem(item: try? result.get()))
+        }
+    }
+    return item.item
+}
+
+/// An item handed from the item provider's queue to the drop's task.
+private struct _DroppedItem<T>: @unchecked Sendable {
+    let item: T?
+}
+#else
+private func _droppedItem<T: Transferable>(_ type: T.Type, from file: URL) async -> T? {
+    try? await _transferredItem(T.self, from: file)
+}
+#endif
 
 // The view conformances, in extensions: declared on the type itself they
 // would make the whole type main-actor isolated (see `View`).
