@@ -10,23 +10,27 @@ final class ExportedInterfaceMacroTests: XCTestCase {
         "ExportedInterface": ExportedInterfaceMacro.self
     ]
 
-    func testBridgeableProtocolValidates() {
-        assertMacroExpansion(
-            """
+    func testBridgeableProtocolExpands() throws {
+        let source = Parser.parse(source: """
             @ExportedInterface
             public protocol Counter {
                 func increment(by amount: Int) -> Int
                 func label() -> String
             }
-            """,
-            expandedSource: """
-                public protocol Counter {
-                    func increment(by amount: Int) -> Int
-                    func label() -> String
-                }
-                """,
-            macros: macros
-        )
+            """)
+        let proto = try XCTUnwrap(source.statements.first?.item.as(ProtocolDeclSyntax.self))
+        let attribute = try XCTUnwrap(proto.attributes.compactMap { $0.as(AttributeSyntax.self) }
+            .first { $0.attributeName.trimmedDescription == "ExportedInterface" })
+        let peers = try ExportedInterfaceMacro.expansion(
+            of: attribute, providingPeersOf: proto, in: BasicMacroExpansionContext())
+            .map(\.description).joined(separator: "\n")
+        // A box for Swift-owned instances, a proxy for foreign ones, and the
+        // entry points that call, release and register them.
+        XCTAssertTrue(peers.contains("public final class SwiftFFIBox_Counter"), peers)
+        XCTAssertTrue(peers.contains("final class SwiftFFIForeign_Counter: Counter"), peers)
+        XCTAssertTrue(peers.contains("@c(swift_ffi_Counter_invoke)"), peers)
+        XCTAssertTrue(peers.contains("@c(swift_ffi_Counter_release)"), peers)
+        XCTAssertTrue(peers.contains("@c(swift_ffi_register_Counter)"), peers)
     }
 
     func testNonProtocolDiagnoses() {
