@@ -853,10 +853,12 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
 (measured against WAMR on the same reactor) is upstream's since WasmKit
 0.5.0; what is here is how Isomer runs it.
 
-- **WasmKit** (MODULE.bazel's `wasmkit`: swiftwasm/WasmKit 0.5.0, by tag,
-  with one patch until upstream takes it, tools/patches/
-  wasmkit_host_linking.patch: the side-modules author's host-linking API
-  and cheaper host calls, from AttilaTheFun/WasmKit's isomer/side-modules;
+- **WasmKit** (MODULE.bazel's `wasmkit`: swiftwasm/WasmKit's main at
+  e3d8c0df, 0.5.1 and #535, by commit until a release has #535, with one
+  patch until upstream takes it, tools/patches/wasmkit_host_linking.patch:
+  #534's trap guard, which saves no signal mask, and the side-modules
+  author's host-linking API and cheaper host calls; MODULE.bazel says which
+  and why);
   built by tools/wasmkit/BUILD.wasmkit.bazel after its
   Package.swift, default traits, optimized in every build, for macOS, iOS,
   Android, Linux and Windows) is behind `WasmKitRuntime`
@@ -942,13 +944,24 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   its screens match the ICU build's.
 - **Shared memory needs WasmKit's guard pages**: a 4 GiB reservation per
   memory and signal-trapped bounds checks, on macOS, Linux, iOS and
-  (WasmKit 0.5.0's #527) 64-bit Android, whose reactors run on guard pages
-  by default; `canRunThreads` should pass there too (WasmKit makes shared
-  memory on Android), unchecked there: no Android test runs a threaded
-  reactor yet (wasmkit_threads_test runs on the Mac and Linux).
+  (WasmKit 0.5.0's #527) 64-bit Android; `canRunThreads` should pass on
+  Android too (WasmKit makes shared memory there), unchecked there: no
+  Android test runs a threaded reactor yet (wasmkit_threads_test runs on
+  the Mac and Linux).
   Windows checks bounds in software and runs no threaded reactor. `WasmKitRuntime.canRunThreads` tries one; a host
   with both builds of its reactor picks the threaded one only then (an
   iPhone's address space may refuse it; nothing here has run on a device).
+- **Single-threaded reactors check bounds in software** (2026-11-19,
+  `WasmKitRuntime.memoryBoundsChecking`): WasmKit checks every access to a
+  memory that isn't shared in software under either mode, so guest code
+  runs as fast (CoreMark, PolyBench and libsodium within noise); guard
+  pages would only add a 4 GiB reservation, and an iPhone grants a process
+  one, which mixed mode's native code needs (MixedWasmKitRuntime keeps
+  `.mprotect`). Such a memory moves when it grows: host code reaches guest
+  memory through WasmKit's scoped accessors only, never a pointer kept
+  across calls. It grows by `realloc` (swiftwasm/WasmKit#535, in the pinned
+  commit; 0.5.0 copied the whole memory on every `memory.grow`, quadratic). `ISO_WASMKIT_BOUNDS=
+  mprotect|software` picks one mode for every reactor, for comparing.
 
 ## Apple apps compiled against Isomer (0.32)
 
