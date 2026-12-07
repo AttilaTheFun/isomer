@@ -198,6 +198,11 @@ public protocol WasmLinkEngine: AnyObject {
     func appendToTable(_ function: Function) throws -> UInt32
 
     func mainFunction(named name: String) -> Function?
+    /// The main module's function a table slot holds for `name` (a side
+    /// module takes its address): `mainFunction`'s unless the engine calls
+    /// the function another way (mixed mode routes a call, but a slot keeps
+    /// the function itself, which native code calls through the table).
+    func mainTableFunction(named name: String) -> Function?
     func mainGlobal(named name: String) -> Global?
     func function(named name: String, in instance: Instance) -> Function?
     func global(named name: String, in instance: Instance) -> Global?
@@ -215,6 +220,7 @@ public protocol WasmLinkEngine: AnyObject {
 }
 
 extension WasmLinkEngine {
+    public func mainTableFunction(named name: String) -> Function? { mainFunction(named: name) }
     public func didInstantiate(_ module: WasmSideModuleLinker<Self>.Loaded) throws {}
 }
 
@@ -367,7 +373,7 @@ public final class WasmSideModuleLinker<Engine: WasmLinkEngine> {
     /// time a GOT entry names it.
     func functionSlot(_ name: String) throws -> UInt32? {
         if let slot = functionSlots[name] { return slot }
-        guard let function = function(named: name) else { return nil }
+        guard let function = engine.mainTableFunction(named: name) ?? function(named: name) else { return nil }
         let slot = try engine.appendToTable(function)
         functionSlots[name] = slot
         return slot

@@ -252,6 +252,9 @@ final class MixedLinkMain: WasmLinkMain {
         return inner.function(named: name)
     }
 
+    /// A slot holds the runtime's function itself: native code calls it
+    /// through the table natively, where a routed wrapper would cross twice.
+    func tableFunction(named name: String) -> Function? { inner.function(named: name) }
     func global(named name: String) -> Global? { inner.global(named: name) }
     func didInstantiate(_ module: WasmDynamicLinker.LoadedModule) throws {
         if bridge.nativeEnabled { bridge.mirror() }
