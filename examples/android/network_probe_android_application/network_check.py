@@ -107,6 +107,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):
                 return self.answer(200, gzip.compress(plain), [("Content-Encoding", "gzip"), ("Content-Type", "text/plain")])
             return self.answer(200, plain, [("Content-Type", "text/plain")])
+        if path == "/drip":
+            # Three parts 400 ms apart and no length: a body read as it arrives.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            for n in range(3):
+                time.sleep(0.4)
+                self.wfile.write(f"part {n};".encode())
+                self.wfile.flush()
+            self.close_connection = True
+            return
         if path == "/large":
             return self.answer(200, bytes(i % 251 for i in range(1_000_000)), [("Content-Type", "application/octet-stream")])
         if path == "/report":
