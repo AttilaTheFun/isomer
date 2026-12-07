@@ -359,7 +359,7 @@ if has linux; then
     cd "$root"
     # The Linux wasm cell too (the Linux Playground links it; nothing
     # here does), and mixed mode on Linux (its thread on corelibs Foundation).
-    bazel build //swift_gpu/linux:gl_backend_test //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
+    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
     results+=($?)
     # And the checks built for wasm, each a WASI command run in headless
     # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,

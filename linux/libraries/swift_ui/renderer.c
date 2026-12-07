@@ -575,8 +575,8 @@ void iso_frame_wait(void) {
 // Frame lifecycle
 // ---------------------------------------------------------------------------
 
-// The runtime's frame lifecycle now runs through SwiftGPU (GLGPUDevice
-// begins/clears; iso_end_frame below evicts + swaps). The per-frame state
+// The runtime's frame lifecycle now runs through SwiftGPU (Metal over
+// OpenGL ES 3.1 draws the frame; iso_end_frame below evicts + swaps). The per-frame state
 // for this file's own host-view drawing moved into iso_host_sync_begin.
 
 // A PNG of RGB rows, top to bottom, uncompressed (zlib's stored blocks): a

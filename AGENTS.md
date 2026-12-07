@@ -591,13 +591,14 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   Windows (DirectXGPUDevice over D3D11; the host rasterizes via
   DirectWrite / offscreen D2D / a CPU Gaussian shadow / WIC, and keeps its
   native widget layer — EDIT overlay, Win32 picker/webview children) and
-  Linux (GLGPUDevice over the host's core-3.3 SDL context; SDL2_ttf / CPU /
+  Linux (Metal's device over Isomer's Metal on the host's OpenGL ES 3.1
+  SDL context, swift_gpu/gles; SDL2_ttf / CPU /
   stb rasters; the C renderer keeps its mini GL pipeline solely for the
   drawn control cards + popups) are migrated too — all five
   reimplementation platforms render through the one SwiftGPURenderer.
   Backend pixel checks: swift_gpu's directx_backend_check (Windows) /
-  gl_backend_check (Linux, EGL pbuffer; under WSL run with the swift.org
-  runtime on LD_LIBRARY_PATH).
+  //swift_gpu/gles/tests:gles_swift_gpu_check (Linux, headless EGL with
+  EGL_PLATFORM=surfaceless; Mesa's llvmpipe will do).
 
 ## Toolchain (MODULE.bazel is heavily commented; read it)
 

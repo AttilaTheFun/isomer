@@ -51,8 +51,8 @@ int iso_pump_events(int timeout_ms);
 void iso_frame_wait(void);
 
 // --- Frame lifecycle ----------------------------------------------------
-// The runtime draws through SwiftGPU (GLGPUDevice clears/draws); the host
-// presents. iso_end_frame evicts stale text textures and swaps buffers.
+// The runtime draws through SwiftGPU (Metal over OpenGL ES 3.1, its frame
+// copied into the window as the tree is drawn); the host presents. iso_end_frame evicts stale text textures and swaps buffers.
 
 void iso_end_frame(void);
 
