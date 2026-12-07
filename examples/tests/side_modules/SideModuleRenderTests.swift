@@ -109,6 +109,58 @@ final class SideModuleRenderTests: XCTestCase {
         XCTAssertTrue(stream == reactor.stream, "the render streams differ")
     }
 
+    /// Two features in one runtime (docs/roadmap.md, "a root per feature"):
+    /// the Storybook's and the corpus' side modules over the Storybook's
+    /// runtime module, each started as a root of its own. Each draws under
+    /// its handle (root 0 draws nothing), a tap in one draws only it, and
+    /// one stopped and started again reuses its loaded module.
+    func testTwoFeaturesShareOneRuntime() throws {
+        let runtime = WasmKitRuntime()
+        var trees: [Int32: [UInt8]] = [:]
+        var rootFrames = 0
+        var imports = WasmHostImports(
+            onRenderTree: { _ in rootFrames += 1 }, onLog: { _ in }, epochMillis: { 1.7e12 }, onScheduleRender: {})
+        imports.onFeatureTree = { handle, bytes in trees[handle, default: []] += bytes }
+        try runtime.launch(wasm: try artifact("tests/side_modules/storybook_runtime.wasm"), hostImports: imports)
+        let storybookModule = try artifact("tests/side_modules/storybook_side.wasm")
+        let corpusModule = try artifact("tests/side_modules/corpus_side.wasm")
+
+        let storybook = try runtime.startFeature(sideModule: storybookModule, width: 1024, height: 768)
+        let corpus = try runtime.startFeature(sideModule: corpusModule, width: 390, height: 844)
+        XCTAssertNotEqual(storybook, corpus)
+        XCTAssertEqual(runtime.sideModulesLoaded, 2)
+        _ = try runtime.call("iso_hot_feature_render", [.i32(storybook)])
+        _ = try runtime.call("iso_hot_feature_render", [.i32(corpus)])
+        let storybookTree = trees[storybook, default: []]
+        let corpusTree = trees[corpus, default: []]
+        XCTAssertFalse(storybookTree.isEmpty, "the Storybook drew under its handle")
+        XCTAssertFalse(corpusTree.isEmpty, "the corpus drew under its handle")
+        XCTAssertNotEqual(storybookTree, corpusTree)
+        XCTAssertEqual(rootFrames, 0, "root 0 drew nothing")
+
+        // A tap in the Storybook: a frame for it, none for the corpus.
+        let id = try XCTUnwrap(TapTargets.ids(storybookTree).first, "no tap target in the Storybook's frame")
+        let idBytes = Array(id.utf8)
+        let idPointer = try runtime.call("iso_hot_alloc", [.i32(Int32(idBytes.count))])?.u32Value ?? 0
+        runtime.writeBytes(idPointer, idBytes)
+        let valuePointer = try runtime.call("iso_hot_alloc", [.i32(1)])?.u32Value ?? 0
+        _ = try runtime.call("iso_hot_feature_event", [
+            .i32(storybook), .i32(Int32(bitPattern: idPointer)), .i32(Int32(idBytes.count)),
+            .i32(Int32(bitPattern: valuePointer)), .i32(0),
+        ])
+        _ = try runtime.call("iso_hot_feature_render", [.i32(storybook)])
+        XCTAssertGreaterThan(trees[storybook, default: []].count, storybookTree.count, "the tap drew the Storybook")
+        XCTAssertEqual(trees[corpus, default: []].count, corpusTree.count, "and not the corpus")
+
+        // Stopped and started again: its module reused, not loaded twice.
+        runtime.stopFeature(storybook)
+        let again = try runtime.startFeature(sideModule: storybookModule, width: 1024, height: 768)
+        XCTAssertNotEqual(again, storybook)
+        XCTAssertEqual(runtime.sideModulesLoaded, 2, "the Storybook's module was loaded again")
+        _ = try runtime.call("iso_hot_feature_render", [.i32(again)])
+        XCTAssertFalse(trees[again, default: []].isEmpty, "the Storybook drew again under its new handle")
+    }
+
     /// A side module naming another runtime build, or loaded with none
     /// given, is refused (a side module binds to its runtime's exact build).
     func testSideModuleOfAnotherRuntimeIsRefused() throws {

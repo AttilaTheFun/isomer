@@ -270,6 +270,10 @@ public final class JSCRuntime: WasmRuntime {
                 },
                 epoch_millis: () => __isoEpochMillis(),
                 schedule_render: () => __isoScheduleRender(),
+                // A root per feature's (a runtime module imports them);
+                // this engine starts no feature.
+                render_tree_for: () => {},
+                schedule_render_for: () => {},
                 platform_command: (kp, kl, vp, vl) => {
                     __isoPlatformCommand(Array.from(new Uint8Array(memory.buffer, kp, kl)),
                                          Array.from(new Uint8Array(memory.buffer, vp, vl)));

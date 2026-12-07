@@ -449,6 +449,56 @@ public final class WasmKitRuntime: WasmRuntime {
         }
     }
 
+    /// Feature side modules loaded, by their bytes: one opened again
+    /// (a page shown anew) reuses its module, not a second copy of it.
+    private var featureModules: [[UInt8]: UInt32] = [:]
+
+    /// Starts a feature in this runtime (docs/roadmap.md, "a root per
+    /// feature"): `wasm`, a side module, loaded over the launched runtime
+    /// module (or the one already loaded from the same bytes), and its entry
+    /// run in a root of its own at `width` × `height` points. Answers the
+    /// feature's handle: its frames come to `onFeatureTree` under it, and
+    /// the `iso_hot_feature_*` exports take it.
+    public func startFeature(sideModule wasm: [UInt8], width: Double, height: Double) throws -> Int32 {
+        guard let instance, let store else {
+            throw WasmKitRuntimeError.launchFailed("startFeature before launch")
+        }
+        let entry: UInt32
+        if let known = featureModules[wasm] {
+            entry = known
+        } else {
+            let linker = try self.linker ?? WasmDynamicLinker(main: instance, store: store)
+            self.linker = linker
+            lateSymbols.linker = linker
+            let module: WasmDynamicLinker.LoadedModule
+            do {
+                module = try linker.load(wasm)
+            } catch {
+                throw WasmKitRuntimeError.launchFailed("side module: \(error)")
+            }
+            guard let slot = try linker.tableSlot(for: "__main_argc_argv", in: module) else {
+                throw WasmKitRuntimeError.launchFailed("the side module has no entry (__main_argc_argv)")
+            }
+            entry = slot
+            featureModules[wasm] = slot
+        }
+        let handle = try call("iso_hot_feature_start", [.i32(Int32(bitPattern: entry)), .f64(width), .f64(height)])
+        guard let handle = handle?.i32Value, handle != 0 else {
+            throw WasmKitRuntimeError.launchFailed("the feature didn't start")
+        }
+        return handle
+    }
+
+    /// How many side modules are loaded (a feature's started again reuses
+    /// its own).
+    public var sideModulesLoaded: Int { linker?.loaded.count ?? 0 }
+
+    /// Stops feature `handle`: its root goes; its module stays, for the
+    /// same feature started again.
+    public func stopFeature(_ handle: Int32) {
+        _ = try? call("iso_hot_feature_stop", [.i32(handle)])
+    }
+
     /// The guest's environment and preopened directories: the host's ISO_*
     /// variables, /tmp, and (with a home directory) /home/app.
     private func makeWASI() throws -> WASIBridgeToHost {
@@ -789,6 +839,19 @@ private final class Bindings: @unchecked Sendable {
             let bytes = try Self.read(caller, args[0], args[1])
             IsomerTypingSignposts.event("tree-delivered", "frame", self.framesDelivered.add(), bytes: bytes.count)
             _ = onMain(wait: false, ()) { [weak runtime] in runtime?.treeDelivered(bytes) }
+            return []
+        }
+        define("iso_hot", "render_tree_for") { [self] caller, args in
+            let handle = Int32(bitPattern: args[0].i32)
+            let bytes = try Self.read(caller, args[1], args[2])
+            let hostImports = self.hostImports
+            _ = onMain(wait: false, ()) { hostImports.onFeatureTree(handle, bytes) }
+            return []
+        }
+        define("iso_hot", "schedule_render_for") { [self] _, args in
+            let handle = Int32(bitPattern: args[0].i32)
+            let hostImports = self.hostImports
+            _ = onMain(wait: false, ()) { hostImports.onFeatureScheduleRender(handle) }
             return []
         }
         define("iso_hot", "log") { [self] caller, args in
