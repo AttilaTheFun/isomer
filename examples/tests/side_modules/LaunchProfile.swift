@@ -158,6 +158,32 @@ final class LaunchProfile: XCTestCase {
         try profile.report().write(toFile: outputs + "/first_build_profile.txt", atomically: true, encoding: .utf8)
     }
 
+    /// The runtime module's functions mixed mode's first build runs
+    /// interpreted (the native part bypasses the interpreter, so the profile
+    /// is what the native set misses), to the test's outputs.
+    func testTheFirstBuildsInterpretedFunctionsInMixedMode() throws {
+        let runtimeModule = try artifact("tests/side_modules/storybook_runtime.wasm")
+        let side = try artifact("tests/side_modules/storybook_side.wasm")
+        let native = MixedNativePart(
+            shim: try artifact("tests/side_modules/storybook_native_generated/shim.wasm"),
+            slots: try text("tests/side_modules/storybook_native_generated/slots.txt"),
+            routed: Set(try text("tests/side_modules/storybook_routed.txt").split(separator: "\n").map(String.init)))
+        let mixed = MixedWasmKitRuntime(native: native)
+        defer { mixed.release() }
+        let profile = WasmKitFunctionProfile()
+        mixed.profile = profile
+        try mixed.launch(wasm: runtimeModule, hostImports: imports())
+        try mixed.loadSideModule(wasm: side)
+        _ = try mixed.call("iso_hot_start", [.f64(1024), .f64(768)])
+        let deadline = Date(timeIntervalSinceNow: 60)
+        repeat {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.0005))
+        } while !mixed.isIdle && Date() < deadline
+        XCTAssertTrue(mixed.isNative)
+        let outputs = ProcessInfo.processInfo.environment["TEST_UNDECLARED_OUTPUTS_DIR"] ?? NSTemporaryDirectory()
+        try profile.report().write(toFile: outputs + "/mixed_first_build_interpreted.txt", atomically: true, encoding: .utf8)
+    }
+
     /// The runtime module's `_initialize` (and its dependencies' registers),
     /// profiled function by function: what runs at a launch before the
     /// feature does.
