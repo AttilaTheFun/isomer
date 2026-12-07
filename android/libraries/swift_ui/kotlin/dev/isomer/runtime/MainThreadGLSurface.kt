@@ -99,22 +99,52 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
     private fun makeCurrent(): Boolean =
         glSurface != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, glSurface, glSurface, glContext)
 
-    /** RGBA8, no depth or stencil, OpenGL ES 2 (as the GLSurfaceView had). */
+    /**
+     * RGBA8, no depth or stencil, OpenGL ES 3.1: what Isomer's Metal draws
+     * through. A device without it (API 23 allows OpenGL ES 2 or 3.0) gets
+     * OpenGL ES 2, which the renderer's fallback draws with.
+     */
     private fun createContext() {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val version = IntArray(2)
         EGL14.eglInitialize(display, version, 0, version, 1)
+        if (!createContext(EGL_OPENGL_ES3_BIT, 3, 1)) createContext(EGL14.EGL_OPENGL_ES2_BIT, 2, 0)
+        contextGeneration += 1
+    }
+
+    private fun createContext(renderableType: Int, major: Int, minor: Int): Boolean {
         val attributes = intArrayOf(
             EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_DEPTH_SIZE, 0, EGL14.EGL_STENCIL_SIZE, 0,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_NONE,
+            EGL14.EGL_RENDERABLE_TYPE, renderableType, EGL14.EGL_NONE,
         )
         val configs = arrayOfNulls<EGLConfig>(1)
         val count = IntArray(1)
-        EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0)
+        if (!EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) || count[0] == 0) return false
+        val contextAttributes =
+            if (minor > 0) {
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, major, EGL_CONTEXT_MINOR_VERSION, minor, EGL14.EGL_NONE)
+            } else {
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, major, EGL14.EGL_NONE)
+            }
+        val created = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttributes, 0)
+        if (created == null || created == EGL14.EGL_NO_CONTEXT) return false
         config = configs[0]
-        glContext = EGL14.eglCreateContext(
-            display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
-        )
+        glContext = created
+        return true
+    }
+
+    companion object {
+        /**
+         * Bumped for each context made (a new view's): the renderer's
+         * devices are made again for a new one, even one EGL gives the
+         * pointer of a destroyed one (UIRenderer passes it to Swift).
+         */
+        @Volatile var contextGeneration = 0
+            private set
+
+        /** EGL_KHR_create_context's (EGL 1.5's) names, which EGL14 lacks. */
+        private const val EGL_OPENGL_ES3_BIT = 0x40
+        private const val EGL_CONTEXT_MINOR_VERSION = 0x30FB
     }
 }

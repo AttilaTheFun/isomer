@@ -41,12 +41,17 @@ package protocol SwiftGPURendererSurface: AnyObject {
     /// so the host's drawing lands on top; `endFrame` then only shows it.
     func finishDrawing()
     var device: GPUDevice { get }
+    /// Changes when `device` is a new one (the GL context was made again,
+    /// on Android): the renderer's cached textures were the old device's,
+    /// and are made again.
+    var deviceGeneration: Int { get }
     /// Device pixels per logical point (for scissor rects).
     var displayScale: Double { get }
 }
 
 extension SwiftGPURendererSurface {
     package func finishDrawing() {}
+    package var deviceGeneration: Int { 0 }
 }
 
 package final class SwiftGPURenderer: HostBridge, TreeRenderer {
@@ -93,6 +98,8 @@ package final class SwiftGPURenderer: HostBridge, TreeRenderer {
     // the order they were made had such a frame rasterize every one again,
     // every frame.
     private var rasterCache: [RasterKey: CachedRaster] = [:]
+    /// The surface's device the cache's textures are from.
+    private var deviceGeneration = 0
     private let rasterBudget = 512
     private var frameNumber = 0
 
@@ -111,6 +118,12 @@ package final class SwiftGPURenderer: HostBridge, TreeRenderer {
 
     public func beginFrame(width: Double, height: Double) {
         frameNumber &+= 1
+        // A new device: the cached rasters' textures were the old one's (in
+        // a GL context that's gone, so not destroyed), made again as drawn.
+        if surface.deviceGeneration != deviceGeneration {
+            deviceGeneration = surface.deviceGeneration
+            rasterCache = [:]
+        }
         frameWidth = width
         frameHeight = height
         transformStack = []

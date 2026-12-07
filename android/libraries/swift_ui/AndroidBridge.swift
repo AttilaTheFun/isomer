@@ -109,23 +109,81 @@ package enum _AndroidBridgeCalls {
 func _application_main() -> Int32
 
 #if canImport(SwiftGPU)
-/// The SwiftGPU surface for Android: swift_gpu's GLES device, driven on
-/// the main thread (frames render inside nativeRender).
+/// The SwiftGPU surface for Android, driven on the main thread (frames
+/// render inside nativeRender): swift_gpu's Metal device over Isomer's Metal
+/// on OpenGL ES 3.1 (MetalWindowSurface), its frame copied into the window
+/// as the tree is drawn; on a device without OpenGL ES 3.1 (API 23 allows
+/// one: MainThreadGLSurface then made an OpenGL ES 2 context), swift_gpu's
+/// OpenGL ES 2 device, drawing into the window directly.
+///
+/// The devices are the current GL context's. MainThreadGLSurface keeps its
+/// context while its window's surface comes and goes (pause and resume),
+/// but a new view (an activity made again: a rotation) has a context of its
+/// own, maybe of another version: the surface notices (`checkContext`) and
+/// makes its devices again for it, and the renderer its textures.
 final class GLESRendererSurface: SwiftGPURendererSurface {
-    let gpuDevice = GLESGPUDevice()
     var displayScale: Double = 1
     var widthPx = 0
     var heightPx = 0
-    var device: GPUDevice { gpuDevice }
+    /// Metal's surface; nil on OpenGL ES 2.
+    private var window: MetalWindowSurface?
+    /// The OpenGL ES 2 device, where there is no OpenGL ES 3.1.
+    private var es2: GLESGPUDevice?
+    /// The GL context the devices are for, and its number.
+    private var context: UnsafeMutableRawPointer?
+    private var contextGeneration = 0
+    private(set) var deviceGeneration = 0
+    var device: GPUDevice { window?.device ?? es2! }
+    /// What `nativeStart` reports (the System screen, logs).
+    var backendName: String { window != nil ? "Metal (OpenGL ES 3.1)" : "OpenGL ES 2" }
+
+    /// Its GL context must be current.
+    init() {
+        makeDevices()
+    }
+
+    /// The devices for the current context: Metal's where it is OpenGL ES
+    /// 3.1 or later, else the OpenGL ES 2 device.
+    private func makeDevices() {
+        context = _eglGetCurrentContext()
+        contextGeneration = glContextGeneration
+        window = MetalWindowSurface {
+            surfaceWidthPx > 0 && surfaceHeightPx > 0 ? (surfaceWidthPx, surfaceHeightPx) : nil
+        }
+        es2 = window == nil ? GLESGPUDevice() : nil
+    }
+
+    /// The current context isn't the devices' (a new view's): they are made
+    /// again for it, and the renderer drops its textures (`deviceGeneration`).
+    func checkContext() {
+        let current = _eglGetCurrentContext()
+        guard current != nil, current != context || glContextGeneration != contextGeneration else { return }
+        makeDevices()
+        deviceGeneration += 1
+        androidLog("SwiftGPU: a new GL context, on \(backendName)")
+    }
 
     func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        gpuDevice.beginFrame(widthPx: widthPx, heightPx: heightPx, clear: clear)
+        checkContext()
+        if let window { return window.beginFrame(clear: clear) }
+        return es2?.beginFrame(widthPx: widthPx, heightPx: heightPx, clear: clear)
+    }
+
+    func finishDrawing() {
+        window?.present()
     }
 
     func endFrame() {
-        gpuDevice.endFrame()
+        if let window {
+            window.present()
+        } else {
+            es2?.endFrame()
+        }
     }
 }
+
+@_extern(c, "eglGetCurrentContext")
+private func _eglGetCurrentContext() -> UnsafeMutableRawPointer?
 
 nonisolated(unsafe) var gpuSurface: GLESRendererSurface?
 #endif
@@ -135,10 +193,14 @@ nonisolated(unsafe) var gpuSurface: GLESRendererSurface?
 nonisolated(unsafe) var surfaceWidthPx = 0
 nonisolated(unsafe) var surfaceHeightPx = 0
 nonisolated(unsafe) var surfaceDensity = 1.0
+/// The GL context MainThreadGLSurface made last, by number: a new one is
+/// new even when EGL gives it a destroyed one's pointer.
+nonisolated(unsafe) var glContextGeneration = 0
 
 /// The GL surface's device-pixel size + density, for the SwiftGPU renderer.
 @ExportedFunction
-package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Double) {
+package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Double, contextGeneration: Int32) {
+    glContextGeneration = Int(contextGeneration)
     surfaceWidthPx = Int(widthPx)
     surfaceHeightPx = Int(heightPx)
     surfaceDensity = density
@@ -147,7 +209,7 @@ package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Doub
         surface.widthPx = surfaceWidthPx
         surface.heightPx = surfaceHeightPx
         surface.displayScale = surfaceDensity
-        surface.gpuDevice.contextLost() // fresh EGL context
+        surface.checkContext()
     }
     #endif
 }
@@ -343,6 +405,7 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         gpuSurface = surface
         let gpuRenderer = SwiftGPURenderer(services: AndroidHostBridge(), surface: surface)
         _boundRendererName = "SwiftGPU"
+        androidLog("SwiftGPU on \(surface.backendName)")
         Renderer.bind(gpuRenderer)
         #if canImport(SwiftMap)
         Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
