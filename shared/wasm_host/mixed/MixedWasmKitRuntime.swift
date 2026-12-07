@@ -70,8 +70,7 @@ public struct MixedNativePart: Sendable {
     public var shim: [UInt8]
     public var slots: String
     /// The runtime functions a feature calls natively, when `routesAll` is
-    /// off; with it, a feature calls every runtime function the native part
-    /// has natively, and this is unused.
+    /// off (a narrower set than the build's, to compare); with it, unused.
     public var routed: Set<String>
     /// A feature's calls into the runtime go native wherever the native
     /// part has the function (the default): code a feature reaches through
@@ -79,6 +78,12 @@ public struct MixedNativePart: Sendable {
     /// part's copies of it unused. Routing every such call made the
     /// Storybook's first build 4× faster (127 to 32 ms) and its taps as
     /// much (docs/side_modules.md, "Mixed mode").
+    ///
+    /// It can't disagree with the build: the native part exports only the
+    /// entry points and what `wasm_mixed_native` routed (its `routed` list,
+    /// or with `route_exports` everything the runtime exports), so the build
+    /// decides which calls go native and this only lets them. A native part
+    /// built with a `routed` list routes that list, as before.
     public var routesAll: Bool
 
     public init(shim: [UInt8], slots: String, routed: Set<String> = [], routesAll: Bool = true) {

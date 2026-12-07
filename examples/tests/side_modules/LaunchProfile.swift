@@ -49,6 +49,8 @@ final class LaunchProfile: XCTestCase {
     func profile(_ label: String, _ launch: () throws -> [(step: String, milliseconds: Double)]) throws {
         var byStep: [String: [Double]] = [:]
         var order: [String] = []
+        WasmLaunchSteps.isRecording = true
+        defer { WasmLaunchSteps.isRecording = false }
         for run in 1...runs {
             WasmKitModules.forget()
             _ = WasmLaunchSteps.take()
