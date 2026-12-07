@@ -64,17 +64,28 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    checks pass there. A GPU whose vertex shaders can't read storage buffers
    (OpenGL ES 3.1 allows none) gets them as uniform blocks where their layout
    allows, and says so where it doesn't.
-3. **MetalRenderer.** SwiftGPU's Metal device and `SwiftGPURenderer` become
-   one `MetalRenderer` over an `MTLDevice` and a drawable: `MTKView` or a
-   `CAMetalLayer` on Apple's platforms, `IsomerMetalLayer` off them. The web,
-   Apple's GPU tree view, Android and Linux move to it, with the same
-   pictures as before, and SwiftGPU's OpenGL devices are deleted.
-4. **Everything else off SwiftGPU.** SwiftMap's scene renderer and the
-   Playground's GPU reactor (whose wasm guest calls OpenGL ES through
-   imports today) move to Metal.
-5. **DirectX.** An HLSL generator and a Direct3D backend; Windows moves to
-   MetalRenderer, and swift_gpu is deleted. Until then Windows keeps
-   SwiftGPU's Direct3D 11 device.
+3. **Android and Linux on Metal.** SwiftGPU's Metal device, already the
+   web's and Apple's, runs over Isomer's Metal on OpenGL ES 3.1
+   (`//swift_gpu/gles`, `MetalWindowSurface`), and the Linux host and
+   Android's GPU renderer draw through it, with the same pictures as
+   before. Linux's OpenGL 3.3 device is deleted. Android keeps its OpenGL
+   ES 2 device as the fallback where a device has no OpenGL ES 3.1 (API 23
+   allows one).
+4. **Everything else off SwiftGPU's own devices.** SwiftMap draws through
+   Metal on every platform but Windows: its Android library takes an
+   OpenGL ES 3.1 context with the same fallback. The Playground's GPU
+   reactor, whose wasm guest called OpenGL ES 2 through imports and which
+   no host has run since 0.38, is removed (its last commit is 14ef9b2), and
+   with it `//swift_gpu/android`'s module.
+5. **DirectX, and MetalRenderer.** An HLSL generator and a Direct3D
+   backend, and Windows moves to Metal. Then SwiftGPU's Metal device,
+   `SwiftGPURenderer` and SwiftMap's scene renderer become one
+   `MetalRenderer` over an `MTLDevice` and a drawable (`MTKView` or a
+   `CAMetalLayer` on Apple's platforms, `IsomerMetalLayer` off them), and
+   swift_gpu is deleted. They move together, after Windows, so there is
+   never a second renderer: the renderer hands its device to the map, and
+   Windows (and Android's OpenGL ES 2 fallback) draw through SwiftGPU until
+   then.
 
 After these, as they are needed: capability tiers by backend
 (`supportsFamily`), backends called directly rather than through the

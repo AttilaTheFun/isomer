@@ -9,7 +9,7 @@ rationale and for the consumer-migration steps.
 
 A `DirectXGPUDevice` (+ render pass) conforming to the SwiftGPU API in
 `//swift_gpu/core:GPUDevice.swift`, compiled as the `SwiftGPU` module for
-Windows (mirror `//swift_gpu/apple:swift_gpu` / `//swift_gpu/android:
+Windows (mirror `//swift_gpu/apple:swift_gpu` / `//swift_gpu/gles:
 swift_gpu` — a `swift_library` named `swift_gpu`, `module_name =
 "SwiftGPU"`, srcs = this backend + `//swift_gpu/core:srcs`, constrained
 `target_compatible_with = ["@platforms//os:windows"]`).

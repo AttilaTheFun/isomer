@@ -6,7 +6,10 @@ import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLContext
+import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.log2
 
@@ -118,7 +121,11 @@ class MapSurfaceView(
     }
 
     init {
-        setEGLContextClientVersion(2)
+        // OpenGL ES 3.1, which Isomer's Metal draws the map with; OpenGL ES 2
+        // where the device has no 3.1 (the map draws on SwiftGPU's OpenGL ES 2
+        // device there).
+        setEGLConfigChooser(ConfigChooser())
+        setEGLContextFactory(ContextFactory())
         setRenderer(object : Renderer {
             override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                 // Fresh context: every GL handle is gone; restart the
@@ -152,6 +159,52 @@ class MapSurfaceView(
             }
         })
         renderMode = RENDERMODE_WHEN_DIRTY
+    }
+
+    /**
+     * An RGBA8 config that renders OpenGL ES 3 and 2 (so either context
+     * below can be made on it), else one for OpenGL ES 2.
+     */
+    private class ConfigChooser : GLSurfaceView.EGLConfigChooser {
+        override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig =
+            choose(egl, display, EGL_OPENGL_ES3_BIT or EGL_OPENGL_ES2_BIT)
+                ?: choose(egl, display, EGL_OPENGL_ES2_BIT)
+                ?: throw IllegalStateException("SwiftMap: no OpenGL ES config")
+
+        private fun choose(egl: EGL10, display: EGLDisplay, renderableType: Int): EGLConfig? {
+            val attributes = intArrayOf(
+                EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 0, EGL10.EGL_STENCIL_SIZE, 0,
+                EGL10.EGL_RENDERABLE_TYPE, renderableType, EGL10.EGL_NONE,
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            if (!egl.eglChooseConfig(display, attributes, configs, 1, count) || count[0] == 0) return null
+            return configs[0]
+        }
+    }
+
+    /** An OpenGL ES 3.1 context, else an OpenGL ES 2 one. */
+    private class ContextFactory : GLSurfaceView.EGLContextFactory {
+        override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): EGLContext {
+            val es31 = intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 1, EGL10.EGL_NONE)
+            val context = egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, es31)
+            if (context != null && context != EGL10.EGL_NO_CONTEXT) return context
+            val es2 = intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 2, EGL10.EGL_NONE)
+            return egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, es2)
+        }
+
+        override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
+            egl.eglDestroyContext(display, context)
+        }
+    }
+
+    private companion object {
+        // EGL 1.4's and EGL_KHR_create_context's names, which EGL10 lacks.
+        const val EGL_CONTEXT_CLIENT_VERSION = 0x3098
+        const val EGL_OPENGL_ES2_BIT = 0x4
+        const val EGL_OPENGL_ES3_BIT = 0x40
+        const val EGL_CONTEXT_MINOR_VERSION = 0x30FB
     }
 
     // MARK: gestures — drag pans, pinch zooms about the focal point,

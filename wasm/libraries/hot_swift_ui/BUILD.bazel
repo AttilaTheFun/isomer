@@ -110,6 +110,5 @@ swift_library(
         ("isomer_swift_ui", "//shared/isomer_swift_ui"),
         ("uniform_type_identifiers", "//frameworks/uniform_type_identifiers"),
         ("for_core", "//frameworks:for_core"),
-        ("swift_gpu_android", "//swift_gpu/android:swift_gpu"),
     ]
 ]
