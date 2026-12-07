@@ -430,6 +430,10 @@ public final class MixedWasmKitRuntime: WasmRuntime {
     /// side module builds under native code nearly as deep; WasmKit's default
     /// (512 KiB) ran out in both on the Storybook. Read at `launch`.
     public var stackSize = 2 << 20
+    /// Set before `launch`: the interpreter reports each call of the runtime
+    /// module's functions it runs to it (WasmKitFunctionProfile), which in
+    /// mixed mode are the ones not native: what a native set misses. Slower.
+    public var profile: WasmKitFunctionProfile?
 
     /// How long `launch` waits for a released runtime's hand-over (its
     /// guest finishing what it was doing) before `handOverTimedOut`.
@@ -475,7 +479,7 @@ public final class MixedWasmKitRuntime: WasmRuntime {
         for item in ffi.standardImports() { standard[item.name] = item }
         let guest = MixedGuest(
             thread: thread, lifecycle: lifecycle, native: native, hostImports: hostImports, swiftFFI: standard,
-            stackSize: stackSize)
+            stackSize: stackSize, profile: profile)
         self.guest = guest
         lifecycle.claim(for: guest)
         do {
@@ -626,6 +630,7 @@ final class MixedGuest: @unchecked Sendable {
     let hostImports: WasmHostImports
     let swiftFFI: [String: SwiftFFIImport]
     let stackSize: Int
+    let profile: WasmKitFunctionProfile?
     private var bridge: MixedBridge!
     private var runtime: Instance!
     /// Native code runs (else the guest runs interpreted: see `setUp`).
@@ -640,8 +645,9 @@ final class MixedGuest: @unchecked Sendable {
 
     init(
         thread: MixedEngineThread, lifecycle: MixedLifecycle, native: MixedNativePart, hostImports: WasmHostImports,
-        swiftFFI: [String: SwiftFFIImport], stackSize: Int
+        swiftFFI: [String: SwiftFFIImport], stackSize: Int, profile: WasmKitFunctionProfile? = nil
     ) {
+        self.profile = profile
         self.thread = thread
         self.lifecycle = lifecycle
         self.native = native
@@ -670,10 +676,11 @@ final class MixedGuest: @unchecked Sendable {
     }
 
     func setUp(runtime runtimeBytes: [UInt8]) throws {
+        WasmLaunchSteps.begin()
         var configuration = EngineConfiguration(stackSize: stackSize, memoryBoundsChecking: .mprotect)
         // The features its runtime module was parsed with (WasmKitModules).
         WasmKitModules.useFeatures(in: &configuration)
-        let engine = Engine(configuration: configuration)
+        let engine = Engine(configuration: configuration, interceptor: profile)
         let store = Store(engine: engine)
         let b = MixedBridge(engine: engine, store: store)
         mixedBridge = b
@@ -684,10 +691,13 @@ final class MixedGuest: @unchecked Sendable {
         // Parsed once a process (WasmKitModules): a reload of the same
         // runtime module skips most of its launch.
         let runtimeModule = try WasmKitModules.module(runtimeBytes)
+        WasmLaunchSteps.step("parse (or the cached module)")
         var imports = Imports()
         wasi.link(to: &imports, store: store)
         bindHostImports(for: runtimeModule, into: &imports, store: store)
         let runtime = try runtimeModule.instantiate(store: store, imports: imports)
+        WasmLaunchSteps.step("instantiate")
+        profile?.attach(runtime)
         self.runtime = runtime
         guard let memory = runtime.exports[memory: "memory"],
               let table = runtime.exports[table: "__indirect_function_table"],
@@ -744,13 +754,17 @@ final class MixedGuest: @unchecked Sendable {
             b.mirror()
             b.runtimeSlotLimit = table.count
         }
+        WasmLaunchSteps.step(isNative ? "native part (instantiate, slots, shim)" : "native part (none: interpreted)")
 
         try wasi.initialize(runtime)
+        WasmLaunchSteps.step("_initialize")
         b.linker = WasmDynamicLinker(main: MixedLinkMain(try WasmInstanceLinkMain(runtime), bridge: b, routed: native.routed), store: store)
     }
 
     func loadSideModule(_ bytes: [UInt8]) throws {
+        WasmLaunchSteps.begin()
         try bridge.linker.load(bytes)
+        WasmLaunchSteps.step("side module (its constructors)")
     }
 
     /// Whether the runtime module exports `name` (natively or interpreted).
