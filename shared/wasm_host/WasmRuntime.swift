@@ -243,21 +243,36 @@ extension WasmRuntime {
 
 /// The engines' launch steps, timed, as they run (parse, instantiate,
 /// `_initialize`, a side module's load…): what a profile of a launch reads
-/// (`take()`), on whichever thread the engine ran them. Process-wide.
+/// (`take()`), on whichever thread the engine ran them. Process-wide, and
+/// off until a profile turns it on (`isRecording`): an app's launches record
+/// nothing.
 public enum WasmLaunchSteps {
     private static let lock = NSLock()
+    nonisolated(unsafe) private static var recording = false
     nonisolated(unsafe) private static var steps: [(step: String, milliseconds: Double)] = []
     nonisolated(unsafe) private static var mark = ContinuousClock.now
+
+    /// Whether launches' steps are recorded. Turning it off forgets what was.
+    public static var isRecording: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return recording }
+        set {
+            lock.lock(); defer { lock.unlock() }
+            recording = newValue
+            if !newValue { steps = [] }
+        }
+    }
 
     /// A step's start: the next `step` is timed from here.
     public static func begin() {
         lock.lock(); defer { lock.unlock() }
+        guard recording else { return }
         mark = .now
     }
 
     /// The step that ended now, timed from the last `begin` or `step`.
     public static func step(_ name: String) {
         lock.lock(); defer { lock.unlock() }
+        guard recording else { return }
         let now = ContinuousClock.now
         let (seconds, attoseconds) = (now - mark).components
         steps.append((name, Double(seconds) * 1000 + Double(attoseconds) / 1e15))

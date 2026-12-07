@@ -74,6 +74,25 @@ final class WasmKeyEventTests: XCTestCase {
         XCTAssertTrue(timings.contains("start (off the main thread)"), timings)
     }
 
+    /// A launch records its steps only while a profile has recording on:
+    /// an app's launches keep nothing.
+    func testLaunchStepsAreRecordedOnlyWhenAsked() throws {
+        let wasm = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path("tests/wasm_key_event/key_press.wasm"))))
+        func launch() throws {
+            let imports = WasmHostImports(onRenderTree: { _ in }, onLog: { _ in }, epochMillis: { 1.7e12 }, onScheduleRender: {})
+            try WasmKitRuntime().launch(wasm: wasm, hostImports: imports)
+        }
+        _ = WasmLaunchSteps.take()
+        try launch()
+        XCTAssertTrue(WasmLaunchSteps.take().isEmpty, "a launch recorded steps with recording off")
+        WasmLaunchSteps.isRecording = true
+        defer { WasmLaunchSteps.isRecording = false }
+        try launch()
+        let steps = WasmLaunchSteps.take().map(\.step)
+        XCTAssertTrue(steps.contains("instantiate"), "\(steps)")
+        XCTAssertTrue(steps.contains("_initialize"), "\(steps)")
+    }
+
     /// A launch off the main thread still answers the guest's host calls on
     /// the main thread: what it asks (`host_value`: the runtime's first frame
     /// reads its `env:` settings), what it logs, the frames it delivers and

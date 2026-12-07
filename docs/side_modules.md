@@ -151,7 +151,11 @@ slower than interpreting); the host enters native code at the runtime's entry
 points, native code calls back into the interpreter for the rest and for the
 feature, and a feature's calls into the runtime go native wherever the native
 part has the function ("routed"; from 0.66 all of them by default,
-`MixedNativePart.routesAll`). A call left interpreted keeps all it reaches
+`MixedNativePart.routesAll`). The build decides which those are: the native
+part exports only the entry points and what `wasm_mixed_native` routed (its
+`routed` list, or with `route_exports` every function the runtime exports), so
+a native part built with a `routed` list routes that list, as before, and
+`route_exports` routes them all. A call left interpreted keeps all it reaches
 interpreted, the native part's copies unused: with the Storybook's list of 73
 of its 481 runtime calls routed, its first build took 127 ms and its
 tap-through test 52 s; with all routed, 32 ms and 13 s (Linux, `-c opt`).
