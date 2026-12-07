@@ -65,16 +65,27 @@ public enum MixedRuntimeError: Error, CustomStringConvertible {
 
 /// What the native part needs beside its C, from `wasm_mixed_native`'s
 /// outputs (the app's bundle): the WasmKit shim, the table slots the split
-/// added, and the runtime functions features call natively.
+/// added, and which runtime functions features call natively.
 public struct MixedNativePart: Sendable {
     public var shim: [UInt8]
     public var slots: String
+    /// The runtime functions a feature calls natively, when `routesAll` is
+    /// off; with it, a feature calls every runtime function the native part
+    /// has natively, and this is unused.
     public var routed: Set<String>
+    /// A feature's calls into the runtime go native wherever the native
+    /// part has the function (the default): code a feature reaches through
+    /// a call left interpreted stays interpreted to the bottom, the native
+    /// part's copies of it unused. Routing every such call made the
+    /// Storybook's first build 4× faster (127 to 32 ms) and its taps as
+    /// much (docs/side_modules.md, "Mixed mode").
+    public var routesAll: Bool
 
-    public init(shim: [UInt8], slots: String, routed: Set<String> = []) {
+    public init(shim: [UInt8], slots: String, routed: Set<String> = [], routesAll: Bool = true) {
         self.shim = shim
         self.slots = slots
         self.routed = routed
+        self.routesAll = routesAll
     }
 }
 
@@ -758,7 +769,8 @@ final class MixedGuest: @unchecked Sendable {
 
         try wasi.initialize(runtime)
         WasmLaunchSteps.step("_initialize")
-        b.linker = WasmDynamicLinker(main: MixedLinkMain(try WasmInstanceLinkMain(runtime), bridge: b, routed: native.routed), store: store)
+        b.linker = WasmDynamicLinker(main: MixedLinkMain(
+            try WasmInstanceLinkMain(runtime), bridge: b, routed: native.routesAll ? nil : native.routed), store: store)
     }
 
     func loadSideModule(_ bytes: [UInt8]) throws {

@@ -6,7 +6,8 @@
 // Interpreted code never calls native code; the host enters native code at
 // the runtime's entry points, and native code calls back into the
 // interpreter for the functions it doesn't have (and for side modules').
-// Features call a few heavy runtime functions natively (`routed`).
+// Features call the runtime's functions natively wherever the native part
+// has them (`routed`: all of them, unless a list narrows it).
 //
 // The native part is a C library linked into the app (tools/wasm/
 // mixed.bzl's wasm_mixed_native): one per process, so one bridge at a time.
@@ -211,15 +212,17 @@ final class MixedBridge {
 }
 
 /// Side modules linked over the mixed runtime: the runtime's WasmKit
-/// instance, with the routed functions as native calls and the table
-/// mirrored once a side module has filled its slots.
+/// instance, with the routed functions (all the native part has, when
+/// `routed` is nil) as native calls and the table mirrored once a side
+/// module has filled its slots.
 final class MixedLinkMain: WasmLinkMain {
     let inner: WasmInstanceLinkMain
     let bridge: MixedBridge
-    /// Runtime functions a feature calls natively (one crossing a call).
-    let routed: Set<String>
+    /// Runtime functions a feature calls natively (one crossing a call); nil:
+    /// every one the native part has.
+    let routed: Set<String>?
 
-    init(_ inner: WasmInstanceLinkMain, bridge: MixedBridge, routed: Set<String>) {
+    init(_ inner: WasmInstanceLinkMain, bridge: MixedBridge, routed: Set<String>?) {
         self.inner = inner
         self.bridge = bridge
         self.routed = routed
@@ -231,7 +234,7 @@ final class MixedLinkMain: WasmLinkMain {
     func allocate(size: Int, alignment: Int) throws -> UInt32 { try inner.allocate(size: size, alignment: alignment) }
 
     func function(named name: String) -> Function? {
-        if bridge.nativeEnabled, routed.contains(name), let index = bridge.nativeExports[name] {
+        if bridge.nativeEnabled, routed?.contains(name) ?? true, let index = bridge.nativeExports[name] {
             let b = bridge
             let type = b.signatures[Int(iso_mixed_export_sig(index))]
             let resultType = type.results.first
