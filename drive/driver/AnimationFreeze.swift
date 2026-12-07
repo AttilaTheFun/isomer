@@ -33,8 +33,8 @@ enum AnimationFreeze {
     #endif
 
     /// How long what is under way may take to finish before the picture
-    /// stops it where it is.
-    static let settleLimit: TimeInterval = 2
+    /// stops it where it is, in seconds.
+    static let settleLimit: Double = 2
 
     /// Holds the app's windows still.
     static func freeze() {
