@@ -41,6 +41,12 @@ private final class WasmKitEngine {
     /// The runtime module side-module bundles run over: its name and source.
     var runtimeModule: (name: String, source: WasmModuleSource)?
     var running: WasmFeatureRuntime?
+    /// A launch off the main thread is under way (`launchOffMain`): the
+    /// app's calls into the guest that arrive meanwhile (an async
+    /// dependency's answer, `wasmKitCall`) wait in `heldCalls` for the
+    /// feature, then run in order.
+    var launching = false
+    var heldCalls: [(WasmFeatureRuntime) -> Void] = []
 
     init(host: any WasmKitHost) { self.host = host }
 
@@ -154,13 +160,18 @@ private func launchOffMain(
     let core = makeCore(
         engine: engine, ffiPrefix: ffiPrefix, homeDirectory: homeDirectory, bundleIdentifier: bundleIdentifier,
         width: width, height: height, dark: dark)
+    engine.launching = true
     await core.loadOffMain(bundle: bundle)
+    engine.launching = false
+    let held = engine.heldCalls
+    engine.heldCalls = []
     guard WasmKitEngine.engines[handle] === engine else {
         core.forceShutdown()
         return "destroyed"
     }
     guard core.engineRuntime != nil else { return core.status }
     engine.running = core
+    for call in held { call(core) }
     return ""
 }
 
@@ -265,34 +276,48 @@ public func wasmKitKeyEvent(handle: Int, id: String, value: String) -> Bool {
 /// The app's export `name` called with `scalars` (little-endian Int32s) and,
 /// when `payload` is not empty, the payload staged in the guest's memory as a
 /// trailing (pointer, length): how an async dependency answers
-/// (`swift_ffi_async_resume`). Then a frame.
+/// (`swift_ffi_async_resume`). Then a frame. While a launch off the main
+/// thread is under way it waits for the feature (`heldCalls`): an answer to a
+/// request the guest made as it started would otherwise be lost.
 @ExportedFunction(namespace: "wasm_engine")
 public func wasmKitCall(handle: Int, name: String, scalars: [UInt8], payload: [UInt8]) {
     MainActor.assumeIsolated {
-        guard let core = WasmKitEngine.engines[handle]?.running, let runtime = core.engineRuntime else { return }
-        var arguments: [WasmScalar] = []
-        var offset = 0
-        while offset + 4 <= scalars.count {
-            var word: UInt32 = 0
-            for byte in 0..<4 { word |= UInt32(scalars[offset + byte]) << UInt32(8 * byte) }
-            arguments.append(.i32(Int32(bitPattern: word)))
-            offset += 4
+        guard let engine = WasmKitEngine.engines[handle] else { return }
+        if let core = engine.running {
+            call(core, name: name, scalars: scalars, payload: payload, host: engine.host)
+        } else if engine.launching {
+            engine.heldCalls.append { core in call(core, name: name, scalars: scalars, payload: payload, host: engine.host) }
         }
-        do {
-            if !payload.isEmpty {
-                let pointer = try runtime.call("swift_ffi_alloc", [.i32(Int32(payload.count))])?.u32Value ?? 0
-                runtime.writeBytes(pointer, payload)
-                arguments += [.i32(Int32(bitPattern: pointer)), .i32(Int32(payload.count))]
-            } else {
-                arguments += [.i32(0), .i32(0)]
-            }
-            try runtime.call(name, arguments)
-        } catch {
-            WasmKitEngine.engines[handle]?.host.log(message: "[wasmkit] \(name): \(error)")
-        }
-        runtime.pumpGuestJobs()
-        core.render()
     }
+}
+
+/// The app's export `name` called in `core`'s guest (see `wasmKitCall`), then
+/// its jobs run and a frame.
+@MainActor
+private func call(_ core: WasmFeatureRuntime, name: String, scalars: [UInt8], payload: [UInt8], host: any WasmKitHost) {
+    guard let runtime = core.engineRuntime else { return }
+    var arguments: [WasmScalar] = []
+    var offset = 0
+    while offset + 4 <= scalars.count {
+        var word: UInt32 = 0
+        for byte in 0..<4 { word |= UInt32(scalars[offset + byte]) << UInt32(8 * byte) }
+        arguments.append(.i32(Int32(bitPattern: word)))
+        offset += 4
+    }
+    do {
+        if !payload.isEmpty {
+            let pointer = try runtime.call("swift_ffi_alloc", [.i32(Int32(payload.count))])?.u32Value ?? 0
+            runtime.writeBytes(pointer, payload)
+            arguments += [.i32(Int32(bitPattern: pointer)), .i32(Int32(payload.count))]
+        } else {
+            arguments += [.i32(0), .i32(0)]
+        }
+        try runtime.call(name, arguments)
+    } catch {
+        host.log(message: "[wasmkit] \(name): \(error)")
+    }
+    runtime.pumpGuestJobs()
+    core.render()
 }
 
 /// Tears the reactor down; the handle is gone.
