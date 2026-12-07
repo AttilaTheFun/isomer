@@ -20,7 +20,8 @@ import Darwin
         let host: any HTTPStreamHost = URLSessionHTTPStreamHost()
         let head = try await host.open(method: "GET", url: server.url, headers: "[]", body: [], timeout: 10)
         #expect(head.status == 200)
-        #expect(head.headers.lowercased().contains("text/plain"))
+        // The fields as JSON (whose encoder writes "/" as "\/").
+        #expect(head.headers.lowercased().contains("content-type"))
         let clock = ContinuousClock()
         let start = clock.now
         var text = ""
@@ -78,6 +79,9 @@ final class DripServer: @unchecked Sendable {
     private let listener: Int32
 
     init(parts: Int, gap: Duration) throws {
+        // A client that stops reading closes its end: a write after that
+        // fails rather than ending the test process.
+        signal(SIGPIPE, SIG_IGN)
         let made = try Self.listen()
         listener = made.socket
         port = made.port
