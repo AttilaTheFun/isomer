@@ -670,6 +670,7 @@ final class MixedGuest: @unchecked Sendable {
     }
 
     func setUp(runtime runtimeBytes: [UInt8]) throws {
+        WasmLaunchSteps.begin()
         var configuration = EngineConfiguration(stackSize: stackSize, memoryBoundsChecking: .mprotect)
         // The features its runtime module was parsed with (WasmKitModules).
         WasmKitModules.useFeatures(in: &configuration)
@@ -684,10 +685,12 @@ final class MixedGuest: @unchecked Sendable {
         // Parsed once a process (WasmKitModules): a reload of the same
         // runtime module skips most of its launch.
         let runtimeModule = try WasmKitModules.module(runtimeBytes)
+        WasmLaunchSteps.step("parse (or the cached module)")
         var imports = Imports()
         wasi.link(to: &imports, store: store)
         bindHostImports(for: runtimeModule, into: &imports, store: store)
         let runtime = try runtimeModule.instantiate(store: store, imports: imports)
+        WasmLaunchSteps.step("instantiate")
         self.runtime = runtime
         guard let memory = runtime.exports[memory: "memory"],
               let table = runtime.exports[table: "__indirect_function_table"],
@@ -744,13 +747,17 @@ final class MixedGuest: @unchecked Sendable {
             b.mirror()
             b.runtimeSlotLimit = table.count
         }
+        WasmLaunchSteps.step(isNative ? "native part (instantiate, slots, shim)" : "native part (none: interpreted)")
 
         try wasi.initialize(runtime)
+        WasmLaunchSteps.step("_initialize")
         b.linker = WasmDynamicLinker(main: MixedLinkMain(try WasmInstanceLinkMain(runtime), bridge: b, routed: native.routed), store: store)
     }
 
     func loadSideModule(_ bytes: [UInt8]) throws {
+        WasmLaunchSteps.begin()
         try bridge.linker.load(bytes)
+        WasmLaunchSteps.step("side module (its constructors)")
     }
 
     /// Whether the runtime module exports `name` (natively or interpreted).

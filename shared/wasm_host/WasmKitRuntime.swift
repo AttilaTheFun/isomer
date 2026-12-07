@@ -254,6 +254,7 @@ public final class WasmKitRuntime: WasmRuntime {
         } catch {
             throw WasmKitRuntimeError.launchFailed("\(error)")
         }
+        WasmLaunchSteps.step("_initialize")
         finishLaunch()
     }
 
@@ -269,7 +270,11 @@ public final class WasmKitRuntime: WasmRuntime {
         adopt(made)
         let instance = Unchecked(made.instance)
         do {
-            try await Self.offMain { try launch.wasi.initialize(instance.value) }
+            try await Self.offMain {
+                WasmLaunchSteps.begin()
+                try launch.wasi.initialize(instance.value)
+                WasmLaunchSteps.step("_initialize")
+            }
         } catch {
             throw WasmKitRuntimeError.launchFailed("\(error)")
         }
@@ -281,6 +286,7 @@ public final class WasmKitRuntime: WasmRuntime {
     /// runtime and the imports' bindings.
     private func prepareLaunch(wasm: [UInt8], hostImports: WasmHostImports) throws -> PreparedLaunch {
         self.hostImports = hostImports
+        WasmLaunchSteps.begin()
         var configuration = EngineConfiguration(stackSize: stackSize)
         WasmKitModules.useFeatures(in: &configuration)
         let engine = Engine(configuration: configuration, interceptor: profile)
@@ -291,6 +297,7 @@ public final class WasmKitRuntime: WasmRuntime {
         } catch {
             throw WasmKitRuntimeError.launchFailed("parse: \(error)")
         }
+        WasmLaunchSteps.step("parse (or the cached module)")
         let wasi = try makeWASI()
         self.wasi = wasi
 
@@ -360,7 +367,10 @@ public final class WasmKitRuntime: WasmRuntime {
                 } else {
                     imports = try makeImports(store)
                 }
-                return Made(instance: try module.instantiate(store: store, imports: imports), threads: threads)
+                WasmLaunchSteps.begin()
+                let instance = try module.instantiate(store: store, imports: imports)
+                WasmLaunchSteps.step("instantiate")
+                return Made(instance: instance, threads: threads)
             } catch {
                 throw WasmKitRuntimeError.launchFailed("\(error)")
             }
@@ -383,7 +393,9 @@ public final class WasmKitRuntime: WasmRuntime {
             Self.keptAlive.append(wasi)
             hostImports?.onLog("[wasmkit] threaded reactor: guest threads on")
         }
+        WasmLaunchSteps.begin()
         activateDependencies()
+        WasmLaunchSteps.step("dependencies' registers")
     }
 
     /// A value handed to the thread a launch's guest code runs on.
@@ -426,10 +438,12 @@ public final class WasmKitRuntime: WasmRuntime {
             throw WasmKitRuntimeError.launchFailed("side modules over a threaded runtime aren't supported")
         }
         do {
+            WasmLaunchSteps.begin()
             let linker = try self.linker ?? WasmDynamicLinker(main: instance, store: store)
             self.linker = linker
             lateSymbols.linker = linker
             try linker.load(wasm)
+            WasmLaunchSteps.step("side module (its constructors)")
         } catch {
             throw WasmKitRuntimeError.launchFailed("side module: \(error)")
         }

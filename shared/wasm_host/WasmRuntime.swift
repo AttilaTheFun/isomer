@@ -240,3 +240,34 @@ extension WasmRuntime {
     /// an empty dependency dictionary.
     public func installDependencies(prefix: String, _ dependencies: [String: SwiftFFIDependency]) {}
 }
+
+/// The engines' launch steps, timed, as they run (parse, instantiate,
+/// `_initialize`, a side module's load…): what a profile of a launch reads
+/// (`take()`), on whichever thread the engine ran them. Process-wide.
+public enum WasmLaunchSteps {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var steps: [(step: String, milliseconds: Double)] = []
+    nonisolated(unsafe) private static var mark = ContinuousClock.now
+
+    /// A step's start: the next `step` is timed from here.
+    public static func begin() {
+        lock.lock(); defer { lock.unlock() }
+        mark = .now
+    }
+
+    /// The step that ended now, timed from the last `begin` or `step`.
+    public static func step(_ name: String) {
+        lock.lock(); defer { lock.unlock() }
+        let now = ContinuousClock.now
+        let (seconds, attoseconds) = (now - mark).components
+        steps.append((name, Double(seconds) * 1000 + Double(attoseconds) / 1e15))
+        mark = now
+    }
+
+    /// The steps recorded since the last `take`, and forgets them.
+    public static func take() -> [(step: String, milliseconds: Double)] {
+        lock.lock(); defer { lock.unlock() }
+        defer { steps = [] }
+        return steps
+    }
+}
