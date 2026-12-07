@@ -50,7 +50,8 @@ one_configuration(
 )
 
 # The GPU renderer (SwiftGPURenderer.swift, which draws everything through
-# swift_gpu's OpenGL ES backend): a module of its own over the SwiftUI above, which
+# swift_gpu's Metal device over Isomer's Metal on OpenGL ES 3.1, or its
+# OpenGL ES 2 device where there is no 3.1): a module of its own over the SwiftUI above, which
 # the host plugs in. With a SwiftMap engine (the map engine flag:
 # //shared/BUILD.bazel), `Map` draws real tiles.
 swift_library(
@@ -63,7 +64,7 @@ swift_library(
     deps = [
         ":core",
         "//shared/isomer_swift_ui",
-        "//swift_gpu/android:swift_gpu",
+        "//swift_gpu/gles:swift_gpu",
         "//shared:map_engine_android",
     ],
 )
@@ -95,7 +96,7 @@ swift_library(
         "//drive:headful_driver",
         "//shared/isomer_network_host",
         "//swift_ffi/swift_ffi",
-        "//swift_gpu/android:swift_gpu",
+        "//swift_gpu/gles:swift_gpu",
         "//:foundation",
     ],
 )
