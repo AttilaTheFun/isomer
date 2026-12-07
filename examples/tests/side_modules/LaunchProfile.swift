@@ -108,7 +108,13 @@ final class LaunchProfile: XCTestCase {
             var steps = WasmLaunchSteps.take()
             let start = now()
             _ = try mixed.call("iso_hot_start", [.f64(1024), .f64(768)])
-            steps.append(("iso_hot_start", milliseconds(since: start)))
+            // The call runs on the guest's thread: until it's idle again
+            // (the main thread answering what it asks meanwhile).
+            let deadline = Date(timeIntervalSinceNow: 60)
+            repeat {
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.0005))
+            } while !mixed.isIdle && Date() < deadline
+            steps.append(("iso_hot_start (to the guest idle)", milliseconds(since: start)))
             XCTAssertTrue(mixed.isNative)
             return steps
         }
