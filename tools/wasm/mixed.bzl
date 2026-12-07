@@ -75,6 +75,7 @@ def _wasm_mixed_generate_impl(ctx):
     args.add("--max-size", str(ctx.attr.max_size))
     args.add("--modules", ",".join(ctx.attr.modules))
     args.add("--closure", "1" if ctx.attr.closure else "0")
+    args.add("--route-exports", "1" if ctx.attr.route_exports else "0")
     ctx.actions.run(
         executable = ctx.executable._generator,
         arguments = [args],
@@ -95,6 +96,7 @@ _wasm_mixed_generate = rule(
         "max_size": attr.int(default = 0),
         "modules": attr.string_list(),
         "closure": attr.bool(),
+        "route_exports": attr.bool(),
         "_generator": attr.label(default = Label("//tools/wasm_mixed"), executable = True, cfg = "exec"),
         "_wasm_split": attr.label(default = Label("//tools/wasm_mixed:wasm_split"), cfg = "exec"),
         "_wasm2c": attr.label(default = Label("//tools/wasm_mixed:wasm2c"), executable = True, cfg = "exec"),
@@ -124,7 +126,7 @@ _c_sources = rule(
     attrs = {"src": attr.label(mandatory = True)},
 )
 
-def wasm_mixed_native(name, runtime, native_set, routed = None, max_size = 0, modules = [], closure = False, bounds_checks = False, tags = [], visibility = None):
+def wasm_mixed_native(name, runtime, native_set, routed = None, route_exports = False, max_size = 0, modules = [], closure = False, bounds_checks = False, tags = [], visibility = None):
     """The native part of a runtime module in mixed mode.
 
     Args:
@@ -140,6 +142,12 @@ def wasm_mixed_native(name, runtime, native_set, routed = None, max_size = 0, mo
             feature downloaded later can't bring native code. A feature
             built into the app may add a set from its own profile.
         routed: Runtime functions features call through their native copies.
+        route_exports: Every function the runtime exports (what its features
+            import: `wasm_runtime_module`'s `exports_for`) is an entry point
+            and routed, with what it calls (with `closure`): a feature's
+            calls into the runtime go native, rather than everything they
+            reach staying interpreted. Takes the place of `routed` without
+            naming any one feature's calls.
         max_size: Every function of at most this many bytes of wasm code goes
             native too, whatever the set says: small functions are where
             native code's calls into the interpreter go (tools/wasm_mixed/
@@ -163,6 +171,7 @@ def wasm_mixed_native(name, runtime, native_set, routed = None, max_size = 0, mo
         runtime = runtime,
         native_set = native_set,
         routed = routed,
+        route_exports = route_exports,
         max_size = max_size,
         modules = modules,
         closure = closure,

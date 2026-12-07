@@ -140,7 +140,9 @@ wasm_mixed_native(
         "SwiftUI",
     ],
     native_set = ["corpus_native_set.txt"],
-    routed = "storybook_routed.txt",
+    # Every runtime export is routed (what its features import), not a list
+    # of the Storybook's calls.
+    route_exports = True,
     runtime = ":storybook_runtime.wasm",
     tags = ["manual"],
 )

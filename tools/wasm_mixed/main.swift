@@ -22,7 +22,7 @@ let usage = """
           called N times or more (1000), by name
       generate --wasm-split <path> --wasm2c <path> --wat2wasm <path>
                --runtime <runtime.wasm> --set <set.txt>[,<set.txt>…] --entries <keep> --out <dir>
-               [--max-size <bytes>] [--modules <A,B>] [--closure 1] [--wasi-run <wasi_run>]
+               [--max-size <bytes>] [--modules <A,B>] [--closure 1] [--route-exports 1] [--wasi-run <wasi_run>]
           all of it: hot_0.c … hot_7.c, hot.h, hot-impl.h, mixed_glue.c,
           mixed_glue.h, shim.wasm and slots.txt in <dir>. The runtime must
           have its name section; <keep> is the entry points and the routed
@@ -52,6 +52,7 @@ func generateOptions(_ args: ArraySlice<String>) -> Generate.Options {
         "--wasm-split": \.wasmSplit, "--wasm2c": \.wasm2c, "--wat2wasm": \.wat2wasm,
         "--runtime": \.runtime, "--set": \.set, "--entries": \.entries, "--out": \.out,
         "--wasi-run": \.wasiRun, "--max-size": \.maxSize, "--modules": \.modules, "--closure": \.closure,
+        "--route-exports": \.routeExports,
     ]
     var seen: Set<String> = []
     var rest = args[...]
@@ -68,7 +69,7 @@ func generateOptions(_ args: ArraySlice<String>) -> Generate.Options {
         options[keyPath: field] = value
         seen.insert(flag)
     }
-    let missing = fields.keys.filter { !seen.contains($0) && $0 != "--wasi-run" && $0 != "--max-size" && $0 != "--modules" && $0 != "--closure" }.sorted()
+    let missing = fields.keys.filter { !seen.contains($0) && $0 != "--wasi-run" && $0 != "--max-size" && $0 != "--modules" && $0 != "--closure" && $0 != "--route-exports" }.sorted()
     if !missing.isEmpty { fail("generate: missing \(missing.joined(separator: ", "))\n\n\(usage)") }
     return options
 }

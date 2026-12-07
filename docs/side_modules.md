@@ -149,7 +149,12 @@ the app, over the same memory, a mirrored table and the one mutable global,
 native code (moving functions instead made 18 million crossings and ran 5×
 slower than interpreting); the host enters native code at the runtime's entry
 points, native code calls back into the interpreter for the rest and for the
-feature, and features call a few heavy runtime functions natively ("routed").
+feature, and a feature's calls into the runtime go native wherever the native
+part has the function ("routed"; from 0.66 all of them by default,
+`MixedNativePart.routesAll`). A call left interpreted keeps all it reaches
+interpreted, the native part's copies unused: with the Storybook's list of 73
+of its 481 runtime calls routed, its first build took 127 ms and its
+tap-through test 52 s; with all routed, 32 ms and 13 s (Linux, `-c opt`).
 
     load("@isomer//tools/wasm:mixed.bzl", "wasm_mixed_native")
 
