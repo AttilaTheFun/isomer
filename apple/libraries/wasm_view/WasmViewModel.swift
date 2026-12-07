@@ -104,9 +104,12 @@ public final class WasmViewModel: ObservableObject {
     }
     private final class HomeRelay { var directory: String?; var bundleIdentifier: String? }
     private let home = HomeRelay()
-    /// Whether the last engine made for a reactor was WasmKit's, whose
-    /// modules `prepare(bundle:)` can parse ahead.
-    private final class EngineRelay { var wasmKit = false }
+    /// Whether the engine the model makes is WasmKit's (whose modules
+    /// `prepare(bundle:)` can parse ahead): unknown (nil) until
+    /// it has made one, and taken to be (the default engine) until then, so
+    /// a feature's first launch parses ahead too. (Another engine's first
+    /// launch then has a parse it didn't need, off the main thread.)
+    private final class EngineRelay { var wasmKit: Bool? }
     private let engines = EngineRelay()
 
     /// The runtime module side-module bundles run over (see
@@ -317,7 +320,7 @@ public final class WasmViewModel: ObservableObject {
         let source: WasmModuleSource
         switch bundle.kind {
         case .reactor:
-            guard engines.wasmKit else { return }
+            guard engines.wasmKit ?? true else { return }
             source = bundle.module
         case .sideModule:
             guard let runtimeModule else { return }
@@ -337,7 +340,7 @@ public final class WasmViewModel: ObservableObject {
         let source: WasmModuleSource
         switch bundle.kind {
         case .reactor:
-            guard engines.wasmKit else { return false }
+            guard engines.wasmKit ?? true else { return false }
             source = bundle.module
         case .sideModule:
             guard let runtimeModule else { return false }
