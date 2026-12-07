@@ -137,6 +137,10 @@ enum ABIModel {
         if text.hasPrefix("some ") {
             throw MacroError("\(context): opaque `some` types cannot cross the bridge.")
         }
+        // (A `Lazy<T>` return is unwrapped before it gets here.)
+        if BridgeTypes.lazySuccessType(stripped) != nil {
+            throw MacroError("\(context): Lazy<T> is only supported as a return type.")
+        }
         switch text {
         case "Int", "Int32", "Double", "Bool":
             return ABIValue(kind: .scalar(text), spelling: text)
