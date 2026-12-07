@@ -115,12 +115,36 @@ public protocol WasmRuntime: AnyObject {
     /// next on a reload. Engines with nothing of the kind do nothing (the
     /// default); they let go of everything when they are deinitialized.
     func release()
+
+    /// `launch`, its guest code run off the main thread where the engine can
+    /// (WasmKit's: the instantiation and `_initialize` on a thread of their
+    /// own, the host imports they call coming back to the main thread), so
+    /// a large module's launch doesn't hold the app's frames. The engine's
+    /// own work (jobs it would drain, frames it is asked for) waits until it
+    /// returns. Engines that can't do it launch here (the default).
+    func launchOffMain(wasm: [UInt8], hostImports: WasmHostImports) async throws
+
+    /// `call`, likewise: the export runs off the main thread where the engine
+    /// can, here by default. For a call that may take long (the feature's
+    /// first build, `iso_hot_start`); nothing else calls the engine
+    /// meanwhile.
+    @discardableResult
+    func callOffMain(_ name: String, _ args: [WasmScalar]) async throws -> WasmScalar?
 }
 
 extension WasmRuntime {
     public func pumpGuestJobs() {}
     public func renderPending() { _ = try? call("iso_hot_render", []) }
     public func release() {}
+
+    public func launchOffMain(wasm: [UInt8], hostImports: WasmHostImports) async throws {
+        try launch(wasm: wasm, hostImports: hostImports)
+    }
+
+    @discardableResult
+    public func callOffMain(_ name: String, _ args: [WasmScalar]) async throws -> WasmScalar? {
+        try call(name, args)
+    }
 }
 
 /// An engine that can run a feature linked as a side module over a runtime
