@@ -1,0 +1,17 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# The reload experiment's page, version 1 (ReloadTests); version 2 is built
+# from the same source in v2/, a package of its own, as the two have the
+# same module name.
+exports_files(["ReloadPage.swift"])
+
+swift_library(
+    name = "lib",
+    srcs = ["ReloadPage.swift"],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "Reload",
+    tags = ["manual"],
+    visibility = ["//tests/side_modules:__pkg__"],
+    deps = ["@isomer//wasm/libraries/swift_ui"],
+)

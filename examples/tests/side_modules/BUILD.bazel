@@ -265,23 +265,10 @@ swift_test(
 # ReloadTests: the same module and type names, RELOAD_V2 their only
 # difference, over a runtime module of their own.
 [
-    swift_library(
-        name = "reload_%s_lib" % version,
-        srcs = ["reload/ReloadPage.swift"],
-        alwayslink = True,
-        copts = ["-parse-as-library"] + (["-DRELOAD_V2"] if version == "v2" else []),
-        module_name = "Reload",
-        tags = ["manual"],
-        deps = ["@isomer//wasm/libraries/swift_ui"],
-    )
-    for version in ["v1", "v2"]
-]
-
-[
     wasm_side_module(
         name = "reload_%s" % version,
         tags = ["manual"],
-        deps = [":reload_%s_lib" % version],
+        deps = ["//tests/side_modules/reload%s:lib" % ("" if version == "v1" else "/v2")],
     )
     for version in ["v1", "v2"]
 ]
