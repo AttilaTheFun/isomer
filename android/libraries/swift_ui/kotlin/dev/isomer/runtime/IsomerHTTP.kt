@@ -274,7 +274,16 @@ object IsomerHTTP {
          *  GZIPInputStream reads the coding's header when it is made). */
         var body: InputStream? = null
         @Volatile var stopped = false
+        /** A read is under way (a second waits for it: one at a time). */
+        @Volatile var reading = false
+        /** When it was last opened or read, for `reap`. */
+        @Volatile var touched = System.nanoTime()
     }
+
+    /** How long a stream may go unread before `reap` closes it: a guest
+     *  that neither reads a body to its end nor stops it (its page gone,
+     *  its task dropped) would otherwise keep its connection for good. */
+    private const val IDLE_NANOS = 5L * 60 * 1_000_000_000
 
     private val streams = java.util.concurrent.ConcurrentHashMap<Int, Stream>()
     private val streamIDs = AtomicInteger(0)
@@ -288,6 +297,7 @@ object IsomerHTTP {
         exchanges.execute {
             val result = try {
                 val connected = connect(method, url, headers, body, timeout)
+                reap()
                 val id = streamIDs.incrementAndGet()
                 streams[id] = Stream(connected)
                 Result.success(StreamHead(id, connected.status, connected.fields, connected.url))
@@ -306,22 +316,47 @@ object IsomerHTTP {
      */
     fun read(id: Int, done: (Result<ByteArray>) -> Unit) {
         val stream = streams[id] ?: return done(Result.success(ByteArray(0)))
+        stream.touched = System.nanoTime()
         exchanges.execute {
-            val result = try {
-                val input = stream.body ?: opened(stream.connected).also { stream.body = it }
-                val buffer = ByteArray(1 shl 16)
-                val count = input.read(buffer)
-                if (count < 0) {
-                    end(id)
-                    Result.success(ByteArray(0))
-                } else {
-                    Result.success(buffer.copyOf(count))
+            // One read of a stream at a time: two would interleave its parts.
+            val result = synchronized(stream) {
+                stream.reading = true
+                try { readPart(id, stream) } finally {
+                    stream.reading = false
+                    stream.touched = System.nanoTime()
                 }
-            } catch (error: Throwable) {
-                end(id)
-                if (stream.stopped) Result.success(ByteArray(0)) else Result.failure(NetworkHostException.from(error))
             }
             done(result)
+        }
+        reap()
+    }
+
+    /** One read of `stream`'s body, on an exchange thread. */
+    private fun readPart(id: Int, stream: Stream): Result<ByteArray> =
+        try {
+            val input = stream.body ?: opened(stream.connected).also { stream.body = it }
+            val buffer = ByteArray(1 shl 16)
+            val count = input.read(buffer)
+            if (count < 0) {
+                end(id)
+                Result.success(ByteArray(0))
+            } else {
+                Result.success(buffer.copyOf(count))
+            }
+        } catch (error: Throwable) {
+            end(id)
+            if (stream.stopped) Result.success(ByteArray(0)) else Result.failure(NetworkHostException.from(error))
+        }
+
+    /** Closes every stream no read has touched for `IDLE_NANOS` (none is
+     *  under way): the guest that opened it has let it go. */
+    private fun reap() {
+        val now = System.nanoTime()
+        for ((id, stream) in streams) {
+            if (!stream.reading && now - stream.touched > IDLE_NANOS) {
+                stream.stopped = true
+                end(id)
+            }
         }
     }
 

@@ -172,9 +172,13 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         var opening: CheckedContinuation<HTTPHostStreamHead, any Error>?
         /// What arrived that no `read` has taken yet.
         var arrived = Data()
-        var reading: CheckedContinuation<[UInt8], any Error>?
+        /// Reads waiting for the next part, answered in order (a second
+        /// read before the first is answered waits behind it).
+        var reading: [CheckedContinuation<[UInt8], any Error>] = []
         var ended = false
         var failure: NetworkHostFailure?
+        /// When it was opened or last read, for `reap`.
+        var touched = ContinuousClock.now
 
         init(task: URLSessionDataTask, request: URLRequest) {
             self.task = task
@@ -225,6 +229,7 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     {
         let request = try hostRequest(method: method, url: url, headers: headers, body: body, timeout: timeout)
         let task = session.dataTask(with: request)
+        reap()
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             lastID += 1
@@ -238,14 +243,16 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     }
 
     package func read(id: Int32) async throws -> [UInt8] {
-        try await withCheckedThrowingContinuation { continuation in
+        reap()
+        return try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             guard let exchange = exchanges[id] else {
                 lock.unlock()
                 continuation.resume(returning: [])
                 return
             }
-            if !exchange.arrived.isEmpty {
+            exchange.touched = .now
+            if !exchange.arrived.isEmpty, exchange.reading.isEmpty {
                 let part = [UInt8](exchange.arrived)
                 exchange.arrived = Data()
                 lock.unlock()
@@ -259,21 +266,36 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
                     continuation.resume(returning: [])
                 }
             } else {
-                exchange.reading = continuation
+                exchange.reading.append(continuation)
                 lock.unlock()
             }
         }
     }
 
+    /// How long an exchange may go unread before `reap` stops it.
+    private static let idleLimit = Duration.seconds(5 * 60)
+
+    /// Stops every exchange no read has touched for `idleLimit` (none
+    /// waiting): a guest that neither reads a body to its end nor stops it
+    /// (its page gone, its task dropped) would otherwise keep it for good,
+    /// and what arrives.
+    private func reap() {
+        lock.lock()
+        let now = ContinuousClock.now
+        let idle = exchanges.filter { $0.value.reading.isEmpty && now - $0.value.touched > Self.idleLimit }.map(\.key)
+        lock.unlock()
+        for id in idle { stop(id: id) }
+    }
+
     package func stop(id: Int32) {
         lock.lock()
         let exchange = exchanges[id]
-        let reading = exchange?.reading
-        exchange?.reading = nil
+        let reading = exchange?.reading ?? []
+        exchange?.reading = []
         forget(id)
         lock.unlock()
         exchange?.task.cancel()
-        reading?.resume(returning: [])
+        for read in reading { read.resume(returning: []) }
     }
 
     /// Drops an exchange's records (under `lock`).
@@ -312,8 +334,9 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
             lock.unlock()
             return
         }
-        if let reading = exchange.reading {
-            exchange.reading = nil
+        if !exchange.reading.isEmpty {
+            let reading = exchange.reading.removeFirst()
+            exchange.touched = .now
             lock.unlock()
             reading.resume(returning: [UInt8](data))
         } else {
@@ -340,13 +363,15 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         exchange.ended = true
         exchange.failure = failure
         let reading = exchange.reading
-        exchange.reading = nil
-        if reading != nil { forget(id) }
+        exchange.reading = []
+        if !reading.isEmpty { forget(id) }
         lock.unlock()
-        if let failure {
-            reading?.resume(throwing: failure)
-        } else {
-            reading?.resume(returning: [])
+        for read in reading {
+            if let failure {
+                read.resume(throwing: failure)
+            } else {
+                read.resume(returning: [])
+            }
         }
     }
 }

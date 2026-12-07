@@ -50,6 +50,19 @@ import Darwin
         #expect(try await host.read(id: head.id).isEmpty)
     }
 
+    @Test func twoReadsAtOnceAreEachAnswered() async throws {
+        let server = try DripServer(parts: 3, gap: .milliseconds(300))
+        let host: any HTTPStreamHost = URLSessionHTTPStreamHost()
+        let head = try await host.open(method: "GET", url: server.url, headers: "[]", body: [], timeout: 10)
+        // Two reads before either is answered: each takes a part, in turn,
+        // neither left waiting for good.
+        async let first = host.read(id: head.id)
+        async let second = host.read(id: head.id)
+        let parts = try await [first, second].map { String(decoding: $0, as: UTF8.self) }
+        #expect(Set(parts) == ["part 0;", "part 1;"], "\(parts)")
+        host.stop(id: head.id)
+    }
+
     @Test func aRefusedConnectionFailsToOpen() async throws {
         // A port the test held and let go of: nothing listens there.
         let port = try DripServer.freePort()
