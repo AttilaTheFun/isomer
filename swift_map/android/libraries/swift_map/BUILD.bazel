@@ -15,7 +15,7 @@ swift_library(
     module_name = "SwiftMap",
     deps = [
         "//swift_ffi/swift_ffi",
-        "//swift_gpu/android:swift_gpu",
+        "//swift_gpu/gles:swift_gpu",
     ],
 )
 

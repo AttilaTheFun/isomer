@@ -39,7 +39,7 @@ class UIRenderer : GLSurfaceView.Renderer {
         val density = NativeBridge.density
         // SwiftGPU draws in Swift and needs the surface's device-pixel size
         // (and a fresh-context signal, via contextLost() inside this call).
-        SwiftUIBridge.nativeSurfaceChanged(width, height, density.toDouble())
+        SwiftUIBridge.nativeSurfaceChanged(width, height, density.toDouble(), MainThreadGLSurface.contextGeneration)
         if (!started) {
             NativeBridge.nativeStart(width / density, height / density)
             started = true

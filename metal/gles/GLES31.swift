@@ -238,3 +238,4 @@ let GL_READ_WRITE: GLenum = 0x88BA
 let GL_ALL_BARRIER_BITS: GLbitfield = 0xFFFF_FFFF
 
 let GL_RENDERER: GLenum = 0x1F01
+let GL_VERSION: GLenum = 0x1F02
