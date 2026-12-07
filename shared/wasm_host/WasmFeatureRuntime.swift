@@ -117,6 +117,20 @@ public final class WasmFeatureRuntime {
     private let makeRuntime: @MainActor ([UInt8]) -> WasmRuntime
     private var runtime: WasmRuntime?
 
+    /// The launch's steps so far, timed (`load(bundle:)` to its first
+    /// render): logged once the first frame is drawn, as
+    /// "launch: read 3 ms, make 0 ms, launch 41 ms, …, first render 18 ms",
+    /// what runs on the caller's thread (the main one, on Apple).
+    private var launchTimings: [(step: String, milliseconds: Double)]?
+    private var launchStepStart = ContinuousClock.now
+
+    private func launchStep(_ step: String) {
+        let now = ContinuousClock.now
+        let (seconds, attoseconds) = (now - launchStepStart).components
+        launchTimings?.append((step, Double(seconds) * 1000 + Double(attoseconds) / 1e15))
+        launchStepStart = now
+    }
+
     /// The live engine behind the running feature (nil before `load`). The
     /// seam an app's dependency implementations use to call the feature's own
     /// exports back (e.g. an async completion) and re-render.
@@ -170,6 +184,8 @@ public final class WasmFeatureRuntime {
             runtime = nil
             previous.release()
         }
+        launchTimings = []
+        launchStepStart = ContinuousClock.now
         do {
             let runtime: any WasmRuntime
             var sideModule: (engine: any WasmSideModuleRuntime, wasm: [UInt8])?
@@ -179,7 +195,9 @@ public final class WasmFeatureRuntime {
                 // The reactor's bytes, read once (from its file, for one
                 // that names a file).
                 wasm = try bundle.module.read()
+                launchStep("read")
                 runtime = makeRuntime(wasm)
+                launchStep("make")
             case .sideModule(let name):
                 // A feature over the host's runtime module: the runtime
                 // module launched in a fresh engine, the side module loaded
@@ -193,7 +211,9 @@ public final class WasmFeatureRuntime {
                 }
                 let side = try bundle.module.read()
                 wasm = try runtimeModule.source.read()
+                launchStep("read")
                 let engine = runtimeModule.makeEngine()
+                launchStep("make")
                 sideModule = (engine, side)
                 runtime = engine
             }
@@ -220,6 +240,7 @@ public final class WasmFeatureRuntime {
             )
             // Instantiate + wire WASI + swift_ffi DI + iso_hot; runs _initialize.
             try runtime.launch(wasm: wasm, hostImports: hostImports)
+            launchStep("launch")
             if let sideModule {
                 do {
                     try sideModule.engine.loadSideModule(wasm: sideModule.wasm)
@@ -229,6 +250,7 @@ public final class WasmFeatureRuntime {
                     runtime.release()
                     throw error
                 }
+                launchStep("side module")
             }
             self.runtime = runtime
 
@@ -250,9 +272,11 @@ public final class WasmFeatureRuntime {
             if drawnNavigation { configure(runtime, key: "navigation", value: "drawn") }
             if drawnMaps { configure(runtime, key: "maps", value: "drawn") }
             _ = try runtime.call("iso_hot_start", [.f64(width), .f64(height)])
+            launchStep("start")
             requestRender()
             setStatus("Loaded \(bundle.label)")
         } catch {
+            launchTimings = nil
             setStatus("Load failed: \(error)")
             log("load failed: \(error)")
         }
@@ -553,6 +577,17 @@ public final class WasmFeatureRuntime {
     public func pumpRender() {
         renderScheduled = false
         guard !isShutDown else { return }
+        // The launch's first frame: its time, and the launch's steps, logged.
+        let firstFrame = launchTimings != nil
+        if firstFrame { launchStep("until the first render") }
+        defer {
+            if firstFrame, launchTimings != nil {
+                launchStep("first render")
+                let steps = launchTimings!.map { "\($0.step) \(Int($0.milliseconds.rounded())) ms" }
+                log("launch: " + steps.joined(separator: ", "))
+                launchTimings = nil
+            }
+        }
         #if canImport(os)
         // "events=a-b": the events this frame is the first to render (none:
         // "events=0").
