@@ -357,6 +357,16 @@ public final class WasmViewModel: ObservableObject {
         core.load(bundle: bundle)
     }
 
+    /// `load(bundle:)` with the feature's launch and first build off the main
+    /// thread (`WasmFeatureRuntime.loadOffMain`): for a large bundle, which
+    /// `parsesAhead` says (call `prepare(bundle:)` first, for its parse).
+    /// The view shows its loading state until the first frame comes back.
+    public func launch(bundle: WasmServiceBundle) async {
+        hasLoaded = true
+        core.dependencies = isomerNetworkDependencies().merging(dependencies) { _, app in app }
+        await core.loadOffMain(bundle: bundle)
+    }
+
     /// Graceful shutdown with a deadline, then teardown either way — see
     /// `WasmFeatureRuntime.shutdown`. Call before releasing the view so the
     /// feature's tasks can unwind; releasing without it is the forced path.

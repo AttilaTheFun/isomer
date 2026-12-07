@@ -247,6 +247,39 @@ public final class WasmKitRuntime: WasmRuntime {
     // MARK: - Launch
 
     public func launch(wasm: [UInt8], hostImports: WasmHostImports) throws {
+        let launch = try prepareLaunch(wasm: wasm, hostImports: hostImports)
+        adopt(try launch.instantiate())
+        do {
+            try launch.wasi.initialize(instance!)
+        } catch {
+            throw WasmKitRuntimeError.launchFailed("\(error)")
+        }
+        finishLaunch()
+    }
+
+    public func launchOffMain(wasm: [UInt8], hostImports: WasmHostImports) async throws {
+        let launch = try prepareLaunch(wasm: wasm, hostImports: hostImports)
+        // Jobs and frames the guest asks for meanwhile wait (`schedule`):
+        // nothing runs it on this thread until it's launched.
+        elsewhere += 1
+        defer { leftElsewhere() }
+        // The instance, made elsewhere, is this runtime's before `_initialize`
+        // runs: the host imports it calls read its memory, on this thread.
+        let made = try await Self.offMain { try launch.instantiate() }
+        adopt(made)
+        let instance = Unchecked(made.instance)
+        do {
+            try await Self.offMain { try launch.wasi.initialize(instance.value) }
+        } catch {
+            throw WasmKitRuntimeError.launchFailed("\(error)")
+        }
+        finishLaunch()
+    }
+
+    /// What `launch` makes before the instance, on the main thread: the
+    /// engine, the parsed module (WasmKitModules), WASI, the swift_ffi host
+    /// runtime and the imports' bindings.
+    private func prepareLaunch(wasm: [UInt8], hostImports: WasmHostImports) throws -> PreparedLaunch {
         self.hostImports = hostImports
         var configuration = EngineConfiguration(stackSize: stackSize)
         WasmKitModules.useFeatures(in: &configuration)
@@ -280,47 +313,102 @@ public final class WasmKitRuntime: WasmRuntime {
             lateSymbols.link(to: &imports, store: store, declared: declared)
             return imports
         }
-
         let store = Store(engine: engine)
         self.store = store
-        let imports: Imports
-        let threaded = module.imports.contains {
-            if case .memory(let type) = $0.descriptor { return type.shared }
-            return false
+        return PreparedLaunch(engine: engine, module: module, wasi: wasi, store: store, makeImports: makeImports)
+    }
+
+    /// A launch's pieces, handed to the thread that instantiates them (one
+    /// thread at a time uses them: the launch waits for it).
+    private struct PreparedLaunch: @unchecked Sendable {
+        let engine: Engine
+        let module: Module
+        let wasi: WASIBridgeToHost
+        let store: Store
+        let makeImports: @Sendable (Store) throws -> Imports
+
+        struct Made: @unchecked Sendable {
+            let instance: Instance
+            let threads: WASIThreads?
         }
-        do {
-            if threaded {
-                let group = try WASIThreads(
-                    module: module, engine: engine,
-                    processControl: .init(
-                        terminateAfterMainReturn: { code in
-                            fatalError("[wasmkit] the reactor's main thread returned (\(code))")
-                        },
-                        terminateAfterWorkerFailure: { error in
-                            // A trap on a guest thread: as a crash on a
-                            // native thread, the process ends.
-                            fatalError("[wasmkit] a guest thread trapped: \(error)")
-                        }),
-                    childImports: makeImports)
-                threads = group
-                imports = try group.makeImports(store: store)
-            } else {
-                imports = try makeImports(store)
+
+        /// The instance, its imports linked (a threaded reactor's through
+        /// its thread group).
+        func instantiate() throws -> Made {
+            let threaded = module.imports.contains {
+                if case .memory(let type) = $0.descriptor { return type.shared }
+                return false
             }
-            let instance = try module.instantiate(store: store, imports: imports)
-            self.instance = instance
-            profile?.attach(instance)
-            memory = instance.exports[memory: "memory"]
-            try wasi.initialize(instance)
-        } catch {
-            throw WasmKitRuntimeError.launchFailed("\(error)")
+            do {
+                var threads: WASIThreads?
+                let imports: Imports
+                if threaded {
+                    let group = try WASIThreads(
+                        module: module, engine: engine,
+                        processControl: .init(
+                            terminateAfterMainReturn: { code in
+                                fatalError("[wasmkit] the reactor's main thread returned (\(code))")
+                            },
+                            terminateAfterWorkerFailure: { error in
+                                // A trap on a guest thread: as a crash on a
+                                // native thread, the process ends.
+                                fatalError("[wasmkit] a guest thread trapped: \(error)")
+                            }),
+                        childImports: makeImports)
+                    threads = group
+                    imports = try group.makeImports(store: store)
+                } else {
+                    imports = try makeImports(store)
+                }
+                return Made(instance: try module.instantiate(store: store, imports: imports), threads: threads)
+            } catch {
+                throw WasmKitRuntimeError.launchFailed("\(error)")
+            }
         }
-        if let threads {
+    }
+
+    /// The instance as this runtime's: its memory, its thread group.
+    private func adopt(_ made: PreparedLaunch.Made) {
+        instance = made.instance
+        threads = made.threads
+        profile?.attach(made.instance)
+        memory = made.instance.exports[memory: "memory"]
+    }
+
+    /// After `_initialize`: a threaded instance kept, the dependencies'
+    /// registers called.
+    private func finishLaunch() {
+        if let threads, let wasi {
             Self.keptAlive.append(threads)
             Self.keptAlive.append(wasi)
-            hostImports.onLog("[wasmkit] threaded reactor: guest threads on")
+            hostImports?.onLog("[wasmkit] threaded reactor: guest threads on")
         }
         activateDependencies()
+    }
+
+    /// A value handed to the thread a launch's guest code runs on.
+    private struct Unchecked<Value>: @unchecked Sendable {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    /// `work` on a thread of its own (a stack as large as the main
+    /// thread's: the host calls a guest makes nest on it), awaited.
+    private nonisolated static func offMain<T>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let result = try await withCheckedThrowingContinuation {
+            (done: CheckedContinuation<Unchecked<T>, any Error>) in
+            let thread = Thread {
+                do {
+                    done.resume(returning: Unchecked(try work()))
+                } catch {
+                    done.resume(throwing: error)
+                }
+            }
+            thread.stackSize = 8 << 20
+            thread.name = "isomer.wasm-launch"
+            thread.start()
+        }
+        return result.value
     }
 
     /// Loads `wasm`, a feature linked as a side module (wasm-ld
@@ -451,6 +539,33 @@ public final class WasmKitRuntime: WasmRuntime {
         return results.first.map(Self.scalar)
     }
 
+    @discardableResult
+    public func callOffMain(_ name: String, _ args: [WasmScalar]) async throws -> WasmScalar? {
+        guard let instance, let engine else {
+            hostImports?.onLog("[wasmkit] call \(name) after the instance is gone")
+            return nil
+        }
+        let function: Function
+        if let cached = exports[name] {
+            function = cached
+        } else {
+            guard let found = instance.exports[function: name] else {
+                throw WasmKitRuntimeError.missingExport(name)
+            }
+            exports[name] = found
+            function = found
+        }
+        let box = freeStacks.popLast() ?? StackBox(engine: engine)
+        elsewhere += 1
+        defer {
+            freeStacks.append(box)
+            leftElsewhere()
+        }
+        let call = Unchecked((function, box, args.map(Self.value)))
+        let results = try await Self.offMain { try call.value.0.invoke(call.value.2, on: &call.value.1.stack) }
+        return results.first.map(Self.scalar)
+    }
+
     public func readBytes(_ ptr: UInt32, _ len: UInt32) -> [UInt8] {
         guard let memory, len > 0 else { return [] }
         return (try? memory.withUnsafeBufferPointer(offset: UInt(ptr), count: Int(len)) { Array($0) }) ?? []
@@ -485,15 +600,30 @@ public final class WasmKitRuntime: WasmRuntime {
     /// its timers do).
     private var treeUndrawn = false
     private var heldWork: [() -> Void] = []
+    /// Guest code running off the main thread (`launchOffMain`,
+    /// `callOffMain`): work that comes due waits for it too.
+    private var elsewhere = 0
 
     private func schedule(_ work: @escaping () -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.treeUndrawn {
+            if self.treeUndrawn || self.elsewhere > 0 {
                 self.heldWork.append(work)
             } else {
                 work()
             }
+        }
+    }
+
+    /// Guest code that ran elsewhere has returned: what waited for it runs
+    /// (unless a tree is still undrawn: then after it).
+    private func leftElsewhere() {
+        elsewhere -= 1
+        guard elsewhere == 0, !treeUndrawn, !heldWork.isEmpty else { return }
+        let held = heldWork
+        heldWork = []
+        DispatchQueue.main.async {
+            for work in held { work() }
         }
     }
 
@@ -504,6 +634,7 @@ public final class WasmKitRuntime: WasmRuntime {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.treeUndrawn = false
+            guard self.elsewhere == 0 else { return }
             let held = self.heldWork
             self.heldWork = []
             for work in held { work() }

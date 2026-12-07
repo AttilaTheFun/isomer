@@ -164,11 +164,15 @@ public struct WasmView: View {
             let onStatus = onStatus
             for await bundle in provider.bundleUpdates() {
                 if Task.isCancelled { return }
-                // Parsed off the main thread first: the launch below
-                // finds it parsed and doesn't hold the app's frames.
+                // Parsed off the main thread first, and a large one launched
+                // there too: the launch doesn't hold the app's frames.
                 await runtime.prepare(bundle: bundle)
                 if Task.isCancelled { return }
-                runtime.load(bundle: bundle)
+                if runtime.parsesAhead(bundle) {
+                    await runtime.launch(bundle: bundle)
+                } else {
+                    runtime.load(bundle: bundle)
+                }
                 onStatus?(runtime.status)
             }
         }
@@ -203,9 +207,9 @@ public struct WasmView: View {
 
         // A small initial bundle loads synchronously, so the first frame
         // renders immediately (no ProgressView flash for a packaged feature).
-        // A large one (a runtime module of tens of megabytes) is parsed off
-        // the main thread first by the `.task`, so opening the page doesn't
-        // hold the app's frames for its parse.
+        // A large one (a runtime module of tens of megabytes) is parsed and
+        // launched off the main thread, so opening the page doesn't hold the
+        // app's frames for its parse, instantiation or first build.
         if let initial = provider.initialBundle() {
             if runtime.parsesAhead(initial) {
                 let runtime = runtime
@@ -214,7 +218,10 @@ public struct WasmView: View {
                     await runtime.prepare(bundle: initial)
                     // A newer bundle (an update) that launched meanwhile wins.
                     guard !runtime.hasLoaded else { return }
-                    runtime.load(bundle: initial)
+                    // Launched off the main thread too (instantiation,
+                    // `_initialize`, the first build): hundreds of
+                    // milliseconds for a large module.
+                    await runtime.launch(bundle: initial)
                     onStatus?(runtime.status)
                 }
             } else {

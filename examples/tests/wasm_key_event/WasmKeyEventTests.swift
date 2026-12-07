@@ -40,6 +40,60 @@ final class WasmKeyEventTests: XCTestCase {
         XCTAssertTrue(Self.contains(Array(stream[drawn...]), "Returns: 1"), "the page didn't draw the key it took")
     }
 
+    /// The page launched off the main thread (`loadOffMain`: instantiation,
+    /// `_initialize` and the first build on a thread of their own) draws its
+    /// first frame back on this one and takes keys as one loaded here does.
+    func testAPageLaunchedOffTheMainThreadDrawsAndTakesKeys() async throws {
+        let wasm = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path("tests/wasm_key_event/key_press.wasm"))))
+        var stream: [UInt8] = []
+        var lines: [String] = []
+        let feature = WasmFeatureRuntime(runtime: { _ in WasmKitRuntime() }, log: { lines.append($0) })
+        defer { feature.forceShutdown() }
+        feature.epochMillis = { 1.7e12 }
+        feature.onTree = { stream += $0 }
+        feature.resize(width: 390, height: 680)
+        await feature.loadOffMain(bundle: WasmBundle(label: "key_press", wasm: wasm))
+        let runtime = try XCTUnwrap(feature.engineRuntime, feature.status)
+        XCTAssertEqual(feature.status, "Loaded key_press")
+        // The first build's tree, posted to this thread.
+        for _ in 0..<200 where Self.keysID(in: stream) == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let keys = try XCTUnwrap(Self.keysID(in: stream), "no first frame came back")
+        XCTAssertTrue(Self.contains(stream, "Returns: 0"))
+        XCTAssertTrue(feature.sendKey(id: keys, value: "d\u{1F}\r\u{1F}\r"), "Return, which the field takes")
+        let drawn = stream.count
+        _ = try runtime.call("iso_hot_render", [])
+        XCTAssertTrue(Self.contains(Array(stream[drawn...]), "Returns: 1"), "the page didn't draw the key it took")
+        // Its first frame's log says the launch and start ran elsewhere.
+        for _ in 0..<200 where !lines.contains(where: { $0.hasPrefix("launch: ") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let timings = try XCTUnwrap(lines.first { $0.hasPrefix("launch: ") }, "\(lines)")
+        XCTAssertTrue(timings.contains("launch (off the main thread)"), timings)
+        XCTAssertTrue(timings.contains("start (off the main thread)"), timings)
+    }
+
+    /// A load made while a launch off the main thread runs wins: the launch
+    /// gives up, its engine released, and the feature is the later load's.
+    func testALoadWhileALaunchRunsElsewhereWins() async throws {
+        let wasm = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path("tests/wasm_key_event/key_press.wasm"))))
+        let feature = WasmFeatureRuntime(runtime: { _ in WasmKitRuntime() })
+        defer { feature.forceShutdown() }
+        feature.epochMillis = { 1.7e12 }
+        feature.resize(width: 390, height: 680)
+        let elsewhere = Task { @MainActor in
+            await feature.loadOffMain(bundle: WasmBundle(label: "elsewhere", wasm: wasm))
+        }
+        // While it runs (the first await is its launch's thread).
+        await Task.yield()
+        feature.load(bundle: WasmBundle(label: "here", wasm: wasm))
+        let here = try XCTUnwrap(feature.engineRuntime, feature.status)
+        await elsewhere.value
+        XCTAssertTrue(feature.engineRuntime === here, "the launch elsewhere replaced the later load")
+        XCTAssertEqual(feature.status, "Loaded here")
+    }
+
     /// The id a field's keys are reported under (TreeEncoder's
     /// `<handle>.keys` parameter, its handle lowercase letters and digits),
     /// as the tree's bytes carry it.
