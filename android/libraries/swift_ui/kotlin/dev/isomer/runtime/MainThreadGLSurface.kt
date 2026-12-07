@@ -109,6 +109,7 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
         val version = IntArray(2)
         EGL14.eglInitialize(display, version, 0, version, 1)
         if (!createContext(EGL_OPENGL_ES3_BIT, 3, 1)) createContext(EGL14.EGL_OPENGL_ES2_BIT, 2, 0)
+        contextGeneration += 1
     }
 
     private fun createContext(renderableType: Int, major: Int, minor: Int): Boolean {
@@ -133,9 +134,17 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
         return true
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Bumped for each context made (a new view's): the renderer's
+         * devices are made again for a new one, even one EGL gives the
+         * pointer of a destroyed one (UIRenderer passes it to Swift).
+         */
+        @Volatile var contextGeneration = 0
+            private set
+
         /** EGL_KHR_create_context's (EGL 1.5's) names, which EGL14 lacks. */
-        const val EGL_OPENGL_ES3_BIT = 0x40
-        const val EGL_CONTEXT_MINOR_VERSION = 0x30FB
+        private const val EGL_OPENGL_ES3_BIT = 0x40
+        private const val EGL_CONTEXT_MINOR_VERSION = 0x30FB
     }
 }

@@ -129,8 +129,9 @@ final class GLESRendererSurface: SwiftGPURendererSurface {
     private var window: MetalWindowSurface?
     /// The OpenGL ES 2 device, where there is no OpenGL ES 3.1.
     private var es2: GLESGPUDevice?
-    /// The GL context the devices are for.
+    /// The GL context the devices are for, and its number.
     private var context: UnsafeMutableRawPointer?
+    private var contextGeneration = 0
     private(set) var deviceGeneration = 0
     var device: GPUDevice { window?.device ?? es2! }
     /// What `nativeStart` reports (the System screen, logs).
@@ -145,6 +146,7 @@ final class GLESRendererSurface: SwiftGPURendererSurface {
     /// 3.1 or later, else the OpenGL ES 2 device.
     private func makeDevices() {
         context = _eglGetCurrentContext()
+        contextGeneration = glContextGeneration
         window = MetalWindowSurface {
             surfaceWidthPx > 0 && surfaceHeightPx > 0 ? (surfaceWidthPx, surfaceHeightPx) : nil
         }
@@ -155,7 +157,7 @@ final class GLESRendererSurface: SwiftGPURendererSurface {
     /// again for it, and the renderer drops its textures (`deviceGeneration`).
     func checkContext() {
         let current = _eglGetCurrentContext()
-        guard current != nil, current != context else { return }
+        guard current != nil, current != context || glContextGeneration != contextGeneration else { return }
         makeDevices()
         deviceGeneration += 1
         androidLog("SwiftGPU: a new GL context, on \(backendName)")
@@ -191,10 +193,14 @@ nonisolated(unsafe) var gpuSurface: GLESRendererSurface?
 nonisolated(unsafe) var surfaceWidthPx = 0
 nonisolated(unsafe) var surfaceHeightPx = 0
 nonisolated(unsafe) var surfaceDensity = 1.0
+/// The GL context MainThreadGLSurface made last, by number: a new one is
+/// new even when EGL gives it a destroyed one's pointer.
+nonisolated(unsafe) var glContextGeneration = 0
 
 /// The GL surface's device-pixel size + density, for the SwiftGPU renderer.
 @ExportedFunction
-package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Double) {
+package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Double, contextGeneration: Int32) {
+    glContextGeneration = Int(contextGeneration)
     surfaceWidthPx = Int(widthPx)
     surfaceHeightPx = Int(heightPx)
     surfaceDensity = density
