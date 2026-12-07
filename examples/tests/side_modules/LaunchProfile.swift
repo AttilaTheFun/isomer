@@ -139,6 +139,25 @@ final class LaunchProfile: XCTestCase {
         }
     }
 
+    /// The runtime module's functions the first build calls (`iso_hot_start`
+    /// of the Storybook as a side module, interpreted), profiled: the
+    /// profile after the launch and after the first build, to the test's
+    /// outputs (`<index> <calls> <self ns>`), for `wasm_mixed profile-set` and
+    /// a diff against the native set (corpus_native_set.txt).
+    func testTheFirstBuildsRuntimeFunctionsProfiled() throws {
+        let runtimeModule = try artifact("tests/side_modules/storybook_runtime.wasm")
+        let side = try artifact("tests/side_modules/storybook_side.wasm")
+        let runtime = WasmKitRuntime()
+        let profile = WasmKitFunctionProfile()
+        runtime.profile = profile
+        try runtime.launch(wasm: runtimeModule, hostImports: imports())
+        try runtime.loadSideModule(wasm: side)
+        let outputs = ProcessInfo.processInfo.environment["TEST_UNDECLARED_OUTPUTS_DIR"] ?? NSTemporaryDirectory()
+        try profile.report().write(toFile: outputs + "/launched_profile.txt", atomically: true, encoding: .utf8)
+        _ = try runtime.call("iso_hot_start", [.f64(1024), .f64(768)])
+        try profile.report().write(toFile: outputs + "/first_build_profile.txt", atomically: true, encoding: .utf8)
+    }
+
     /// The runtime module's `_initialize` (and its dependencies' registers),
     /// profiled function by function: what runs at a launch before the
     /// feature does.
