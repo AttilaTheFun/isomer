@@ -12,6 +12,7 @@ import IsomerWasmRuntime
 import SwiftFFIWasmHost
 import XCTest
 
+@MainActor
 final class ReloadTests: XCTestCase {
     func path(_ relative: String) -> String {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
