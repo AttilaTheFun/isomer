@@ -119,16 +119,56 @@ final class RenderPass {
 }
 
 package final class Runtime {
-    public static let shared: Runtime = {
+    /// Root 0: the app's root (a reactor's, a compiled app's), made once.
+    /// Another feature's root, sharing the process (a side module's in the
+    /// same runtime), is a `Runtime()` of its own, made current by `run(in:)`.
+    package static let primary: Runtime = {
         let runtime = Runtime()
         // What a host outside Isomer's SwiftUI drives it through.
         MainActor.assumeIsolated { IsomerRuntime.connection = runtime }
         return runtime
     }()
 
+    /// The root current here: the root a task belongs to (bound for the
+    /// tasks a root's code starts), else the root the running call named
+    /// (`run(in:)`), else root 0. With one root, always root 0.
+    public static var shared: Runtime { taskRoot ?? callRoot ?? primary }
+
+    /// The root the call running now named (`run(in:)`).
+    nonisolated(unsafe) private static var callRoot: Runtime?
+    /// The root a task belongs to: the root current when it was started.
+    @TaskLocal private static var taskRoot: Runtime?
+
+    /// Runs `body` with `root` current, and the tasks it starts bound to
+    /// it: how a host's call into one feature (its frame, its event) reaches
+    /// that feature's root.
+    package static func run<T>(in root: Runtime, _ body: () throws -> T) rethrows -> T {
+        let previous = callRoot
+        callRoot = root
+        defer { callRoot = previous }
+        return try $taskRoot.withValue(root) { try body() }
+    }
+
+    /// The renderer bound to this root (`Renderer.bind`, `Renderer.current`).
+    var renderer: any TreeRenderer = NullRenderer()
+    /// How the renderer is integrated (`Renderer.integrationMode`).
+    var integrationMode: IntegrationMode = .app
+    /// The navigation the trees are built for changed (`Renderer.navigationChanged`).
+    var navigationChanged = false
+    /// The presentations with an `onDismiss` showing when last built (`_presentationsShown`).
+    var presentationsShown = Set<String>()
+    /// The root's own edit mode (`_WindowEditMode.shared`), made when first asked for.
+    var windowEditMode: AnyObject?
+    /// The images handed to this root's host (`IsomerImages.register`).
+    var registeredImages = Set<String>()
+
     public var host: HostBridge?
     var makeRootView: (() -> any View)?
     let storage = StateStorage()
+
+    package init() {
+        storage.owner = self
+    }
     package var width: Double = 0
     package var height: Double = 0
     var tapRegions: [TapRegion] = []
@@ -2338,3 +2378,7 @@ struct _ImageInfoKey: Hashable {
     var source: String
     var isRemote: Bool
 }
+
+// A root is used on the main thread alone; it is Sendable only to be a task
+// local (`Runtime.taskRoot`) that tasks a root starts carry.
+extension Runtime: @unchecked Sendable {}

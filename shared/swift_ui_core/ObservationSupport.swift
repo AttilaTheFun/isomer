@@ -46,12 +46,15 @@ private func _setObservationScope(_ scope: UnsafeMutableRawPointer?)
 /// tracking the observable properties it reads, for the view at `path`.
 @MainActor
 func _trackingObservation<T>(at path: String, _ build: () -> T) -> T {
+    // The root building the view: its view rebuilds, whichever root is
+    // current where the property changes (a model two features share).
+    let root = Runtime.shared
     #if ISOMER_COMPILED_FEATURE
     // Isomer's Observation (a compiled feature): on every OS the app runs on.
     let enclosing = _observationScope()
     _setObservationScope(nil)
     defer { _setObservationScope(enclosing) }
-    return withObservationTracking(build, onChange: { _observedPropertyWillChange(at: path) })
+    return withObservationTracking(build, onChange: { [weak root] in _observedPropertyWillChange(at: path, in: root) })
     #else
     #if canImport(Observation)
     if #available(macOS 14.0, iOS 17.0, tvOS 17.0, watchOS 10.0, *) {
@@ -61,7 +64,7 @@ func _trackingObservation<T>(at path: String, _ build: () -> T) -> T {
         _setObservationScope(nil)
         defer { _setObservationScope(enclosing) }
         #endif
-        return withObservationTracking(build, onChange: { _observedPropertyWillChange(at: path) })
+        return withObservationTracking(build, onChange: { [weak root] in _observedPropertyWillChange(at: path, in: root) })
     }
     #endif
     return build()
@@ -71,8 +74,8 @@ func _trackingObservation<T>(at path: String, _ build: () -> T) -> T {
 /// A property a view's body read is about to change: the view rebuilds next
 /// frame. (A model changed off the main thread reaches the runtime as a
 /// `@Published` one does.)
-private func _observedPropertyWillChange(at path: String) {
-    let runtime = Runtime.shared
+private func _observedPropertyWillChange(at path: String, in root: Runtime?) {
+    let runtime = root ?? Runtime.shared
     // A view that is gone: nothing to build again.
     guard runtime.viewMayBeLive(Substring(path)) else { return }
     runtime.stateDidChange(key: path + "#observed")

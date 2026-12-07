@@ -28,7 +28,10 @@ final class _ObjectObservation {
         self.key = key
         if let current = self.object, current === object, cancellable != nil { return }
         self.object = object
-        cancellable = object.objectWillChange.sink { _ in _observedObjectWillChange(key) }
+        // The root observing (current as the view builds): its view
+        // rebuilds, whichever root sends the change.
+        let root = Runtime.shared
+        cancellable = object.objectWillChange.sink { [weak root] _ in _observedObjectWillChange(key, in: root) }
     }
 
     func stop() {
@@ -40,8 +43,8 @@ final class _ObjectObservation {
 /// An object a view observes is about to change: the view rebuilds next
 /// frame. (Sent on another thread, it reaches the runtime as an
 /// `@Observable`'s change does: ObservationSupport.swift.)
-private func _observedObjectWillChange(_ key: String) {
-    let runtime = Runtime.shared
+private func _observedObjectWillChange(_ key: String, in root: Runtime?) {
+    let runtime = root ?? Runtime.shared
     // A view that is gone: nothing to build again.
     guard let hash = key.firstIndex(of: "#"), runtime.viewMayBeLive(key[..<hash]) else { return }
     runtime.stateDidChange(key: key)

@@ -32,6 +32,10 @@ extension _DynamicProperty {
 }
 
 final class StateStorage {
+    /// The root whose state this is: a write marks that root's views
+    /// changed, whichever root is current when it runs (a task's, an
+    /// observer's). Set by the root.
+    weak var owner: Runtime?
     var locations = _StateLocations()
     /// The type of the view whose properties are kept at each path: another
     /// type there is another view, whose state starts afresh (SwiftUI's
@@ -113,6 +117,8 @@ final class _StateLocation<Value> {
     /// "<view path>#<property>": where a write marks the view's subtree
     /// changed for reuse.
     var key: String = ""
+    /// The root it belongs to (its storage's): the one a write changes.
+    weak var owner: Runtime?
 
     init(_ value: Value) {
         self.value = value
@@ -132,8 +138,9 @@ final class _StateLocation<Value> {
         let same = _sameStateValue(value, newValue)
         value = newValue
         guard !same else { return }
-        Runtime.shared.stateDidChange(key: key)
-        Runtime.shared.requestFrame()
+        let runtime = owner ?? Runtime.shared
+        runtime.stateDidChange(key: key)
+        runtime.requestFrame()
     }
 
     /// The location kept under `key`, made the first time (and only then
@@ -143,8 +150,9 @@ final class _StateLocation<Value> {
         if let location = storage.locations[key] as? _StateLocation<Value> { return location }
         let location = _StateLocation(initialValue())
         location.key = key
+        location.owner = storage.owner
         storage.locations[key] = location
-        let runtime = Runtime.shared
+        let runtime = storage.owner ?? Runtime.shared
         runtime.stateKeys.insert(key)
         runtime.stateLocationsMade &+= 1
         return location
