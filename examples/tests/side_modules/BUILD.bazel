@@ -260,3 +260,65 @@ swift_test(
         "@isomer//swift_ffi/runtime/swift_wasm_host",
     ],
 )
+
+# Two versions of one side module (a hot reload's old and new), for
+# ReloadTests: the same module and type names, RELOAD_V2 their only
+# difference, over a runtime module of their own.
+[
+    swift_library(
+        name = "reload_%s_lib" % version,
+        srcs = ["reload/ReloadPage.swift"],
+        alwayslink = True,
+        copts = ["-parse-as-library"] + (["-DRELOAD_V2"] if version == "v2" else []),
+        module_name = "Reload",
+        tags = ["manual"],
+        deps = ["@isomer//wasm/libraries/swift_ui"],
+    )
+    for version in ["v1", "v2"]
+]
+
+[
+    wasm_side_module(
+        name = "reload_%s" % version,
+        tags = ["manual"],
+        deps = [":reload_%s_lib" % version],
+    )
+    for version in ["v1", "v2"]
+]
+
+wasm_runtime_module(
+    name = "reload_runtime",
+    exports_for = [
+        ":reload_v1",
+        ":reload_v2",
+    ],
+    tags = ["manual"],
+    deps = [
+        "@isomer//wasm/libraries/swift_ui",
+        "@isomer//wasm/libraries/swift_ui:hot_bridge",
+        "@isomer//wasm/libraries/swift_ui:isomer",
+    ],
+)
+
+swift_test(
+    name = "reload_experiment",
+    size = "large",
+    srcs = ["ReloadTests.swift"],
+    data = [
+        ":reload_runtime.wasm",
+        ":reload_v1",
+        ":reload_v2",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@isomer//shared/wasm_host",
+        "@isomer//shared/wasm_host:wasm_runtime",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
+        "@isomer//swift_ffi/runtime/swift_wasm_host",
+    ],
+)
