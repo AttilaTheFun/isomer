@@ -101,7 +101,10 @@ fun WasmView(
     // `WasmEngine.startOffMain`) while the main thread, which alone drives
     // the engine, waits without blocking; `offMainInit = false` keeps it
     // inline on the main thread.
-    val holder = remember { object { var runtime: WasmEngine? = null } }
+    // `launching`: the engine whose launch runs off the main thread, not yet
+    // `runtime`; what its dependencies answer meanwhile goes to it (the
+    // engine holds such calls until its feature runs).
+    val holder = remember { object { var runtime: WasmEngine? = null; var launching: WasmEngine? = null } }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     // Foundation's networking (WasmNetworkHosts) joins the app's table for a
     // reactor with the swift_ffi transport (an `ffiPrefix`); an app's own
@@ -148,7 +151,7 @@ fun WasmView(
                 android.util.Log.i("Isomer", "[wasm] $message")
             }
             override fun dispatchDependency(index: Int, args: ByteArray): ByteArray =
-                injected.getOrNull(index)?.dispatch?.invoke(holder.runtime, args) ?: ByteArray(0)
+                injected.getOrNull(index)?.dispatch?.invoke(holder.runtime ?: holder.launching, args) ?: ByteArray(0)
         }
     }
 
@@ -236,7 +239,12 @@ fun WasmView(
                         runtimeModule = runtimeModule, context = context.applicationContext)
                 }
                 engine.also {
-                    if (offMainInit) it.startOffMain(widthPt, heightPt) else it.start(widthPt, heightPt)
+                    holder.launching = it
+                    try {
+                        if (offMainInit) it.startOffMain(widthPt, heightPt) else it.start(widthPt, heightPt)
+                    } finally {
+                        holder.launching = null
+                    }
                     it.setColorScheme(currentDark)
                 }
             } catch (e: Throwable) {
