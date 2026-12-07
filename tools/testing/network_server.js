@@ -76,7 +76,11 @@ async function startNetworkServer({ site = null } = {}) {
       } else if (url.pathname === "/drip") {
         const parts = Number(url.searchParams.get("parts")) || 3;
         const gap = Number(url.searchParams.get("gap")) || 200;
-        response.writeHead(200, { ...cors, "Content-Type": "text/plain", "Cache-Control": "no-store" });
+        // nosniff: Apple's URLSession holds back a text/plain body it may
+        // sniff (its first 512 bytes) before handing any of it over, which
+        // would make the parts arrive at once.
+        response.writeHead(200, { ...cors, "Content-Type": "text/plain", "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff" });
         let sent = 0;
         const drip = () => {
           if (response.destroyed) return;

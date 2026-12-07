@@ -190,6 +190,8 @@ final class NetworkChecks {
         // well before the last is sent: on the web through the page's fetch
         // (network.js's HTTPStreamHost), in a WasmView through URLSession
         // (URLSessionHTTPStreamHost), and natively through URLSession itself.
+        // (The server's /drip says nosniff: Apple's URLSession holds back a
+        // text/plain body it may sniff, its first 512 bytes, until then.)
         await check("bytes(from:) reads a body as it arrives", "part 0;part 1;part 2; early") {
             let (bytes, _) = try await session.bytes(from: url("/drip?parts=3&gap=400"))
             let clock = ContinuousClock()

@@ -111,6 +111,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Three parts 400 ms apart and no length: a body read as it arrives.
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
+            # As network_server.js's /drip: no type sniffing to wait for.
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Connection", "close")
             self.end_headers()
             for n in range(3):
