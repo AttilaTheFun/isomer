@@ -52,6 +52,19 @@ public final class GLESMetalBackend: MetalBackend {
     /// didn't compile): reported, not fatal.
     public var warn: (String) -> Void = { print("IsomerMetal (OpenGL ES): \($0)") }
 
+    /// Whether the current GL context is OpenGL ES 3.1 or later, which the
+    /// backend needs (storage buffers, compute): a device that offers only
+    /// OpenGL ES 2 or 3.0 (Android's minimum, API 23, allows them) has none.
+    public static var isSupported: Bool {
+        guard let version = glGetString(GL_VERSION).map({ String(cString: $0) }) else { return false }
+        // "OpenGL ES 3.1 …" (OpenGL ES's own form; a desktop context's
+        // "4.6 …" offers ES 3.1 through its compatibility profile).
+        let numbers = version.split(whereSeparator: { !$0.isNumber && $0 != "." })
+            .first { $0.contains(".") }?.split(separator: ".").compactMap { Int($0) } ?? []
+        guard numbers.count >= 2 else { return false }
+        return (numbers[0], numbers[1]) >= (3, 1)
+    }
+
     /// Makes the backend; its GL context must be current.
     public init(surfaces: Surfaces? = nil) {
         self.surfaces = surfaces
