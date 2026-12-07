@@ -18,5 +18,5 @@ swift_library(
     ],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "SwiftMap",
-    deps = ["//swift_gpu/android:swift_gpu"],
+    deps = ["//swift_gpu/gles:swift_gpu"],
 )

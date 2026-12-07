@@ -74,6 +74,51 @@ final class WasmKeyEventTests: XCTestCase {
         XCTAssertTrue(timings.contains("start (off the main thread)"), timings)
     }
 
+    /// A launch off the main thread still answers the guest's host calls on
+    /// the main thread: what it asks (`host_value`: the runtime's first frame
+    /// reads its `env:` settings), what it logs, the frames it delivers and
+    /// asks for, each checked where it runs (dispatchPrecondition traps off
+    /// the main queue) and counted.
+    func testALaunchOffTheMainThreadAnswersHostCallsOnTheMainThread() async throws {
+        let wasm = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path("tests/wasm_key_event/key_press.wasm"))))
+        final class Calls: @unchecked Sendable {
+            var onMain: [String: Int] = [:]
+            var offMain: [String] = []
+            func note(_ name: String) {
+                if Thread.isMainThread { onMain[name, default: 0] += 1 } else { offMain.append(name) }
+            }
+        }
+        let calls = Calls()
+        let feature = WasmFeatureRuntime(runtime: { _ in WasmKitRuntime() }, log: { _ in
+            dispatchPrecondition(condition: .onQueue(.main))
+            calls.note("log")
+        })
+        defer { feature.forceShutdown() }
+        feature.epochMillis = { 1.7e12 }
+        feature.hostValue = { _ in
+            dispatchPrecondition(condition: .onQueue(.main))
+            calls.note("host_value")
+            return nil
+        }
+        feature.onTree = { _ in
+            dispatchPrecondition(condition: .onQueue(.main))
+            calls.note("render_tree")
+        }
+        feature.onScheduleRender = {
+            dispatchPrecondition(condition: .onQueue(.main))
+            calls.note("schedule_render")
+        }
+        feature.resize(width: 390, height: 680)
+        await feature.loadOffMain(bundle: WasmBundle(label: "key_press", wasm: wasm))
+        XCTAssertEqual(feature.status, "Loaded key_press")
+        for _ in 0..<200 where calls.onMain["render_tree"] == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(calls.offMain, [], "host calls answered off the main thread")
+        XCTAssertNotNil(calls.onMain["host_value"], "the first build asked no host value: \(calls.onMain)")
+        XCTAssertNotNil(calls.onMain["render_tree"], "no frame came back: \(calls.onMain)")
+    }
+
     /// A load made while a launch off the main thread runs wins: the launch
     /// gives up, its engine released, and the feature is the later load's.
     func testALoadWhileALaunchRunsElsewhereWins() async throws {
