@@ -5,9 +5,12 @@
 // Kotlin face is the app's generated bridge: Kotlin's `WasmKitRuntime`
 // (kotlin/.../WasmKitRuntime.kt) calls these functions, and implements
 // `WasmKitHost` for the reactor's calls back (its frames, logs, and the app's
-// dependency dispatch). Everything runs on the main thread: Kotlin calls in
-// there, and the guest's jobs are posted to libdispatch's main queue, which
-// the main looper drains (NativeBridge.watchMainQueue).
+// dependency dispatch). Kotlin calls in on the main thread, and the guest's
+// jobs are posted to libdispatch's main queue, which the main looper drains
+// (NativeBridge.watchMainQueue). A launch's heavy steps (parse, instantiate,
+// `_initialize`, the first build) run on a thread of their own when Kotlin
+// asks for `wasmKitLaunchModuleOffMain`, which it awaits from the main thread
+// (`WasmFeatureRuntime.loadOffMain`).
 
 import Foundation
 import IsomerFFI
@@ -125,6 +128,42 @@ public func wasmKitLaunchModule(
     }
 }
 
+/// `wasmKitLaunchModule` with the launch's heavy steps (parse, instantiate,
+/// `_initialize`, the first build) on a thread of their own, the main thread
+/// free meanwhile: Kotlin awaits it from the main thread. "" when it runs,
+/// else why not; "destroyed" when the engine went (`wasmKitDestroy`) meanwhile.
+@ExportedFunction(namespace: "wasm_engine")
+public func wasmKitLaunchModuleOffMain(
+    handle: Int, label: String, wasm: [UInt8], path: String, offset: Int, length: Int, sideModuleOf: String,
+    ffiPrefix: String, homeDirectory: String, bundleIdentifier: String, width: Double, height: Double, dark: Bool
+) async -> String {
+    let bundle = WasmServiceBundle(
+        label: label, module: moduleSource(wasm: wasm, path: path, offset: offset, length: length),
+        kind: sideModuleOf.isEmpty ? .reactor : .sideModule(runtime: sideModuleOf))
+    return await launchOffMain(
+        handle: handle, bundle: bundle, ffiPrefix: ffiPrefix, homeDirectory: homeDirectory,
+        bundleIdentifier: bundleIdentifier, width: width, height: height, dark: dark)
+}
+
+@MainActor
+private func launchOffMain(
+    handle: Int, bundle: WasmServiceBundle, ffiPrefix: String, homeDirectory: String, bundleIdentifier: String,
+    width: Double, height: Double, dark: Bool
+) async -> String {
+    guard let engine = WasmKitEngine.engines[handle] else { return "no engine \(handle)" }
+    let core = makeCore(
+        engine: engine, ffiPrefix: ffiPrefix, homeDirectory: homeDirectory, bundleIdentifier: bundleIdentifier,
+        width: width, height: height, dark: dark)
+    await core.loadOffMain(bundle: bundle)
+    guard WasmKitEngine.engines[handle] === engine else {
+        core.forceShutdown()
+        return "destroyed"
+    }
+    guard core.engineRuntime != nil else { return core.status }
+    engine.running = core
+    return ""
+}
+
 /// Launches `bundle` in the engine at `handle`: "" when it runs, else why not.
 @MainActor
 private func launch(
@@ -132,6 +171,23 @@ private func launch(
     width: Double, height: Double, dark: Bool
 ) -> String {
     guard let engine = WasmKitEngine.engines[handle] else { return "no engine \(handle)" }
+    let core = makeCore(
+        engine: engine, ffiPrefix: ffiPrefix, homeDirectory: homeDirectory, bundleIdentifier: bundleIdentifier,
+        width: width, height: height, dark: dark)
+    core.load(bundle: bundle)
+    guard core.engineRuntime != nil else { return core.status }
+    engine.running = core
+    return ""
+}
+
+/// The feature runtime for the engine's next launch: its engines made with
+/// the guest's home and bundle identifier, the runtime module side-module
+/// bundles run over, its callbacks, the app's dependencies, its size.
+@MainActor
+private func makeCore(
+    engine: WasmKitEngine, ffiPrefix: String, homeDirectory: String, bundleIdentifier: String,
+    width: Double, height: Double, dark: Bool
+) -> WasmFeatureRuntime {
     // Each engine made for the feature, a reactor's or the runtime module's:
     // the guest's home and bundle identifier.
     let configure: @MainActor (WasmKitRuntime) -> Void = { runtime in
@@ -155,10 +211,7 @@ private func launch(
     core.dependencies = engine.dependencies
     core.setColorScheme(dark: dark)
     core.resize(width: width, height: height)
-    core.load(bundle: bundle)
-    guard core.engineRuntime != nil else { return core.status }
-    engine.running = core
-    return ""
+    return core
 }
 
 /// A frame now, if the guest has one to build (the host's scheduled render).

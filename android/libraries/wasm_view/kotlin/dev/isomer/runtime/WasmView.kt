@@ -60,10 +60,9 @@ fun WasmView(
     ffiPrefix: String? = null,
     dependencies: List<WasmDependency> = emptyList(),
     // The reactor's launch (parse, `_initialize`, first render) off the main
-    // thread, handed back to it (see the threading note below: created off
-    // main, driven on main; Compose snapshot state accepts writes from any
-    // thread), so opening a page doesn't drop the app's frames. False runs
-    // it all on the main thread, as before 0.64.
+    // thread, on one of the engine's own, its result adopted on the main
+    // thread (`WasmEngine.startOffMain`), so opening a page doesn't drop the
+    // app's frames. False runs it all on the main thread, as before 0.64.
     offMainInit: Boolean = true,
     // The engine seam (Apple's WasmRuntimeRegistry, as a parameter): default
     // WasmKit; an app may pass a factory of its own.
@@ -98,9 +97,10 @@ fun WasmView(
     // runs on the MAIN thread: the tree callback writes Compose state and events
     // call straight into the reactor, no marshaling. The one heavy, one-time cost
     // is instantiating the reactor (parse + `_initialize` + first render),
-    // done on Dispatchers.Default by default (`offMainInit`) and handed to the
-    // main thread, which alone drives the engine afterward; `offMainInit =
-    // false` keeps it inline on the main thread.
+    // which the engine does on a thread of its own by default (`offMainInit`,
+    // `WasmEngine.startOffMain`) while the main thread, which alone drives
+    // the engine, waits without blocking; `offMainInit = false` keeps it
+    // inline on the main thread.
     val holder = remember { object { var runtime: WasmEngine? = null } }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     // Foundation's networking (WasmNetworkHosts) joins the app's table for a
@@ -217,7 +217,7 @@ fun WasmView(
 
         // Instantiate + first render. The [wasm-init] logs bracket the whole
         // create+start so it's visible in adb.
-        fun create(bundle: WasmServiceBundle, widthPt: Double, heightPt: Double): WasmEngine? {
+        suspend fun create(bundle: WasmServiceBundle, widthPt: Double, heightPt: Double): WasmEngine? {
             val t0 = android.os.SystemClock.uptimeMillis()
             val module = bundle.module
             val described = when (module) {
@@ -236,7 +236,7 @@ fun WasmView(
                         runtimeModule = runtimeModule, context = context.applicationContext)
                 }
                 engine.also {
-                    it.start(widthPt, heightPt)
+                    if (offMainInit) it.startOffMain(widthPt, heightPt) else it.start(widthPt, heightPt)
                     it.setColorScheme(currentDark)
                 }
             } catch (e: Throwable) {
@@ -248,10 +248,10 @@ fun WasmView(
             return created
         }
 
-        // On Dispatchers.Default by default ([offMainInit], see the note
-        // above); on the main thread when it's false. Off the main thread the
-        // reactor is created and started there and handed over here; it is
-        // only driven from main afterward.
+        // Made and driven on the main thread. With [offMainInit] (the
+        // default) the engine's launch runs its heavy steps on a thread of
+        // its own (`startOffMain`) while this coroutine waits without
+        // blocking the main thread; without it they run here.
         suspend fun launch(bundle: WasmServiceBundle) {
             holder.runtime?.destroy()
             holder.runtime = null
@@ -271,13 +271,7 @@ fun WasmView(
                 prepareModule(bundle.module, appContext)
                 runtimeModule?.let { prepareModule(it.source, appContext) }
             }
-            val created = if (offMainInit) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default + elsewhere) {
-                    create(bundle, widthPt, heightPt)
-                }
-            } else {
-                create(bundle, widthPt, heightPt)
-            }
+            val created = kotlinx.coroutines.withContext(elsewhere) { create(bundle, widthPt, heightPt) }
             if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
                 created?.destroy()
                 throw kotlinx.coroutines.CancellationException("the view left while its reactor started")
