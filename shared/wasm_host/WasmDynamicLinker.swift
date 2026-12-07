@@ -28,6 +28,9 @@ public protocol WasmLinkMain: AnyObject {
     /// module's heap; 0 when it can't.
     func allocate(size: Int, alignment: Int) throws -> UInt32
     func function(named name: String) -> Function?
+    /// The function a table slot holds for `name` (a side module takes its
+    /// address): `function(named:)`'s unless calls go another way.
+    func tableFunction(named name: String) -> Function?
     func global(named name: String) -> Global?
     /// A side module was instantiated (its table slots filled), before its
     /// relocations and constructors run.
@@ -36,6 +39,7 @@ public protocol WasmLinkMain: AnyObject {
 
 extension WasmLinkMain {
     public func didInstantiate(_ module: WasmDynamicLinker.LoadedModule) throws {}
+    public func tableFunction(named name: String) -> Function? { function(named: name) }
 }
 
 /// A main module that is a WasmKit instance, its `_initialize` already run:
@@ -108,6 +112,7 @@ public final class WasmKitLinkEngine: WasmLinkEngine {
     }
 
     public func mainFunction(named name: String) -> Function? { main.function(named: name) }
+    public func mainTableFunction(named name: String) -> Function? { main.tableFunction(named: name) }
     public func mainGlobal(named name: String) -> Global? { main.global(named: name) }
     public func function(named name: String, in instance: Instance) -> Function? { instance.exports[function: name] }
     public func global(named name: String, in instance: Instance) -> Global? { instance.exports[global: name] }

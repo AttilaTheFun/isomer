@@ -26,6 +26,23 @@ enum Slim {
         return keep
     }
 
+    /// The names of the module's exported functions.
+    static func functionExports(_ b: [UInt8]) throws -> Set<[UInt8]> {
+        var names: Set<[UInt8]> = []
+        for section in try Wasm.sections(b) where section.id == 7 {
+            var r = WasmReader(b, at: section.start)
+            for _ in 0..<max(try r.uleb(), 0) {
+                let length = try r.uleb()
+                let name = try r.take(length)
+                let kind = try r.peek()
+                try r.skip(1)
+                _ = try r.uleb()
+                if kind == 0 { names.insert(Array(name)) }
+            }
+        }
+        return names
+    }
+
     static func slim(_ b: [UInt8], keeping keep: Set<[UInt8]>) throws -> [UInt8] {
         var out = Array(b.prefix(8))
         for section in try Wasm.sections(b) {

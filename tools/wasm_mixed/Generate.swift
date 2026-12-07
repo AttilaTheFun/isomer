@@ -33,6 +33,10 @@ enum Generate {
         /// "1": what the chosen functions and the entry points call
         /// directly goes native too, all the way down.
         var closure = "0"
+        /// "1": every function the runtime exports is an entry point too,
+        /// which a feature calls natively (routed): the runtime's exports are
+        /// what its features import.
+        var routeExports = "0"
         /// When set, --wasm2c and --wat2wasm are WASI modules (WABT's WASI
         /// build) run by this command (//tools/wasm/wasi_run), the output
         /// directory their working directory: the same on every build
@@ -65,7 +69,7 @@ enum Generate {
             throw ToolError("\(flag): can't read \(path)")
         }
         // The keep list's @files are read now, relative to the working directory.
-        let keep = try Slim.keepSet(o.entries)
+        var keep = try Slim.keepSet(o.entries)
 
         try fm.createDirectory(atPath: out, withIntermediateDirectories: true)
         let work = out + "/.wasm_mixed.work"
@@ -77,6 +81,11 @@ enum Generate {
         // the first part, so only the entry points (and the routed functions)
         // stay exported.
         let runtimeBytes = try FileIO.read(runtime)
+        if o.routeExports == "1" {
+            let exports = try Slim.functionExports(runtimeBytes)
+            keep.formUnion(exports)
+            print("routed: the runtime's \(exports.count) exported functions, entry points and routed")
+        }
         guard let maxSize = Int(o.maxSize), maxSize >= 0 else { throw ToolError("--max-size: not a size: \(o.maxSize)") }
         var setLines: [String] = []
         for set in sets { setLines += PythonText.splitLines(String(decoding: try FileIO.read(set), as: UTF8.self)) }
