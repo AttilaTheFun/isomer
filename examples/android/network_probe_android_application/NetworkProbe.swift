@@ -297,6 +297,20 @@ final class Probe: @unchecked Sendable {
             let (data, _) = try await URLSession.shared.data(from: URL(string: server + "/large")!)
             return "\(data.count) \(Int(data.last ?? 0))"
         }
+        // Read as it arrives (IsomerHTTP's streams): three parts 400 ms apart,
+        // the first in hand well before the last is sent.
+        await check("bytes(from:) reads a body as it arrives", expected: "part 0;part 1;part 2; early") {
+            let (bytes, _) = try await URLSession.shared.bytes(from: URL(string: server + "/drip")!)
+            let clock = ContinuousClock()
+            var text = ""
+            var first: ContinuousClock.Instant?
+            for try await character in bytes.characters {
+                if first == nil { first = clock.now }
+                text.append(character)
+            }
+            let spread = first.map { clock.now - $0 } ?? .zero
+            return text + (spread >= .milliseconds(500) ? " early" : " at once")
+        }
         await check("a completion handler", expected: "200 GET") {
             let (status, text): (Int, String) = await withCheckedContinuation { continuation in
                 URLSession.shared.dataTask(with: URL(string: server + "/echo")!) { data, response, error in

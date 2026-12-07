@@ -3,7 +3,7 @@ package dev.isomer.runtime
 // Foundation's networking in the wasm delivery: IsomerHTTP and
 // IsomerWebSockets (//android/libraries/swift_ui:foundation_hosts_kotlin)
 // as dependencies WasmView injects into a reactor under IsomerNetworkHost's
-// keys (`isomerHTTP`, `isomerWebSocket`), which a reactor on the full
+// keys (`isomerHTTP`, `isomerHTTPStream`, `isomerWebSocket`), which a reactor on the full
 // SwiftUI installs as Foundation's transports when it starts
 // (`installInjectedNetworkHosts` in iso_hot_start). The compiled delivery
 // hands the same two to Swift through its generated bindings
@@ -19,11 +19,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object WasmNetworkHosts {
-    /** Both hosts, answering on `main` (the thread that drives the reactor). */
-    fun dependencies(main: Handler): List<WasmDependency> = listOf(http(main), webSocket(main))
+    /** The hosts, answering on `main` (the thread that drives the reactor). */
+    fun dependencies(main: Handler): List<WasmDependency> = listOf(http(main), httpStream(main), webSocket(main))
 
     /** The keys they take in the guest's `dependencies` (NetworkHostKey's raw values). */
-    val keys = setOf("isomerHTTP", "isomerWebSocket")
+    val keys = setOf("isomerHTTP", "isomerHTTPStream", "isomerWebSocket")
 
     /** `HTTPHost` (ordinal 0: `send(method:url:headers:body:timeout:) async throws -> HTTPHostResponse`). */
     fun http(main: Handler) = WasmDependency(
@@ -50,6 +50,45 @@ object WasmNetworkHosts {
                 Writer().void().data()
             }
             else -> Writer().error("HTTPHost has no such method").data()
+        }
+    }
+
+    /** `HTTPStreamHost`: 0 `open`, 1 `read`, 2 `stop`: a body read as it arrives. */
+    fun httpStream(main: Handler) = WasmDependency(
+        key = "isomerHTTPStream",
+        registryKey = "swift_ffi_isomer_HTTPStreamHost",
+        registerSymbol = "swift_ffi_isomer_register_HTTPStreamHost",
+        lazy = false,
+    ) { engine, args ->
+        val r = Reader(args)
+        when (r.int32()) {
+            0 -> { // open(method:url:headers:body:timeout:) async throws -> HTTPHostStreamHead
+                val call = r.int32()
+                val method = r.string()
+                val url = r.string()
+                val headers = r.string()
+                val body = r.bytes()
+                val timeout = r.double()
+                IsomerHTTP.open(method, url, NetworkHeaders.parse(headers), body, timeout) { result ->
+                    answer(main, engine, call, result.fold({
+                        Writer().struct("HTTPHostStreamHead", 4)
+                            .int32(it.id).int32(it.status).string(NetworkHeaders.json(it.headers)).string(it.url).data()
+                    }, { error(it) }))
+                }
+                Writer().void().data()
+            }
+            1 -> { // read(id:) async throws -> [UInt8]
+                val call = r.int32()
+                IsomerHTTP.read(r.int32()) { result ->
+                    answer(main, engine, call, result.fold({ Writer().bytes(it).data() }, { error(it) }))
+                }
+                Writer().void().data()
+            }
+            2 -> { // stop(id:)
+                IsomerHTTP.stop(r.int32())
+                Writer().void().data()
+            }
+            else -> Writer().error("HTTPStreamHost has no such method").data()
         }
     }
 
