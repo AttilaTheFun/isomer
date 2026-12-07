@@ -163,6 +163,89 @@ public final class WasmFeatureRuntime {
     /// launched in the engine its `makeEngine` makes, the bundle's module
     /// loaded over it. A module in a file is read here, on the main thread.
     public func load(bundle: WasmServiceBundle) {
+        // (A load off the main thread still running gives up.)
+        loadGeneration &+= 1
+        do {
+            let launch = try beginLoad(bundle: bundle)
+            try launch.runtime.launch(wasm: launch.wasm, hostImports: launch.hostImports)
+            launchStep("launch")
+            try loadSideModule(of: launch)
+            self.runtime = launch.runtime
+            prepareStart(launch.runtime)
+            _ = try launch.runtime.call("iso_hot_start", [.f64(width), .f64(height)])
+            launchStep("start")
+            requestRender()
+            setStatus("Loaded \(bundle.label)")
+        } catch {
+            loadFailed(error)
+        }
+    }
+
+    /// `load(bundle:)` with the feature's launch and first build (its
+    /// instantiation, `_initialize` and `iso_hot_start`) off the main thread
+    /// where the engine can (`WasmRuntime.launchOffMain`, WasmKit's), so
+    /// opening a large feature doesn't hold the app's frames; the first frame
+    /// comes back to the main thread. Until it returns, the feature isn't the
+    /// running one: events and frames go to nothing (the previous feature is
+    /// released at once, as in `load`). A newer load, or a shutdown, while it
+    /// runs makes it give up: its engine is released.
+    public func loadOffMain(bundle: WasmServiceBundle) async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        var launched: (any WasmRuntime)?
+        do {
+            let launch = try beginLoad(bundle: bundle)
+            launched = launch.runtime
+            try await launch.runtime.launchOffMain(wasm: launch.wasm, hostImports: launch.hostImports)
+            try checkCurrent(generation)
+            launchStep("launch (off the main thread)")
+            try loadSideModule(of: launch)
+            prepareStart(launch.runtime)
+            _ = try await launch.runtime.callOffMain("iso_hot_start", [.f64(width), .f64(height)])
+            try checkCurrent(generation)
+            launchStep("start (off the main thread)")
+            // The feature as it is now: the size the view has since.
+            self.runtime = launch.runtime
+            if lastStartSize != (width, height) {
+                _ = try? launch.runtime.call("iso_hot_resize", [.f64(width), .f64(height)])
+            }
+            requestRender()
+            setStatus("Loaded \(bundle.label)")
+        } catch LoadSuperseded.superseded {
+            // A newer load, or a shutdown, came: this one's engine goes
+            // (and the newer load's status and timings stand).
+            launched?.release()
+        } catch {
+            launched?.release()
+            // (Unless a newer load has the feature now.)
+            if generation == loadGeneration { loadFailed(error) }
+        }
+    }
+
+    /// Loads begun (`loadOffMain` gives up when another begins).
+    private var loadGeneration = 0
+    /// The size a launch started the feature at (`iso_hot_start`).
+    private var lastStartSize: (Double, Double) = (0, 0)
+
+    private enum LoadSuperseded: Error { case superseded }
+
+    private func checkCurrent(_ generation: Int) throws {
+        if generation != loadGeneration || isShutDown { throw LoadSuperseded.superseded }
+    }
+
+    /// A load's engine and module, made on the main thread.
+    private struct Launch {
+        let runtime: any WasmRuntime
+        let wasm: [UInt8]
+        let sideModule: (engine: any WasmSideModuleRuntime, wasm: [UInt8])?
+        let hostImports: WasmHostImports
+        let label: String
+    }
+
+    /// What a load does before the launch: the reload announced, the running
+    /// engine released, the module read and the engine made, the app's
+    /// dependencies installed, the host imports made.
+    private func beginLoad(bundle: WasmServiceBundle) throws -> Launch {
         assets = bundle.assets
         // Announce the (re)load BEFORE the new reactor's first frame: consumers
         // reset their retained patch tree here, and the fresh reactor's first
@@ -186,100 +269,102 @@ public final class WasmFeatureRuntime {
         }
         launchTimings = []
         launchStepStart = ContinuousClock.now
-        do {
-            let runtime: any WasmRuntime
-            var sideModule: (engine: any WasmSideModuleRuntime, wasm: [UInt8])?
-            let wasm: [UInt8]
-            switch bundle.kind {
-            case .reactor:
-                // The reactor's bytes, read once (from its file, for one
-                // that names a file).
-                wasm = try bundle.module.read()
-                launchStep("read")
-                runtime = makeRuntime(wasm)
-                launchStep("make")
-            case .sideModule(let name):
-                // A feature over the host's runtime module: the runtime
-                // module launched in a fresh engine, the side module loaded
-                // over it below, before the feature starts.
-                guard let runtimeModule else {
-                    throw WasmFeatureLoadError.noRuntimeModule(bundle: bundle.label, runtime: name)
-                }
-                guard runtimeModule.name == name else {
-                    throw WasmFeatureLoadError.otherRuntimeModule(
-                        bundle: bundle.label, runtime: name, host: runtimeModule.name)
-                }
-                let side = try bundle.module.read()
-                wasm = try runtimeModule.source.read()
-                launchStep("read")
-                let engine = runtimeModule.makeEngine()
-                launchStep("make")
-                sideModule = (engine, side)
-                runtime = engine
+        let runtime: any WasmRuntime
+        var sideModule: (engine: any WasmSideModuleRuntime, wasm: [UInt8])?
+        let wasm: [UInt8]
+        switch bundle.kind {
+        case .reactor:
+            // The reactor's bytes, read once (from its file, for one
+            // that names a file).
+            wasm = try bundle.module.read()
+            launchStep("read")
+            runtime = makeRuntime(wasm)
+            launchStep("make")
+        case .sideModule(let name):
+            // A feature over the host's runtime module: the runtime
+            // module launched in a fresh engine, the side module loaded
+            // over it below, before the feature starts.
+            guard let runtimeModule else {
+                throw WasmFeatureLoadError.noRuntimeModule(bundle: bundle.label, runtime: name)
             }
-            // Hand the engine the app's dependency table BEFORE launch — the
-            // DI imports bind at instantiation. A table without the app's
-            // prefix (WasmView's own entries, the network hosts, for an app
-            // that injects nothing) installs too: the imports' names are
-            // fixed since swift_ffi's v3, so the prefix only names the app's
-            // exports `complete` calls.
-            if !dependencies.isEmpty {
-                runtime.installDependencies(prefix: ffiModulePrefix ?? "swift_ffi", dependencies)
+            guard runtimeModule.name == name else {
+                throw WasmFeatureLoadError.otherRuntimeModule(
+                    bundle: bundle.label, runtime: name, host: runtimeModule.name)
             }
-            // Guest Swift concurrency (`Task {}`s, async-service resumes): the
-            // engines drain queued jobs on the main queue themselves and ask
-            // for a render through `onScheduleRender` when any ran.
-            // The `iso_hot` render callbacks the engine binds into the guest.
-            let hostImports = WasmHostImports(
-                onRenderTree: { [weak self] bytes in self?.deliverTree(bytes) },
-                onLog: { [weak self] message in self?.log("[wasm] \(message)") },
-                epochMillis: epochMillis,
-                onScheduleRender: { [weak self] in self?.requestRender() },
-                onPlatformCommand: { [weak self] key, value in self?.onPlatformCommand?(key, value) },
-                hostValue: { [weak self] key in self?.hostValue?(key) ?? nil }
-            )
-            // Instantiate + wire WASI + swift_ffi DI + iso_hot; runs _initialize.
-            try runtime.launch(wasm: wasm, hostImports: hostImports)
-            launchStep("launch")
-            if let sideModule {
-                do {
-                    try sideModule.engine.loadSideModule(wasm: sideModule.wasm)
-                } catch {
-                    // What the launch claimed (mixed mode's native part)
-                    // goes back, for the next load.
-                    runtime.release()
-                    throw error
-                }
-                launchStep("side module")
-            }
-            self.runtime = runtime
-
-            // Replay the host appearance: it is typically reported once
-            // (onAppear) BEFORE the bundle loads, where it has no runtime to
-            // land in — without the replay the guest renders light.
-            if let dark = lastDark {
-                _ = try? runtime.call("iso_hot_set_color_scheme", [.i32(dark ? 1 : 0)])
-            }
-            // And the scene phase, when it is not the guest's own default
-            // (active): a bundle loaded while the app is in the background.
-            if lastScenePhase != 0 {
-                _ = try? runtime.call("iso_hot_set_scene_phase", [.i32(lastScenePhase)])
-            }
-            // And the size classes, before the first build reads them.
-            if let classes = lastSizeClasses {
-                _ = try? runtime.call("iso_hot_set_size_classes", [.i32(classes.horizontal), .i32(classes.vertical)])
-            }
-            if drawnNavigation { configure(runtime, key: "navigation", value: "drawn") }
-            if drawnMaps { configure(runtime, key: "maps", value: "drawn") }
-            _ = try runtime.call("iso_hot_start", [.f64(width), .f64(height)])
-            launchStep("start")
-            requestRender()
-            setStatus("Loaded \(bundle.label)")
-        } catch {
-            launchTimings = nil
-            setStatus("Load failed: \(error)")
-            log("load failed: \(error)")
+            let side = try bundle.module.read()
+            wasm = try runtimeModule.source.read()
+            launchStep("read")
+            let engine = runtimeModule.makeEngine()
+            launchStep("make")
+            sideModule = (engine, side)
+            runtime = engine
         }
+        // Hand the engine the app's dependency table BEFORE launch — the
+        // DI imports bind at instantiation. A table without the app's
+        // prefix (WasmView's own entries, the network hosts, for an app
+        // that injects nothing) installs too: the imports' names are
+        // fixed since swift_ffi's v3, so the prefix only names the app's
+        // exports `complete` calls.
+        if !dependencies.isEmpty {
+            runtime.installDependencies(prefix: ffiModulePrefix ?? "swift_ffi", dependencies)
+        }
+        // Guest Swift concurrency (`Task {}`s, async-service resumes): the
+        // engines drain queued jobs on the main queue themselves and ask
+        // for a render through `onScheduleRender` when any ran.
+        // The `iso_hot` render callbacks the engine binds into the guest.
+        let hostImports = WasmHostImports(
+            onRenderTree: { [weak self] bytes in self?.deliverTree(bytes) },
+            onLog: { [weak self] message in self?.log("[wasm] \(message)") },
+            epochMillis: epochMillis,
+            onScheduleRender: { [weak self] in self?.requestRender() },
+            onPlatformCommand: { [weak self] key, value in self?.onPlatformCommand?(key, value) },
+            hostValue: { [weak self] key in self?.hostValue?(key) ?? nil }
+        )
+        return Launch(runtime: runtime, wasm: wasm, sideModule: sideModule, hostImports: hostImports, label: bundle.label)
+    }
+
+    /// A side-module bundle's feature, loaded over the launched runtime
+    /// module (on the main thread).
+    private func loadSideModule(of launch: Launch) throws {
+        guard let sideModule = launch.sideModule else { return }
+        do {
+            try sideModule.engine.loadSideModule(wasm: sideModule.wasm)
+        } catch {
+            // What the launch claimed (mixed mode's native part)
+            // goes back, for the next load.
+            launch.runtime.release()
+            throw error
+        }
+        launchStep("side module")
+    }
+
+    /// What the feature is told before it starts: the host's settings,
+    /// replayed.
+    private func prepareStart(_ runtime: any WasmRuntime) {
+        // Replay the host appearance: it is typically reported once
+        // (onAppear) BEFORE the bundle loads, where it has no runtime to
+        // land in — without the replay the guest renders light.
+        if let dark = lastDark {
+            _ = try? runtime.call("iso_hot_set_color_scheme", [.i32(dark ? 1 : 0)])
+        }
+        // And the scene phase, when it is not the guest's own default
+        // (active): a bundle loaded while the app is in the background.
+        if lastScenePhase != 0 {
+            _ = try? runtime.call("iso_hot_set_scene_phase", [.i32(lastScenePhase)])
+        }
+        // And the size classes, before the first build reads them.
+        if let classes = lastSizeClasses {
+            _ = try? runtime.call("iso_hot_set_size_classes", [.i32(classes.horizontal), .i32(classes.vertical)])
+        }
+        if drawnNavigation { configure(runtime, key: "navigation", value: "drawn") }
+        if drawnMaps { configure(runtime, key: "maps", value: "drawn") }
+        lastStartSize = (width, height)
+    }
+
+    private func loadFailed(_ error: any Error) {
+        launchTimings = nil
+        setStatus("Load failed: \(error)")
+        log("load failed: \(error)")
     }
 
     /// `iso_hot_configure(key, value)` on a launched reactor (before start).
@@ -578,7 +663,7 @@ public final class WasmFeatureRuntime {
         renderScheduled = false
         guard !isShutDown else { return }
         // The launch's first frame: its time, and the launch's steps, logged.
-        let firstFrame = launchTimings != nil
+        let firstFrame = launchTimings != nil && runtime != nil
         if firstFrame { launchStep("until the first render") }
         defer {
             if firstFrame, launchTimings != nil {

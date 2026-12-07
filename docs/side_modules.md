@@ -261,14 +261,24 @@ is WasmKit parsing the runtime module: 230 to 300 ms for a 29 MB module, about
   page closes or the system is short of memory. On Apple,
   `WasmViewModel.prepare(bundle:)` parses an updated bundle off the main
   thread.
-- **The first launch is off the main thread** (0.64). On Android all of it
-  is: `WasmView`'s `offMainInit` is on by default, and its first frame is
-  posted back to the main thread. On Apple an initial bundle of 2 MB or more
-  is parsed off the main thread first (`WasmViewModel.parsesAhead`, the 230
-  to 300 ms above), and the view shows its loading state until then; the
-  instantiate, `_initialize` and first render still run on the main thread.
-- **Planned:** Apple's instantiate and first render off the main thread too,
-  if measurements show they matter once the parse is off it.
+- **The first launch is off the main thread** (0.64, all of it on Apple
+  from 0.66). On Android `WasmView`'s `offMainInit` is on by default, and its
+  first frame is posted back to the main thread. On Apple a bundle of 2 MB or
+  more (`WasmViewModel.parsesAhead`) is parsed off the main thread
+  (`prepare(bundle:)`), then launched off it too (`launch(bundle:)`,
+  `WasmFeatureRuntime.loadOffMain`): WasmKit's instantiation, `_initialize`
+  and the feature's first build (`iso_hot_start`) run on a thread of their
+  own, the host imports they call come back to the main thread, and the
+  view shows its loading state until the first frame. Before 0.66 a
+  feature's first launch wasn't parsed ahead either: the model only knew its
+  engine was WasmKit's once it had made one.
+
+  The Storybook as a wasm Mac app (a 38.7 MB module, `-c opt`), in each
+  launch's log line (`[wasm-view] launch: …`): before, 560 to 630 ms of
+  parse, instantiation and `_initialize` and 145 to 165 ms of first build on
+  the main thread; now about 58 ms of instantiation and `_initialize` and
+  190 to 280 ms of first build off it, the first frame drawn 5 to 11 ms
+  after.
 
 ## Measurements
 
