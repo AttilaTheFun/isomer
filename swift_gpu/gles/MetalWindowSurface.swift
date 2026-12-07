@@ -15,8 +15,9 @@ public final class MetalWindowSurface {
 
     /// Installs Isomer's Metal on the current GL context (OpenGL ES 3.1),
     /// its one surface the context's window of `size()` pixels; nil when
-    /// there is no device.
+    /// the context is older than OpenGL ES 3.1 or there is no device.
     public init?(size: @escaping () -> (width: Int, height: Int)?) {
+        guard GLESMetalBackend.isSupported else { return nil }
         currentMetalBackend = GLESMetalBackend(surfaces: .window(size: size))
         guard let device = MetalGPUDevice() else { return nil }
         self.device = device

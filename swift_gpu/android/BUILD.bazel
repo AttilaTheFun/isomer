@@ -3,6 +3,13 @@ load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 
 package(default_visibility = ["//visibility:public"])
 
+# The OpenGL ES 2 device, also in Android's //swift_gpu/gles module (the
+# fallback where OpenGL ES 3.1 is missing).
+exports_files([
+    "GLES.swift",
+    "GLESGPUDevice.swift",
+])
+
 # The SwiftGPU module for Android: the shared API plus the OpenGL ES 2
 # backend. GL binds via @_extern(c) against libGLESv2 (no headers); the
 # host's GLSurfaceView owns the EGL context and calls in on the GL thread.
