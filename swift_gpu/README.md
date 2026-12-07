@@ -18,7 +18,7 @@ not touch a graphics API themselves.
 | Android | OpenGL ES 2 | direct C calls via `@_extern(c)` on the host's GL thread |
 | Web (wasm) | WebGPU | commands bridged via swift_ffi to `runtime/swift_gpu_webgpu.js` |
 | Windows | Direct3D 11 | flat C shim (`sgpu_d3d11.cpp`), Swift binds via `@_extern(c)` — see [swift_gpu/windows/](swift_gpu/windows/README.md) |
-| Linux | OpenGL | planned — implementation guide in [swift_gpu/linux/](swift_gpu/linux/README.md) |
+| Linux | Metal | the Metal device over Isomer's Metal on OpenGL ES 3.1 ([swift_gpu/gles/](gles/BUILD.bazel)) |
 
 ## The API (swift_gpu/core)
 

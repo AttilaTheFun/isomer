@@ -7,7 +7,7 @@ package(default_visibility = ["//visibility:public"])
 # the shared API and the Metal backend's device (swift_gpu/metal), whose
 # commands the OpenGL ES backend (metal/gles) performs. What the renderer
 # moves to on Android and Linux (docs/metal_gpu_plan.md, phase 3), in place
-# of swift_gpu/android's OpenGL ES 2 and swift_gpu/linux's OpenGL 3.3
+# of swift_gpu/android's OpenGL ES 2 and the OpenGL 3.3 device Linux had
 # devices. MetalWindowSurface installs the backend on the current context,
 # its surface the context's window.
 swift_library(
