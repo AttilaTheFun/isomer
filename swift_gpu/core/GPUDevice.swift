@@ -2,7 +2,7 @@
 // platform graphics APIs (Metal / OpenGL ES / WebGPU / DirectX). Consumers
 // program against these protocols; each platform's SwiftGPU module provides
 // the device (MetalGPUDevice on Apple's Metal and on Isomer's Metal in a
-// browser, GLESGPUDevice, DirectXGPUDevice, GLGPUDevice).
+// browser and on OpenGL ES 3.1, GLESGPUDevice, DirectXGPUDevice).
 //
 // The surface is three pipelines — premultiplied-alpha textured triangles,
 // straight-alpha per-vertex-color triangles, and SDF rounded rects — plus an
