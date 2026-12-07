@@ -78,9 +78,28 @@ final class LaunchProfile: XCTestCase {
         }
     }
 
+    /// The release reactor (only the iso_hot ABI exported, dead code
+    /// stripped, names stripped: what an app ships, and what Android's
+    /// example packages), against the development one above (every symbol
+    /// exported, nothing stripped: what the Apple examples bundle).
+    func testTheReleaseReactorInterpreted() throws {
+        let wasm = try artifact("wasm/example_full_feature/example_full_release.wasm")
+        print("release reactor: \(wasm.count) bytes; development: \((try? artifact("wasm/example_full_feature/example_full.wasm").count) ?? 0) bytes")
+        try profile("release reactor, interpreted") {
+            let runtime = WasmKitRuntime()
+            try runtime.launch(wasm: wasm, hostImports: imports())
+            var steps = WasmLaunchSteps.take()
+            let start = now()
+            _ = try runtime.call("iso_hot_start", [.f64(1024), .f64(768)])
+            steps.append(("iso_hot_start", milliseconds(since: start)))
+            return steps
+        }
+    }
+
     func testASideModuleInterpreted() throws {
         let runtimeModule = try artifact("tests/side_modules/storybook_runtime.wasm")
         let side = try artifact("tests/side_modules/storybook_side.wasm")
+        print("runtime module: \(runtimeModule.count) bytes; side module: \(side.count) bytes")
         try profile("side module, interpreted") {
             let runtime = WasmKitRuntime()
             try runtime.launch(wasm: runtimeModule, hostImports: imports())

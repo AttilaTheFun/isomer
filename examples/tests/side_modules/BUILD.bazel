@@ -240,6 +240,7 @@ swift_test(
         ":storybook_runtime.wasm",
         ":storybook_side",
         "//wasm/example_full_feature:example_full.wasm",
+        "//wasm/example_full_feature:example_full_release.wasm",
     ],
     tags = ["manual"],
     target_compatible_with = select({
