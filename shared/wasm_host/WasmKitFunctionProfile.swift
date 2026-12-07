@@ -36,7 +36,7 @@ public final class WasmKitFunctionProfile: EngineInterceptor {
     public init() {}
 
     /// The runtime module's instance, whose functions are counted.
-    func attach(_ instance: Instance) {
+    public func attach(_ instance: Instance) {
         var index = 0
         while let function = instance.function(at: index) {
             indexOf[function.reference] = index

@@ -222,3 +222,38 @@ js_test(
     data = [":node_inputs"],
     entry_point = "node/side_module_render_test.mjs",
 )
+
+# A launch's cost step by step (WasmLaunchSteps) for the shipped reactor,
+# a side module interpreted and a side module in mixed mode, and a function
+# profile of the runtime module's _initialize: what decides where a launch's
+# time goes (docs/side_modules.md, "Launch time"). Manual:
+#
+#   bazel test -c opt //tests/side_modules:launch_profile --test_output=all
+swift_test(
+    name = "launch_profile",
+    size = "enormous",
+    srcs = ["LaunchProfile.swift"],
+    data = [
+        "storybook_routed.txt",
+        ":storybook_native_shim",
+        ":storybook_native_slots",
+        ":storybook_runtime.wasm",
+        ":storybook_side",
+        "//wasm/example_full_feature:example_full.wasm",
+        "//wasm/example_full_feature:example_full_release.wasm",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":storybook_native",
+        "@isomer//shared/wasm_host:mixed_runtime",
+        "@isomer//shared/wasm_host:wasm_host",
+        "@isomer//shared/wasm_host:wasm_runtime",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
+        "@isomer//swift_ffi/runtime/swift_wasm_host",
+    ],
+)
