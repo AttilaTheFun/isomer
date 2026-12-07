@@ -115,34 +115,54 @@ func _application_main() -> Int32
 /// as the tree is drawn; on a device without OpenGL ES 3.1 (API 23 allows
 /// one: MainThreadGLSurface then made an OpenGL ES 2 context), swift_gpu's
 /// OpenGL ES 2 device, drawing into the window directly.
+///
+/// The devices are the current GL context's. MainThreadGLSurface keeps its
+/// context while its window's surface comes and goes (pause and resume),
+/// but a new view (an activity made again: a rotation) has a context of its
+/// own, maybe of another version: the surface notices (`checkContext`) and
+/// makes its devices again for it, and the renderer its textures.
 final class GLESRendererSurface: SwiftGPURendererSurface {
     var displayScale: Double = 1
     var widthPx = 0
     var heightPx = 0
     /// Metal's surface; nil on OpenGL ES 2.
-    private let window: MetalWindowSurface?
+    private var window: MetalWindowSurface?
     /// The OpenGL ES 2 device, where there is no OpenGL ES 3.1.
-    private let es2: GLESGPUDevice?
+    private var es2: GLESGPUDevice?
+    /// The GL context the devices are for.
+    private var context: UnsafeMutableRawPointer?
+    private(set) var deviceGeneration = 0
     var device: GPUDevice { window?.device ?? es2! }
     /// What `nativeStart` reports (the System screen, logs).
     var backendName: String { window != nil ? "Metal (OpenGL ES 3.1)" : "OpenGL ES 2" }
 
     /// Its GL context must be current.
     init() {
+        makeDevices()
+    }
+
+    /// The devices for the current context: Metal's where it is OpenGL ES
+    /// 3.1 or later, else the OpenGL ES 2 device.
+    private func makeDevices() {
+        context = _eglGetCurrentContext()
         window = MetalWindowSurface {
             surfaceWidthPx > 0 && surfaceHeightPx > 0 ? (surfaceWidthPx, surfaceHeightPx) : nil
         }
         es2 = window == nil ? GLESGPUDevice() : nil
     }
 
-    /// The context is new: the OpenGL ES 2 device makes its programs again.
-    /// (Metal's context is the one MainThreadGLSurface keeps for the app's
-    /// life; only the window's surface changes.)
-    func contextLost() {
-        es2?.contextLost()
+    /// The current context isn't the devices' (a new view's): they are made
+    /// again for it, and the renderer drops its textures (`deviceGeneration`).
+    func checkContext() {
+        let current = _eglGetCurrentContext()
+        guard current != nil, current != context else { return }
+        makeDevices()
+        deviceGeneration += 1
+        androidLog("SwiftGPU: a new GL context, on \(backendName)")
     }
 
     func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
+        checkContext()
         if let window { return window.beginFrame(clear: clear) }
         return es2?.beginFrame(widthPx: widthPx, heightPx: heightPx, clear: clear)
     }
@@ -159,6 +179,9 @@ final class GLESRendererSurface: SwiftGPURendererSurface {
         }
     }
 }
+
+@_extern(c, "eglGetCurrentContext")
+private func _eglGetCurrentContext() -> UnsafeMutableRawPointer?
 
 nonisolated(unsafe) var gpuSurface: GLESRendererSurface?
 #endif
@@ -180,7 +203,7 @@ package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Doub
         surface.widthPx = surfaceWidthPx
         surface.heightPx = surfaceHeightPx
         surface.displayScale = surfaceDensity
-        surface.contextLost()
+        surface.checkContext()
     }
     #endif
 }

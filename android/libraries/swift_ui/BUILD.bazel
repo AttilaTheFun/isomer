@@ -84,6 +84,8 @@ swift_library(
     ],
     alwayslink = True,
     copts = _ANDROID_COPTS + LIBRARY_EVOLUTION_COPTS,
+    # eglGetCurrentContext: the GPU surface notices a new GL context.
+    linkopts = ["-lEGL"],
     module_name = "IsomerAndroidHost",
     swiftc_inputs = ["jni_bridge.h"],
     target_compatible_with = ["@platforms//os:android"],
