@@ -13,8 +13,11 @@ builds against Apple's CoreLocation.
     )
 
 `@isomer//:core_location` isn't in the SDK groups (`@isomer//:swift_ui`): an app
-that uses location depends on it. On Android that dependency is what declares
-the location permissions.
+that uses location depends on it. On Android the app also declares the
+permission it needs: `isomer_android_app(location = "fine")` (or `"coarse"`), or
+the entries in an embedding app's own manifest ("On Android", below). The build
+doesn't check this. Without it, location is `.restricted` on the device, and the
+log says once what to add.
 
 ## What's there
 
