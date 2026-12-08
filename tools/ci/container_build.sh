@@ -318,6 +318,11 @@ if has apple && [ "$(uname -s)" = Darwin ]; then
     # build of the side module, so the apple job runs them in its macOS VM.
     run_tests --test_output=errors //tests/side_modules:mixed_render_test //tests/side_modules:mixed_interpreted_render_test
     results+=($?)
+    # The engine seam on a Mac: every WasmRuntime (WasmKit, JSC, WasmEdge)
+    # runs the tap counter frame for frame, and the full app the same where
+    # it can. A Mac test alone, which ran in no job until 0.68.
+    run_tests --test_output=errors //tests/wasm_engines:wasm_engine_tests
+    results+=($?)
 fi
 if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook
@@ -327,10 +332,13 @@ if has web; then
     # run under the WASI Threads of WasmKit): the SQLite check, and the
     # threaded tap counter frame for frame with the single-threaded one. And a
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
-    # and the parsed modules WasmKit keeps, dropped with the last view.
+    # the parsed modules WasmKit keeps, dropped with the last view, and the
+    # network probe through an injected HTTP host, single-threaded and
+    # threaded (its tasks off the main actor run too).
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
-        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test
+        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
+        //tests/wasm_engines:wasmkit_networking_test
     results+=($?)
 fi
 if has linux; then
