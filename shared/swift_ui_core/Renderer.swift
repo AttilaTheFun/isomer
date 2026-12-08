@@ -96,8 +96,12 @@ package enum Renderer {
     /// Derived from the bound renderer (`TreeRenderer.semanticNavigation`):
     /// true when navigation serializes as semantic `navstack`/`navsplit`
     /// nodes for the renderer to map natively; false when the guest expands
-    /// its own drawn chrome (self-drawing renderers).
-    public nonisolated(unsafe) private(set) static var hostRendersNavigation = true
+    /// its own drawn chrome (self-drawing renderers). The current root's,
+    /// each root having its own renderer.
+    public private(set) static var hostRendersNavigation: Bool {
+        get { Runtime.shared.hostRendersNavigation }
+        set { Runtime.shared.hostRendersNavigation = newValue }
+    }
 
     /// How the bound renderer is integrated. Defaults to `.app` (a full
     /// window/canvas); the embedded-adoption path (`Runtime.installRootView`)

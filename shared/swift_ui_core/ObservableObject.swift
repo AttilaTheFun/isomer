@@ -42,9 +42,12 @@ final class _ObjectObservation {
 
 /// An object a view observes is about to change: the view rebuilds next
 /// frame. (Sent on another thread, it reaches the runtime as an
-/// `@Observable`'s change does: ObservationSupport.swift.)
+/// `@Observable`'s change does: ObservationSupport.swift.) `root` is the
+/// root that observes it, held weakly: once that root is gone (its feature
+/// stopped, a model shared with another feature living on) the change has no
+/// view to redraw, and must not mark whichever root is current instead.
 private func _observedObjectWillChange(_ key: String, in root: Runtime?) {
-    let runtime = root ?? Runtime.shared
+    guard let runtime = root else { return }
     // A view that is gone: nothing to build again.
     guard let hash = key.firstIndex(of: "#"), runtime.viewMayBeLive(key[..<hash]) else { return }
     runtime.stateDidChange(key: key)

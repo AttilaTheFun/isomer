@@ -138,7 +138,10 @@ final class _StateLocation<Value> {
         let same = _sameStateValue(value, newValue)
         value = newValue
         guard !same else { return }
-        let runtime = owner ?? Runtime.shared
+        // The root it belongs to, gone (its feature stopped, a task of it
+        // still writing): no view of it to redraw, and no other root's to
+        // mark in its place.
+        guard let runtime = owner else { return }
         runtime.stateDidChange(key: key)
         runtime.requestFrame()
     }

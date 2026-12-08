@@ -73,9 +73,11 @@ func _trackingObservation<T>(at path: String, _ build: () -> T) -> T {
 
 /// A property a view's body read is about to change: the view rebuilds next
 /// frame. (A model changed off the main thread reaches the runtime as a
-/// `@Published` one does.)
+/// `@Published` one does.) `root` is the root whose view read it, held
+/// weakly: once that root is gone (its feature stopped) the change has no
+/// view to redraw, and must not mark whichever root is current instead.
 private func _observedPropertyWillChange(at path: String, in root: Runtime?) {
-    let runtime = root ?? Runtime.shared
+    guard let runtime = root else { return }
     // A view that is gone: nothing to build again.
     guard runtime.viewMayBeLive(Substring(path)) else { return }
     runtime.stateDidChange(key: path + "#observed")
