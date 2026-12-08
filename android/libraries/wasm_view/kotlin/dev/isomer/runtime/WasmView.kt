@@ -230,6 +230,9 @@ fun WasmView(
             } + (bundle.sideModuleOf?.let { " over $it" } ?: "")
             android.util.Log.i(
                 "Isomer", "[wasm-init] start — $described (offMain=$offMainInit)")
+            // The engine once made: one whose start fails is destroyed here,
+            // so its native handle and memory don't outlive the failure.
+            var made: WasmEngine? = null
             val created = try {
                 val engine = if (module is WasmModuleSource.Bytes && bundle.sideModuleOf == null) {
                     engineFactory(module.bytes, host, ffiPrefix, injected)
@@ -238,6 +241,7 @@ fun WasmView(
                         bundle, host, ffiPrefix, injected,
                         runtimeModule = runtimeModule, context = context.applicationContext)
                 }
+                made = engine
                 engine.also {
                     holder.launching = it
                     try {
@@ -249,6 +253,11 @@ fun WasmView(
                 }
             } catch (e: Throwable) {
                 android.util.Log.e("Isomer", "wasm reactor failed to start", e)
+                try {
+                    made?.destroy()
+                } catch (destroyFailure: Throwable) {
+                    android.util.Log.e("Isomer", "destroying the reactor that failed to start", destroyFailure)
+                }
                 null
             }
             val ms = android.os.SystemClock.uptimeMillis() - t0
