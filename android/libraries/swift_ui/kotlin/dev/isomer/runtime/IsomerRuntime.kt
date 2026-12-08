@@ -73,8 +73,9 @@ object IsomerRuntime {
                 activity.runOnUiThread { apply(activity, key, value) }
             }
         }
-        // Initial system appearance; call [setColorScheme] again from
-        // onConfigurationChanged for live dark-mode toggles.
+        // Initial system appearance. The Isomer() composable follows changes
+        // itself; a host drawing through IsomerView calls [setColorScheme]
+        // from onConfigurationChanged.
         setColorScheme(activity.resources.configuration)
         // The activity the system's screens start from (an app opened, an
         // install's confirmation).
@@ -85,9 +86,14 @@ object IsomerRuntime {
      * the Activity's onConfigurationChanged). Maps `uiMode` night mode to the
      * runtime's adaptive semantic palette. */
     fun setColorScheme(configuration: android.content.res.Configuration) {
-        val dark = (configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        setColorScheme(
+            (configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES,
+        )
+    }
+
+    /** Dark or light, as the `Isomer()` composable sees it (isSystemInDarkTheme). */
+    fun setColorScheme(dark: Boolean) {
         NativeBridge.dispatchToRuntime { SwiftUIBridge.nativeSetColorScheme(dark) }
     }
 
