@@ -82,9 +82,10 @@ final class NullRenderer: TreeRenderer {
 }
 
 package enum Renderer {
-    /// The bound renderer. Platforms construct a concrete renderer
-    /// (shared/renderers/) and bind it before `Runtime.start`.
-    public nonisolated(unsafe) private(set) static var current: any TreeRenderer = NullRenderer()
+    /// The bound renderer of the current root (`Runtime.shared`). Platforms
+    /// construct a concrete renderer (shared/renderers/) and bind it before
+    /// `Runtime.start`.
+    public static var current: any TreeRenderer { Runtime.shared.renderer }
 
     /// True when the bound renderer draws SwiftMap tile scenes for the
     /// SwiftUI `Map` view (the SwiftGPU renderer with SwiftMap linked — see
@@ -95,18 +96,25 @@ package enum Renderer {
     /// Derived from the bound renderer (`TreeRenderer.semanticNavigation`):
     /// true when navigation serializes as semantic `navstack`/`navsplit`
     /// nodes for the renderer to map natively; false when the guest expands
-    /// its own drawn chrome (self-drawing renderers).
-    public nonisolated(unsafe) private(set) static var hostRendersNavigation = true
+    /// its own drawn chrome (self-drawing renderers). The current root's,
+    /// each root having its own renderer.
+    public private(set) static var hostRendersNavigation: Bool {
+        get { Runtime.shared.hostRendersNavigation }
+        set { Runtime.shared.hostRendersNavigation = newValue }
+    }
 
     /// How the bound renderer is integrated. Defaults to `.app` (a full
     /// window/canvas); the embedded-adoption path (`Runtime.installRootView`)
     /// sets `.embedded`. `Runtime.start` rejects a renderer that doesn't
     /// support the active mode (e.g. the self-drawing SwiftGPU renderer embedded
     /// in someone else's view hierarchy).
-    public nonisolated(unsafe) static var integrationMode: IntegrationMode = .app
+    public static var integrationMode: IntegrationMode {
+        get { Runtime.shared.integrationMode }
+        set { Runtime.shared.integrationMode = newValue }
+    }
 
     public static func bind(_ renderer: any TreeRenderer) {
-        current = renderer
+        Runtime.shared.renderer = renderer
         let semantic = navigationOverride ?? renderer.semanticNavigation
         // A renderer of the other kind (semantic navigation for drawn
         // chrome, or back: the headless head and a remote head, one after
@@ -118,7 +126,10 @@ package enum Renderer {
 
     /// Set by `bind` when the navigation the trees are built for changed;
     /// the runtime builds afresh before its next frame or resize.
-    nonisolated(unsafe) static var navigationChanged = false
+    static var navigationChanged: Bool {
+        get { Runtime.shared.navigationChanged }
+        set { Runtime.shared.navigationChanged = newValue }
+    }
 
     /// A host's declared navigation kind (set before `bind` runs at start).
     private nonisolated(unsafe) static var navigationOverride: Bool?
