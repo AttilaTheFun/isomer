@@ -95,6 +95,10 @@ internal fun IsomerSceneState(content: @Composable () -> Unit) {
         val restored = IsomerScene.saved ?: (parent?.consumeRestored(IsomerScene.SAVED_KEY) as? Map<String, List<Any?>>)
         SaveableStateRegistry(restored) { parent?.canBeSaved(it) ?: true }
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { content() }
+    // After the content: effects are forgotten in reverse order, so this
+    // saves while the content's rememberSaveables are still registered (as
+    // Compose's own SaveableStateProvider does).
     DisposableEffect(registry, parent) {
         // Into the host's savedInstanceState too, where it can be saved there.
         val entry = parent?.registerProvider(IsomerScene.SAVED_KEY) { registry.performSave() }
@@ -103,7 +107,6 @@ internal fun IsomerSceneState(content: @Composable () -> Unit) {
             entry?.unregister()
         }
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { content() }
 }
 
 /** An Android View for an app host view (a map's SurfaceView, a player),
