@@ -20,7 +20,14 @@ public enum EditMode: Sendable {
 /// ancestor puts another binding in the environment.
 @MainActor
 final class _WindowEditMode {
-    static let shared = _WindowEditMode()
+    /// The current root's (each root is a window of its own).
+    static var shared: _WindowEditMode {
+        let runtime = Runtime.shared
+        if let made = runtime.windowEditMode as? _WindowEditMode { return made }
+        let made = _WindowEditMode()
+        runtime.windowEditMode = made
+        return made
+    }
     var mode: EditMode = .inactive {
         didSet {
             guard mode != oldValue else { return }
