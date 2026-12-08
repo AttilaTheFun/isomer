@@ -54,6 +54,13 @@ NS::SharedPtr<MTL::Library> library = NS::TransferPtr(
   GLSL ES on OpenGL ES; the translator's limits are docs/parity/Metal.md's). A failure
   is an `NS::Error` whose `localizedDescription()` says what and where.
 
+## On the web: C++ exceptions
+
+The headers throw nothing, but C++ compiled with exceptions on needs the C++ exception
+runtime to link (`__cxa_begin_catch`). The plain wasm SDKs have none: compile C++ for
+them with `-fno-exceptions`, or register the `…_wasm-exceptions` SDK (README, "Isomer's
+Swift SDKs") where the code needs exceptions.
+
 ## Shaders off Apple: source, not .metallib
 
 A precompiled `.metallib` is Apple's GPU code and can't be loaded off Apple's

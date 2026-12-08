@@ -14,7 +14,11 @@ cc_library(
     srcs = ["Triangle.cpp"],
     hdrs = ["Triangle.h"],
     aspect_hints = [":triangle_swift"],
-    copts = ["-std=c++17"],
+    # On the plain wasm SDKs, C++ without exceptions (docs/metal_cpp.md).
+    copts = ["-std=c++17"] + select({
+        "@platforms//os:wasi": ["-fno-exceptions"],
+        "//conditions:default": [],
+    }),
     tags = ["manual"],
     # Also run on the web, by //metal/tests/web's check.
     visibility = ["//metal/tests/web:__pkg__"],
