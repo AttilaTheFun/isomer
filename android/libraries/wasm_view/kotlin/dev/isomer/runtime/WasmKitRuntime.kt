@@ -119,6 +119,30 @@ class WasmKitRuntime(
         if (failure.isNotEmpty()) throw IllegalStateException(failure)
     }
 
+    /** [start] through the engine's off-main launch: the module parsed,
+     *  instantiated and built on a thread of its own while this (the main
+     *  thread) waits without blocking. */
+    override suspend fun startOffMain(width: Double, height: Double) {
+        if (handle == 0L) return
+        // Both sources stay open until the engine has read them, during
+        // the launch (an asset read in place is the APK's descriptor).
+        val runtime = runtimeModule?.let { resolveModule(it.source, context) }
+        val failure = try {
+            resolveModule(bundle.module, context).use { feature ->
+                if (runtimeModule != null && runtime != null) {
+                    WasmEngineBridge.wasmKitSetRuntimeModule(
+                        handle, runtimeModule.name, runtime.bytes, runtime.path, runtime.offset, runtime.length)
+                }
+                WasmEngineBridge.wasmKitLaunchModuleOffMain(
+                    handle, bundle.label, feature.bytes, feature.path, feature.offset, feature.length,
+                    bundle.sideModuleOf ?: "", ffiPrefix ?: "", homeDirectory, bundleIdentifier, width, height, dark)
+            }
+        } finally {
+            runtime?.close()
+        }
+        if (failure.isNotEmpty()) throw IllegalStateException(failure)
+    }
+
     override fun render() {
         if (handle != 0L) WasmEngineBridge.wasmKitRender(handle)
     }
