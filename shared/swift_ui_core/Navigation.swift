@@ -60,6 +60,10 @@ final class NavigationState {
     /// `.navigationBarBackButtonHidden` on the visible screen (reset every
     /// build): its bar has no Back (params "back" 0, "backHidden" 1).
     var backButtonHidden = false
+    /// `.toolbarVisibility(_:for: .navigationBar)` (or `.toolbar(_:for:)`) on
+    /// the visible screen (reset every build): `.hidden` takes the bar and
+    /// its title away, `.visible` shows it where it would have none.
+    var barVisibility: Visibility = .automatic
     /// Push/pop transition animation state.
     var lastDepth = 0
     var transitionStart: Double = -1
@@ -394,6 +398,7 @@ extension NavigationStack: _PrimitiveView {
         nav.bottomBarItems = []
         nav.titleDisplayMode = .automatic
         nav.backButtonHidden = false
+        nav.barVisibility = .automatic
         nav.resetRootTitle()
         var sub = ctx.descend("level\(nav.stack.count)")
         sub.navigation = nav
@@ -415,7 +420,10 @@ extension NavigationStack: _PrimitiveView {
         var hasLargeTitle = false
         let largeTitleHeight: CGFloat = 48
         let inlineTitle = nav.titleDisplayMode.kind == .inline
-        if !inlineTitle, !nav.currentTitle.isEmpty, let scroll = firstVerticalScroll(contentNode) {
+        // `.toolbarVisibility(.hidden, for: .navigationBar)`: no bar, and no
+        // title in it or above the content.
+        let barHidden = nav.barVisibility == .hidden
+        if !barHidden, !inlineTitle, !nav.currentTitle.isEmpty, let scroll = firstVerticalScroll(contentNode) {
             hasLargeTitle = true
             let titleText = RenderNode(kind: .text(nav.currentTitle))
             titleText.font = Font.system(size: 34, weight: .bold)
@@ -471,7 +479,7 @@ extension NavigationStack: _PrimitiveView {
             scroll.children = [wrapper]
             let offset = Runtime.shared.scrollOffsets[scroll.identityPath ?? ""] ?? 0
             inlineAlpha = Double(max(0, min(1, offset / largeTitleHeight)))
-        } else if staticTitleFallback, !inlineTitle, !nav.currentTitle.isEmpty, nav.stack.isEmpty {
+        } else if !barHidden, staticTitleFallback, !inlineTitle, !nav.currentTitle.isEmpty, nav.stack.isEmpty {
             // A framework-owned split column with no scroll to inject into
             // (an informational pane): the large title still leads the
             // content, as a fixed header — matching the scroll-injected
@@ -608,7 +616,7 @@ extension NavigationStack: _PrimitiveView {
             || (!hasLargeTitle && !nav.currentTitle.isEmpty)
             || splitBack != nil
         let bar: RenderNode
-        if nav.stack.isEmpty, !barHasContent {
+        if barHidden || (nav.stack.isEmpty && !barHasContent && nav.barVisibility != .visible) {
             bar = RenderNode(kind: .box)
             bar.fixedHeight = 0
             _ = barSpec
@@ -659,6 +667,7 @@ extension NavigationStack {
             nav.bottomBarItems = []
             nav.titleDisplayMode = .automatic
             nav.backButtonHidden = false
+            nav.barVisibility = .automatic
             nav.resetRootTitle()
         }
         var sub = ctx.descend("level\(nav.stack.count)")
@@ -681,6 +690,10 @@ extension NavigationStack {
             "depth": "\(nav.stack.count)",
             // `.navigationBarBackButtonHidden`: the host's bar shows no Back.
             "backHidden": nav.backButtonHidden ? "1" : "0",
+            // `.toolbarVisibility(_:for: .navigationBar)`: "hidden" (no bar,
+            // no title), "visible" (a bar even at a bare root), "" (the
+            // host decides, as before).
+            "barVisibility": nav.barVisibility == .hidden ? "hidden" : nav.barVisibility == .visible ? "visible" : "",
             // The title of the page Back goes to (UIKit's back button's
             // label; empty: "Back"), for drivers reading the stack.
             "backTitle": nav.backTitle,
@@ -2313,6 +2326,41 @@ extension _BackButtonHiddenView: _InternalPrimitiveView {
     }
 }
 
+extension View {
+    /// The navigation bar shown or hidden for this screen
+    /// (`.navigationBar`, or `.automatic`, which is the navigation bar
+    /// here); other bars are the host's.
+    nonisolated public func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        _ToolbarVisibilityView(child: self, visibility: visibility, bars: bars)
+    }
+
+    /// `.toolbar(.hidden, for: .navigationBar)`, as `toolbarVisibility`.
+    nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        _ToolbarVisibilityView(child: self, visibility: visibility, bars: bars)
+    }
+}
+
+struct _ToolbarVisibilityView {
+    let child: any View
+    let visibility: Visibility
+    let bars: [ToolbarPlacement]
+
+    typealias Body = Never
+    var body: Never { fatalError("primitive view") }
+}
+
+extension _ToolbarVisibilityView: _InternalPrimitiveView {
+    @MainActor
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        let nav = ctx.navigation, visibility = visibility
+        if bars.contains(.navigationBar) || bars.contains(.automatic) {
+            Runtime.shared.registerFrameEffect { nav?.barVisibility = visibility }
+        }
+        var sub = ctx.descend("barvisibility")
+        return buildNode(view: child, ctx: &sub)
+    }
+}
+
 struct _ToolbarTitleDisplayModeView {
     let child: any View
     let mode: ToolbarTitleDisplayMode
@@ -2628,3 +2676,4 @@ extension _SafeAreaInsetView: View {}
 extension _ToolbarView: View {}
 extension _ToolbarTitleDisplayModeView: View {}
 extension _BackButtonHiddenView: View {}
+extension _ToolbarVisibilityView: View {}

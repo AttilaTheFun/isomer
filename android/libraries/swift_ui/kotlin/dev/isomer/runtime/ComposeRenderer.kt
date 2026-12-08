@@ -1873,8 +1873,15 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     // The content, then a `.principal` item's own view when it has one.
     val principalView = if (p.optString("principalContent") == "1" && node.children.size > 1) node.children.last() else null
     val content = if (principalView != null) node.children.dropLast(1) else node.children
-    val showBar = depth > 0 || p.optString("leading").isNotEmpty() ||
-        p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
+    // `.toolbarVisibility(_:for: .navigationBar)`: hidden takes the bar and
+    // the title away; visible shows the bar where it would have none.
+    val barVisibility = p.optString("barVisibility")
+    val showBar = when (barVisibility) {
+        "hidden" -> false
+        "visible" -> true
+        else -> depth > 0 || p.optString("leading").isNotEmpty() ||
+            p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
+    }
     val bar: (@Composable () -> Unit)? = if (!showBar) null else ({
         val bar = JSONObject()
             .put("view", "navbar")
@@ -1965,7 +1972,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // Below the status bar: the rows here sit on the page, not over it.
         Spacer(Modifier.height(safe.top))
         bar?.invoke()
-        if (!inline && title.isNotEmpty()) {
+        if (!inline && title.isNotEmpty() && barVisibility != "hidden") {
             // A top-level screen's title as Material's large top app bar
             // sets it: the headline type, regular weight, room above it.
             Text(

@@ -1362,8 +1362,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // On the desktop a bottom bar's buttons join this bar (the Mac has its
     // toolbar where a phone has the bottom bar).
     const liftedButtons = isDesktop() ? liftedBarButtons((n.ch || [])[0]) : [];
-    const showBar = depth > 0 || leading.length > 0 || trailing.length > 0 || inline || !!pill || !!splitBack
-      || !!(deskColumn && deskColumn.toggle) || liftedButtons.length > 0;
+    // `.toolbarVisibility(_:for: .navigationBar)`: hidden takes the bar and
+    // the title away; visible shows the bar where it would have none.
+    const barHidden = p.barVisibility === "hidden";
+    const showBar = !barHidden && (p.barVisibility === "visible" || depth > 0 || leading.length > 0 || trailing.length > 0
+      || inline || !!pill || !!splitBack || !!(deskColumn && deskColumn.toggle) || liftedButtons.length > 0);
     // Bar-only chrome pins over the content (the iOS shape): translucent,
     // stationary, extending into the top safe area, with its controls in
     // the 44pt row beneath it; the content flows under it with an inset.
@@ -1463,10 +1466,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
     // An iPhone's large title sits under its bar's row even when the row
     // holds nothing.
-    if (!isDesktop() && !showBar && !inline && p.title) {
+    if (!isDesktop() && !showBar && !barHidden && !inline && p.title) {
       rows.push(h("div", { key: "emptybar", style: { height: 52, flex: "none" } }));
     }
-    if (!inline && p.title) {
+    if (!inline && p.title && !barHidden) {
       rows.push(h("div", {
         key: "title",
         style: {
