@@ -486,10 +486,17 @@ enum ABIEmitter {
         return """
             @c(\(ABIModel.cSymbol(namespace: namespace, function.name)))
             public func swift_ffi_\(function.name)(\(cParams.joined(separator: ", "))) {
-            \(installExecutor)\(bindings.map { "    \($0)\n" }.joined())    Task {
+            \(installExecutor)\(bindings.map { "    \(Self.handedOff($0))\n" }.joined())    Task {
                 \(taskBody)
                 }
             }
             """
+    }
+
+    /// A binding the task alone uses from here on (an interface's
+    /// existential isn't Sendable): `nonisolated(unsafe)` tells Swift 6's
+    /// region checks so.
+    static func handedOff(_ binding: String) -> String {
+        binding.hasPrefix("let ") ? "nonisolated(unsafe) " + binding : binding
     }
 }

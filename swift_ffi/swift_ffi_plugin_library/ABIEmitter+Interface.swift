@@ -190,11 +190,19 @@ extension ABIEmitter {
             if method.isAsync {
                 body.append("let callId = try Int32(bridgeValue: arguments[0])")
             }
+            // An async method's arguments and its instance go to a task that
+            // alone uses them from here on: `nonisolated(unsafe)` says so to
+            // Swift 6's region checks (an interface's existential isn't
+            // Sendable).
+            let handOff = method.isAsync ? "nonisolated(unsafe) " : ""
             for (index, parameter) in method.parameters.enumerated() {
-                body.append("let a\(index) = try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))")
+                body.append("\(handOff)let a\(index) = try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))")
                 values.append("a\(index)")
             }
-            let rawCall = method.call("value.\(method.name)", values: values)
+            if method.isAsync {
+                body.append("nonisolated(unsafe) let target = value")
+            }
+            let rawCall = method.call("\(method.isAsync ? "target" : "value").\(method.name)", values: values)
             // `call` already leads with its `try` and `await`.
             let call = rawCall
             let resultBlob: String
