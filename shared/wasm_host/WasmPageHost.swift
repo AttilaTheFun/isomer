@@ -37,6 +37,9 @@ public final class WasmPageHost {
 
     private var engine: (any WasmFeatureEngine)?
     private var pages: [Int32: Frames] = [:]
+    /// Frames that came under a handle before `open` gave it its page (a
+    /// feature draws its first frame as it starts): handed over in order.
+    private var early: [Int32: [[UInt8]]] = [:]
     private var renderScheduled: Set<Int32> = []
     /// Launches made (the first, and one per relaunch over budget).
     public private(set) var launches = 0
@@ -66,6 +69,7 @@ public final class WasmPageHost {
         let engine = try runningEngine()
         let handle = try engine.startFeature(sideModule: page, width: width, height: height)
         pages[handle] = frames
+        for frame in early.removeValue(forKey: handle) ?? [] { frames(frame) }
         render(handle)
         return handle
     }
@@ -74,6 +78,7 @@ public final class WasmPageHost {
     /// modules loaded past `moduleBudget`, the runtime goes too (the next
     /// page launches it anew).
     public func close(_ handle: Int32) {
+        early[handle] = nil
         guard pages.removeValue(forKey: handle) != nil else { return }
         engine?.stopFeature(handle)
         if pages.isEmpty, modulesLoaded > moduleBudget {
@@ -126,7 +131,7 @@ public final class WasmPageHost {
         var imports = WasmHostImports(
             onRenderTree: { _ in }, onLog: { [log] in log($0) }, epochMillis: { Date().timeIntervalSince1970 * 1000 },
             onScheduleRender: {})
-        imports.onFeatureTree = { [weak self] handle, bytes in self?.pages[handle]?(bytes) }
+        imports.onFeatureTree = { [weak self] handle, bytes in self?.deliver(handle, bytes) }
         imports.onFeatureScheduleRender = { [weak self] handle in self?.render(handle) }
         // The imports' names are fixed (swift_ffi v3): the prefix only names
         // the app's exports, so dependencies go in without one too.
@@ -135,6 +140,14 @@ public final class WasmPageHost {
         engine = made
         launches += 1
         return made
+    }
+
+    private func deliver(_ handle: Int32, _ frame: [UInt8]) {
+        if let page = pages[handle] {
+            page(frame)
+        } else {
+            early[handle, default: []].append(frame)
+        }
     }
 
     @discardableResult
