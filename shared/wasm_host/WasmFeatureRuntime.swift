@@ -199,7 +199,8 @@ public final class WasmFeatureRuntime {
             try await launch.runtime.launchOffMain(wasm: launch.wasm, hostImports: launch.hostImports)
             try checkCurrent(generation)
             launchStep("launch (off the main thread)")
-            try loadSideModule(of: launch)
+            try await loadSideModuleOffMain(of: launch)
+            try checkCurrent(generation)
             prepareStart(launch.runtime)
             _ = try await launch.runtime.callOffMain("iso_hot_start", [.f64(width), .f64(height)])
             try checkCurrent(generation)
@@ -325,6 +326,18 @@ public final class WasmFeatureRuntime {
 
     /// A side-module bundle's feature, loaded over the launched runtime
     /// module (on the main thread).
+    /// `loadSideModule(of:)` off the main thread where the engine can.
+    private func loadSideModuleOffMain(of launch: Launch) async throws {
+        guard let sideModule = launch.sideModule else { return }
+        do {
+            try await sideModule.engine.loadSideModuleOffMain(wasm: sideModule.wasm)
+        } catch {
+            launch.runtime.release()
+            throw error
+        }
+        launchStep("side module (off the main thread)")
+    }
+
     private func loadSideModule(of launch: Launch) throws {
         guard let sideModule = launch.sideModule else { return }
         do {
