@@ -110,7 +110,10 @@ internal fun IsomerSceneState(content: @Composable () -> Unit) {
         // Into the host's savedInstanceState too, where it can be saved there.
         val entry = parent?.registerProvider(IsomerScene.SAVED_KEY) { registry.performSave() }
         onDispose {
-            IsomerScene.saved = registry.performSave()
+            // A composition goes after its activity's ON_DESTROY: one finishing
+            // for good keeps nothing (IsomerScene.watch has cleared it).
+            val finished = activity != null && activity.isFinishing && !activity.isChangingConfigurations
+            IsomerScene.saved = if (finished) null else registry.performSave()
             entry?.unregister()
         }
     }
