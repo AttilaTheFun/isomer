@@ -79,7 +79,8 @@ hosting activity finishes for good, and it joins the host's
 
 Measured with `//examples/android/scene_keep_probe_android_application`,
 whose host switches a SwiftUI tab with Fragment `replace`; its activity count
-after ten recreations is the baseline's.
+after ten recreations is the baseline's. A host built as in "Tabs or pages with
+Fragments" (below) gets the table's behaviour.
 
 What a host does about it:
 - **Nothing, for Swift state:** a rebuilt page shows the same scene, where it
@@ -99,6 +100,62 @@ paused, `.background` when stopped. A scene in the background keeps running:
 its tasks, timers and network requests go on while the process lives, as on
 iOS until the system suspends the app. Pause what shouldn't run unseen
 (polling, animations, location updates) on `.background`.
+
+
+### On Android: tabs or pages with Fragments, the recommended pattern
+
+An app whose own navigation (a bottom bar, tabs, a pager) shows SwiftUI on
+one of its pages, as `//examples/android/scene_keep_probe_android_application`
+does:
+
+```kotlin
+class MainActivity : FragmentActivity() {       // or AppCompatActivity
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Once, before the first Isomer(): the runtime's hosts. Register app
+        // host views (AppHostViews.factories) and install services here too.
+        IsomerRuntime.prepare(this)
+        AppHostViews.factories["map"] = { node, modifier, edit ->
+            // A host view with state of its own: kept across the page's
+            // view being made again (AppHostViews.KeptAndroidView).
+            AppHostViews.KeptAndroidView(edit, modifier, factory = { context -> MyMapView(context) })
+        }
+        setContentView(R.layout.main)            // a container with a fixed id
+        if (savedInstanceState == null) show(SwiftUITab())
+    }
+
+    fun show(page: Fragment) {
+        supportFragmentManager.beginTransaction().replace(R.id.content, page).commit()
+    }
+}
+
+// The SwiftUI page: a ComposeView with Isomer() in it, nothing else.
+class SwiftUITab : Fragment() {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
+        ComposeView(requireContext()).apply { setContent { Isomer() } }
+}
+```
+
+The SwiftUI the page shows is the app's scene: its `@main App`'s
+`WindowGroup` content. It is made once per process and kept while the page
+comes and goes.
+
+Don't:
+- **Make a root per page.** Don't install a new root view in the page's
+  `onCreateView` or `onResume` (a hosting controller made per Fragment, or a
+  root installed again). Each one starts the scene over: every `@State`, the
+  navigation stack and the scroll positions. Choose the root once, in Swift,
+  as the app starts.
+- **Use `IsomerView` (or `IsomerFragment`) for a page that comes and goes.**
+  It draws through a GL surface of its own, and its view isn't kept the way
+  `Isomer()`'s composition is. Use a `ComposeView` with `Isomer()`.
+- **Give the container a new id each time the activity is made**
+  (`View.generateViewId()` in `onCreate`). After a rotation Android restores
+  the Fragment into the container it had, and finds nothing.
+- **Show two `Isomer()`s at once.** There is one scene, shown in one place at a
+  time.
+- **Start or stop the runtime yourself.** `Isomer()` starts it the first time,
+  and `IsomerRuntime.prepare` is safe to call again.
 
 ## Level 4 — Isomer app: your whole app is SwiftUI
 
