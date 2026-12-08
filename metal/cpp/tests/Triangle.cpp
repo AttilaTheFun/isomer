@@ -36,15 +36,16 @@ fragment float4 fragment_main(VertexOut in [[stage_in]]) {
 }
 )";
 
-const char *isomer_metal_cpp_render_check(uint8_t *pixels) {
+void isomer_metal_cpp_render_check(uint8_t *pixels, IsomerMetalCppRenderDone done, void *context) {
     static char failure[512];
     NS::AutoreleasePool *pool = NS::AutoreleasePool::alloc()->init();
+    auto fail = [&](const char *what) {
+        pool->release();
+        done(context, what);
+    };
 
     NS::SharedPtr<MTL::Device> device = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
-    if (!device) {
-        pool->release();
-        return "no device";
-    }
+    if (!device) return fail("no device");
     NS::SharedPtr<MTL::CommandQueue> queue = NS::TransferPtr(device->newCommandQueue());
 
     NS::Error *error = nullptr;
@@ -53,15 +54,11 @@ const char *isomer_metal_cpp_render_check(uint8_t *pixels) {
     if (!library) {
         std::snprintf(failure, sizeof failure, "newLibrary: %s",
                       error ? error->localizedDescription()->utf8String() : "no error");
-        pool->release();
-        return failure;
+        return fail(failure);
     }
     NS::SharedPtr<MTL::Function> vertexFunction = NS::TransferPtr(library->newFunction(MTLSTR("vertex_main")));
     NS::SharedPtr<MTL::Function> fragmentFunction = NS::TransferPtr(library->newFunction(MTLSTR("fragment_main")));
-    if (!vertexFunction || !fragmentFunction) {
-        pool->release();
-        return "newFunction: a function is missing";
-    }
+    if (!vertexFunction || !fragmentFunction) return fail("newFunction: a function is missing");
 
     MTL::RenderPipelineDescriptor *descriptor = MTL::RenderPipelineDescriptor::alloc()->init();
     descriptor->setVertexFunction(vertexFunction.get());
@@ -82,8 +79,7 @@ const char *isomer_metal_cpp_render_check(uint8_t *pixels) {
     if (!pipeline) {
         std::snprintf(failure, sizeof failure, "newRenderPipelineState: %s",
                       error ? error->localizedDescription()->utf8String() : "no error");
-        pool->release();
-        return failure;
+        return fail(failure);
     }
 
     // The left half red, over a blue clear.
@@ -121,19 +117,20 @@ const char *isomer_metal_cpp_render_check(uint8_t *pixels) {
     blit->synchronizeResource(target.get());
     blit->endEncoding();
 
-    bool completed = false;
-    commandBuffer->addCompletedHandler([&completed](MTL::CommandBuffer *buffer) {
-        completed = buffer->status() == MTL::CommandBufferStatusCompleted;
+    // The frame read back once it completes. The handler holds the target
+    // and the buffer until it runs (it is freed after).
+    NS::SharedPtr<MTL::CommandBuffer> retainedBuffer = NS::RetainPtr(commandBuffer);
+    commandBuffer->addCompletedHandler([target, retainedBuffer, pixels, done, context](MTL::CommandBuffer *buffer) {
+        if (buffer->status() != MTL::CommandBufferStatusCompleted) {
+            done(context, "the command buffer didn't complete");
+            return;
+        }
+        target->getBytes(pixels, 64 * 4, MTL::Region::Make2D(0, 0, 64, 64), 0);
+        done(context, nullptr);
     });
     commandBuffer->commit();
     commandBuffer->waitUntilCompleted();
-    if (!completed) {
-        pool->release();
-        return "the command buffer's completed handler didn't run, or the buffer didn't complete";
-    }
-    target->getBytes(pixels, 64 * 4, MTL::Region::Make2D(0, 0, 64, 64), 0);
     pool->release();
-    return nullptr;
 }
 
 const char *isomer_metal_cpp_ownership_check(void) {

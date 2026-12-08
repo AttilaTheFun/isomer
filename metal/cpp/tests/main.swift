@@ -22,11 +22,25 @@ func check(_ ok: Bool, _ name: String, _ detail: String = "") {
     if !ok { failed = true }
 }
 
-var pixels = [UInt8](repeating: 0, count: 64 * 64 * 4)
-if let failure = pixels.withUnsafeMutableBufferPointer({ isomer_metal_cpp_render_check($0.baseAddress) }) {
-    check(false, "render", String(cString: failure))
+/// What the render check answered (OpenGL ES completes as it commits, so
+/// before the call returns).
+final class RenderResult {
+    let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: 64 * 64 * 4)
+    var answered = false
+    var failure: String?
+}
+let result = RenderResult()
+isomer_metal_cpp_render_check(result.pixels, { context, failure in
+    let result = Unmanaged<RenderResult>.fromOpaque(context!).takeUnretainedValue()
+    result.answered = true
+    result.failure = failure.map { String(cString: $0) }
+}, Unmanaged.passUnretained(result).toOpaque())
+if !result.answered {
+    check(false, "render", "the frame didn't complete before the check returned")
+} else if let failure = result.failure {
+    check(false, "render", failure)
 } else {
-    func pixel(_ x: Int, _ y: Int) -> [UInt8] { Array(pixels[(y * 64 + x) * 4..<(y * 64 + x) * 4 + 4]) }
+    func pixel(_ x: Int, _ y: Int) -> [UInt8] { (0..<4).map { result.pixels[(y * 64 + x) * 4 + $0] } }
     check(pixel(16, 32) == [255, 0, 0, 255], "render: left half red", "\(pixel(16, 32))")
     check(pixel(48, 32) == [0, 0, 255, 255], "render: right half the clear color", "\(pixel(48, 32))")
 }

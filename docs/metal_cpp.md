@@ -1,0 +1,117 @@
+# Metal from C++: metal-cpp's API off Apple's platforms
+
+C++ written against Apple's [metal-cpp](https://developer.apple.com/metal/cpp/) builds
+off Apple's platforms against Isomer's own headers (`//metal/cpp:metal_cpp`) and draws
+through Isomer's Metal: WebGPU on the web, OpenGL ES 3.1 on Android and Linux, and the
+backends after them. The same source builds on Apple's platforms against Apple's
+metal-cpp, where Isomer isn't involved.
+
+    cc_library(
+        name = "renderer",
+        srcs = ["Renderer.cpp"],
+        deps = select({
+            "@platforms//os:macos": ["//third_party:apple_metal_cpp"],   # Apple's
+            "@platforms//os:ios": ["//third_party:apple_metal_cpp"],
+            "//conditions:default": ["@isomer//metal/cpp:metal_cpp"],     # Isomer's
+        }),
+    )
+
+```cpp
+#include <Foundation/Foundation.hpp>
+#include <Metal/Metal.hpp>
+
+NS::SharedPtr<MTL::Device> device = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+NS::SharedPtr<MTL::CommandQueue> queue = NS::TransferPtr(device->newCommandQueue());
+NS::Error *error = nullptr;
+NS::SharedPtr<MTL::Library> library = NS::TransferPtr(
+    device->newLibrary(NS::String::string(source, NS::UTF8StringEncoding), nullptr, &error));
+```
+
+## How it works
+
+- **The headers** (`metal/cpp/include`): `Foundation/Foundation.hpp` and
+  `Metal/Metal.hpp`, with metal-cpp's namespaces (`NS::`, `MTL::`), class and member
+  names, signatures, enum names and values, and ownership rules. They are written for
+  Isomer from metal-cpp's public interface, not copied from metal-cpp: metal-cpp's own
+  headers send Objective-C messages, and these call a C ABI. Everything is inline, so
+  `NS_PRIVATE_IMPLEMENTATION` and `MTL_PRIVATE_IMPLEMENTATION` may be defined or not.
+- **The C ABI** (`metal/cpp/c/IsomerMetalC.h`, implemented in Swift by
+  `metal/cpp/IsomerMetalC.swift`): each object is an opaque pointer to an object of
+  Isomer's Metal, counted with Swift's own reference count.
+- **Ownership is metal-cpp's.**
+  - `new…`, `alloc()->init()` and `MTL::CreateSystemDefaultDevice()` answer the object
+    retained (+1).
+  - Getters answer it unretained (+0), owned by their receiver.
+  - Command buffers, encoders, `NS::String::string`, `texture2DDescriptor`,
+    `renderPassDescriptor`, `vertexDescriptor` and errors answer it autoreleased: it is
+    held by the innermost `NS::AutoreleasePool` until the pool's `release()` (or
+    `drain()`). An object autoreleased with no pool in place is kept for good, and the
+    first such object is logged.
+  - `NS::SharedPtr`, `NS::TransferPtr` and `NS::RetainPtr` are there, as metal-cpp
+    has them.
+- **Shaders are Metal Shading Language source.** `Device::newLibrary(source, options,
+  &error)` translates them for the backend when the library is made (WGSL on the web,
+  GLSL ES on OpenGL ES; the translator's limits are docs/parity/Metal.md's). A failure
+  is an `NS::Error` whose `localizedDescription()` says what and where.
+
+## Shaders off Apple: source, not .metallib
+
+A precompiled `.metallib` is Apple's GPU code and can't be loaded off Apple's
+platforms. Run-time MSL source is the supported path: ship the `.metal` sources beside
+(or instead of) the `.metallib`s, and make the library from source off Apple:
+
+```cpp
+#if defined(__APPLE__)
+MTL::Library *library = device->newLibrary(MTLSTR("shaders.metallib"), &error);  // Apple's
+#else
+MTL::Library *library = device->newLibrary(shaderSource, nullptr, &error);       // Isomer's
+#endif
+```
+
+## What's there
+
+What isn't listed isn't implemented: a call to it fails to compile, never at run time.
+
+- **Foundation:** `NS::Object` (`retain`, `release`, `autorelease`, `retainCount`),
+  `NS::String` (`string`, `alloc()->init`, `utf8String`, `cString`, `length`,
+  `lengthOfBytes`, `isEqualToString`), `NS::Error` (`code`, `domain`,
+  `localizedDescription`), `NS::AutoreleasePool`, `NS::Range`, `NS::SharedPtr`, and
+  `MTLSTR`.
+- **The device:** `CreateSystemDefaultDevice`; `newCommandQueue`, `newBuffer` (by
+  length, from bytes), `newTexture`, `newSamplerState`, `newDepthStencilState`,
+  `newLibrary` (from source), `newRenderPipelineState`; `name`, `supportsFamily`,
+  `supportsTextureSampleCount`, `maxBufferLength`, `hasUnifiedMemory`, `registryID`,
+  `currentAllocatedSize`.
+- **Command queues and buffers:** `commandBuffer`; `renderCommandEncoder`,
+  `blitCommandEncoder`, `commit`, `waitUntilCompleted`, `waitUntilScheduled`,
+  `addCompletedHandler`, `addScheduledHandler` (`std::function`), `status`, `error`,
+  `label`.
+- **Render encoders:** pipeline and depth-stencil states; vertex and fragment buffers,
+  buffer offsets, bytes, textures and samplers; viewport, scissor, winding, cull mode,
+  depth clip, depth bias, fill mode, blend color, stencil reference values;
+  `drawPrimitives` and `drawIndexedPrimitives` (instances, base vertex and instance);
+  `endEncoding` and debug groups.
+- **Blit encoders:** copies buffer to buffer, buffer to texture, texture to buffer,
+  texture to texture; `fillBuffer`, `generateMipmaps`, `synchronizeResource`.
+- **Buffers and textures:** `contents`, `length`, `didModifyRange`; a texture's size,
+  format, type, usage, `replaceRegion`, `getBytes`, `newTextureView`.
+- **Descriptors:** texture (with `texture2DDescriptor`), sampler, stencil,
+  depth-stencil, compile options, vertex (attributes, layouts), render pipeline (color
+  attachments with blending), render pass (color, depth and stencil attachments, clear
+  values). The texture and stencil descriptors can be copied; the others not yet.
+
+Not yet: compute (`ComputeCommandEncoder`, compute pipelines), argument buffers,
+heaps, fences and events, indirect commands, `NS::Array`/`NS::Dictionary`, and
+`CA::MetalLayer` (a drawable to present; it comes with a Metal surface for code that
+isn't SwiftUI, the plan's next part). Autorelease pools are one stack a process: code
+that draws from two threads at once isn't supported yet.
+
+## Checked
+
+`//metal/cpp/tests:gles_metal_cpp_check` (manual: Linux with Mesa's EGL surfaceless
+platform, as `//metal/gles/tests:gles_metal_check`) runs C++ written as it would be
+against metal-cpp (`metal/cpp/tests/Triangle.cpp`):
+- Metal's render check, the left half red over a blue clear, drawn into a texture and
+  read back through `getBytes`;
+- NS::Object's counting: retain, release, an inner pool's drain, `NS::SharedPtr`, and
+  a label round-tripped through `NS::String`.

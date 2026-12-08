@@ -16,6 +16,8 @@ cc_library(
     aspect_hints = [":triangle_swift"],
     copts = ["-std=c++17"],
     tags = ["manual"],
+    # Also run on the web, by //metal/tests/web's check.
+    visibility = ["//metal/tests/web:__pkg__"],
     deps = ["//metal/cpp:metal_cpp"],
 )
 
