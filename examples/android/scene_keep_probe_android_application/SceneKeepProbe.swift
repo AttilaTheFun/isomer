@@ -28,6 +28,9 @@ struct ProbeRoot: View {
                 NavigationLink("push", value: 1)
                 Text("depth \(path.count)")
                 Text(colorScheme == .dark ? "scheme dark" : "scheme light")
+                // A plain button (N19): no ripple, its label dimmed while pressed.
+                Button("plain \(count)") { count += 1 }
+                    .buttonStyle(.plain)
                 ProbeHostView()
                     .frame(height: 60)
                 ForEach(0..<200, id: \.self) { row in
