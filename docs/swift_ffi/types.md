@@ -41,8 +41,22 @@ interface); the generator has the whole module and gives the real diagnosis.
 
 ## Effects: `throws`, `Result`, `async`
 
-Effects are supported on **free functions only** — interface methods take no
-effects (an entry on the roadmap).
+Effects bridge on free functions and on interface methods alike.
+
+- **On free functions:** as below.
+- **On a method a consumer implements** (a Kotlin object for an
+  `@ExportedInterface`), the generated dispatcher answers Swift as follows:
+  - `async`: a Kotlin `suspend` function, run as a coroutine; its result or
+    failure resumes the Swift caller.
+  - `throws`: any `Throwable` the implementation throws reaches the Swift
+    caller as an `Error` carrying its message.
+  - A method not declared `throws` has no way to report one. An exception
+    thrown there is a crash in the generated caller, so declare `throws` on a
+    method whose implementation can fail.
+- **Parameters:** `[String]` and the other list types cross both ways.
+
+`swift_ffi/examples/shared/greeter`'s `NameSource` exercises each, implemented in
+Kotlin by the Android example.
 
 - **`throws` / `Result<T, E>`** both bridge the same way: the C ABI grows a
   trailing `void **error_out` slot; Kotlin receives `Result<T>` (failures wrap
