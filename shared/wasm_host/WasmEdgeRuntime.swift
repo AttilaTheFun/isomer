@@ -36,6 +36,8 @@ public final class WasmEdgeRuntime: WasmRuntime {
         var onLog: (String) -> Void = { _ in }
         var epochMillis: () -> Double = { 0 }
         var onScheduleRender: () -> Void = {}
+        var onFeatureTree: (Int32, [UInt8]) -> Void = { _, _ in }
+        var onFeatureScheduleRender: (Int32) -> Void = { _ in }
         var onPlatformCommand: (String, String) -> Void = { _, _ in }
         var hostValue: (String) -> String? = { _ in nil }
     }
@@ -56,6 +58,8 @@ public final class WasmEdgeRuntime: WasmRuntime {
         callbacks.onLog = hostImports.onLog
         callbacks.epochMillis = hostImports.epochMillis
         callbacks.onScheduleRender = hostImports.onScheduleRender
+        callbacks.onFeatureTree = hostImports.onFeatureTree
+        callbacks.onFeatureScheduleRender = hostImports.onFeatureScheduleRender
         callbacks.onPlatformCommand = hostImports.onPlatformCommand
         callbacks.hostValue = hostImports.hostValue
 
@@ -209,6 +213,20 @@ public final class WasmEdgeRuntime: WasmRuntime {
         }
         add(module, "schedule_render", params: [i32, i32], results: []) { data, _, _, _ in
             Unmanaged<Callbacks>.fromOpaque(data!).takeUnretainedValue().onScheduleRender()
+            return WasmEdge_Result(Code: 0)
+        }
+        // A feature's frame and "render again soon" (iso_hot_feature_start's
+        // roots): `render_tree`'s and `schedule_render`'s with the feature's
+        // handle first. Every HotBridge reactor imports them.
+        add(module, "render_tree_for", params: [i32, i32, i32, i32, i32], results: []) { data, frame, input, _ in
+            let cbs = Unmanaged<Callbacks>.fromOpaque(data!).takeUnretainedValue()
+            let handle = WasmEdge_ValueGetI32(input![0])
+            cbs.onFeatureTree(handle, WasmEdgeRuntime.frameBytes(frame, input![1], input![2]))
+            return WasmEdge_Result(Code: 0)
+        }
+        add(module, "schedule_render_for", params: [i32, i32, i32], results: []) { data, _, input, _ in
+            let cbs = Unmanaged<Callbacks>.fromOpaque(data!).takeUnretainedValue()
+            cbs.onFeatureScheduleRender(WasmEdge_ValueGetI32(input![0]))
             return WasmEdge_Result(Code: 0)
         }
 

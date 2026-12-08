@@ -136,7 +136,11 @@ final class SideModuleRenderTests: XCTestCase {
         XCTAssertFalse(storybookTree.isEmpty, "the Storybook drew under its handle")
         XCTAssertFalse(corpusTree.isEmpty, "the corpus drew under its handle")
         XCTAssertNotEqual(storybookTree, corpusTree)
+        // Every root that wants a frame asked to draw (iso_hot_render_pending,
+        // root 0's too): root 0, which runs no app, draws nothing.
+        _ = try runtime.call("iso_hot_render_pending", [])
         XCTAssertEqual(rootFrames, 0, "root 0 drew nothing")
+        let corpusBefore = trees[corpus, default: []].count
 
         // A tap in the Storybook: a frame for it, none for the corpus.
         let id = try XCTUnwrap(TapTargets.ids(storybookTree).first, "no tap target in the Storybook's frame")
@@ -148,9 +152,13 @@ final class SideModuleRenderTests: XCTestCase {
             .i32(storybook), .i32(Int32(bitPattern: idPointer)), .i32(Int32(idBytes.count)),
             .i32(Int32(bitPattern: valuePointer)), .i32(0),
         ])
-        _ = try runtime.call("iso_hot_feature_render", [.i32(storybook)])
-        XCTAssertGreaterThan(trees[storybook, default: []].count, storybookTree.count, "the tap drew the Storybook")
-        XCTAssertEqual(trees[corpus, default: []].count, corpusTree.count, "and not the corpus")
+        // Every root that wants a frame drawn, as the host's frame does: the
+        // Storybook's, which the tap changed, and no other.
+        let storybookBefore = trees[storybook, default: []].count
+        _ = try runtime.call("iso_hot_render_pending", [])
+        XCTAssertGreaterThan(trees[storybook, default: []].count, storybookBefore, "the tap drew the Storybook")
+        XCTAssertEqual(trees[corpus, default: []].count, corpusBefore, "and not the corpus")
+        XCTAssertEqual(rootFrames, 0, "nor root 0")
 
         // Stopped and started again: its module reused, not loaded twice.
         runtime.stopFeature(storybook)
