@@ -168,13 +168,16 @@ for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
 if [ $targets -eq 1 ]; then
     bazel build --keep_going $(log_of build) "$@"
     built=$?
-    # Bazel 8 hands a transition some native options as objects of their
-    # own, which the in-app SwiftProtobuf flag records (foundation/defs.bzl,
-    # _json_value): the Mac Storybook analysed with the flag on, where Bazel
-    # 8 builds the Apple apps (bazel8-apple).
-    if has apple && [[ "${USE_BAZEL_VERSION:-}" == 8.* ]]; then
-        bazel build --nobuild --@isomer//:swift_protobuf_in_app_configuration \
-            //apple/storybook_macos_application:storybook_macos_application || built=1
+    # The in-app SwiftProtobuf flag records the configuration it was reached
+    # in (foundation/defs.bzl, _json_value; Bazel 8 hands a transition some
+    # native options as objects of their own): the Mac Storybook, and an app
+    # with Apple SwiftUI beside Isomer tree views (WasmView, through
+    # beside_own_swift_ui and one_configuration), analysed with the flag on.
+    if has apple; then
+        bazel build --nobuild --features=swift.emit_symbol_graph \
+            --@isomer//:swift_protobuf_in_app_configuration \
+            //apple/storybook_macos_application:storybook_macos_application \
+            //apple/example_full_wasm_macos_application || built=1
     fi
 fi
 if [ "$mode" = package ]; then
@@ -360,6 +363,14 @@ if has linux; then
     # The Linux wasm cell too (the Linux Playground links it; nothing
     # here does), and mixed mode on Linux (its thread on corelibs Foundation).
     bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
+    results+=($?)
+    # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
+    # SwiftProtobuf flag on, which records the configuration it came from as
+    # JSON: on every pull request, not only where Apple apps build. With a
+    # feature set, as builds have: --features is a list, which an empty one
+    # never walks.
+    bazel build --nobuild --features=swift.emit_symbol_graph \
+        --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
     results+=($?)
     # And the checks built for wasm, each a WASI command run in headless
     # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,
