@@ -36,19 +36,27 @@ fi
 wasm_page="$(dirname "$apk")/wasm_page.apk"
 if [ -f "$wasm_page" ]; then
     a() { "$sdk/platform-tools/adb" -s "$serial" "$@"; }
-    a install -r "$wasm_page" > /dev/null && a logcat -c
-    a shell monkey -p dev.isomer.wasmpage -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+    # Installed and launched as the Storybook is (android_test.sh): each
+    # failure said, never set -e ending the script without a word (monkey,
+    # here until 0.67.1's release run, aborted there with -5, exit 251).
+    if ! a install -r "$wasm_page" > "$out/wasm-page-install.txt" 2>&1; then
+        echo "hosted_android_test.sh: the wasm page app did not install: $(tail -1 "$out/wasm-page-install.txt")" >&2
+        status=1
+    fi
+    a logcat -c || true
+    a shell am start -W -n dev.isomer.wasmpage/.MainActivity > "$out/wasm-page-start.txt" 2>&1 || true
     drawn=""
     for _ in $(seq 1 30); do
         sleep 2
-        a shell uiautomator dump /sdcard/wasm-page.xml > /dev/null 2>&1
+        a shell uiautomator dump /sdcard/wasm-page.xml > /dev/null 2>&1 || true
         if a exec-out cat /sdcard/wasm-page.xml 2> /dev/null | grep -q "Tapped 0 times"; then drawn=1; break; fi
     done
     if [ -n "$drawn" ] && [ -n "$(a shell pidof dev.isomer.wasmpage)" ]; then
         echo "hosted_android_test.sh: the wasm page drew its first frame"
     else
         echo "hosted_android_test.sh: the wasm page drew no first frame, or its app died" >&2
-        a logcat -d -b crash > "$out/wasm-page-crash.txt" 2>&1
+        a logcat -d -b crash > "$out/wasm-page-crash.txt" 2>&1 || true
+        a logcat -d -s "Isomer:*" "AndroidRuntime:E" > "$out/wasm-page-log.txt" 2>&1 || true
         status=1
     fi
 else
