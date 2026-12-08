@@ -204,6 +204,16 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   the web and Android have no preview to present (an AgentUI attachment
   there opens its own viewer). A host-presented one on each would let the
   module join their SDKs.
+- **Two of the Swift SDKs' modules aren't built with library evolution**
+  (known, not asked for; docs/library_evolution.md, "The Swift SDKs'
+  modules"): FoundationEssentials (Android and the web; FoundationInternationalization
+  in the -i18n SDKs too) and, on Android, Dispatch (libdispatch's overlay as
+  swift.org builds it). A library built resilient warns only where it
+  imports one of them by name: `import Foundation` doesn't, Foundation
+  being resilient. A rebuild of the SDKs with them resilient and every
+  module's .swiftinterface beside it is drafted (isomer_hermetic_toolchains'
+  `sdk-library-evolution` branch: `sdk-check build-dispatch` and
+  `resilience`), for when a consumer needs it.
 - **Attributed text on Apple platforms reads Apple's attribute scope**
   (AGENTS.md, "Apple apps compiled against Isomer"): only the system's
   named colours and text styles (at each weight, bold, italic) come

@@ -168,13 +168,21 @@ for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
 if [ $targets -eq 1 ]; then
     bazel build --keep_going $(log_of build) "$@"
     built=$?
-    # Bazel 8 hands a transition some native options as objects of their
-    # own, which the in-app SwiftProtobuf flag records (foundation/defs.bzl,
-    # _json_value): the Mac Storybook analysed with the flag on, where Bazel
-    # 8 builds the Apple apps (bazel8-apple).
-    if has apple && [[ "${USE_BAZEL_VERSION:-}" == 8.* ]]; then
-        bazel build --nobuild --@isomer//:swift_protobuf_in_app_configuration \
-            //apple/storybook_macos_application:storybook_macos_application || built=1
+    # The in-app SwiftProtobuf flag records the configuration it was reached
+    # in (foundation/defs.bzl, _json_value; Bazel 8 hands a transition some
+    # native options as objects of their own): the Mac Storybook, and an app
+    # with Apple SwiftUI beside Isomer tree views (WasmView, through
+    # beside_own_swift_ui and one_configuration), analysed with the flag on.
+    # Without convenience symlinks, and those the builds before it left
+    # removed: swiftpkg_isomer is a local repository at the checkout root,
+    # so Bazel digests that tree, examples/bazel-* among it, which point back
+    # into the execroot (a cycle, on a Mac, in the first release run of it).
+    if has apple; then
+        rm -f bazel-*
+        bazel build --nobuild --experimental_convenience_symlinks=ignore --features=swift.emit_symbol_graph \
+            --@isomer//:swift_protobuf_in_app_configuration \
+            //apple/storybook_macos_application:storybook_macos_application \
+            //apple/example_full_wasm_macos_application || built=1
     fi
 fi
 if [ "$mode" = package ]; then
@@ -300,14 +308,28 @@ if has android; then
     bazel build //electron/example_full_react_electron_application:example_windows_package
     results+=($?)
     # The checks that build for Android (some for wasm beside it; the
-    # library evolution test builds a resilient library against Isomer built
-    # with --@isomer//:library_evolution, for Android and the web).
+    # library evolution test builds resilient libraries, one for a wasm page
+    # and one over SwiftMap among them, and the Android wasm runtime, with
+    # library evolution on for the whole build and --@isomer//:library_evolution,
+    # for Android and the web).
     run_tests --test_output=errors //tests/foundation_networking:networking_test //tests/cxx_interop:cxx_interop_test \
         //tests/android_app_attributes:android_app_attributes_test //tests/android_aar:android_aar_test \
         //tests/swift6_app:swift6_app_test //tests/android_libcxx_shared:android_libcxx_shared_test \
         //tests/prebuilt_swift_library:prebuilt_swift_library_test \
-        //tests/library_evolution:library_evolution_test
+        //tests/library_evolution:library_evolution_test \
+        //tests/frameworks_module:frameworks_module_test
     results+=($?)
+    # A library naming SwiftUI through @isomer_frameworks, analysed with the
+    # module flag unset: the build must stop, naming the bazelrc line to add.
+    unset_log="$(bazel build --nobuild --@isomer_frameworks//:isomer=@isomer_frameworks//:unset \
+        //tests/frameworks_module:shared_view_android 2>&1)"
+    if printf "%s" "$unset_log" | grep -q "build --@isomer_frameworks//:isomer=@isomer//:swift_ui"; then
+        results+=(0)
+    else
+        echo "container_build.sh: an unset @isomer_frameworks flag did not stop the build naming its line:" >&2
+        printf "%s\n" "$unset_log" | tail -20 >&2
+        results+=(1)
+    fi
 fi
 if has apple && [ "$(uname -s)" = Darwin ]; then
     # Mixed mode on the Mac (docs/side_modules.md): the Storybook as a side
@@ -368,6 +390,14 @@ if has linux; then
     # The Linux wasm cell too (the Linux Playground links it; nothing
     # here does), and mixed mode on Linux (its thread on corelibs Foundation).
     bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
+    results+=($?)
+    # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
+    # SwiftProtobuf flag on, which records the configuration it came from as
+    # JSON: on every pull request, not only where Apple apps build. With a
+    # feature set, as builds have: --features is a list, which an empty one
+    # never walks.
+    bazel build --nobuild --features=swift.emit_symbol_graph \
+        --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
     results+=($?)
     # And the checks built for wasm, each a WASI command run in headless
     # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,

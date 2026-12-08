@@ -415,8 +415,12 @@ extension AsyncImage: View {}
 /// frame that built it.
 @MainActor
 package enum IsomerImages {
-    /// The keys handed over so far.
-    private static var registered: Set<String> = []
+    /// The keys handed over so far, to the current root's host (each root
+    /// draws through a host of its own).
+    private static var registered: Set<String> {
+        get { Runtime.shared.registeredImages }
+        set { Runtime.shared.registeredImages = newValue }
+    }
 
     /// The URL that draws `bytes` (an encoded PNG, JPEG, WebP, GIF), handing
     /// them to the host the first time `key` is seen. The same key always
