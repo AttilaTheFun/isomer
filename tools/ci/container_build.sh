@@ -372,7 +372,8 @@ if has linux; then
         //swift_ffi/swift_ffi_plugin_library_tests \
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
-        //frameworks/core_transferable/tests:transferable_test
+        //frameworks/core_transferable/tests:transferable_test \
+        //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)
     cd "$root/examples"
 fi
@@ -390,6 +391,11 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
         # (docs/android_maven.md): the Android Storybook built through one.
         bazel build --@isomer//android/maven:androidx=//tests/android_maven:androidx_for_isomer \
             //android/storybook_android_application:storybook_android_application_apk
+        results+=($?)
+        # SwiftMap on Android as an app of its own (its MapSurfaceView and
+        # bridge, which the Storybook, linking only the map engine, never
+        # builds), in the isomer module, where it lives.
+        (cd "$root" && bazel build //swift_map/android/applications/example_opengl_android_application:example_opengl_android_application_apk)
         results+=($?)
     fi
     df -h / /mnt 2> /dev/null || df -h /
