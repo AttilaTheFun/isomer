@@ -24,6 +24,9 @@ build:remote_mode --@isomer//:mode=remote
 # so the map is ON by default here; a consumer without swift_map simply
 # leaves the flags at their empty-stub default and `Map` renders a
 # placeholder pane.
+# Libraries shared with Apple-only graphs name SwiftUI through
+# @isomer_frameworks (docs/platform_modules.md): off Apple, Isomer's.
+build --@isomer_frameworks//:isomer=@isomer//:swift_ui
 build --@isomer//shared:map_engine_apple=@isomer//swift_map/apple/libraries/swift_map
 build --@isomer//shared:map_engine_wasm=@isomer//swift_map/wasm/libraries/swift_map_engine:engine
 build --@isomer//shared:map_engine_android=@isomer//swift_map/android/libraries/swift_map_engine:engine
