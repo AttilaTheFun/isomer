@@ -58,37 +58,46 @@ reconfigure the host's window/page (no title changes).
 
 ### On Android: what an embedded scene keeps
 
-The Swift runtime starts once per process, and the app's scene (its root,
-with every `@State`, `@Observable` model and navigation path in it) lives as
-long as the process. What lives in a Compose composition goes with it.
+The Swift runtime starts once per process, and the app's scene lives as long
+as the process: its root, with every `@State`, `@Observable` model and
+navigation path in it. Under `Isomer()`, the scene's Compose state lives
+beside it: every `rememberSaveable` under the composable, which covers scroll
+positions, lazy lists and fields. It's kept when the composition showing the
+scene goes, and restored when the next one shows it. It's forgotten when the
+hosting activity finishes for good, and it joins the host's
+`savedInstanceState` where its values can be saved there. Each level of a
+`NavigationStack` keeps its own.
 
-| What happens to the host | Swift state (`@State`, models, `NavigationStack` path) | Scroll positions, text field state | App host views (`PlatformViewRepresentable`) |
+| What happens to the host | Swift state (`@State`, models, `NavigationStack` path) | Scroll positions, text field state | App host views made with `AppHostViews.KeptAndroidView` |
 | --- | --- | --- | --- |
-| The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | lost: back at the top | made again |
-| The activity is recreated (rotation, a configuration change it doesn't handle) | kept | lost | made again |
-| The theme changes (dark mode, an activity handling `uiMode` itself) | kept | not measured | made again |
-| A pushed view is popped (back) | kept | the root's lost | the root's made again |
-| The app goes to the background and comes back | kept | kept | not measured |
-| The process ends (Android reclaims it) | lost: the app starts afresh | lost | lost |
+| The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | kept | kept (the same `View`) |
+| The activity is recreated (rotation, a configuration change it doesn't handle) | kept | kept | made again (a `View` holds its activity) |
+| A pushed view is popped (back) | kept | kept, the root's where it was | kept |
+| The app goes to the background and comes back | kept | kept | kept |
+| The activity finishes (back at the root) and is opened again | kept | started afresh | made again |
+| The process ends (Android reclaims it) | lost: the app starts afresh | restored where the host saved its instance state | made again |
 
 Measured with `//examples/android/scene_keep_probe_android_application`,
-whose host switches a SwiftUI tab with Fragment `replace`.
+whose host switches a SwiftUI tab with Fragment `replace`; its activity count
+after ten recreations is the baseline's.
 
-What a host does about it, today:
-- **Nothing, for Swift state:** a rebuilt page shows the same scene,
-  where it was. Don't install a new root per page: that is what would start
-  it over.
-- **Scroll positions and text fields:** keep what matters in Swift state
-  (`ScrollViewReader`/`scrollPosition`, a model's text), which survives.
-- **A host view with expensive state** (a map's camera, a player's
-  position): save it in the host view's own object, kept beside the
-  activity, and restore it when the view is made again.
+What a host does about it:
+- **Nothing, for Swift state:** a rebuilt page shows the same scene, where it
+  was. Don't install a new root per page: that is what would start it over.
+- **One `Isomer()` at a time** shows the default scene; two on screen at once
+  share its saved state.
+- **A host view with state of its own** (a map, a player): make its Android
+  `View` with `AppHostViews.KeptAndroidView(key = edit, …)` in its factory. A
+  `SurfaceView`'s surface is still destroyed and made again as it leaves the
+  window and comes back, as Android does: a GL view binds its new surface. On
+  an activity's recreation the `View` is made again, so keep what must
+  survive that (a camera) in a model of the app's.
 
 `@Environment(\.scenePhase)` follows the host's lifecycle (`Isomer()`
 observes its `LifecycleOwner`): `.active` when resumed, `.inactive` when
 paused, `.background` when stopped. A scene in the background keeps running:
-its tasks, timers and network requests go on while the process lives, as
-on iOS until the system suspends the app. Pause what shouldn't run unseen
+its tasks, timers and network requests go on while the process lives, as on
+iOS until the system suspends the app. Pause what shouldn't run unseen
 (polling, animations, location updates) on `.background`.
 
 ## Level 4 — Isomer app: your whole app is SwiftUI
