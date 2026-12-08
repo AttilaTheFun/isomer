@@ -511,6 +511,19 @@ if has android; then
         done
     fi
     [ -f "$platforms_out/android-x86_64/webview.apk" ] || { echo "no web-view APK"; results+=(1); }
+    # A compiled app with a wasm page in it (WasmView, its launch off the
+    # main thread), for the launch check after the stories there: a page
+    # that traps at launch fails it.
+    wasm_page=//android/wasm_page_android_application:wasm_page_android_application_apk
+    if bazel build "${x86[@]}" "$wasm_page"; then
+        for f in $(files "${x86[@]}" "$wasm_page"); do
+            case "$f" in
+                *_unsigned.apk) ;;
+                *.apk) cp "$exec_root/$f" "$platforms_out/android-x86_64/wasm_page.apk" ;;
+            esac
+        done
+    fi
+    [ -f "$platforms_out/android-x86_64/wasm_page.apk" ] || { echo "no wasm page APK"; results+=(1); }
 fi
 if has windows; then
     # The plain app kept before its headful build (above), for
