@@ -768,7 +768,7 @@ public func isomer_mtl_get_int(_ handle: IsoObject, _ property: Int32) -> Int64 
 
     case (ISO_MTL_CO_FAST_MATH_ENABLED.rawValue, let o as MTLCompileOptions): return o.fastMathEnabled ? 1 : 0
     case (ISO_MTL_CO_LANGUAGE_VERSION.rawValue, let o as MTLCompileOptions): return raw(o.languageVersion)
-    case (ISO_MTL_CO_MATH_MODE.rawValue, let o as MTLCompileOptions): return raw(o.mathMode)
+    case (ISO_MTL_CO_MATH_MODE.rawValue, let o as MTLCompileOptions): return Int64(o.mathMode.rawValue)
     case (ISO_MTL_CO_PRESERVE_INVARIANCE.rawValue, let o as MTLCompileOptions): return o.preserveInvariance ? 1 : 0
 
     case (ISO_MTL_VAD_FORMAT.rawValue, let o as MTLVertexAttributeDescriptor): return raw(o.format)
@@ -857,7 +857,9 @@ public func isomer_mtl_set_int(_ handle: IsoObject, _ property: Int32, _ value: 
 
     case (ISO_MTL_CO_FAST_MATH_ENABLED.rawValue, let o as MTLCompileOptions): o.fastMathEnabled = bool
     case (ISO_MTL_CO_LANGUAGE_VERSION.rawValue, let o as MTLCompileOptions): o.languageVersion = enumValue(value, MTLLanguageVersion.self)
-    case (ISO_MTL_CO_MATH_MODE.rawValue, let o as MTLCompileOptions): o.mathMode = enumValue(value, MTLMathMode.self)
+    case (ISO_MTL_CO_MATH_MODE.rawValue, let o as MTLCompileOptions):
+        guard let mode = MTLMathMode(rawValue: Int(truncatingIfNeeded: value)) else { fatalError("Isomer's Metal: \(value) is no MTLMathMode") }
+        o.mathMode = mode
     case (ISO_MTL_CO_PRESERVE_INVARIANCE.rawValue, let o as MTLCompileOptions): o.preserveInvariance = bool
 
     case (ISO_MTL_VAD_FORMAT.rawValue, let o as MTLVertexAttributeDescriptor): o.format = enumValue(value, MTLVertexFormat.self)
