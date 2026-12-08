@@ -18,7 +18,9 @@ README for the layer diagram). Private repo github.com/AttilaTheFun/
 swift_gpu. THE rule this directory enforces: SwiftGPU's direct GPU calls
 live here — Metal in swift_gpu/metal (MetalGPUDevice: one source for
 Apple's Metal and, since 0.31, Isomer's) and swift_gpu/apple (the MTKView
-surface), GL symbols in swift_gpu/android and linux, D3D in windows. In a
+surface), Isomer's Metal on OpenGL ES 3.1 in swift_gpu/gles (Android and
+Linux; Android's OpenGL ES 2 fallback's GL symbols in swift_gpu/android),
+D3D in windows. In a
 browser the Metal device runs on Isomer's Metal (//metal), whose executor
 (metal/runtime/isomer_metal_webgpu.js) is the only navigator.gpu code.
 Only swift_map and isomer's SwiftGPURenderer may `import SwiftGPU`.
@@ -57,7 +59,7 @@ Only swift_map and isomer's SwiftGPURenderer may `import SwiftGPU`.
 ## Verify
 
 bazel test //swift_gpu/tests:metal_backend_tests   # offscreen pixel asserts
-bazel build //swift_gpu/android:swift_gpu --platforms=//tools/platforms:android_arm64
+bazel build //swift_gpu/gles:swift_gpu --platforms=//tools/platforms:android_arm64
 bazel build //swift_gpu/wasm:swift_gpu --platforms=//tools/platforms:wasm32
 bazel run //swift_gpu/windows:directx_backend_check  # on a Windows host
 Real-world verification rides the consumers: swift_map (map_snapshot /
