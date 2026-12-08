@@ -1,0 +1,46 @@
+# The metal-cpp-compatible headers checked from C++ (Triangle.cpp): Metal's
+# render check (the left half red over a blue clear) drawn into a texture
+# and read back, and NS::Object's counting. On the OpenGL ES backend in a
+# headless OpenGL ES 3.1 context, as //metal/gles/tests:gles_metal_check
+# runs (manual: Linux with Mesa's EGL surfaceless platform),
+#
+#   bazel run //metal/cpp/tests:gles_metal_cpp_check   # with EGL_PLATFORM=surfaceless
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_interop_hint")
+
+cc_library(
+    name = "triangle",
+    srcs = ["Triangle.cpp"],
+    hdrs = ["Triangle.h"],
+    aspect_hints = [":triangle_swift"],
+    copts = ["-std=c++17"],
+    tags = ["manual"],
+    deps = ["//metal/cpp:metal_cpp"],
+)
+
+swift_interop_hint(
+    name = "triangle_swift",
+    module_name = "MetalCppCheck",
+)
+
+swift_binary(
+    name = "gles_metal_cpp_check",
+    srcs = [
+        "main.swift",
+        "//metal/gles/tests:EGLHeadless.swift",
+    ],
+    copts = [
+        "-enable-experimental-feature",
+        "Extern",
+    ],
+    linkopts = ["-lEGL"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":triangle",
+        "//metal/gles",
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)
