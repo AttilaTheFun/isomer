@@ -24,7 +24,9 @@ final class FakeProvider: IsomerLocationProvider {
         self.authorization = authorization
     }
 
-    var isUpdating: Bool { started.count > stops }
+    /// Updating: started (a start while updating changes the request), not
+    /// stopped since.
+    private(set) var isUpdating = false
 
     func requestAuthorization(always: Bool) {
         authorizationRequests.append(always)
@@ -33,8 +35,15 @@ final class FakeProvider: IsomerLocationProvider {
         IsomerCoreLocation.providerAuthorizationChanged()
     }
 
-    func startUpdates(_ request: IsomerLocationRequest) { started.append(request) }
-    func stopUpdates() { stops += 1 }
+    func startUpdates(_ request: IsomerLocationRequest) {
+        started.append(request)
+        isUpdating = true
+    }
+
+    func stopUpdates() {
+        stops += 1
+        isUpdating = false
+    }
     func requestLocation(_ request: IsomerLocationRequest) { oneShots.append(request) }
 }
 
