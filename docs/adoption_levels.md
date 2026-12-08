@@ -56,6 +56,41 @@ around a `swift_library` holding your SwiftUI code. Embedded surfaces
 forward the host lifecycle to `@Environment(\.scenePhase)` but never
 reconfigure the host's window/page (no title changes).
 
+### On Android: what an embedded scene keeps
+
+The Swift runtime starts once per process, and the app's scene (its root,
+with every `@State`, `@Observable` model and navigation path in it) lives as
+long as the process. What lives in a Compose composition goes with it.
+
+| What happens to the host | Swift state (`@State`, models, `NavigationStack` path) | Scroll positions, text field state | App host views (`PlatformViewRepresentable`) |
+| --- | --- | --- | --- |
+| The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | lost: back at the top | made again |
+| The activity is recreated (rotation, a configuration change it doesn't handle) | kept | lost | made again |
+| The theme changes (dark mode) | kept | kept | made again |
+| A pushed view is popped (back) | kept | the root's lost | the root's made again |
+| The app goes to the background and comes back | kept | kept | kept |
+| The process ends (Android reclaims it) | lost: the app starts afresh | lost | lost |
+
+Measured with `//examples/android/scene_keep_probe_android_application`,
+whose host switches a SwiftUI tab with Fragment `replace`.
+
+What a host does about it, today:
+- **Nothing, for Swift state:** a rebuilt page shows the same scene,
+  where it was. Don't install a new root per page: that is what would start
+  it over.
+- **Scroll positions and text fields:** keep what matters in Swift state
+  (`ScrollViewReader`/`scrollPosition`, a model's text), which survives.
+- **A host view with expensive state** (a map's camera, a player's
+  position): save it in the host view's own object, kept beside the
+  activity, and restore it when the view is made again.
+
+`@Environment(\.scenePhase)` follows the host's lifecycle (`Isomer()`
+observes its `LifecycleOwner`): `.active` when resumed, `.inactive` when
+paused, `.background` when stopped. A scene in the background keeps running:
+its tasks, timers and network requests go on while the process lives, as
+on iOS until the system suspends the app. Pause what shouldn't run unseen
+(polling, animations, location updates) on `.background`.
+
 ## Level 4 — Isomer app: your whole app is SwiftUI
 
 Port of the SwiftUI `App` protocol: write `@main struct MyApp: App` once and
