@@ -4,8 +4,10 @@
 // MapSurfaceView.kt) and passes it into `smStart`; the engine calls back
 // out through the generated JNI foreign proxy, and the GL thread drives the
 // map through the exported functions. Rendering happens HERE, in Swift,
-// through SwiftGPU's GLES backend — Kotlin owns only the EGL surface,
-// input, network fetch + image decode, and callout text.
+// through SwiftGPU: its Metal device over Isomer's Metal on OpenGL ES 3.1
+// (MetalWindowSurface), or its OpenGL ES 2 device where the context is
+// older — Kotlin owns only the EGL surface, input, network fetch + image
+// decode, and callout text.
 //
 // Single-threaded contract: Kotlin marshals every call onto the GL thread
 // (GLSurfaceView.queueEvent / onDrawFrame).
@@ -38,7 +40,7 @@ public protocol MapAndroidHost {
 /// holds a JNI global ref to the Kotlin object while Swift keeps this.
 nonisolated(unsafe) var androidHost: (any MapAndroidHost)?
 nonisolated(unsafe) var engine: MapEngine?
-nonisolated(unsafe) let gpuDevice = GLESGPUDevice()
+nonisolated(unsafe) var surface: MapGLSurface?
 nonisolated(unsafe) var scene: MapSceneRenderer?
 nonisolated(unsafe) var surfaceWidthPx: Int32 = 0
 nonisolated(unsafe) var surfaceHeightPx: Int32 = 0
@@ -64,8 +66,11 @@ final class AndroidEngineHost: MapEngineHost {
 @ExportedFunction
 public func smStart(host: any MapAndroidHost, width: Double, height: Double, latitude: Double, longitude: Double, zoom: Double, bearing: Double, tilt: Double) {
     androidHost = host
-    gpuDevice.contextLost()
-    scene = MapSceneRenderer(device: gpuDevice)
+    // A new context (MapSurfaceView restarts for each): new devices for it.
+    let fresh = MapGLSurface()
+    surface = fresh
+    host.log(message: "SwiftMap on \(fresh.backendName)")
+    scene = MapSceneRenderer(device: fresh.device)
     let mapEngine = MapEngine()
     mapEngine.host = AndroidEngineHost()
     engine = mapEngine
@@ -85,16 +90,44 @@ public func smSurfaceChanged(widthPx: Int32, heightPx: Int32) {
 /// current), then hand the host the slim per-frame info for callouts.
 @ExportedFunction
 public func smRender() {
-    guard let engine, let scene else { return }
+    guard let engine, let scene, let surface else { return }
     let frame = engine.buildFrame()
-    gpuDevice.renderFrame(
-        widthPx: Int(surfaceWidthPx),
-        heightPx: Int(surfaceHeightPx),
-        clear: MapSceneRenderer.clearColor
-    ) { pass in
+    surface.render(clear: MapSceneRenderer.clearColor) { pass in
         scene.draw(frame: frame, into: pass)
     }
     androidHost?.presentFrame(infoJSON: frame.infoJSON())
+}
+
+/// The map's devices for the GL context current when it is made: SwiftGPU's
+/// Metal device over Isomer's Metal where the context is OpenGL ES 3.1 or
+/// later, else its OpenGL ES 2 device (Android allows devices without 3.1).
+final class MapGLSurface {
+    /// Metal's surface; nil on OpenGL ES 2.
+    private let window: MetalWindowSurface?
+    /// The OpenGL ES 2 device, where there is no OpenGL ES 3.1.
+    private let es2: GLESGPUDevice?
+
+    var device: GPUDevice { window?.device ?? es2! }
+    var backendName: String { window != nil ? "Metal (OpenGL ES 3.1)" : "OpenGL ES 2" }
+
+    /// Its GL context must be current.
+    init() {
+        window = MetalWindowSurface {
+            surfaceWidthPx > 0 && surfaceHeightPx > 0 ? (Int(surfaceWidthPx), Int(surfaceHeightPx)) : nil
+        }
+        es2 = window == nil ? GLESGPUDevice() : nil
+    }
+
+    /// One frame, drawn by `draw` and presented into the surface.
+    func render(clear: GPUColor, _ draw: (GPURenderPass) -> Void) {
+        if let window {
+            guard let pass = window.beginFrame(clear: clear) else { return }
+            draw(pass)
+            window.present()
+        } else {
+            es2?.renderFrame(widthPx: Int(surfaceWidthPx), heightPx: Int(surfaceHeightPx), clear: clear, draw)
+        }
+    }
 }
 
 /// Pointer phases: 0 down, 1 move, 2 up/cancel (single pointer pans).

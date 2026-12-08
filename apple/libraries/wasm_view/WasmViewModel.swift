@@ -64,8 +64,9 @@ public final class WasmViewModel: ObservableObject {
     /// running feature's `dependencies` dictionary. Set before `load(...)`;
     /// build entries with the app's generated `Dependencies` builders.
     /// Foundation's networking (URLSession, IsomerURLSessionNetwork) goes in
-    /// beneath them under `isomerHTTP` and `isomerWebSocket`: an app's entry
-    /// under either key replaces it.
+    /// beneath them under `isomerHTTP`, `isomerHTTPStream` (bodies read as
+    /// they arrive) and `isomerWebSocket`: an app's entry under any of these
+    /// keys replaces it.
     public var ffiModulePrefix: String? {
         get { core.ffiModulePrefix }
         set { core.ffiModulePrefix = newValue }
