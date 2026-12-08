@@ -445,7 +445,12 @@ enum ABIEmitter {
             let m = marshal(parameter, index: index, wasm: wasm)
             cParams.append(contentsOf: m.cParams)
             bindings.append(contentsOf: m.prelude)
-            bindings.append("let bound\(index) = \(m.value)")
+            // An interface's existential isn't Sendable: the task alone uses
+            // it from here on, which `nonisolated(unsafe)` tells Swift 6's
+            // region checks (on a Sendable value it's an error of its own).
+            let handOff: String
+            if case .interface = parameter.value.kind { handOff = "nonisolated(unsafe) " } else { handOff = "" }
+            bindings.append("\(handOff)let bound\(index) = \(m.value)")
             values.append("bound\(index)")
         }
         if !wasm {
@@ -486,17 +491,10 @@ enum ABIEmitter {
         return """
             @c(\(ABIModel.cSymbol(namespace: namespace, function.name)))
             public func swift_ffi_\(function.name)(\(cParams.joined(separator: ", "))) {
-            \(installExecutor)\(bindings.map { "    \(Self.handedOff($0))\n" }.joined())    Task {
+            \(installExecutor)\(bindings.map { "    \($0)\n" }.joined())    Task {
                 \(taskBody)
                 }
             }
             """
-    }
-
-    /// A binding the task alone uses from here on (an interface's
-    /// existential isn't Sendable): `nonisolated(unsafe)` tells Swift 6's
-    /// region checks so.
-    static func handedOff(_ binding: String) -> String {
-        binding.hasPrefix("let ") ? "nonisolated(unsafe) " + binding : binding
     }
 }

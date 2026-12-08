@@ -194,8 +194,9 @@ extension ABIEmitter {
             // alone uses them from here on: `nonisolated(unsafe)` says so to
             // Swift 6's region checks (an interface's existential isn't
             // Sendable).
-            let handOff = method.isAsync ? "nonisolated(unsafe) " : ""
             for (index, parameter) in method.parameters.enumerated() {
+                var handOff = ""
+                if method.isAsync, case .interface = parameter.value.kind { handOff = "nonisolated(unsafe) " }
                 body.append("\(handOff)let a\(index) = try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))")
                 values.append("a\(index)")
             }
