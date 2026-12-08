@@ -28,10 +28,12 @@ the location permissions.
   - `location`, the last fix in the process, and `locationServicesEnabled()`.
 - **`CLLocation`:** coordinate, altitudes, accuracies, course, speed, timestamp,
   `distance(from:)`.
-- **The rest:** `CLLocationCoordinate2D` and its functions,
-  `CLAuthorizationStatus`, `CLAccuracyAuthorization`, `CLError`
-  (`locationUnknown`, `denied`, `network`), and the `kCLLocationAccuracy…` and
-  `kCLDistanceFilterNone` constants.
+- **The rest:** `CLLocationCoordinate2D`, `CLAuthorizationStatus`,
+  `CLAccuracyAuthorization`, `CLError` (`locationUnknown`, `denied`, `network`),
+  and the `kCLLocationAccuracy…` and `kCLDistanceFilterNone` constants.
+
+What isn't listed is absent, not stubbed: a call to it doesn't compile. Nothing
+logs a location, at any level.
 
 Not yet:
 - heading;
@@ -61,9 +63,13 @@ lets through.
 - **The platform's:** a platform's runtime sets `IsomerCoreLocation.platformProvider`
   as it starts, and the provider is made the first time a manager needs it.
   - Android: `LocationManager`, or the fused provider where Play services are
-    there. The permission request goes through the hosting activity. (N17,
-    phase 2.)
-  - The web: the Geolocation API. (N17, phase 3.)
+    there. The permission request goes through the hosting activity. An app's
+    manifest gets `ACCESS_FINE_LOCATION` and/or `ACCESS_COARSE_LOCATION` as the
+    accuracy it asks for needs, never background location unless the app asks
+    for it explicitly. (N17, phase 2.)
+  - The web: the Geolocation API, which browsers allow only in a secure context
+    (HTTPS, or localhost). On an insecure origin the provider reports denied at
+    once, rather than leave a request waiting. (N17, phase 3.)
 - **An app's own:** an app with a location stack of its own (its own policies,
   a test route) installs it before its first manager asks, in place of the
   platform's:
@@ -91,4 +97,4 @@ the test installs:
 - the delegate told of the authorization once the manager is made;
 - a denied provider, a user who says no, no provider at all;
 - an app's own provider in the platform's place;
-- `distance(from:)` and coordinates' validity.
+- `distance(from:)`.

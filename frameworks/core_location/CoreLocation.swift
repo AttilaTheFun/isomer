@@ -5,7 +5,8 @@
 //
 // What's here: CLLocationManager and its delegate (authorization, one fix,
 // continuous updates), CLLocation, CLLocationCoordinate2D, CLError, and the
-// accuracy and distance constants. Not yet: heading, region monitoring,
+// accuracy and distance-filter constants; what isn't listed is absent, not
+// stubbed. Nothing here logs a location. Not yet: heading, region monitoring,
 // beacons, visits, significant-change updates, geocoding,
 // CLLocationUpdate.liveUpdates and background updates.
 //
@@ -32,8 +33,6 @@ public let kCLLocationAccuracyHundredMeters: CLLocationAccuracy = 100
 public let kCLLocationAccuracyKilometer: CLLocationAccuracy = 1000
 public let kCLLocationAccuracyThreeKilometers: CLLocationAccuracy = 3000
 public let kCLLocationAccuracyReduced: CLLocationAccuracy = 3000
-public let CLLocationDistanceMax: CLLocationDistance = .greatestFiniteMagnitude
-public let CLTimeIntervalMax: TimeInterval = .greatestFiniteMagnitude
 
 // MARK: Coordinates
 
@@ -52,18 +51,6 @@ public struct CLLocationCoordinate2D: @unchecked Sendable {
     }
 }
 
-public let kCLLocationCoordinate2DInvalid = CLLocationCoordinate2D(latitude: -180, longitude: -180)
-
-/// Whether the coordinate is a place: latitude within ±90°, longitude
-/// within ±180°.
-public func CLLocationCoordinate2DIsValid(_ coord: CLLocationCoordinate2D) -> Bool {
-    (-90...90).contains(coord.latitude) && (-180...180).contains(coord.longitude)
-}
-
-public func CLLocationCoordinate2DMake(_ latitude: CLLocationDegrees, _ longitude: CLLocationDegrees) -> CLLocationCoordinate2D {
-    CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-}
-
 // MARK: Authorization and errors
 
 public enum CLAuthorizationStatus: Int32, @unchecked Sendable {
@@ -78,8 +65,6 @@ public enum CLAccuracyAuthorization: Int, @unchecked Sendable {
     case fullAccuracy = 0
     case reducedAccuracy = 1
 }
-
-public let kCLErrorDomain: String = "kCLErrorDomain"
 
 /// Apple's shape: a code, and what went wrong in `userInfo` under
 /// "NSLocalizedDescription".
@@ -98,7 +83,7 @@ public struct CLError: Error, Hashable, @unchecked Sendable {
         self.userInfo = userInfo
     }
 
-    public static var errorDomain: String { kCLErrorDomain }
+    public static var errorDomain: String { "kCLErrorDomain" }
     public var errorCode: Int { code.rawValue }
     public var errorUserInfo: [String: Any] { userInfo }
 

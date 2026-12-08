@@ -212,10 +212,4 @@ func settle() async {
         #expect(abs(paris.distance(from: london) - 343_500) < 1_500)
         #expect(paris.distance(from: paris) == 0)
     }
-
-    @Test func coordinates() {
-        #expect(CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(90, -180)))
-        #expect(!CLLocationCoordinate2DIsValid(kCLLocationCoordinate2DInvalid))
-        #expect(!CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: 91, longitude: 0)))
-    }
 }
