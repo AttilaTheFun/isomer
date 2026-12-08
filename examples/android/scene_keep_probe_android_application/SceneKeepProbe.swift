@@ -46,6 +46,9 @@ struct ProbeRoot: View {
                     Text("level \(level)")
                     NavigationLink("deeper", value: level + 1)
                 }
+                // Level 2 hides its bar (N20): no Back, no title there.
+                .navigationTitle("Level \(level)")
+                .toolbarVisibility(level == 2 ? .hidden : .automatic, for: .navigationBar)
             }
         }
     }
