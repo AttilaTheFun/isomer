@@ -326,18 +326,24 @@ final class Probe: @unchecked Sendable {
         }
         // A body nobody reads is reaped (after 2 s here: network_check.py
         // sets debug.isomer.stream_idle_s), and its next read fails rather
-        // than looking like its end.
+        // than looking like its end. Read through the installed transport
+        // itself: a URLSession task reads its body to the end whether or not
+        // the app does (into the AsyncBytes' channel), so the host's stream
+        // goes unread only when its reader does, as a wasm page's does when
+        // its runtime is gone.
         await check("a body left unread is reaped, its next read fails", expected: "part 0; failed") {
-            let (bytes, _) = try await URLSession.shared.bytes(from: URL(string: server + "/drip?parts=4&gap=300")!)
-            var iterator = bytes.makeAsyncIterator()
+            guard let transport = IsomerNetwork.http else { return "no HTTP transport installed" }
+            let request = HTTPTransportRequest(
+                method: "GET", url: URL(string: server + "/drip?parts=4&gap=300")!,
+                headerFields: [], body: Data(), timeoutInterval: 30)
+            let (_, body) = try await transport.stream(request)
             var text = ""
-            while let byte = try await iterator.next() {
-                text.append(Character(UnicodeScalar(byte)))
-                if text.hasSuffix(";") { break }
+            while !text.hasSuffix(";"), let part = try await body.next() {
+                text += String(decoding: part, as: UTF8.self)
             }
             try await Task.sleep(for: .seconds(5))
             do {
-                while let byte = try await iterator.next() { text.append(Character(UnicodeScalar(byte))) }
+                while let part = try await body.next() { text += String(decoding: part, as: UTF8.self) }
                 return text + " ended"
             } catch {
                 return text + " failed"
