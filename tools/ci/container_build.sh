@@ -300,8 +300,10 @@ if has android; then
     bazel build //electron/example_full_react_electron_application:example_windows_package
     results+=($?)
     # The checks that build for Android (some for wasm beside it; the
-    # library evolution test builds a resilient library against Isomer built
-    # with --@isomer//:library_evolution, for Android and the web).
+    # library evolution test builds resilient libraries, one for a wasm page
+    # and one over SwiftMap among them, and the Android wasm runtime, with
+    # library evolution on for the whole build and --@isomer//:library_evolution,
+    # for Android and the web).
     run_tests --test_output=errors //tests/foundation_networking:networking_test //tests/cxx_interop:cxx_interop_test \
         //tests/android_app_attributes:android_app_attributes_test //tests/android_aar:android_aar_test \
         //tests/swift6_app:swift6_app_test //tests/android_libcxx_shared:android_libcxx_shared_test \

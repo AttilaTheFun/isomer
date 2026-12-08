@@ -91,8 +91,12 @@ build:linux --action_env=C_INCLUDE_PATH=/usr/lib/glib-2.0/include:/usr/lib/dbus-
 #   repo(features = ["swift.enable_v6", "swift.treat_warnings_as_errors"])
 # (or per package with package(features = [...])). Don't turn on
 # swift.enable_library_evolution for Android, wasm, Linux or Windows
-# targets at all: there is no binary-stable system framework there for it to
-# serve, and Isomer's modules are built without it (README, "Swift features").
+# targets unless something needs it: there is no binary-stable system
+# framework there for it to serve, and Isomer's modules are built without it
+# (README, "Swift features"). A build that does want every module resilient
+# turns the feature on here with the flag below beside it: Isomer's packages
+# and WasmKit keep their own features (docs/library_evolution.md, "The whole
+# build resilient").
 #
 # If your targets there must be resilient anyway (and each public import of
 # Isomer's warns, or fails in a library built for distribution, "module
