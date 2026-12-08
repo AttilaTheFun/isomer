@@ -130,7 +130,7 @@ swift.wasm_sdk(
 # with (rules_swift#1990: its toolchains `*_wasm32_threads_*`, chosen by
 # `@rules_swift//swift/toolchains/wasm:threaded`). Isomer's Swift SDKs' third
 # wasm bundle (isomer-6.4.2.5): Swift 6.4.2 with swiftlang/swift#92018
-# (Concurrency on a pool of guest threads; a release has it from 6.5), libc++,
+# (Concurrency safe across guest threads; a release has it from 6.5), libc++,
 # libc++abi and libunwind with threads and WebAssembly exceptions, and its
 # toolset's shared, imported and exported memory; from isomer-6.4.2.5,
 # emulated signals and CxxStdlib, the C++ standard library's Swift overlay.

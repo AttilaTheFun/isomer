@@ -29,6 +29,19 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - rules_swift is pinned with a `git_override` (MODULE.bazel and
   examples/MODULE.bazel): replace it with a plain `bazel_dep` at the next
   rules_swift release.
+- **Known issue in 0.63.1 to 0.67.1, fixed in 0.68: a threaded wasm reactor
+  ran no task off the main actor.** In a reactor built for
+  wasm32-unknown-wasip1-threads, a job not the main actor's (a nonisolated
+  task, URLSession's requests among them) went to the threads runtime's
+  default executor, a cooperative one that nothing drains in a reactor, and
+  never ran. Single-threaded reactors (every plain and -i18n wasm build) were
+  not affected. The test that checks it (wasm_engine_tests' threaded
+  networking case, a Mac test) ran in no CI job, so the releases from 0.63.1
+  (#347, which brought the threads SDK back) shipped with it failing. 0.68
+  sends those jobs to the host's queue, as a single-threaded reactor's go
+  (swift_ffi's executor factory); the test is now wasmkit_networking_test,
+  run on every pull request, and wasm_engine_tests runs at verification. A
+  pool of guest threads for Swift's tasks is a later step.
 
 ## Linux and Windows (T3)
 
