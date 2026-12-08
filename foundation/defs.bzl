@@ -111,8 +111,8 @@ _clear_minimum_os = transition(
     outputs = _CHANGED + [_APP_CONFIGURATION],
 )
 
-def _json_value(value):
-    """A setting's value as JSON can hold it: as it is, or its string.
+def _json_scalar(value):
+    """A value JSON can hold: as it is, or its string.
 
     Bazel 8 gives a transition some native options as objects of their own
     (`--macos_minimum_os` as an `Option`), which `json.encode` refuses; their
@@ -121,11 +121,19 @@ def _json_value(value):
     """
     if value == None or type(value) in ["string", "int", "bool"]:
         return value
-    if type(value) == "list":
-        return [_json_value(item) for item in value]
-    if type(value) == "dict":
-        return {key: _json_value(item) for key, item in value.items()}
     return str(value)
+
+def _json_value(value):
+    """A setting's value as JSON can hold it (`_json_scalar`), a list's or a
+    dict's items each so: options hold scalars, or lists (`--features`) and
+    dicts of them, never deeper. (Starlark has no recursion, so the items go
+    through `_json_scalar`, not through this.)
+    """
+    if type(value) == "list":
+        return [_json_scalar(item) for item in value]
+    if type(value) == "dict":
+        return {key: _json_scalar(item) for key, item in value.items()}
+    return _json_scalar(value)
 
 def _back_in_app_impl(settings, _attr):
     app = settings[_APP_CONFIGURATION]

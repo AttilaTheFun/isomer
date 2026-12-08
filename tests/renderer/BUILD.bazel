@@ -13,6 +13,7 @@ swift_binary(
         "MockRendererTests.swift",
         "ObservableObjectTests.swift",
         "PresentedDestinationTests.swift",
+        "RootsTests.swift",
     ],
     # SwiftUI's macros expand to `SwiftUI.State` and the like: the core is
     # IsomerCore here, so the name is aliased to it, as in the core itself.

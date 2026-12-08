@@ -187,15 +187,12 @@ final class NetworkChecks {
             return text(try await session.data(for: request).0)
         }
         // Read as it arrives: three parts 400 ms apart, the first in hand
-        // well before the last is sent. On the web the page's fetch streams
-        // it (network.js's HTTPStreamHost); the other hosts hand a body over
-        // whole, so there it comes at once, at the end.
-        #if os(WASI)
-        let arrival = "early"
-        #else
-        let arrival = "at once"
-        #endif
-        await check("bytes(from:) reads a body as it arrives", "part 0;part 1;part 2; \(arrival)") {
+        // well before the last is sent: on the web through the page's fetch
+        // (network.js's HTTPStreamHost), in a WasmView through URLSession
+        // (URLSessionHTTPStreamHost), and natively through URLSession itself.
+        // (The server's /drip says nosniff: Apple's URLSession holds back a
+        // text/plain body it may sniff, its first 512 bytes, until then.)
+        await check("bytes(from:) reads a body as it arrives", "part 0;part 1;part 2; early") {
             let (bytes, _) = try await session.bytes(from: url("/drip?parts=3&gap=400"))
             let clock = ContinuousClock()
             var text = ""

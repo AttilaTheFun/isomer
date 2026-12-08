@@ -5,6 +5,10 @@ package dev.isomer.runtime
 // the batteries-included default; an app may supply its own.
 interface WasmEngine {
     fun start(width: Double, height: Double)
+    /** [start] with the launch's heavy steps (parse, instantiate, the first
+     *  build) off the main thread where the engine can: called, and
+     *  answering, on the main thread, which stays free meanwhile. */
+    suspend fun startOffMain(width: Double, height: Double) = start(width, height)
     fun render()
     fun resize(width: Double, height: Double)
     /** The host's system appearance (re-renders); engines without the export
