@@ -34,6 +34,7 @@ object IsomerRuntime {
         AppDirectories.prepare(context)
         NetworkHosts.install()
         AndroidSecureStoreHost.install(context)
+        AndroidLocationHost.install(context)
     }
 
     /**

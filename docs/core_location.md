@@ -87,6 +87,43 @@ lets through.
   `.restricted`, and a request fails with `CLError.denied`. Nothing makes up a
   location.
 
+## On Android
+
+The runtime installs its provider as it starts (`AndroidLocationHost`, over
+`LocationManager`):
+- **Which provider:** the fused provider where Android has it (12 and later; no
+  Play services needed). Below that, GPS for an accuracy of 100 meters or finer
+  when the fine permission is granted, else the network's.
+- **The permission:** declared in the app's manifest, and asked for through the
+  hosting activity (a `ComponentActivity`) when the app calls
+  `requestWhenInUseAuthorization()`. Only what the manifest declares is asked
+  for, and background location never.
+- **An app built by `isomer_android_app`** declares it with `location`:
+
+  ```starlark
+  isomer_android_app(
+      name = "app",
+      swift_library = ":app_lib",   # depends on @isomer//:core_location
+      package = "com.example.app",
+      location = "fine",            # or "coarse"
+  )
+  ```
+
+  `"fine"` declares `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` (Android
+  12 lets the user choose an approximate location, so both are declared).
+  `"coarse"` declares `ACCESS_COARSE_LOCATION` alone, enough for a
+  `desiredAccuracy` of a kilometer or more. `location_background = True` adds
+  `ACCESS_BACKGROUND_LOCATION`, and nothing adds it otherwise.
+- **An existing app that embeds Isomer** declares the same in its own manifest.
+- **With neither permission declared,** location is `.restricted`, and the log
+  says once what to add.
+- **Authorization** maps to Apple's:
+  - either permission granted is `.authorizedWhenInUse` (`.authorizedAlways`
+    with background location too);
+  - coarse alone is also `accuracyAuthorization == .reducedAccuracy`;
+  - refused once asked is `.denied`;
+  - never asked is `.notDetermined`.
+
 ## Checked
 
 `//frameworks/core_location/tests:core_location_test`, on Linux, with a provider
