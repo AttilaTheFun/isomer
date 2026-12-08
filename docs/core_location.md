@@ -1,0 +1,94 @@
+# Core Location off Apple's platforms
+
+`import CoreLocation` builds on Android, the web, Linux and Windows against
+Isomer's CoreLocation (`frameworks/core_location`): Apple's API, a strict subset
+of its interface, reading a location provider that IsomerCoreLocation
+(`shared/isomer_core_location`) holds. On Apple's platforms the same source
+builds against Apple's CoreLocation.
+
+    swift_library(
+        name = "feature",
+        srcs = ["Feature.swift"],
+        deps = ["@isomer//:core_location"],   # Apple's on Apple's platforms
+    )
+
+`@isomer//:core_location` isn't in the SDK groups (`@isomer//:swift_ui`): an app
+that uses location depends on it. On Android that dependency is what declares
+the location permissions.
+
+## What's there
+
+- **`CLLocationManager`** and its delegate:
+  - authorization: `authorizationStatus`, `accuracyAuthorization`,
+    `requestWhenInUseAuthorization()`, `requestAlwaysAuthorization()`,
+    `locationManagerDidChangeAuthorization(_:)`;
+  - one fix: `requestLocation()`;
+  - continuous updates: `startUpdatingLocation()`, `stopUpdatingLocation()`,
+    `desiredAccuracy`, `distanceFilter`;
+  - `location`, the last fix in the process, and `locationServicesEnabled()`.
+- **`CLLocation`:** coordinate, altitudes, accuracies, course, speed, timestamp,
+  `distance(from:)`.
+- **The rest:** `CLLocationCoordinate2D` and its functions,
+  `CLAuthorizationStatus`, `CLAccuracyAuthorization`, `CLError`
+  (`locationUnknown`, `denied`, `network`), and the `kCLLocationAccuracy…` and
+  `kCLDistanceFilterNone` constants.
+
+Not yet:
+- heading;
+- region monitoring, beacons and visits;
+- significant-change updates;
+- geocoding;
+- `CLLocationUpdate.liveUpdates` and `CLServiceSession`;
+- background updates.
+
+**How it differs from Apple's:**
+- A manager is used from the main thread, and calls its delegate there. Apple's
+  calls it on the run loop of the thread that made the manager, which in
+  practice is the main thread too.
+- The delegate's methods have default implementations in a protocol extension
+  where Apple's are `@objc optional`. A delegate implements the ones it wants,
+  as on Apple's platforms.
+- `distance(from:)` is the haversine distance on a sphere of the WGS 84
+  ellipsoid's mean radius, within 0.5% of the distance on the ellipsoid.
+
+## Providers
+
+Every `CLLocationManager` in a process reads one provider (an
+`IsomerLocationProvider`). It runs at the finest `desiredAccuracy` any manager
+wants, and each manager hands its delegate the fixes its own `distanceFilter`
+lets through.
+
+- **The platform's:** a platform's runtime sets `IsomerCoreLocation.platformProvider`
+  as it starts, and the provider is made the first time a manager needs it.
+  - Android: `LocationManager`, or the fused provider where Play services are
+    there. The permission request goes through the hosting activity. (N17,
+    phase 2.)
+  - The web: the Geolocation API. (N17, phase 3.)
+- **An app's own:** an app with a location stack of its own (its own policies,
+  a test route) installs it before its first manager asks, in place of the
+  platform's:
+
+  ```swift
+  import IsomerCoreLocation
+
+  IsomerCoreLocation.install(MyLocationProvider())
+  ```
+
+  A provider reports on the main thread through `IsomerCoreLocation.providerUpdated(_:)`,
+  `providerFailed(_:message:)` and `providerAuthorizationChanged()`.
+- **None** (Linux and Windows today, or a test that installs none): location
+  services are off. `locationServicesEnabled()` is false, the status is
+  `.restricted`, and a request fails with `CLError.denied`. Nothing makes up a
+  location.
+
+## Checked
+
+`//frameworks/core_location/tests:core_location_test`, on Linux, with a provider
+the test installs:
+- one fix, after the user's answer;
+- two managers sharing the provider at the finer accuracy, each with its own
+  distance filter, and the provider stopped when neither wants fixes;
+- the delegate told of the authorization once the manager is made;
+- a denied provider, a user who says no, no provider at all;
+- an app's own provider in the platform's place;
+- `distance(from:)` and coordinates' validity.
