@@ -371,6 +371,19 @@ public final class WasmSideModuleLinker<Engine: WasmLinkEngine> {
 
     /// A function's index in the table: one slot added for it, the first
     /// time a GOT entry names it.
+    /// A slot in the table for `module`'s export `name` (a feature's entry,
+    /// which another module exports by the same name): made the first time.
+    public func tableSlot(for name: String, in module: Loaded) throws -> UInt32? {
+        let key = "\(module.tableBase)/\(module.memoryBase)/\(name)"
+        if let slot = moduleSlots[key] { return slot }
+        guard let function = engine.function(named: name, in: module.instance) else { return nil }
+        let slot = try engine.appendToTable(function)
+        moduleSlots[key] = slot
+        return slot
+    }
+
+    private var moduleSlots: [String: UInt32] = [:]
+
     func functionSlot(_ name: String) throws -> UInt32? {
         if let slot = functionSlots[name] { return slot }
         guard let function = engine.mainTableFunction(named: name) ?? function(named: name) else { return nil }

@@ -50,6 +50,12 @@ public struct WasmHostImports {
     /// A value the host holds, read synchronously (`iso_hot.host_value`):
     /// "pasteboard", the clipboard's text; nil for none.
     public var hostValue: (String) -> String?
+    /// A feature's frame (`iso_hot.render_tree_for`, a root started by
+    /// `iso_hot_feature_start`): its handle and its serialized tree.
+    public var onFeatureTree: (Int32, [UInt8]) -> Void = { _, _ in }
+    /// A feature asked for a render (`iso_hot.schedule_render_for`): the
+    /// host calls `iso_hot_feature_render` with its handle soon.
+    public var onFeatureScheduleRender: (Int32) -> Void = { _ in }
 
     public init(
         onRenderTree: @escaping ([UInt8]) -> Void,
@@ -157,6 +163,16 @@ extension WasmRuntime {
 public protocol WasmSideModuleRuntime: WasmRuntime {
     /// Loads `wasm`, a side module, over the launched runtime module.
     func loadSideModule(wasm: [UInt8]) throws
+    /// `loadSideModule`, its parse, instantiation and constructors off the
+    /// main thread where the engine can (here by default); nothing else
+    /// calls the engine meanwhile.
+    func loadSideModuleOffMain(wasm: [UInt8]) async throws
+}
+
+extension WasmSideModuleRuntime {
+    public func loadSideModuleOffMain(wasm: [UInt8]) async throws {
+        try loadSideModule(wasm: wasm)
+    }
 }
 
 /// The runtime module a host runs side-module features over (a bundle of

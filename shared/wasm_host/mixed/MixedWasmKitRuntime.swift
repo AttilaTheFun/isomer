@@ -905,6 +905,19 @@ final class MixedGuest: @unchecked Sendable {
                     toHost { hostImports.onRenderTree(tree) }
                     return []
                 }
+            case ("iso_hot", "render_tree_for"):
+                implementation = { [self] caller, args in
+                    let handle = Int32(bitPattern: args[0].i32)
+                    let tree = bytes(caller, args[1], args[2])
+                    toHost { hostImports.onFeatureTree(handle, tree) }
+                    return []
+                }
+            case ("iso_hot", "schedule_render_for"):
+                implementation = { [self] _, args in
+                    let handle = Int32(bitPattern: args[0].i32)
+                    toHost { hostImports.onFeatureScheduleRender(handle) }
+                    return []
+                }
             case ("iso_hot", "log"):
                 implementation = { [self] caller, args in
                     let message = String(decoding: bytes(caller, args[0], args[1]), as: UTF8.self)
