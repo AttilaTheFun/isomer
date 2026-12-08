@@ -155,6 +155,11 @@ package final class Runtime {
     var integrationMode: IntegrationMode = .app
     /// The navigation the trees are built for changed (`Renderer.navigationChanged`).
     var navigationChanged = false
+    /// Whether this root's renderer maps navigation natively
+    /// (`Renderer.hostRendersNavigation`): per root, as `navigationChanged`
+    /// is, so that binding one root's renderer neither changes what another
+    /// root's trees are built for nor hides a change from it.
+    var hostRendersNavigation = true
     /// The presentations with an `onDismiss` showing when last built (`_presentationsShown`).
     var presentationsShown = Set<String>()
     /// The root's own edit mode (`_WindowEditMode.shared`), made when first asked for.

@@ -1,14 +1,38 @@
 // Two roots in one process (docs/roadmap.md, "Several features in one
 // runtime: a root per feature"): each builds its own view with its own
 // state, renderer and host; an event in one changes only it; and a model
-// both observe, changed outside either root's call, rebuilds both.
+// both observe, changed outside either root's call, rebuilds both. A third
+// root's renderer of another kind (drawn navigation) leaves root 0's trees
+// as they were, and once that root is let go a model only it observed
+// redraws no other root in its place.
 
 import Combine
 import Foundation
+import Observation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 
 final class TwoRootsModel: ObservableObject {
     @Published var value = 0
+}
+
+/// A model only the third root's view observes (an `@Observable` one: its
+/// observation stays registered with the model, not the root, until it
+/// changes).
+@available(macOS 14.0, iOS 17.0, *)
+@Observable final class LoneRootModel {
+    var value = 0
+}
+
+@available(macOS 14.0, iOS 17.0, *)
+struct LoneRootScreen: View {
+    let model: LoneRootModel
+    var body: some View { Text("C sees \(model.value)") }
+}
+
+/// A renderer that draws its own navigation chrome.
+final class DrawnNavigationMockRenderer: TreeRenderer {
+    var semanticNavigation: Bool { false }
+    func render(tree: RenderNode) {}
 }
 
 struct TwoRootsScreen: View {
@@ -29,8 +53,9 @@ struct TwoRootsScreen: View {
 func checkTwoRoots(_ mock: MockRenderer) {
     let model = TwoRootsModel()
     // Root 0: the first feature's.
+    let host = StubHost()
     Runtime.shared.installRootView { TwoRootsScreen(name: "A", model: model) }
-    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    Runtime.shared.start(host: host, width: 320, height: 480)
     Runtime.shared.setNeedsRender()
     Runtime.shared.renderFrame()
     // A second root, with a renderer of its own, current while it is called.
@@ -78,4 +103,32 @@ func checkTwoRoots(_ mock: MockRenderer) {
     Runtime.run(in: second) { second.renderFrame() }
     expect(findTextInTree(mock.lastTree!, "A sees 3"), "root 0's view saw the model change")
     expect(findTextInTree(secondMock.lastTree!, "B sees 3"), "the second root's view saw it too")
+
+    // A third root, with a renderer that draws its own navigation, observing
+    // a model no other root does. Root 0's trees stay built for its own
+    // renderer's navigation.
+    guard #available(macOS 14.0, iOS 17.0, *) else { return }
+    let lone = LoneRootModel()
+    weak var gone: Runtime?
+    do {
+        let third = Runtime()
+        gone = third
+        Runtime.run(in: third) {
+            Renderer.bind(DrawnNavigationMockRenderer())
+            expect(!Renderer.hostRendersNavigation, "the third root's trees are built for drawn navigation")
+            third.installRootView { LoneRootScreen(model: lone) }
+            third.start(host: StubHost(), width: 320, height: 480)
+            third.setNeedsRender()
+            third.renderFrame()
+        }
+        expect(Renderer.hostRendersNavigation, "root 0's stay built for semantic navigation")
+        Runtime.run(in: third) { third.shutdown() }
+    }
+    // Let go (its feature stopped): the model's next change has no view to
+    // redraw, and asks root 0 for no frame in its place.
+    expect(gone == nil, "a root let go is freed")
+    Runtime.shared.renderFrame()
+    let asked = host.scheduledRenders
+    lone.value = 1
+    expect(host.scheduledRenders == asked, "a change seen only by a root that is gone asks root 0 for no frame")
 }
