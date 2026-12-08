@@ -237,6 +237,7 @@ public func iso_hot_start(_ width: Double, _ height: Double) {
         // bridge links IsomerNetworkHost on the slim SwiftUI too).
         installInjectedNetworkHosts()
         installInjectedSecureStore()
+        _injectedHostsInstalled = true
         #endif
         if Runtime.shared.host == nil {
             _ = _hot_application_main(0, nil)
@@ -403,6 +404,9 @@ private func _hotString(_ ptr: UnsafePointer<UInt8>?, _ len: Int32) -> String {
 /// The features' roots, by handle.
 nonisolated(unsafe) var _featureRoots: [Int32: Runtime] = [:]
 nonisolated(unsafe) private var _nextFeature: Int32 = 1
+/// Whether the injected network hosts and secure store are installed
+/// (iso_hot_start installs them; the first feature does, where it hasn't run).
+nonisolated(unsafe) private var _injectedHostsInstalled = false
 
 /// A feature's entry: its side module's `@main` (`__main_argc_argv`).
 private typealias _FeatureEntry = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
@@ -425,10 +429,12 @@ public func iso_hot_feature_start(_ entry: Int32, _ width: Double, _ height: Dou
         #if canImport(IsomerNetworkHost)
         // Foundation's networking over what the host injected, as
         // iso_hot_start installs it: a runtime that runs pages alone never
-        // calls that.
-        if _nextFeature == 1 {
+        // calls that. Once, whichever comes first (installing again would
+        // only wrap the same hosts in new transports).
+        if !_injectedHostsInstalled {
             installInjectedNetworkHosts()
             installInjectedSecureStore()
+            _injectedHostsInstalled = true
         }
         #endif
         let handle = _nextFeature
