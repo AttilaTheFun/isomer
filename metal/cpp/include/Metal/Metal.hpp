@@ -365,6 +365,33 @@ enum : CommandBufferErrorOption {
     CommandBufferErrorOptionEncoderExecutionStatus = 1 << 0,
 };
 
+/// A value's type (FunctionConstantValues). Isomer's Metal takes function
+/// constants of bool, int, uint and float; another type is an error when the
+/// function is made.
+enum DataType : NS::UInteger {
+    DataTypeNone = 0,
+    DataTypeStruct = 1,
+    DataTypeArray = 2,
+    DataTypeFloat = 3, DataTypeFloat2 = 4, DataTypeFloat3 = 5, DataTypeFloat4 = 6,
+    DataTypeFloat2x2 = 7, DataTypeFloat2x3 = 8, DataTypeFloat2x4 = 9,
+    DataTypeFloat3x2 = 10, DataTypeFloat3x3 = 11, DataTypeFloat3x4 = 12,
+    DataTypeFloat4x2 = 13, DataTypeFloat4x3 = 14, DataTypeFloat4x4 = 15,
+    DataTypeHalf = 16, DataTypeHalf2 = 17, DataTypeHalf3 = 18, DataTypeHalf4 = 19,
+    DataTypeHalf2x2 = 20, DataTypeHalf2x3 = 21, DataTypeHalf2x4 = 22,
+    DataTypeHalf3x2 = 23, DataTypeHalf3x3 = 24, DataTypeHalf3x4 = 25,
+    DataTypeHalf4x2 = 26, DataTypeHalf4x3 = 27, DataTypeHalf4x4 = 28,
+    DataTypeInt = 29, DataTypeInt2 = 30, DataTypeInt3 = 31, DataTypeInt4 = 32,
+    DataTypeUInt = 33, DataTypeUInt2 = 34, DataTypeUInt3 = 35, DataTypeUInt4 = 36,
+    DataTypeShort = 37, DataTypeShort2 = 38, DataTypeShort3 = 39, DataTypeShort4 = 40,
+    DataTypeUShort = 41, DataTypeUShort2 = 42, DataTypeUShort3 = 43, DataTypeUShort4 = 44,
+    DataTypeChar = 45, DataTypeChar2 = 46, DataTypeChar3 = 47, DataTypeChar4 = 48,
+    DataTypeUChar = 49, DataTypeUChar2 = 50, DataTypeUChar3 = 51, DataTypeUChar4 = 52,
+    DataTypeBool = 53, DataTypeBool2 = 54, DataTypeBool3 = 55, DataTypeBool4 = 56,
+    DataTypeTexture = 58,
+    DataTypeSampler = 59,
+    DataTypePointer = 60,
+};
+
 enum FunctionType : NS::UInteger {
     FunctionTypeVertex = 1,
     FunctionTypeFragment = 2,
@@ -587,12 +614,40 @@ class Function : public NS::Referencing<Function> {
     FunctionType functionType() const { return FunctionType(Private::getInt(this, ISO_MTL_FUNCTION_TYPE)); }
 };
 
+/// Function constants' values, by index or by name (Library::newFunction).
+class FunctionConstantValues : public NS::Copying<FunctionConstantValues> {
+  public:
+    static FunctionConstantValues *alloc() {
+        return Private::make<FunctionConstantValues>(ISO_MTL_FUNCTION_CONSTANT_VALUES);
+    }
+    FunctionConstantValues *init() { return this; }
+    void setConstantValue(const void *value, DataType type, NS::UInteger index) {
+        isomer_mtl_function_constant_values_set_index(Private::h(this), value, type, index);
+    }
+    void setConstantValue(const void *value, DataType type, const NS::String *name) {
+        isomer_mtl_function_constant_values_set_name(Private::h(this), value, type, Private::h(name));
+    }
+    void setConstantValues(const void *values, DataType type, NS::Range range) {
+        isomer_mtl_function_constant_values_set_range(Private::h(this), values, type, range.location, range.length);
+    }
+    void reset() { isomer_mtl_function_constant_values_reset(Private::h(this)); }
+};
+
 class Library : public NS::Referencing<Library> {
   public:
     ISOMER_MTL_LABEL_AND_DEVICE
     /// The function named `functionName` (+1), NULL where there is none.
     Function *newFunction(const NS::String *functionName) {
         return static_cast<Function *>(isomer_mtl_library_new_function(Private::h(this), Private::h(functionName)));
+    }
+    /// The function specialized for its function constants' values (+1), or
+    /// NULL with `*error` set.
+    Function *newFunction(const NS::String *name, const FunctionConstantValues *constantValues, NS::Error **error) {
+        IsoObject failure = nullptr;
+        auto *function = static_cast<Function *>(isomer_mtl_library_new_function_with_constants(
+            Private::h(this), Private::h(name), Private::h(constantValues), &failure));
+        if (error) *error = static_cast<NS::Error *>(failure);
+        return function;
     }
 };
 

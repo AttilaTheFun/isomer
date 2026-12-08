@@ -303,6 +303,45 @@ public func isomer_mtl_library_new_function(_ handle: IsoObject, _ name: IsoObje
     cast(handle, (any MTLLibrary).self).makeFunction(name: string(name)).map { retained($0) }
 }
 
+@_cdecl("isomer_mtl_library_new_function_with_constants")
+public func isomer_mtl_library_new_function_with_constants(
+    _ handle: IsoObject, _ name: IsoObject, _ values: IsoObject, _ error: UnsafeMutablePointer<IsoObject?>?
+) -> IsoObject? {
+    do {
+        let function = try cast(handle, (any MTLLibrary).self).makeFunction(
+            name: string(name), constantValues: cast(values, MTLFunctionConstantValues.self))
+        return retained(function)
+    } catch let failure {
+        setError(error, failure)
+        return nil
+    }
+}
+
+private func constantValues(_ handle: IsoObject) -> MTLFunctionConstantValues { cast(handle, MTLFunctionConstantValues.self) }
+
+@_cdecl("isomer_mtl_function_constant_values_set_index")
+public func isomer_mtl_function_constant_values_set_index(_ handle: IsoObject, _ value: UnsafeRawPointer, _ type: UInt64, _ index: UInt64) {
+    constantValues(handle).setConstantValue(value, type: enumValue(Int64(type), MTLDataType.self), index: Int(index))
+}
+
+@_cdecl("isomer_mtl_function_constant_values_set_name")
+public func isomer_mtl_function_constant_values_set_name(_ handle: IsoObject, _ value: UnsafeRawPointer, _ type: UInt64, _ name: IsoObject) {
+    constantValues(handle).setConstantValue(value, type: enumValue(Int64(type), MTLDataType.self), withName: string(name))
+}
+
+@_cdecl("isomer_mtl_function_constant_values_set_range")
+public func isomer_mtl_function_constant_values_set_range(
+    _ handle: IsoObject, _ value: UnsafeRawPointer, _ type: UInt64, _ location: UInt64, _ length: UInt64
+) {
+    constantValues(handle).setConstantValues(
+        value, type: enumValue(Int64(type), MTLDataType.self), range: Int(location)..<Int(location + length))
+}
+
+@_cdecl("isomer_mtl_function_constant_values_reset")
+public func isomer_mtl_function_constant_values_reset(_ handle: IsoObject) {
+    constantValues(handle).reset()
+}
+
 // MARK: Command queues and buffers
 
 private func commandBuffer(_ handle: IsoObject) -> any MTLCommandBuffer { cast(handle, (any MTLCommandBuffer).self) }
@@ -679,6 +718,7 @@ public func isomer_mtl_descriptor_new(_ kind: Int32) -> IsoObject {
     case Int32(ISO_MTL_RENDER_PASS_DEPTH_ATTACHMENT_DESCRIPTOR.rawValue): made = MTLRenderPassDepthAttachmentDescriptor()
     case Int32(ISO_MTL_RENDER_PASS_STENCIL_ATTACHMENT_DESCRIPTOR.rawValue): made = MTLRenderPassStencilAttachmentDescriptor()
     case Int32(ISO_MTL_COMMAND_BUFFER_DESCRIPTOR.rawValue): made = MTLCommandBufferDescriptor()
+    case Int32(ISO_MTL_FUNCTION_CONSTANT_VALUES.rawValue): made = MTLFunctionConstantValues()
     default: fatalError("Isomer's Metal: no descriptor of kind \(kind)")
     }
     return retained(made)
@@ -696,6 +736,7 @@ public func isomer_mtl_descriptor_copy(_ handle: IsoObject) -> IsoObject {
     switch object(handle) {
     case let descriptor as MTLTextureDescriptor: return retained(descriptor.copy() as AnyObject)
     case let descriptor as MTLStencilDescriptor: return retained(descriptor.copy() as AnyObject)
+    case let values as MTLFunctionConstantValues: return retained(values.copy() as AnyObject)
     default: fatalError("Isomer's Metal: \(type(of: object(handle))) can't be copied yet")
     }
 }
