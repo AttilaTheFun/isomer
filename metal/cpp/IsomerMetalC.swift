@@ -116,9 +116,6 @@ public func isomer_ns_autorelease_pool_pop(_ handle: IsoObject) {
 
 // MARK: Objects
 
-@_silgen_name("swift_retainCount")
-private func swiftRetainCount(_ object: UnsafeMutableRawPointer) -> Int
-
 @_cdecl("isomer_ns_retain")
 public func isomer_ns_retain(_ handle: IsoObject) -> IsoObject {
     _ = Unmanaged<AnyObject>.fromOpaque(handle).retain()
@@ -137,7 +134,9 @@ public func isomer_ns_autorelease(_ handle: IsoObject) -> IsoObject {
 
 @_cdecl("isomer_ns_retain_count")
 public func isomer_ns_retain_count(_ handle: IsoObject) -> UInt64 {
-    UInt64(max(0, swiftRetainCount(handle)))
+    // The standard library's (it calls the runtime's swift_retainCount with
+    // its C signature, which a wasm call checks).
+    UInt64(_getRetainCount(object(handle)))
 }
 
 // MARK: Strings and errors
