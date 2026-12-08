@@ -452,6 +452,10 @@ public final class WasmKitRuntime: WasmRuntime {
     /// Feature side modules loaded, by their bytes: one opened again
     /// (a page shown anew) reuses its module, not a second copy of it.
     private var featureModules: [[UInt8]: UInt32] = [:]
+    /// Side modules loaded that have no entry: loaded once, refused after
+    /// (a side module can't be unloaded: its constructors ran and its Swift
+    /// metadata is registered, so a retry must not load another copy).
+    private var entrylessModules: Set<[UInt8]> = []
 
     /// Starts a feature in this runtime (docs/roadmap.md, "a root per
     /// feature"): `wasm`, a side module, loaded over the launched runtime
@@ -466,6 +470,8 @@ public final class WasmKitRuntime: WasmRuntime {
         let entry: UInt32
         if let known = featureModules[wasm] {
             entry = known
+        } else if entrylessModules.contains(wasm) {
+            throw WasmKitRuntimeError.launchFailed("the side module has no entry (__main_argc_argv)")
         } else {
             let linker = try self.linker ?? WasmDynamicLinker(main: instance, store: store)
             self.linker = linker
@@ -476,7 +482,15 @@ public final class WasmKitRuntime: WasmRuntime {
             } catch {
                 throw WasmKitRuntimeError.launchFailed("side module: \(error)")
             }
-            guard let slot = try linker.tableSlot(for: "__main_argc_argv", in: module) else {
+            let found: UInt32?
+            do {
+                found = try linker.tableSlot(for: "__main_argc_argv", in: module)
+            } catch {
+                entrylessModules.insert(wasm)
+                throw WasmKitRuntimeError.launchFailed("the side module's entry: \(error)")
+            }
+            guard let slot = found else {
+                entrylessModules.insert(wasm)
                 throw WasmKitRuntimeError.launchFailed("the side module has no entry (__main_argc_argv)")
             }
             entry = slot

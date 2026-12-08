@@ -422,6 +422,15 @@ private func _inFeature<T>(_ handle: Int32, _ otherwise: T, _ body: (Runtime) ->
 public func iso_hot_feature_start(_ entry: Int32, _ width: Double, _ height: Double) -> Int32 {
     MainActor.assumeIsolated {
         guard entry > 0, let address = UnsafeRawPointer(bitPattern: Int(entry)) else { return 0 }
+        #if canImport(IsomerNetworkHost)
+        // Foundation's networking over what the host injected, as
+        // iso_hot_start installs it: a runtime that runs pages alone never
+        // calls that.
+        if _nextFeature == 1 {
+            installInjectedNetworkHosts()
+            installInjectedSecureStore()
+        }
+        #endif
         let handle = _nextFeature
         _nextFeature += 1
         let root = Runtime()
