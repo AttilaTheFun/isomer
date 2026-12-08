@@ -350,6 +350,8 @@ public func isomerMetalWaitFailure(_ buffer: any MTLCommandBuffer, until wanted:
     switch buffer.status {
     case .notEnqueued, .enqueued:
         return "MTL::CommandBuffer::\(name)() before commit(): commit the command buffer first"
+    // `commit()` marks a buffer scheduled before it returns, on every
+    // backend: a scheduled wait after commit always passes here.
     case let status where status.rawValue >= wanted.rawValue:
         return nil
     default:
