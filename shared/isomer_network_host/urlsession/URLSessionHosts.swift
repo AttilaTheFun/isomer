@@ -212,11 +212,12 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     private var exchanges: [Int32: Exchange] = [:]
     private var ids: [Int: Int32] = [:]
     private var lastID: Int32 = 0
-    /// Exchanges reaped (`reap`) that no read has been told of yet, and
-    /// when: the next read of one fails, as its body was cut off, not ended.
-    /// Kept for one more idle limit (a guest that hasn't read by then is
-    /// gone), so that the set doesn't grow for good.
-    private var reaped: [Int32: ContinuousClock.Instant] = [:]
+    /// Exchanges reaped (`reap`) that no read has been told of yet: the next
+    /// read of one fails, as its body was cut off, not ended, however late it
+    /// comes. At most `reapedKept`, the oldest (the lowest ids: they only
+    /// grow) let go past that, so that the set doesn't grow for good.
+    private var reaped: Set<Int32> = []
+    private let reapedKept = 256
     /// Whether a sweep (`reap`) is scheduled.
     private var sweeping = false
     private let session: URLSession
@@ -260,7 +261,7 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             guard let exchange = exchanges[id] else {
-                let wasReaped = reaped.removeValue(forKey: id) != nil
+                let wasReaped = reaped.remove(id) != nil
                 lock.unlock()
                 if wasReaped {
                     continuation.resume(throwing: reapedFailure)
@@ -295,7 +296,7 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     /// end nor stops it (its page gone, its task dropped) would otherwise
     /// keep it for good, and what arrives. Its next read fails. (One still
     /// waiting for its head is the request's own timeout's.) Run on a timer
-    /// while any exchange is open or any reaped one is remembered.
+    /// while any exchange is open.
     ///
     /// An exchange is forgotten and marked reaped in the same locked section
     /// that finds it idle: a read that comes after finds it reaped and fails,
@@ -308,11 +309,11 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         }
         for (id, _) in idle {
             forget(id)
-            reaped[id] = now
+            reaped.insert(id)
         }
-        // Reaped exchanges no read asked after for another idle limit: their
-        // guest is gone.
-        reaped = reaped.filter { now - $0.value <= idleLimit }
+        if reaped.count > reapedKept {
+            for id in reaped.sorted().prefix(reaped.count - reapedKept) { reaped.remove(id) }
+        }
         lock.unlock()
         for exchange in idle.values { exchange.task.cancel() }
     }
@@ -327,14 +328,14 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     }
 
     /// The next sweep, half the idle limit from now; again while any
-    /// exchange is open or any reaped one is remembered.
+    /// exchange is open.
     private func scheduleSweep() {
         let after = Double(idleLimit.components.seconds) / 2 + Double(idleLimit.components.attoseconds) / 2e18
         DispatchQueue.global().asyncAfter(deadline: .now() + max(after, 0.05)) { [weak self] in
             guard let self else { return }
             self.reap()
             self.lock.lock()
-            let again = !self.exchanges.isEmpty || !self.reaped.isEmpty
+            let again = !self.exchanges.isEmpty
             self.sweeping = again
             self.lock.unlock()
             if again { self.scheduleSweep() }

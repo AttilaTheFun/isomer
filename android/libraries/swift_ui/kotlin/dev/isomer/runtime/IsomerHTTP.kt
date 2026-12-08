@@ -302,15 +302,17 @@ object IsomerHTTP {
 
     private val streams = java.util.concurrent.ConcurrentHashMap<Int, Stream>()
     private val streamIDs = AtomicInteger(0)
-    /** Streams `reap` closed that no read has been told of yet, and when
-     *  (`System.nanoTime`): kept for one more idle limit (a guest that hasn't
-     *  read by then is gone), so that the set doesn't grow for good. */
-    private val reapedIDs = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** Streams `reap` closed that no read has been told of yet: the next read
+     *  of one fails, however late it comes. At most `REAPED_KEPT`, the oldest
+     *  (the lowest ids: they only grow) let go past that, so that the set
+     *  doesn't grow for good. */
+    private val reapedIDs = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private const val REAPED_KEPT = 256
 
     /** Sweeps for unread streams (`reap`), on a timer, while any stream is
-     *  open or any reaped one is remembered: started by `open`, stopped by
-     *  the sweep that finds neither (both under `sweepLock`, so that a
-     *  stream opened as the last sweep stops always has one). */
+     *  open: started by `open`, stopped by the sweep that finds none (both
+     *  under `sweepLock`, so that a stream opened as the last sweep stops
+     *  always has one). */
     private val sweeper = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { work ->
         Thread(work, "isomer-http-reaper").apply { isDaemon = true }
     }
@@ -353,7 +355,7 @@ object IsomerHTTP {
      */
     fun read(id: Int, done: (Result<ByteArray>) -> Unit) {
         val stream = streams[id]
-            ?: return done(if (reapedIDs.remove(id) != null) Result.failure(reapedFailure()) else Result.success(ByteArray(0)))
+            ?: return done(if (reapedIDs.remove(id)) Result.failure(reapedFailure()) else Result.success(ByteArray(0)))
         stream.touched = System.nanoTime()
         exchanges.execute {
             // One read of a stream at a time: two would interleave its parts.
@@ -407,26 +409,24 @@ object IsomerHTTP {
 
     /** Closes every stream no read has touched for `idleNanos` (none is
      *  under way): the guest that opened it has let it go. Its next read
-     *  fails. Forgets reaped streams no read asked after for another idle
-     *  limit, and stops sweeping once no stream is open and none is
-     *  remembered (`open` starts it again). */
+     *  fails. Stops sweeping once no stream is open (`open` starts it
+     *  again). */
     private fun reap() {
         val now = System.nanoTime()
         for ((id, stream) in streams) {
             if (!stream.reading && now - stream.touched > idleNanos) {
                 stream.reaped = true
                 stream.stopped = true
-                reapedIDs[id] = now
+                reapedIDs.add(id)
                 end(id)
             }
         }
-        // (An iterator, not removeIf: that is API 24, the minimum 23.)
-        val remembered = reapedIDs.entries.iterator()
-        while (remembered.hasNext()) {
-            if (now - remembered.next().value > idleNanos) remembered.remove()
+        val excess = reapedIDs.size - REAPED_KEPT
+        if (excess > 0) {
+            for (id in reapedIDs.sorted().take(excess)) reapedIDs.remove(id)
         }
         synchronized(sweepLock) {
-            if (streams.isEmpty() && reapedIDs.isEmpty()) {
+            if (streams.isEmpty()) {
                 sweep?.cancel(false)
                 sweep = null
             }
