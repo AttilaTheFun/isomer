@@ -368,6 +368,52 @@ rules_swift#2012 (in rules_swift 4.3.0; generic: any Swift SDK artifact bundle
 at any URL); isomer asks for 4.3.0.isomer.2, and MVS gives it every
 consumer.
 
+## Building where the internet can't be reached: what to mirror
+
+A build that may only fetch from hosts of its own (a mirror, an artifact
+proxy) has to provide each of these. The simplest way to find every URL a
+build of yours fetches is a build on a connected machine with
+`--repository_cache=<folder>`: its contents, keyed by checksum, are what the
+mirror needs. Then point `--experimental_downloader_config` at a file that
+rewrites each host to the mirror's.
+
+- **Isomer's registry** (https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main,
+  a git repository). Mirror it whole and list the copy in `--registry`, or
+  take each module below by `archive_override`/`single_version_override`
+  with its patches copied. It holds isomer, isomer_android,
+  isomer_android_maven and isomer_apple at each release, and two patched
+  modules:
+  - **rules_swift 4.3.0.isomer.2:** rules_swift 4.3.0 and five patches,
+    tracked upstream:
+    - bazelbuild/rules_swift#1860, a wasm32-unknown-wasip1-threads SDK, and
+      #1990, beside a single-threaded one. Both open, awaiting review.
+    - #1995, Swift/C++ interop on Android. Open, awaiting review.
+    - #2000, Android below API 28, and #2032, empty generated proto
+      sources. Both merged, in no rules_swift release yet.
+
+    Once all five are in a rules_swift release, Isomer moves to it and this
+    module goes.
+  - **hermetic_android_toolchains 0.5.0.isomer.3:** 0.5.0 and three patches,
+    tracked upstream:
+    - keith/hermetic_android_toolchains#110, Linux hosts of any CPU;
+    - #115, an SDK helper of its own;
+    - #116, the SDK's toolchain repository (it contains #115).
+
+    All three are open. Isomer takes this module as a dev dependency only: an
+    Android root registers its own (README, "Android").
+- **The Swift SDKs:** their URLs are the root's own (`swift.wasm_sdk(url =
+  …)`, `swift.android_sdk(url = …)`, above), so a mirror's URL goes there with
+  the same sha256.
+- **The Swift toolchain:** rules_swift's `swift.toolchain` downloads
+  swift.org's for the host (download.swift.org).
+- **Android's SDK and NDK:** hermetic_android_toolchains downloads Google's
+  (dl.google.com). AndroidX and Kotlin come from Maven (maven.google.com,
+  Maven Central), pinned by isomer_android_maven's lock file.
+- **rules_android's Go SDK:** rules_android 0.7.3's `go_sdk.download` pins no
+  `sdks`, so module resolution asks go.dev for the list of Go versions.
+  Behind a firewall that fails. Pin the SDKs in a patch of your own until
+  rules_android does (docs/compatibility.md).
+
 ## isomer after the move
 
 - **Package.swift**: no Foundation, FoundationNetworking or IsomerFoundation
