@@ -1,0 +1,4 @@
+common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main
+common --registry=https://bcr.bazel.build
+common --lockfile_mode=off
+common --repo_env=ACCEPTED_ANDROID_NDK_LICENSE_VERSION=r30
