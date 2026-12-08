@@ -1,0 +1,49 @@
+// What an embedded SwiftUI scene keeps when its Android host rebuilds its
+// view (N18, step 0): a @State counter, a navigation stack pushed deep, a
+// long list's scroll position, and a host view (its creations counted by
+// the host, shown inside it). The host app (kotlin/) switches tabs with
+// Fragment replace, as an app with its own navigation does.
+
+import Isomer
+import SwiftUI
+
+@main
+struct SceneKeepProbeApp: App {
+    var body: some Scene {
+        WindowGroup { ProbeRoot() }
+    }
+}
+
+struct ProbeRoot: View {
+    @State private var count = 0
+    @State private var path: [Int] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Button("count \(count)") { count += 1 }
+                NavigationLink("push", value: 1)
+                Text("depth \(path.count)")
+                ProbeHostView()
+                    .frame(height: 60)
+                ForEach(0..<200, id: \.self) { row in
+                    Text("row \(row)")
+                }
+            }
+            .navigationDestination(for: Int.self) { level in
+                VStack(spacing: 12) {
+                    Text("level \(level)")
+                    NavigationLink("deeper", value: level + 1)
+                }
+            }
+        }
+    }
+}
+
+/// The host's view (kind "probeHost"): it shows how many times the host
+/// has made it.
+struct ProbeHostView: PlatformViewRepresentable {
+    var kind: String { "probeHost" }
+    var value: String { "" }
+    func onValueChanged(_ value: String) {}
+}
