@@ -1,0 +1,39 @@
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# Wasm pages among native ones (docs/side_modules.md, "Pages over one
+# runtime, and reloading one"): a native list that pushes the Storybook as a
+# wasm page, a native page that pushes another, and the corpus as a wasm
+# sheet over the Storybook's page, every wasm page a side module started on
+# one WasmPageHost over the Storybook's runtime module (launched once).
+# Simulator build (no provisioning profile). Launch arguments open a stack
+# directly, for a picture without taps: `--open storybook` (the Storybook's
+# page pushed), `--sheet corpus` (and the corpus's sheet over it).
+swift_library(
+    name = "ios_lib",
+    srcs = ["WasmPagesApp.swift"],
+    module_name = "WasmPagesIOSHost",
+    deps = [
+        "//apple/platform_services_host",
+        "@isomer//apple/libraries/wasm_view",
+    ],
+)
+
+ios_application(
+    name = "wasm_pages_ios_application",
+    bundle_id = "com.LoganShire.Isomer.WasmPages",
+    families = [
+        "iphone",
+        "ipad",
+    ],
+    infoplists = ["Info.plist"],
+    minimum_os_version = "18.0",
+    resources = [
+        "//tests/side_modules:corpus_side",
+        "//tests/side_modules:storybook_runtime.wasm",
+        "//tests/side_modules:storybook_side",
+    ],
+    deps = [":ios_lib"],
+)
