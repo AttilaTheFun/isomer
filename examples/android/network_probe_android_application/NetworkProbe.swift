@@ -311,6 +311,44 @@ final class Probe: @unchecked Sendable {
             let spread = first.map { clock.now - $0 } ?? .zero
             return text + (spread >= .milliseconds(500) ? " early" : " at once")
         }
+        // A stream the app stops (its task cancelled while a read waits):
+        // the connection closes, which the server sees as its body cut off.
+        await check("a stopped stream closes its connection", expected: "cut") {
+            let reading = Task {
+                let (bytes, _) = try await URLSession.shared.bytes(from: URL(string: server + "/drip?parts=40&gap=250&id=stopped")!)
+                for try await _ in bytes {}
+            }
+            try await Task.sleep(for: .milliseconds(700))
+            reading.cancel()
+            _ = try? await reading.value
+            let (outcome, _) = try await URLSession.shared.data(from: URL(string: server + "/drip-outcome?id=stopped")!)
+            return String(decoding: outcome, as: UTF8.self)
+        }
+        // A body nobody reads is reaped (after 2 s here: network_check.py
+        // sets debug.isomer.stream_idle_s), and its next read fails rather
+        // than looking like its end. Read through the installed transport
+        // itself: a URLSession task reads its body to the end whether or not
+        // the app does (into the AsyncBytes' channel), so the host's stream
+        // goes unread only when its reader does, as a wasm page's does when
+        // its runtime is gone.
+        await check("a body left unread is reaped, its next read fails", expected: "part 0; failed") {
+            guard let transport = IsomerNetwork.http else { return "no HTTP transport installed" }
+            let request = HTTPTransportRequest(
+                method: "GET", url: URL(string: server + "/drip?parts=4&gap=300")!,
+                headerFields: [], body: Data(), timeoutInterval: 30)
+            let (_, body) = try await transport.stream(request)
+            var text = ""
+            while !text.hasSuffix(";"), let part = try await body.next() {
+                text += String(decoding: part, as: UTF8.self)
+            }
+            try await Task.sleep(for: .seconds(5))
+            do {
+                while let part = try await body.next() { text += String(decoding: part, as: UTF8.self) }
+                return text + " ended"
+            } catch {
+                return text + " failed"
+            }
+        }
         await check("a completion handler", expected: "200 GET") {
             let (status, text): (Int, String) = await withCheckedContinuation { continuation in
                 URLSession.shared.dataTask(with: URL(string: server + "/echo")!) { data, response, error in
