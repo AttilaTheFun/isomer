@@ -167,9 +167,17 @@ private func launchOffMain(
     engine.heldCalls = []
     guard WasmKitEngine.engines[handle] === engine else {
         core.forceShutdown()
+        if !held.isEmpty {
+            engine.host.log(message: "[wasmkit] destroyed while launching: \(held.count) call(s) into the guest dropped")
+        }
         return "destroyed"
     }
-    guard core.engineRuntime != nil else { return core.status }
+    guard core.engineRuntime != nil else {
+        if !held.isEmpty {
+            engine.host.log(message: "[wasmkit] launch failed (\(core.status)): \(held.count) call(s) into the guest dropped")
+        }
+        return core.status
+    }
     engine.running = core
     for call in held { call(core) }
     return ""

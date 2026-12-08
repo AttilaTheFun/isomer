@@ -5,8 +5,20 @@ package(default_visibility = ["//visibility:public"])
 
 # The `os` module for the platforms without Apple's: Isomer's OSLog,
 # re-exported (os.swift), so code written `import os` finds Logger.
-swift_library(
+# `os`: the platform's own where it has one (Apple's, and the Android and
+# wasm Swift SDKs' from isomer-6.4.2.7), Isomer's on Linux and Windows
+# (../BUILD.bazel, OSLog's).
+alias(
     name = "os",
+    actual = select({
+        "@platforms//os:android": "//:system_framework",
+        "@platforms//os:wasi": "//:system_framework",
+        "//conditions:default": ":os_source",
+    }),
+)
+
+swift_library(
+    name = "os_source",
     package_name = "isomer",
     # Apple platforms have the real one; this one would shadow it.
     target_compatible_with = select({
@@ -22,6 +34,6 @@ swift_library(
     module_name = "os",
     deps = [
         "//:foundation",
-        "//frameworks/os_log",
+        "//frameworks/os_log:os_log_source",
     ],
 )
