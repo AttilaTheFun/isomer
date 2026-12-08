@@ -148,7 +148,9 @@ runtime of its own and starts slower.
 2. **In the hosts:** one engine shared by the features on screen (a
    `WasmFeatureRuntime` behind several `WasmView`s): each view owns a
    handle, takes its frames, and sends its events, sizes and appearance
-   under it. A reload replaces one feature's side module, not the engine.
+   under it. A reload loads the feature's new side module beside the old
+   one, not a new engine (side modules stay loaded until a relaunch: docs/
+   side_modules.md, "Pages over one runtime, and reloading one").
 3. **Until then:** a host chooses which feature gets the native part. The
    first launch while `MixedWasmKitRuntime.isAvailable` takes it, and a
    view that needs it more (the page, not the sheet) releases the other's
