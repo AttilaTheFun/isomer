@@ -508,7 +508,9 @@ final class ShaderGenerator {
         for field in structFields[structName] ?? [] {
             let names = Set(field.field.attributes.map(\.name))
             if names.contains("position") {
-                decorations[field.name] = "@builtin(position) "
+                // [[position, invariant]]: computed the same way in every
+                // pipeline that computes it (preserveInvariance).
+                decorations[field.name] = names.contains("invariant") ? "@builtin(position) @invariant " : "@builtin(position) "
                 continue
             }
             var decoration = "@location(\(location)) "

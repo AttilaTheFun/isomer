@@ -364,7 +364,12 @@ extension ShaderGenerator {
         var location = 0
         for field in structFields[structName] ?? [] {
             let names = Set(field.field.attributes.map(\.name))
-            if names.contains("position") { continue }
+            if names.contains("position") {
+                // [[position, invariant]]: gl_Position computed the same way
+                // in every program that computes it (preserveInvariance).
+                if output, names.contains("invariant") { bindingLines.append("invariant gl_Position;") }
+                continue
+            }
             let flat = names.contains("flat") || field.type.scalar?.isInteger == true || field.type.scalar == .bool
             bindingLines.append("layout(location = \(location)) \(flat ? "flat " : "")\(output ? "out" : "in") \(field.type.glsl) _isomer_v\(location);")
             glslVaryingLocations[field.name] = location
