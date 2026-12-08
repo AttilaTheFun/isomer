@@ -52,8 +52,10 @@ Two halves, both in tools/library_evolution/defs.bzl:
 
 - **Isomer's Bazel modules** (the Isomer module, the Android and web hosts,
   IsomerGPURenderer, os and OSLog, IsomerNetworkHost, PlatformServices,
-  IsomerFFI, SwiftGPU, SwiftMap's engine, Metal, IsomerMetal,
-  IsomerMetalWeb) add `LIBRARY_EVOLUTION_COPTS`, a select on the flag.
+  IsomerFFI, SwiftGPU, SwiftMap and its engine, Metal, IsomerMetal,
+  IsomerMetalWeb, and the SwiftUI, Isomer and HotBridge a wasm page is
+  built with, wasm/libraries/hot_swift_ui, since 0.68) add
+  `LIBRARY_EVOLUTION_COPTS`, a select on the flag.
 - **The Swift package's modules** (Foundation, FoundationNetworking,
   IsomerFoundation, CoreGraphics, Combine, IsomerSwiftUI, SwiftUI,
   CoreTransferable, UniformTypeIdentifiers, ImageIO, PhotosUI and the driving
@@ -63,6 +65,12 @@ Two halves, both in tools/library_evolution/defs.bzl:
   (`--@rules_swift//swift:per_module_swiftcopt=<label>=-enable-library-evolution`)
   for each package target, by its canonical label
   (`@@rules_swift_package_manager++swift_deps+swiftpkg_isomer//:SwiftUI.rspm.__impl`).
+
+Not resilient under the flag, as no app's code imports them: the hosts'
+wasm plumbing (IsomerWasmHost, IsomerWasmRuntime, IsomerWasmKitRuntime,
+Android's WasmEngine), WasmKit beneath it, and the wire protos' Swift
+(IsomerTreeMessages; IsomerSwiftUI's compile warns at its import of them,
+and of SwiftProtobuf, a warning in Isomer's own build that reaches no app).
 
 Not the `swift.enable_library_evolution` feature: isomer's REPO.bazel and
 one_configuration keep a consumer's features off Isomer, and the feature would
@@ -86,6 +94,55 @@ OSLog, PhotosUI, SwiftUI and UniformTypeIdentifiers, for Android and the web,
 with the flag on. Without the flag the same library fails with the error
 above on every one of those imports but Observation (the toolchain's,
 resilient already).
+
+## The whole build resilient (0.68)
+
+A consumer that builds every module of its own resilient can say so once,
+for the whole build, with the flag beside it:
+
+    build --features=swift.enable_library_evolution
+    build --@isomer//:library_evolution
+
+The feature reaches every repository's Swift that doesn't turn it off.
+Isomer's packages turn it off (REPO.bazel, one_configuration) and are made
+resilient by the flag instead, and WasmKit, which doesn't compile with
+library evolution (WasmParser initializes `let` properties of its structs
+from extensions, which a resilient struct forbids), turns it off in the
+BUILD file Isomer gives it (tools/wasmkit), so no REPO.bazel needs patching
+into either. Checked on 0.67 (2026-12-08) with the tap counter and the wasm
+page app for Android (`//android/wasm_page_android_application`: an Android
+app whose page is a wasm reactor over WasmKit), both of which build; in
+the wasm page app the app's own Swift, the page's (its SwiftUI included),
+Isomer's SwiftUI family, the Android host, Metal, SwiftGPU and SwiftMap
+come out resilient, and no import in the app's or the page's code warns.
+Tools built for the build machine (swift-syntax for the macros, swift_ffi's
+generator) are in the exec configuration, which `--features` doesn't reach.
+
+examples' `//tests/library_evolution:library_evolution_test` builds that
+way (its transition sets both): the library for distribution above, a wasm
+page's (against the page's SwiftUI), one using SwiftMap, for Android and
+the web, and the Android wasm runtime with WasmKit beneath it.
+
+## The Swift SDKs' modules
+
+What a resilient library sees of Isomer's Swift SDKs (isomer-6.4.2.7,
+`swift_static-<arch>`, the static resources rules_swift compiles against),
+each module imported publicly by a library built with
+`-enable-library-evolution`:
+
+| | Android | the web |
+| --- | --- | --- |
+| Foundation, FoundationNetworking, IsomerFoundation, Combine, CoreGraphics, os, OSLog | resilient | resilient |
+| Dispatch | swift.org's overlay: warns | Isomer's: resilient |
+| FoundationEssentials (and FoundationInternationalization, -i18n) | warns | warns |
+
+Only an import of one of the last two by name warns: `import Foundation`,
+which re-exports them, doesn't. Android's dynamic resources
+(`swift-<arch>`, which rules_swift doesn't use) are swift.org's own,
+Foundation there built without library evolution. No .swiftinterface is in
+any of them: Isomer's SDKs are built for the one compiler that reads their
+binary modules. (docs/open_items.md: a rebuild with every module resilient
+and its interface is drafted, for when a consumer needs it.)
 
 ## Measurements (2026-11-15)
 

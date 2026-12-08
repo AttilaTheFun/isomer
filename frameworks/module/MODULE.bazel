@@ -1,0 +1,32 @@
+"""isomer_frameworks: Apple's frameworks by one name on every platform, for
+Swift libraries shared with module graphs that can't depend on isomer
+(isomer's docs/platform_modules.md, "Libraries shared with Apple-only
+graphs").
+
+A library that imports SwiftUI (or Combine, CoreTransferable,
+UniformTypeIdentifiers, PhotosUI) depends on this module's target for it,
+unconditionally:
+
+    deps = ["@isomer_frameworks//:swift_ui"]
+
+On Apple's platforms that is nothing (Apple's SwiftUI is implicit), so an
+Apple-only graph takes this module alone: it asks for rules_cc and
+platforms, nothing of isomer's. A root that builds for Android, the web,
+Linux or Windows depends on isomer too and points the module at Isomer's
+frameworks, once, in its .bazelrc:
+
+    build --@isomer_frameworks//:isomer=@isomer//:swift_ui
+
+Without that line such a build fails, saying so.
+
+Released with isomer, from isomer's tag (this directory of it), at isomer's
+version (tools/released_pins.sh checks it).
+"""
+
+module(
+    name = "isomer_frameworks",
+    version = "0.67.1",
+)
+
+bazel_dep(name = "platforms", version = "0.0.10")
+bazel_dep(name = "rules_cc", version = "0.0.17")

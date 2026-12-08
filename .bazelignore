@@ -4,3 +4,4 @@ apple/module
 .claude
 tests/sdk_consumer
 android/module
+frameworks/module
