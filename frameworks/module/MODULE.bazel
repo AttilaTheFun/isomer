@@ -25,7 +25,7 @@ version (tools/released_pins.sh checks it).
 
 module(
     name = "isomer_frameworks",
-    version = "0.67.1",
+    version = "0.68.1",
 )
 
 bazel_dep(name = "platforms", version = "0.0.10")
