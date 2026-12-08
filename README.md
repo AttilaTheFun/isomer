@@ -79,6 +79,12 @@ an app's `--platforms` (or a transition of its own):
 of the platforms declared in `@isomer//tools/platforms`, whose labels keep
 working: the two name one platform.
 
+Every platform Isomer builds for carries the constraint
+`@isomer//platforms:isomer`. An app that builds the same libraries for its
+own platforms too (an existing Android app's NDK build beside its embedded
+Swift) tells the two apart with `select` on
+`@isomer//platforms:is_isomer`, rather than by a platform's label.
+
 
 ### Modules: `SwiftUI` and `Isomer`
 
