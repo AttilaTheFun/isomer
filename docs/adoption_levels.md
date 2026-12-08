@@ -66,9 +66,9 @@ long as the process. What lives in a Compose composition goes with it.
 | --- | --- | --- | --- |
 | The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | lost: back at the top | made again |
 | The activity is recreated (rotation, a configuration change it doesn't handle) | kept | lost | made again |
-| The theme changes (dark mode) | kept | kept | made again |
+| The theme changes (dark mode, an activity handling `uiMode` itself) | kept | not measured | made again |
 | A pushed view is popped (back) | kept | the root's lost | the root's made again |
-| The app goes to the background and comes back | kept | kept | kept |
+| The app goes to the background and comes back | kept | kept | not measured |
 | The process ends (Android reclaims it) | lost: the app starts afresh | lost | lost |
 
 Measured with `//examples/android/scene_keep_probe_android_application`,
