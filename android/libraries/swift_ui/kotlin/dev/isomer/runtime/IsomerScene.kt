@@ -69,7 +69,14 @@ internal object IsomerScene {
 
     fun keepView(activity: Activity?, key: String, view: View) {
         activity ?: return
-        if (activity.isDestroyed || activity.isFinishing) return
+        // An activity on its way out (finishing, recreated for a
+        // configuration change, already past ON_DESTROY: a composition is
+        // released as its window goes) keeps nothing. A view kept for it
+        // would hold it, the map's value holding the map's weak key.
+        val lifecycle = (activity as? LifecycleOwner)?.lifecycle
+        if (activity.isDestroyed || activity.isFinishing || activity.isChangingConfigurations ||
+            lifecycle?.currentState == Lifecycle.State.DESTROYED
+        ) return
         views.getOrPut(activity) { mutableMapOf() }[key] = view
     }
 }
