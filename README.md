@@ -1267,7 +1267,13 @@ easy to miss:
   `--@isomer//:library_evolution` (docs/library_evolution.md: what it costs,
   measured on the Android Storybook: +2.7% to the app's library, +0.85% to
   the APK, a tenth more build time, no change in frames that the Storybook
-  could measure).
+  could measure). Off by default.
+  To build every module resilient, your own and the SwiftPM packages'
+  alike, `--features=swift.enable_library_evolution` on the command line
+  works beside `--@isomer//:library_evolution`: Isomer's packages and
+  WasmKit ignore the feature (the flag makes Isomer's resilient; WasmKit,
+  which no app imports, stays as tested), so no REPO.bazel needs patching
+  into them (docs/library_evolution.md, "The whole build resilient").
   A library shipped prebuilt with a `.swiftinterface` needs library
   evolution for the interface: an `internal import` of each Isomer module
   its interface doesn't name keeps the warning away (below, "Prebuilt

@@ -163,6 +163,16 @@ extension WasmRuntime {
 public protocol WasmSideModuleRuntime: WasmRuntime {
     /// Loads `wasm`, a side module, over the launched runtime module.
     func loadSideModule(wasm: [UInt8]) throws
+    /// `loadSideModule`, its parse, instantiation and constructors off the
+    /// main thread where the engine can (here by default); nothing else
+    /// calls the engine meanwhile.
+    func loadSideModuleOffMain(wasm: [UInt8]) async throws
+}
+
+extension WasmSideModuleRuntime {
+    public func loadSideModuleOffMain(wasm: [UInt8]) async throws {
+        try loadSideModule(wasm: wasm)
+    }
 }
 
 /// The runtime module a host runs side-module features over (a bundle of
