@@ -435,7 +435,7 @@ let specializations: [Specialization] = [
         name: "count undefined, used", byIndex: [0: .bool(false), 2: .float(1)], entryPoint: "fc_v",
         error: "function constant 'count' has no value", missing: "count"),
     Specialization(
-        name: "nothing given", entryPoint: "fc_v", error: "function constant", missing: "scale"),
+        name: "nothing given", entryPoint: "fc_v", error: "function constant 'hasColor' has no value", missing: "hasColor"),
     Specialization(
         name: "wrong type", byIndex: [0: .int(1)], entryPoint: "fc_v",
         error: "'hasColor' (index 0) is a bool but was given a int"),
