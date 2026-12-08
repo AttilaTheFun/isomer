@@ -951,3 +951,6 @@ extension WasmRuntimeModule {
         }
     }
 }
+
+// Pages over one runtime (`WasmPageHost`): features started by handle.
+extension WasmKitRuntime: WasmFeatureEngine {}

@@ -153,6 +153,18 @@ extension WasmRuntime {
     }
 }
 
+/// An engine that runs several features in one runtime (a root per
+/// feature, `WasmPageHost`): `WasmKitRuntime`.
+@MainActor
+public protocol WasmFeatureEngine: WasmRuntime {
+    /// Starts `wasm` (a side module, loaded or reused) as a feature; its handle.
+    func startFeature(sideModule wasm: [UInt8], width: Double, height: Double) throws -> Int32
+    /// Stops a feature: its root goes, its module stays.
+    func stopFeature(_ handle: Int32)
+    /// How many side modules are loaded.
+    var sideModulesLoaded: Int { get }
+}
+
 /// An engine that can run a feature linked as a side module over a runtime
 /// module (docs/side_modules.md): `launch` starts the runtime module, then
 /// `loadSideModule` places the feature in its memory and table and runs its

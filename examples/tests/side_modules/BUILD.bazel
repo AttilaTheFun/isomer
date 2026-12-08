@@ -43,6 +43,7 @@ swift_test(
     name = "side_module_render_test",
     size = "large",
     srcs = [
+        "PageHostTests.swift",
         "SideModuleRenderTests.swift",
         "TapTargets.swift",
     ],
