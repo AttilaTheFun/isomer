@@ -47,6 +47,9 @@ let package = Package(
         .library(name: "ImageIO", targets: ["ImageIO"]),
         .library(name: "SwiftUI", targets: ["SwiftUI"]),
         .library(name: "PhotosUI", targets: ["PhotosUI"]),
+        // Core Location off Apple, and the provider beneath it.
+        .library(name: "CoreLocation", targets: ["CoreLocation"]),
+        .library(name: "IsomerCoreLocation", targets: ["IsomerCoreLocation"]),
         // On Apple platforms: what Isomer adds to Apple's frameworks (below).
         .library(name: "Isomer", targets: ["Isomer"]),
         // Driving and serving an app (drive/, docs/drive_plan.md).
@@ -127,6 +130,20 @@ let package = Package(
             name: "ImageIO",
             path: "shared/image_io",
             exclude: ["BUILD.bazel"]
+        ),
+        // Core Location under Apple's name (frameworks/core_location), over
+        // the location provider a platform's runtime or the app installs
+        // (IsomerCoreLocation).
+        .target(
+            name: "IsomerCoreLocation",
+            path: "shared/isomer_core_location",
+            exclude: ["BUILD.bazel"]
+        ),
+        .target(
+            name: "CoreLocation",
+            dependencies: ["IsomerCoreLocation"],
+            path: "frameworks/core_location",
+            exclude: ["BUILD.bazel", "tests"]
         ),
         // SwiftUI's macros, expanded as Apple's plugin expands them
         // (swift_ui_macros/).
