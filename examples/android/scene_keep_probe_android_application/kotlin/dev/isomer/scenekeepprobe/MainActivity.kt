@@ -29,7 +29,9 @@ class MainActivity : FragmentActivity() {
             val made = androidx.compose.runtime.remember { ++hostViewsMade }
             Text("host view made $made", modifier)
         }
-        val content = FrameLayout(this).apply { id = View.generateViewId() }
+        // One id across the activity's recreations: the Fragment Android restores
+        // after a rotation goes back into it.
+        val content = FrameLayout(this).apply { id = CONTAINER }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(Button(this@MainActivity).apply {
@@ -55,6 +57,7 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         var hostViewsMade = 0
+        private const val CONTAINER = 0x0F000001
     }
 }
 
