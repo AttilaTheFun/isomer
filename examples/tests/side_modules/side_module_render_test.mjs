@@ -45,6 +45,8 @@ function drive(mainBytes, sideBytes) {
     iso_hot: {
       render_tree: (p, n) => { for (const x of memory().subarray(p, p + n)) stream.push(x); },
       log: () => {}, epoch_millis: () => 1.7e12, schedule_render: () => {}, platform_command: () => {}, host_value: () => -1,
+      // A root per feature's frames and render requests (none started here).
+      render_tree_for: () => {}, schedule_render_for: () => {},
     },
     env: { __main_argc_argv: (a, b) => linker.function("__main_argc_argv")(a, b) },
   };

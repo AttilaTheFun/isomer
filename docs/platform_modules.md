@@ -125,6 +125,7 @@ the NDK's modules.
 | --- | --- | --- | --- |
 | `isomer` | `.` | the Swift package, the platforms' Swift libraries, swift_ffi, the web's rules; bazel_skylib, platforms, rules_swift, rules_swift_package_manager, rules_cc, rules_shell, protobuf, swift_argument_parser, apple_support at rules_swift's version | (core) |
 | `isomer_apple` | `apple/module` | rules_apple 5.3.1.applecross.7, rules_applecross, apple_support 2.11.0, isomer_application with the iPhone's and the Mac's apps | 0.58 |
+| `isomer_frameworks` | `frameworks/module` | rules_cc and platforms only: Apple's frameworks by one name (`@isomer_frameworks//:swift_ui` and the rest), nothing on Apple's platforms, Isomer's elsewhere through one flag | 0.68 |
 | `isomer_android` | `android/module` | rules_android 0.7.3, rules_java 9.3.0, rules_kotlin 2.2.2, hermetic_android_toolchains 0.5.0.isomer.3; Android's macros and rules (tools/android's defs.bzl), `kt_swift_library`, swift_ffi's Kotlin runtime, the Kotlin targets of android/libraries; `ANDROID` for isomer_application. isomer_android_maven stays beside it | 0.59 |
 | `isomer_web` | — | not worth a module: wabt alone (above); mixed mode's tools could be prebuilt `http_archive`s instead (lazy), Binaryen's are already | not proposed |
 | `isomer_linux`, `isomer_windows` | — | nothing to carry: their libraries need rules_cc and rules_swift alone, the Windows SDK is a repository rule | not proposed |
@@ -300,3 +301,40 @@ stay where they were.
 - The project registry adds isomer_android with each release, as
   isomer_apple's (a `WITHIN` entry, `"isomer_android": ("android/module",
   "0.59")`, and `FOLLOWED`, in its tools/add_releases.py).
+
+## Libraries shared with Apple-only graphs
+
+On Apple's platforms `import SwiftUI` needs no dependency; elsewhere a Swift
+library that imports it needs Isomer's SwiftUI in its deps. A library that
+is also built in module graphs that can't depend on isomer (an app's
+Apple-only modules, whose own pins conflict with isomer's Android graph)
+names SwiftUI through `isomer_frameworks` (0.68), which asks for rules_cc
+and platforms alone:
+
+```starlark
+# MODULE.bazel, every graph that builds the library:
+bazel_dep(name = "isomer_frameworks", version = "<isomer's version>")
+
+# BUILD.bazel, the library, unconditionally:
+swift_library(
+    name = "settings_ui",
+    srcs = glob(["*.swift"]),
+    deps = ["@isomer_frameworks//:swift_ui"],
+)
+```
+
+It has `:swift_ui`, `:combine`, `:core_transferable`,
+`:uniform_type_identifiers` and `:photos_ui`. On Apple's platforms each is
+nothing (Apple's frameworks are the system's), so an Apple-only graph takes
+this module and nothing of isomer's. A root that builds for Android, the
+web, Linux or Windows also depends on isomer, and adds one line to its
+.bazelrc:
+
+```
+build --@isomer_frameworks//:isomer=@isomer//:swift_ui
+```
+
+Each of the module's names is then Isomer's frameworks for the platform
+(`@isomer//:swift_ui`, its SDK group). Without the line such a build stops
+at analysis, naming it. examples/tests/frameworks_module builds a library
+this way for Android and the web.

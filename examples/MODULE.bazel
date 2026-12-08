@@ -63,6 +63,16 @@ local_path_override(
     path = "../apple/module",
 )
 
+# Apple's frameworks by one name for libraries shared with Apple-only graphs
+# (docs/platform_modules.md, "Libraries shared with Apple-only graphs"):
+# @isomer_frameworks//:swift_ui is nothing on Apple's platforms and, off
+# them, Isomer's SwiftUI, which examples/.bazelrc points it at.
+bazel_dep(name = "isomer_frameworks", version = "0.67.1")
+local_path_override(
+    module_name = "isomer_frameworks",
+    path = "../frameworks/module",
+)
+
 # Isomer's Android apps (docs/platform_modules.md): the isomer_android
 # module, at isomer's version, with rules_android, rules_kotlin, rules_java
 # and hermetic_android_toolchains for them, its macros
