@@ -179,6 +179,25 @@ object IsomerHTTP {
         method: String, url: String, headers: List<Pair<String, String>>, body: ByteArray, timeout: Double,
         file: File? = null,
     ): Response {
+        val connected = connect(method, url, headers, body, timeout)
+        val connection = connected.connection
+        if (file != null) {
+            write(connection, connected.status, connected.fields, file)
+            return Response(connected.status, connected.fields, ByteArray(0), connected.url)
+        }
+        val raw = read(connection, connected.status)
+        return Response(connected.status, connected.fields, decoded(raw, connected.fields), connected.url)
+    }
+
+    /** An exchange's answer whose body is still to be read from `connection`. */
+    private class Connected(
+        val connection: HttpURLConnection, val status: Int, val fields: List<Pair<String, String>>, val url: String,
+    )
+
+    /** The request sent and its redirects followed, to the answer's head. */
+    private fun connect(
+        method: String, url: String, headers: List<Pair<String, String>>, body: ByteArray, timeout: Double,
+    ): Connected {
         var current = try { URL(url) } catch (_: MalformedURLException) {
             throw NetworkHostException("unknown", "not a URL: $url")
         }
@@ -241,14 +260,95 @@ object IsomerHTTP {
                 current = next
                 continue
             }
-            val answer = fields(connection)
-            val ended = if (redirects > 0) current.toString() else ""
-            if (file != null) {
-                write(connection, status, answer, file)
-                return Response(status, answer, ByteArray(0), ended)
+            return Connected(connection, status, fields(connection), if (redirects > 0) current.toString() else "")
+        }
+    }
+
+    // MARK: Bodies read as they arrive (IsomerNetworkHost's `HTTPStreamHost`)
+
+    /** An open exchange's head: `id` for `read` and `stop`. */
+    class StreamHead(val id: Int, val status: Int, val headers: List<Pair<String, String>>, val url: String)
+
+    private class Stream(val connected: Connected) {
+        /** The body, its content coding undone: made at the first read (a
+         *  GZIPInputStream reads the coding's header when it is made). */
+        var body: InputStream? = null
+        @Volatile var stopped = false
+    }
+
+    private val streams = java.util.concurrent.ConcurrentHashMap<Int, Stream>()
+    private val streamIDs = AtomicInteger(0)
+
+    /** Sends the request and answers `done` with the response's head, on a
+     *  thread of its own; the body waits for `read`. */
+    fun open(
+        method: String, url: String, headers: List<Pair<String, String>>, body: ByteArray, timeout: Double,
+        done: (Result<StreamHead>) -> Unit,
+    ) {
+        exchanges.execute {
+            val result = try {
+                val connected = connect(method, url, headers, body, timeout)
+                val id = streamIDs.incrementAndGet()
+                streams[id] = Stream(connected)
+                Result.success(StreamHead(id, connected.status, connected.fields, connected.url))
+            } catch (error: Throwable) {
+                Result.failure(NetworkHostException.from(error))
             }
-            val raw = read(connection, status)
-            return Response(status, answer, decoded(raw, answer), ended)
+            done(result)
+        }
+    }
+
+    /**
+     * The next part of exchange `id`'s body, as much as has arrived (at
+     * least a byte, at most 64 KB): answers `done` with it on a thread of its
+     * own, or with an empty part once the body ended or the exchange was
+     * stopped. A failure ends the exchange.
+     */
+    fun read(id: Int, done: (Result<ByteArray>) -> Unit) {
+        val stream = streams[id] ?: return done(Result.success(ByteArray(0)))
+        exchanges.execute {
+            val result = try {
+                val input = stream.body ?: opened(stream.connected).also { stream.body = it }
+                val buffer = ByteArray(1 shl 16)
+                val count = input.read(buffer)
+                if (count < 0) {
+                    end(id)
+                    Result.success(ByteArray(0))
+                } else {
+                    Result.success(buffer.copyOf(count))
+                }
+            } catch (error: Throwable) {
+                end(id)
+                if (stream.stopped) Result.success(ByteArray(0)) else Result.failure(NetworkHostException.from(error))
+            }
+            done(result)
+        }
+    }
+
+    /** Stops exchange `id`: its connection closed, a read waiting on it answered empty. */
+    fun stop(id: Int) {
+        val stream = streams[id] ?: return
+        stream.stopped = true
+        end(id)
+    }
+
+    private fun end(id: Int) {
+        val stream = streams.remove(id) ?: return
+        try { stream.body?.close() } catch (_: IOException) {}
+        stream.connected.connection.disconnect()
+    }
+
+    /** The body of an answer, its content coding undone as `decoded` undoes it. */
+    private fun opened(connected: Connected): InputStream {
+        val connection = connected.connection
+        val stream: InputStream = (if (connected.status >= 400) connection.errorStream else connection.inputStream)
+            ?: ByteArray(0).inputStream()
+        val coding = connected.fields.lastOrNull { it.first.equals("Content-Encoding", ignoreCase = true) }
+            ?.second?.trim()?.lowercase()
+        return when (coding) {
+            "gzip", "x-gzip" -> GZIPInputStream(stream)
+            "deflate" -> InflaterInputStream(stream)
+            else -> stream
         }
     }
 
