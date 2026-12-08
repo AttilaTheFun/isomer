@@ -174,7 +174,8 @@ if [ $targets -eq 1 ]; then
     # with Apple SwiftUI beside Isomer tree views (WasmView, through
     # beside_own_swift_ui and one_configuration), analysed with the flag on.
     if has apple; then
-        bazel build --nobuild --@isomer//:swift_protobuf_in_app_configuration \
+        bazel build --nobuild --features=swift.emit_symbol_graph \
+            --@isomer//:swift_protobuf_in_app_configuration \
             //apple/storybook_macos_application:storybook_macos_application \
             //apple/example_full_wasm_macos_application || built=1
     fi
@@ -365,8 +366,11 @@ if has linux; then
     results+=($?)
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
     # SwiftProtobuf flag on, which records the configuration it came from as
-    # JSON: on every pull request, not only where Apple apps build.
-    bazel build --nobuild --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
+    # JSON: on every pull request, not only where Apple apps build. With a
+    # feature set, as builds have: --features is a list, which an empty one
+    # never walks.
+    bazel build --nobuild --features=swift.emit_symbol_graph \
+        --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
     results+=($?)
     # And the checks built for wasm, each a WASI command run in headless
     # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,
