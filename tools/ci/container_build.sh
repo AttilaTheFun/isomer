@@ -173,8 +173,13 @@ if [ $targets -eq 1 ]; then
     # native options as objects of their own): the Mac Storybook, and an app
     # with Apple SwiftUI beside Isomer tree views (WasmView, through
     # beside_own_swift_ui and one_configuration), analysed with the flag on.
+    # Without convenience symlinks, and those the builds before it left
+    # removed: swiftpkg_isomer is a local repository at the checkout root,
+    # so Bazel digests that tree, examples/bazel-* among it, which point back
+    # into the execroot (a cycle, on a Mac, in the first release run of it).
     if has apple; then
-        bazel build --nobuild --features=swift.emit_symbol_graph \
+        rm -f bazel-*
+        bazel build --nobuild --experimental_convenience_symlinks=ignore --features=swift.emit_symbol_graph \
             --@isomer//:swift_protobuf_in_app_configuration \
             //apple/storybook_macos_application:storybook_macos_application \
             //apple/example_full_wasm_macos_application || built=1
