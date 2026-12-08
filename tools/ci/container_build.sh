@@ -300,8 +300,9 @@ if has android; then
     # The WasmKit host runtime for Android too: an app may host reactors
     # there (the Playground does), though no app here does; and mixed mode
     # over it (its thread on the Foundation of the Swift SDK there).
+    # CoreLocation and its provider for Android, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:android_arm64 @isomer//shared/wasm_host:wasmkit_runtime \
-        @isomer//shared/wasm_host:mixed_runtime
+        @isomer//shared/wasm_host:mixed_runtime @isomer//frameworks/core_location
     results+=($?)
     # The Windows Electron package, zipped by the jar of the hermetic JDK
     # (x86_64 on Linux, so built beside Android).
@@ -357,6 +358,9 @@ if has web; then
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
     # threaded (its tasks off the main actor run too).
+    # CoreLocation and its provider for the web, which no app here takes yet.
+    bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
+    results+=($?)
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
         //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
