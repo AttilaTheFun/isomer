@@ -30,6 +30,9 @@ import struct
 import subprocess
 import sys
 import threading
+
+# How each /drip with an id ended: "complete" or "cut" (the app closed it).
+drip_outcomes = {}
 import time
 
 PORT = 18080
@@ -108,18 +111,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(200, gzip.compress(plain), [("Content-Encoding", "gzip"), ("Content-Type", "text/plain")])
             return self.answer(200, plain, [("Content-Type", "text/plain")])
         if path == "/drip":
-            # Three parts 400 ms apart and no length: a body read as it arrives.
+            # `parts` parts (3) `gap` ms apart (400) and no length: a body
+            # read as it arrives. With an `id`, whether it was sent to the
+            # end or the app cut it off is kept for /drip-outcome.
+            params = dict(pair.split("=", 1) for pair in query.split("&") if "=" in pair)
+            parts, gap, drip = int(params.get("parts", 3)), int(params.get("gap", 400)), params.get("id")
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
             # As network_server.js's /drip: no type sniffing to wait for.
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Connection", "close")
             self.end_headers()
-            for n in range(3):
-                time.sleep(0.4)
-                self.wfile.write(f"part {n};".encode())
-                self.wfile.flush()
+            outcome = "complete"
+            try:
+                for n in range(parts):
+                    time.sleep(gap / 1000)
+                    self.wfile.write(f"part {n};".encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                outcome = "cut"
+            if drip:
+                drip_outcomes[drip] = outcome
             self.close_connection = True
+            return
+        if path == "/drip-outcome":
+            # How the /drip of that id ended, once it has (up to 15 s).
+            drip = dict(pair.split("=", 1) for pair in query.split("&") if "=" in pair).get("id", "")
+            for _ in range(150):
+                if drip in drip_outcomes:
+                    break
+                time.sleep(0.1)
+            return self.answer(200, drip_outcomes.get(drip, "unknown").encode(), [("Content-Type", "text/plain")])
             return
         if path == "/large":
             return self.answer(200, bytes(i % 251 for i in range(1_000_000)), [("Content-Type", "application/octet-stream")])
@@ -302,6 +324,9 @@ def main():
     failed = 0
     try:
         run(adb, options.serial, "reverse", f"tcp:{options.port}", f"tcp:{options.port}")
+        # A body left unread is reaped after 2 s, not 5 minutes (IsomerHTTP,
+        # read when the app starts), for the probe's check of it.
+        run(adb, options.serial, "shell", "setprop", "debug.isomer.stream_idle_s", "2", check=False)
         run(adb, options.serial, "install", "-r", apk)
         run(adb, options.serial, "shell", "pm", "clear", options.package)
         for number in range(1, options.launches + 1):
@@ -318,6 +343,7 @@ def main():
     finally:
         run(adb, options.serial, "shell", "am", "force-stop", options.package, check=False)
         run(adb, options.serial, "reverse", "--remove", f"tcp:{options.port}", check=False)
+        run(adb, options.serial, "shell", "setprop", "debug.isomer.stream_idle_s", "''", check=False)
         server.shutdown()
     print("PASS" if failed == 0 else f"FAIL: {failed} checks failed", flush=True)
     return 0 if failed == 0 else 1

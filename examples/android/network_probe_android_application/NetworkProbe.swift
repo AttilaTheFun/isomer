@@ -311,6 +311,38 @@ final class Probe: @unchecked Sendable {
             let spread = first.map { clock.now - $0 } ?? .zero
             return text + (spread >= .milliseconds(500) ? " early" : " at once")
         }
+        // A stream the app stops (its task cancelled while a read waits):
+        // the connection closes, which the server sees as its body cut off.
+        await check("a stopped stream closes its connection", expected: "cut") {
+            let reading = Task {
+                let (bytes, _) = try await URLSession.shared.bytes(from: URL(string: server + "/drip?parts=40&gap=250&id=stopped")!)
+                for try await _ in bytes {}
+            }
+            try await Task.sleep(for: .milliseconds(700))
+            reading.cancel()
+            _ = try? await reading.value
+            let (outcome, _) = try await URLSession.shared.data(from: URL(string: server + "/drip-outcome?id=stopped")!)
+            return String(decoding: outcome, as: UTF8.self)
+        }
+        // A body nobody reads is reaped (after 2 s here: network_check.py
+        // sets debug.isomer.stream_idle_s), and its next read fails rather
+        // than looking like its end.
+        await check("a body left unread is reaped, its next read fails", expected: "part 0; failed") {
+            let (bytes, _) = try await URLSession.shared.bytes(from: URL(string: server + "/drip?parts=4&gap=300")!)
+            var iterator = bytes.makeAsyncIterator()
+            var text = ""
+            while let byte = try await iterator.next() {
+                text.append(Character(UnicodeScalar(byte)))
+                if text.hasSuffix(";") { break }
+            }
+            try await Task.sleep(for: .seconds(5))
+            do {
+                while let byte = try await iterator.next() { text.append(Character(UnicodeScalar(byte))) }
+                return text + " ended"
+            } catch {
+                return text + " failed"
+            }
+        }
         await check("a completion handler", expected: "200 GET") {
             let (status, text): (Int, String) = await withCheckedContinuation { continuation in
                 URLSession.shared.dataTask(with: URL(string: server + "/echo")!) { data, response, error in
