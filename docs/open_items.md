@@ -142,9 +142,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   - no bidirectional streaming: WebSocket (`URLSessionWebSocketTask`) or
     gRPC-Web through a proxy instead.
 
-  Planned: responses streamed and downloads written to a file as they
-  arrive (the transport gains a streaming exchange: fetch's body is a
-  `ReadableStream`; Android's HTTP host the same). Not planned: streamed
+  Responses are read as they arrive everywhere since 0.65 and 0.67
+  (`bytes(for:)`, data delegates: fetch's `ReadableStream` on the web,
+  URLSession in Apple's WasmView and the desktop wasm hosts, IsomerHTTP on
+  Android), and downloads go to a file as they arrive on Android. Not planned: streamed
   request bodies, which fetch allows only half-duplex, in Chromium, over
   HTTP/2 or later.
 
@@ -199,9 +200,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   colour when it has one (as SwiftUI does an attributed link with a
   foreground colour); whether the React and Compose hosts do is unchecked.
 - **Dispatch:** on Android a library's `DispatchQueue.main.async` runs (the
-  host drains libdispatch's main queue); wasm has no Dispatch at all (`#if
-  canImport(Dispatch)`). docs/roadmap.md, "Dispatch, for apps as they are",
-  has the plan. (Combine's side of SwiftUI, `ObservableObject`,
+  host drains libdispatch's main queue); on wasm, Isomer's Swift SDKs carry
+  a Dispatch over the event loop since isomer-6.4.2.6 (0.65;
+  docs/upgrading.md). docs/roadmap.md, "Dispatch, for apps as they are",
+  has what's left: libdispatch on the threaded wasm target. (Combine's side of SwiftUI, `ObservableObject`,
   `@StateObject` and `onReceive`, is in since 0.42.)
 - Later, not 0.31 (docs/isomer_031_plan.md): Metal backends for Android,
   Windows and Linux; wasm to native Metal on Apple platforms; SwiftUI's
