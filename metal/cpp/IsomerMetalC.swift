@@ -141,15 +141,20 @@ public func isomer_ns_retain_count(_ handle: IsoObject) -> UInt64 {
 
 // MARK: Strings and errors
 
-/// NS::String: its text, and its UTF-8 bytes kept for `utf8String`.
+/// NS::String: its text, and its UTF-8 bytes in storage of its own (a
+/// stable address for `utf8String`, freed with the string).
 final class IsomerNSString {
     let string: String
-    let utf8: ContiguousArray<CChar>
+    let utf8: UnsafeMutablePointer<CChar>
 
     init(_ string: String) {
         self.string = string
-        utf8 = ContiguousArray(string.utf8CString)
+        let bytes = string.utf8CString
+        utf8 = .allocate(capacity: bytes.count)
+        bytes.withUnsafeBufferPointer { utf8.initialize(from: $0.baseAddress!, count: $0.count) }
     }
+
+    deinit { utf8.deallocate() }
 }
 
 /// NS::Error: a domain, a code and what went wrong.
@@ -173,14 +178,14 @@ final class IsomerNSError {
 }
 
 @_cdecl("isomer_ns_string_create")
-public func isomer_ns_string_create(_ utf8: UnsafePointer<CChar>) -> IsoObject {
-    retained(IsomerNSString(String(cString: utf8)))
+public func isomer_ns_string_create(_ utf8: UnsafePointer<CChar>?) -> IsoObject? {
+    // No C string, no string (as metal-cpp's answers nil).
+    utf8.map { retained(IsomerNSString(String(cString: $0))) }
 }
 
 @_cdecl("isomer_ns_string_utf8")
 public func isomer_ns_string_utf8(_ handle: IsoObject) -> UnsafePointer<CChar> {
-    // The string's own storage, valid while it lives (it is never mutated).
-    cast(handle, IsomerNSString.self).utf8.withUnsafeBufferPointer { $0.baseAddress! }
+    UnsafePointer(cast(handle, IsomerNSString.self).utf8)
 }
 
 @_cdecl("isomer_ns_string_length")
@@ -323,14 +328,34 @@ public func isomer_mtl_command_buffer_commit(_ handle: IsoObject) {
     commandBuffer(handle).commit()
 }
 
+/// Why a wait for `buffer` to reach `wanted` can't be kept here, or nil
+/// where it can. Isomer's Metal can't block: on a backend that completes as
+/// it commits (OpenGL ES) a committed buffer has completed already, and the
+/// wait returns; on one that completes later (WebGPU, on the page's event
+/// loop, which a wait would hold) a buffer not yet complete can't be waited
+/// for, and returning as if it were would read results not yet there.
+public func isomerMetalWaitFailure(_ buffer: any MTLCommandBuffer, until wanted: MTLCommandBufferStatus) -> String? {
+    let name = wanted == .completed ? "waitUntilCompleted" : "waitUntilScheduled"
+    switch buffer.status {
+    case .notEnqueued, .enqueued:
+        return "MTL::CommandBuffer::\(name)() before commit(): commit the command buffer first"
+    case let status where status.rawValue >= wanted.rawValue:
+        return nil
+    default:
+        return "MTL::CommandBuffer::\(name)() can't wait here: this backend (WebGPU) finishes a command buffer's "
+            + "work later, on the page's event loop, which a wait would hold. Read the results in a completed "
+            + "handler (MTL::CommandBuffer::addCompletedHandler) instead (docs/metal_cpp.md, \"Waiting\")."
+    }
+}
+
 @_cdecl("isomer_mtl_command_buffer_wait_until_completed")
 public func isomer_mtl_command_buffer_wait_until_completed(_ handle: IsoObject) {
-    commandBuffer(handle).waitUntilCompleted()
+    if let failure = isomerMetalWaitFailure(commandBuffer(handle), until: .completed) { fatalError(failure) }
 }
 
 @_cdecl("isomer_mtl_command_buffer_wait_until_scheduled")
 public func isomer_mtl_command_buffer_wait_until_scheduled(_ handle: IsoObject) {
-    commandBuffer(handle).waitUntilScheduled()
+    if let failure = isomerMetalWaitFailure(commandBuffer(handle), until: .scheduled) { fatalError(failure) }
 }
 
 /// A C handler and its context, called with the buffer (unretained: it

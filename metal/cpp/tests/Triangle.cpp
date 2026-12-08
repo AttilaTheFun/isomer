@@ -128,46 +128,59 @@ void isomer_metal_cpp_render_check(uint8_t *pixels, IsomerMetalCppRenderDone don
         target->getBytes(pixels, 64 * 4, MTL::Region::Make2D(0, 0, 64, 64), 0);
         done(context, nullptr);
     });
+    // No waitUntilCompleted(): WebGPU can't wait; the handler reads the frame.
     commandBuffer->commit();
-    commandBuffer->waitUntilCompleted();
     pool->release();
 }
 
 const char *isomer_metal_cpp_ownership_check(void) {
     NS::AutoreleasePool *pool = NS::AutoreleasePool::alloc()->init();
-    MTL::Device *device = MTL::CreateSystemDefaultDevice();
-    if (!device) {
+    NS::AutoreleasePool *inner = nullptr;
+    MTL::Device *device = nullptr;
+    MTL::Buffer *buffer = nullptr;
+    NS::UInteger extra = 0;  // the buffer's references this check added and holds
+    // Every path out releases what the check holds and its pools (innermost
+    // first), so that a failure leaves the process-wide pool stack as it
+    // was for the checks after it.
+    auto finish = [&](const char *failure) -> const char * {
+        if (inner) inner->release();
+        for (; extra > 0; --extra) buffer->release();
+        if (buffer) buffer->release();
+        if (device) device->release();
         pool->release();
-        return "no device";
-    }
-    MTL::Buffer *buffer = device->newBuffer(16, MTL::ResourceStorageModeShared);
+        return failure;
+    };
+
+    device = MTL::CreateSystemDefaultDevice();
+    if (!device) return finish("no device");
+    buffer = device->newBuffer(16, MTL::ResourceStorageModeShared);
     // Counts relative to the new buffer's: Isomer's Metal may hold
     // references of its own.
     const NS::UInteger base = buffer->retainCount();
     buffer->retain();
-    if (buffer->retainCount() != base + 1) return "retain didn't count";
+    ++extra;
+    if (buffer->retainCount() != base + 1) return finish("retain didn't count");
     {
         NS::SharedPtr<MTL::Buffer> shared = NS::RetainPtr(buffer);
-        if (buffer->retainCount() != base + 2) return "RetainPtr didn't retain";
+        if (buffer->retainCount() != base + 2) return finish("RetainPtr didn't retain");
         NS::SharedPtr<MTL::Buffer> copy = shared;
-        if (buffer->retainCount() != base + 3) return "a SharedPtr's copy didn't retain";
+        if (buffer->retainCount() != base + 3) return finish("a SharedPtr's copy didn't retain");
     }
-    if (buffer->retainCount() != base + 1) return "SharedPtrs didn't release as they went";
+    if (buffer->retainCount() != base + 1) return finish("SharedPtrs didn't release as they went");
 
     // Autoreleased into an inner pool: released when it drains.
-    NS::AutoreleasePool *inner = NS::AutoreleasePool::alloc()->init();
+    inner = NS::AutoreleasePool::alloc()->init();
     buffer->retain()->autorelease();
-    if (buffer->retainCount() != base + 2) return "autorelease released at once";
+    if (buffer->retainCount() != base + 2) return finish("autorelease released at once");
     inner->release();
-    if (buffer->retainCount() != base + 1) return "draining a pool didn't release what it held";
+    inner = nullptr;
+    if (buffer->retainCount() != base + 1) return finish("draining a pool didn't release what it held");
 
     NS::String *name = NS::String::string("a label", NS::UTF8StringEncoding);
     buffer->setLabel(name);
-    if (!buffer->label() || std::strcmp(buffer->label()->utf8String(), "a label") != 0) return "a label didn't round-trip";
-
-    buffer->release();
-    buffer->release();
-    device->release();
-    pool->release();
-    return nullptr;
+    if (!buffer->label() || std::strcmp(buffer->label()->utf8String(), "a label") != 0) {
+        return finish("a label didn't round-trip");
+    }
+    if (NS::String::string(nullptr, NS::UTF8StringEncoding) != nullptr) return finish("a string of nullptr isn't nullptr");
+    return finish(nullptr);
 }

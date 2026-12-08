@@ -54,6 +54,29 @@ NS::SharedPtr<MTL::Library> library = NS::TransferPtr(
   GLSL ES on OpenGL ES; the translator's limits are docs/parity/Metal.md's). A failure
   is an `NS::Error` whose `localizedDescription()` says what and where.
 
+## Waiting
+
+`MTL::CommandBuffer::waitUntilCompleted()` can't block on the web: WebGPU finishes a
+command buffer's work later, on the page's event loop, which a blocked call would hold.
+So the wait is kept only where it can be:
+
+- **OpenGL ES** (Android, Linux) completes a command buffer as it commits: the wait
+  returns, and what it guards (`getBytes`, a buffer's `contents()`) is there.
+- **WebGPU**: a wait on a buffer not yet complete stops the program, saying so, rather
+  than returning and letting the code read results that aren't there yet. Read them in
+  a completed handler instead, which works on every backend:
+
+```cpp
+commandBuffer->addCompletedHandler([target](MTL::CommandBuffer *buffer) {
+    target->getBytes(pixels, bytesPerRow, region, 0);   // the frame is there
+});
+commandBuffer->commit();
+```
+
+`waitUntilScheduled()` returns once the buffer is committed, on every backend. Either
+wait before `commit()` stops the program too. (Swift's Isomer Metal itself returns at
+once from both on WebGPU, its documented behaviour; this check is the C++ entry's.)
+
 ## On the web: C++ exceptions
 
 The headers throw nothing, but C++ compiled with exceptions on needs the C++ exception
@@ -90,7 +113,7 @@ What isn't listed isn't implemented: a call to it fails to compile, never at run
   `supportsTextureSampleCount`, `maxBufferLength`, `hasUnifiedMemory`, `registryID`,
   `currentAllocatedSize`.
 - **Command queues and buffers:** `commandBuffer`; `renderCommandEncoder`,
-  `blitCommandEncoder`, `commit`, `waitUntilCompleted`, `waitUntilScheduled`,
+  `blitCommandEncoder`, `commit`, `waitUntilCompleted` and `waitUntilScheduled` ("Waiting"),
   `addCompletedHandler`, `addScheduledHandler` (`std::function`), `status`, `error`,
   `label`.
 - **Render encoders:** pipeline and depth-stencil states; vertex and fragment buffers,

@@ -91,13 +91,14 @@ template <class _Class, class _Base = Object> class Copying : public Referencing
 
 class String : public Referencing<String> {
   public:
-    /// A string of `cString` (autoreleased).
+    /// A string of `cString` (autoreleased); nullptr for a nullptr.
     static String *string(const char *cString, StringEncoding encoding) {
         (void)encoding;
+        if (!cString) return nullptr;
         return static_cast<String *>(isomer_ns_autorelease(isomer_ns_string_create(cString)));
     }
     static String *alloc() { return reinterpret_cast<String *>(Private::unallocated()); }
-    /// The string (+1), as alloc()->init(…) makes it.
+    /// The string (+1), as alloc()->init(…) makes it; nullptr for a nullptr.
     String *init(const char *cString, StringEncoding encoding) {
         (void)encoding;
         return static_cast<String *>(isomer_ns_string_create(cString));

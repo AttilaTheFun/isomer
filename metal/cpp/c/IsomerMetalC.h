@@ -37,7 +37,7 @@ void isomer_ns_autorelease_pool_pop(IsoObject pool);
 
 // MARK: Strings and errors
 
-/// A string of `utf8`'s bytes (+1).
+/// A string of `utf8`'s bytes (+1); NULL for a NULL `utf8`.
 IsoObject isomer_ns_string_create(const char *utf8);
 /// Its UTF-8 bytes, NUL-terminated, valid while the string lives.
 const char *isomer_ns_string_utf8(IsoObject string);
@@ -77,6 +77,10 @@ IsoObject isomer_mtl_command_queue_command_buffer(IsoObject queue);
 IsoObject isomer_mtl_command_buffer_render_command_encoder(IsoObject buffer, IsoObject descriptor);
 IsoObject isomer_mtl_command_buffer_blit_command_encoder(IsoObject buffer);
 void isomer_mtl_command_buffer_commit(IsoObject buffer);
+/// Returns once the committed buffer has completed (scheduled): at once on
+/// a backend that completes as it commits (OpenGL ES). On one that
+/// completes later (WebGPU), which can't block, a buffer not yet complete
+/// stops the program, saying to use a completed handler instead.
 void isomer_mtl_command_buffer_wait_until_completed(IsoObject buffer);
 void isomer_mtl_command_buffer_wait_until_scheduled(IsoObject buffer);
 /// `handler(context, buffer)` once the buffer completes, called once.

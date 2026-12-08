@@ -1195,6 +1195,10 @@ class CommandBuffer : public NS::Referencing<CommandBuffer> {
         return static_cast<BlitCommandEncoder *>(isomer_mtl_command_buffer_blit_command_encoder(Private::h(this)));
     }
     void commit() { isomer_mtl_command_buffer_commit(Private::h(this)); }
+    /// Returns once the buffer has completed: at once on OpenGL ES, which
+    /// completes as it commits. On WebGPU, which can't block, a buffer not
+    /// yet complete stops the program: read results in a completed handler
+    /// there (docs/metal_cpp.md, "Waiting").
     void waitUntilCompleted() { isomer_mtl_command_buffer_wait_until_completed(Private::h(this)); }
     void waitUntilScheduled() { isomer_mtl_command_buffer_wait_until_scheduled(Private::h(this)); }
     void addCompletedHandler(const CommandBufferHandler &handler) {
