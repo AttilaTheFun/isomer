@@ -1,7 +1,9 @@
 // What an embedded SwiftUI scene keeps when its Android host rebuilds its
 // view (N18, step 0): a @State counter, a navigation stack pushed deep, a
 // long list's scroll position, and a host view (its creations counted by
-// the host, shown inside it). The host app (kotlin/) switches tabs with
+// the host, shown inside it). The activity handles uiMode itself, as many
+// apps do: the scheme line shows SwiftUI's colorScheme following the system
+// all the same (N21). The host app (kotlin/) switches tabs with
 // Fragment replace, as an app with its own navigation does.
 
 import Isomer
@@ -17,6 +19,7 @@ struct SceneKeepProbeApp: App {
 struct ProbeRoot: View {
     @State private var count = 0
     @State private var path: [Int] = []
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -24,6 +27,7 @@ struct ProbeRoot: View {
                 Button("count \(count)") { count += 1 }
                 NavigationLink("push", value: 1)
                 Text("depth \(path.count)")
+                Text(colorScheme == .dark ? "scheme dark" : "scheme light")
                 ProbeHostView()
                     .frame(height: 60)
                 ForEach(0..<200, id: \.self) { row in
