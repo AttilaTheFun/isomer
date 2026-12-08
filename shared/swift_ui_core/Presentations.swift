@@ -105,8 +105,11 @@ extension _PresentationModifier: _InternalPrimitiveView {
 }
 
 /// The presentations with an `onDismiss` that were showing when last built,
-/// by where they are in the tree.
-@MainActor var _presentationsShown = Set<String>()
+/// by where they are in the tree: the current root's (paths are a root's own).
+@MainActor var _presentationsShown: Set<String> {
+    get { Runtime.shared.presentationsShown }
+    set { Runtime.shared.presentationsShown = newValue }
+}
 
 /// An optional item's presentation as a Bool one: presented while there is
 /// an item, cleared when dismissed.

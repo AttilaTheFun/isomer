@@ -449,6 +449,40 @@ public final class WasmKitRuntime: WasmRuntime {
         }
     }
 
+    /// `loadSideModule` with the side module's parse, instantiation and
+    /// constructors on a thread of their own (as `callOffMain` runs an
+    /// export): the host calls its constructors make are answered on the
+    /// main thread, which waits without blocking; work that comes due
+    /// meanwhile waits for it (`elsewhere`).
+    public func loadSideModuleOffMain(wasm: [UInt8]) async throws {
+        guard let instance, let store else {
+            throw WasmKitRuntimeError.launchFailed("loadSideModule before launch")
+        }
+        guard threads == nil else {
+            throw WasmKitRuntimeError.launchFailed("side modules over a threaded runtime aren't supported")
+        }
+        let linker: WasmDynamicLinker
+        do {
+            linker = try self.linker ?? WasmDynamicLinker(main: instance, store: store)
+        } catch {
+            throw WasmKitRuntimeError.launchFailed("side module: \(error)")
+        }
+        self.linker = linker
+        lateSymbols.linker = linker
+        elsewhere += 1
+        defer { leftElsewhere() }
+        let load = Unchecked((linker, wasm))
+        do {
+            try await Self.offMain {
+                WasmLaunchSteps.begin()
+                try load.value.0.load(load.value.1)
+                WasmLaunchSteps.step("side module (its constructors)")
+            }
+        } catch {
+            throw WasmKitRuntimeError.launchFailed("side module: \(error)")
+        }
+    }
+
     /// The guest's environment and preopened directories: the host's ISO_*
     /// variables, /tmp, and (with a home directory) /home/app.
     private func makeWASI() throws -> WASIBridgeToHost {

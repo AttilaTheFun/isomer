@@ -4,10 +4,24 @@ load("@rules_swift//swift:swift_library_group.bzl", "swift_library_group")
 
 package(default_visibility = ["//visibility:public"])
 
-# OSLog's Logger, for the platforms without Apple's: to logcat on Android,
-# to standard error elsewhere (Logger.swift).
-swift_library(
+# OSLog: the platform's own where it has one, Apple's and, from
+# isomer-6.4.2.7, the Android and wasm Swift SDKs' (libOSLog.a, whose Logger
+# writes to logcat on Android): nothing to build or link there, and building
+# Isomer's beside it linked two (duplicate $s5OSLog… symbols). Isomer's own
+# (os_log_source) on Linux and Windows, whose toolchains have none.
+alias(
     name = "os_log",
+    actual = select({
+        "@platforms//os:android": "//:system_framework",
+        "@platforms//os:wasi": "//:system_framework",
+        "//conditions:default": ":os_log_source",
+    }),
+)
+
+# OSLog's Logger, for the platforms without one: to standard error
+# (Logger.swift; to logcat on Android before the SDKs carried their own).
+swift_library(
+    name = "os_log_source",
     package_name = "isomer",
     # Apple platforms have the real one; this one would shadow it.
     target_compatible_with = select({

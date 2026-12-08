@@ -36,7 +36,9 @@ final class StubHost: HostBridge {
     func endFrame() {}
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
     func endTextInput() {}
-    func scheduleRender() {}
+    /// How often the runtime asked for a frame (`Runtime.requestFrame`).
+    private(set) var scheduledRenders = 0
+    func scheduleRender() { scheduledRenders += 1 }
     func log(_ message: String) {
         hostLogs.append(message)
         // What a frame built in place got wrong (InPlace.swift).
