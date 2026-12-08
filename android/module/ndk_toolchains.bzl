@@ -1,0 +1,86 @@
+"""`isomer_ndk_toolchains`: the NDK's C++ toolchains for Isomer's Android
+platforms only, beside an app's own NDK for its own.
+
+Isomer's Android Swift SDK is built against NDK r30. An app that builds C++
+of its own with another NDK can't register r30's toolchains as they come:
+they match every Android target, so they would take the app's own C++ too.
+This declares the same toolchains for targets that carry
+`@isomer//platforms:isomer` alone (Isomer's platforms, which its rules
+transition to), so the embedded Swift and its C++ link with r30, and the
+app's Android targets keep resolving to its own NDK.
+
+In the app's MODULE.bazel, r30 from hermetic_android_toolchains, and its
+per-host repositories named (the extension names only `androidndk` itself):
+
+    android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
+    android.ndk(api_level = 23, version = "r30")
+    use_repo(android, "androidndk", "androidndk_darwin", "androidndk_linux")
+
+    register_toolchains("//toolchains:all")     # these, not @androidndk//:all
+    register_toolchains(...)                     # the app's own NDK, after
+
+In //toolchains/BUILD.bazel:
+
+    load("@isomer_android//:ndk_toolchains.bzl", "isomer_ndk_toolchains")
+
+    isomer_ndk_toolchains(
+        name = "isomer_ndk",
+        hosts = ["darwin", "linux"],   # the hosts the app builds on
+    )
+
+Registered first, they are tried first, and Isomer's platforms take them;
+other Android platforms don't match them and go on to the app's.
+"""
+
+# hermetic_android_toolchains' hosts, as its 0.5.0.isomer.3 declares them
+# (Linux of any CPU: an arm64 host runs the x86_64 tools through an emulation
+# layer of its own, which this doesn't arrange).
+_HOSTS = {
+    "darwin": ["@platforms//os:macos"],
+    "linux": ["@platforms//os:linux"],
+    "windows": ["@platforms//os:windows", "@platforms//cpu:x86_64"],
+}
+
+# The NDK's target systems and their CPUs (rules_android_ndk's).
+_TARGETS = {
+    "aarch64-linux-android": "@platforms//cpu:aarch64",
+    "arm-linux-androideabi": "@platforms//cpu:armv7",
+    "i686-linux-android": "@platforms//cpu:x86_32",
+    "x86_64-linux-android": "@platforms//cpu:x86_64",
+}
+
+_ISOMER = Label("@isomer//platforms:isomer")
+
+def isomer_ndk_toolchains(name, ndk = "androidndk", hosts = ["darwin", "linux"], targets = None, visibility = None):
+    """Declares the NDK's C++ toolchains for Isomer's Android platforms only.
+
+    One `toolchain()` per host and target system, `<name>_<host>_<target>`,
+    its implementation the NDK's own cc_toolchain in `@<ndk>_<host>`, which
+    the app's MODULE.bazel names in `use_repo`.
+
+    Args:
+      name: the prefix of the toolchains' names.
+      ndk: the name the app's hermetic_android_toolchains extension gives
+        the NDK (`androidndk` unless it was renamed with `use_repo`).
+      hosts: the hosts the app builds on: "darwin", "linux", "windows".
+      targets: the target systems; all four by default.
+      visibility: the toolchains' visibility.
+    """
+    for host in hosts:
+        if host not in _HOSTS:
+            fail("isomer_ndk_toolchains: host %r: one of %s" % (host, ", ".join(_HOSTS.keys())))
+        for target in (targets or _TARGETS.keys()):
+            if target not in _TARGETS:
+                fail("isomer_ndk_toolchains: target %r: one of %s" % (target, ", ".join(_TARGETS.keys())))
+            native.toolchain(
+                name = "%s_%s_%s" % (name, host, target),
+                exec_compatible_with = _HOSTS[host],
+                target_compatible_with = [
+                    "@platforms//os:android",
+                    _TARGETS[target],
+                    _ISOMER,
+                ],
+                toolchain = "@%s_%s//toolchains/llvm/prebuilt/%s-x86_64:cc_toolchain_%s" % (ndk, host, host, target),
+                toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+                visibility = visibility,
+            )
