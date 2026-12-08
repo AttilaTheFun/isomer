@@ -112,5 +112,7 @@ fun Isomer(modifier: Modifier = Modifier) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    Box(modifier.fillMaxSize()) { IsoTree() }
+    // The scene's Compose state (scroll positions, fields) kept across this
+    // composition being made again (IsomerScene.kt).
+    Box(modifier.fillMaxSize()) { IsomerSceneState { IsoTree() } }
 }
