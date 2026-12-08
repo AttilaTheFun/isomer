@@ -147,8 +147,9 @@ Don't:
   navigation stack and the scroll positions. Choose the root once, in Swift,
   as the app starts.
 - **Use `IsomerView` (or `IsomerFragment`) for a page that comes and goes.**
-  It draws through a GL surface of its own, and its view isn't kept the way
-  `Isomer()`'s composition is. Use a `ComposeView` with `Isomer()`.
+  It draws through a GL surface of its own, which the table above wasn't
+  measured with, and it showed surface host views differently in 0.66
+  (N22). Use a `ComposeView` with `Isomer()`.
 - **Give the container a new id each time the activity is made**
   (`View.generateViewId()` in `onCreate`). After a rotation Android restores
   the Fragment into the container it had, and finds nothing.
