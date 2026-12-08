@@ -72,10 +72,10 @@ hosting activity finishes for good, and it joins the host's
 | --- | --- | --- | --- |
 | The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | kept | kept (the same `View`) |
 | The activity is recreated (rotation, a configuration change it doesn't handle) | kept | kept | made again (a `View` holds its activity) |
-| A pushed view is popped (back) | kept | kept, the root's where it was | kept |
-| The app goes to the background and comes back | kept | kept | kept |
+| A pushed view is popped (back) | kept | kept: the root's where it was (#452) | not measured |
+| The app goes to the background and comes back | kept | kept | not measured |
 | The activity finishes (back at the root) and is opened again | kept | started afresh | made again |
-| The process ends (Android reclaims it) | lost: the app starts afresh | restored where the host saved its instance state | made again |
+| The process ends (Android reclaims it) | lost: the app starts afresh | restored from the host's saved instance state, where it saved one (not measured) | made again |
 
 Measured with `//examples/android/scene_keep_probe_android_application`,
 whose host switches a SwiftUI tab with Fragment `replace`; its activity count
