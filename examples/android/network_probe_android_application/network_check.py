@@ -30,9 +30,6 @@ import struct
 import subprocess
 import sys
 import threading
-
-# How each /drip with an id ended: "complete" or "cut" (the app closed it).
-drip_outcomes = {}
 import time
 
 PORT = 18080
@@ -45,6 +42,8 @@ ACCEPT_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 # probe's reports, one per launch.
 closes = {}
 violations = []
+# How each /drip with an id ended: "complete" or "cut" (the app closed it).
+drip_outcomes = {}
 lock = threading.Lock()
 reports = queue.Queue()
 
@@ -142,7 +141,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     break
                 time.sleep(0.1)
             return self.answer(200, drip_outcomes.get(drip, "unknown").encode(), [("Content-Type", "text/plain")])
-            return
         if path == "/large":
             return self.answer(200, bytes(i % 251 for i in range(1_000_000)), [("Content-Type", "application/octet-stream")])
         if path == "/report":

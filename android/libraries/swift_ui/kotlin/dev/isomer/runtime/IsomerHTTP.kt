@@ -302,14 +302,27 @@ object IsomerHTTP {
 
     private val streams = java.util.concurrent.ConcurrentHashMap<Int, Stream>()
     private val streamIDs = AtomicInteger(0)
-    /** Streams `reap` closed that no read has been told of yet. */
-    private val reapedIDs = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    /** Streams `reap` closed that no read has been told of yet, and when
+     *  (`System.nanoTime`): kept for one more idle limit (a guest that hasn't
+     *  read by then is gone), so that the set doesn't grow for good. */
+    private val reapedIDs = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
-    /** Sweeps for unread streams (`reap`), on a timer, from the first stream on. */
+    /** Sweeps for unread streams (`reap`), on a timer, while any stream is
+     *  open or any reaped one is remembered: started by `open`, stopped by
+     *  the sweep that finds neither (both under `sweepLock`, so that a
+     *  stream opened as the last sweep stops always has one). */
     private val sweeper = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { work ->
         Thread(work, "isomer-http-reaper").apply { isDaemon = true }
     }
-    private val sweeping = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val sweepLock = Any()
+    private var sweep: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun startSweeping() = synchronized(sweepLock) {
+        if (sweep == null) {
+            val every = maxOf(idleNanos / 2, 50_000_000L)
+            sweep = sweeper.scheduleWithFixedDelay({ reap() }, every, every, java.util.concurrent.TimeUnit.NANOSECONDS)
+        }
+    }
 
     /** Sends the request and answers `done` with the response's head, on a
      *  thread of its own; the body waits for `read`. */
@@ -322,10 +335,7 @@ object IsomerHTTP {
                 val connected = connect(method, url, headers, body, timeout)
                 val id = streamIDs.incrementAndGet()
                 streams[id] = Stream(connected)
-                if (sweeping.compareAndSet(false, true)) {
-                    val every = maxOf(idleNanos / 2, 50_000_000L)
-                    sweeper.scheduleWithFixedDelay({ reap() }, every, every, java.util.concurrent.TimeUnit.NANOSECONDS)
-                }
+                startSweeping()
                 Result.success(StreamHead(id, connected.status, connected.fields, connected.url))
             } catch (error: Throwable) {
                 Result.failure(NetworkHostException.from(error))
@@ -343,7 +353,7 @@ object IsomerHTTP {
      */
     fun read(id: Int, done: (Result<ByteArray>) -> Unit) {
         val stream = streams[id]
-            ?: return done(if (reapedIDs.remove(id)) Result.failure(reapedFailure()) else Result.success(ByteArray(0)))
+            ?: return done(if (reapedIDs.remove(id) != null) Result.failure(reapedFailure()) else Result.success(ByteArray(0)))
         stream.touched = System.nanoTime()
         exchanges.execute {
             // One read of a stream at a time: two would interleave its parts.
@@ -387,19 +397,38 @@ object IsomerHTTP {
     private fun stopped(stream: Stream): Result<ByteArray> =
         if (stream.reaped) Result.failure(reapedFailure()) else Result.success(ByteArray(0))
 
+    /** What a read of a reaped stream fails with. Reported as a timeout, as
+     *  the request's own idle timeout is (URLError.timedOut, the code Apple's
+     *  URLSession gives its idle timeouts): both mean the exchange went quiet
+     *  too long, the request's at the network, this one in the app, and the
+     *  message says which. */
     private fun reapedFailure() =
         NetworkHostException("timedOut", "the body went unread for ${idleNanos / 1_000_000_000} s and its stream was closed")
 
     /** Closes every stream no read has touched for `idleNanos` (none is
-     *  under way): the guest that opened it has let it go. Its next read fails. */
+     *  under way): the guest that opened it has let it go. Its next read
+     *  fails. Forgets reaped streams no read asked after for another idle
+     *  limit, and stops sweeping once no stream is open and none is
+     *  remembered (`open` starts it again). */
     private fun reap() {
         val now = System.nanoTime()
         for ((id, stream) in streams) {
             if (!stream.reading && now - stream.touched > idleNanos) {
                 stream.reaped = true
                 stream.stopped = true
-                reapedIDs.add(id)
+                reapedIDs[id] = now
                 end(id)
+            }
+        }
+        // (An iterator, not removeIf: that is API 24, the minimum 23.)
+        val remembered = reapedIDs.entries.iterator()
+        while (remembered.hasNext()) {
+            if (now - remembered.next().value > idleNanos) remembered.remove()
+        }
+        synchronized(sweepLock) {
+            if (streams.isEmpty() && reapedIDs.isEmpty()) {
+                sweep?.cancel(false)
+                sweep = null
             }
         }
     }

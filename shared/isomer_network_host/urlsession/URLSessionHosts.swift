@@ -212,9 +212,11 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     private var exchanges: [Int32: Exchange] = [:]
     private var ids: [Int: Int32] = [:]
     private var lastID: Int32 = 0
-    /// Exchanges reaped (`reap`) that no read has been told of yet: the next
-    /// read of one fails, as its body was cut off, not ended.
-    private var reaped: Set<Int32> = []
+    /// Exchanges reaped (`reap`) that no read has been told of yet, and
+    /// when: the next read of one fails, as its body was cut off, not ended.
+    /// Kept for one more idle limit (a guest that hasn't read by then is
+    /// gone), so that the set doesn't grow for good.
+    private var reaped: [Int32: ContinuousClock.Instant] = [:]
     /// Whether a sweep (`reap`) is scheduled.
     private var sweeping = false
     private let session: URLSession
@@ -258,11 +260,10 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             guard let exchange = exchanges[id] else {
-                let wasReaped = reaped.remove(id) != nil
+                let wasReaped = reaped.removeValue(forKey: id) != nil
                 lock.unlock()
                 if wasReaped {
-                    continuation.resume(throwing: NetworkHostFailure(
-                        "timedOut: the body went unread for \(idleLimit) and its exchange was closed"))
+                    continuation.resume(throwing: reapedFailure)
                 } else {
                     continuation.resume(returning: [])
                 }
@@ -294,27 +295,46 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     /// end nor stops it (its page gone, its task dropped) would otherwise
     /// keep it for good, and what arrives. Its next read fails. (One still
     /// waiting for its head is the request's own timeout's.) Run on a timer
-    /// while any exchange is open.
+    /// while any exchange is open or any reaped one is remembered.
+    ///
+    /// An exchange is forgotten and marked reaped in the same locked section
+    /// that finds it idle: a read that comes after finds it reaped and fails,
+    /// never one answered as if the body had ended.
     private func reap() {
         lock.lock()
         let now = ContinuousClock.now
         let idle = exchanges.filter {
             $0.value.opening == nil && $0.value.reading.isEmpty && now - $0.value.touched > idleLimit
-        }.map(\.key)
-        reaped.formUnion(idle)
+        }
+        for (id, _) in idle {
+            forget(id)
+            reaped[id] = now
+        }
+        // Reaped exchanges no read asked after for another idle limit: their
+        // guest is gone.
+        reaped = reaped.filter { now - $0.value <= idleLimit }
         lock.unlock()
-        for id in idle { stop(id: id) }
+        for exchange in idle.values { exchange.task.cancel() }
+    }
+
+    /// What a read of a reaped exchange throws. Reported as a timeout, as
+    /// the request's own idle timeout is (URLError.timedOut, the code Apple's
+    /// URLSession gives its idle timeouts): both mean the exchange went
+    /// quiet too long, the request's at the network, this one in the app,
+    /// and the message says which.
+    private var reapedFailure: NetworkHostFailure {
+        NetworkHostFailure("timedOut: the body went unread for \(idleLimit) and its exchange was closed")
     }
 
     /// The next sweep, half the idle limit from now; again while any
-    /// exchange is open.
+    /// exchange is open or any reaped one is remembered.
     private func scheduleSweep() {
         let after = Double(idleLimit.components.seconds) / 2 + Double(idleLimit.components.attoseconds) / 2e18
         DispatchQueue.global().asyncAfter(deadline: .now() + max(after, 0.05)) { [weak self] in
             guard let self else { return }
             self.reap()
             self.lock.lock()
-            let again = !self.exchanges.isEmpty
+            let again = !self.exchanges.isEmpty || !self.reaped.isEmpty
             self.sweeping = again
             self.lock.unlock()
             if again { self.scheduleSweep() }
