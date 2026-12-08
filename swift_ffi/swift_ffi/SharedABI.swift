@@ -136,6 +136,14 @@ public enum SwiftFFIAsyncCalls {
     }
 }
 
+/// A value the generated code hands to the task that alone uses it from then
+/// on (an interface's existential, which isn't Sendable), for an async
+/// call's work.
+public struct SwiftFFIHandOff<T>: @unchecked Sendable {
+    public let value: T
+    public init(_ value: T) { self.value = value }
+}
+
 /// A decoded answer, handed from the thread it was decoded on to the caller
 /// (which alone uses it from then on).
 public struct _SwiftFFIDecoded<T>: @unchecked Sendable {

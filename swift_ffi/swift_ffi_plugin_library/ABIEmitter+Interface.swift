@@ -190,20 +190,23 @@ extension ABIEmitter {
             if method.isAsync {
                 body.append("let callId = try Int32(bridgeValue: arguments[0])")
             }
-            // An async method's arguments and its instance go to a task that
-            // alone uses them from here on: `nonisolated(unsafe)` says so to
-            // Swift 6's region checks (an interface's existential isn't
-            // Sendable).
+            // An async method's instance and its interface arguments go to a
+            // task that alone uses them from then on, in hand-off boxes (an
+            // interface's existential isn't Sendable).
             for (index, parameter) in method.parameters.enumerated() {
-                var handOff = ""
-                if method.isAsync, case .interface = parameter.value.kind { handOff = "nonisolated(unsafe) " }
-                body.append("\(handOff)let a\(index) = try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))")
-                values.append("a\(index)")
+                let decoded = "try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))"
+                if method.isAsync, case .interface = parameter.value.kind {
+                    body.append("let a\(index) = IsomerFFI.SwiftFFIHandOff(\(decoded))")
+                    values.append("a\(index).value")
+                } else {
+                    body.append("let a\(index) = \(decoded)")
+                    values.append("a\(index)")
+                }
             }
             if method.isAsync {
-                body.append("nonisolated(unsafe) let target = value")
+                body.append("let target = IsomerFFI.SwiftFFIHandOff(value)")
             }
-            let rawCall = method.call("\(method.isAsync ? "target" : "value").\(method.name)", values: values)
+            let rawCall = method.call("\(method.isAsync ? "target.value" : "value").\(method.name)", values: values)
             // `call` already leads with its `try` and `await`.
             let call = rawCall
             let resultBlob: String
