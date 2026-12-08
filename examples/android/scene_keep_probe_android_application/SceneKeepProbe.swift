@@ -23,18 +23,22 @@ struct ProbeRoot: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                Button("count \(count)") { count += 1 }
-                NavigationLink("push", value: 1)
-                Text("depth \(path.count)")
-                Text(colorScheme == .dark ? "scheme dark" : "scheme light")
-                // A plain button (N19): no ripple, its label dimmed while pressed.
+            VStack(spacing: 0) {
+                // A plain button outside the list (N19): no ripple, its
+                // label dimmed while pressed.
                 Button("plain \(count)") { count += 1 }
                     .buttonStyle(.plain)
-                ProbeHostView()
-                    .frame(height: 60)
-                ForEach(0..<200, id: \.self) { row in
-                    Text("row \(row)")
+                    .padding(12)
+                List {
+                    Button("count \(count)") { count += 1 }
+                    NavigationLink("push", value: 1)
+                    Text("depth \(path.count)")
+                    Text(colorScheme == .dark ? "scheme dark" : "scheme light")
+                    ProbeHostView()
+                        .frame(height: 60)
+                    ForEach(0..<200, id: \.self) { row in
+                        Text("row \(row)")
+                    }
                 }
             }
             .navigationDestination(for: Int.self) { level in
