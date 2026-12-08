@@ -1976,6 +1976,7 @@ struct NavStackBody: View {
             .navigationTitle(param("title") ?? "")
             .modifier(TitleDisplayModeModifier(mode: param("displayMode")))
             .modifier(BackButtonHiddenModifier(hidden: param("backHidden") == "1"))
+            .modifier(BarVisibilityModifier(visibility: param("barVisibility")))
             .modifier(PreferredSchemeModifier(scheme: param("scheme")))
             .modifier(NavSearchModifier(
                 prompt: param("searchPrompt"),
@@ -2208,6 +2209,24 @@ struct BackButtonHiddenModifier: ViewModifier {
     func body(content: Content) -> some View {
         if hidden, #available(macOS 13.0, iOS 13.0, tvOS 13.0, watchOS 6.0, *) {
             content.navigationBarBackButtonHidden(true)
+        } else {
+            content
+        }
+    }
+}
+
+/// `.toolbarVisibility(_:for: .navigationBar)` as the page asked ("hidden",
+/// "visible"; otherwise the stack decides).
+struct BarVisibilityModifier: ViewModifier {
+    let visibility: String?
+
+    func body(content: Content) -> some View {
+        if #available(macOS 13.0, iOS 16.0, tvOS 16.0, watchOS 9.0, *), let visibility, visibility == "hidden" || visibility == "visible" {
+            #if os(macOS)
+            content.toolbar(visibility == "hidden" ? .hidden : .visible, for: .windowToolbar)
+            #else
+            content.toolbar(visibility == "hidden" ? .hidden : .visible, for: .navigationBar)
+            #endif
         } else {
             content
         }

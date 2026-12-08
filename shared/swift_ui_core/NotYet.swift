@@ -350,11 +350,6 @@ extension View {
 
 extension View {
     @available(*, unavailable, message: "Not yet in Isomer: Navigation, tabs and search (docs/parity/SwiftUI.md)")
-    public nonisolated func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { self }
-}
-
-extension View {
-    @available(*, unavailable, message: "Not yet in Isomer: Navigation, tabs and search (docs/parity/SwiftUI.md)")
     public nonisolated func searchCompletion(_ completion: String) -> some View { self }
 }
 

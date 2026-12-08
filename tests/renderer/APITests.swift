@@ -674,6 +674,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkPathArcs()
     checkDragPrediction()
     checkBackButtonHidden(mock)
+    checkToolbarVisibility(mock)
     checkPathInFrame(mock)
     checkGesturePriorities(mock)
 }
@@ -875,6 +876,56 @@ func checkBackButtonHidden(_ previous: MockRenderer) {
     let drawn = HostFrame(drawing.lastTree!)
     expect(drawn.shows("Screen 1"), "the pushed screen shows")
     expect(flatNavbarParam(drawn.root, "back") == "0", "the drawn bar has no Back")
+}
+
+// MARK: toolbarVisibility
+
+/// A root with a title and a toolbar item, its bar hidden; or a bare root
+/// (no title, nothing in the bar), its bar made visible.
+struct BarVisibilityScreen: View {
+    let hidden: Bool
+
+    var body: some View {
+        NavigationStack {
+            if hidden {
+                List { Text("Row") }
+                    .navigationTitle("Inbox")
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Edit") {} } }
+                    .toolbarVisibility(.hidden, for: .navigationBar)
+            } else {
+                List { Text("Row") }
+                    .toolbar(.visible, for: .navigationBar)
+            }
+        }
+    }
+}
+
+func flatHasNavbar(_ node: IsoFlat_Node) -> Bool {
+    node.view == "navbar" || node.ch.contains(where: flatHasNavbar)
+}
+
+@MainActor
+func checkToolbarVisibility(_ previous: MockRenderer) {
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barVisibility") == "hidden", "a host's own stack hears its bar is hidden")
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barVisibility") == "visible", "and that it is visible")
+
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    var drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Row"), "the hidden bar's screen shows")
+    expect(!flatHasNavbar(drawn.root), "the drawn stack has no bar")
+    expect(!drawn.shows("Inbox"), "nor the title, large or inline")
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(flatHasNavbar(drawn.root), "a bare root's bar, made visible, is drawn")
 }
 
 // MARK: a shape asked for its path in its own size
