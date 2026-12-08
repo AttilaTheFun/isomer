@@ -141,6 +141,11 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
       host_value() {
         return -1;
       },
+      // A root per feature (iso_hot_feature_start): a runtime module
+      // exports them and so imports these; this host starts no feature
+      // yet, so no frame or render request comes under a handle.
+      render_tree_for() {},
+      schedule_render_for() {},
     },
     // The fixed v3 swift_ffi transport (the same bindings the generated
     // app_bridge `load` installs): `dependencies` is a {key: dependency}

@@ -1,0 +1,37 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@isomer//tools/platforms:transition.bzl", "transition_binary")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# A library that imports SwiftUI with @isomer_frameworks//:swift_ui as its
+# one dependency for it (docs/platform_modules.md, "Libraries shared with
+# Apple-only graphs"), built for Android and the web, where examples/.bazelrc
+# points the module's flag at Isomer's SwiftUI. tools/ci/container_build.sh
+# also analyses it with the flag unset, expecting the error that names the
+# .bazelrc line.
+swift_library(
+    name = "shared_view",
+    srcs = ["SharedView.swift"],
+    module_name = "SharedView",
+    tags = ["manual"],
+    deps = ["@isomer_frameworks//:swift_ui"],
+)
+
+transition_binary(
+    name = "shared_view_android",
+    binary = ":shared_view",
+    platform = "@isomer//tools/platforms:android_arm64",
+)
+
+transition_binary(
+    name = "shared_view_wasm",
+    binary = ":shared_view",
+    platform = "@isomer//tools/platforms:wasm32",
+)
+
+build_test(
+    name = "frameworks_module_test",
+    targets = [
+        ":shared_view_android",
+        ":shared_view_wasm",
+    ],
+)

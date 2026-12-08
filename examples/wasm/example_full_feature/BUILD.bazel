@@ -80,8 +80,9 @@ transition_binary(
 
 # The threaded twin (wasm32-unknown-wasip1-threads): its memory imported and
 # shared, with the maximum wasi-threads needs. The engine tests run it on
-# WasmKit with guest threads: swift_ffi's dependencies and the main actor on
-# the host's thread, the rest of the app's tasks on the guest's pool.
+# WasmKit with guest threads: swift_ffi's dependencies and the app's tasks on
+# the host's thread (swift_ffi's executor factory), the guest's threads its
+# own code's.
 swift_binary(
     name = "example_full_threads_reactor",
     copts = [

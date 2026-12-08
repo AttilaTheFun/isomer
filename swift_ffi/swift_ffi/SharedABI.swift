@@ -198,9 +198,9 @@ public func swiftFFITaskRun(_ job: UnsafeMutableRawPointer) {
 /// The guest's ONE executor (single-threaded wasm): every job — the global
 /// executor's, the MainActor's, and resumed continuations' — crosses to the
 /// host through the `task_enqueue` import, and the host runs it through the
-/// `swift_ffi_task_run` export. (A threaded reactor's is the main actor's
-/// alone; see `SwiftFFIExecutorFactory`. Its `enqueue` is then called on any
-/// guest thread, and the host takes the job to its own.) Installed as the
+/// `swift_ffi_task_run` export. (In a threaded reactor its `enqueue` is
+/// called on any guest thread, and the host takes the job to its own.)
+/// Installed as the
 /// stdlib's executor FACTORY (Swift 6.3's `ExecutorFactory`): the platform
 /// default on WASI is a CooperativeExecutor whose queue only drains inside
 /// its own `run()`, which a reactor never calls — so `Task { @MainActor in
@@ -244,15 +244,15 @@ extension SwiftFFIHostExecutor: SchedulingExecutor {
 struct SwiftFFIExecutorFactory: ExecutorFactory {
     static let shared = SwiftFFIHostExecutor()
     static var mainExecutor: any MainExecutor { shared }
-    #if _runtime(_multithreaded)
-    /// A threaded reactor (wasm32-unknown-wasip1-threads) keeps the
-    /// platform's default executor, its pool of guest threads, for every
-    /// job that is not the main actor's; only the main actor's cross to the
-    /// host, which runs them on the thread that drives the reactor.
-    static var defaultExecutor: any TaskExecutor { PlatformExecutorFactory.defaultExecutor }
-    #else
+    /// Every job crosses to the host, a threaded reactor's
+    /// (wasm32-unknown-wasip1-threads) too: the threads runtime keeps the
+    /// cooperative global executor there (swiftlang/swift#92018, Isomer's
+    /// threads SDK), whose queue drains only inside its own `run()`, which a
+    /// reactor never calls, so a job left to it (a task off the main actor,
+    /// URLSession's work) never ran. The guest's threads are its own code's
+    /// (pthreads, `std::thread`, Dispatch's), not a pool for Swift's tasks;
+    /// a guest-thread executor for them is a later step (docs/open_items.md).
     static var defaultExecutor: any TaskExecutor { shared }
-    #endif
 }
 
 private typealias SwiftFFIEnqueueOriginal = @convention(thin) (UnownedJob) -> Void
@@ -280,9 +280,7 @@ public func swiftFFIInstallExecutor() {
     let hook: SwiftFFIEnqueueHook = { job, _ in
         swift_ffi_wasm_task_enqueue(unsafeBitCast(job, to: UnsafeMutableRawPointer.self))
     }
-    #if !_runtime(_multithreaded)
     swiftFFIEnqueueGlobalHook = unsafeBitCast(hook, to: UnsafeMutableRawPointer?.self)
-    #endif
     swiftFFIEnqueueMainHook = unsafeBitCast(hook, to: UnsafeMutableRawPointer?.self)
 }
 

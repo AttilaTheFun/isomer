@@ -2895,6 +2895,7 @@ struct Main {
         checkPickerInFormRow(mock)
         checkValueNavigation(mock)
         checkObservableObject(mock)
+        checkTwoRoots(mock)
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)

@@ -192,4 +192,9 @@ public final class WasmDynamicLinker {
     /// A function the main module or a side module exports, the main
     /// module's first.
     public func function(named name: String) -> Function? { linker.function(named: name) }
+
+    /// A table slot for `module`'s own export `name` (`WasmSideModuleLinker.tableSlot`).
+    public func tableSlot(for name: String, in module: LoadedModule) throws -> UInt32? {
+        try linker.tableSlot(for: name, in: module)
+    }
 }

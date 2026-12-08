@@ -82,6 +82,15 @@ func iso_hot_platform_command(_ key: UnsafePointer<UInt8>?, _ keyLen: Int32, _ v
 /// bytes); returns its full length, or -1 when the host has none.
 @_extern(wasm, module: "iso_hot", name: "host_value")
 func iso_hot_host_value(_ key: UnsafePointer<UInt8>?, _ keyLen: Int32, _ out: UnsafeMutablePointer<UInt8>?, _ capacity: Int32) -> Int32
+
+/// A feature's frame (`iso_hot_feature_start`): `render_tree`'s, with the
+/// feature's handle.
+@_extern(wasm, module: "iso_hot", name: "render_tree_for")
+func iso_hot_render_tree_for(_ handle: Int32, _ ptr: UnsafePointer<UInt8>?, _ len: Int32)
+
+/// A feature's "render again soon": `schedule_render`'s, with its handle.
+@_extern(wasm, module: "iso_hot", name: "schedule_render_for")
+func iso_hot_schedule_render_for(_ handle: Int32)
 #else
 // The same imports natively: the host's callbacks (iso_hot_native.h), handed
 // over with `iso_hot_set_host` before `iso_hot_start`. Written once, from
@@ -125,6 +134,10 @@ func iso_hot_host_value(_ key: UnsafePointer<UInt8>?, _ keyLen: Int32, _ out: Un
 /// the draw pass — so every draw/measure hook is a no-op or a rough stub. The
 /// real layout happens natively in the host.
 struct HotHostBridge: HostBridge {
+    /// The feature this root is (`iso_hot_feature_start`); 0 for the app's
+    /// own root, whose calls go through the handle-less imports.
+    var feature: Int32 = 0
+
     // Not consulted under SwiftUIRenderer (the host measures/lays out); a
     // coarse estimate keeps any incidental caller from dividing by zero.
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
@@ -153,7 +166,12 @@ struct HotHostBridge: HostBridge {
         MainActor.assumeIsolated { Runtime.shared.inlineImages[source] = bytes }
     }
 
-    func scheduleRender() { iso_hot_schedule_render() }
+    func scheduleRender() {
+        #if os(WASI)
+        if feature != 0 { return iso_hot_schedule_render_for(feature) }
+        #endif
+        iso_hot_schedule_render()
+    }
 
     // The platform channel (the clipboard, opening a URL, …) and the values
     // a host holds (the clipboard's text): the host's own.
@@ -219,6 +237,7 @@ public func iso_hot_start(_ width: Double, _ height: Double) {
         // bridge links IsomerNetworkHost on the slim SwiftUI too).
         installInjectedNetworkHosts()
         installInjectedSecureStore()
+        _injectedHostsInstalled = true
         #endif
         if Runtime.shared.host == nil {
             _ = _hot_application_main(0, nil)
@@ -249,6 +268,12 @@ public func iso_hot_render() {
 public func iso_hot_render_pending() {
     MainActor.assumeIsolated {
         if Runtime.shared.wantsFrame { Runtime.shared.renderFrame() }
+        #if os(WASI)
+        // And each feature's root that has something to draw.
+        for (_, root) in _featureRoots.sorted(by: { $0.key < $1.key }) where root.wantsFrame {
+            Runtime.run(in: root) { root.renderFrame() }
+        }
+        #endif
     }
 }
 
@@ -363,3 +388,121 @@ private func _hotString(_ ptr: UnsafePointer<UInt8>?, _ len: Int32) -> String {
     guard let ptr, len > 0 else { return "" }
     return String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
 }
+
+// MARK: - Features: a root each (docs/roadmap.md, "a root per feature")
+
+#if os(WASI)
+// Several features in one runtime instance, each its own SwiftUI root and
+// side module: a page a host shows beside, over or after others (a push, a
+// sheet). `iso_hot_feature_start` makes a feature's root and runs its
+// side module's entry in it; the `iso_hot_feature_*` exports act on the
+// root a handle names, with it current (`Runtime.run(in:)`), and its frames
+// and render requests leave through the `…_for` imports with the handle.
+// The handle-less exports and imports stay the app's own root's (root 0),
+// so a reactor is as it was.
+
+/// The features' roots, by handle.
+nonisolated(unsafe) var _featureRoots: [Int32: Runtime] = [:]
+nonisolated(unsafe) private var _nextFeature: Int32 = 1
+/// Whether the injected network hosts and secure store are installed
+/// (iso_hot_start installs them; the first feature does, where it hasn't run).
+nonisolated(unsafe) private var _injectedHostsInstalled = false
+
+/// A feature's entry: its side module's `@main` (`__main_argc_argv`).
+private typealias _FeatureEntry = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
+
+/// Runs `body` with feature `handle`'s root current; nothing for a handle
+/// that isn't running.
+private func _inFeature<T>(_ handle: Int32, _ otherwise: T, _ body: (Runtime) -> T) -> T {
+    guard let root = _featureRoots[handle] else { return otherwise }
+    return Runtime.run(in: root) { body(root) }
+}
+
+/// Starts a feature at `width` × `height` points: a root of its own, its
+/// entry run in it (`entry`: the entry's slot in the function table, which
+/// the host's linker gives a side module's `__main_argc_argv`), its frames
+/// sent under the handle it answers with (0: no entry).
+@_cdecl("iso_hot_feature_start")
+public func iso_hot_feature_start(_ entry: Int32, _ width: Double, _ height: Double) -> Int32 {
+    MainActor.assumeIsolated {
+        guard entry > 0, let address = UnsafeRawPointer(bitPattern: Int(entry)) else { return 0 }
+        #if canImport(IsomerNetworkHost)
+        // Foundation's networking over what the host injected, as
+        // iso_hot_start installs it: a runtime that runs pages alone never
+        // calls that. Once, whichever comes first (installing again would
+        // only wrap the same hosts in new transports).
+        if !_injectedHostsInstalled {
+            installInjectedNetworkHosts()
+            installInjectedSecureStore()
+            _injectedHostsInstalled = true
+        }
+        #endif
+        let handle = _nextFeature
+        _nextFeature += 1
+        let root = Runtime()
+        _featureRoots[handle] = root
+        Runtime.run(in: root) {
+            _ = unsafeBitCast(address, to: _FeatureEntry.self)(0, nil)
+            Renderer.bind(SwiftUIRenderer { bytes in
+                bytes.withUnsafeBufferPointer { iso_hot_render_tree_for(handle, $0.baseAddress, Int32($0.count)) }
+            })
+            root.start(host: HotHostBridge(feature: handle), width: width, height: height)
+        }
+        return handle
+    }
+}
+
+/// Stops feature `handle`: its tasks cancelled and its root let go (what
+/// it kept: its state, subscriptions, frames). Its side module stays
+/// loaded, for the same page opened again.
+@_cdecl("iso_hot_feature_stop")
+public func iso_hot_feature_stop(_ handle: Int32) {
+    MainActor.assumeIsolated {
+        _inFeature(handle, ()) { $0.shutdown() }
+        _featureRoots[handle] = nil
+    }
+}
+
+@_cdecl("iso_hot_feature_render")
+public func iso_hot_feature_render(_ handle: Int32) {
+    MainActor.assumeIsolated { _inFeature(handle, ()) { $0.renderFrame() } }
+}
+
+@_cdecl("iso_hot_feature_resize")
+public func iso_hot_feature_resize(_ handle: Int32, _ width: Double, _ height: Double) {
+    MainActor.assumeIsolated { _inFeature(handle, ()) { $0.resize(width: width, height: height) } }
+}
+
+@_cdecl("iso_hot_feature_set_color_scheme")
+public func iso_hot_feature_set_color_scheme(_ handle: Int32, _ dark: Int32) {
+    MainActor.assumeIsolated { _inFeature(handle, ()) { $0.setSystemColorScheme(dark: dark != 0) } }
+}
+
+@_cdecl("iso_hot_feature_set_size_classes")
+public func iso_hot_feature_set_size_classes(_ handle: Int32, _ horizontal: Int32, _ vertical: Int32) {
+    func sizeClass(_ value: Int32) -> UserInterfaceSizeClass? { value == 1 ? .compact : value == 2 ? .regular : nil }
+    MainActor.assumeIsolated {
+        _inFeature(handle, ()) { $0.setHostSizeClasses(horizontal: sizeClass(horizontal), vertical: sizeClass(vertical)) }
+    }
+}
+
+@_cdecl("iso_hot_feature_event")
+public func iso_hot_feature_event(
+    _ handle: Int32, _ idPtr: UnsafePointer<UInt8>?, _ idLen: Int32,
+    _ valPtr: UnsafePointer<UInt8>?, _ valLen: Int32
+) {
+    let id = _hotString(idPtr, idLen)
+    let value = _hotString(valPtr, valLen)
+    MainActor.assumeIsolated { _inFeature(handle, ()) { $0.hostViewEvent(id: id, value: value) } }
+}
+
+@_cdecl("iso_hot_feature_key_event")
+public func iso_hot_feature_key_event(
+    _ handle: Int32, _ idPtr: UnsafePointer<UInt8>?, _ idLen: Int32,
+    _ valPtr: UnsafePointer<UInt8>?, _ valLen: Int32
+) -> Int32 {
+    let id = _hotString(idPtr, idLen)
+    let value = _hotString(valPtr, valLen)
+    return MainActor.assumeIsolated { _inFeature(handle, 0) { $0.keyPressEvent(id: id, value: value) ? 1 : 0 } }
+}
+#endif
