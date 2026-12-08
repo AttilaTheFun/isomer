@@ -115,10 +115,15 @@ that draws from two threads at once isn't supported yet.
 
 ## Checked
 
-`//metal/cpp/tests:gles_metal_cpp_check` (manual: Linux with Mesa's EGL surfaceless
-platform, as `//metal/gles/tests:gles_metal_check`) runs C++ written as it would be
-against metal-cpp (`metal/cpp/tests/Triangle.cpp`):
+C++ written as it would be against metal-cpp (`metal/cpp/tests/Triangle.cpp`):
 - Metal's render check, the left half red over a blue clear, drawn into a texture and
-  read back through `getBytes`;
+  read back through `getBytes` in the command buffer's completed handler;
 - NS::Object's counting: retain, release, an inner pool's drain, `NS::SharedPtr`, and
   a label round-tripped through `NS::String`.
+
+On both backends (manual, as the Swift Metal checks are):
+- OpenGL ES 3.1: `//metal/cpp/tests:gles_metal_cpp_check`, on Linux with Mesa's EGL
+  surfaceless platform (as `//metal/gles/tests:gles_metal_check`);
+- WebGPU: `//metal/tests/web`'s check, which runs the C++ checks before the Swift ones,
+  in headless Chrome (`tools/metal/run_metal_check.js`), its C++ built for
+  wasm32-unknown-wasip1 without exceptions.
