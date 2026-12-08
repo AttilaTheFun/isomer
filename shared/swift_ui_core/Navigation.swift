@@ -2676,3 +2676,4 @@ extension _SafeAreaInsetView: View {}
 extension _ToolbarView: View {}
 extension _ToolbarTitleDisplayModeView: View {}
 extension _BackButtonHiddenView: View {}
+extension _ToolbarVisibilityView: View {}
