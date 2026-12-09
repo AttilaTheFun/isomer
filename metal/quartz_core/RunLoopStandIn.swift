@@ -1,13 +1,15 @@
 // The wasm Swift SDK's Foundation has no RunLoop, which CAMetalDisplayLink's
-// add(to:forMode:) names: the run loop and modes it is used with, so code
-// written for Apple's (`link.add(to: .main, forMode: .default)`) compiles
-// unchanged. On every other platform Foundation's RunLoop is used. Nothing
-// runs a run loop here: the host's display frames drive the link.
+// add(to:forMode:) and remove(from:forMode:) name: just what those take, so
+// code written for Apple's (`link.add(to: .main, forMode: .default)`)
+// compiles unchanged. Nothing here runs a run loop or keeps timers (the
+// host's display frames drive the link). On every other platform
+// Foundation's RunLoop is used. It moves into the SDK's Foundation at its
+// next release, and goes from here in the same change (docs/open_items.md),
+// so that there is never a RunLoop in both.
 
 #if os(WASI)
 public final class RunLoop {
     public static let main = RunLoop()
-    public static var current: RunLoop { main }
 
     private init() {}
 
