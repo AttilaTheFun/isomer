@@ -2,8 +2,10 @@
 // canvas, loads the check's reactor (bytes the driver put in
 // window.__metalCheckWasm), connects them, then drives each step and checks
 // what the reactor says it saw. Lines go to window.__metalCheck for the
-// driver (tools/metal/run_metal_check.js), which also freezes the page when
-// asked (window.__metalCheck.request = "freeze": another tab in front for a second).
+// driver (tools/metal/run_metal_check.js), which also acts on the page when
+// asked (window.__metalCheck.request): "freeze" (another tab in front for a
+// second), "scale:2" (devicePixelRatio 2), "moves:x,y" (a real mouse drag of
+// eight moves from x,y).
 import { load } from "./surface_check_web.js";
 // @ts-ignore: plain JavaScript (esbuild bundles it; nothing typechecks here).
 import { createIsomerMetalHost } from "./isomer_metal_webgpu.js";
@@ -12,20 +14,23 @@ const w = window as any;
 const check: { lines: string[]; done: boolean; request?: string } = (w.__metalCheck = { lines: [], done: false });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const expect = (ok: boolean, what: string) => check.lines.push(`${ok ? "ok" : "FAIL"} ${what}`);
+async function ask(request: string) {
+  check.request = request;
+  while (check.request !== "resumed") await sleep(20);
+  check.request = undefined;
+}
 
+// Sized by CSS alone: its backing store follows.
 const canvas = document.createElement("canvas");
 canvas.style.width = "80px";
 canvas.style.height = "60px";
-canvas.width = 160;
-canvas.height = 120;
+canvas.style.display = "block";
+document.body.style.margin = "0";
 document.body.appendChild(canvas);
 
 function dispatch(type: string, init: any) {
-  const rect = canvas.getBoundingClientRect();
   const Event = type === "wheel" ? WheelEvent : PointerEvent;
-  canvas.dispatchEvent(new Event(type, {
-    bubbles: true, cancelable: true, clientX: rect.left + init.x, clientY: rect.top + init.y, ...init,
-  }));
+  canvas.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, ...init }));
 }
 
 (async () => {
@@ -44,8 +49,7 @@ function dispatch(type: string, init: any) {
     const second = document.createElement("canvas");
     second.style.width = "64px";
     second.style.height = "48px";
-    second.width = 64;
-    second.height = 48;
+    second.style.display = "block";
     document.body.appendChild(second);
     const secondID = host.addSurface(second);
     const cppStarted = bridge.surfaceCheckCppStart(secondID);
@@ -55,10 +59,13 @@ function dispatch(type: string, init: any) {
     const fps = Number(s.frames);
     expect(fps >= 20, `display link: ${fps} frames in a second`);
     expect(s.timestampsIncrease === "true", "display link: target timestamps increase");
+    const skew = Number(s.clockSkew);
+    expect(skew > -0.005 && skew < 0.1, `targetTimestamp and CACurrentMediaTime are one clock (target is ${skew} s ahead)`);
     expect(s.secondDrawableNil === "true", "a second nextDrawable in one frame is nil");
-    expect(s.drawableSize === "160x120", `drawableSize is the canvas's backing store (${s.drawableSize})`);
-    expect(s.bounds === "80x60", `bounds are its CSS size (${s.bounds})`);
-    expect(Number(s.scale) === (window.devicePixelRatio || 1), `contentsScale is devicePixelRatio (${s.scale})`);
+    expect(bridge.surfaceCheckDrawableLater() === "drawable", "a drawable is free again in a later task");
+    expect(s.drawableSize === "80x60", `the backing store follows the CSS size (${s.drawableSize}), none set by hand`);
+    expect(s.bounds === "80x60", `bounds are the content box (${s.bounds})`);
+    expect(Number(s.scale) === 1, `contentsScale is devicePixelRatio (${s.scale})`);
 
     const cpp = Object.fromEntries((bridge.surfaceCheckCppState() as string).split(" ").map((p: string) => p.split("=")));
     expect(Number(cpp.frames) >= 20, `C++: ${cpp.frames} frames drawn and presented in a second`);
@@ -71,55 +78,98 @@ function dispatch(type: string, init: any) {
       expect(after.includes("events=1") && after.endsWith("last=pointer 0 5,6"), `C++: its surface's input (${after})`);
     }
     bridge.surfaceCheckCppStop();
+    host.removeSurface(secondID);
+    second.remove();
 
-    // Input: a mouse press and drag, a touch, a pinch's ctrl+wheel.
-    dispatch("pointerdown", { x: 10, y: 20, pointerId: 1, pointerType: "mouse", buttons: 1, isPrimary: true });
-    dispatch("pointermove", { x: 15, y: 25, pointerId: 1, pointerType: "mouse", buttons: 1 });
-    dispatch("pointerup", { x: 15, y: 25, pointerId: 1, pointerType: "mouse", buttons: 0 });
-    dispatch("pointerdown", { x: 40, y: 30, pointerId: 7, pointerType: "touch", buttons: 1, shiftKey: true });
-    dispatch("pointerup", { x: 40, y: 30, pointerId: 7, pointerType: "touch", buttons: 0 });
-    dispatch("wheel", { x: 20, y: 20, deltaX: 0, deltaY: -3, ctrlKey: true });
+    // devicePixelRatio 2 (a zoom, another screen): the scale and the
+    // backing store follow.
+    await ask("scale:2");
+    await sleep(300);
     s = state();
-    const events = s.events.split("; ");
-    expect(events[0] === "pointer began 1 10,20 mouse b1 m0", `pointer began: ${events[0]}`);
-    expect(events[1] === "pointer moved 1 15,25 mouse b1 m0", `pointer moved: ${events[1]}`);
-    expect(events[2] === "pointer ended 1 15,25 mouse b0 m0", `pointer ended: ${events[2]}`);
-    expect(events[3] === "pointer began 7 40,30 touch b1 m1", `a touch with shift: ${events[3]}`);
-    expect(events[5] === "wheel 0,-3 at 20,20 m2", `a pinch, as ctrl+wheel: ${events[5]}`);
+    expect(Number(s.scale) === 2, `at devicePixelRatio 2, contentsScale is 2 (${s.scale})`);
+    expect(s.drawableSize === "160x120", `and the backing store is the content box in device pixels (${s.drawableSize})`);
 
-    // A resize: the page's canvas larger, then the app's drawable size.
+    // A CSS resize: the backing store follows.
     canvas.style.width = "120px";
     canvas.style.height = "90px";
-    canvas.width = 240;
-    canvas.height = 180;
     await sleep(300);
     s = state();
     expect(s.bounds === "120x90", `after a resize, bounds follow (${s.bounds})`);
-    expect(s.drawableSize === "240x180", `and drawableSize the backing store (${s.drawableSize})`);
-    bridge.surfaceCheckSetDrawableSize(100, 50);
+    expect(s.drawableSize === "240x180", `and the backing store (${s.drawableSize})`);
+
+    // drawableSize set between a frame's nextDrawable and its commit: that
+    // frame's drawable keeps its size, the next frame's has the new one.
+    bridge.surfaceCheckResizeInFrame(100, 50);
+    await sleep(300);
+    s = state();
+    expect(s.resizeWidths === "240,100", `a size set mid-frame applies from the next frame (widths ${s.resizeWidths})`);
     expect(canvas.width === 100 && canvas.height === 50, `setting drawableSize sets the backing store (${canvas.width}x${canvas.height})`);
+    // The app's size from then on: a CSS resize no longer changes it.
+    canvas.style.width = "140px";
+    await sleep(300);
+    s = state();
+    expect(canvas.width === 100 && s.bounds === "140x90", `once the app sets it, a CSS resize changes bounds only (${canvas.width}, ${s.bounds})`);
+
+    // A drawable kept past its frame and presented later: refused.
+    const staleBefore = host.staleDrawables;
+    bridge.surfaceCheckPresentStale();
+    expect(host.staleDrawables === staleBefore + 1, `a drawable used after its frame's task is refused (${host.staleDrawables - staleBefore})`);
+
+    // Input on a bordered, padded, scaled canvas: points from the content
+    // box, in the canvas's own coordinates.
+    canvas.style.border = "3px solid black";
+    canvas.style.padding = "5px";
+    canvas.style.transformOrigin = "0 0";
+    canvas.style.transform = "scale(1.5)";
+    await sleep(100);
+    const rect = canvas.getBoundingClientRect();
+    const at = (x: number, y: number) => ({ clientX: rect.left + (3 + 5 + x) * 1.5, clientY: rect.top + (3 + 5 + y) * 1.5 });
+    dispatch("pointerdown", { ...at(10, 20), pointerId: 1, pointerType: "mouse", buttons: 1, isPrimary: true });
+    dispatch("pointermove", { ...at(15, 25), pointerId: 1, pointerType: "mouse", buttons: 1 });
+    dispatch("pointerup", { ...at(15, 25), pointerId: 1, pointerType: "mouse", buttons: 0 });
+    dispatch("pointerdown", { ...at(40, 30), pointerId: 7, pointerType: "touch", buttons: 1, shiftKey: true });
+    dispatch("pointerup", { ...at(40, 30), pointerId: 7, pointerType: "touch", buttons: 0 });
+    dispatch("wheel", { ...at(20, 20), deltaX: 0, deltaY: -3, ctrlKey: true });
+    s = state();
+    let events = s.events.split("; ");
+    expect(events[0] === "pointer began 1 10,20 mouse b1 m0 c1", `pointer began, in content-box points: ${events[0]}`);
+    expect(events[1] === "pointer moved 1 15,25 mouse b1 m0 c1", `pointer moved: ${events[1]}`);
+    expect(events[2] === "pointer ended 1 15,25 mouse b0 m0 c1", `pointer ended: ${events[2]}`);
+    expect(events[3] === "pointer began 7 40,30 touch b1 m1 c1", `a touch with shift: ${events[3]}`);
+    expect(events[5] === "wheel 0,-3 at 20,20 m2", `a pinch, as ctrl+wheel: ${events[5]}`);
+
+    // A real mouse drag (the browser's own events): each move's coalesced
+    // count, which together are the moves made.
+    const before = events.length;
+    const start = at(30, 30);
+    await ask(`moves:${start.clientX},${start.clientY}`);
+    await sleep(200);
+    events = state().events.split("; ").slice(before);
+    const moves = events.filter((e) => e.startsWith("pointer moved") && e.includes(" b1 "));
+    const coalesced = moves.reduce((sum, e) => sum + Number(e.split(" c")[1]), 0);
+    expect(moves.length >= 1 && coalesced === 8, `eight moves, as ${moves.length} events whose coalesced counts add up to ${coalesced}`);
 
     // Paused: no frames; resumed: frames again.
     bridge.surfaceCheckPause(true);
     await sleep(100);
-    let before = frames();
+    let count = frames();
     await sleep(400);
-    expect(frames() - before <= 1, `paused: ${frames() - before} frames in 400 ms`);
+    expect(frames() - count <= 1, `paused: ${frames() - count} frames in 400 ms`);
     bridge.surfaceCheckPause(false);
-    before = frames();
+    count = frames();
     await sleep(400);
-    expect(frames() - before >= 5, `resumed: ${frames() - before} frames in 400 ms`);
+    expect(frames() - count >= 5, `resumed: ${frames() - count} frames in 400 ms`);
 
     // A frame rate asked for: at most 30 a second.
     bridge.surfaceCheckRate(30);
-    before = frames();
+    count = frames();
     await sleep(1000);
-    const capped = frames() - before;
-    expect(capped <= 33 && (fps < 45 || capped < fps * 0.75), `at most 30 a second: ${capped} (the display gives ${fps})`);
+    const capped = frames() - count;
+    expect(capped >= 26 && capped <= 33, `at most 30 a second: ${capped} (the display gives ${fps})`);
     bridge.surfaceCheckRate(0);
 
-    // A hidden page (the driver puts another tab in front for a second): no
-    // frames while hidden, none made up after, and frames again.
+    // A hidden page (another tab in front for a second): no frames while
+    // hidden, none made up after, and frames again.
     await sleep(300);
     let atHidden = -1, atShown = -1;
     const onVisibility = () => {
@@ -127,8 +177,7 @@ function dispatch(type: string, init: any) {
       else if (atHidden >= 0 && atShown < 0) atShown = frames();
     };
     document.addEventListener("visibilitychange", onVisibility);
-    check.request = "freeze";
-    while (check.request !== "resumed") await sleep(20);
+    await ask("freeze");
     while (atShown < 0) await sleep(10);
     document.removeEventListener("visibilitychange", onVisibility);
     const resumedAt = frames();
@@ -140,6 +189,10 @@ function dispatch(type: string, init: any) {
     const resumed = frames();
     await sleep(750);
     expect(frames() - resumed >= 10, `and frames come again: ${frames() - resumed} in the 750 ms after`);
+
+    // The surface removed: its input handler goes with it.
+    host.removeSurface(1);
+    expect(!bridge.surfaceCheckHasHandler(), "removeSurface takes the surface's input handler away");
   } catch (error) {
     check.lines.push(`FAIL ${error}`);
   }

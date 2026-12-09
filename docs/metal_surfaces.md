@@ -16,7 +16,9 @@ SwiftUI's `MetalView` is a separate path: it draws inside a SwiftUI scene.
     delegate's `metalDisplayLink(_:needsUpdate:)` once a display frame, with
     a drawable, `targetTimestamp` and `targetPresentationTimestamp`;
     `preferredFrameRateRange`, `isPaused`, `add(to:forMode:)`, `invalidate()`;
-  - `CACurrentMediaTime()`, the clock the timestamps are on.
+  - `CACurrentMediaTime()`, the clock the timestamps are on: monotonic (on
+    the web, `performance.now()`, as WASI's monotonic clock is there; the
+    realtime clock stays the epoch's).
 - **IsomerSurfaceInput** (`//shared/isomer_surface_input`), Isomer's own,
   since Apple's platforms have UIKit's and AppKit's events instead: a
   surface's pointer and wheel events, to the handler set with
@@ -55,22 +57,34 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
 - **Frames:** `requestAnimationFrame`, one asked for at a time while a
   display link of the surface is added and not paused. A hidden page gets
   none, and none are made up when it is shown again.
-  `preferredFrameRateRange.maximum` skips frames to stay under it.
+  `preferredFrameRateRange.maximum` paces them by the time accumulated
+  against its period, so 30 a second comes out as 30 on a 60, 75, 120 or
+  144 Hz display (a gap of more than a quarter second starts over). An added
+  link is kept until `invalidate()`, as the run loop keeps Apple's; once
+  invalidated it can't be added again.
 - **Drawables:** one a task. A canvas's current texture is the task's; the
-  next comes once the browser has presented it, when the task ends.
+  next comes once the browser has presented it, when the task ends. A
+  drawable used after its frame's task (kept for later) is refused: it
+  draws into a texture no one sees, with a warning on the console, and is
+  never bound to a later frame's texture.
 - **Size and scale:**
+  - `bounds` is the canvas's content box (inside its border and padding),
+    in CSS pixels;
+  - `contentsScale` is `devicePixelRatio`, watched through a `resolution`
+    media query, so a zoom or another screen changes it;
   - `drawableSize` is the canvas's backing store (`canvas.width` and
-    `height`), and setting it sets them;
-  - `bounds` is its CSS size;
-  - `contentsScale` is `devicePixelRatio`.
-
-  A ResizeObserver tells the layer when they change; the app reads them at
-  its next update and sets `drawableSize` itself, as with a CAMetalLayer.
+    `height`). Until the app sets it, it follows the content box in device
+    pixels (a ResizeObserver's `devicePixelContentBoxSize`, or the content
+    box times `devicePixelRatio` where that is missing); once the app sets
+    it, it is the app's. A size set while a frame's drawable is out
+    applies from the next frame.
 - **Input:** while the surface has a handler, the canvas takes its pointer
   and wheel events, and its touches (`touch-action: none`), rather than
-  scroll the page. Locations are in points from the canvas's top left.
-  Moves come as the browser coalesces them, one a frame, with how many each
-  stands for. A trackpad's pinch is a wheel with `.control` held.
+  scroll the page. Locations are in points from the top left of the
+  canvas's content box (inside its border and padding, before any CSS
+  transform). Moves come as the browser coalesces them, one a frame, with
+  how many each stands for. A trackpad's pinch is a wheel with `.control`
+  held.
 
 ## Where it differs from Apple's
 
@@ -80,9 +94,6 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
   once and the frame is skipped; `allowsNextDrawableTimeout` changes
   nothing. Debug builds log it once a layer, the first time, so code
   written for Apple's waiting learns why its frames are skipped.
-- **`drawableSize` isn't changed for the app** when the surface is resized,
-  as with a CAMetalLayer of Apple's (MTKView's `autoResizeDrawable` is
-  MetalKit's, and not here).
 - **`CALayer`** has only what a Metal surface reads: no layer tree,
   animation or transactions.
 
@@ -90,13 +101,22 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
 
 `//metal/tests/surface_web` in headless Chrome (`tools/metal/run_metal_check.js`
 with the bundle and the reactor):
-- a display link's frames, their timestamps increasing, and a second
-  `nextDrawable` in a frame nil;
-- `drawableSize`, `bounds` and `contentsScale` as the canvas has them, after
-  a resize too, and `drawableSize` set by the app;
-- a mouse's press, drag and release, a touch with shift, and a pinch's
-  ctrl+wheel, each as the handler got it;
+- a display link's frames, their timestamps increasing and on
+  `CACurrentMediaTime()`'s clock, a second `nextDrawable` in a frame nil,
+  one in a later task free again, and a drawable kept past its frame
+  refused;
+- a canvas sized by CSS alone: `drawableSize` following its content box, at
+  `devicePixelRatio` 1 and 2 and after a resize; a size the app sets
+  mid-frame applying from the next frame, and kept through a resize;
+- on a bordered, padded, scaled canvas, a mouse's press, drag and release,
+  a touch with shift, and a pinch's ctrl+wheel, each as the handler got
+  it; a real drag's eight moves as the coalesced counts of its events;
 - paused, no frames; resumed, frames again; at most 30 a second when asked;
 - a page hidden for a second (another tab in front): no frames meanwhile, no
   burst of them when it's shown again, and frames at the display's rate
-  after.
+  after;
+- `removeSurface` taking the surface's input handler away.
+
+`//metal/quartz_core/tests` checks the frame rate pacing with a fake
+clock: 30 a second at 60, 75, 120 and 144 Hz, 60 at 144 Hz, none skipped
+when the maximum is the display's or above.

@@ -3,9 +3,12 @@
 // and prints what it reported; exits 1 on a FAIL line or no "done". No
 // server: the reactor's bytes and the bundle go to an empty file:// page (a
 // secure context, as WebGPU requires) over the DevTools protocol. A page
-// that sets window.__metalCheck.request = "freeze" is hidden for a second
-// (another tab in front) and then told "resumed". CHROME names another
-// Chrome (Linux's), CHROME_FLAGS adds flags (SwiftShader's WebGPU).
+// asks for something by setting window.__metalCheck.request, and is told
+// "resumed" once it is done: "freeze" hides it for a second (another tab in
+// front), "scale:N" emulates devicePixelRatio N, "moves:x,y" drags the
+// mouse from x,y by eight moves (the browser's own input events). CHROME
+// names another Chrome (Linux's), CHROME_FLAGS adds flags (SwiftShader's
+// WebGPU).
 const { spawn } = require("child_process");
 const fs = require("fs");
 const [bundlePath, wasmPath, waitSeconds = "30"] = process.argv.slice(2);
@@ -46,6 +49,23 @@ const finish = (code) => { proc.kill(); try { fs.rmSync(profile, { recursive: tr
     const r = await send("Runtime.evaluate", { expression: "JSON.stringify(window.__metalCheck)", returnByValue: true });
     state = JSON.parse(r.result.result.value || "null");
     if (state?.done) break;
+    if (state?.request?.startsWith("scale:")) {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width: 0, height: 0, mobile: false, deviceScaleFactor: Number(state.request.slice(6)),
+      });
+      await send("Runtime.evaluate", { expression: "window.__metalCheck.request = 'resumed'; 0" });
+    }
+    if (state?.request?.startsWith("moves:")) {
+      const [x, y] = state.request.slice(6).split(",").map(Number);
+      const mouse = (type, dx, buttons) => send("Input.dispatchMouseEvent", {
+        type, x: x + dx, y: y + dx, button: "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1,
+      });
+      await mouse("mouseMoved", 0, 0);
+      await mouse("mousePressed", 0, 1);
+      for (let i = 1; i <= 8; i++) await mouse("mouseMoved", i * 2, 1);
+      await mouse("mouseReleased", 16, 0);
+      await send("Runtime.evaluate", { expression: "window.__metalCheck.request = 'resumed'; 0" });
+    }
     if (state?.request === "freeze") {
       // Hidden for a second: another tab in front, then this one again (a
       // frozen page's lifecycle, set by CDP, stays hidden when resumed).

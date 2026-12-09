@@ -1,12 +1,14 @@
 // QuartzCore's surface on a page's canvas, end to end (P8, step 1): a
-// CAMetalDisplayLink's frames drawn to the canvas, a second drawable in a
-// frame refused, the canvas's size and scale, IsomerSurfaceInput's pointer
-// and wheel events, a resize, a pause, a frame rate asked for, and a hidden
-// page shown again without a burst; and C++ on a second canvas, through
-// metal-cpp's CA::MetalLayer and Isomer's display link and input (P8, step
-// 2). The page (app.ts) drives it and checks what
-// `surfaceCheckState` says; tools/metal/run_metal_check.js runs the page in
-// headless Chrome.
+// CAMetalDisplayLink's frames drawn to the canvas on CACurrentMediaTime's
+// clock, a second drawable in a frame refused and one kept past its frame
+// too, the canvas's size and scale (followed until the app sets a size, and
+// a size set mid-frame applied from the next), IsomerSurfaceInput's pointer
+// and wheel events with their coalesced counts, a pause, a frame rate asked
+// for, a hidden page shown again without a burst, and the handler gone with
+// its surface; and C++ on a second canvas, through metal-cpp's
+// CA::MetalLayer and Isomer's display link and input (P8, step 2). The
+// page (app.ts) drives it and checks what `surfaceCheckState` says;
+// tools/metal/run_metal_check.js runs the page in headless Chrome.
 
 import Foundation
 import IsomerFFI
@@ -26,6 +28,16 @@ private final class Checker: NSObject, CAMetalDisplayLinkDelegate {
     var lastTimestamp: Double = -1
     var secondDrawableNil: Bool?
     var events: [String] = []
+    /// targetTimestamp less CACurrentMediaTime() at the last frame: small
+    /// and positive when both are on one clock.
+    var clockSkew: Double = .nan
+    /// The last frame's drawable, kept past its task (to see it refused).
+    var kept: (any CAMetalDrawable)?
+    /// A drawableSize to set in the next frame, between nextDrawable and
+    /// commit; then the texture widths of that frame and the one after.
+    var resizeInFrame: CGSize?
+    var resizeWidths: [Int] = []
+    var watchResizeFrames = 0
 
     init(layer: CAMetalLayer, queue: any MTLCommandQueue) {
         self.layer = layer
@@ -36,7 +48,19 @@ private final class Checker: NSObject, CAMetalDisplayLinkDelegate {
         frames += 1
         if update.targetTimestamp <= lastTimestamp { timestampsIncrease = false }
         lastTimestamp = update.targetTimestamp
+        clockSkew = update.targetTimestamp - CACurrentMediaTime()
         if secondDrawableNil == nil { secondDrawableNil = layer.nextDrawable() == nil }
+        kept = update.drawable
+        if watchResizeFrames > 0 {
+            resizeWidths.append(update.drawable.texture.width)
+            watchResizeFrames -= 1
+        }
+        if let size = resizeInFrame {
+            resizeInFrame = nil
+            layer.drawableSize = size
+            watchResizeFrames = 1
+            resizeWidths = [update.drawable.texture.width]
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = update.drawable.texture
         pass.colorAttachments[0].loadAction = .clear
@@ -67,10 +91,11 @@ public func surfaceCheckStart() -> String {
     made.link = link
     IsomerSurfaceInput.setHandler(surface: 1) { event in
         switch event {
-        case .pointer(let phase, let id, let x, let y, let kind, let buttons, _, let modifiers, _):
-            made.events.append("pointer \(phase) \(id) \(Int(x)),\(Int(y)) \(kind) b\(buttons) m\(modifiers.rawValue)")
+        case .pointer(let phase, let id, let x, let y, let kind, let buttons, _, let modifiers, let coalesced):
+            made.events.append(
+                "pointer \(phase) \(id) \(Int(x.rounded())),\(Int(y.rounded())) \(kind) b\(buttons) m\(modifiers.rawValue) c\(coalesced)")
         case .wheel(let dx, let dy, let x, let y, let modifiers):
-            made.events.append("wheel \(Int(dx)),\(Int(dy)) at \(Int(x)),\(Int(y)) m\(modifiers.rawValue)")
+            made.events.append("wheel \(Int(dx.rounded())),\(Int(dy.rounded())) at \(Int(x.rounded())),\(Int(y.rounded())) m\(modifiers.rawValue)")
         }
     }
     return "started"
@@ -89,7 +114,55 @@ public func surfaceCheckState() -> String {
         "bounds=\(Int(bounds.width))x\(Int(bounds.height))",
         "scale=\(checker.layer.contentsScale)",
         "events=\(checker.events.joined(separator: "; "))",
+        "clockSkew=\(checker.clockSkew)",
+        "resizeWidths=\(checker.resizeWidths.map(String.init).joined(separator: ","))",
     ].joined(separator: "\n")
+}
+
+/// In a task of its own (not a frame's): whether a drawable is free again
+/// ("drawable", presented at once) or not ("nil").
+@ExportedFunction
+public func surfaceCheckDrawableLater() -> String {
+    guard let checker, let drawable = checker.layer.nextDrawable() else { return "nil" }
+    present(drawable, checker.queue)
+    return "drawable"
+}
+
+/// Renders into the last frame's drawable in a later task and presents it:
+/// the page refuses it (its staleDrawables count goes up).
+@ExportedFunction
+public func surfaceCheckPresentStale() -> String {
+    guard let checker, let drawable = checker.kept else { return "none kept" }
+    present(drawable, checker.queue)
+    return "presented"
+}
+
+/// In the next frame, drawableSize set to width × height between that
+/// frame's nextDrawable and its commit.
+@ExportedFunction
+public func surfaceCheckResizeInFrame(width: Double, height: Double) {
+    checker?.resizeInFrame = CGSize(width: width, height: height)
+}
+
+/// Clears `drawable` and presents it.
+private func present(_ drawable: any CAMetalDrawable, _ queue: any MTLCommandQueue) {
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = drawable.texture
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].storeAction = .store
+    guard let buffer = queue.makeCommandBuffer(), let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else {
+        return
+    }
+    encoder.endEncoding()
+    buffer.present(drawable)
+    buffer.commit()
+}
+
+/// Whether surface 1 still has an input handler (the page's removeSurface
+/// takes it away).
+@ExportedFunction
+public func surfaceCheckHasHandler() -> Bool {
+    IsomerSurfaceInput.hasHandler(surface: 1)
 }
 
 /// C++ on another surface (metal/cpp/tests/SurfaceTriangle.cpp): its

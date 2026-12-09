@@ -67,15 +67,24 @@ open class CAMetalDisplayLink: NSObject {
     }
 
     private var added = false
-    private var lastFrame: CFTimeInterval = -1
+    private var invalidated = false
+    private var pacer = CAFramePacer()
 
     public init(metalLayer: CAMetalLayer) {
         self.metalLayer = metalLayer
         super.init()
     }
 
-    /// Starts the link: frames come on the main thread.
+    /// Starts the link: frames come on the main thread. As on Apple's, the
+    /// run loop keeps it (here, the display registry) until it is removed or
+    /// invalidated; once invalidated it can't be added again.
     open func add(to runloop: RunLoop, forMode mode: RunLoop.Mode) {
+        guard !invalidated else {
+            #if DEBUG
+            print("[QuartzCore] CAMetalDisplayLink.add(to:forMode:) after invalidate(): an invalidated link stays stopped")
+            #endif
+            return
+        }
         added = true
         CADisplayRegistry.register(self)
     }
@@ -87,6 +96,7 @@ open class CAMetalDisplayLink: NSObject {
 
     /// Stops it for good, letting go of its delegate.
     open func invalidate() {
+        invalidated = true
         added = false
         delegate = nil
         CADisplayRegistry.unregister(self)
@@ -100,14 +110,45 @@ open class CAMetalDisplayLink: NSObject {
     /// is free.
     func frame(at timestamp: CFTimeInterval, interval: CFTimeInterval) {
         guard wantsFrames else { return }
-        let maximum = preferredFrameRateRange.maximum
-        if maximum > 0, lastFrame >= 0, timestamp - lastFrame < (1 / Double(maximum)) - interval / 2 { return }
+        guard pacer.shouldFire(at: timestamp, maximum: Double(preferredFrameRateRange.maximum)) else { return }
         metalLayer._refreshMetrics()
         guard let drawable = metalLayer.nextDrawable() else { return }
-        lastFrame = timestamp
         delegate?.metalDisplayLink(self, needsUpdate: Update(
             drawable: drawable, targetTimestamp: timestamp + interval,
             targetPresentationTimestamp: timestamp + interval * Double(max(preferredFrameLatency, 1))))
+    }
+}
+
+/// Which display frames a link with a maximum frame rate takes: each frame
+/// adds the time since the last one to what has built up, and a frame is
+/// taken once that reaches the target period (within half a display frame),
+/// the period then taken off. So 30 a second comes out as 30 at 60, 75, 120
+/// or 144 Hz, from the frames' own timestamps rather than a measured
+/// interval that may not have settled. A gap (a hidden page) starts it over.
+package struct CAFramePacer {
+    private var previous: Double?
+    private var accumulated: Double = 0
+
+    package init() {}
+
+    /// Whether the display frame at `timestamp` (seconds) is taken, for at
+    /// most `maximum` a second (0: every frame).
+    package mutating func shouldFire(at timestamp: Double, maximum: Double) -> Bool {
+        defer { previous = timestamp }
+        guard maximum > 0, let previous else {
+            accumulated = 0
+            return true
+        }
+        let period = 1 / maximum
+        let delta = timestamp - previous
+        accumulated += delta
+        if accumulated > 2 * period || delta > 0.25 {
+            accumulated = 0
+            return true
+        }
+        guard accumulated + delta / 2 >= period else { return false }
+        accumulated -= period
+        return true
     }
 }
 
@@ -132,30 +173,24 @@ package protocol CADisplayHost: AnyObject {
 package enum CADisplayRegistry {
     nonisolated(unsafe) package static var host: (any CADisplayHost)?
 
-    private final class Weak {
-        weak var link: CAMetalDisplayLink?
-        init(_ link: CAMetalDisplayLink) { self.link = link }
-    }
-
-    nonisolated(unsafe) private static var links: [Weak] = []
+    /// The links added and not yet removed or invalidated, held as a run
+    /// loop holds its timers: one made and added without being kept goes on.
+    nonisolated(unsafe) private static var links: [CAMetalDisplayLink] = []
     /// Surfaces with a frame asked for and not yet come.
     nonisolated(unsafe) private static var requested: Set<Int32> = []
     /// The display's frame interval, measured (1/60 s until measured).
     nonisolated(unsafe) private static var interval: CFTimeInterval = 1.0 / 60
     nonisolated(unsafe) private static var lastTimestamp: [Int32: CFTimeInterval] = [:]
 
-    private static var live: [CAMetalDisplayLink] {
-        links.removeAll { $0.link == nil }
-        return links.compactMap(\.link)
-    }
+    private static var live: [CAMetalDisplayLink] { links }
 
     static func register(_ link: CAMetalDisplayLink) {
-        if !live.contains(where: { $0 === link }) { links.append(Weak(link)) }
+        if !links.contains(where: { $0 === link }) { links.append(link) }
         changed(link)
     }
 
     static func unregister(_ link: CAMetalDisplayLink) {
-        links.removeAll { $0.link == nil || $0.link === link }
+        links.removeAll { $0 === link }
     }
 
     /// A link started, unpaused or moved: its surface gets a frame asked for.
