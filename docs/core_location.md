@@ -181,5 +181,6 @@ On the web:
   Permissions API the test plays: an insecure origin, no Geolocation, granted, denied,
   revoked in the settings, continuous updates.
 - `examples/web/location_probe_web_application` in headless Chrome (by hand,
-  `browser_check --geolocation`): with the location allowed and set, the fix is it;
-  without, Chrome's prompt is dismissed and the request is denied.
+  `browser_check --geolocation`, until the page says it is done): with the location
+  allowed and set, the fix is it; without, Chrome's prompt is dismissed and the
+  request is denied.
