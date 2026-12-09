@@ -143,7 +143,9 @@ class HostViewManager(
 
     /** What a ComposeView needs of the views around it (a lifecycle and a
      *  saved-state registry), where the host gives none: an activity that
-     *  isn't a ComponentActivity. Resumed while IsomerView lives. */
+     *  isn't a ComponentActivity. It follows IsomerView: resumed while it is
+     *  attached and resumed, started while paused, and destroyed when it is
+     *  detached, which disposes the compositions and the views they made. */
     private class OverlayOwner : androidx.lifecycle.LifecycleOwner, androidx.savedstate.SavedStateRegistryOwner {
         private val registry = androidx.lifecycle.LifecycleRegistry(this)
         private val controller = androidx.savedstate.SavedStateRegistryController.create(this)
@@ -152,15 +154,50 @@ class HostViewManager(
 
         init {
             controller.performRestore(null)
-            registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+            registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED
+        }
+
+        fun moveTo(state: androidx.lifecycle.Lifecycle.State) {
+            if (registry.currentState != androidx.lifecycle.Lifecycle.State.DESTROYED) registry.currentState = state
         }
     }
 
+    /** Ours, where the host gave the views no owner; null otherwise. */
+    private var overlayOwner: OverlayOwner? = null
+    private var paused = false
+
+    private fun ownerState() =
+        if (paused) androidx.lifecycle.Lifecycle.State.STARTED else androidx.lifecycle.Lifecycle.State.RESUMED
+
     private fun ensureOwners() {
-        if (root.findViewTreeLifecycleOwner() != null) return
+        if (overlayOwner != null || root.findViewTreeLifecycleOwner() != null) return
+        installOwner()
+        // Destroyed with IsomerView's attachment; a new one if it is attached
+        // again (a lifecycle doesn't come back from destroyed).
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                if (overlayOwner == null) installOwner()
+            }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                overlayOwner?.moveTo(androidx.lifecycle.Lifecycle.State.DESTROYED)
+                overlayOwner = null
+            }
+        })
+    }
+
+    private fun installOwner() {
         val owner = OverlayOwner()
+        overlayOwner = owner
         root.setViewTreeLifecycleOwner(owner)
         root.setViewTreeSavedStateRegistryOwner(owner)
+        if (root.isAttachedToWindow) owner.moveTo(ownerState())
+    }
+
+    /** IsomerView's onPause and onResume. */
+    fun setPaused(paused: Boolean) {
+        this.paused = paused
+        overlayOwner?.moveTo(ownerState())
     }
 
     private fun appHostView(

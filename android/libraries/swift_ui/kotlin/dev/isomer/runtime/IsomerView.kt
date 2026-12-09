@@ -33,6 +33,8 @@ class IsomerView(context: Context) : FrameLayout(context) {
     private val surface = MainThreadGLSurface(context, UIRenderer())
     private val textInput = EditText(context)
     private var suppressWatcher = false
+    /** Isomer's controls and the app's host views over the GL surface. */
+    private val hostViews: HostViewManager
 
     init {
         IsomerRuntime.prepare(context)
@@ -68,11 +70,19 @@ class IsomerView(context: Context) : FrameLayout(context) {
         addView(textInput, LayoutParams(dp(200), dp(40)))
 
         NativeBridge.textInput = textInputBridge()
-        NativeBridge.hostViews = HostViewManager(context as Activity, this, surface)
+        hostViews = HostViewManager(context as Activity, this, surface)
+        NativeBridge.hostViews = hostViews
     }
 
-    fun onResume() = surface.onResume()
-    fun onPause() = surface.onPause()
+    fun onResume() {
+        surface.onResume()
+        hostViews.setPaused(false)
+    }
+
+    fun onPause() {
+        hostViews.setPaused(true)
+        surface.onPause()
+    }
 
     /** Route a system back press to the runtime (pop nav / dismiss sheet); calls
      * `onUnhandled` on the UI thread when there's nothing to pop. */
