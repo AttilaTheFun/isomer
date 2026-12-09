@@ -18,6 +18,7 @@ import Synchronization
 @_spi(ExperimentalScheduling) import _Concurrency
 
 #if canImport(SwiftGPU)
+import IsomerMetalGLES
 import SwiftGPU
 import IsomerGPURenderer
 #endif
@@ -220,7 +221,10 @@ final class GLESRendererSurface: SwiftGPURendererSurface {
     private var current: GLESViewSurface? { views[drawing] }
 
     var displayScale: Double { current?.displayScale ?? 1 }
-    var device: GPUDevice { AndroidGL.shared.metal ?? AndroidGL.shared.es2! }
+    var device: GPUDevice {
+        if let metal = AndroidGL.shared.metal { return metal }
+        return AndroidGL.shared.es2!
+    }
     var deviceGeneration: Int { AndroidGL.shared.deviceGeneration }
     var backendName: String { AndroidGL.shared.backendName }
 
