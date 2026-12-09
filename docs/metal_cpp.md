@@ -73,8 +73,10 @@ commandBuffer->addCompletedHandler([target](MTL::CommandBuffer *buffer) {
 commandBuffer->commit();
 ```
 
-`waitUntilScheduled()` returns once the buffer is committed, on every backend. Either
-wait before `commit()` stops the program too. (Swift's Isomer Metal itself returns at
+`waitUntilScheduled()` returns once the buffer is committed, on every backend: Isomer's
+`commit()` hands the buffer's commands to the backend and marks it scheduled before it
+returns, WebGPU's included (only completion comes later there). Either wait before
+`commit()` stops the program too. (Swift's Isomer Metal itself returns at
 once from both on WebGPU, its documented behaviour; this check is the C++ entry's.)
 
 ## Function constants

@@ -92,5 +92,12 @@ for within in android/maven_module apple/module android/module; do
     status=1
   fi
 done
+# isomer_frameworks (frameworks/module) is released with isomer too, at its
+# version, but depends on nothing of isomer's (Apple-only graphs take it).
+frameworks_version=$(sed -n '/^module(/,/^)/s/^[[:space:]]*version = "\([^"]*\)",*$/\1/p' frameworks/module/MODULE.bazel)
+if [ "$frameworks_version" != "$isomer_version" ]; then
+  echo "frameworks/module/MODULE.bazel: its version must be isomer's ($isomer_version), not $frameworks_version" >&2
+  status=1
+fi
 [ "$status" = 0 ] && echo "Every dependency is pinned to a released version."
 exit "$status"

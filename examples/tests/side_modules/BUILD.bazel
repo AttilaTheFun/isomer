@@ -47,6 +47,7 @@ swift_test(
         "TapTargets.swift",
     ],
     data = [
+        ":corpus_side",
         ":storybook_runtime.wasm",
         ":storybook_side",
         "//wasm/example_full_feature:example_full.wasm",

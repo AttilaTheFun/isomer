@@ -22,10 +22,12 @@ mkdir -p "$out"
 BUNDLE=com.LoganShire.IsomerExamples.WebView
 STORY=state.observableobject
 a() { "$adb" -s "$serial" "$@"; }
-# The screen's views (uiautomator's dump), on standard output.
+# The screen's views (uiautomator's dump), on standard output. Kept in
+# /data/local/tmp, the shell's own: /sdcard goes through the media
+# provider, and a Waydroid whose provider has failed refuses it.
 screen() {
-    a shell uiautomator dump /sdcard/webview-ui.xml >/dev/null 2>&1 &&
-        a exec-out cat /sdcard/webview-ui.xml 2>/dev/null
+    a shell uiautomator dump /data/local/tmp/webview-ui.xml >/dev/null 2>&1 &&
+        a exec-out cat /data/local/tmp/webview-ui.xml 2>/dev/null
 }
 # Waits up to $2 seconds for text $1 on the screen; the last dump in $out.
 # The story's view is below its code on the page: until its count is on the
