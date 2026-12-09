@@ -1,9 +1,12 @@
 // CoreLocation over a provider the test installs (IsomerCoreLocation): one
 // fix, continuous updates shared by two managers, distance filters, the
-// authorization prompt, denial, no provider at all, and an app's own
-// provider in place of the platform's.
+// authorization prompt, denial, no provider at all, an app's own provider in
+// place of the platform's, a request cut short (revoked, or its provider
+// replaced), what a replaced provider says, the last location's privacy, and
+// managers used off the main thread.
 
 import CoreLocation
+import Foundation
 import IsomerCoreLocation
 import Testing
 
@@ -32,7 +35,22 @@ final class FakeProvider: IsomerLocationProvider {
         authorizationRequests.append(always)
         guard authorization == .notDetermined else { return }
         authorization = grant
-        IsomerCoreLocation.providerAuthorizationChanged()
+        IsomerCoreLocation.providerAuthorizationChanged(from: self)
+    }
+
+    /// The user (or the system) changes the answer.
+    func change(to status: IsomerLocationAuthorization, reduced: Bool? = nil) {
+        authorization = status
+        if let reduced { reducedAccuracy = reduced }
+        IsomerCoreLocation.providerAuthorizationChanged(from: self)
+    }
+
+    func report(_ fixes: IsomerLocationFix...) {
+        IsomerCoreLocation.providerUpdated(fixes, from: self)
+    }
+
+    func fail(_ failure: IsomerLocationFailure) {
+        IsomerCoreLocation.providerFailed(failure, from: self)
     }
 
     func startUpdates(_ request: IsomerLocationRequest) {
@@ -120,7 +138,7 @@ func settle() async {
         #expect(manager.authorizationStatus == .authorizedWhenInUse)
         #expect(provider.oneShots == [IsomerLocationRequest(desiredAccuracy: 100, distanceFilter: kCLDistanceFilterNone)])
 
-        IsomerCoreLocation.providerUpdated([fix(48.8566, 2.3522)])
+        provider.report(fix(48.8566, 2.3522))
         let delivered = try #require(recorder.locations.first?.first)
         #expect(delivered.coordinate.latitude == 48.8566)
         #expect(delivered.horizontalAccuracy == 5)
@@ -128,7 +146,7 @@ func settle() async {
         #expect(manager.location?.coordinate.longitude == 2.3522)
 
         // Answered once: a later fix isn't this manager's.
-        IsomerCoreLocation.providerUpdated([fix(48.86, 2.35)])
+        provider.report(fix(48.86, 2.35))
         #expect(recorder.locations.count == 1)
         #expect(!provider.isUpdating)
     }
@@ -150,9 +168,9 @@ func settle() async {
         #expect(provider.started.last == IsomerLocationRequest(desiredAccuracy: kCLLocationAccuracyBest, distanceFilter: kCLDistanceFilterNone))
 
         // ~111 m apart (a thousandth of a degree of latitude), then ~2.2 km.
-        IsomerCoreLocation.providerUpdated([fix(51.500, -0.12)])
-        IsomerCoreLocation.providerUpdated([fix(51.501, -0.12)])
-        IsomerCoreLocation.providerUpdated([fix(51.521, -0.12)])
+        provider.report(fix(51.500, -0.12))
+        provider.report(fix(51.501, -0.12))
+        provider.report(fix(51.521, -0.12))
         #expect(fineRecorder.locations.count == 3)
         #expect(coarseRecorder.locations.flatMap { $0 }.map(\.coordinate.latitude) == [51.500, 51.521])
 
@@ -200,18 +218,183 @@ func settle() async {
         manager.stopUpdatingLocation()
     }
 
-    @Test func thePlatformsProviderIsMadeWhenFirstNeeded() async {
+    @Test func thePlatformsProviderIsMadeOnceAsTheRuntimeSetsIt() async {
         var made = 0
         let platform = FakeProvider(authorization: .authorizedWhenInUse)
         IsomerCoreLocation.platformProvider = {
             made += 1
             return platform
         }
-        #expect(made == 0)
-        #expect(CLLocationManager.locationServicesEnabled())
         #expect(made == 1)
+        #expect(IsomerCoreLocation.snapshot().authorization == .authorizedWhenInUse)
+        #expect(CLLocationManager.locationServicesEnabled())
         _ = CLLocationManager().authorizationStatus
         #expect(made == 1)
+    }
+
+    @Test func anAppsOwnProviderInstalledFirstMeansThePlatformsIsNeverMade() async {
+        IsomerCoreLocation.install(FakeProvider(authorization: .authorizedAlways))
+        var made = 0
+        IsomerCoreLocation.platformProvider = {
+            made += 1
+            return FakeProvider(authorization: .denied)
+        }
+        #expect(made == 0)
+        #expect(CLLocationManager().authorizationStatus == .authorizedAlways)
+    }
+
+    // MARK: A request cut short
+
+    @Test func revokedWhileAFixIsAskedForFailsWithDeniedAndClearsIt() async {
+        let provider = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(provider)
+        let manager = CLLocationManager()
+        let recorder = Recorder()
+        manager.delegate = recorder
+        manager.requestLocation()
+        #expect(provider.oneShots.count == 1)
+        provider.change(to: .denied)
+        #expect(recorder.errors.map(\.code) == [.denied])
+        // Allowed again: a new request reaches the provider (none is left
+        // waiting on the one that never came).
+        provider.change(to: .authorizedWhenInUse)
+        manager.requestLocation()
+        #expect(provider.oneShots.count == 2)
+        provider.report(fix(1, 2))
+        #expect(recorder.locations.count == 1)
+    }
+
+    @Test func revokedToNotDeterminedAlsoFailsTheWaitingRequest() async {
+        // The web's permission reset to "ask" while a fix was on its way.
+        let provider = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(provider)
+        let manager = CLLocationManager()
+        let recorder = Recorder()
+        manager.delegate = recorder
+        manager.requestLocation()
+        provider.change(to: .notDetermined)
+        #expect(recorder.errors.map(\.code) == [.denied])
+        provider.change(to: .authorizedWhenInUse)
+        manager.requestLocation()
+        #expect(provider.oneShots.count == 2)
+    }
+
+    @Test func aProviderReplacedWhileAFixIsAskedForFailsItWithDenied() async {
+        let first = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(first)
+        let manager = CLLocationManager()
+        let recorder = Recorder()
+        manager.delegate = recorder
+        manager.requestLocation()
+        #expect(first.oneShots.count == 1)
+        let second = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(second)
+        #expect(recorder.errors.map(\.code) == [.denied])
+        #expect(second.oneShots.isEmpty)
+        manager.requestLocation()
+        #expect(second.oneShots.count == 1)
+    }
+
+    @Test func aReplacedProviderIsNotHeard() async {
+        let old = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(old)
+        let manager = CLLocationManager()
+        let recorder = Recorder()
+        manager.delegate = recorder
+        manager.startUpdatingLocation()
+        let new = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(new)
+        #expect(new.isUpdating, "updates go on with the new provider")
+        await settle()
+        let changes = recorder.authorizationChanges
+        old.report(fix(10, 10))
+        old.fail(.denied)
+        old.change(to: .denied)
+        #expect(recorder.locations.isEmpty)
+        #expect(recorder.errors.isEmpty)
+        #expect(recorder.authorizationChanges == changes)
+        #expect(manager.location == nil)
+        #expect(new.isUpdating)
+        new.report(fix(20, 20))
+        #expect(recorder.locations.flatMap { $0 }.map(\.coordinate.latitude) == [20])
+        manager.stopUpdatingLocation()
+    }
+
+    // MARK: The last location
+
+    @Test func theLastLocationGoesWhenAccessIsDeniedOrRestricted() async {
+        for status in [IsomerLocationAuthorization.denied, .restricted] {
+            IsomerCoreLocation.reset()
+            let provider = FakeProvider(authorization: .authorizedWhenInUse)
+            IsomerCoreLocation.install(provider)
+            let manager = CLLocationManager()
+            manager.requestLocation()
+            provider.report(fix(48.8566, 2.3522))
+            #expect(manager.location != nil)
+            provider.change(to: status)
+            #expect(manager.location == nil, "kept after \(status)")
+            #expect(IsomerCoreLocation.snapshot().lastFix == nil)
+        }
+    }
+
+    @Test func aPreciseLastLocationGoesWhenOnlyAnApproximateOneIsAllowed() async {
+        let provider = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(provider)
+        let manager = CLLocationManager()
+        manager.requestLocation()
+        provider.report(fix(48.8566, 2.3522))
+        provider.change(to: .authorizedWhenInUse, reduced: true)
+        #expect(manager.accuracyAuthorization == .reducedAccuracy)
+        #expect(manager.location == nil)
+        // An approximate fix had while reduced stays through a later change.
+        manager.requestLocation()
+        provider.report(fix(48.86, 2.35, accuracy: 3000))
+        provider.change(to: .authorizedWhenInUse)
+        #expect(manager.location?.horizontalAccuracy == 3000)
+    }
+
+    // MARK: Off the main thread
+
+    @Test func aManagerUsedOffTheMainThreadReadsAndHopsWithoutTrapping() async throws {
+        let provider = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(provider)
+        let primer = CLLocationManager()
+        primer.requestLocation()
+        provider.report(fix(48.8566, 2.3522))
+
+        struct Read: Sendable {
+            var enabled: Bool
+            var status: Int32
+            var reduced: Bool
+            var latitude: Double?
+        }
+        // A thread of its own, not the main one (nor a task's).
+        let read: Read = await withCheckedContinuation { done in
+            let thread = Thread {
+                precondition(!Thread.isMainThread)
+                let manager = CLLocationManager()
+                manager.desiredAccuracy = kCLLocationAccuracyKilometer
+                let read = Read(
+                    enabled: CLLocationManager.locationServicesEnabled(),
+                    status: manager.authorizationStatus.rawValue,
+                    reduced: manager.accuracyAuthorization == .reducedAccuracy,
+                    latitude: manager.location?.coordinate.latitude)
+                manager.requestLocation()
+                manager.startUpdatingLocation()
+                done.resume(returning: read)
+                // Kept until the hops have run.
+                Thread.sleep(forTimeInterval: 0.5)
+                withExtendedLifetime(manager) {}
+            }
+            thread.start()
+        }
+        #expect(read.enabled)
+        #expect(read.status == CLAuthorizationStatus.authorizedWhenInUse.rawValue)
+        #expect(!read.reduced)
+        #expect(read.latitude == 48.8566)
+        // What it asked for reached the provider, on the main thread.
+        await settle()
+        #expect(provider.started.last == IsomerLocationRequest(desiredAccuracy: 1000, distanceFilter: kCLDistanceFilterNone))
     }
 
     @Test func distanceIsAlongTheEarthsSurface() {

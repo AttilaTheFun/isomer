@@ -39,14 +39,19 @@ open class CLLocationManager: NSObject {
     public override init() {
         client = ManagerClient()
         super.init()
+        client.manager = self
         let client = client
-        MainActor.assumeIsolated {
-            client.manager = self
-            IsomerCoreLocation.register(client)
-        }
         // As Apple's, the delegate hears the authorization once the manager
         // is made, on a later turn of the main thread (after it is set).
-        Task { @MainActor in client.authorizationChanged() }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { IsomerCoreLocation.register(client) }
+            Task { @MainActor in client.authorizationChanged() }
+        } else {
+            Task { @MainActor in
+                IsomerCoreLocation.register(client)
+                client.authorizationChanged()
+            }
+        }
     }
 
     deinit {
@@ -54,27 +59,35 @@ open class CLLocationManager: NSObject {
         Task { @MainActor in IsomerCoreLocation.unregister(client) }
     }
 
-    /// Whether the device's location services are on.
+    /// Whether the device's location services are on. From any thread (Apple
+    /// asks apps to call it off the main thread).
     open class func locationServicesEnabled() -> Bool {
-        MainActor.assumeIsolated { IsomerCoreLocation.provider?.servicesEnabled ?? false }
+        read(\.servicesEnabled)
     }
 
     open var authorizationStatus: CLAuthorizationStatus {
-        MainActor.assumeIsolated {
-            guard let provider = IsomerCoreLocation.provider else { return .restricted }
-            return CLAuthorizationStatus(rawValue: provider.authorization.rawValue) ?? .notDetermined
-        }
+        guard let status = Self.read(\.authorization) else { return .restricted }
+        return CLAuthorizationStatus(rawValue: status.rawValue) ?? .notDetermined
     }
 
     open var accuracyAuthorization: CLAccuracyAuthorization {
-        MainActor.assumeIsolated {
-            IsomerCoreLocation.provider?.reducedAccuracy == true ? .reducedAccuracy : .fullAccuracy
-        }
+        Self.read(\.reducedAccuracy) ? .reducedAccuracy : .fullAccuracy
     }
 
     /// The most recent location any manager in the process received.
     open var location: CLLocation? {
-        MainActor.assumeIsolated { IsomerCoreLocation.lastFix.map(CLLocation.init) }
+        Self.read(\.lastFix).map(CLLocation.init)
+    }
+
+    /// The center's state: read live on the main thread, from its snapshot
+    /// (as of its last change) on any other.
+    private static func read<T>(_ field: KeyPath<IsomerLocationSnapshot, T>) -> T {
+        guard Thread.isMainThread else { return IsomerCoreLocation.snapshot()[keyPath: field] }
+        let now = MainActor.assumeIsolated {
+            IsomerCoreLocation.updateSnapshot()
+            return IsomerCoreLocation.snapshot()
+        }
+        return now[keyPath: field]
     }
 
     open func requestWhenInUseAuthorization() {
@@ -99,14 +112,19 @@ open class CLLocationManager: NSObject {
         onMain { $0.stop() }
     }
 
-    /// Runs `work` with the client on the main thread, where a manager is
-    /// used off Apple's platforms.
-    private func onMain(_ work: @MainActor (ManagerClient) -> Void) {
+    /// Runs `work` with the client on the main thread, where the center
+    /// lives: now on the main thread, on its next turn from any other.
+    private func onMain(_ work: @escaping @MainActor @Sendable (ManagerClient) -> Void) {
         let client = client
         let request = IsomerLocationRequest(desiredAccuracy: desiredAccuracy, distanceFilter: distanceFilter)
-        MainActor.assumeIsolated {
+        let run: @MainActor @Sendable () -> Void = {
             client.request = request
             work(client)
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(run)
+        } else {
+            Task { @MainActor in run() }
         }
     }
 }
@@ -115,7 +133,8 @@ open class CLLocationManager: NSObject {
 /// delegate's calls.
 @MainActor
 final class ManagerClient: IsomerLocationClient {
-    weak var manager: CLLocationManager?
+    /// Set once, by the manager's init, before the client is shared.
+    nonisolated(unsafe) weak var manager: CLLocationManager?
     var request = IsomerLocationRequest(desiredAccuracy: kCLLocationAccuracyBest, distanceFilter: kCLDistanceFilterNone)
     private var updating = false
     private var wantsOne = false
