@@ -14,11 +14,15 @@ public final class MetalWindowSurface {
     private var drawable: (any MTLDrawable)?
 
     /// Installs Isomer's Metal on the current GL context (OpenGL ES 3.1),
-    /// its one surface the context's window of `size()` pixels; nil when
-    /// the context is older than OpenGL ES 3.1 or there is no device.
+    /// its surface 1 the context's window of `size()` pixels (in the
+    /// process's registry, GLESSurfaceRegistry.shared, beside any others);
+    /// nil when the context is older than OpenGL ES 3.1 or there is no
+    /// device. Made again for a new context: a new backend, and so a new
+    /// Metal device (MTLCreateSystemDefaultDevice's is the backend's).
     public init?(size: @escaping () -> (width: Int, height: Int)?) {
         guard GLESMetalBackend.isSupported else { return nil }
-        currentMetalBackend = GLESMetalBackend(surfaces: .window(size: size))
+        GLESSurfaceRegistry.shared.set(1, .window(size: size))
+        currentMetalBackend = GLESMetalBackend(surfaces: .registry(.shared))
         guard let device = MetalGPUDevice() else { return nil }
         self.device = device
     }

@@ -587,7 +587,14 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   wantsRender continuation on that path or nav transitions freeze; its GL
   context is current on the main thread, MainThreadGLSurface, since 0.38:
   the runtime is main-actor isolated, and GLSurfaceView's render thread
-  trapped in `MainActor.assumeIsolated`).
+  trapped in `MainActor.assumeIsolated`; that context is the process's one,
+  IsomerEGL, which every view's window surface shares and which outlives
+  activities, made again only when lost (a new generation, which Swift
+  makes its devices again for); the Metal backend's surfaces are a
+  registry, GLESSurfaceRegistry, the IsomerView's window surface 1, and
+  //metal/gles:egl presents to another view's window and puts back what was
+  current; `adb shell am broadcast -a dev.isomer.LOSE_GL_CONTEXT` tears the
+  display down in a debuggable app, to check the recovery).
   Windows (DirectXGPUDevice over D3D11; the host rasterizes via
   DirectWrite / offscreen D2D / a CPU Gaussian shadow / WIC, and keeps its
   native widget layer — EDIT overlay, Win32 picker/webview children) and
