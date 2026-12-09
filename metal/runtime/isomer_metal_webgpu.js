@@ -293,6 +293,7 @@ class Executor {
     this.watchResumes();
     entry.frame = requestAnimationFrame((timestamp) => {
       entry.frame = 0;
+      this.checkScale();
       this.bridge?.isomerSurfaceFrame?.(id, timestamp);
     });
   }
@@ -349,23 +350,30 @@ class Executor {
   }
 
   /** devicePixelRatio's changes (a page zoomed, a window moved to another
-   *  screen), which a ResizeObserver doesn't always report: every surface's
-   *  backing store and scale again. */
+   *  screen), which a ResizeObserver doesn't always report: through a
+   *  `resolution` media query, and checked again before each frame (an
+   *  emulated scale, as DevTools sets, may change no media query). */
   watchScale() {
+    this.scale ??= globalThis.devicePixelRatio || 1;
     if (this.scaleWatched || typeof matchMedia !== "function") return;
     this.scaleWatched = true;
     const arm = () => {
       const query = matchMedia(`(resolution: ${globalThis.devicePixelRatio || 1}dppx)`);
-      query.addEventListener("change", () => {
-        const scale = globalThis.devicePixelRatio || 1;
-        for (const [id, entry] of this.surfaces) {
-          const [width, height] = this.contentSize(id);
-          this.surfaceResized(id, entry, Math.round(width * scale), Math.round(height * scale));
-        }
-        arm();
-      }, { once: true });
+      query.addEventListener("change", () => { this.checkScale(); arm(); }, { once: true });
     };
     arm();
+  }
+
+  /** When devicePixelRatio has changed: every surface's backing store and
+   *  scale again. */
+  checkScale() {
+    const scale = globalThis.devicePixelRatio || 1;
+    if (scale === this.scale) return;
+    this.scale = scale;
+    for (const [id, entry] of this.surfaces) {
+      const [width, height] = this.contentSize(id);
+      this.surfaceResized(id, entry, Math.round(width * scale), Math.round(height * scale));
+    }
   }
 
   /** A surface's pointer and wheel input, to the app, while it has a handler

@@ -46,7 +46,9 @@ private func taken(hertz: Double, maximum: Double, seconds: Double = 10) -> Int 
         var pacer = CAFramePacer()
         // Hidden for two seconds between 10 + 1/60 and 12: the first frame
         // after is taken, and no burst follows.
-        let fired = [10, 10 + 1.0 / 60, 12, 12 + 1.0 / 60, 12 + 2.0 / 60].map {
+        let frame = 1.0 / 60
+        let timestamps: [Double] = [10, 10 + frame, 12, 12 + frame, 12 + 2 * frame]
+        let fired = timestamps.map {
             pacer.shouldFire(at: $0, maximum: 30)
         }
         #expect(fired == [true, false, true, false, true])
