@@ -11,11 +11,18 @@ package dev.isomer.runtime
 //   ACCESS_COARSE_LOCATION (isomer_android_application's `location`). With
 //   neither declared, location is restricted and the log says what to add.
 // - The request goes through the hosting activity's activity-result registry
-//   (a ComponentActivity), registered when asked and unregistered after.
+//   (a ComponentActivity) under one key. An activity recreated while the
+//   system's dialog is up (a rotation) registers it again as it is created,
+//   so the answer reaches the request still waiting.
+// - A change made outside the app (a grant in Settings, location services
+//   turned off) is reported as the app comes back to the front.
+// - With location services off, a request fails as denied, as on iOS.
 // - Nothing here logs a location.
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
@@ -25,7 +32,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -35,7 +44,19 @@ class AndroidLocationHost(context: Context) : LocationHost {
     private val preferences = this.context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private var listener: LocationListener? = null
-    private var requestCount = 0
+
+    // The permission request (main thread only): those waiting for its
+    // answer, and its launcher in the activity that has it now.
+    private val waiting = mutableListOf<Continuation<Int>>()
+    private var launcher: ActivityResultLauncher<Array<String>>? = null
+    private var launcherActivity: Activity? = null
+
+    /** What was last reported to Swift: the authorization, reduced accuracy, services on. */
+    private var reported: Triple<Int, Boolean, Boolean>? = null
+
+    init {
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(ActivityWatch())
+    }
 
     // MARK: Authorization
 
@@ -85,13 +106,16 @@ class AndroidLocationHost(context: Context) : LocationHost {
         main.post {
             val current = authorization()
             val activity = NativeBridge.activity?.get() as? ComponentActivity
-            if (current != NOT_DETERMINED || activity == null) {
+            if (current != NOT_DETERMINED || (activity == null && waiting.isEmpty())) {
                 if (activity == null && current == NOT_DETERMINED) {
                     android.util.Log.w("Isomer", "CoreLocation: no ComponentActivity hosts the app, so the permission can't be asked for")
                 }
                 continuation.resume(current)
                 return@post
             }
+            waiting.add(continuation)
+            // Asked already: this one waits for the same answer.
+            if (waiting.size > 1 || activity == null) return@post
             // Only what the manifest declares is asked for. Background
             // location is never asked for here: Android asks for it apart,
             // and only where the app declares it.
@@ -99,19 +123,67 @@ class AndroidLocationHost(context: Context) : LocationHost {
                 if (fineDeclared) add(Manifest.permission.ACCESS_FINE_LOCATION)
                 if (coarseDeclared) add(Manifest.permission.ACCESS_COARSE_LOCATION)
             }.toTypedArray()
-            requestCount += 1
-            // Unregistered once answered: the launcher, held for its callback.
-            val holder = arrayOfNulls<androidx.activity.result.ActivityResultLauncher<Array<String>>>(1)
-            val launcher = activity.activityResultRegistry.register(
-                "dev.isomer.location.$requestCount", ActivityResultContracts.RequestMultiplePermissions(),
-            ) {
-                preferences.edit().putBoolean(ASKED, true).apply()
-                holder[0]?.unregister()
-                continuation.resume(authorization())
-            }
-            holder[0] = launcher
-            launcher.launch(permissions)
+            register(activity).launch(permissions)
         }
+    }
+
+    /** The permission request's launcher in `activity`, under the one key the
+     *  registry keeps across the activity's recreation. */
+    private fun register(activity: ComponentActivity): ActivityResultLauncher<Array<String>> {
+        launcher?.unregister()
+        val registered = activity.activityResultRegistry.register(
+            PERMISSION_KEY, ActivityResultContracts.RequestMultiplePermissions(),
+        ) { answered() }
+        launcher = registered
+        launcherActivity = activity
+        return registered
+    }
+
+    private fun answered() {
+        preferences.edit().putBoolean(ASKED, true).apply()
+        launcher?.unregister()
+        launcher = null
+        launcherActivity = null
+        val status = authorization()
+        // The answer goes back with the request; not reported again on resume.
+        reported = state()
+        val resumed = waiting.toList()
+        waiting.clear()
+        for (continuation in resumed) continuation.resume(status)
+    }
+
+    private fun state() = Triple(authorization(), reducedAccuracy(), servicesEnabled())
+
+    /** Tells Swift of a change made while the app was away (Settings). */
+    private fun reportIfChanged() {
+        val now = state()
+        val before = reported
+        reported = now
+        if (before != null && before != now) SwiftUIBridge.isomerLocationAuthorizationChanged()
+    }
+
+    private inner class ActivityWatch : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: android.os.Bundle?) {
+            // Recreated while the dialog is up: its registry, restored, holds
+            // the request; the answer comes to the launcher registered here.
+            if (waiting.isNotEmpty() && savedInstanceState != null && activity is ComponentActivity) register(activity)
+        }
+        override fun onActivityResumed(activity: Activity) {
+            reportIfChanged()
+        }
+        override fun onActivityDestroyed(activity: Activity) {
+            if (activity === launcherActivity) {
+                // Its state was saved with the request in it; the new one
+                // registers again.
+                launcher?.unregister()
+                launcher = null
+                launcherActivity = null
+            }
+        }
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, outState: android.os.Bundle) {}
     }
 
     // MARK: Locations
@@ -132,6 +204,11 @@ class AndroidLocationHost(context: Context) : LocationHost {
     override suspend fun requestLocation(desiredAccuracy: Double): LocationHostFix = suspendCoroutine { continuation ->
         main.post {
             if (authorization() !in listOf(AUTHORIZED_WHEN_IN_USE, AUTHORIZED_ALWAYS)) {
+                continuation.resume(failure(DENIED_FAILURE))
+                return@post
+            }
+            // Location services off: denied, as iOS's kCLErrorDenied.
+            if (!servicesEnabled()) {
                 continuation.resume(failure(DENIED_FAILURE))
                 return@post
             }
@@ -177,8 +254,14 @@ class AndroidLocationHost(context: Context) : LocationHost {
         main.post {
             stopListening()
             val provider = provider(desiredAccuracy)
-            if (provider == null || authorization() !in listOf(AUTHORIZED_WHEN_IN_USE, AUTHORIZED_ALWAYS)) {
-                SwiftUIBridge.isomerLocationUpdated(failure(if (provider == null) UNKNOWN_FAILURE else DENIED_FAILURE))
+            // Not allowed, or location services off (as iOS's kCLErrorDenied):
+            // denied. On, but no provider yet: unknown, and updates go on.
+            if (!servicesEnabled() || authorization() !in listOf(AUTHORIZED_WHEN_IN_USE, AUTHORIZED_ALWAYS)) {
+                SwiftUIBridge.isomerLocationUpdated(failure(DENIED_FAILURE))
+                return@post
+            }
+            if (provider == null) {
+                SwiftUIBridge.isomerLocationUpdated(failure(UNKNOWN_FAILURE))
                 return@post
             }
             val updates = object : LocationListener {
@@ -245,6 +328,7 @@ class AndroidLocationHost(context: Context) : LocationHost {
 
         private const val PREFERENCES = "dev.isomer.location"
         private const val ASKED = "asked"
+        private const val PERMISSION_KEY = "dev.isomer.location.permission"
         private const val SINGLE_TIMEOUT_MILLIS = 10_000L
         private const val STALE_MILLIS = 120_000L
         private const val UPDATE_MILLIS = 1_000L
