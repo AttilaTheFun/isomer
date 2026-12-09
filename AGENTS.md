@@ -593,8 +593,8 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   makes its devices again for); the Metal backend's surfaces are a
   registry, GLESSurfaceRegistry, the IsomerView's window surface 1, and
   //metal/gles:egl presents to another view's window and puts back what was
-  current; `adb shell am broadcast -a dev.isomer.LOSE_GL_CONTEXT` tears the
-  display down in a debuggable app, to check the recovery).
+  current; `adb shell am broadcast -a dev.isomer.LOSE_GL_CONTEXT` destroys
+  the context in a debuggable app, to check the recovery).
   Windows (DirectXGPUDevice over D3D11; the host rasterizes via
   DirectWrite / offscreen D2D / a CPU Gaussian shadow / WIC, and keeps its
   native widget layer — EDIT overlay, Win32 picker/webview children) and

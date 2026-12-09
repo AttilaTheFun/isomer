@@ -200,18 +200,21 @@ object IsomerEGL {
 
     /**
      * In a debuggable app, `adb shell am broadcast -a dev.isomer.LOSE_GL_CONTEXT`
-     * tears the display down (eglTerminate), as a device may while the app is
-     * in the background: the next frame finds it lost and the context is made
-     * again. How the recovery is checked.
+     * destroys the context, as a lost one is: the next frame finds it gone
+     * (EGL_BAD_CONTEXT) and the context is made again, each view's window
+     * surface and Swift's devices with it. How the recovery is checked. (A
+     * display torn down can't be made so by hand: the default display is
+     * HWUI's too, and its RenderThread aborts.)
      */
     fun installDebugHooks(context: Context) {
         val app = context.applicationContext
         if (debugReceiver != null || app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (display == EGL14.EGL_NO_DISPLAY) return
-                Log.w("Isomer", "EGL: tearing the display down (${intent.action})")
-                EGL14.eglTerminate(display)
+                if (display == EGL14.EGL_NO_DISPLAY || this@IsomerEGL.context == EGL14.EGL_NO_CONTEXT) return
+                Log.w("Isomer", "EGL: destroying the context (${intent.action})")
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                EGL14.eglDestroyContext(display, this@IsomerEGL.context)
                 // A frame asked for finds it lost.
                 for (owner in owners.toList()) owner.requestRender()
             }
