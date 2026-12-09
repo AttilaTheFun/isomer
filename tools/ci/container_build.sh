@@ -356,11 +356,12 @@ if has web; then
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
-    # threaded (its tasks off the main actor run too).
+    # threaded (its tasks off the main actor run too). And the JS WASI shim
+    # of swift_ffi: stdio as terminals, so a guest prints a line at a time.
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
         //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
-        //tests/wasm_engines:wasmkit_networking_test
+        //tests/wasm_engines:wasmkit_networking_test //tests/wasi_shim:wasi_shim_test
     results+=($?)
 fi
 if has linux; then
