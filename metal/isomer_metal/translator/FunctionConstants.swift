@@ -12,9 +12,15 @@
 //   when `c` is true and removed when it is false.
 //
 // What it can't map fails, naming the constant: a type other than bool,
-// int, uint and float, a value of the wrong type, and a constant used with
-// no value (`MSLTranslationError.missingFunctionConstant`). Nothing gets a
-// default.
+// int, uint and float (declared, even if unused: stricter than Metal), a
+// value of the wrong type, a float that isn't finite, and a constant used
+// with no value (`MSLTranslationError.missingFunctionConstant`). Nothing
+// gets a default.
+//
+// The values are substituted into the source as constants, not passed as
+// WGSL `override`s: GLSL ES has none, and a field or parameter that goes
+// with its constant changes the shader's interface, which an override
+// can't.
 
 /// A function constant's value.
 public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
@@ -47,6 +53,12 @@ public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
         case .bool(let value): return .bool(value)
         case .int(let value):
             // As MSL would write it: a negative literal is a unary minus.
+            // Int32.min's magnitude is no int, in GLSL as in MSL: written as
+            // `-2147483647 - 1`.
+            if value == .min {
+                let largest = MSLExpr(kind: .unary("-", MSLExpr(kind: .integer("2147483647"), location: location)), location: location)
+                return .binary("-", largest, MSLExpr(kind: .integer("1"), location: location))
+            }
             if value < 0 { return .unary("-", MSLExpr(kind: .integer(String(value.magnitude)), location: location)) }
             return .integer(String(value))
         case .uint(let value): return .integer("\(value)u")
@@ -116,6 +128,10 @@ extension MSLTranslator {
             guard value.typeName == constant.typeName else {
                 throw MSLTranslationError(
                     "function constant '\(constant.name)' (index \(constant.index)) is a \(constant.typeName) but was given a \(value.typeName) (\(value))")
+            }
+            if case .float(let f) = value, !f.isFinite {
+                throw MSLTranslationError(
+                    "function constant '\(constant.name)' (index \(constant.index)) was given \(f): a shader's float constant has to be finite (WGSL and GLSL have no literal for it)")
             }
             values[constant.name] = value
         }
@@ -237,17 +253,19 @@ struct FunctionConstantSpecializer {
             return boolValue(operand, shadowed: shadowed).map { !$0 }
         case .binary("&&", let a, let b):
             let x = boolValue(a, shadowed: shadowed)
-            if x == false { return false }
+            if x == false { return false }  // `b` isn't evaluated
             let y = boolValue(b, shadowed: shadowed)
-            if y == false { return false }
             if let x, let y { return x && y }
+            // `a && false`: false, but `a` still runs; folded only where it does nothing.
+            if y == false, isPure(a) { return false }
             return nil
         case .binary("||", let a, let b):
             let x = boolValue(a, shadowed: shadowed)
-            if x == true { return true }
+            if x == true { return true }  // `b` isn't evaluated
             let y = boolValue(b, shadowed: shadowed)
-            if y == true { return true }
             if let x, let y { return x || y }
+            // `a || true`: true, but `a` still runs; folded only where it does nothing.
+            if y == true, isPure(a) { return true }
             return nil
         case .binary(let op, let a, let b) where op == "==" || op == "!=":
             guard let x = boolValue(a, shadowed: shadowed), let y = boolValue(b, shadowed: shadowed) else { return nil }
@@ -257,6 +275,38 @@ struct FunctionConstantSpecializer {
             return boolValue(c ? a : b, shadowed: shadowed)
         default:
             return nil
+        }
+    }
+
+    /// Whether evaluating `expression` does nothing but answer its value: no
+    /// call (a helper may write memory, an atomic does), assignment,
+    /// increment or texture write. Conservative: a call is never pure, but
+    /// `is_function_constant_defined` and conversions are.
+    func isPure(_ expression: MSLExpr) -> Bool {
+        switch expression.kind {
+        case .integer, .float, .bool, .identifier, .qualified:
+            return true
+        case .member(let base, _):
+            return isPure(base)
+        case .index(let base, let index):
+            return isPure(base) && isPure(index)
+        case .call(let callee, let arguments):
+            if case .identifier("is_function_constant_defined") = callee.kind { return true }
+            return false
+        case .construct(_, let arguments, _), .initializerList(let arguments):
+            return arguments.allSatisfy(isPure)
+        case .unary(let op, let operand):
+            return op != "++" && op != "--" && isPure(operand)
+        case .postfix:
+            return false
+        case .binary(_, let a, let b):
+            return isPure(a) && isPure(b)
+        case .assign:
+            return false
+        case .ternary(let condition, let a, let b):
+            return isPure(condition) && isPure(a) && isPure(b)
+        case .templateCall(let name, _, let arguments):
+            return ["as_type", "static_cast", "reinterpret_cast"].contains(name) && arguments.allSatisfy(isPure)
         }
     }
 
