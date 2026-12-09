@@ -10,6 +10,9 @@ import android.widget.FrameLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import org.json.JSONArray
 import java.util.Calendar
 
@@ -84,7 +87,7 @@ class HostViewManager(
             if (entry == null || entry.kind != kind) {
                 entry?.let { root.removeView(it.view) }
                 val factory = AppHostViews.factories[kind]
-                entry = if (factory != null) appHostView(id, kind, spec, factory) else Entry(kind, makeView(id, kind))
+                entry = factory?.let { appHostViewOrPlaceholder(id, kind, spec, it) } ?: Entry(kind, makeView(id, kind))
                 entries[id] = entry
                 root.addView(entry.view)
             }
@@ -124,12 +127,49 @@ class HostViewManager(
         .put("options", spec.optJSONArray("options") ?: JSONArray())
         .put("params", spec.optJSONObject("params") ?: org.json.JSONObject())
 
+    /** The app's host view, or (should it fail to be made) an empty view
+     *  and a log line, rather than the app stopped. */
+    private fun appHostViewOrPlaceholder(
+        id: String,
+        kind: String,
+        spec: org.json.JSONObject,
+        factory: @androidx.compose.runtime.Composable (org.json.JSONObject, androidx.compose.ui.Modifier, String) -> Unit,
+    ): Entry = try {
+        appHostView(id, kind, spec, factory)
+    } catch (error: Throwable) {
+        android.util.Log.w("Isomer", "host view '$kind' couldn't be made: $error")
+        Entry(kind, View(activity))
+    }
+
+    /** What a ComposeView needs of the views around it (a lifecycle and a
+     *  saved-state registry), where the host gives none: an activity that
+     *  isn't a ComponentActivity. Resumed while IsomerView lives. */
+    private class OverlayOwner : androidx.lifecycle.LifecycleOwner, androidx.savedstate.SavedStateRegistryOwner {
+        private val registry = androidx.lifecycle.LifecycleRegistry(this)
+        private val controller = androidx.savedstate.SavedStateRegistryController.create(this)
+        override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+        override val savedStateRegistry: androidx.savedstate.SavedStateRegistry get() = controller.savedStateRegistry
+
+        init {
+            controller.performRestore(null)
+            registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        }
+    }
+
+    private fun ensureOwners() {
+        if (root.findViewTreeLifecycleOwner() != null) return
+        val owner = OverlayOwner()
+        root.setViewTreeLifecycleOwner(owner)
+        root.setViewTreeSavedStateRegistryOwner(owner)
+    }
+
     private fun appHostView(
         id: String,
         kind: String,
         spec: org.json.JSONObject,
         factory: @androidx.compose.runtime.Composable (org.json.JSONObject, androidx.compose.ui.Modifier, String) -> Unit,
     ): Entry {
+        ensureOwners()
         val node = androidx.compose.runtime.mutableStateOf(appNode(id, kind, spec))
         // What the composable reports goes to the runtime as the GL host's
         // own controls' changes do.
