@@ -3,8 +3,8 @@
 // and prints what it reported; exits 1 on a FAIL line or no "done". No
 // server: the reactor's bytes and the bundle go to an empty file:// page (a
 // secure context, as WebGPU requires) over the DevTools protocol. A page
-// that sets window.__metalCheck.request = "freeze" is frozen for a second
-// (as a hidden page is) and then told "resumed". CHROME names another
+// that sets window.__metalCheck.request = "freeze" is hidden for a second
+// (another tab in front) and then told "resumed". CHROME names another
 // Chrome (Linux's), CHROME_FLAGS adds flags (SwiftShader's WebGPU).
 const { spawn } = require("child_process");
 const fs = require("fs");

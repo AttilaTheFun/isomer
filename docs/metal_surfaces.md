@@ -97,5 +97,6 @@ with the bundle and the reactor):
 - a mouse's press, drag and release, a touch with shift, and a pinch's
   ctrl+wheel, each as the handler got it;
 - paused, no frames; resumed, frames again; at most 30 a second when asked;
-- a page frozen for a second (as a hidden one): no frames meanwhile, and no
-  burst of them after.
+- a page hidden for a second (another tab in front): no frames meanwhile, no
+  burst of them when it's shown again, and frames at the display's rate
+  after.

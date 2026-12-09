@@ -1,8 +1,8 @@
 // QuartzCore's surface on a page's canvas, end to end (P8, step 1): a
 // CAMetalDisplayLink's frames drawn to the canvas, a second drawable in a
 // frame refused, the canvas's size and scale, IsomerSurfaceInput's pointer
-// and wheel events, a resize, a pause, a frame rate asked for, and a frozen
-// page resumed without a burst. The page (app.ts) drives it and checks what
+// and wheel events, a resize, a pause, a frame rate asked for, and a hidden
+// page shown again without a burst. The page (app.ts) drives it and checks what
 // `surfaceCheckState` says; tools/metal/run_metal_check.js runs the page in
 // headless Chrome.
 

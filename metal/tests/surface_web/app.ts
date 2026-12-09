@@ -3,7 +3,7 @@
 // window.__metalCheckWasm), connects them, then drives each step and checks
 // what the reactor says it saw. Lines go to window.__metalCheck for the
 // driver (tools/metal/run_metal_check.js), which also freezes the page when
-// asked (window.__metalCheck.request = "freeze").
+// asked (window.__metalCheck.request = "freeze": another tab in front for a second).
 import { load } from "./surface_check_web.js";
 // @ts-ignore: plain JavaScript (esbuild bundles it; nothing typechecks here).
 import { createIsomerMetalHost } from "./isomer_metal_webgpu.js";
@@ -94,18 +94,25 @@ function dispatch(type: string, init: any) {
     expect(capped <= 33 && (fps < 45 || capped < fps * 0.75), `at most 30 a second: ${capped} (the display gives ${fps})`);
     bridge.surfaceCheckRate(0);
 
-    // A frozen page (as a hidden one): no frames meanwhile, and none made up
-    // after.
+    // A hidden page (the driver puts another tab in front for a second): no
+    // frames while hidden, none made up after, and frames again.
     await sleep(300);
-    const beforeFreeze = frames();
+    let atHidden = -1, atShown = -1;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") atHidden = frames();
+      else if (atHidden >= 0 && atShown < 0) atShown = frames();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     check.request = "freeze";
     while (check.request !== "resumed") await sleep(20);
-    const duringFreeze = frames() - beforeFreeze;
+    while (atShown < 0) await sleep(10);
+    document.removeEventListener("visibilitychange", onVisibility);
     const resumedAt = frames();
     await sleep(250);
     const after = frames() - resumedAt;
-    expect(duringFreeze <= 3, `frozen for a second: ${duringFreeze} frames`);
-    expect(after <= Math.ceil(fps * 0.25 * 1.5) + 2, `resumed without a burst: ${after} frames in 250 ms (the display gives ${fps} a second)`);
+    expect(atHidden >= 0, "the page was hidden");
+    expect(atShown - atHidden <= 1, `hidden: ${atShown - atHidden} frames`);
+    expect(after <= Math.ceil(fps * 0.25 * 1.5) + 2, `shown again without a burst: ${after} frames in 250 ms (the display gives ${fps} a second)`);
     const resumed = frames();
     await sleep(750);
     expect(frames() - resumed >= 10, `and frames come again: ${frames() - resumed} in the 750 ms after`);
