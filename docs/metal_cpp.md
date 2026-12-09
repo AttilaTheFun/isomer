@@ -152,6 +152,13 @@ What isn't listed isn't implemented: a call to it fails to compile, never at run
   `endEncoding` and debug groups.
 - **Blit encoders:** copies buffer to buffer, buffer to texture, texture to buffer,
   texture to texture; `fillBuffer`, `generateMipmaps`, `synchronizeResource`.
+- **Layers and drawables** (`QuartzCore/QuartzCore.hpp`): `CA::MetalLayer` (`device`,
+  `pixelFormat`, `framebufferOnly`, `drawableSize`, `nextDrawable`, which never waits),
+  `CA::MetalDrawable` (`texture`, `layer`), `MTL::Drawable` and
+  `CommandBuffer::presentDrawable`. A layer is bound to a host's surface, and driven,
+  through Isomer's own `Isomer/IsomerSurface.hpp` (metal-cpp has no display link):
+  `Isomer::layerForSurface`, `Isomer::DisplayLink` and
+  `Isomer::setSurfaceEventHandler` (docs/metal_surfaces.md, "From C++").
 - **Buffers and textures:** `contents`, `length`, `didModifyRange`; a texture's size,
   format, type, usage, `replaceRegion`, `getBytes`, `newTextureView`.
 - **Descriptors:** texture (with `texture2DDescriptor`), sampler, stencil,
@@ -160,10 +167,9 @@ What isn't listed isn't implemented: a call to it fails to compile, never at run
   values). The texture and stencil descriptors can be copied; the others not yet.
 
 Not yet: compute (`ComputeCommandEncoder`, compute pipelines), argument buffers,
-heaps, fences and events, indirect commands, `NS::Array`/`NS::Dictionary`, and
-`CA::MetalLayer` (a drawable to present: QuartzCore's `CAMetalLayer`, which Swift has
-on the web already, docs/metal_surfaces.md; metal-cpp's comes next). Autorelease pools are one stack a process: code
-that draws from two threads at once isn't supported yet.
+heaps, fences and events, indirect commands and `NS::Array`/`NS::Dictionary`.
+Autorelease pools are one stack a process: code that draws from two threads at once
+isn't supported yet.
 
 ## Checked
 
@@ -183,3 +189,7 @@ On both backends (manual, as the Swift Metal checks are):
 - WebGPU: `//metal/tests/web`'s check, which runs the C++ checks before the Swift ones,
   in headless Chrome (`tools/metal/run_metal_check.js`), its C++ built for
   wasm32-unknown-wasip1 without exceptions.
+
+A surface from C++ (`metal/cpp/tests/SurfaceTriangle.cpp`), in `//metal/tests/surface_web`'s
+check on a second canvas: a `CA::MetalLayer` bound to it, an `Isomer::DisplayLink`'s
+frames drawn and presented, and a pointer press through `Isomer::setSurfaceEventHandler`.

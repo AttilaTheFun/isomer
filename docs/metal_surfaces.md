@@ -25,8 +25,8 @@ SwiftUI's `MetalView` is a separate path: it draws inside a SwiftUI scene.
   `IsomerSurfaceInput.setHandler(surface:_:)`. It isn't Metal's: a GL or
   software renderer can use it too.
 
-The web is the first host. Android's (a view of its own) and metal-cpp's
-`CA::MetalLayer` follow.
+The web is the first host; Android's (a view of its own) follows. C++ written
+against metal-cpp gets the same through `CA::MetalLayer` ("From C++").
 
 ## On the web
 
@@ -86,6 +86,29 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
   how many each stands for. A trackpad's pinch is a wheel with `.control`
   held.
 
+## From C++
+
+metal-cpp's `CA::MetalLayer` and `CA::MetalDrawable` (`QuartzCore/QuartzCore.hpp`)
+are QuartzCore's layer and drawable. metal-cpp has no display link or input, so
+Isomer's own header binds and drives them (`Isomer/IsomerSurface.hpp`):
+
+```cpp
+#include <Isomer/IsomerSurface.hpp>
+
+CA::MetalLayer *layer = Isomer::layerForSurface(1);   // +1
+layer->setDevice(device);
+Isomer::DisplayLink link(layer, [&](CA::MetalDrawable *drawable, double target, double present) {
+    // render into drawable->texture(), then
+    // commandBuffer->presentDrawable(drawable); commandBuffer->commit();
+});
+Isomer::setSurfaceEventHandler(1, [&](const IsoSurfaceEvent &event) { /* … */ });
+```
+
+The link calls its function once a display frame on the main thread, as
+`CAMetalDisplayLink` does, until it is destroyed or invalidated;
+`setPaused` and `setPreferredFrameRate` are the Swift link's `isPaused` and
+`preferredFrameRateRange.maximum`. Everything in "On the web" holds for it.
+
 ## Where it differs from Apple's
 
 - **`nextDrawable()` never waits.** Apple's waits up to a second for a
@@ -116,6 +139,9 @@ with the bundle and the reactor):
   burst of them when it's shown again, and frames at the display's rate
   after;
 - `removeSurface` taking the surface's input handler away.
+- C++ on a second canvas: a `CA::MetalLayer` bound to it, an `Isomer::DisplayLink`'s
+  frames drawn and presented, and a pointer press through
+  `Isomer::setSurfaceEventHandler`.
 
 `//metal/quartz_core/tests` checks the frame rate pacing with a fake
 clock: 30 a second at 60, 75, 120 and 144 Hz, 60 at 144 Hz, none skipped
