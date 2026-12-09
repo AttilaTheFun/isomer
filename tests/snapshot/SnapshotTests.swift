@@ -51,6 +51,7 @@ struct SnapshotRunner {
         checkLongTokenDoesntStretchColumn()
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
+        checkRepresentableFillsItsFrame()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")
@@ -108,6 +109,40 @@ struct SnapshotRunner {
         if narrow != ["short"] {
             failures += 1
             print("FAIL viewThatFits: 100 wide should show the last view: \(narrow)")
+        }
+    }
+
+    // An app's own representable (a host view of a kind the app registers)
+    // fills the frame it's given, as a UIViewRepresentable does; Isomer's
+    // Picker keeps its own height, as Apple's does.
+    @MainActor
+    static func checkRepresentableFillsItsFrame() {
+        func heights(_ view: some View) -> [String: Double] {
+            let host = RecordingHost()
+            renderViewOnce(view, width: 400, height: 600, host: host)
+            var found: [String: Double] = [:]
+            for line in host.lines where line.hasPrefix("hostViews ") {
+                let json = Data(line.dropFirst("hostViews ".count).utf8)
+                let entries = (try? JSONSerialization.jsonObject(with: json)) as? [[String: Any]] ?? []
+                for entry in entries {
+                    if let kind = entry["kind"] as? String, let h = entry["h"] as? Double { found[kind] = h }
+                }
+            }
+            return found
+        }
+        let drawn = heights(VStack {
+            HostViewPrimitive(kind: "appSurface", parameters: [:], value: "", onChange: { _ in })
+                .frame(width: 200, height: 200)
+            Picker("Pick", selection: .constant(0)) { Text("A").tag(0) }
+                .frame(height: 200)
+        })
+        if drawn["appSurface"] != 200 {
+            failures += 1
+            print("FAIL representableFills: an app's representable framed 200 high is \(drawn["appSurface"].map(String.init) ?? "missing") high")
+        }
+        if let picker = drawn["picker"], picker >= 200 {
+            failures += 1
+            print("FAIL representableFills: a Picker should keep its height, not fill the frame: \(picker)")
         }
     }
 

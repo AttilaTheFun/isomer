@@ -35,6 +35,22 @@ func hostViewIntrinsicSize(_ spec: HostViewSpec) -> CGSize {
     }
 }
 
+/// Isomer's own host views that keep their height whatever is proposed, as
+/// Apple's controls do: its controls, bars, pickers and presenters, and the
+/// platform-flavoured representables (`android:`, `wasm:`, `windows:`,
+/// `linux:`: a text field, a slider). Every other host view fills a proposed
+/// height: media, web, Metal and map views, and an app's own representables,
+/// as a UIViewRepresentable does.
+func hostViewKeepsItsHeight(_ kind: String) -> Bool {
+    switch kind {
+    case "datepicker", "picker", "menu", "navbar", "tabbar", "search", "toggle", "text",
+         "photos", "files", "export", "camera", "quickLook", "tabs", "navstack", "navsplit":
+        return true
+    default:
+        return ["android:", "wasm:", "windows:", "linux:"].contains { kind.hasPrefix($0) }
+    }
+}
+
 // MARK: - Host views
 
 /// A native widget the host materializes by `kind`, keyed where it stands:
