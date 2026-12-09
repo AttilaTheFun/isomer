@@ -19,7 +19,7 @@ X=--extra_execution_platforms=//:linux_x86_64_exec   # arm64 hosts only
 for p in //:app_android_arm64 @isomer//platforms:android_arm64; do
   echo "== $p"
   bazel aquery $X --platforms=$p 'mnemonic("CppCompile", //:hello)' 2>/dev/null \
-    | grep -oE -- '--sysroot=[^ ]+|external/[^/ ]+/toolchains/llvm/prebuilt/[^/ ]+/bin/clang' | sort -u
+    | grep -oE -- 'external/[^/ "]+/toolchains/llvm/prebuilt/[^/ "]+/(bin/clang|sysroot)' | sort -u
   bazel build $X --platforms=$p //:hello 2>&1 | tail -1
 done
 ```
