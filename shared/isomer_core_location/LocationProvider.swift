@@ -15,6 +15,14 @@
 // With no provider (Linux, Windows, a headless test with none installed),
 // location services are off: authorization is `.restricted`, and a request
 // fails with CLError.denied. Nothing makes up a location.
+//
+// The center runs on the main actor. What CLLocationManager answers from
+// any thread (`locationServicesEnabled()`, which Apple asks apps to call off
+// the main thread; the authorization; the last location) is kept in a
+// snapshot, updated on the main actor as it changes; a provider reports any
+// change to what it answers with `providerAuthorizationChanged(from:)`.
+
+import Foundation
 
 /// Whether the app may have the user's location, as Apple's
 /// CLAuthorizationStatus counts it.
@@ -27,6 +35,16 @@ public enum IsomerLocationAuthorization: Int32, Sendable {
 
     /// Whether fixes may be asked for.
     public var isAuthorized: Bool { self == .authorizedAlways || self == .authorizedWhenInUse }
+}
+
+/// What may be read from any thread: the center's state as of its last
+/// change.
+public struct IsomerLocationSnapshot: Sendable, Equatable {
+    public var servicesEnabled = false
+    /// Nil with no provider.
+    public var authorization: IsomerLocationAuthorization?
+    public var reducedAccuracy = false
+    public var lastFix: IsomerLocationFix?
 }
 
 /// One location, as a provider reports it. Unknown values are negative, as
@@ -103,10 +121,13 @@ public enum IsomerLocationFailure: Int, Sendable {
 
 /// A platform's (or an app's) source of locations. Called on the main
 /// thread; it reports on the main thread through `IsomerCoreLocation`'s
-/// `provider…` functions.
+/// `provider…` functions, naming itself: a provider replaced since is not
+/// heard.
 @MainActor
 public protocol IsomerLocationProvider: AnyObject {
-    /// Whether the device's location services are on at all.
+    /// Whether the device's location services are on at all. A change to it,
+    /// to `authorization` or to `reducedAccuracy` is reported with
+    /// `providerAuthorizationChanged(from:)`.
     var servicesEnabled: Bool { get }
     var authorization: IsomerLocationAuthorization { get }
     /// Whether only an approximate location is allowed (Android's coarse
@@ -154,13 +175,24 @@ public enum IsomerCoreLocation {
 
     private static var installed: (any IsomerLocationProvider)?
 
-    /// Makes the platform's provider when first needed: set by the
-    /// platform's runtime as it starts (Android's, the web's). An app's own
-    /// provider, installed with `install(_:)`, wins over it.
-    public static var platformProvider: (() -> any IsomerLocationProvider)?
+    /// Makes the platform's provider: set by the platform's runtime as it
+    /// starts (Android's, the web's), which makes it at once unless an app
+    /// installed its own. An app's own provider, installed with
+    /// `install(_:)` before or after, wins over it.
+    public static var platformProvider: (() -> any IsomerLocationProvider)? {
+        didSet {
+            // Made now, so that what is read off the main thread is right
+            // from the start.
+            guard installed == nil, let make = platformProvider else { return }
+            platformProvider = nil
+            installed = make()
+            updateSnapshot()
+        }
+    }
 
     /// Installs `provider` as the process's: an app's own, or a host's.
-    /// Every manager reads it from now on; one updating continues on it.
+    /// Every manager reads it from now on; one updating continues on it. A
+    /// one-shot request the provider replaced had fails with CLError.denied.
     public static func install(_ provider: any IsomerLocationProvider) {
         let wasUpdating = updating
         if wasUpdating { installed?.stopUpdates() }
@@ -168,19 +200,30 @@ public enum IsomerCoreLocation {
         platformProvider = nil
         current = nil
         updating = false
+        failPendingOneShot(message: "the location provider was replaced")
+        authorizationMayHaveChanged()
         refresh()
         for client in liveClients { client.centerAuthorizationChanged() }
     }
 
     /// The last fix any provider reported in this process (CLLocationManager's
-    /// `location`).
-    public private(set) static var lastFix: IsomerLocationFix?
+    /// `location`). Gone when location is denied or restricted, or when only
+    /// a reduced accuracy is allowed.
+    public private(set) static var lastFix: IsomerLocationFix? {
+        didSet { updateSnapshot() }
+    }
 
     // MARK: What providers report
 
+    /// Whether `source` is the provider in place (a replaced one is not heard).
+    private static func isCurrent(_ source: any IsomerLocationProvider) -> Bool {
+        installed.map { $0 === source } ?? false
+    }
+
     /// New fixes, oldest first.
-    public static func providerUpdated(_ fixes: [IsomerLocationFix]) {
-        guard let last = fixes.last else { return }
+    public static func providerUpdated(_ fixes: [IsomerLocationFix], from source: any IsomerLocationProvider) {
+        guard isCurrent(source), let last = fixes.last else { return }
+        lastFixReduced = source.reducedAccuracy
         lastFix = last
         oneShotPending = false
         let clients = liveClients
@@ -193,7 +236,10 @@ public enum IsomerCoreLocation {
     }
 
     /// A failure; `.denied` ends every request (the user said no).
-    public static func providerFailed(_ failure: IsomerLocationFailure, message: String = "") {
+    public static func providerFailed(
+        _ failure: IsomerLocationFailure, message: String = "", from source: any IsomerLocationProvider
+    ) {
+        guard isCurrent(source) else { return }
         oneShotPending = false
         for client in liveClients where client.continuousRequest != nil || client.oneShotRequest != nil {
             client.centerFailed(failure, message: message)
@@ -202,9 +248,62 @@ public enum IsomerCoreLocation {
     }
 
     /// The provider's authorization changed (or was first determined).
-    public static func providerAuthorizationChanged() {
+    public static func providerAuthorizationChanged(from source: any IsomerLocationProvider) {
+        guard isCurrent(source) else { return }
+        authorizationMayHaveChanged()
         for client in liveClients { client.centerAuthorizationChanged() }
         refresh()
+    }
+
+    /// The last location goes where it may no longer be had: denied or
+    /// restricted, or reduced to an approximate one where it was precise.
+    private static func authorizationMayHaveChanged() {
+        if let provider = installed {
+            let status = provider.authorization
+            if status == .denied || status == .restricted || (provider.reducedAccuracy && !lastFixReduced) {
+                lastFix = nil
+            }
+        }
+        updateSnapshot()
+    }
+
+    /// Whether `lastFix` came while only an approximate location was allowed.
+    private static var lastFixReduced = false
+
+    /// A one-shot request with the provider that will now never be
+    /// answered: its managers fail with CLError.denied.
+    private static func failPendingOneShot(message: String) {
+        guard oneShotPending else { return }
+        oneShotPending = false
+        for client in liveClients where client.oneShotRequest != nil {
+            client.centerFailed(.denied, message: message)
+        }
+    }
+
+    // MARK: From any thread
+
+    nonisolated(unsafe) private static var shared = IsomerLocationSnapshot()
+    nonisolated private static let sharedLock = NSLock()
+
+    /// The center's state as of its last change, from any thread.
+    nonisolated public static func snapshot() -> IsomerLocationSnapshot {
+        sharedLock.lock()
+        defer { sharedLock.unlock() }
+        return shared
+    }
+
+    /// Takes the state now into the snapshot (after every change).
+    static func updateSnapshot() {
+        var next = IsomerLocationSnapshot()
+        if let provider = installed {
+            next.servicesEnabled = provider.servicesEnabled
+            next.authorization = provider.authorization
+            next.reducedAccuracy = provider.reducedAccuracy
+        }
+        next.lastFix = lastFix
+        sharedLock.lock()
+        shared = next
+        sharedLock.unlock()
     }
 
     // MARK: Managers
@@ -252,6 +351,8 @@ public enum IsomerCoreLocation {
                 updating = false
                 current = nil
             }
+            // Revoked while a fix was asked for: it won't come.
+            failPendingOneShot(message: "location access was revoked")
             return
         }
         if let continuous {
@@ -288,6 +389,8 @@ public enum IsomerCoreLocation {
         current = nil
         updating = false
         oneShotPending = false
+        lastFixReduced = false
         lastFix = nil
+        updateSnapshot()
     }
 }

@@ -66,13 +66,19 @@ public protocol LocationHost {
 /// A fix from continuous updates (or a failure, by `failure`).
 @ExportedFunction(namespace: "isomer")
 public func isomerLocationUpdated(fix: LocationHostFix) {
-    onMain { report(fix) }
+    onMain {
+        guard let source = HostLocationProvider.latest else { return }
+        report(fix, from: source)
+    }
 }
 
 /// The platform's authorization changed (the user, in the system's settings).
 @ExportedFunction(namespace: "isomer")
 public func isomerLocationAuthorizationChanged() {
-    onMain { IsomerCoreLocation.providerAuthorizationChanged() }
+    onMain {
+        guard let source = HostLocationProvider.latest else { return }
+        IsomerCoreLocation.providerAuthorizationChanged(from: source)
+    }
 }
 
 /// Installs the host as the platform's location provider (what Android's
@@ -92,13 +98,10 @@ public func installInjectedLocationHost() {
     }
 }
 
-/// The host's calls on the main thread, where IsomerCoreLocation is.
+/// The host's calls on the main actor's next turn, where IsomerCoreLocation
+/// is, from whatever thread the host calls on.
 private func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
-    if Thread.isMainThread {
-        MainActor.assumeIsolated { work() }
-    } else {
-        DispatchQueue.main.async { work() }
-    }
+    Task { @MainActor in work() }
 }
 
 private final class HostBox: @unchecked Sendable {
@@ -106,10 +109,11 @@ private final class HostBox: @unchecked Sendable {
     init(_ host: any LocationHost) { self.host = host }
 }
 
+/// What the host reported, as `source` (a provider replaced since isn't heard).
 @MainActor
-private func report(_ fix: LocationHostFix) {
+private func report(_ fix: LocationHostFix, from source: HostLocationProvider) {
     if fix.failure >= 0 {
-        IsomerCoreLocation.providerFailed(IsomerLocationFailure(rawValue: Int(fix.failure)) ?? .locationUnknown)
+        IsomerCoreLocation.providerFailed(IsomerLocationFailure(rawValue: Int(fix.failure)) ?? .locationUnknown, from: source)
     } else {
         IsomerCoreLocation.providerUpdated([
             IsomerLocationFix(
@@ -117,7 +121,7 @@ private func report(_ fix: LocationHostFix) {
                 horizontalAccuracy: fix.horizontalAccuracy, verticalAccuracy: fix.verticalAccuracy,
                 course: fix.course, courseAccuracy: fix.courseAccuracy, speed: fix.speed, speedAccuracy: fix.speedAccuracy,
                 timestamp: fix.timestamp)
-        ])
+        ], from: source)
     }
 }
 
@@ -126,8 +130,13 @@ private func report(_ fix: LocationHostFix) {
 final class HostLocationProvider: IsomerLocationProvider {
     let host: any LocationHost
 
+    /// The one made last: what the host's own calls (`isomerLocationUpdated`,
+    /// `isomerLocationAuthorizationChanged`) report as.
+    static weak var latest: HostLocationProvider?
+
     init(_ host: any LocationHost) {
         self.host = host
+        Self.latest = self
     }
 
     var servicesEnabled: Bool { host.servicesEnabled() }
@@ -138,17 +147,20 @@ final class HostLocationProvider: IsomerLocationProvider {
 
     func requestAuthorization(always: Bool) {
         let box = HostBox(host)
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             _ = await box.host.requestAuthorization(always: always)
-            IsomerCoreLocation.providerAuthorizationChanged()
+            guard let self else { return }
+            IsomerCoreLocation.providerAuthorizationChanged(from: self)
         }
     }
 
     func requestLocation(_ request: IsomerLocationRequest) {
         let box = HostBox(host)
         let accuracy = request.desiredAccuracy
-        Task { @MainActor in
-            report(await box.host.requestLocation(desiredAccuracy: accuracy))
+        Task { @MainActor [weak self] in
+            let fix = await box.host.requestLocation(desiredAccuracy: accuracy)
+            guard let self else { return }
+            report(fix, from: self)
         }
     }
 

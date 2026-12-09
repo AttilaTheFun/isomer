@@ -29,6 +29,8 @@ log says once what to add.
   - continuous updates: `startUpdatingLocation()`, `stopUpdatingLocation()`,
     `desiredAccuracy`, `distanceFilter`;
   - `location`, the last fix in the process, and `locationServicesEnabled()`.
+    `location` is gone once access is denied or restricted, and a precise one
+    is gone once only an approximate location is allowed.
 - **`CLLocation`:** coordinate, altitudes, accuracies, course, speed, timestamp,
   `distance(from:)`.
 - **The rest:** `CLLocationCoordinate2D`, `CLAuthorizationStatus`,
@@ -47,9 +49,14 @@ Not yet:
 - background updates.
 
 **How it differs from Apple's:**
-- A manager is used from the main thread, and calls its delegate there. Apple's
-  calls it on the run loop of the thread that made the manager, which in
-  practice is the main thread too.
+- A manager may be made and used from any thread, and calls its delegate on the
+  main thread. Apple's calls it on the run loop of the thread that made the
+  manager, which in practice is the main thread too.
+  `locationServicesEnabled()`, `authorizationStatus`, `accuracyAuthorization`
+  and `location` read the state as of its last change, from any thread; a
+  request reaches the provider on the main actor's next turn, from any thread,
+  and what it brings comes through the delegate, as with Apple's. Nothing traps
+  on a thread.
 - The delegate's methods have default implementations in a protocol extension
   where Apple's are `@objc optional`. A delegate implements the ones it wants,
   as on Apple's platforms.
@@ -64,7 +71,9 @@ wants, and each manager hands its delegate the fixes its own `distanceFilter`
 lets through.
 
 - **The platform's:** a platform's runtime sets `IsomerCoreLocation.platformProvider`
-  as it starts, and the provider is made the first time a manager needs it.
+  as it starts, and the provider is made then, unless the app installed its own
+  first. Each platform's goes through IsomerLocationHost (added with Android's provider),
+  the interface its Kotlin or JavaScript implements.
   - Android: `LocationManager`, or the fused provider where Play services are
     there. The permission request goes through the hosting activity. An app's
     manifest gets `ACCESS_FINE_LOCATION` and/or `ACCESS_COARSE_LOCATION` as the
@@ -83,8 +92,11 @@ lets through.
   IsomerCoreLocation.install(MyLocationProvider())
   ```
 
-  A provider reports on the main thread through `IsomerCoreLocation.providerUpdated(_:)`,
-  `providerFailed(_:message:)` and `providerAuthorizationChanged()`.
+  A provider reports on the main thread through
+  `IsomerCoreLocation.providerUpdated(_:from:)`, `providerFailed(_:message:from:)`
+  and `providerAuthorizationChanged(from:)`, naming itself: what a replaced
+  provider says is ignored. A fix asked of a provider that is replaced, or whose
+  access is revoked before it answers, fails with `CLError.denied`.
 - **None** (Linux and Windows today, or a test that installs none): location
   services are off. `locationServicesEnabled()` is false, the status is
   `.restricted`, and a request fails with `CLError.denied`. Nothing makes up a
@@ -153,7 +165,15 @@ the test installs:
   distance filter, and the provider stopped when neither wants fixes;
 - the delegate told of the authorization once the manager is made;
 - a denied provider, a user who says no, no provider at all;
-- an app's own provider in the platform's place;
+- an app's own provider in the platform's place, installed before or after;
+- a fix asked for when access is revoked (to denied, or back to not
+  determined), or when the provider is replaced: it fails with `CLError.denied`,
+  and the next request reaches the provider;
+- a replaced provider's fixes, failures and authorization changes, ignored;
+- the last location gone on denied and restricted, and a precise one gone on
+  reduced accuracy;
+- a manager made and used on a thread of its own: its reads, and its requests
+  reaching the provider on the main thread;
 - `distance(from:)`.
 
 On the web:
