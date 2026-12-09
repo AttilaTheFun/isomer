@@ -41,16 +41,11 @@ open class CLLocationManager: NSObject {
         super.init()
         client.manager = self
         let client = client
-        // As Apple's, the delegate hears the authorization once the manager
-        // is made, on a later turn of the main thread (after it is set).
-        if Thread.isMainThread {
-            MainActor.assumeIsolated { IsomerCoreLocation.register(client) }
-            Task { @MainActor in client.authorizationChanged() }
-        } else {
-            Task { @MainActor in
-                IsomerCoreLocation.register(client)
-                client.authorizationChanged()
-            }
+        // Joins the center on the main actor's next turn, where, as Apple's,
+        // the delegate (set by then) hears the authorization.
+        Task { @MainActor in
+            IsomerCoreLocation.register(client)
+            client.authorizationChanged()
         }
     }
 
@@ -79,15 +74,9 @@ open class CLLocationManager: NSObject {
         Self.read(\.lastFix).map(CLLocation.init)
     }
 
-    /// The center's state: read live on the main thread, from its snapshot
-    /// (as of its last change) on any other.
+    /// The center's state as of its last change, from any thread.
     private static func read<T>(_ field: KeyPath<IsomerLocationSnapshot, T>) -> T {
-        guard Thread.isMainThread else { return IsomerCoreLocation.snapshot()[keyPath: field] }
-        let now = MainActor.assumeIsolated {
-            IsomerCoreLocation.updateSnapshot()
-            return IsomerCoreLocation.snapshot()
-        }
-        return now[keyPath: field]
+        IsomerCoreLocation.snapshot()[keyPath: field]
     }
 
     open func requestWhenInUseAuthorization() {
@@ -112,19 +101,15 @@ open class CLLocationManager: NSObject {
         onMain { $0.stop() }
     }
 
-    /// Runs `work` with the client on the main thread, where the center
-    /// lives: now on the main thread, on its next turn from any other.
+    /// Runs `work` with the client on the main actor's next turn, where the
+    /// center lives, from whatever thread the manager is used on. As with
+    /// Apple's, what a request brings comes later, through the delegate.
     private func onMain(_ work: @escaping @MainActor @Sendable (ManagerClient) -> Void) {
         let client = client
         let request = IsomerLocationRequest(desiredAccuracy: desiredAccuracy, distanceFilter: distanceFilter)
-        let run: @MainActor @Sendable () -> Void = {
+        Task { @MainActor in
             client.request = request
             work(client)
-        }
-        if Thread.isMainThread {
-            MainActor.assumeIsolated(run)
-        } else {
-            Task { @MainActor in run() }
         }
     }
 }

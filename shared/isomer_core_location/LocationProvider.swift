@@ -16,10 +16,11 @@
 // location services are off: authorization is `.restricted`, and a request
 // fails with CLError.denied. Nothing makes up a location.
 //
-// The center runs on the main thread. What CLLocationManager answers from
+// The center runs on the main actor. What CLLocationManager answers from
 // any thread (`locationServicesEnabled()`, which Apple asks apps to call off
 // the main thread; the authorization; the last location) is kept in a
-// snapshot, updated on the main thread as it changes.
+// snapshot, updated on the main actor as it changes; a provider reports any
+// change to what it answers with `providerAuthorizationChanged(from:)`.
 
 import Foundation
 
@@ -124,7 +125,9 @@ public enum IsomerLocationFailure: Int, Sendable {
 /// heard.
 @MainActor
 public protocol IsomerLocationProvider: AnyObject {
-    /// Whether the device's location services are on at all.
+    /// Whether the device's location services are on at all. A change to it,
+    /// to `authorization` or to `reducedAccuracy` is reported with
+    /// `providerAuthorizationChanged(from:)`.
     var servicesEnabled: Bool { get }
     var authorization: IsomerLocationAuthorization { get }
     /// Whether only an approximate location is allowed (Android's coarse
@@ -289,9 +292,8 @@ public enum IsomerCoreLocation {
         return shared
     }
 
-    /// Takes the state now into the snapshot (on the main thread, after a
-    /// change; also when read live there).
-    public static func updateSnapshot() {
+    /// Takes the state now into the snapshot (after every change).
+    static func updateSnapshot() {
         var next = IsomerLocationSnapshot()
         if let provider = installed {
             next.servicesEnabled = provider.servicesEnabled

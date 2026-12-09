@@ -48,10 +48,12 @@ Not yet:
 **How it differs from Apple's:**
 - A manager may be made and used from any thread, and calls its delegate on the
   main thread. Apple's calls it on the run loop of the thread that made the
-  manager, which in practice is the main thread too. Off the main thread,
+  manager, which in practice is the main thread too.
   `locationServicesEnabled()`, `authorizationStatus`, `accuracyAuthorization`
-  and `location` read the state as of its last change; requests and settings
-  reach the provider on the main thread's next turn. Nothing traps on a thread.
+  and `location` read the state as of its last change, from any thread; a
+  request reaches the provider on the main actor's next turn, from any thread,
+  and what it brings comes through the delegate, as with Apple's. Nothing traps
+  on a thread.
 - The delegate's methods have default implementations in a protocol extension
   where Apple's are `@objc optional`. A delegate implements the ones it wants,
   as on Apple's platforms.

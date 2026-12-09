@@ -132,8 +132,10 @@ func settle() async {
         await settle()
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.requestLocation()
+        await settle()
         #expect(provider.oneShots.isEmpty, "asked before the user answered")
         manager.requestWhenInUseAuthorization()
+        await settle()
         #expect(provider.authorizationRequests == [false])
         #expect(manager.authorizationStatus == .authorizedWhenInUse)
         #expect(provider.oneShots == [IsomerLocationRequest(desiredAccuracy: 100, distanceFilter: kCLDistanceFilterNone)])
@@ -163,8 +165,10 @@ func settle() async {
         fine.desiredAccuracy = kCLLocationAccuracyBest
 
         coarse.startUpdatingLocation()
+        await settle()
         #expect(provider.started.last == IsomerLocationRequest(desiredAccuracy: 1000, distanceFilter: 1000))
         fine.startUpdatingLocation()
+        await settle()
         #expect(provider.started.last == IsomerLocationRequest(desiredAccuracy: kCLLocationAccuracyBest, distanceFilter: kCLDistanceFilterNone))
 
         // ~111 m apart (a thousandth of a degree of latitude), then ~2.2 km.
@@ -175,8 +179,10 @@ func settle() async {
         #expect(coarseRecorder.locations.flatMap { $0 }.map(\.coordinate.latitude) == [51.500, 51.521])
 
         fine.stopUpdatingLocation()
+        await settle()
         #expect(provider.started.last == IsomerLocationRequest(desiredAccuracy: 1000, distanceFilter: 1000))
         coarse.stopUpdatingLocation()
+        await settle()
         #expect(!provider.isUpdating)
     }
 
@@ -200,7 +206,9 @@ func settle() async {
         let recorder = Recorder()
         manager.delegate = recorder
         manager.requestLocation()
+        await settle()
         manager.requestWhenInUseAuthorization()
+        await settle()
         #expect(recorder.errors.map(\.code) == [.denied])
         #expect(provider.oneShots.isEmpty)
     }
@@ -212,6 +220,7 @@ func settle() async {
         IsomerCoreLocation.install(own)
         let manager = CLLocationManager()
         manager.startUpdatingLocation()
+        await settle()
         #expect(own.started.count == 1)
         #expect(platform.started.isEmpty)
         #expect(manager.authorizationStatus == .authorizedAlways)
@@ -252,6 +261,7 @@ func settle() async {
         let recorder = Recorder()
         manager.delegate = recorder
         manager.requestLocation()
+        await settle()
         #expect(provider.oneShots.count == 1)
         provider.change(to: .denied)
         #expect(recorder.errors.map(\.code) == [.denied])
@@ -259,6 +269,7 @@ func settle() async {
         // waiting on the one that never came).
         provider.change(to: .authorizedWhenInUse)
         manager.requestLocation()
+        await settle()
         #expect(provider.oneShots.count == 2)
         provider.report(fix(1, 2))
         #expect(recorder.locations.count == 1)
@@ -272,10 +283,12 @@ func settle() async {
         let recorder = Recorder()
         manager.delegate = recorder
         manager.requestLocation()
+        await settle()
         provider.change(to: .notDetermined)
         #expect(recorder.errors.map(\.code) == [.denied])
         provider.change(to: .authorizedWhenInUse)
         manager.requestLocation()
+        await settle()
         #expect(provider.oneShots.count == 2)
     }
 
@@ -286,12 +299,14 @@ func settle() async {
         let recorder = Recorder()
         manager.delegate = recorder
         manager.requestLocation()
+        await settle()
         #expect(first.oneShots.count == 1)
         let second = FakeProvider(authorization: .authorizedWhenInUse)
         IsomerCoreLocation.install(second)
         #expect(recorder.errors.map(\.code) == [.denied])
         #expect(second.oneShots.isEmpty)
         manager.requestLocation()
+        await settle()
         #expect(second.oneShots.count == 1)
     }
 
@@ -302,6 +317,7 @@ func settle() async {
         let recorder = Recorder()
         manager.delegate = recorder
         manager.startUpdatingLocation()
+        await settle()
         let new = FakeProvider(authorization: .authorizedWhenInUse)
         IsomerCoreLocation.install(new)
         #expect(new.isUpdating, "updates go on with the new provider")
@@ -329,6 +345,7 @@ func settle() async {
             IsomerCoreLocation.install(provider)
             let manager = CLLocationManager()
             manager.requestLocation()
+            await settle()
             provider.report(fix(48.8566, 2.3522))
             #expect(manager.location != nil)
             provider.change(to: status)
@@ -342,12 +359,14 @@ func settle() async {
         IsomerCoreLocation.install(provider)
         let manager = CLLocationManager()
         manager.requestLocation()
+        await settle()
         provider.report(fix(48.8566, 2.3522))
         provider.change(to: .authorizedWhenInUse, reduced: true)
         #expect(manager.accuracyAuthorization == .reducedAccuracy)
         #expect(manager.location == nil)
         // An approximate fix had while reduced stays through a later change.
         manager.requestLocation()
+        await settle()
         provider.report(fix(48.86, 2.35, accuracy: 3000))
         provider.change(to: .authorizedWhenInUse)
         #expect(manager.location?.horizontalAccuracy == 3000)
@@ -360,6 +379,7 @@ func settle() async {
         IsomerCoreLocation.install(provider)
         let primer = CLLocationManager()
         primer.requestLocation()
+        await settle()
         provider.report(fix(48.8566, 2.3522))
 
         struct Read: Sendable {
