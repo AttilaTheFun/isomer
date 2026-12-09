@@ -16,11 +16,11 @@ isomer_apple are taken only by the apps that build those platforms
 
 | Module | Version | Why | Lower? |
 | --- | --- | --- | --- |
-| rules_swift | 4.3.0.isomer.2 | Swift everywhere: upstream 4.3.0 and the pull requests isomer needs until a release has them, from the project's registry (MODULE.bazel lists them) | no: the patches are the reason |
+| rules_swift | 4.4.0.isomer.1 | Swift everywhere: upstream 4.4.0 and the pull requests isomer needs until a release has them, from the project's registry (MODULE.bazel lists them) | no: the patches are the reason |
 | rules_swift_package_manager | 1.26.0 | Isomer's Swift package in the app's SwiftPM graph: 1.26.0 is the first release with #2639 (no Apple minimum OS versions off Apple), #2640 (cSettings' defines reach the Clang importer) and #2621 (Windows hosts) | no |
-| apple_support | 2.9.1 | rules_swift's own floor; declared before rules_cc so its C toolchain ranks above rules_cc's on a Mac | rules_swift's |
+| apple_support | 2.13.0 | rules_swift's own floor; declared before rules_cc so its C toolchain ranks above rules_cc's on a Mac | rules_swift's |
 | rules_cc | 0.2.18 | C in swift_ffi and the hosts' libraries | untested |
-| protobuf | 27.0 | the wire protos (shared/wire); rules_swift asks for 34, which MVS gives | rules_swift's |
+| protobuf | 27.0 | the wire protos (shared/wire); rules_swift asks for 33.4, which MVS gives | rules_swift's |
 | swift_argument_parser | 1.7.0 | swift_ffi's bridge generator and analyzer | untested |
 | wabt | 1.0.37 | mixed mode's wasm2c and wat2wasm, built from source | untested |
 | rules_shell | 0.8.0 | the web's server and checks | untested |
@@ -28,7 +28,7 @@ isomer_apple are taken only by the apps that build those platforms
 
 What these bring with them:
 
-- **rules_swift 4.3.0 asks for bazel_features 1.54.0.** A root's override
+- **rules_swift 4.4.0 asks for bazel_features 1.54.0.** A root's override
   below it fails as `@rules_swift//swift` loads ("'struct' value has no field
   or method 'label_build_setting_has_scope'"): raise it, or drop it.
 - **rules_swift_package_manager brings rules_go and gazelle**, and its
@@ -39,14 +39,12 @@ What these bring with them:
   `use_extension(…, "go_deps")` in its MODULE.bazel to
   `dev_dependency = True` (a `single_version_override` with `patches`).
   (A fix is proposed upstream.)
-- **Isomer's rules_swift (4.3.0.isomer.2)** is upstream's 4.3.0 with five
+- **Isomer's rules_swift (4.4.0.isomer.1)** is upstream's 4.4.0 with three
   pull requests, each a patch in the registry entry until a release has it
   (MODULE.bazel lists them): #1860 (a wasm32-unknown-wasip1-threads SDK),
-  #1990 (a single-threaded and a threads wasm SDK side by side), #1995
-  (Swift/C++ interop on Android), all three open upstream; and #2000
-  (Android below API 28) and #2032 (generated proto sources copied with
-  `/.`), merged after 4.3.0. A root that carries a rules_swift fork of its
-  own merges those five into it, or adds what its fork has to this one:
+  #1990 (a single-threaded and a threads wasm SDK side by side) and #1995
+  (Swift/C++ interop on Android), all three open upstream. A root that
+  carries a rules_swift fork of its own merges those three into it, or adds what its fork has to this one:
   Isomer moves to a plain rules_swift release once one has them all.
 
 ## isomer_android
