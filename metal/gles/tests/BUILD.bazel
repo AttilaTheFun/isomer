@@ -45,7 +45,7 @@ swift_binary(
 swift_binary(
     name = "egl_surfaces_check",
     package_name = "isomer",
-    srcs = ["EGLSurfacesCheck.swift"],
+    srcs = ["egl_surfaces/main.swift"],
     copts = [
         "-enable-experimental-feature",
         "Extern",
