@@ -201,9 +201,9 @@ everything at 23, and these guard the SDKs from then on:
   candidate), Bazel 8, Android at minSdk 23 on the -i18n SDK, a
   kt_swift_library's JNI library (swift_binary(linkshared)), a dependency
   module whose swift_deps usage is `isolate = True`, bazel_features held at
-  the root to the oldest rules_swift asks for, and rules_android to 0.6.0
-  (its tools' Maven unpinned, so the APKs are built in a second pass at
-  0.7.3, isomer's, with isomer's lock file). Its library touches every
+  the root to the oldest rules_swift asks for, and rules_android at 0.7.3
+  (isomer_android's floor is 0.7), its tools' Maven pinned by isomer's lock
+  file. Its library touches every
   module the SDKs carry: Foundation's globals and statics, FileManager's
   attributes (the owner and group lookups), NotificationCenter's Combine
   publisher, Combine, CoreGraphics, FoundationNetworking, numbers bridged to
