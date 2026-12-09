@@ -1,0 +1,66 @@
+# Isomer's Metal end to end on a browser's WebGPU (and metal/cpp's C++
+# checks first): MetalCheck.swift as a
+# wasm reactor, its page (app.ts, bundled with the JavaScript bindings and
+# the executor by esbuild, a dev dependency of isomer's), and the driver
+# that runs it in headless Chrome (needs Chrome on the Mac, hence manual):
+#
+#   bazel build //metal/tests/web:metal_check_bundle //metal/tests/web:metal_check_web.wasm
+#   node tools/metal/run_metal_check.js \
+#     bazel-bin/metal/tests/web/metal_check_bundle.js bazel-bin/metal/tests/web/metal_check_web.wasm
+
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//swift_ffi/rules:js_swift_wasm_library.bzl", "js_swift_wasm_library")
+
+swift_library(
+    name = "surface_check",
+    package_name = "isomer",
+    srcs = ["SurfaceCheck.swift"],
+    module_name = "SurfaceCheck",
+    tags = ["manual"],
+    deps = [
+        "//metal/cpp/tests:surface_triangle",
+        "//metal/metal",
+        "//metal/quartz_core",
+        "//metal/web",
+        "//shared/isomer_surface_input",
+        "//swift_ffi/swift_ffi",
+    ],
+)
+
+js_swift_wasm_library(
+    name = "surface_check_web",
+    # Swift's generic-metadata code needs more than wasm-ld's default stack.
+    linkopts = [
+        "-Xlinker",
+        "-z",
+        "-Xlinker",
+        "stack-size=16777216",
+    ],
+    swift = ":surface_check",
+    tags = ["manual"],
+)
+
+# The executor beside the page's sources (esbuild takes no entry points
+# from other packages).
+genrule(
+    name = "executor",
+    srcs = ["//metal/runtime:runtime_js"],
+    outs = ["isomer_metal_webgpu.js"],
+    cmd = "cp -L $< $@",
+)
+
+esbuild(
+    name = "surface_check_bundle",
+    srcs = [
+        "app.ts",
+        ":executor",
+        ":surface_check_web_js",
+        ":surface_check_web_runtime_js",
+    ],
+    entry_point = "app.ts",
+    format = "iife",
+    output = "surface_check_bundle.js",
+    tags = ["manual"],
+    target = "es2022",
+)

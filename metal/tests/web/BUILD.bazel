@@ -20,6 +20,7 @@ swift_library(
     tags = ["manual"],
     deps = [
         "//metal/metal",
+        "//metal/quartz_core",
         "//metal/cpp/tests:triangle",
         "//metal/tests/checks",
         "//metal/web",

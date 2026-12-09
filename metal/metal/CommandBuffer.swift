@@ -171,17 +171,29 @@ final class IsomerCommandBuffer: MTLCommandBuffer {
     func waitUntilCompleted() {}
 
     func present(_ drawable: any MTLDrawable) {
-        guard let drawable = drawable as? _IsomerSurfaceDrawable else { return }
+        guard let drawable = (drawable as? _IsomerSurfaceDrawable)
+            ?? (drawable as? any _IsomerSurfaceDrawableWrapper)?._surfaceDrawable else { return }
+        guard status == .notEnqueued || status == .enqueued else {
+            // Apple's raises here; the drawable would never be shown.
+            print("[Metal] present(_:) on a command buffer already committed: the drawable isn't presented "
+                + "(present it before commit())")
+            return
+        }
         commands.op(.present)
         commands.int(drawable.surface)
         commands.int(drawable.isomerTexture.id)
         retain(drawable)
+        addCompletedHandler { _ in drawable._presented() }
     }
 
+    /// Shown with the next display frame, as every present is here (the
+    /// hosts show a surface's frame when its task ends, or when its window
+    /// swaps), whatever `presentationTime` asks for.
     func present(_ drawable: any MTLDrawable, atTime presentationTime: CFTimeInterval) {
         present(drawable)
     }
 
+    /// Shown with the next display frame, as `present(_:atTime:)` is.
     func present(_ drawable: any MTLDrawable, afterMinimumDuration duration: CFTimeInterval) {
         present(drawable)
     }
@@ -752,17 +764,47 @@ package final class _IsomerSurfaceDrawable: MTLDrawable {
 
     public var texture: any MTLTexture { isomerTexture }
 
-    /// A browser presents a canvas's frame when the page's task ends.
-    public func present() {}
-    public func present(at presentationTime: CFTimeInterval) {}
-    public func present(afterMinimumDuration duration: CFTimeInterval) {}
+    /// Presented as soon as the GPU work already committed for it is: a
+    /// command buffer of its own that presents it, as Apple's does.
+    public func present() {
+        guard let buffer = isomerTexture.isomerDevice.makeCommandQueue()?.makeCommandBuffer() else { return }
+        buffer.present(self)
+        buffer.commit()
+    }
+
+    /// With the next display frame, whatever `presentationTime` asks for
+    /// (CommandBuffer's `present(_:atTime:)`).
+    public func present(at presentationTime: CFTimeInterval) { present() }
+
+    /// With the next display frame (CommandBuffer's
+    /// `present(_:afterMinimumDuration:)`).
+    public func present(afterMinimumDuration duration: CFTimeInterval) { present() }
 
     public func addPresentedHandler(_ block: @escaping MTLDrawablePresentedHandler) {
         presentedHandlers.append(block)
     }
+
+    /// Its command buffer has completed: the host shows it with this frame.
+    /// `presentedTime` is then, on CACurrentMediaTime's clock.
+    func _presented() {
+        presentedTime = _isomerMediaTime()
+        let handlers = presentedHandlers
+        presentedHandlers = []
+        for handler in handlers { handler(self) }
+    }
+}
+
+/// A drawable that wraps a surface's (QuartzCore's CAMetalDrawable, which
+/// has its layer): what a command buffer presents.
+package protocol _IsomerSurfaceDrawableWrapper {
+    var _surfaceDrawable: _IsomerSurfaceDrawable { get }
 }
 
 nonisolated(unsafe) private var nextDrawableID = 0
+
+/// The time on CACurrentMediaTime's clock, which QuartzCore (whose layers
+/// make the surfaces' drawables) sets: a drawable's `presentedTime`.
+nonisolated(unsafe) package var _isomerMediaTime: () -> CFTimeInterval = { 0 }
 
 /// The surface's next drawable, sized as the backend says the surface is
 /// now; nil when the device is not Isomer's or the surface is gone.
