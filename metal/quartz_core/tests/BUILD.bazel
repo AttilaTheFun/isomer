@@ -1,0 +1,10 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# QuartzCore's frame pacing with a fake clock: a display link's maximum
+# frame rate at 60, 75, 120 and 144 Hz.
+swift_test(
+    name = "quartz_core_test",
+    package_name = "isomer",
+    srcs = ["FramePacerTests.swift"],
+    deps = ["//metal/quartz_core"],
+)

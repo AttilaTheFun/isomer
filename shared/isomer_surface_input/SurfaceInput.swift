@@ -61,6 +61,11 @@ public enum IsomerSurfaceInput {
         didSet { for surface in handlers.keys { hostWatch?(surface, true) } }
     }
 
+    /// Whether `surface` has a handler.
+    public static func hasHandler(surface: Int32) -> Bool {
+        handlers[surface] != nil
+    }
+
     /// A host's event for `surface`: to its handler, if any (main thread).
     public static func deliver(_ event: IsomerSurfaceEvent, surface: Int32) {
         handlers[surface]?(event)

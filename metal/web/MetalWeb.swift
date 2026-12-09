@@ -79,6 +79,13 @@ public func isomerSurfacePointer(
         modifiers: IsomerInputModifiers(rawValue: modifiers), coalesced: coalesced), surface: surface)
 }
 
+/// A surface the page no longer draws to (removeSurface): its input handler
+/// goes with it.
+@ExportedFunction
+public func isomerSurfaceRemoved(surface: Int32) {
+    IsomerSurfaceInput.setHandler(surface: surface, nil)
+}
+
 /// A wheel event on a surface's canvas.
 @ExportedFunction
 public func isomerSurfaceWheel(surface: Int32, deltaX: Double, deltaY: Double, x: Double, y: Double, modifiers: Int32) {

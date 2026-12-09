@@ -107,14 +107,15 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
       const info = adapter.info || {};
       return info.description || [info.vendor, info.architecture].filter(Boolean).join(" ") || "WebGPU";
     },
-    metalSurfacePointWidth(surface) { return executor.surfaces.get(surface)?.canvas.clientWidth ?? 0; },
-    metalSurfacePointHeight(surface) { return executor.surfaces.get(surface)?.canvas.clientHeight ?? 0; },
+    metalSurfacePointWidth(surface) { return executor.contentSize(surface)[0]; },
+    metalSurfacePointHeight(surface) { return executor.contentSize(surface)[1]; },
     metalSurfaceScale(surface) { return executor.surfaces.has(surface) ? (globalThis.devicePixelRatio || 1) : 0; },
     metalSetSurfaceSize(surface, width, height) {
       const entry = executor.surfaces.get(surface);
       if (!entry || width <= 0 || height <= 0) return;
-      entry.canvas.width = width;
-      entry.canvas.height = height;
+      // The app's size from now on: the surface's own no longer sizes it.
+      entry.appSized = true;
+      executor.setBacking(entry, width, height);
     },
     metalTakeDrawable(surface) { return executor.takeDrawable(surface); },
     metalRequestFrame(surface) { executor.requestFrame(surface); },
@@ -134,6 +135,8 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
     removeSurface(id) {
       executor.removeSurface(id);
     },
+    /** Drawables refused because they were used after their frame's task. */
+    get staleDrawables() { return executor.staleDrawables; },
     device,
   };
   return host;
@@ -174,6 +177,7 @@ class Executor {
     this.gridArena = null;
     this.bridge = null;
     this.mipmapPipelines = new Map();
+    this.staleDrawables = 0;
     device.addEventListener?.("uncapturederror", (event) => this.warn(event.error?.message || String(event.error)));
   }
 
@@ -185,7 +189,9 @@ class Executor {
 
   addSurface(id, canvas) {
     const context = canvas.getContext("webgpu");
-    const entry = { canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null };
+    const entry = {
+      canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null, appSized: false, drawables: [],
+    };
     this.surfaces.set(id, entry);
     this.watchSurface(id, entry);
   }
@@ -197,6 +203,30 @@ class Executor {
     entry.observer?.disconnect();
     for (const [type, listener] of entry.listeners) entry.canvas.removeEventListener(type, listener);
     this.surfaces.delete(id);
+    // Its input handler goes with it.
+    this.bridge?.isomerSurfaceRemoved?.(id);
+  }
+
+  /** A canvas's content box in CSS pixels (points): inside its padding. */
+  contentSize(id) {
+    const canvas = this.surfaces.get(id)?.canvas;
+    if (!canvas) return [0, 0];
+    const style = getComputedStyle(canvas);
+    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    return [Math.max(0, canvas.clientWidth - padX), Math.max(0, canvas.clientHeight - padY)];
+  }
+
+  /** Sets a canvas's backing store: after the task while a drawable of it
+   *  is out (resizing the canvas would swap the texture under it), so a
+   *  size set between nextDrawable and commit applies from the next frame. */
+  setBacking(entry, width, height) {
+    const apply = () => {
+      if (entry.canvas.width !== width) entry.canvas.width = width;
+      if (entry.canvas.height !== height) entry.canvas.height = height;
+    };
+    if (entry.taken) this.afterTask(apply);
+    else apply();
   }
 
   // MARK: Surfaces as QuartzCore's host
@@ -207,8 +237,38 @@ class Executor {
     const entry = this.surfaces.get(id);
     if (!entry || entry.taken) return false;
     entry.taken = true;
-    this.afterTask(() => { entry.taken = false; });
+    this.afterTask(() => {
+      entry.taken = false;
+      // The frame is over: its drawables are refused from now on.
+      for (const [id, object] of entry.drawables) {
+        if (this.objects.get(id) === object) this.objects.set(id, this.staleDrawable(object.format, object.width, object.height));
+      }
+      entry.drawables = [];
+    });
     return true;
+  }
+
+  /** What a drawable becomes once its frame's task is over: a texture no one
+   *  sees, made (and counted, with a warning) the first time it is used, so
+   *  a drawable kept past its frame never draws into a later frame's. */
+  staleDrawable(format, width, height) {
+    const executor = this;
+    let texture = null;
+    return {
+      kind: "texture", type: 2, format, drawable: false, stale: true, width, height,
+      get texture() {
+        if (!texture) {
+          executor.staleDrawables += 1;
+          executor.warn("a CAMetalDrawable was used after its frame's task: refused (acquire one a frame, and present it in that frame)");
+          texture = executor.device.createTexture({
+            size: [width || 1, height || 1], format: PIXEL_FORMATS[format] || "bgra8unorm",
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+          });
+        }
+        return texture;
+      },
+      destroy() { texture?.destroy(); },
+    };
   }
 
   /** `work` once the current task has ended (a message's task follows it). */
@@ -256,12 +316,54 @@ class Executor {
     document.addEventListener("resume", askAgain);
   }
 
-  /** A surface's size and scale changes, to the app. */
+  /** A surface's size and scale: its backing store follows its content box
+   *  in device pixels (unless the app has set its drawableSize), and the app
+   *  hears of each change. */
   watchSurface(id, entry) {
     if (typeof ResizeObserver === "function") {
-      entry.observer = new ResizeObserver(() => this.bridge?.isomerSurfaceChanged?.(id));
-      entry.observer.observe(entry.canvas);
+      entry.observer = new ResizeObserver((entries) => {
+        const last = entries[entries.length - 1];
+        const device = last?.devicePixelContentBoxSize?.[0];
+        if (device) {
+          this.surfaceResized(id, entry, device.inlineSize, device.blockSize);
+        } else {
+          const box = last?.contentBoxSize?.[0];
+          const scale = globalThis.devicePixelRatio || 1;
+          if (box) this.surfaceResized(id, entry, Math.round(box.inlineSize * scale), Math.round(box.blockSize * scale));
+        }
+      });
+      try {
+        entry.observer.observe(entry.canvas, { box: "device-pixel-content-box" });
+      } catch (_) {
+        entry.observer.observe(entry.canvas);
+      }
     }
+    this.watchScale();
+  }
+
+  surfaceResized(id, entry, width, height) {
+    if (!entry.appSized && width > 0 && height > 0) this.setBacking(entry, width, height);
+    this.bridge?.isomerSurfaceChanged?.(id);
+  }
+
+  /** devicePixelRatio's changes (a page zoomed, a window moved to another
+   *  screen), which a ResizeObserver doesn't always report: every surface's
+   *  backing store and scale again. */
+  watchScale() {
+    if (this.scaleWatched || typeof matchMedia !== "function") return;
+    this.scaleWatched = true;
+    const arm = () => {
+      const query = matchMedia(`(resolution: ${globalThis.devicePixelRatio || 1}dppx)`);
+      query.addEventListener("change", () => {
+        const scale = globalThis.devicePixelRatio || 1;
+        for (const [id, entry] of this.surfaces) {
+          const [width, height] = this.contentSize(id);
+          this.surfaceResized(id, entry, Math.round(width * scale), Math.round(height * scale));
+        }
+        arm();
+      }, { once: true });
+    };
+    arm();
   }
 
   /** A surface's pointer and wheel input, to the app, while it has a handler
@@ -281,26 +383,30 @@ class Executor {
     canvas.style.touchAction = "none";
     const modifiers = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
     const kinds = { mouse: 0, touch: 1, pen: 2 };
+    // Points from the content box's top left: offsetX and offsetY are from
+    // the padding box, in the canvas's own (untransformed) coordinates.
+    const location = (e) => {
+      const style = getComputedStyle(canvas);
+      return [e.offsetX - (parseFloat(style.paddingLeft) || 0), e.offsetY - (parseFloat(style.paddingTop) || 0)];
+    };
     const pointer = (phase) => (e) => {
       if (!this.bridge?.isomerSurfacePointer) return;
-      const rect = canvas.getBoundingClientRect();
+      const [x, y] = location(e);
       // Capture keeps a drag's moves coming off the canvas; a pointer the
       // browser has no record of can't be captured, and isn't lost for it.
       if (phase === 0) { try { canvas.setPointerCapture?.(e.pointerId); } catch (_) {} }
       const coalesced = phase === 1 ? (e.getCoalescedEvents?.().length || 1) : 1;
       const pressure = e.pressure || (e.buttons ? 0.5 : 0);
       this.bridge.isomerSurfacePointer(
-        id, phase, e.pointerId, e.clientX - rect.left, e.clientY - rect.top, kinds[e.pointerType] ?? 0,
-        e.buttons, pressure, modifiers(e), coalesced);
+        id, phase, e.pointerId, x, y, kinds[e.pointerType] ?? 0, e.buttons, pressure, modifiers(e), coalesced);
     };
     const wheel = (e) => {
       if (!this.bridge?.isomerSurfaceWheel) return;
       e.preventDefault();
-      const rect = canvas.getBoundingClientRect();
+      const [x, y] = location(e);
       // Lines and pages to points, as browsers mostly report pixels.
       const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
-      this.bridge.isomerSurfaceWheel(
-        id, e.deltaX * scale, e.deltaY * scale, e.clientX - rect.left, e.clientY - rect.top, modifiers(e));
+      this.bridge.isomerSurfaceWheel(id, e.deltaX * scale, e.deltaY * scale, x, y, modifiers(e));
     };
     const listeners = [
       ["pointerdown", pointer(0)], ["pointermove", pointer(1)], ["pointerup", pointer(2)],
@@ -489,7 +595,7 @@ class Executor {
       const object = this.objects.get(id);
       if (!object) return;
       if (object.kind === "buffer") object.buffer.destroy();
-      if (object.kind === "texture" && !object.drawable && !object.isView) object.texture.destroy();
+      if (object.kind === "texture" && !object.drawable && !object.isView) object.stale ? object.destroy() : object.texture.destroy();
       this.objects.delete(id);
     },
     // createTextureView
@@ -772,8 +878,18 @@ class Executor {
         surface.context.configure({ device: this.device, format: gpuFormat, alphaMode: this.alphaMode, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
         surface.format = gpuFormat;
       }
+      if (!surface.taken) {
+        // Acquired after its frame's task: the canvas's current texture is
+        // the next frame's by now, so this one is refused.
+        this.objects.set(id, this.staleDrawable(format, surface.canvas.width, surface.canvas.height));
+        return;
+      }
+      // The frame's drawable; refused once the frame's task is over (see
+      // takeDrawable), even when this op ran in the frame.
       const texture = surface.context.getCurrentTexture();
-      this.objects.set(id, { kind: "texture", texture, type: 2, format, drawable: true, width: texture.width, height: texture.height });
+      const object = { kind: "texture", texture, type: 2, format, drawable: true, width: texture.width, height: texture.height };
+      this.objects.set(id, object);
+      surface.drawables.push([id, object]);
     },
     // present: the browser presents the canvas when the task ends.
     71(r) { r.int(); r.int(); },
