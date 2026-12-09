@@ -184,6 +184,36 @@ public func surfaceCheckCppStop() {
 }
 
 @ExportedFunction
+public func surfaceCheckCppResume() {
+    isomer_metal_cpp_surface_resume()
+}
+
+/// How the C++ frames present: 0 before commit, 1 the drawable's present()
+/// after commit, 2 presentDrawable after commit (refused).
+@ExportedFunction
+public func surfaceCheckCppMode(mode: Int32) {
+    isomer_metal_cpp_surface_mode(mode)
+}
+
+/// A C++ input handler that removes itself on a pointer's end.
+@ExportedFunction
+public func surfaceCheckCppRemoveHandlerOnEnd() {
+    isomer_metal_cpp_surface_remove_handler_on_end()
+}
+
+/// A C++ display link that destroys itself from inside its third frame.
+@ExportedFunction
+public func surfaceCheckCppSelfDestroyingLink() {
+    isomer_metal_cpp_surface_self_destroying_link()
+}
+
+/// Whether `surface` has an input handler.
+@ExportedFunction
+public func surfaceCheckHasHandlerOn(surface: Int32) -> Bool {
+    IsomerSurfaceInput.hasHandler(surface: surface)
+}
+
+@ExportedFunction
 public func surfaceCheckPause(paused: Bool) {
     checker?.link?.isPaused = paused
 }

@@ -109,6 +109,27 @@ The link calls its function once a display frame on the main thread, as
 `setPaused` and `setPreferredFrameRate` are the Swift link's `isPaused` and
 `preferredFrameRateRange.maximum`. Everything in "On the web" holds for it.
 
+- A link may be destroyed, and a handler replaced or removed, from inside
+  its own call (a link that resets itself when done, a handler that removes
+  itself on a pointer's end): what runs lives until it returns.
+- The host owns a handler once it is set, and lets it go when it is
+  replaced or removed, or when its surface is (`removeSurface`).
+
+## Presenting
+
+A drawable is presented by a command buffer (`present(_:)`, metal-cpp's
+`presentDrawable`) before it is committed, or by itself (`present()`: a
+command buffer of its own, after the work already committed). A present on a
+buffer already committed is refused, with a log, as Apple's raises.
+`presentedTime` is when its command buffer completed, on
+`CACurrentMediaTime()`'s clock, and its presented handlers run then.
+
+Every present is shown with the next display frame (on the web when the
+frame's task ends, on OpenGL ES when the window swaps), so the `atTime:` and
+`afterMinimumDuration:` forms present then, whatever time they ask for. On
+the web a canvas shows what was drawn into its current texture whether or
+not it is presented; elsewhere, only what is presented is shown.
+
 ## Where it differs from Apple's
 
 - **`nextDrawable()` never waits.** Apple's waits up to a second for a
@@ -140,8 +161,14 @@ with the bundle and the reactor):
   after;
 - `removeSurface` taking the surface's input handler away.
 - C++ on a second canvas: a `CA::MetalLayer` bound to it, an `Isomer::DisplayLink`'s
-  frames drawn and presented, and a pointer press through
-  `Isomer::setSurfaceEventHandler`.
+  frames drawn and presented (a pixel of the presented drawable read back:
+  the triangle's colour, and the clear colour around it), and a pointer
+  press through `Isomer::setSurfaceEventHandler`;
+- presenting before commit, by the drawable's own `present()`, and after
+  commit (refused): the page's present count and each drawable's
+  `presentedTime`;
+- a handler removed from inside itself, a link destroyed in its own frame,
+  and a handler released with its surface.
 
 `//metal/quartz_core/tests` checks the frame rate pacing with a fake
 clock: 30 a second at 60, 75, 120 and 144 Hz, 60 at 144 Hz, none skipped

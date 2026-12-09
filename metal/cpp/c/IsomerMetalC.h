@@ -363,11 +363,21 @@ IsoObject isomer_ca_metal_layer_next_drawable(IsoObject layer);
 IsoObject isomer_ca_metal_drawable_texture(IsoObject drawable);
 IsoObject isomer_ca_metal_drawable_layer(IsoObject drawable);
 
-/// MTL::Drawable: presenting it with a command buffer is what shows it.
+/// MTL::Drawable: presented by a command buffer, or by itself (a command
+/// buffer of its own). A present at or after a time is shown with the next
+/// display frame, as every present is (docs/metal_surfaces.md).
 void isomer_mtl_drawable_present(IsoObject drawable);
+void isomer_mtl_drawable_present_at_time(IsoObject drawable, double presentationTime);
+void isomer_mtl_drawable_present_after_minimum_duration(IsoObject drawable, double duration);
 uint64_t isomer_mtl_drawable_id(IsoObject drawable);
+/// When it was presented, on CACurrentMediaTime's clock (0 until then).
 double isomer_mtl_drawable_presented_time(IsoObject drawable);
+/// Before the buffer is committed; after, it is refused (and logged).
 void isomer_mtl_command_buffer_present_drawable(IsoObject buffer, IsoObject drawable);
+void isomer_mtl_command_buffer_present_drawable_at_time(IsoObject buffer, IsoObject drawable,
+                                                        double presentationTime);
+void isomer_mtl_command_buffer_present_drawable_after_minimum_duration(IsoObject buffer, IsoObject drawable,
+                                                                       double duration);
 
 // MARK: Isomer's own: surfaces, display links and input
 //
@@ -385,7 +395,8 @@ IsoObject isomer_metal_layer_for_surface(int32_t surface);
 typedef void (*IsoDisplayLinkCallback)(void *context, IsoObject drawable, double targetTimestamp,
                                        double targetPresentationTimestamp);
 /// A display link of `layer`, started (+1): `callback` once a display frame
-/// a drawable is free for. Released, or invalidated, it stops.
+/// a drawable is free for. Released, or invalidated, it stops. NULL for a
+/// NULL `callback` (or layer).
 IsoObject isomer_display_link_create(IsoObject layer, IsoDisplayLinkCallback callback, void *context);
 void isomer_display_link_set_paused(IsoObject link, bool paused);
 /// At most `maximum` frames a second (0: the display's rate).
@@ -414,9 +425,15 @@ typedef struct IsoSurfaceEvent {
 } IsoSurfaceEvent;
 
 typedef void (*IsoSurfaceEventCallback)(void *context, const IsoSurfaceEvent *event);
+/// Called once a handler's `context` is no longer used: the handler was
+/// replaced or removed, or its surface was (removeSurface).
+typedef void (*IsoSurfaceEventRelease)(void *context);
 /// Sets `surface`'s input handler (NULL `callback`: none). The host takes
-/// the surface's input only while it has one.
-void isomer_surface_set_event_handler(int32_t surface, IsoSurfaceEventCallback callback, void *context);
+/// the surface's input only while it has one. `release` (may be NULL) is
+/// called with `context` when the handler goes, also from inside the
+/// handler's own call (after it returns).
+void isomer_surface_set_event_handler(int32_t surface, IsoSurfaceEventCallback callback, void *context,
+                                      IsoSurfaceEventRelease release);
 
 #ifdef __cplusplus
 }

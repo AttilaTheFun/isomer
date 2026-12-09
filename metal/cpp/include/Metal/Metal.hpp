@@ -1230,18 +1230,19 @@ class BlitCommandEncoder : public NS::Referencing<BlitCommandEncoder, CommandEnc
 // MARK: Command buffers and queues
 
 /// A frame's drawable (CA::MetalDrawable is one): a command buffer presents
-/// it. Its presented handlers and times are Isomer's to keep; on the web the
-/// browser presents a canvas when the task that drew it ends.
+/// it, or it presents itself (a command buffer of its own). Whatever time a
+/// present asks for, it is shown with the next display frame: on the web the
+/// browser shows a canvas when the task that drew it ends, on OpenGL ES the
+/// window swaps after the frame. presentedTime() is when its command buffer
+/// completed, on CACurrentMediaTime's clock.
 class Drawable : public NS::Referencing<Drawable> {
   public:
     void present() { isomer_mtl_drawable_present(Private::h(this)); }
     void presentAtTime(double presentationTime) {
-        (void)presentationTime;
-        present();
+        isomer_mtl_drawable_present_at_time(Private::h(this), presentationTime);
     }
     void presentAfterMinimumDuration(double duration) {
-        (void)duration;
-        present();
+        isomer_mtl_drawable_present_after_minimum_duration(Private::h(this), duration);
     }
     NS::UInteger drawableID() const { return NS::UInteger(isomer_mtl_drawable_id(Private::h(this))); }
     double presentedTime() const { return isomer_mtl_drawable_presented_time(Private::h(this)); }
@@ -1274,17 +1275,18 @@ class CommandBuffer : public NS::Referencing<CommandBuffer> {
         return static_cast<BlitCommandEncoder *>(isomer_mtl_command_buffer_blit_command_encoder(Private::h(this)));
     }
     void commit() { isomer_mtl_command_buffer_commit(Private::h(this)); }
-    /// Shows `drawable` once the buffer's work is done.
+    /// Shows `drawable` once the buffer's work is done. Before commit():
+    /// after, it is refused (and logged), as Apple's raises.
     void presentDrawable(const Drawable *drawable) {
         isomer_mtl_command_buffer_present_drawable(Private::h(this), Private::h(drawable));
     }
+    /// With the next display frame, as every present is (Drawable).
     void presentDrawableAtTime(const Drawable *drawable, double presentationTime) {
-        (void)presentationTime;
-        presentDrawable(drawable);
+        isomer_mtl_command_buffer_present_drawable_at_time(Private::h(this), Private::h(drawable), presentationTime);
     }
     void presentDrawableAfterMinimumDuration(const Drawable *drawable, double duration) {
-        (void)duration;
-        presentDrawable(drawable);
+        isomer_mtl_command_buffer_present_drawable_after_minimum_duration(Private::h(this), Private::h(drawable),
+                                                                          duration);
     }
     /// Returns once the buffer has completed: at once on OpenGL ES, which
     /// completes as it commits. On WebGPU, which can't block, a buffer not

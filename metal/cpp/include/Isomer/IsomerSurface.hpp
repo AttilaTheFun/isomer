@@ -13,7 +13,6 @@
 #pragma once
 
 #include <functional>
-#include <map>
 #include <memory>
 
 #include "../QuartzCore/QuartzCore.hpp"
@@ -33,14 +32,18 @@ class DisplayLink {
     using Frame = std::function<void(CA::MetalDrawable *drawable, double targetTimestamp,
                                      double targetPresentationTimestamp)>;
 
-    DisplayLink(CA::MetalLayer *layer, Frame frame) : frame_(std::make_unique<Frame>(std::move(frame))) {
-        link_ = isomer_display_link_create(NS::Private::handle(layer), &DisplayLink::call, frame_.get());
+    DisplayLink(CA::MetalLayer *layer, Frame frame)
+        : frame_(new std::shared_ptr<Frame>(std::make_shared<Frame>(std::move(frame)))) {
+        link_ = isomer_display_link_create(NS::Private::handle(layer), &DisplayLink::call, frame_);
     }
+    /// It may be destroyed from inside its own function (a link that resets
+    /// itself when done): the running function lives until it returns.
     ~DisplayLink() {
         if (link_) {
             isomer_display_link_invalidate(link_);
             isomer_ns_release(link_);
         }
+        delete frame_;
     }
     DisplayLink(const DisplayLink &) = delete;
     DisplayLink &operator=(const DisplayLink &) = delete;
@@ -52,37 +55,38 @@ class DisplayLink {
 
   private:
     static void call(void *context, IsoObject drawable, double target, double present) {
-        (*static_cast<Frame *>(context))(static_cast<CA::MetalDrawable *>(drawable), target, present);
+        // A reference of its own for the call, so the link can go meanwhile.
+        std::shared_ptr<Frame> frame = *static_cast<std::shared_ptr<Frame> *>(context);
+        (*frame)(static_cast<CA::MetalDrawable *>(drawable), target, present);
     }
 
-    std::unique_ptr<Frame> frame_;
+    std::shared_ptr<Frame> *frame_;
     IsoObject link_ = nullptr;
 };
 
 using SurfaceEventHandler = std::function<void(const IsoSurfaceEvent &event)>;
 
 namespace Private {
-inline std::unique_ptr<SurfaceEventHandler> &handlerSlot(int32_t surface) {
-    static std::map<int32_t, std::unique_ptr<SurfaceEventHandler>> slots;
-    return slots[surface];
-}
+using HandlerBox = std::shared_ptr<SurfaceEventHandler>;
 inline void callHandler(void *context, const IsoSurfaceEvent *event) {
-    (*static_cast<SurfaceEventHandler *>(context))(*event);
+    // A reference of its own for the call, so the handler can be replaced
+    // or removed from inside itself (on a pointer's end, say).
+    HandlerBox handler = *static_cast<HandlerBox *>(context);
+    (*handler)(*event);
 }
+inline void releaseHandler(void *context) { delete static_cast<HandlerBox *>(context); }
 } // namespace Private
 
 /// Sets `surface`'s input handler (an empty one: none). The host takes the
-/// surface's input only while it has one.
+/// surface's input only while it has one. The host owns it from then on: it
+/// goes when replaced, removed, or when the surface is (removeSurface).
 inline void setSurfaceEventHandler(int32_t surface, SurfaceEventHandler handler) {
-    auto &slot = Private::handlerSlot(surface);
     if (!handler) {
-        isomer_surface_set_event_handler(surface, nullptr, nullptr);
-        slot.reset();
+        isomer_surface_set_event_handler(surface, nullptr, nullptr, nullptr);
         return;
     }
-    auto next = std::make_unique<SurfaceEventHandler>(std::move(handler));
-    isomer_surface_set_event_handler(surface, &Private::callHandler, next.get());
-    slot = std::move(next);
+    auto *box = new Private::HandlerBox(std::make_shared<SurfaceEventHandler>(std::move(handler)));
+    isomer_surface_set_event_handler(surface, &Private::callHandler, box, &Private::releaseHandler);
 }
 
 } // namespace Isomer

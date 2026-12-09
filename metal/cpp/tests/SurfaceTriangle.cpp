@@ -41,12 +41,46 @@ struct Surface {
     NS::SharedPtr<MTL::Buffer> positions;
     NS::SharedPtr<CA::MetalLayer> layer;
     std::unique_ptr<Isomer::DisplayLink> link;
+    int32_t id = 0;
     int frames = 0;
     int events = 0;
     char last[96] = "";
+    // How a frame presents: 0 presentDrawable before commit, 1 the
+    // drawable's own present() after commit, 2 presentDrawable after
+    // commit (refused).
+    int mode = 0;
+    // The last frame's drawable, kept to read its presentedTime a frame on;
+    // how many were presented (presentedTime set) and how many not.
+    MTL::Drawable *previous = nullptr;
+    int presented = 0;
+    int unpresented = 0;
+    // A second link that destroys itself from inside its third frame.
+    std::unique_ptr<Isomer::DisplayLink> temporary;
+    int temporaryFrames = 0;
 };
+
 Surface *current = nullptr;
-char state[160];
+char state[256];
+// Input handlers' captures destroyed (the host released them).
+int handlersReleased = 0;
+
+// Counts its own destruction: a capture of an input handler.
+struct ReleaseCounter {
+    ~ReleaseCounter() { handlersReleased += 1; }
+};
+
+void setHandler(Surface *surface, bool removeOnEnd) {
+    auto counter = std::make_shared<ReleaseCounter>();
+    Isomer::setSurfaceEventHandler(surface->id, [surface, counter, removeOnEnd](const IsoSurfaceEvent &event) {
+        surface->events += 1;
+        std::snprintf(surface->last, sizeof surface->last, "%s %d %d,%d",
+                      event.kind == ISO_SURFACE_EVENT_WHEEL ? "wheel" : "pointer", event.phase, int(event.x),
+                      int(event.y));
+        // Removed from inside itself, on a pointer's end: what runs now
+        // lives until it returns.
+        if (removeOnEnd && event.phase == 2) Isomer::setSurfaceEventHandler(surface->id, {});
+    });
+}
 } // namespace
 
 const char *isomer_metal_cpp_surface_start(int32_t surfaceID) {
@@ -105,17 +139,30 @@ const char *isomer_metal_cpp_surface_start(int32_t surfaceID) {
             encoder->setVertexBuffer(surface->positions.get(), 0, 0);
             encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
             encoder->endEncoding();
-            buffer->presentDrawable(drawable);
-            buffer->commit();
+            if (surface->previous) {
+                (surface->previous->presentedTime() > 0 ? surface->presented : surface->unpresented) += 1;
+                surface->previous->release();
+            }
+            surface->previous = drawable->retain();
+            switch (surface->mode) {
+            case 1:
+                buffer->commit();
+                drawable->present();
+                break;
+            case 2:
+                buffer->commit();
+                buffer->presentDrawable(drawable);
+                break;
+            default:
+                buffer->presentDrawable(drawable);
+                buffer->commit();
+            }
             surface->frames += 1;
             framePool->release();
         });
 
-    Isomer::setSurfaceEventHandler(surfaceID, [surface](const IsoSurfaceEvent &event) {
-        surface->events += 1;
-        std::snprintf(surface->last, sizeof surface->last, "%s %d %d,%d", event.kind == ISO_SURFACE_EVENT_WHEEL ? "wheel" : "pointer",
-                      event.phase, int(event.x), int(event.y));
-    });
+    surface->id = surfaceID;
+    setHandler(surface, false);
     current = surface;
     pool->release();
     return nullptr;
@@ -123,10 +170,41 @@ const char *isomer_metal_cpp_surface_start(int32_t surfaceID) {
 
 const char *isomer_metal_cpp_surface_state(void) {
     if (!current) return "frames=0 events=0 last=";
-    std::snprintf(state, sizeof state, "frames=%d events=%d last=%s", current->frames, current->events, current->last);
+    std::snprintf(state, sizeof state,
+                  "frames=%d presented=%d unpresented=%d temporary=%d released=%d events=%d last=%s", current->frames,
+                  current->presented, current->unpresented, current->temporaryFrames, handlersReleased,
+                  current->events, current->last);
     return state;
 }
 
 void isomer_metal_cpp_surface_stop(void) {
     if (current) current->link->setPaused(true);
+}
+
+void isomer_metal_cpp_surface_resume(void) {
+    if (current) current->link->setPaused(false);
+}
+
+void isomer_metal_cpp_surface_mode(int32_t mode) {
+    if (!current) return;
+    current->mode = mode;
+    current->presented = 0;
+    current->unpresented = 0;
+}
+
+void isomer_metal_cpp_surface_remove_handler_on_end(void) {
+    if (current) setHandler(current, true);
+}
+
+void isomer_metal_cpp_surface_self_destroying_link(void) {
+    if (!current) return;
+    Surface *surface = current;
+    surface->link->setPaused(true);
+    surface->temporaryFrames = 0;
+    surface->temporary = std::make_unique<Isomer::DisplayLink>(
+        surface->layer.get(), [surface](CA::MetalDrawable *, double, double) {
+            surface->temporaryFrames += 1;
+            // The link destroyed from inside its own function.
+            if (surface->temporaryFrames == 3) surface->temporary.reset();
+        });
 }

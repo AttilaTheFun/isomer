@@ -68,7 +68,19 @@ function dispatch(type: string, init: any) {
     expect(Number(s.scale) === 1, `contentsScale is devicePixelRatio (${s.scale})`);
 
     const cpp = Object.fromEntries((bridge.surfaceCheckCppState() as string).split(" ").map((p: string) => p.split("=")));
-    expect(Number(cpp.frames) >= 20, `C++: ${cpp.frames} frames drawn and presented in a second`);
+    expect(Number(cpp.frames) >= 20, `C++: ${cpp.frames} frames drawn in a second`);
+    // What presentDrawable presents: a pixel of the next presented drawable,
+    // read back after its frame (the triangle's orange in the middle, the
+    // navy clear in a corner), and as many presents as frames.
+    {
+      const [middle, corner] = await Promise.all([host.probePresented(secondID, 32, 24), host.probePresented(secondID, 2, 2)]);
+      const near = (got: number[] | null, want: number[]) => !!got && got.every((v, i) => Math.abs(v - want[i]) <= 2);
+      expect(near(middle, [255, 128, 0, 255]), `C++: the presented triangle is orange (${middle})`);
+      expect(near(corner, [0, 0, 128, 255]), `C++: around it, the clear colour (${corner})`);
+      const framesNow = Number(Object.fromEntries((bridge.surfaceCheckCppState() as string).split(" ").map((p: string) => p.split("="))).frames);
+      const presents = host.presents(secondID);
+      expect(presents > 0 && Math.abs(presents - framesNow) <= 1, `C++: one present a frame (${presents} presents, ${framesNow} frames)`);
+    }
     {
       const rect = second.getBoundingClientRect();
       second.dispatchEvent(new PointerEvent("pointerdown", {
@@ -77,8 +89,62 @@ function dispatch(type: string, init: any) {
       const after = (bridge.surfaceCheckCppState() as string);
       expect(after.includes("events=1") && after.endsWith("last=pointer 0 5,6"), `C++: its surface's input (${after})`);
     }
-    bridge.surfaceCheckCppStop();
-    host.removeSurface(secondID);
+    {
+      const cppState = () => Object.fromEntries(
+        [...(bridge.surfaceCheckCppState() as string).matchAll(/(\w+)=(\S*)/g)].map((m) => [m[1], Number(m[2])]));
+      // How a drawable is presented: its presentedTime set a frame on, and
+      // the page's present count, for each way.
+      const presentsIn = async (mode: number) => {
+        bridge.surfaceCheckCppMode(mode);
+        const before = host.presents(secondID);
+        await sleep(400);
+        const state = cppState();
+        return { presents: host.presents(secondID) - before, presented: state.presented, unpresented: state.unpresented };
+      };
+      let way = await presentsIn(0);
+      expect(way.presents >= 5 && way.presented >= 5 && way.unpresented <= 1,
+        `C++: presentDrawable before commit presents, presentedTime set (${JSON.stringify(way)})`);
+      way = await presentsIn(1);
+      expect(way.presents >= 5 && way.presented >= 5 && way.unpresented <= 1,
+        `C++: a drawable's own present() presents (${JSON.stringify(way)})`);
+      way = await presentsIn(2);
+      expect(way.presents === 0 && way.presented <= 1 && way.unpresented >= 5,
+        `C++: presentDrawable after commit is refused (${JSON.stringify(way)})`);
+      bridge.surfaceCheckCppMode(0);
+
+      // A handler that removes itself from inside its call, on a pointer's
+      // end: the end arrives, nothing after it; the host releases both the
+      // handler it replaced and itself.
+      const rect = second.getBoundingClientRect();
+      const press = (type: string) => second.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, clientX: rect.left + 10, clientY: rect.top + 10, pointerId: 4, pointerType: "mouse",
+        buttons: type === "pointerdown" ? 1 : 0,
+      }));
+      let state = cppState();
+      const events = state.events, released = state.released;
+      bridge.surfaceCheckCppRemoveHandlerOnEnd();
+      press("pointerdown");
+      press("pointerup");
+      press("pointerdown");
+      state = cppState();
+      expect(state.events - events === 2 && !bridge.surfaceCheckHasHandlerOn(secondID),
+        `C++: a handler removed from inside itself on the end (${state.events - events} events, then none)`);
+      expect(state.released - released === 2, `C++: the replaced and the removed handlers released (${state.released - released})`);
+
+      // A display link destroyed from inside its own frame function.
+      bridge.surfaceCheckCppSelfDestroyingLink();
+      await sleep(300);
+      const temporary = cppState().temporary;
+      await sleep(200);
+      expect(temporary === 3 && cppState().temporary === 3, `C++: a link destroyed in its third frame, none after (${temporary})`);
+
+      // The surface removed: its handler released with it.
+      bridge.surfaceCheckCppRemoveHandlerOnEnd();
+      const releasedBefore = cppState().released;
+      bridge.surfaceCheckCppStop();
+      host.removeSurface(secondID);
+      expect(cppState().released - releasedBefore === 1, "C++: removeSurface releases its handler");
+    }
     second.remove();
 
     // devicePixelRatio 2 (a zoom, another screen): the scale and the

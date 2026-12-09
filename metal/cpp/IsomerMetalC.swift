@@ -1185,6 +1185,16 @@ public func isomer_mtl_drawable_present(_ drawable: IsoObject) {
     cast(drawable, (any MTLDrawable).self).present()
 }
 
+@_cdecl("isomer_mtl_drawable_present_at_time")
+public func isomer_mtl_drawable_present_at_time(_ drawable: IsoObject, _ presentationTime: Double) {
+    cast(drawable, (any MTLDrawable).self).present(at: presentationTime)
+}
+
+@_cdecl("isomer_mtl_drawable_present_after_minimum_duration")
+public func isomer_mtl_drawable_present_after_minimum_duration(_ drawable: IsoObject, _ duration: Double) {
+    cast(drawable, (any MTLDrawable).self).present(afterMinimumDuration: duration)
+}
+
 @_cdecl("isomer_mtl_drawable_id")
 public func isomer_mtl_drawable_id(_ drawable: IsoObject) -> UInt64 {
     UInt64(cast(drawable, (any MTLDrawable).self).drawableID)
@@ -1198,6 +1208,21 @@ public func isomer_mtl_drawable_presented_time(_ drawable: IsoObject) -> Double 
 @_cdecl("isomer_mtl_command_buffer_present_drawable")
 public func isomer_mtl_command_buffer_present_drawable(_ buffer: IsoObject, _ drawable: IsoObject) {
     cast(buffer, (any MTLCommandBuffer).self).present(cast(drawable, (any MTLDrawable).self))
+}
+
+@_cdecl("isomer_mtl_command_buffer_present_drawable_at_time")
+public func isomer_mtl_command_buffer_present_drawable_at_time(
+    _ buffer: IsoObject, _ drawable: IsoObject, _ presentationTime: Double
+) {
+    cast(buffer, (any MTLCommandBuffer).self).present(cast(drawable, (any MTLDrawable).self), atTime: presentationTime)
+}
+
+@_cdecl("isomer_mtl_command_buffer_present_drawable_after_minimum_duration")
+public func isomer_mtl_command_buffer_present_drawable_after_minimum_duration(
+    _ buffer: IsoObject, _ drawable: IsoObject, _ duration: Double
+) {
+    cast(buffer, (any MTLCommandBuffer).self).present(
+        cast(drawable, (any MTLDrawable).self), afterMinimumDuration: duration)
 }
 
 // MARK: Isomer's own: surfaces, display links and input
@@ -1236,9 +1261,10 @@ private final class CDisplayLink: NSObject, CAMetalDisplayLinkDelegate {
 
 @_cdecl("isomer_display_link_create")
 public func isomer_display_link_create(
-    _ layer: IsoObject, _ callback: IsoDisplayLinkCallback, _ context: UnsafeMutableRawPointer?
-) -> IsoObject {
-    retained(CDisplayLink(layer: cast(layer, CAMetalLayer.self), callback: callback, context: context))
+    _ layer: IsoObject?, _ callback: IsoDisplayLinkCallback?, _ context: UnsafeMutableRawPointer?
+) -> IsoObject? {
+    guard let layer, let callback else { return nil }
+    return retained(CDisplayLink(layer: cast(layer, CAMetalLayer.self), callback: callback, context: context))
 }
 
 @_cdecl("isomer_display_link_set_paused")
@@ -1256,15 +1282,34 @@ public func isomer_display_link_invalidate(_ link: IsoObject) {
     cast(link, CDisplayLink.self).link.invalidate()
 }
 
+/// A C handler's context, released (its `release`) when the handler that
+/// holds it goes.
+private final class CHandlerContext {
+    let context: UnsafeMutableRawPointer?
+    let release: IsoSurfaceEventRelease?
+
+    init(context: UnsafeMutableRawPointer?, release: IsoSurfaceEventRelease?) {
+        self.context = context
+        self.release = release
+    }
+
+    deinit { release?(context) }
+}
+
 @_cdecl("isomer_surface_set_event_handler")
 public func isomer_surface_set_event_handler(
-    _ surface: Int32, _ callback: IsoSurfaceEventCallback?, _ context: UnsafeMutableRawPointer?
+    _ surface: Int32, _ callback: IsoSurfaceEventCallback?, _ context: UnsafeMutableRawPointer?,
+    _ release: IsoSurfaceEventRelease?
 ) {
     guard let callback else {
         IsomerSurfaceInput.setHandler(surface: surface, nil)
         return
     }
+    // The context goes with the closure: when the handler is replaced or
+    // removed (its surface too), once no call of it is running.
+    let owner = CHandlerContext(context: context, release: release)
     IsomerSurfaceInput.setHandler(surface: surface) { event in
+        let context = owner.context
         var c = IsoSurfaceEvent()
         switch event {
         case .pointer(let phase, let id, let x, let y, let kind, let buttons, let pressure, let modifiers, let coalesced):
