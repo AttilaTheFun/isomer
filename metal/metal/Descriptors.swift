@@ -248,6 +248,17 @@ public final class MTLCommandBufferDescriptor {
 }
 
 /// A view's format, type, levels and slices (`MTLTexture.newTextureView`).
+/// How a command queue makes a command buffer
+/// (`MTLCommandQueue.makeCommandBuffer(descriptor:)`).
+public final class MTLCommandBufferDescriptor {
+    /// Whether the buffer keeps what its commands use until it completes.
+    /// Isomer's buffers keep it either way.
+    public var retainedReferences = true
+    public var errorOptions: MTLCommandBufferErrorOption = []
+
+    public init() {}
+}
+
 public final class MTLTextureViewDescriptor {
     public var pixelFormat: MTLPixelFormat = .invalid
     public var textureType: MTLTextureType = .type2D
