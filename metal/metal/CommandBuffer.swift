@@ -38,6 +38,12 @@ final class IsomerCommandQueue: MTLCommandQueue, @unchecked Sendable {
     func makeCommandBufferWithUnretainedReferences() -> (any MTLCommandBuffer)? {
         IsomerCommandBuffer(queue: self)
     }
+
+    /// As makeCommandBuffer(): Isomer's buffers keep what they use either
+    /// way, and report no encoder's status (the descriptor's errorOptions).
+    func makeCommandBuffer(descriptor: MTLCommandBufferDescriptor) -> (any MTLCommandBuffer)? {
+        IsomerCommandBuffer(queue: self)
+    }
 }
 
 final class IsomerCommandBuffer: MTLCommandBuffer {

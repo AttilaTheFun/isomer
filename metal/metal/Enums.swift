@@ -453,6 +453,41 @@ public enum MTLMultisampleDepthResolveFilter: UInt, Sendable {
     case max = 2
 }
 
+/// A value's type, Apple's values (`MTLFunctionConstantValues`). Isomer's
+/// Metal takes function constants of bool, int, uint and float.
+public enum MTLDataType: UInt, Sendable {
+    case none = 0
+    case `struct` = 1
+    case array = 2
+    case float = 3, float2 = 4, float3 = 5, float4 = 6
+    case float2x2 = 7, float2x3 = 8, float2x4 = 9
+    case float3x2 = 10, float3x3 = 11, float3x4 = 12
+    case float4x2 = 13, float4x3 = 14, float4x4 = 15
+    case half = 16, half2 = 17, half3 = 18, half4 = 19
+    case half2x2 = 20, half2x3 = 21, half2x4 = 22
+    case half3x2 = 23, half3x3 = 24, half3x4 = 25
+    case half4x2 = 26, half4x3 = 27, half4x4 = 28
+    case int = 29, int2 = 30, int3 = 31, int4 = 32
+    case uint = 33, uint2 = 34, uint3 = 35, uint4 = 36
+    case short = 37, short2 = 38, short3 = 39, short4 = 40
+    case ushort = 41, ushort2 = 42, ushort3 = 43, ushort4 = 44
+    case char = 45, char2 = 46, char3 = 47, char4 = 48
+    case uchar = 49, uchar2 = 50, uchar3 = 51, uchar4 = 52
+    case bool = 53, bool2 = 54, bool3 = 55, bool4 = 56
+    case texture = 58
+    case sampler = 59
+    case pointer = 60
+}
+
+/// What a command buffer's error says about where it went wrong
+/// (`MTLCommandBufferDescriptor.errorOptions`). Isomer's Metal takes it and
+/// reports no encoder's status yet: a command buffer's error is its own.
+public struct MTLCommandBufferErrorOption: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let encoderExecutionStatus = MTLCommandBufferErrorOption(rawValue: 1 << 0)
+}
+
 public struct MTLBlitOption: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }

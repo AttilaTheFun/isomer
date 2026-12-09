@@ -1,0 +1,72 @@
+# The metal-cpp-compatible headers checked from C++ (Triangle.cpp): Metal's
+# render check (the left half red over a blue clear) drawn into a texture
+# and read back, and NS::Object's counting. On the OpenGL ES backend in a
+# headless OpenGL ES 3.1 context, as //metal/gles/tests:gles_metal_check
+# runs (manual: Linux with Mesa's EGL surfaceless platform),
+#
+#   bazel run //metal/cpp/tests:gles_metal_cpp_check   # with EGL_PLATFORM=surfaceless
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_interop_hint", "swift_test")
+
+cc_library(
+    name = "triangle",
+    srcs = ["Triangle.cpp"],
+    hdrs = ["Triangle.h"],
+    aspect_hints = [":triangle_swift"],
+    # On the plain wasm SDKs, C++ without exceptions (docs/metal_cpp.md).
+    copts = ["-std=c++17"] + select({
+        "@platforms//os:wasi": ["-fno-exceptions"],
+        "//conditions:default": [],
+    }),
+    tags = ["manual"],
+    # Also run on the web, by //metal/tests/web's check.
+    visibility = ["//metal/tests/web:__pkg__"],
+    deps = ["//metal/cpp:metal_cpp"],
+)
+
+swift_interop_hint(
+    name = "triangle_swift",
+    module_name = "MetalCppCheck",
+)
+
+swift_binary(
+    name = "gles_metal_cpp_check",
+    srcs = [
+        "main.swift",
+        "//metal/gles/tests:EGLHeadless.swift",
+    ],
+    copts = [
+        "-enable-experimental-feature",
+        "Extern",
+    ],
+    linkopts = ["-lEGL"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":triangle",
+        "//metal/gles",
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)
+
+# What a wait on a command buffer does through the C ABI: kept where the
+# backend completes as it commits, refused (naming addCompletedHandler)
+# where it completes later, as WebGPU does. Backends of its own stand for
+# both: no GPU, so it runs in CI's container.
+swift_test(
+    name = "wait_test",
+    size = "small",
+    srcs = ["WaitTests.swift"],
+    module_name = "MetalCppWaitTests",
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//metal/cpp:c_abi",
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)
