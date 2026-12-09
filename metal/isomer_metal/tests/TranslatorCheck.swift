@@ -117,6 +117,24 @@ fragment float4 rect_fs(RectVSOut in [[stage_in]]) {
 """
 
 let cases: [Case] = [
+    // An invariant position (preserveInvariance): WGSL's @invariant,
+    // GLSL's `invariant gl_Position`, on the vertex function's output.
+    Case(name: "invariant position", source: """
+        #include <metal_stdlib>
+        using namespace metal;
+        struct V { float4 position [[position, invariant]]; float2 uv; };
+        vertex V iv(uint vid [[vertex_id]]) {
+            V out;
+            out.position = float4(float(vid), 0, 0, 1);
+            out.uv = float2(0);
+            return out;
+        }
+        fragment float4 if_(V in [[stage_in]]) { return float4(in.uv, 0, 1); }
+        """, expectations: [
+        "iv": ["@builtin(position) @invariant"],
+    ], glslExpectations: [
+        "iv": ["invariant gl_Position;"],
+    ]),
     Case(name: "SwiftGPU", source: swiftGPUShaders, expectations: [
         "tex_vs": [
             "@group(0) @binding(0) var<storage, read> verts: array<f32>;",
@@ -358,6 +376,139 @@ let failures: [Failure] = [
         """, error: "packed"),
 ]
 
+// Function constants (FunctionConstants.swift): sources specialized for
+// values, then translated to both languages.
+let functionConstantSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+    constant bool hasColor [[function_constant(0)]];
+    constant int count [[function_constant(1)]];
+    constant float scale [[function_constant(2)]];
+    constant bool noColor = !hasColor;
+    struct VIn {
+        float2 p [[attribute(0)]];
+        float4 c [[attribute(1), function_constant(hasColor)]];
+    };
+    struct VOut { float4 position [[position]]; float4 c; };
+    vertex VOut fc_v(VIn in [[stage_in]]) {
+        VOut o;
+        o.position = float4(in.p * scale, 0, 1);
+        if (hasColor) {
+            o.c = in.c;
+        } else {
+            o.c = float4(float(count));
+        }
+        return o;
+    }
+    fragment float4 fc_f(VOut in [[stage_in]]) {
+        if (is_function_constant_defined(count) && count > 2) { return in.c * float(count); }
+        return noColor ? float4(0) : in.c;
+    }
+    """
+
+struct Specialization {
+    var name: String
+    var byName: [String: MSLConstantValue] = [:]
+    var byIndex: [Int: MSLConstantValue] = [:]
+    var entryPoint: String
+    /// Substrings the WGSL and the GLSL must contain, and must not.
+    var contains: [String] = []
+    var glslContains: [String] = []
+    var lacks: [String] = []
+    var vertexInputs: Int?
+    /// A substring of the error, where it must fail.
+    var error: String?
+    var missing: String?
+}
+
+let specializations: [Specialization] = [
+    Specialization(
+        name: "with color", byName: ["count": .int(3)], byIndex: [0: .bool(true), 2: .float(2)], entryPoint: "fc_v",
+        contains: ["const scale: f32 = 2.0;", "in.c"], glslContains: ["const float scale = 2.0;"], lacks: ["count"],
+        vertexInputs: 2),
+    Specialization(
+        name: "without color", byIndex: [0: .bool(false), 1: .int(-4), 2: .float(0.5)], entryPoint: "fc_v",
+        contains: ["const count: i32 = -4;"], lacks: ["in.c"], vertexInputs: 1),
+    Specialization(
+        name: "count undefined, guarded", byIndex: [0: .bool(true)], entryPoint: "fc_f", lacks: ["count"]),
+    Specialization(
+        name: "count undefined, used", byIndex: [0: .bool(false), 2: .float(1)], entryPoint: "fc_v",
+        error: "function constant 'count' has no value", missing: "count"),
+    Specialization(
+        name: "nothing given", entryPoint: "fc_v", error: "function constant 'hasColor' has no value", missing: "hasColor"),
+    Specialization(
+        name: "wrong type", byIndex: [0: .int(1)], entryPoint: "fc_v",
+        error: "'hasColor' (index 0) is a bool but was given a int"),
+]
+
+let functionConstantFailures: [Failure] = [
+    Failure(source: "constant half h [[function_constant(0)]];", error: "only bool, int, uint and float"),
+    Failure(source: "constant float2 h [[function_constant(0)]];", error: "only bool, int, uint and float"),
+    Failure(source: "constant bool b [[function_constant(x)]];", error: "needs an index"),
+    Failure(source: "constant bool a [[function_constant(0)]];\nconstant bool b [[function_constant(0)]];", error: "both have index 0"),
+    Failure(source: "constant bool b [[function_constant(0)]] = true;", error: "can't have a value in the source"),
+]
+
+func checkFunctionConstants() -> Int {
+    var failed = 0
+    for test in specializations {
+        do {
+            let translator = try MSLTranslator(source: functionConstantSource)
+            let specialized = test.byName.isEmpty && test.byIndex.isEmpty
+                ? translator : try translator.specialized(byName: test.byName, byIndex: test.byIndex)
+            let wgsl = try specialized.translate(entryPoint: test.entryPoint)
+            let glsl = try specialized.translate(entryPoint: test.entryPoint, to: .glsl)
+            if let error = test.error {
+                print("FAIL function constants, \(test.name): translated, expected an error containing '\(error)'")
+                failed += 1
+                continue
+            }
+            for expected in test.contains where !wgsl.wgsl.contains(expected) {
+                print("FAIL function constants, \(test.name): WGSL missing \(expected)\n\(wgsl.wgsl)")
+                failed += 1
+            }
+            for expected in test.glslContains where !glsl.source.contains(expected) {
+                print("FAIL function constants, \(test.name): GLSL missing \(expected)\n\(glsl.source)")
+                failed += 1
+            }
+            for unwanted in test.lacks where wgsl.wgsl.contains(unwanted) || glsl.source.contains(unwanted) {
+                print("FAIL function constants, \(test.name): has \(unwanted)\n\(wgsl.wgsl)")
+                failed += 1
+            }
+            if let inputs = test.vertexInputs, wgsl.vertexInputs.count != inputs {
+                print("FAIL function constants, \(test.name): \(wgsl.vertexInputs.count) vertex inputs, expected \(inputs)")
+                failed += 1
+            }
+        } catch let error as MSLTranslationError {
+            guard let expected = test.error, "\(error)".contains(expected) else {
+                print("FAIL function constants, \(test.name): \(error)")
+                failed += 1
+                continue
+            }
+            if let missing = test.missing, error.missingFunctionConstant != missing {
+                print("FAIL function constants, \(test.name): missingFunctionConstant \(error.missingFunctionConstant ?? "nil"), expected \(missing)")
+                failed += 1
+            }
+        } catch {
+            print("FAIL function constants, \(test.name): \(error)")
+            failed += 1
+        }
+    }
+    for failure in functionConstantFailures {
+        do {
+            _ = try MSLTranslator(source: failure.source).functionConstants()
+            print("FAIL function constants: expected an error containing '\(failure.error)'")
+            failed += 1
+        } catch {
+            if !"\(error)".contains(failure.error) {
+                print("FAIL function constants: expected an error containing '\(failure.error)', got: \(error)")
+                failed += 1
+            }
+        }
+    }
+    return failed
+}
+
 @main
 enum TranslatorCheck {
     static func main() {
@@ -412,6 +563,8 @@ enum TranslatorCheck {
                 }
             }
         }
+
+        failed += checkFunctionConstants()
 
         if failed == 0 && !printWGSL && !printGLSL { print("ok") }
         if printWGSL && failed == 0 { print("// ok") }

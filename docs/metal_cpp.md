@@ -73,9 +73,27 @@ commandBuffer->addCompletedHandler([target](MTL::CommandBuffer *buffer) {
 commandBuffer->commit();
 ```
 
-`waitUntilScheduled()` returns once the buffer is committed, on every backend. Either
-wait before `commit()` stops the program too. (Swift's Isomer Metal itself returns at
+`waitUntilScheduled()` returns once the buffer is committed, on every backend: Isomer's
+`commit()` hands the buffer's commands to the backend and marks it scheduled before it
+returns, WebGPU's included (only completion comes later there). Either wait before
+`commit()` stops the program too. (Swift's Isomer Metal itself returns at
 once from both on WebGPU, its documented behaviour; this check is the C++ entry's.)
+
+## Function constants
+
+`constant bool fog [[function_constant(0)]];` takes its value when the function is made,
+as on Apple's: `Library::newFunction(name, constantValues, &error)` translates the
+function for those values, keeping only the branches they take
+(`is_function_constant_defined`, `if (fog)`), and the struct fields and parameters
+marked `[[function_constant(fog)]]` when `fog` is true.
+
+- Constants may be `bool`, `int`, `uint` and `float`. Another type (`half`, a vector)
+  fails `newLibrary`, naming the constant.
+- A value of the wrong type fails `newFunction`, naming the constant.
+- A constant used with no value fails too. `newFunction(name)` alone answers the
+  function unspecialized, and the pipeline made with it fails, naming the constant
+  that needs a value.
+- Nothing gets a default.
 
 ## On the web: C++ exceptions
 
@@ -112,7 +130,11 @@ What isn't listed isn't implemented: a call to it fails to compile, never at run
   `newLibrary` (from source), `newRenderPipelineState`; `name`, `supportsFamily`,
   `supportsTextureSampleCount`, `maxBufferLength`, `hasUnifiedMemory`, `registryID`,
   `currentAllocatedSize`.
-- **Command queues and buffers:** `commandBuffer`; `renderCommandEncoder`,
+- **Libraries and functions:** `newFunction` by name, and by name with
+  `FunctionConstantValues` (`setConstantValue` by index or name,
+  `setConstantValues`, `reset`); "Function constants".
+- **Command queues and buffers:** `commandBuffer` (also with a
+  `CommandBufferDescriptor`, and `commandBufferWithUnretainedReferences`); `renderCommandEncoder`,
   `blitCommandEncoder`, `commit`, `waitUntilCompleted` and `waitUntilScheduled` ("Waiting"),
   `addCompletedHandler`, `addScheduledHandler` (`std::function`), `status`, `error`,
   `label`.
@@ -142,7 +164,10 @@ C++ written as it would be against metal-cpp (`metal/cpp/tests/Triangle.cpp`):
 - Metal's render check, the left half red over a blue clear, drawn into a texture and
   read back through `getBytes` in the command buffer's completed handler;
 - NS::Object's counting: retain, release, an inner pool's drain, `NS::SharedPtr`, and
-  a label round-tripped through `NS::String`.
+  a label round-tripped through `NS::String`;
+- function constants: the render check's fragment function takes its red from one,
+  and a function made without its value, a value of the wrong type and one of a type
+  Isomer doesn't take each fail, naming the constant.
 
 On both backends (manual, as the Swift Metal checks are):
 - OpenGL ES 3.1: `//metal/cpp/tests:gles_metal_cpp_check`, on Linux with Mesa's EGL

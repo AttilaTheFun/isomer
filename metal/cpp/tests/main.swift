@@ -50,4 +50,9 @@ if let failure = isomer_metal_cpp_ownership_check() {
 } else {
     check(true, "ownership: retain, release, autorelease pools, SharedPtr, labels")
 }
+if let failure = isomer_metal_cpp_function_constant_check() {
+    check(false, "function constants", String(cString: failure))
+} else {
+    check(true, "function constants: unspecialized, wrong and unsupported types fail, naming the constant")
+}
 exit(failed ? 1 : 0)
