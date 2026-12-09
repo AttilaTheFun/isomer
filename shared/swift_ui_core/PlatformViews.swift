@@ -35,20 +35,39 @@ func hostViewIntrinsicSize(_ spec: HostViewSpec) -> CGSize {
     }
 }
 
-/// Isomer's own host views that keep their height whatever is proposed, as
-/// Apple's controls do: its controls, bars, pickers and presenters, and the
-/// platform-flavoured representables (`android:`, `wasm:`, `windows:`,
-/// `linux:`: a text field, a slider). Every other host view fills a proposed
-/// height: media, web, Metal and map views, and an app's own representables,
-/// as a UIViewRepresentable does.
-func hostViewKeepsItsHeight(_ kind: String) -> Bool {
-    switch kind {
-    case "datepicker", "picker", "menu", "navbar", "tabbar", "search", "toggle", "text",
-         "photos", "files", "export", "camera", "quickLook", "tabs", "navstack", "navsplit":
-        return true
-    default:
-        return ["android:", "wasm:", "windows:", "linux:"].contains { kind.hasPrefix($0) }
+/// Every host view kind Isomer makes itself, by how it is sized: the one
+/// place they are listed. tests/host_view_kinds reads Isomer's sources and
+/// fails on a kind made there that isn't here (or one here made nowhere),
+/// so a new kind can't change layout unnoticed. A kind that isn't Isomer's
+/// (an app's own representable) fills a proposed height, as a
+/// UIViewRepresentable does.
+package enum IsomerHostViewKinds {
+    /// Keep their own height whatever is proposed, as Apple's controls,
+    /// bars and presenters do.
+    package static let keepHeight: Set<String> = [
+        "datepicker", "picker", "menu", "toggle", "search", "navbar", "tabbar", "tabs", "navstack",
+        "navsplit", "photos", "files", "export", "camera", "quickLook",
+    ]
+    /// Fill a proposed height, as their Apple counterparts do.
+    package static let fillHeight: Set<String> = ["video", "webview", "image", "map", "metal"]
+    /// Families named by a prefix: the platform-flavoured control
+    /// representables (an HTML input, an Android widget, a Win32 or Linux
+    /// control) keep their height; a bridged native view fills.
+    package static let keepHeightPrefixes = ["html:", "android:", "win:", "linux:"]
+    package static let fillHeightPrefixes = ["bridge:"]
+
+    /// Whether `kind` is one of Isomer's own.
+    package static func isIsomers(_ kind: String) -> Bool {
+        keepHeight.contains(kind) || fillHeight.contains(kind)
+            || (keepHeightPrefixes + fillHeightPrefixes).contains { kind.hasPrefix($0) }
     }
+}
+
+/// Whether a host view keeps its own height whatever is proposed (Isomer's
+/// controls); every other one fills a proposed height.
+package func hostViewKeepsItsHeight(_ kind: String) -> Bool {
+    IsomerHostViewKinds.keepHeight.contains(kind)
+        || IsomerHostViewKinds.keepHeightPrefixes.contains { kind.hasPrefix($0) }
 }
 
 // MARK: - Host views

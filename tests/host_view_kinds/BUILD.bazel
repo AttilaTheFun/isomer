@@ -1,0 +1,18 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# Every host view kind Isomer's sources make is in IsomerHostViewKinds
+# (shared/swift_ui_core/PlatformViews.swift), in the group that says how it
+# is sized, and every one listed there is made somewhere: a new or missing
+# kind can't change layout unnoticed.
+swift_test(
+    name = "host_view_kinds_test",
+    srcs = ["HostViewKindsTests.swift"],
+    data = [
+        "//frameworks/photos_ui:srcs",
+        "//frameworks/quick_look:srcs",
+        "//shared/swift_ui_core:srcs",
+        "//shared/swift_ui_extensions:srcs",
+        "//wasm/libraries/swift_ui:swift_srcs",
+    ],
+    deps = ["//tests/snapshot:core_host"],
+)
