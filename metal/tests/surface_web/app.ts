@@ -106,6 +106,9 @@ function dispatch(type: string, init: any) {
     const after = frames() - resumedAt;
     expect(duringFreeze <= 3, `frozen for a second: ${duringFreeze} frames`);
     expect(after <= Math.ceil(fps * 0.25 * 1.5) + 2, `resumed without a burst: ${after} frames in 250 ms (the display gives ${fps} a second)`);
+    const resumed = frames();
+    await sleep(750);
+    expect(frames() - resumed >= 10, `and frames come again: ${frames() - resumed} in the 750 ms after`);
   } catch (error) {
     check.lines.push(`FAIL ${error}`);
   }
