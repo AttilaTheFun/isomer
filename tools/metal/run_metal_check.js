@@ -47,9 +47,24 @@ const finish = (code) => { proc.kill(); try { fs.rmSync(profile, { recursive: tr
     state = JSON.parse(r.result.result.value || "null");
     if (state?.done) break;
     if (state?.request === "freeze") {
-      await send("Page.setWebLifecycleState", { state: "frozen" });
-      await sleep(1000);
-      await send("Page.setWebLifecycleState", { state: "active" });
+      // Hidden for a second: another tab in front, then this one again (a
+      // frozen page's lifecycle, set by CDP, stays hidden when resumed).
+      const browser = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+      const bws = new WebSocket(browser.webSocketDebuggerUrl);
+      await new Promise((r) => (bws.onopen = r));
+      let bid = 0; const bpending = new Map();
+      bws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && bpending.has(m.id)) { bpending.get(m.id)(m); bpending.delete(m.id); } };
+      const bsend = (method, params = {}) => new Promise((r) => { const n = ++bid; bpending.set(n, r); bws.send(JSON.stringify({ id: n, method, params })); });
+      const other = await bsend("Target.createTarget", { url: "about:blank" });
+      await bsend("Target.activateTarget", { targetId: other.result.targetId });
+      await sleep(200);
+      const hidden = await send("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true });
+      console.log("  visibility with another tab in front:", hidden.result?.result?.value);
+      await sleep(800);
+      await bsend("Target.activateTarget", { targetId: page.id });
+      await bsend("Target.closeTarget", { targetId: other.result.targetId });
+      bws.close();
+      await sleep(100);
       await send("Runtime.evaluate", { expression: "window.__metalCheck.request = 'resumed'; 0" });
     }
   }
