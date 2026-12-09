@@ -96,13 +96,19 @@ class MainActivity : Activity() {
     // startCoroutine keeps the example free of kotlinx-coroutines (a real app
     // would use lifecycleScope.launch). The completion resumes on Swift's
     // executor thread, so hop back to the main thread to touch the view.
-    // A Kotlin NameSource: a list of strings in, an exception from a
-    // throwing method and from a suspend one, which Swift hears as Errors.
+    // A Kotlin NameSource: lists of every element type in and out, an
+    // exception from a throwing method and from a suspend one, which Swift
+    // hears as Errors.
     val names = object : NameSource {
       override fun names(parts: List<String>) = parts.joinToString("+")
       override fun pick(index: Long) = listOf("zero", "one")[index.toInt()]
       override suspend fun lookUp(key: String): String =
         if (key == "k") "value" else throw NoSuchElementException("no entry for $key")
+      override fun total(values: List<Long>) = values.sum()
+      override fun halves(values: List<Double>) = values.map { it / 2 }
+      override fun flipped(values: List<Boolean>) = values.map { !it }
+      override fun doubled(values: List<Int>) = values.map { it * 2 }
+      override fun split(text: String) = text.split(",")
     }
     val fetchLines = suspend {
       listOf(

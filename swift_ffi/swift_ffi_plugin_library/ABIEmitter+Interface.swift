@@ -203,6 +203,12 @@ extension ABIEmitter {
                     values.append("a\(index)")
                 }
             }
+            // Not called while an async call it was handed to runs (checked
+            // in debug builds; a main-actor protocol's calls are serialised
+            // on the main actor, so they can't overlap).
+            if !mainActor {
+                body.append("IsomerFFI.swiftFFICheckNotInFlight(value, \"\(name).\(method.name)\")")
+            }
             if method.isAsync {
                 body.append("let target = IsomerFFI.SwiftFFIHandOff(value)")
             }
