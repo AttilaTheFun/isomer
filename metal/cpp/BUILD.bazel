@@ -1,0 +1,65 @@
+# Isomer's Metal for C and C++ (docs/metal_cpp.md): a C ABI over Isomer's
+# Metal (c/IsomerMetalC.h, IsomerMetalC.swift), and headers with
+# metal-cpp's names over it (include/: Foundation/Foundation.hpp,
+# Metal/Metal.hpp), so that C++ written against Apple's metal-cpp builds off
+# Apple's platforms and draws through Isomer's Metal's backends. Apple's
+# platforms use Apple's metal-cpp and Metal.
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_swift//swift:swift.bzl", "swift_interop_hint", "swift_library")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
+
+package(default_visibility = ["//visibility:public"])
+
+_NOT_APPLE = select({
+    "@platforms//os:macos": ["@platforms//:incompatible"],
+    "@platforms//os:ios": ["@platforms//:incompatible"],
+    "@platforms//os:tvos": ["@platforms//:incompatible"],
+    "@platforms//os:watchos": ["@platforms//:incompatible"],
+    "@platforms//os:visionos": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+# The C ABI's declarations, also the Swift side's module (its kinds and
+# property ids: one list for both sides).
+cc_library(
+    name = "c_header",
+    hdrs = ["c/IsomerMetalC.h"],
+    aspect_hints = [":c_header_swift"],
+    includes = ["c"],
+)
+
+swift_interop_hint(
+    name = "c_header_swift",
+    module_name = "IsomerMetalC",
+)
+
+# The C ABI's definitions (@_cdecl), over Isomer's Metal. Linked whole: C
+# and C++ code names its symbols, which no Swift code does.
+swift_library(
+    name = "c_abi",
+    package_name = "isomer",
+    srcs = ["IsomerMetalC.swift"],
+    alwayslink = True,
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMetalCABI",
+    target_compatible_with = _NOT_APPLE,
+    deps = [
+        ":c_header",
+        "//metal/metal",
+    ],
+)
+
+# The metal-cpp-compatible headers: `#include <Metal/Metal.hpp>` and
+# `<Foundation/Foundation.hpp>`. Not a Swift module.
+cc_library(
+    name = "metal_cpp",
+    hdrs = glob(["include/**/*.hpp"]),
+    aspect_hints = ["@rules_swift//swift:no_module"],
+    includes = ["include"],
+    target_compatible_with = _NOT_APPLE,
+    deps = [
+        ":c_abi",
+        ":c_header",
+    ],
+)
