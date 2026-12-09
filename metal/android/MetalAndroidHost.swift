@@ -41,12 +41,14 @@ public func isomerAndroidSurfaceConnect(host: any IsomerAndroidSurfaceHost) {
 
 /// A view's window surface, made on the context (`contextGeneration`,
 /// IsomerEGL's number for it), which is current: `display` and `window` are
-/// its EGLDisplay and EGLSurface (EGLObjectHandle.getNativeHandle()).
+/// its EGLDisplay and EGLSurface (EGLObjectHandle.getNativeHandle(), in
+/// decimal: a handle's every bit kept).
 @ExportedFunction(namespace: "metal_android")
-public func isomerAndroidSurfaceAttached(surface: Int32, display: Int64, window: Int64, contextGeneration: Int32) {
+public func isomerAndroidSurfaceAttached(surface: Int32, display: String, window: String, contextGeneration: Int32) {
     guard let host = AndroidDisplayHost.current,
-          let displayPointer = UnsafeMutableRawPointer(bitPattern: Int(display)),
-          let windowPointer = UnsafeMutableRawPointer(bitPattern: Int(window)) else { return }
+          let displayHandle = Int64(display), let windowHandle = Int64(window),
+          let displayPointer = UnsafeMutableRawPointer(bitPattern: Int(truncatingIfNeeded: displayHandle)),
+          let windowPointer = UnsafeMutableRawPointer(bitPattern: Int(truncatingIfNeeded: windowHandle)) else { return }
     // The process's backend for this context: made when it is new (the
     // first view, or a context made again), shared otherwise.
     _ = GLESContextBackend.current(generation: Int(contextGeneration))
@@ -76,13 +78,12 @@ public func isomerAndroidSurfaceChanged(surface: Int32, widthPx: Int32, heightPx
     CADisplayRegistry.surfaceChanged(surface)
 }
 
-/// Choreographer's frame for a surface: `frameTimeNanos` its vsync, and
-/// `nowNanos` System.nanoTime() now (the same clock), which place the frame
-/// on CACurrentMediaTime's clock whatever clock that is.
+/// Choreographer's frame for a surface: `age` how long ago its vsync was,
+/// in seconds (System.nanoTime() now less its frameTimeNanos), which places
+/// the frame on CACurrentMediaTime's clock whatever clock that is.
 @ExportedFunction(namespace: "metal_android")
-public func isomerAndroidSurfaceFrame(surface: Int32, frameTimeNanos: Int64, nowNanos: Int64) {
+public func isomerAndroidSurfaceFrame(surface: Int32, age: Double) {
     AndroidDisplayHost.current?.state(surface).taken = false
-    let age = Double(nowNanos - frameTimeNanos) / 1_000_000_000
     CADisplayRegistry.frame(surface: surface, timestamp: CACurrentMediaTime() - max(age, 0))
 }
 

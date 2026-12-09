@@ -99,7 +99,7 @@ class IsomerMetalSurfaceView(context: Context) :
         glSurface = IsomerEGL.createWindowSurface(window)
         if (glSurface == EGL14.EGL_NO_SURFACE || !IsomerEGL.makeCurrent(glSurface)) return
         IsomerMetalAndroidHostBridge.isomerAndroidSurfaceAttached(
-            surfaceID, IsomerEGL.display.nativeHandle, glSurface.nativeHandle, IsomerEGL.generation,
+            surfaceID, IsomerEGL.display.nativeHandle.toString(), glSurface.nativeHandle.toString(), IsomerEGL.generation,
         )
     }
 
@@ -152,7 +152,7 @@ class IsomerMetalSurfaceView(context: Context) :
         if (EGL14.eglGetCurrentContext() != IsomerEGL.context || current == EGL14.EGL_NO_SURFACE) {
             if (!IsomerEGL.makeCurrent(glSurface)) return
         }
-        IsomerMetalAndroidHostBridge.isomerAndroidSurfaceFrame(surfaceID, frameTimeNanos, System.nanoTime())
+        IsomerMetalAndroidHostBridge.isomerAndroidSurfaceFrame(surfaceID, (System.nanoTime() - frameTimeNanos) / 1e9)
     }
 
     // MARK: Input
