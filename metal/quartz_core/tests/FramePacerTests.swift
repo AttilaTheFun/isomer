@@ -44,11 +44,11 @@ private func taken(hertz: Double, maximum: Double, seconds: Double = 10) -> Int 
 
     @Test func aGapStartsOver() {
         var pacer = CAFramePacer()
-        #expect(pacer.shouldFire(at: 10, maximum: 30))
-        #expect(!pacer.shouldFire(at: 10 + 1.0 / 60, maximum: 30))
-        // Hidden for two seconds: the first frame after is taken, no burst.
-        #expect(pacer.shouldFire(at: 12, maximum: 30))
-        #expect(!pacer.shouldFire(at: 12 + 1.0 / 60, maximum: 30))
-        #expect(pacer.shouldFire(at: 12 + 2.0 / 60, maximum: 30))
+        // Hidden for two seconds between 10 + 1/60 and 12: the first frame
+        // after is taken, and no burst follows.
+        let fired = [10, 10 + 1.0 / 60, 12, 12 + 1.0 / 60, 12 + 2.0 / 60].map {
+            pacer.shouldFire(at: $0, maximum: 30)
+        }
+        #expect(fired == [true, false, true, false, true])
     }
 }
