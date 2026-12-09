@@ -87,6 +87,14 @@ public func isomerAndroidSurfaceFrame(surface: Int32, age: Double) {
     CADisplayRegistry.frame(surface: surface, timestamp: CACurrentMediaTime() - max(age, 0))
 }
 
+/// The EGL error a present to a view's window got since the last call (0:
+/// none): Kotlin takes it after each frame, so that a context lost while
+/// presenting is made again (IsomerEGL).
+@ExportedFunction(namespace: "metal_android")
+public func isomerAndroidSurfaceTakeError() -> Int32 {
+    takeEGLPresentError()
+}
+
 /// A pointer on a view (points from its top left).
 @ExportedFunction(namespace: "metal_android")
 public func isomerAndroidSurfacePointer(

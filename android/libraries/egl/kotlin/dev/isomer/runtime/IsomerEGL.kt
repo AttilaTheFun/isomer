@@ -144,6 +144,14 @@ object IsomerEGL {
     }
 
     /**
+     * An EGL call made elsewhere (Swift's present to a view's window)
+     * failed with `error`: the context made again if that is a loss.
+     */
+    fun failed(error: Int) {
+        if (isLoss(error)) remake() else Log.w("Isomer", "EGL: a present failed (0x${Integer.toHexString(error)})")
+    }
+
+    /**
      * The context lost: every owner drops its window surface, the old
      * context and display go, and a new context is made (a new generation)
      * for the owners to make their surfaces again on. Posted, so a caller

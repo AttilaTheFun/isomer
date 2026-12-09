@@ -144,15 +144,19 @@ class IsomerMetalSurfaceView(context: Context) :
     private fun frame(frameTimeNanos: Long) {
         frameScheduled = false
         if (!frameWanted || !attached || !shown || glSurface == EGL14.EGL_NO_SURFACE) return
-        frameWanted = false
         // The frame's GL work needs a surface of the context current: any
         // will do (presenting makes this view's current and puts it back);
-        // this view's when none is.
+        // this view's when none is. When that fails (the context lost) the
+        // frame is still wanted, for the window surface made again.
         val current = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
         if (EGL14.eglGetCurrentContext() != IsomerEGL.context || current == EGL14.EGL_NO_SURFACE) {
             if (!IsomerEGL.makeCurrent(glSurface)) return
         }
+        frameWanted = false
         IsomerMetalAndroidHostBridge.isomerAndroidSurfaceFrame(surfaceID, (System.nanoTime() - frameTimeNanos) / 1e9)
+        // A present that failed: the context lost (made again) or a window gone.
+        val error = IsomerMetalAndroidHostBridge.isomerAndroidSurfaceTakeError()
+        if (error != 0) IsomerEGL.failed(error)
     }
 
     // MARK: Input

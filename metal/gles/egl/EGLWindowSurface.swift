@@ -56,6 +56,17 @@ extension GLESSurfaceRegistry.Surface {
     }
 }
 
+/// The EGL error the last present to a window that failed got (0: none
+/// since it was last taken): a host's to take after a frame, as a lost
+/// context shows itself there first (EGL_CONTEXT_LOST from the swap).
+nonisolated(unsafe) private var lastPresentError: Int32 = 0
+
+/// The error a present got since the last call (0: none), and clears it.
+public func takeEGLPresentError() -> Int32 {
+    defer { lastPresentError = 0 }
+    return lastPresentError
+}
+
 /// Makes `surface` current on the current context, runs `copy`, swaps, and
 /// restores what was current. When that can't be restored, nothing (no
 /// surface) is left current with the context rather than `surface`: the
@@ -72,12 +83,16 @@ func presentToEGLWindow(
     }
     let switched = before.draw != surface || before.read != surface
     if switched, eglMakeCurrent(display, surface, surface, context) == 0 {
-        warn("eglMakeCurrent failed (0x\(String(eglGetError(), radix: 16))): a frame not presented")
+        lastPresentError = eglGetError()
+        warn("eglMakeCurrent failed (0x\(String(lastPresentError, radix: 16))): a frame not presented")
         return false
     }
     copy()
     let swapped = eglSwapBuffers(display, surface) != 0
-    if !swapped { warn("eglSwapBuffers failed (0x\(String(eglGetError(), radix: 16)))") }
+    if !swapped {
+        lastPresentError = eglGetError()
+        warn("eglSwapBuffers failed (0x\(String(lastPresentError, radix: 16)))")
+    }
     guard switched else { return swapped }
     if eglMakeCurrent(before.display ?? display, before.draw, before.read, context) == 0 {
         warn("restoring the current surface failed (0x\(String(eglGetError(), radix: 16))): none left current")
