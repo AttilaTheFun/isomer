@@ -21,16 +21,16 @@ Metal     Apple's Metal (Apple's platforms)
   Apple's Metal on Apple's platforms and on Isomer's everywhere else.
 - **Backends beneath Isomer's Metal.** A device records what it is asked to
   do as a command stream (metal/isomer_metal/backend/MetalCommands.swift)
-  and hands it to a `MetalBackend`. WebGPU in a browser exists. OpenGL ES
-  3.1 for Android (API 23, no Vulkan needed) and Linux comes next, then
-  DirectX for Windows. 3.1 rather than 3.0: Metal's buffers are storage
+  and hands it to a `MetalBackend`: WebGPU in a browser (metal/web), and
+  OpenGL ES 3.1 on Android (API 23, no Vulkan needed) and Linux
+  (metal/gles). DirectX for Windows comes next. 3.1 rather than 3.0: Metal's buffers are storage
   buffers, and its kernels compute shaders, which OpenGL ES has from 3.1
   (3.0's uniform blocks have their own layout and a 16 KB limit). A native WebGPU backend (Dawn or wgpu-native) is
   optional: it is not the default, which supersedes the plan in
   isomer_031_plan.md and MetalBackend.swift.
 - **One shader language.** Shaders are MSL. The translator
-  (metal/isomer_metal/translator) emits each backend's language: WGSL
-  today, then GLSL ES 3.10, then HLSL. Its errors point at the MSL, and
+  (metal/isomer_metal/translator) emits each backend's language: WGSL and
+  GLSL ES 3.10, then HLSL. Its errors point at the MSL, and
   shaders an app ships are translated when it is built, not at launch.
 
 ## Where it stands
@@ -40,11 +40,23 @@ Metal     Apple's Metal (Apple's platforms)
   docs/parity/Metal.md lists what is missing (heaps, fences, argument
   buffers, indirect draws, function constants among them).
 - The command stream carries Metal's own values, so it is the same for every
-  backend. What is WebGPU's in it: `makeLibrary` always produces WGSL, the
-  `createShader` command carries WGSL and its bindings as WebGPU's groups, and
-  pipelines go as JSON.
-- SwiftGPU's Metal device is already one source for Apple's Metal and
-  Isomer's: the web's renderer draws through Isomer's Metal today.
+  backend. `makeLibrary` translates MSL to the backend's language
+  (`MetalBackend`'s), and `createShader` carries that and its bindings in the
+  backend's scheme; pipelines go as JSON.
+- Phases 1 to 4 below are done:
+  - GLSL ES 3.10 beside WGSL;
+  - the OpenGL ES 3.1 backend, passing the Metal checks;
+  - the renderer on Linux and Android over Isomer's Metal, Android keeping
+    OpenGL ES 2 where a device has no 3.1;
+  - SwiftMap on Metal;
+  - the GPU reactor removed.
+- SwiftGPU's Metal device is one source for Apple's Metal and Isomer's: the
+  web's, Linux's and Android's renderers draw through it. Windows (and
+  Android's OpenGL ES 2 fallback) still draw through SwiftGPU's own devices,
+  until phase 5.
+- Phase 5 (DirectX, then one `MetalRenderer`) is what's left, with the
+  items after it, as needed. metal-cpp's API over Isomer's Metal has begun
+  (docs/metal_cpp.md).
 
 ## Phases
 
