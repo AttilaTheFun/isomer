@@ -9,6 +9,7 @@ import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.compose.foundation.layout.fillMaxSize
 import org.json.JSONArray
 import java.util.Calendar
 
@@ -17,6 +18,12 @@ import java.util.Calendar
  * field that opens a DatePickerDialog) over the GL surface, keyed by id —
  * the Android analogue of the web DOM overlay in boot.js. Changes are sent
  * back to the runtime via NativeBridge.nativeHostEvent on the main thread.
+ *
+ * An app's own host views (a `PlatformViewRepresentable` whose kind the app
+ * registers in [AppHostViews]) are the same composables the Compose host
+ * draws, each in a ComposeView here. A SurfaceView among them (a map's, a
+ * video's) is ordered above the GL surface (a media overlay): two plain
+ * SurfaceViews in one window have no order, and the GL surface could cover it.
  */
 class HostViewManager(
     private val activity: Activity,
@@ -24,9 +31,15 @@ class HostViewManager(
     private val surface: MainThreadGLSurface,
 ) : NativeBridge.HostViews {
 
-    private class Entry(val kind: String, val view: View)
+    private class Entry(val kind: String, val view: View) {
+        /** An app host view's node, which its composable reads. */
+        var node: androidx.compose.runtime.MutableState<org.json.JSONObject>? = null
+    }
 
     private val entries = HashMap<String, Entry>()
+
+    /** SurfaceViews already ordered above the GL surface. */
+    private val raised = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
 
     private companion object {
         const val ACCENT = 0xFF0A84FF.toInt()
@@ -70,7 +83,8 @@ class HostViewManager(
             var entry = entries[id]
             if (entry == null || entry.kind != kind) {
                 entry?.let { root.removeView(it.view) }
-                entry = Entry(kind, makeView(id, kind))
+                val factory = AppHostViews.factories[kind]
+                entry = if (factory != null) appHostView(id, kind, spec, factory) else Entry(kind, makeView(id, kind))
                 entries[id] = entry
                 root.addView(entry.view)
             }
@@ -82,7 +96,13 @@ class HostViewManager(
             params.leftMargin = (spec.getDouble("x") * density).toInt()
             params.topMargin = (spec.getDouble("y") * density).toInt()
             entry.view.layoutParams = params
-            updateView(id, entry.view, kind, spec)
+            val node = entry.node
+            if (node != null) {
+                val next = appNode(id, kind, spec)
+                if (next.toString() != node.value.toString()) node.value = next
+            } else {
+                updateView(id, entry.view, kind, spec)
+            }
         }
         val iterator = entries.entries.iterator()
         while (iterator.hasNext()) {
@@ -91,6 +111,57 @@ class HostViewManager(
                 root.removeView(e.value.view)
                 iterator.remove()
             }
+        }
+    }
+
+    /** The node an app host view's composable reads, as the Compose host's
+     *  (`v` its value, `params`, `options`, `edit` its event id). */
+    private fun appNode(id: String, kind: String, spec: org.json.JSONObject) = org.json.JSONObject()
+        .put("k", "hostView")
+        .put("view", kind)
+        .put("edit", id)
+        .put("v", spec.optString("value"))
+        .put("options", spec.optJSONArray("options") ?: JSONArray())
+        .put("params", spec.optJSONObject("params") ?: org.json.JSONObject())
+
+    private fun appHostView(
+        id: String,
+        kind: String,
+        spec: org.json.JSONObject,
+        factory: @androidx.compose.runtime.Composable (org.json.JSONObject, androidx.compose.ui.Modifier, String) -> Unit,
+    ): Entry {
+        val node = androidx.compose.runtime.mutableStateOf(appNode(id, kind, spec))
+        // What the composable reports goes to the runtime as the GL host's
+        // own controls' changes do.
+        val events = IsoEvents().apply { sink = { edit, value -> sendEvent(edit, value) } }
+        val view = androidx.compose.ui.platform.ComposeView(activity).apply {
+            setContent {
+                androidx.compose.runtime.CompositionLocalProvider(LocalIsoEvents provides events) {
+                    factory(node.value, androidx.compose.ui.Modifier.fillMaxSize(), id)
+                }
+            }
+        }
+        raiseSurfaceViews(view)
+        return Entry(kind, view).also { it.node = node }
+    }
+
+    /** Orders every SurfaceView `host` comes to hold above the GL surface,
+     *  as it appears (a composable makes its views as it composes). */
+    private fun raiseSurfaceViews(host: View) {
+        host.viewTreeObserver.addOnGlobalLayoutListener {
+            fun visit(view: View) {
+                if (view is android.view.SurfaceView && view !== surface && raised.add(view)) {
+                    view.setZOrderMediaOverlay(true)
+                    if (android.os.Build.VERSION.SDK_INT < 30 && view.visibility == View.VISIBLE) {
+                        // Before Android 11 the order is taken as the surface
+                        // is made: made again.
+                        view.visibility = View.INVISIBLE
+                        view.visibility = View.VISIBLE
+                    }
+                }
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i))
+            }
+            visit(host)
         }
     }
 
