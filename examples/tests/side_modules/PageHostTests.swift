@@ -145,9 +145,9 @@ final class PageHostTests: XCTestCase {
         let a = FrameLog(), b = FrameLog()
         // Opened together: the second waits for the first's load of the
         // module rather than loading it again.
-        async let first = host.open(page: storybook, width: 1024, height: 768) { a.bytes += $0 }
-        async let second = host.open(page: storybook, width: 390, height: 844) { b.bytes += $0 }
-        let (pageA, pageB) = try await (first, second)
+        let first = Task { try await host.open(page: storybook, width: 1024, height: 768) { a.bytes += $0 } }
+        let second = Task { try await host.open(page: storybook, width: 390, height: 844) { b.bytes += $0 } }
+        let (pageA, pageB) = try await (first.value, second.value)
         XCTAssertNotEqual(pageA.handle, pageB.handle)
         XCTAssertEqual(host.modulesLoaded, 1, "one module for both pages")
         try await quiet { a.bytes.count + b.bytes.count }
