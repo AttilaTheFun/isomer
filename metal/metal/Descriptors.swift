@@ -4,6 +4,8 @@
 // copied where a device or a pass takes them (`copy()` is here for the
 // apps that call it).
 
+internal import IsomerMetal
+
 public final class MTLTextureDescriptor {
     public var textureType: MTLTextureType = .type2D
     public var pixelFormat: MTLPixelFormat = .rgba8Unorm
@@ -169,7 +171,71 @@ public final class MTLCompileOptions {
     public init() {}
 }
 
-/// A view's format, type, levels and slices (`MTLTexture.newTextureView`).
+/// Function constants' values, by index or by name, for
+/// `MTLLibrary.makeFunction(name:constantValues:)`. Isomer's Metal takes
+/// bool, int, uint and float values; a value of another type is an error
+/// when the function is made, never left out.
+public final class MTLFunctionConstantValues: @unchecked Sendable {
+    enum Key: Hashable {
+        case index(Int)
+        case name(String)
+    }
+
+    /// What was set: a value, or a type it doesn't take (for the error).
+    enum Value: Equatable {
+        case value(MSLConstantValue)
+        case unsupported(MTLDataType)
+    }
+
+    var values: [Key: Value] = [:]
+
+    public init() {}
+
+    public func setConstantValue(_ value: UnsafeRawPointer, type: MTLDataType, index: Int) {
+        values[.index(index)] = Self.read(value, type)
+    }
+
+    public func setConstantValue(_ value: UnsafeRawPointer, type: MTLDataType, withName name: String) {
+        values[.name(name)] = Self.read(value, type)
+    }
+
+    /// Consecutive values, from `range.lowerBound`, of one type.
+    public func setConstantValues(_ values: UnsafeRawPointer, type: MTLDataType, range: Range<Int>) {
+        let stride = Self.size(of: type)
+        for (offset, index) in range.enumerated() {
+            setConstantValue(values + offset * stride, type: type, index: index)
+        }
+    }
+
+    public func reset() {
+        values = [:]
+    }
+
+    public func copy() -> Any {
+        let copy = MTLFunctionConstantValues()
+        copy.values = values
+        return copy
+    }
+
+    static func size(of type: MTLDataType) -> Int {
+        switch type {
+        case .bool, .char, .uchar: return 1
+        case .short, .ushort, .half: return 2
+        default: return 4
+        }
+    }
+
+    static func read(_ pointer: UnsafeRawPointer, _ type: MTLDataType) -> Value {
+        switch type {
+        case .bool: return .value(.bool(pointer.load(as: UInt8.self) != 0))
+        case .int: return .value(.int(pointer.loadUnaligned(as: Int32.self)))
+        case .uint: return .value(.uint(pointer.loadUnaligned(as: UInt32.self)))
+        case .float: return .value(.float(pointer.loadUnaligned(as: Float.self)))
+        default: return .unsupported(type)
+        }
+    }
+}
+
 /// How a command queue makes a command buffer
 /// (`MTLCommandQueue.makeCommandBuffer(descriptor:)`).
 public final class MTLCommandBufferDescriptor {
@@ -181,6 +247,7 @@ public final class MTLCommandBufferDescriptor {
     public init() {}
 }
 
+/// A view's format, type, levels and slices (`MTLTexture.newTextureView`).
 public final class MTLTextureViewDescriptor {
     public var pixelFormat: MTLPixelFormat = .invalid
     public var textureType: MTLTextureType = .type2D

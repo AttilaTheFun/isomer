@@ -69,6 +69,16 @@ bool isomer_mtl_device_supports_texture_sample_count(IsoObject device, uint64_t 
 // MARK: Libraries
 
 IsoObject isomer_mtl_library_new_function(IsoObject library, IsoObject name);
+/// The function specialized for its function constants' values (+1), or
+/// NULL with `*error` set (autoreleased) where `error` isn't NULL.
+IsoObject isomer_mtl_library_new_function_with_constants(IsoObject library, IsoObject name, IsoObject values, IsoObject *error);
+
+/// Function constants' values (`ISO_MTL_FUNCTION_CONSTANT_VALUES`): `type`
+/// is an `MTL::DataType`.
+void isomer_mtl_function_constant_values_set_index(IsoObject values, const void *value, uint64_t type, uint64_t index);
+void isomer_mtl_function_constant_values_set_name(IsoObject values, const void *value, uint64_t type, IsoObject name);
+void isomer_mtl_function_constant_values_set_range(IsoObject values, const void *value, uint64_t type, uint64_t location, uint64_t length);
+void isomer_mtl_function_constant_values_reset(IsoObject values);
 
 // MARK: Command queues and buffers
 
@@ -154,6 +164,7 @@ typedef enum IsoMTLKind {
     ISO_MTL_RENDER_PASS_DEPTH_ATTACHMENT_DESCRIPTOR = 13,
     ISO_MTL_RENDER_PASS_STENCIL_ATTACHMENT_DESCRIPTOR = 14,
     ISO_MTL_COMMAND_BUFFER_DESCRIPTOR = 15,
+    ISO_MTL_FUNCTION_CONSTANT_VALUES = 16,
 } IsoMTLKind;
 
 /// A new descriptor of `kind`, its defaults Metal's (+1).

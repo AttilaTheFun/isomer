@@ -191,6 +191,7 @@ extension ShaderGenerator {
         scopes = [[:]]
 
         for parameter in entry.parameters {
+            try checkFunctionConstant(parameter.attributes, at: parameter.location)
             let attributes = Dictionary(parameter.attributes.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
             let type = try resolve(parameter.type, at: parameter.location)
             if let attribute = attributes["buffer"] {

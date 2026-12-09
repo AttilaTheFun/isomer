@@ -42,6 +42,9 @@ final class ShaderGenerator {
     let entry: MSLFunction
     let stage: MSLStage
     let structNames: Set<String>
+    /// Structs with a field still marked `[[function_constant(c)]]`.
+    var unspecializedFields: [String: MSLStructField] = [:]
+    var initialized = false
     var structFields: [String: [(name: String, type: ShaderType, field: MSLStructField)]] = [:]
 
     var scopes: [[String: Variable]] = [[:]]
@@ -101,6 +104,28 @@ final class ShaderGenerator {
                 fields.append((field.name, type, field))
             }
             structFields[s.name] = fields
+            if let field = s.fields.first(where: { $0.attributes.contains { $0.name == "function_constant" } }) {
+                unspecializedFields[s.name] = field
+            }
+        }
+        initialized = true
+    }
+
+    /// A function constant used with no value: the function has to be made
+    /// with constant values, giving it one (FunctionConstants.swift).
+    func missingFunctionConstant(_ name: String, at location: MSLSourceLocation) -> MSLTranslationError {
+        var error = MSLTranslationError(
+            "function constant '\(name)' has no value: make the function with constant values that give it one (makeFunction(name:constantValues:)), or test is_function_constant_defined(\(name)) first",
+            at: location)
+        error.missingFunctionConstant = name
+        return error
+    }
+
+    /// Throws for a field or parameter marked `[[function_constant(c)]]`
+    /// that specialization left in place (`c` has no value).
+    func checkFunctionConstant(_ attributes: [MSLAttribute], at location: MSLSourceLocation) throws {
+        if let attribute = attributes.first(where: { $0.name == "function_constant" }) {
+            throw missingFunctionConstant(attribute.arguments.first ?? "", at: location)
         }
     }
 
@@ -136,7 +161,11 @@ final class ShaderGenerator {
 
     func resolve(_ spec: MSLTypeSpec, at location: MSLSourceLocation) throws -> ShaderType {
         do {
-            return try resolveMSLType(spec, structs: structNames)
+            let type = try resolveMSLType(spec, structs: structNames)
+            if initialized, case .structure(let name) = type, let field = unspecializedFields[name] {
+                try checkFunctionConstant(field.attributes, at: field.location)
+            }
+            return type
         } catch var error as MSLTranslationError {
             error.location = error.location ?? location
             throw error
@@ -263,6 +292,7 @@ final class ShaderGenerator {
         var hasGlobalID = false
 
         for parameter in entry.parameters {
+            try checkFunctionConstant(parameter.attributes, at: parameter.location)
             let attributes = Dictionary(parameter.attributes.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
             let type = try resolve(parameter.type, at: parameter.location)
             if let attribute = attributes["buffer"] {
@@ -573,6 +603,7 @@ final class ShaderGenerator {
         var types: [ShaderType] = []
         var references: [Bool] = []
         for parameter in function.parameters {
+            try checkFunctionConstant(parameter.attributes, at: parameter.location)
             var type = try resolve(parameter.type, at: parameter.location)
             if let size = parameter.arraySize { type = .array(type, try constantInteger(size)) }
             useType(type)
@@ -631,6 +662,9 @@ final class ShaderGenerator {
     func ensureGlobal(_ name: String, at location: MSLSourceLocation) throws -> Variable? {
         if let variable = scopes.first?[name] { return variable }
         guard let global = unit.globals.first(where: { $0.name == name }) else { return nil }
+        if global.attributes.contains(where: { $0.name == "function_constant" }) {
+            throw missingFunctionConstant(name, at: location)
+        }
         if global.type.name == "sampler" {
             let sampler = try inlineSampler(global.constructorArguments ?? [], at: global.location)
             return try declareInlineSampler(name, sampler)
@@ -1589,6 +1623,10 @@ final class ShaderGenerator {
         var name: String
         switch callee.kind {
         case .identifier(let n): name = n
+            if n == "is_function_constant_defined" {
+                if case .identifier(let constant)? = arguments.first?.kind { throw missingFunctionConstant(constant, at: location) }
+                throw MSLTranslationError("is_function_constant_defined(…) takes a function constant's name", at: location)
+            }
         case .qualified(let parts):
             var trimmed = parts
             if ["metal", "fast", "precise"].contains(trimmed.first ?? "") { trimmed.removeFirst() }

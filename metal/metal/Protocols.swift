@@ -143,6 +143,9 @@ public protocol MTLLibrary: AnyObject, Sendable {
     var type: MTLLibraryType { get }
     var installName: String? { get }
     func makeFunction(name functionName: String) -> (any MTLFunction)?
+    /// The function specialized for its function constants' values.
+    func makeFunction(name: String, constantValues: MTLFunctionConstantValues) throws -> any MTLFunction
+    func makeFunction(name: String, constantValues: MTLFunctionConstantValues, completionHandler: @escaping ((any MTLFunction)?, (any Error)?) -> Void)
 }
 
 public protocol MTLRenderPipelineState: AnyObject, Sendable {
