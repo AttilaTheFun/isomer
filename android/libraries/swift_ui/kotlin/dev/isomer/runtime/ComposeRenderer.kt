@@ -95,6 +95,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.composed
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
@@ -624,8 +625,14 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents): Mod
         m = if ((n.optJSONObject("params")?.optString("tapCount") ?: "") == "2") {
             // `onTapGesture(count: 2)`: a double tap.
             m.doubleTap(id, events)
+        } else if (n.optJSONObject("params")?.optString("button") == "plain") {
+            // `.buttonStyle(.plain)`: no ripple, the label dimmed while
+            // pressed, as Apple's plain button highlights.
+            m.plainPress(id, events)
         } else {
-            m.clickable { events.send(id, "") } // ripple via MaterialTheme
+            // A ripple (MaterialTheme's) inside the node's own shape: a
+            // corner radius clips it above.
+            m.clickable { events.send(id, "") }
         }
     }
     val p = n.optJSONArray("padding")
@@ -3845,6 +3852,19 @@ private class OverChildrenPointerNode(handler: suspend PointerInputScope.() -> U
  *  view drawn moved or zoomed inside it (`.offset`/`.scaleEffect`) takes the
  *  taps wherever it is drawn, as SwiftUI hit-tests it. A tap that turns into
  *  a drag or pinch (consumed by guestGestures) doesn't count. */
+/** A plain button's press: no ripple, the whole label at [PLAIN_PRESSED_ALPHA]
+ *  while a finger is down. */
+private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    this
+        .graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
+        .clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+/** How far a pressed plain button's label fades. */
+private const val PLAIN_PRESSED_ALPHA = 0.35f
+
 private fun Modifier.doubleTap(id: String, events: IsoEvents): Modifier = pointerInputOverChildren(id) {
     suspend fun AwaitPointerEventScope.tapUp(down: PointerInputChange): Boolean {
         while (true) {

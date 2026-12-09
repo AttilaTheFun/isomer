@@ -167,12 +167,18 @@ public protocol WasmSideModuleRuntime: WasmRuntime {
     /// main thread where the engine can (here by default); nothing else
     /// calls the engine meanwhile.
     func loadSideModuleOffMain(wasm: [UInt8]) async throws
+    /// Whether `loadSideModuleOffMain` really leaves the main thread (false
+    /// where it is the default, `loadSideModule` on the main thread): what
+    /// a launch's timings say it did.
+    var loadsSideModulesOffMain: Bool { get }
 }
 
 extension WasmSideModuleRuntime {
     public func loadSideModuleOffMain(wasm: [UInt8]) async throws {
         try loadSideModule(wasm: wasm)
     }
+
+    public var loadsSideModulesOffMain: Bool { false }
 }
 
 /// The runtime module a host runs side-module features over (a bundle of

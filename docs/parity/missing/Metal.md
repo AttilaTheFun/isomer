@@ -1273,7 +1273,7 @@ Intent: maybe.
 
 ## Linking, function pointers and binary archives (175)
 
-Why: Visible and linked functions, dynamic libraries, binary archives, stitched functions, function descriptors and function constants. WGSL has no function pointers or separate linking; function constants could become WGSL overrides, and are the likeliest of these to come.
+Why: Visible and linked functions, dynamic libraries, binary archives, stitched functions, function descriptors, and function constants beyond `MTLFunctionConstantValues` and `makeFunction(name:constantValues:)` (bool, int, uint and float constants, specialized when the function is made; their reflection and vector types are not yet). WGSL has no function pointers or separate linking.
 
 Intent: maybe.
 

@@ -335,7 +335,8 @@ public final class WasmFeatureRuntime {
             launch.runtime.release()
             throw error
         }
-        launchStep("side module (off the main thread)")
+        // An engine without its own off-main load ran it on the main thread.
+        launchStep(sideModule.engine.loadsSideModulesOffMain ? "side module (off the main thread)" : "side module")
     }
 
     private func loadSideModule(of launch: Launch) throws {
