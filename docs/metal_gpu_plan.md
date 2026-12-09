@@ -37,8 +37,10 @@ Metal     Apple's Metal (Apple's platforms)
 
 - Metal's API: devices, queues, buffers, textures, samplers, depth and
   stencil, render, compute and blit encoders, pipelines, `makeLibrary(source:)`.
+  Function constants are there (bool, int, uint and float, specialized when
+  the function is made; docs/metal_cpp.md, "Function constants").
   docs/parity/Metal.md lists what is missing (heaps, fences, argument
-  buffers, indirect draws, function constants among them).
+  buffers, indirect draws among them).
 - The command stream carries Metal's own values, so it is the same for every
   backend. What is WebGPU's in it: `makeLibrary` always produces WGSL, the
   `createShader` command carries WGSL and its bindings as WebGPU's groups, and
@@ -90,7 +92,7 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
 After these, as they are needed: capability tiers by backend
 (`supportsFamily`), backends called directly rather than through the
 stream where a benchmark shows it matters, a C++ entry compatible with
-metal-cpp, rendering in a Worker through `OffscreenCanvas`, a Metal surface
+metal-cpp (begun: docs/metal_cpp.md), rendering in a Worker through `OffscreenCanvas`, a Metal surface
 for code that isn't SwiftUI, and GPU diagnostics.
 
 ## How each phase is checked
