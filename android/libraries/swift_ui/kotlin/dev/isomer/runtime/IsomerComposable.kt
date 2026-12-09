@@ -73,6 +73,11 @@ fun IsoTree() {
     @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
     val root = ComposeTreeState.tree.value ?: return
     val dark = isSystemInDarkTheme()
+    // SwiftUI's colorScheme follows what the composition sees, with no host
+    // code: an activity that handles `uiMode` itself
+    // (android:configChanges="uiMode") isn't recreated on a theme change,
+    // but its configuration (and this) changes all the same.
+    LaunchedEffect(dark) { IsomerRuntime.setColorScheme(dark) }
     val scheme = isoColorScheme(dark)
     MaterialGrounds.scheme = scheme
     MaterialGrounds.dark = dark
