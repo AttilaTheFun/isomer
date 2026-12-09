@@ -1,0 +1,17 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
+
+package(default_visibility = ["//visibility:public"])
+
+# IsomerSurfaceInput: pointer and wheel input on a host's surface (a canvas,
+# an Android view) for code that draws outside SwiftUI, with Metal or
+# anything else (docs/metal_surfaces.md). Isomer's own: Apple's platforms
+# have UIKit's and AppKit's events. A platform's host delivers; an app sets
+# a handler per surface.
+swift_library(
+    name = "isomer_surface_input",
+    package_name = "isomer",
+    srcs = glob(["*.swift"]),
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerSurfaceInput",
+)

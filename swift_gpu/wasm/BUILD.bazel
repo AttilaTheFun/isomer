@@ -17,6 +17,7 @@ swift_library(
     module_name = "SwiftGPU",
     deps = [
         "//metal/metal",
+        "//metal/quartz_core",
         "//metal/web",
     ],
 )

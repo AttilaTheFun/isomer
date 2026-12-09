@@ -1,20 +1,24 @@
 // run_metal_check.js <bundle.js> <reactor.wasm> — runs Isomer's Metal check
-// (metal/tests/web) in headless Chrome with WebGPU and prints what it
-// reported; exits 1 on a FAIL line or no "done". No server: the reactor's
-// bytes and the bundle go to an empty file:// page (a secure context, as
-// WebGPU requires) over the DevTools protocol.
+// (metal/tests/web, metal/tests/surface_web) in headless Chrome with WebGPU
+// and prints what it reported; exits 1 on a FAIL line or no "done". No
+// server: the reactor's bytes and the bundle go to an empty file:// page (a
+// secure context, as WebGPU requires) over the DevTools protocol. A page
+// that sets window.__metalCheck.request = "freeze" is frozen for a second
+// (as a hidden page is) and then told "resumed". CHROME names another
+// Chrome (Linux's), CHROME_FLAGS adds flags (SwiftShader's WebGPU).
 const { spawn } = require("child_process");
 const fs = require("fs");
 const [bundlePath, wasmPath, waitSeconds = "30"] = process.argv.slice(2);
 const bundle = fs.readFileSync(bundlePath, "utf8");
 const wasm = fs.readFileSync(wasmPath).toString("base64");
-const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const extraFlags = (process.env.CHROME_FLAGS || "").split(" ").filter(Boolean);
 const profile = fs.mkdtempSync("/tmp/metal-check-profile-");
 const blank = `${profile}/blank.html`;
 fs.writeFileSync(blank, "<!doctype html><title>metal check</title><body></body>");
 const port = 9333 + Math.floor(Math.random() * 500);
 const proc = spawn(chrome, ["--headless=new", "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-mock-keychain",
-  "--password-store=basic", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", `file://${blank}`],
+  "--password-store=basic", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", ...extraFlags, `file://${blank}`],
   { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const finish = (code) => { proc.kill(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} process.exit(code); };
@@ -42,6 +46,12 @@ const finish = (code) => { proc.kill(); try { fs.rmSync(profile, { recursive: tr
     const r = await send("Runtime.evaluate", { expression: "JSON.stringify(window.__metalCheck)", returnByValue: true });
     state = JSON.parse(r.result.result.value || "null");
     if (state?.done) break;
+    if (state?.request === "freeze") {
+      await send("Page.setWebLifecycleState", { state: "frozen" });
+      await sleep(1000);
+      await send("Page.setWebLifecycleState", { state: "active" });
+      await send("Runtime.evaluate", { expression: "window.__metalCheck.request = 'resumed'; 0" });
+    }
   }
   for (const line of state?.lines ?? []) console.log(line);
   const failed = !state?.done || state.lines.some((l) => l.startsWith("FAIL"));

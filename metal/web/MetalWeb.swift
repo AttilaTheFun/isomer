@@ -1,16 +1,21 @@
 // Isomer's Metal in a browser: the backend that hands the `Metal` module's
 // command streams to the page's WebGPU executor
 // (metal/runtime/isomer_metal_webgpu.js, the only code that touches
-// navigator.gpu), and the layer that gives a canvas's frames to Metal as
-// drawables, as Core Animation's CAMetalLayer does on Apple platforms.
+// navigator.gpu), and the host of QuartzCore's layers on the page's
+// canvases: their drawables, sizes and scales, requestAnimationFrame's
+// frames for CAMetalDisplayLink, and the canvases' pointer input for
+// IsomerSurfaceInput (docs/metal_surfaces.md).
 //
 // The page connects the executor before the app makes its device:
 //   const metalHost = await createIsomerMetalHost(canvas);
 //   metalHost.connect(bridge);   // calls metalConnect(host:)
 
+import Foundation
 import IsomerFFI
 import IsomerMetal
+import IsomerSurfaceInput
 import Metal
+import QuartzCore
 
 /// The page's WebGPU executor, implemented by createIsomerMetalHost in
 /// metal/runtime/isomer_metal_webgpu.js.
@@ -25,12 +30,92 @@ public protocol MetalWebHost {
     func metalSurfaceHeight(surface: Int32) -> Int32
     /// The adapter's description, for `MTLDevice.name`.
     func metalAdapterName() -> String
+    /// A surface's size in CSS pixels (points) and its devicePixelRatio.
+    func metalSurfacePointWidth(surface: Int32) -> Double
+    func metalSurfacePointHeight(surface: Int32) -> Double
+    func metalSurfaceScale(surface: Int32) -> Double
+    /// Sets a surface's backing store (canvas.width and height).
+    func metalSetSurfaceSize(surface: Int32, width: Int32, height: Int32)
+    /// Whether a drawable may be taken now (one a task), and takes it.
+    func metalTakeDrawable(surface: Int32) -> Bool
+    /// One requestAnimationFrame for the surface: `isomerSurfaceFrame` when it
+    /// comes.
+    func metalRequestFrame(surface: Int32)
+    /// Listens for the surface's pointer and wheel input (or stops).
+    func metalWatchInput(surface: Int32, watch: Bool)
 }
 
-/// Installs the page's executor as the platform's Metal backend.
+/// Installs the page's executor as the platform's Metal backend, and the page
+/// as the host of QuartzCore's layers.
 @ExportedFunction
 public func metalConnect(host: any MetalWebHost) {
     currentMetalBackend = WebMetalBackend(host: host)
+    CADisplayRegistry.install(WebDisplayHost(host: host))
+    IsomerSurfaceInput.hostWatch = { surface, watch in host.metalWatchInput(surface: surface, watch: watch) }
+}
+
+/// requestAnimationFrame's frame for a surface, at `timestamp` milliseconds
+/// (performance.now's clock, which CACurrentMediaTime is on here).
+@ExportedFunction
+public func isomerSurfaceFrame(surface: Int32, timestamp: Double) {
+    CADisplayRegistry.frame(surface: surface, timestamp: timestamp / 1000)
+}
+
+/// A surface's size or scale changed (its ResizeObserver).
+@ExportedFunction
+public func isomerSurfaceChanged(surface: Int32) {
+    CADisplayRegistry.surfaceChanged(surface)
+}
+
+/// A pointer event on a surface's canvas (points from its top left).
+@ExportedFunction
+public func isomerSurfacePointer(
+    surface: Int32, phase: Int32, id: Int32, x: Double, y: Double, kind: Int32,
+    buttons: Int32, pressure: Double, modifiers: Int32, coalesced: Int32
+) {
+    IsomerSurfaceInput.deliver(.pointer(
+        phase: IsomerPointerPhase(rawValue: phase) ?? .moved, id: id, x: x, y: y,
+        kind: IsomerPointerKind(rawValue: kind) ?? .mouse, buttons: buttons, pressure: pressure,
+        modifiers: IsomerInputModifiers(rawValue: modifiers), coalesced: coalesced), surface: surface)
+}
+
+/// A wheel event on a surface's canvas.
+@ExportedFunction
+public func isomerSurfaceWheel(surface: Int32, deltaX: Double, deltaY: Double, x: Double, y: Double, modifiers: Int32) {
+    IsomerSurfaceInput.deliver(
+        .wheel(deltaX: deltaX, deltaY: deltaY, x: x, y: y, modifiers: IsomerInputModifiers(rawValue: modifiers)),
+        surface: surface)
+}
+
+/// The page as QuartzCore's display host.
+final class WebDisplayHost: CADisplayHost {
+    let host: any MetalWebHost
+
+    init(host: any MetalWebHost) {
+        self.host = host
+    }
+
+    func drawableSize(surface: Int32) -> (width: Int, height: Int)? {
+        currentMetalBackend?.drawableSize(surface: surface)
+    }
+
+    func setDrawableSize(surface: Int32, width: Int, height: Int) {
+        host.metalSetSurfaceSize(surface: surface, width: Int32(clamping: width), height: Int32(clamping: height))
+    }
+
+    func metrics(surface: Int32) -> (width: Double, height: Double, scale: Double)? {
+        let scale = host.metalSurfaceScale(surface: surface)
+        guard scale > 0 else { return nil }
+        return (host.metalSurfacePointWidth(surface: surface), host.metalSurfacePointHeight(surface: surface), scale)
+    }
+
+    func takeDrawable(surface: Int32) -> Bool {
+        host.metalTakeDrawable(surface: surface)
+    }
+
+    func requestFrame(surface: Int32) {
+        host.metalRequestFrame(surface: surface)
+    }
 }
 
 /// The executor's answer to a stream performed with a token: the GPU has
@@ -77,30 +162,20 @@ public protocol IsomerMetalDrawable: MTLDrawable {
     var texture: any MTLTexture { get }
 }
 
-extension _IsomerSurfaceDrawable: IsomerMetalDrawable {}
+/// QuartzCore's CAMetalLayer, which this was before it (a layer on a canvas).
+public typealias IsomerMetalLayer = CAMetalLayer
 
-/// A canvas's frames as Metal drawables: what CAMetalLayer is to a view on
-/// Apple platforms. Surface 1 is the canvas the page gave
-/// createIsomerMetalHost; a page adds others with `metalHost.addSurface`.
-public final class IsomerMetalLayer {
-    public var device: (any MTLDevice)?
-    public var pixelFormat: MTLPixelFormat = .bgra8Unorm
-    public let surface: Int32
-
-    public init(surface: Int32 = 1) {
-        self.surface = surface
+extension CAMetalLayer {
+    /// A layer on the page's canvas `surface`: 1 is the canvas the page gave
+    /// createIsomerMetalHost, and `metalHost.addSurface` numbers others.
+    public convenience init(surface: Int32) {
+        self.init()
+        _surface = surface
+        _refreshMetrics()
     }
 
-    /// The canvas's size in pixels (its backing store, which the page
-    /// sizes).
-    public var drawableSize: (width: Int, height: Int) {
-        currentMetalBackend?.drawableSize(surface: surface) ?? (0, 0)
-    }
-
-    /// The canvas's next frame, or nil when there is no device or no
-    /// canvas.
-    public func nextDrawable() -> (any IsomerMetalDrawable)? {
-        guard let device = device ?? MTLCreateSystemDefaultDevice() else { return nil }
-        return _isomerNextDrawable(device: device, surface: surface, pixelFormat: pixelFormat)
-    }
+    /// The canvas it draws to.
+    public var surface: Int32 { _surface }
 }
+
+extension _IsomerSurfaceDrawable: IsomerMetalDrawable {}

@@ -7,6 +7,12 @@
 //   const metalHost = await createIsomerMetalHost(canvas);
 //   metalHost.connect(bridge);
 //
+// It is also the host of QuartzCore's layers on its canvases
+// (docs/metal_surfaces.md): their sizes and scales (a ResizeObserver says
+// when they change), one drawable a task, requestAnimationFrame's frames for
+// CAMetalDisplayLink (asked for one at a time, so a hidden page piles none
+// up), and pointer and wheel input for IsomerSurfaceInput.
+//
 // What Metal sets while encoding and WebGPU fixes in a pipeline (the
 // primitive type, cull mode and winding, depth-stencil state, depth bias)
 // picks a variant of the pipeline, made when first drawn with. Shaders'
@@ -101,6 +107,18 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
       const info = adapter.info || {};
       return info.description || [info.vendor, info.architecture].filter(Boolean).join(" ") || "WebGPU";
     },
+    metalSurfacePointWidth(surface) { return executor.surfaces.get(surface)?.canvas.clientWidth ?? 0; },
+    metalSurfacePointHeight(surface) { return executor.surfaces.get(surface)?.canvas.clientHeight ?? 0; },
+    metalSurfaceScale(surface) { return executor.surfaces.has(surface) ? (globalThis.devicePixelRatio || 1) : 0; },
+    metalSetSurfaceSize(surface, width, height) {
+      const entry = executor.surfaces.get(surface);
+      if (!entry || width <= 0 || height <= 0) return;
+      entry.canvas.width = width;
+      entry.canvas.height = height;
+    },
+    metalTakeDrawable(surface) { return executor.takeDrawable(surface); },
+    metalRequestFrame(surface) { executor.requestFrame(surface); },
+    metalWatchInput(surface, watch) { executor.watchInput(surface, watch); },
     /** Hands the executor to the app (its swift_ffi bridge). */
     connect(bridge) {
       executor.bridge = bridge;
@@ -114,7 +132,7 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
     },
     /** A canvas the page no longer draws to. */
     removeSurface(id) {
-      executor.surfaces.delete(id);
+      executor.removeSurface(id);
     },
     device,
   };
@@ -167,7 +185,109 @@ class Executor {
 
   addSurface(id, canvas) {
     const context = canvas.getContext("webgpu");
-    this.surfaces.set(id, { canvas, context, format: null });
+    const entry = { canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null };
+    this.surfaces.set(id, entry);
+    this.watchSurface(id, entry);
+  }
+
+  removeSurface(id) {
+    const entry = this.surfaces.get(id);
+    if (!entry) return;
+    if (entry.frame) cancelAnimationFrame(entry.frame);
+    entry.observer?.disconnect();
+    for (const [type, listener] of entry.listeners) entry.canvas.removeEventListener(type, listener);
+    this.surfaces.delete(id);
+  }
+
+  // MARK: Surfaces as QuartzCore's host
+
+  /** One drawable a task: a canvas's current texture is the task's, and the
+   *  next comes once the browser has presented it. */
+  takeDrawable(id) {
+    const entry = this.surfaces.get(id);
+    if (!entry || entry.taken) return false;
+    entry.taken = true;
+    this.afterTask(() => { entry.taken = false; });
+    return true;
+  }
+
+  /** `work` once the current task has ended (a message's task follows it). */
+  afterTask(work) {
+    if (!this.taskChannel) {
+      this.taskChannel = new MessageChannel();
+      this.afterTaskWork = [];
+      this.taskChannel.port1.onmessage = () => {
+        const queued = this.afterTaskWork;
+        this.afterTaskWork = [];
+        for (const item of queued) item();
+      };
+    }
+    if (this.afterTaskWork.length === 0) this.taskChannel.port2.postMessage(0);
+    this.afterTaskWork.push(work);
+  }
+
+  /** One animation frame for a surface: the app's isomerSurfaceFrame. */
+  requestFrame(id) {
+    const entry = this.surfaces.get(id);
+    if (!entry || entry.frame) return;
+    entry.frame = requestAnimationFrame((timestamp) => {
+      entry.frame = 0;
+      this.bridge?.isomerSurfaceFrame?.(id, timestamp);
+    });
+  }
+
+  /** A surface's size and scale changes, to the app. */
+  watchSurface(id, entry) {
+    if (typeof ResizeObserver === "function") {
+      entry.observer = new ResizeObserver(() => this.bridge?.isomerSurfaceChanged?.(id));
+      entry.observer.observe(entry.canvas);
+    }
+  }
+
+  /** A surface's pointer and wheel input, to the app, while it has a handler
+   *  (IsomerSurfaceInput); the canvas then takes its touches itself, rather
+   *  than scroll or zoom the page. */
+  watchInput(id, watch) {
+    const entry = this.surfaces.get(id);
+    if (!entry) return;
+    const { canvas } = entry;
+    for (const [type, listener] of entry.listeners) canvas.removeEventListener(type, listener);
+    entry.listeners = [];
+    if (!watch) {
+      canvas.style.touchAction = entry.touchAction ?? "";
+      return;
+    }
+    entry.touchAction = canvas.style.touchAction;
+    canvas.style.touchAction = "none";
+    const modifiers = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+    const kinds = { mouse: 0, touch: 1, pen: 2 };
+    const pointer = (phase) => (e) => {
+      if (!this.bridge?.isomerSurfacePointer) return;
+      const rect = canvas.getBoundingClientRect();
+      if (phase === 0) canvas.setPointerCapture?.(e.pointerId);
+      const coalesced = phase === 1 ? (e.getCoalescedEvents?.().length || 1) : 1;
+      const pressure = e.pressure || (e.buttons ? 0.5 : 0);
+      this.bridge.isomerSurfacePointer(
+        id, phase, e.pointerId, e.clientX - rect.left, e.clientY - rect.top, kinds[e.pointerType] ?? 0,
+        e.buttons, pressure, modifiers(e), coalesced);
+    };
+    const wheel = (e) => {
+      if (!this.bridge?.isomerSurfaceWheel) return;
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      // Lines and pages to points, as browsers mostly report pixels.
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+      this.bridge.isomerSurfaceWheel(
+        id, e.deltaX * scale, e.deltaY * scale, e.clientX - rect.left, e.clientY - rect.top, modifiers(e));
+    };
+    const listeners = [
+      ["pointerdown", pointer(0)], ["pointermove", pointer(1)], ["pointerup", pointer(2)],
+      ["pointercancel", pointer(3)], ["wheel", wheel],
+    ];
+    for (const [type, listener] of listeners) {
+      canvas.addEventListener(type, listener, type === "wheel" ? { passive: false } : undefined);
+    }
+    entry.listeners = listeners;
   }
 
   // MARK: Streams
