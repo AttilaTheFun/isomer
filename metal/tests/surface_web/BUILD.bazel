@@ -19,6 +19,7 @@ swift_library(
     module_name = "SurfaceCheck",
     tags = ["manual"],
     deps = [
+        "//metal/cpp/tests:surface_triangle",
         "//metal/metal",
         "//metal/quartz_core",
         "//metal/web",

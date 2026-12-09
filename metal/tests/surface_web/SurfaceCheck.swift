@@ -2,7 +2,9 @@
 // CAMetalDisplayLink's frames drawn to the canvas, a second drawable in a
 // frame refused, the canvas's size and scale, IsomerSurfaceInput's pointer
 // and wheel events, a resize, a pause, a frame rate asked for, and a hidden
-// page shown again without a burst. The page (app.ts) drives it and checks what
+// page shown again without a burst; and C++ on a second canvas, through
+// metal-cpp's CA::MetalLayer and Isomer's display link and input (P8, step
+// 2). The page (app.ts) drives it and checks what
 // `surfaceCheckState` says; tools/metal/run_metal_check.js runs the page in
 // headless Chrome.
 
@@ -11,6 +13,7 @@ import IsomerFFI
 import IsomerMetalWeb
 import IsomerSurfaceInput
 import Metal
+import MetalCppSurfaceCheck
 import QuartzCore
 
 /// What the check has seen.
@@ -87,6 +90,24 @@ public func surfaceCheckState() -> String {
         "scale=\(checker.layer.contentsScale)",
         "events=\(checker.events.joined(separator: "; "))",
     ].joined(separator: "\n")
+}
+
+/// C++ on another surface (metal/cpp/tests/SurfaceTriangle.cpp): its
+/// CA::MetalLayer, display link and input handler. "started" or what failed.
+@ExportedFunction
+public func surfaceCheckCppStart(surface: Int32) -> String {
+    isomer_metal_cpp_surface_start(surface).map { String(cString: $0) } ?? "started"
+}
+
+/// "frames=N events=E last=…" of the C++ surface.
+@ExportedFunction
+public func surfaceCheckCppState() -> String {
+    String(cString: isomer_metal_cpp_surface_state())
+}
+
+@ExportedFunction
+public func surfaceCheckCppStop() {
+    isomer_metal_cpp_surface_stop()
 }
 
 @ExportedFunction

@@ -47,6 +47,8 @@ swift_library(
     deps = [
         ":c_header",
         "//metal/metal",
+        "//metal/quartz_core",
+        "//shared/isomer_surface_input",
     ],
 )
 

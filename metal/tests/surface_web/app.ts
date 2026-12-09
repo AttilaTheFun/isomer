@@ -38,6 +38,18 @@ function dispatch(type: string, init: any) {
     const frames = () => Number(state().frames);
 
     check.lines.push(`started: ${bridge.surfaceCheckStart()}`);
+
+    // C++ on a second canvas: metal-cpp's CA::MetalLayer, Isomer's display
+    // link and input handler (metal/cpp/tests/SurfaceTriangle.cpp).
+    const second = document.createElement("canvas");
+    second.style.width = "64px";
+    second.style.height = "48px";
+    second.width = 64;
+    second.height = 48;
+    document.body.appendChild(second);
+    const secondID = host.addSurface(second);
+    const cppStarted = bridge.surfaceCheckCppStart(secondID);
+    expect(cppStarted === "started", `C++: CA::MetalLayer on surface ${secondID}, a display link (${cppStarted})`);
     await sleep(1000);
     let s = state();
     const fps = Number(s.frames);
@@ -47,6 +59,18 @@ function dispatch(type: string, init: any) {
     expect(s.drawableSize === "160x120", `drawableSize is the canvas's backing store (${s.drawableSize})`);
     expect(s.bounds === "80x60", `bounds are its CSS size (${s.bounds})`);
     expect(Number(s.scale) === (window.devicePixelRatio || 1), `contentsScale is devicePixelRatio (${s.scale})`);
+
+    const cpp = Object.fromEntries((bridge.surfaceCheckCppState() as string).split(" ").map((p: string) => p.split("=")));
+    expect(Number(cpp.frames) >= 20, `C++: ${cpp.frames} frames drawn and presented in a second`);
+    {
+      const rect = second.getBoundingClientRect();
+      second.dispatchEvent(new PointerEvent("pointerdown", {
+        bubbles: true, clientX: rect.left + 5, clientY: rect.top + 6, pointerId: 3, pointerType: "mouse", buttons: 1,
+      }));
+      const after = (bridge.surfaceCheckCppState() as string);
+      expect(after.includes("events=1") && after.endsWith("last=pointer 0 5,6"), `C++: its surface's input (${after})`);
+    }
+    bridge.surfaceCheckCppStop();
 
     // Input: a mouse press and drag, a touch, a pinch's ctrl+wheel.
     dispatch("pointerdown", { x: 10, y: 20, pointerId: 1, pointerType: "mouse", buttons: 1, isPrimary: true });
