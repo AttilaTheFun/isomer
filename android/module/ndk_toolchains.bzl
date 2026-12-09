@@ -30,14 +30,22 @@ In //toolchains/BUILD.bazel:
 
 Registered first, they are tried first, and Isomer's platforms take them;
 other Android platforms don't match them and go on to the app's.
+
+On Linux they need an x86_64 execution platform, as the NDK's tools are
+x86_64: an arm64 Linux host fails at toolchain resolution unless it names one
+explicitly (`--extra_execution_platforms`, for a host that runs x86_64
+programs through Rosetta).
 """
 
-# hermetic_android_toolchains' hosts, as its 0.5.0.isomer.3 declares them
-# (Linux of any CPU: an arm64 host runs the x86_64 tools through an emulation
-# layer of its own, which this doesn't arrange).
+# The hosts the NDK's tools run on. Linux's are x86_64 only: on an arm64 Linux
+# host these toolchains don't resolve, rather than run the tools through an
+# emulation layer unasked. A host with Rosetta (or another way to run x86_64)
+# names an x86_64 Linux execution platform explicitly
+# (`--extra_execution_platforms`; tests/ndk_scoped_consumer has one). The
+# Mac's NDK is universal.
 _HOSTS = {
     "darwin": ["@platforms//os:macos"],
-    "linux": ["@platforms//os:linux"],
+    "linux": ["@platforms//os:linux", "@platforms//cpu:x86_64"],
     "windows": ["@platforms//os:windows", "@platforms//cpu:x86_64"],
 }
 

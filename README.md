@@ -862,7 +862,10 @@ isomer_ndk_toolchains(name = "isomer_ndk", hosts = ["darwin", "linux"])
 
 The embedded Swift and the C++ built for it link with r30, and the app's own
 Android targets resolve to its NDK. A library built for both selects its
-variant on `@isomer//platforms:is_isomer`.
+variant on `@isomer//platforms:is_isomer`. On Linux the NDK's tools are
+x86_64, and the toolchains say so: an arm64 Linux host fails at toolchain
+resolution unless it names an x86_64 execution platform itself
+(`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
 rules_swift, 4.3.0.isomer.2, sorts above the version rules_applecross asks
