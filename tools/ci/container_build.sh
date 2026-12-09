@@ -340,6 +340,11 @@ if has apple && [ "$(uname -s)" = Darwin ]; then
     # build of the side module, so the apple job runs them in its macOS VM.
     run_tests --test_output=errors //tests/side_modules:mixed_render_test //tests/side_modules:mixed_interpreted_render_test
     results+=($?)
+    # The engine seam on a Mac: every WasmRuntime (WasmKit, JSC, WasmEdge)
+    # runs the tap counter frame for frame, and the full app the same where
+    # it can. A Mac test alone, which ran in no job until 0.68.
+    run_tests --test_output=errors //tests/wasm_engines:wasm_engine_tests
+    results+=($?)
 fi
 if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook
@@ -349,10 +354,13 @@ if has web; then
     # run under the WASI Threads of WasmKit): the SQLite check, and the
     # threaded tap counter frame for frame with the single-threaded one. And a
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
-    # and the parsed modules WasmKit keeps, dropped with the last view.
+    # the parsed modules WasmKit keeps, dropped with the last view, and the
+    # network probe through an injected HTTP host, single-threaded and
+    # threaded (its tasks off the main actor run too).
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
-        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test
+        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
+        //tests/wasm_engines:wasmkit_networking_test
     results+=($?)
 fi
 if has linux; then
@@ -380,8 +388,11 @@ if has linux; then
     results+=($?)
     cd "$root"
     # The Linux wasm cell too (the Linux Playground links it; nothing
-    # here does), and mixed mode on Linux (its thread on corelibs Foundation).
-    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
+    # here does), mixed mode on Linux (its thread on corelibs Foundation),
+    # and the metal-cpp check (its C ABI, headers and C++, built here and
+    # run by hand, as the Metal checks on OpenGL ES are).
+    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
+        //metal/cpp/tests:gles_metal_cpp_check
     results+=($?)
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
     # SwiftProtobuf flag on, which records the configuration it came from as
@@ -400,7 +411,7 @@ if has linux; then
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
         //swift_ffi/swift_ffi_plugin_library_tests \
-        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
+        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
         //frameworks/core_transferable/tests:transferable_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
