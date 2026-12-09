@@ -827,7 +827,7 @@ inject_repo(swift_deps, "isomer")
 
 # Android: the NDK and SDK, and rules_android pointed at that SDK.
 bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
-android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android")
+android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
 android.sdk(build_tools_version = "35.0.0", version = "35")
 android.ndk(api_level = 28, version = "r30")
 use_repo(android, "androidndk", "androidsdk")
@@ -1367,7 +1367,7 @@ host's NDK may be `@androidndk` already):
 
 ```starlark
 bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
-android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android")
+android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
 android.sdk(build_tools_version = "35.0.0", version = "35")
 android.ndk(api_level = 23, version = "r30")
 use_repo(android, swift_ndk = "androidndk")
