@@ -972,6 +972,36 @@ extension GLESMetalBackend.Surfaces {
     }
 }
 
+/// The process's one backend on its one GL context (Android's IsomerEGL):
+/// every view that draws Metal (an IsomerView's renderer, a Metal surface
+/// view) asks for it rather than making one of its own, so they share one
+/// device, its resources, and the registry's surfaces. A new context (one
+/// lost and made again: a new generation) gets a new backend, and so a new
+/// Metal device (MTLCreateSystemDefaultDevice's is the backend's).
+public enum GLESContextBackend {
+    nonisolated(unsafe) private static var backend: GLESMetalBackend?
+    nonisolated(unsafe) private static var generation = -1
+
+    /// The backend for context `generation`, which must be current: made
+    /// (and installed as `currentMetalBackend`) when the context is new, or
+    /// another backend was installed since; nil when the context is older
+    /// than OpenGL ES 3.1. `made` says it is a new one.
+    public static func current(generation: Int) -> (backend: GLESMetalBackend?, made: Bool) {
+        if let backend, generation == self.generation, currentMetalBackend === backend {
+            return (backend, false)
+        }
+        self.generation = generation
+        guard GLESMetalBackend.isSupported else {
+            backend = nil
+            return (nil, true)
+        }
+        let made = GLESMetalBackend(surfaces: .registry(.shared))
+        backend = made
+        currentMetalBackend = made
+        return (made, true)
+    }
+}
+
 /// The framebuffer a drawable's texture is read through when copied to the
 /// window.
 final class _WindowReadFramebuffer: @unchecked Sendable {

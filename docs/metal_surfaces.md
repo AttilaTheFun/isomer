@@ -25,8 +25,9 @@ SwiftUI's `MetalView` is a separate path: it draws inside a SwiftUI scene.
   `IsomerSurfaceInput.setHandler(surface:_:)`. It isn't Metal's: a GL or
   software renderer can use it too.
 
-The web is the first host; Android's (a view of its own) follows. C++ written
-against metal-cpp gets the same through `CA::MetalLayer` ("From C++").
+The hosts are the web's canvases ("On the web") and Android's views ("On
+Android"). C++ written against metal-cpp gets the same through
+`CA::MetalLayer` ("From C++").
 
 ## On the web
 
@@ -85,6 +86,78 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
   transform). Moves come as the browser coalesces them, one a frame, with
   how many each stands for. A trackpad's pinch is a wheel with `.control`
   held.
+
+## On Android
+
+An `IsomerMetalSurfaceView` (dev.isomer.runtime,
+//android/libraries/metal_surface) is the surface: a SurfaceView, usable in
+any layout, numbered by its `surfaceID`. The app's Swift binds a layer to
+it with `CAMetalLayer(surface:)` (//metal/android, IsomerMetalAndroid) and
+drives it as on the web; the views' host (//metal/android:host,
+IsomerMetalAndroidHost) is bound beside the app's Swift, and the view's
+Kotlin compiled with it:
+
+```starlark
+isomer_android_library(
+    name = "isomer",
+    bound_libraries = ["@isomer//metal/android:host"],
+    extra_kotlin_srcs = ["@isomer//android/libraries/metal_surface:kotlin"],
+    swift_library = ":app_swift",
+)
+```
+
+```kotlin
+val surface = IsomerMetalSurfaceView(context)
+layout.addView(surface)
+SwiftUIBridge.startRenderer(surface.surfaceID)   // the app's own export
+```
+
+```swift
+import IsomerMetalAndroid   // CAMetalLayer(surface:)
+
+let layer = CAMetalLayer(surface: surface)
+let link = CAMetalDisplayLink(metalLayer: layer)
+link.delegate = renderer
+link.add(to: .main, forMode: .default)
+```
+
+- **The context:** every view that draws with Isomer's GL, IsomerViews and
+  Metal surface views alike, is a window surface of the process's one
+  OpenGL ES 3.1 context (IsomerEGL, //android/libraries/egl), and shares
+  its one Metal backend and device: what a surface view draws can use the
+  same buffers and textures as anything else in the app. The context
+  outlives activities. Lost (EGL_CONTEXT_LOST), or its display torn down
+  while the app was in the background, it is made again: each view makes
+  its window surface again, and the Metal backend and device are new, so
+  `MTLCreateSystemDefaultDevice()` answers a new device; an app makes its
+  resources again when it does. The display torn down can't be forced on
+  Waydroid (its HWUI shares the default display, so `eglTerminate` aborts
+  the app), so that path, the same recovery, is untested on a device.
+- **Frames:** Choreographer's, one asked for at a time while a display
+  link of the surface is added and not paused and the view is attached,
+  shown and has its window. None come while it is hidden or detached, and
+  none are made up after. `targetTimestamp` is the frame's vsync on
+  `CACurrentMediaTime()`'s clock plus a frame.
+- **Drawables:** one a frame, free again at the next. A frame is drawn
+  into a drawable texture; presenting copies it into the view's window
+  (scaled where `drawableSize` differs from the window) and swaps, putting
+  back whatever surface was current (an IsomerView's), so the IsomerView's
+  next frame draws into its own window.
+- **Size and scale:** `bounds` is the view's size in points (pixels over
+  the display's density), `contentsScale` the density, and `drawableSize`
+  the window's pixels until the app sets one. A rotation or resize
+  (surfaceChanged) shows in the next frame.
+- **Input:** while the surface has a handler, the view takes its touches,
+  mouse and pen: pointers with their ids, phases, kinds, buttons,
+  pressure and modifiers, a move standing for its historical samples too
+  (`coalesced`); and scrolls, as wheels in points. Otherwise they go to its
+  parents. Locations are in points from the view's top left.
+- **Lifecycle:** detached from its window, the view's input handler goes
+  (as `removeSurface` on the web) and its frames stop; attached again its
+  layers draw again, and the app sets a handler again.
+
+Two IsomerViews at once each draw the app into their own window on the one
+context (the app's one root, at the size the last one laid out).
 
 ## From C++
 
@@ -169,6 +242,12 @@ with the bundle and the reactor):
   `presentedTime`;
 - a handler removed from inside itself, a link destroyed in its own frame,
   and a handler released with its surface.
+
+`examples/android/metal_surface_probe_android_application` on Android
+(Waydroid): a surface view's frames, its taps in points, a rotation's
+size in the next frame, an IsomerView and a surface view drawing every
+frame with the current surface put back after each present, two IsomerViews
+at once, and a context destroyed by hand recovered.
 
 `//metal/quartz_core/tests` checks the frame rate pacing with a fake
 clock: 30 a second at 60, 75, 120 and 144 Hz, 60 at 144 Hz, none skipped

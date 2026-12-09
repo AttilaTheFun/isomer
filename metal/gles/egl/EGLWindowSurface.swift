@@ -38,13 +38,16 @@ struct EGLCurrent: Equatable {
 
 extension GLESSurfaceRegistry.Surface {
     /// An EGL window surface (`surface`, on `display`) of the current
-    /// context, `size()` pixels. `warn` hears of a present that failed.
+    /// context, its drawables `size()` pixels, copied (scaled where they
+    /// differ) into the window's `windowSize()` (the drawables' size when
+    /// nil). `warn` hears of a present that failed.
     public static func eglWindow(
         display: UnsafeMutableRawPointer, surface: UnsafeMutableRawPointer,
         size: @escaping () -> (width: Int, height: Int)?,
+        windowSize: (() -> (width: Int, height: Int)?)? = nil,
         warn: @escaping (String) -> Void = { print("IsomerMetal (EGL): \($0)") }
     ) -> Self {
-        let window = Self.window(size: size)
+        let window = Self.window(size: windowSize ?? size)
         return Self(size: size) { texture, width, height in
             presentToEGLWindow(display: display, surface: surface, warn: warn) {
                 window.present(texture, width, height)

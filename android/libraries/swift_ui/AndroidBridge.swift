@@ -109,111 +109,179 @@ package enum _AndroidBridgeCalls {
 func _application_main() -> Int32
 
 #if canImport(SwiftGPU)
-/// The SwiftGPU surface for Android, driven on the main thread (frames
-/// render inside nativeRender): swift_gpu's Metal device over Isomer's Metal
-/// on OpenGL ES 3.1 (MetalWindowSurface), its frame copied into the window
-/// as the tree is drawn; on a device without OpenGL ES 3.1 (API 23 allows
-/// one: MainThreadGLSurface then made an OpenGL ES 2 context), swift_gpu's
-/// OpenGL ES 2 device, drawing into the window directly.
+/// The process's GL devices for SwiftGPU on Android: swift_gpu's Metal
+/// device over Isomer's Metal on OpenGL ES 3.1 (the backend every view on
+/// the context shares, GLESContextBackend's), or, on a device without OpenGL
+/// ES 3.1 (API 23 allows one: IsomerEGL then made an OpenGL ES 2 context),
+/// swift_gpu's OpenGL ES 2 device, drawing into the window directly.
 ///
 /// The devices are the GL context's: the process's one (Kotlin's IsomerEGL),
 /// which every view's window surface shares and which outlives activities
 /// (a rotation keeps it, and the devices and textures with it). It is made
-/// again only when lost (or its display torn down in the background): the
-/// surface notices the new context's generation (`checkContext`) and makes
-/// its devices again for it, a new Metal backend and device among them, and
-/// the renderer its textures.
-final class GLESRendererSurface: SwiftGPURendererSurface {
-    var displayScale: Double = 1
-    var widthPx = 0
-    var heightPx = 0
-    /// Metal's surface; nil on OpenGL ES 2.
-    private var window: MetalWindowSurface?
+/// again only when lost (or its display torn down in the background): a
+/// frame notices the new context's generation (`check`) and the devices are
+/// made again for it, a new Metal backend and device among them, and the
+/// renderer its textures (`deviceGeneration`).
+final class AndroidGL {
+    static let shared = AndroidGL()
+
+    /// Metal's device; nil on OpenGL ES 2.
+    private(set) var metal: MetalGPUDevice?
     /// The OpenGL ES 2 device, where there is no OpenGL ES 3.1.
-    private var es2: GLESGPUDevice?
+    private(set) var es2: GLESGPUDevice?
     /// The GL context the devices are for, and its number.
     private var context: UnsafeMutableRawPointer?
-    private var contextGeneration = 0
+    private var contextGeneration = -1
+    /// Bumped when the devices are new: the renderer's cached textures were
+    /// the old ones'.
     private(set) var deviceGeneration = 0
-    var device: GPUDevice { window?.device ?? es2! }
     /// What `nativeStart` reports (the System screen, logs).
-    var backendName: String { window != nil ? "Metal (OpenGL ES 3.1)" : "OpenGL ES 2" }
+    var backendName: String { metal != nil ? "Metal (OpenGL ES 3.1)" : "OpenGL ES 2" }
 
-    /// Its GL context must be current.
-    init() {
-        makeDevices()
-    }
-
-    /// The devices for the current context: Metal's where it is OpenGL ES
-    /// 3.1 or later, else the OpenGL ES 2 device.
-    private func makeDevices() {
-        context = _eglGetCurrentContext()
-        contextGeneration = glContextGeneration
-        window = MetalWindowSurface {
-            surfaceWidthPx > 0 && surfaceHeightPx > 0 ? (surfaceWidthPx, surfaceHeightPx) : nil
-        }
-        es2 = window == nil ? GLESGPUDevice() : nil
-    }
-
-    /// The current context isn't the devices' (a new view's): they are made
-    /// again for it, and the renderer drops its textures (`deviceGeneration`).
-    func checkContext() {
+    /// The devices for the current context, made when it is new (a context
+    /// must be current).
+    func check() {
         let current = _eglGetCurrentContext()
-        guard current != nil, current != context || glContextGeneration != contextGeneration else { return }
-        makeDevices()
-        deviceGeneration += 1
-        androidLog("SwiftGPU: a new GL context, on \(backendName)")
+        guard current != nil, metal == nil && es2 == nil || current != context || glContextGeneration != contextGeneration
+        else { return }
+        let first = metal == nil && es2 == nil
+        context = current
+        contextGeneration = glContextGeneration
+        let (backend, made) = GLESContextBackend.current(generation: glContextGeneration)
+        if backend != nil {
+            if made || metal == nil { metal = MetalGPUDevice() }
+            es2 = nil
+        } else {
+            metal = nil
+            es2 = GLESGPUDevice()
+        }
+        if !first {
+            deviceGeneration += 1
+            androidLog("SwiftGPU: a new GL context, on \(backendName)")
+        }
     }
+}
+
+/// An IsomerView's window: its number among the process's surfaces (Kotlin's
+/// IsomerEGL numbers them), its size and scale, and the Metal surface it is
+/// in the registry.
+final class GLESViewSurface {
+    let id: Int32
+    var widthPx = 0
+    var heightPx = 0
+    var displayScale: Double = 1
+    private var window: MetalWindowSurface?
+
+    init(id: Int32) {
+        self.id = id
+    }
+
+    /// Its Metal surface on `device`, made again for a new one.
+    func window(on device: MetalGPUDevice) -> MetalWindowSurface {
+        if let window, window.device === device { return window }
+        let made = MetalWindowSurface(surface: id, device: device) { [weak self] in
+            guard let self, self.widthPx > 0, self.heightPx > 0 else { return nil }
+            return (self.widthPx, self.heightPx)
+        }
+        window = made
+        return made
+    }
+
+    var metalWindow: MetalWindowSurface? { window }
+}
+
+/// The SwiftGPU renderer's surface on Android, driven on the main thread
+/// (frames render inside nativeRenderSurface): the IsomerView drawing now
+/// (`drawing`), on the process's devices. Each IsomerView has its own window
+/// and draws the one app into it; two at once share the devices, the Metal
+/// backend and its resources, each frame copied into its own window.
+final class GLESRendererSurface: SwiftGPURendererSurface {
+    static let shared = GLESRendererSurface()
+
+    private(set) var views: [Int32: GLESViewSurface] = [:]
+    /// The view whose frame is being drawn (the last one to draw).
+    var drawing: Int32 = 0
+
+    func view(_ id: Int32) -> GLESViewSurface {
+        if let view = views[id] { return view }
+        let made = GLESViewSurface(id: id)
+        views[id] = made
+        if drawing == 0 { drawing = id }
+        return made
+    }
+
+    /// A view gone: its window leaves the registry.
+    func remove(_ id: Int32) {
+        views[id] = nil
+        GLESSurfaceRegistry.shared.remove(id)
+        if drawing == id { drawing = views.keys.min() ?? 0 }
+    }
+
+    private var current: GLESViewSurface? { views[drawing] }
+
+    var displayScale: Double { current?.displayScale ?? 1 }
+    var device: GPUDevice { AndroidGL.shared.metal ?? AndroidGL.shared.es2! }
+    var deviceGeneration: Int { AndroidGL.shared.deviceGeneration }
+    var backendName: String { AndroidGL.shared.backendName }
 
     func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        checkContext()
-        if let window { return window.beginFrame(clear: clear) }
-        return es2?.beginFrame(widthPx: widthPx, heightPx: heightPx, clear: clear)
+        AndroidGL.shared.check()
+        guard let view = current else { return nil }
+        if let metal = AndroidGL.shared.metal { return view.window(on: metal).beginFrame(clear: clear) }
+        return AndroidGL.shared.es2?.beginFrame(widthPx: view.widthPx, heightPx: view.heightPx, clear: clear)
     }
 
     func finishDrawing() {
-        window?.present()
+        current?.metalWindow?.present()
     }
 
     func endFrame() {
-        if let window {
-            window.present()
+        if AndroidGL.shared.metal != nil {
+            current?.metalWindow?.present()
         } else {
-            es2?.endFrame()
+            AndroidGL.shared.es2?.endFrame()
         }
     }
 }
 
 @_extern(c, "eglGetCurrentContext")
 private func _eglGetCurrentContext() -> UnsafeMutableRawPointer?
-
-nonisolated(unsafe) var gpuSurface: GLESRendererSurface?
 #endif
 
-// The surface's device-pixel size + density arrive before nativeStart
-// creates the renderer surface, so they live in globals.
-nonisolated(unsafe) var surfaceWidthPx = 0
-nonisolated(unsafe) var surfaceHeightPx = 0
-nonisolated(unsafe) var surfaceDensity = 1.0
 /// The GL context IsomerEGL made last, by number: a new one is new even when
 /// EGL gives it a destroyed one's pointer.
 nonisolated(unsafe) var glContextGeneration = 0
 
-/// The GL surface's device-pixel size + density, for the SwiftGPU renderer.
+/// An IsomerView's window (`surface`, IsomerEGL's number for it): its
+/// device-pixel size and density, for the SwiftGPU renderer.
 @ExportedFunction
-package func nativeSurfaceChanged(widthPx: Int32, heightPx: Int32, density: Double, contextGeneration: Int32) {
+package func nativeSurfaceChanged(surface: Int32, widthPx: Int32, heightPx: Int32, density: Double, contextGeneration: Int32) {
     glContextGeneration = Int(contextGeneration)
-    surfaceWidthPx = Int(widthPx)
-    surfaceHeightPx = Int(heightPx)
-    surfaceDensity = density
     #if canImport(SwiftGPU)
-    if let surface = gpuSurface {
-        surface.widthPx = surfaceWidthPx
-        surface.heightPx = surfaceHeightPx
-        surface.displayScale = surfaceDensity
-        surface.checkContext()
-    }
+    let view = GLESRendererSurface.shared.view(surface)
+    view.widthPx = Int(widthPx)
+    view.heightPx = Int(heightPx)
+    view.displayScale = density
+    AndroidGL.shared.check()
     #endif
+}
+
+/// An IsomerView gone (detached from its window): its window's state goes.
+@ExportedFunction
+package func nativeSurfaceRemoved(surface: Int32) {
+    #if canImport(SwiftGPU)
+    GLESRendererSurface.shared.remove(surface)
+    #endif
+}
+
+/// Renders a frame into the IsomerView `surface`'s window (its window
+/// surface current): what its GL frame does.
+@ExportedFunction
+package func nativeRenderSurface(surface: Int32) -> [UInt8] {
+    #if canImport(SwiftGPU)
+    GLESRendererSurface.shared.drawing = surface
+    #endif
+    return nativeRender()
 }
 
 // MARK: - Swift concurrency
@@ -400,11 +468,8 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         #if canImport(SwiftGPU)
         // The self-drawing renderer: SwiftGPU draws on the main thread; Kotlin
         // keeps the services half (measurement, raster, IME, host views).
-        let surface = gpuSurface ?? GLESRendererSurface()
-        surface.widthPx = surfaceWidthPx
-        surface.heightPx = surfaceHeightPx
-        surface.displayScale = surfaceDensity
-        gpuSurface = surface
+        AndroidGL.shared.check()
+        let surface = GLESRendererSurface.shared
         let gpuRenderer = SwiftGPURenderer(services: AndroidHostBridge(), surface: surface)
         _boundRendererName = "SwiftGPU"
         androidLog("SwiftGPU on \(surface.backendName)")

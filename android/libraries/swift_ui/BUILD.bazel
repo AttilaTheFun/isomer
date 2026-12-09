@@ -278,6 +278,9 @@ filegroup(
     srcs = [
         ":interpreter_kotlin",
         ":native_runtime_kotlin",
+        # The process's one GL context (IsomerEGL), which the GL surface
+        # draws on.
+        "//android/libraries/egl:kotlin",
     ],
 )
 

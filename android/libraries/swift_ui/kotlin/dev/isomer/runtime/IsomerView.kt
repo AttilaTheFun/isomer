@@ -24,13 +24,17 @@ import android.widget.FrameLayout
  * All chrome (bars, lists, scrolling, press feedback) is drawn by the Swift
  * runtime into the GL surface — drawn entirely by the SwiftGPURenderer.
  *
- * Backed by the global runtime, so one instance is active at a time. Forward
- * `onResume()`/`onPause()` from the hosting Activity/Fragment lifecycle.
+ * Backed by the global runtime: two at once each draw the one app (its one
+ * root, at the size the last one laid out) into their own window, on the
+ * process's one GL context; the last one made takes the app's text input
+ * and host views. Forward `onResume()`/`onPause()` from the hosting
+ * Activity/Fragment lifecycle.
  */
 @SuppressLint("ClickableViewAccessibility")
 class IsomerView(context: Context) : FrameLayout(context) {
     // GL current on the main thread, where the main-actor runtime runs.
-    private val surface = MainThreadGLSurface(context, UIRenderer())
+    private val renderer = UIRenderer()
+    private val surface = MainThreadGLSurface(context, renderer).also { renderer.surfaceID = it.surfaceID }
     private val textInput = EditText(context)
     private var suppressWatcher = false
 
