@@ -967,6 +967,19 @@ func flatHasNavbar(_ node: IsoFlat_Node) -> Bool {
     node.view == "navbar" || node.ch.contains(where: flatHasNavbar)
 }
 
+/// The drawn navigation bar's title, if there is a bar.
+func flatNavbarTitle(_ node: IsoFlat_Node) -> String? {
+    if node.view == "navbar" { return node.params.first { $0.key == "title" }?.value }
+    for child in node.ch {
+        if let title = flatNavbarTitle(child) { return title }
+    }
+    return nil
+}
+
+func flatHasTabbar(_ node: IsoFlat_Node) -> Bool {
+    node.view == "tabbar" || node.ch.contains(where: flatHasTabbar)
+}
+
 @MainActor
 func checkToolbarVisibility(_ previous: MockRenderer) {
     Runtime.shared.installRootView { BarVisibilityScreen(hidden: true) }
@@ -997,7 +1010,7 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     drawn = HostFrame(drawing.lastTree!)
     expect(drawn.shows("Detail body"), "the pushed screen shows")
     expect(flatHasNavbar(drawn.root), "with its bar")
-    expect(drawn.shows("Detail"), "and its title")
+    expect(flatNavbarTitle(drawn.root) == "Detail", "and its title")
     Runtime.shared.installRootView { BarVisibilityPushScreen(pushed: false) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     drawn = HostFrame(drawing.lastTree!)
@@ -1026,11 +1039,11 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 0) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     drawn = HostFrame(drawing.lastTree!)
-    expect(drawn.shows("Mail body") && !drawn.shows("Notes"), "the tab that hides the bar shows without it")
+    expect(drawn.shows("Mail body") && !flatHasTabbar(drawn.root), "the tab that hides the bar shows without it")
     Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 1) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     drawn = HostFrame(drawing.lastTree!)
-    expect(drawn.shows("Notes body") && drawn.shows("Mail"), "another tab has the bar")
+    expect(drawn.shows("Notes body") && flatHasTabbar(drawn.root), "another tab has the bar")
 
     // A host's own tab view hears it too.
     Renderer.bind(previous)
