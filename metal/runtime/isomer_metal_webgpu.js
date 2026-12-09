@@ -239,13 +239,20 @@ class Executor {
     entry.taken = true;
     this.afterTask(() => {
       entry.taken = false;
-      // The frame is over: its drawables are refused from now on.
-      for (const [id, object] of entry.drawables) {
-        if (this.objects.get(id) === object) this.objects.set(id, this.staleDrawable(object.format, object.width, object.height));
-      }
-      entry.drawables = [];
+      this.retireDrawables(entry);
     });
     return true;
+  }
+
+  /** A frame is over (its animation frame callback and the microtasks it
+   *  queued have run, or the task that took a drawable has ended): its
+   *  drawables are refused from now on, as the browser presents the
+   *  canvas's texture before any later task. */
+  retireDrawables(entry) {
+    for (const [id, object] of entry.drawables) {
+      if (this.objects.get(id) === object) this.objects.set(id, this.staleDrawable(object.format, object.width, object.height));
+    }
+    entry.drawables = [];
   }
 
   /** What a drawable becomes once its frame's task is over: a texture no one
@@ -295,6 +302,9 @@ class Executor {
       entry.frame = 0;
       this.checkScale();
       this.bridge?.isomerSurfaceFrame?.(id, timestamp);
+      // After the microtasks the frame queued (work it handed on), before
+      // any later task.
+      queueMicrotask(() => this.retireDrawables(entry));
     });
   }
 
