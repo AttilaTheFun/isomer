@@ -6,6 +6,7 @@ load("@rules_swift//swift:swift.bzl", "swift_test")
 # kind can't change layout unnoticed.
 swift_test(
     name = "host_view_kinds_test",
+    package_name = "isomer",
     srcs = ["HostViewKindsTests.swift"],
     data = [
         "//frameworks/photos_ui:srcs",
