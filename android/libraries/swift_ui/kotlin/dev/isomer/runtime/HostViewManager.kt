@@ -10,7 +10,10 @@ import android.widget.FrameLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.compositionContext
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import org.json.JSONArray
@@ -191,6 +194,23 @@ class HostViewManager(
         overlayOwner = owner
         root.setViewTreeLifecycleOwner(owner)
         root.setViewTreeSavedStateRegistryOwner(owner)
+        // The overlays' compositions run here, on a recomposer of IsomerView's
+        // own: Compose would otherwise make the window's, at the view under
+        // the window's content, which looks for an owner from there and finds
+        // none where IsomerView sits inside the host's own layout. It ends
+        // with the owner.
+        val dispatcher = androidx.compose.ui.platform.AndroidUiDispatcher.CurrentThread
+        val recomposer = androidx.compose.runtime.Recomposer(dispatcher)
+        val scope = kotlinx.coroutines.CoroutineScope(dispatcher)
+        scope.launch { recomposer.runRecomposeAndApplyChanges() }
+        owner.lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY) {
+                recomposer.cancel()
+                scope.cancel()
+                if (root.compositionContext === recomposer) root.compositionContext = null
+            }
+        })
+        root.compositionContext = recomposer
         if (root.isAttachedToWindow) owner.moveTo(ownerState())
     }
 
