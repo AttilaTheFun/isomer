@@ -5,10 +5,14 @@ load(":defs.bzl", "with_library_evolution")
 # An app's own library built as a library meant for distribution is
 # (Client.swift), against Isomer's modules built resilient by
 # `--@isomer//:library_evolution` (docs/library_evolution.md): for Android
-# and the web, with the flag on whatever the command line says. Without the
-# flag the same library fails on its first public import of Isomer's
-# ("module 'Combine' was not compiled with library evolution support"), an
-# error in this configuration.
+# and the web, built as a consumer that wants its whole build resilient
+# builds it, with `--features=swift.enable_library_evolution` and the flag
+# both on whatever the command line says (defs.bzl). Without the flag the
+# same library fails on its first public import of Isomer's ("module
+# 'Combine' was not compiled with library evolution support"), an error in
+# this configuration. The feature reaches every repository's Swift that
+# doesn't turn it off: WasmKit's (built here through the Android wasm
+# runtime) compiles as it is tested, its BUILD file turning it off.
 swift_library(
     name = "resilient_client",
     srcs = [
@@ -39,6 +43,71 @@ swift_library(
     ],
 )
 
+# The same for a wasm page's own library, against the SwiftUI a page is
+# built with (PageClient.swift).
+swift_library(
+    name = "resilient_page",
+    srcs = ["PageClient.swift"],
+    copts = [
+        "-library-level",
+        "api",
+    ],
+    features = [
+        "swift.enable_library_evolution",
+        "swift.treat_warnings_as_errors",
+        "swift.upcoming.InternalImportsByDefault",
+    ],
+    module_name = "ResilientPage",
+    tags = ["manual"],
+    deps = ["@isomer//wasm/libraries/hot_swift_ui"],
+)
+
+# And for one that uses SwiftMap (MapClient.swift).
+swift_library(
+    name = "resilient_map",
+    srcs = ["MapClient.swift"],
+    copts = [
+        "-library-level",
+        "api",
+    ],
+    features = [
+        "swift.enable_library_evolution",
+        "swift.treat_warnings_as_errors",
+        "swift.upcoming.InternalImportsByDefault",
+    ],
+    module_name = "ResilientMap",
+    tags = ["manual"],
+    deps = select({
+        "@platforms//os:android": ["@isomer//swift_map/android/libraries/swift_map"],
+        "//conditions:default": ["@isomer//swift_map/wasm/libraries/swift_map"],
+    }),
+)
+
+with_library_evolution(
+    name = "resilient_page_wasm",
+    library = ":resilient_page",
+    platform = "@isomer//tools/platforms:wasm32",
+)
+
+with_library_evolution(
+    name = "resilient_map_android",
+    library = ":resilient_map",
+    platform = "@isomer//tools/platforms:android_arm64",
+)
+
+with_library_evolution(
+    name = "resilient_map_wasm",
+    library = ":resilient_map",
+    platform = "@isomer//tools/platforms:wasm32",
+)
+
+# What hosts an Android app's wasm pages, WasmKit beneath it.
+with_library_evolution(
+    name = "wasmkit_runtime_android",
+    library = "@isomer//shared/wasm_host:wasmkit_runtime",
+    platform = "@isomer//tools/platforms:android_arm64",
+)
+
 with_library_evolution(
     name = "resilient_client_android",
     library = ":resilient_client",
@@ -56,5 +125,9 @@ build_test(
     targets = [
         ":resilient_client_android",
         ":resilient_client_wasm",
+        ":resilient_map_android",
+        ":resilient_map_wasm",
+        ":resilient_page_wasm",
+        ":wasmkit_runtime_android",
     ],
 )

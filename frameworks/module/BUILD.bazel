@@ -1,0 +1,44 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load(":defs.bzl", "unset")
+
+package(default_visibility = ["//visibility:public"])
+
+# Isomer's frameworks off Apple: set by a root that builds for Android, the
+# web, Linux or Windows (MODULE.bazel's docstring):
+#
+#     build --@isomer_frameworks//:isomer=@isomer//:swift_ui
+#
+# Unset, a build that reaches it fails, naming that line.
+label_flag(
+    name = "isomer",
+    build_setting_default = ":unset",
+)
+
+unset(name = "unset")
+
+# Nothing to link: Apple's frameworks are the system's.
+cc_library(name = "nothing")
+
+_APPLE = {
+    "@platforms//os:macos": ":nothing",
+    "@platforms//os:ios": ":nothing",
+    "@platforms//os:tvos": ":nothing",
+    "@platforms//os:watchos": ":nothing",
+    "@platforms//os:visionos": ":nothing",
+}
+
+# Each framework by its own name, for the library's deps to say what it
+# imports: Apple's on Apple's platforms, Isomer's (the flag) elsewhere.
+[
+    alias(
+        name = framework,
+        actual = select(_APPLE | {"//conditions:default": ":isomer"}),
+    )
+    for framework in [
+        "swift_ui",
+        "combine",
+        "core_transferable",
+        "uniform_type_identifiers",
+        "photos_ui",
+    ]
+]

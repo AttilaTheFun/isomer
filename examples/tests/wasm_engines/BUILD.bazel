@@ -11,8 +11,6 @@ swift_test(
     srcs = ["WasmEngineTests.swift"],
     data = [
         "//wasm/example_full_feature:example_full.wasm",
-        "//wasm/network_probe_feature:network_probe.wasm",
-        "//wasm/network_probe_feature:network_probe_threads.wasm",
         "//wasm/tap_counter_feature:tap_counter_release.wasm",
         "//wasm/tap_counter_feature:tap_counter_threads_release.wasm",
     ],
@@ -28,9 +26,33 @@ swift_test(
         "@isomer//shared/wasm_host:wasmkit_runtime",
         "@isomer//shared/wasm_host:wasmedge_runtime",
         "@isomer//shared/wasm_host:wasm_runtime",
-        "//apple/platform_services_host",
-        "//shared/platform_services:platform_services_host",
+    ],
+)
+
+# The wasm tier's dependency injection on WasmKit, wherever it runs natively
+# (the Mac and Linux: CI's container, on every pull request): the network
+# probe's URLSession through an injected HTTP host, single-threaded and
+# threaded (wasm32-unknown-wasip1-threads, whose tasks off the main actor
+# run on the host's queue: swift_ffi's executor factory).
+swift_test(
+    name = "wasmkit_networking_test",
+    size = "small",
+    srcs = ["WasmKitNetworkingTests.swift"],
+    data = [
+        "//wasm/network_probe_feature:network_probe.wasm",
+        "//wasm/network_probe_feature:network_probe_threads.wasm",
+    ],
+    module_name = "WasmKitNetworkingTests",
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
         "@isomer//shared/isomer_network_host:wasm_host",
+        "@isomer//shared/platform_services:native_dependencies",
+        "@isomer//shared/wasm_host:wasm_runtime",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
     ],
 )
 

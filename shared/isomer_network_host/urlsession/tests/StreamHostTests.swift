@@ -40,14 +40,49 @@ import Darwin
         #expect(try await host.read(id: head.id).isEmpty)
     }
 
-    @Test func aStoppedExchangeReadsNothingMore() async throws {
-        let server = try DripServer(parts: 5, gap: .milliseconds(300))
+    @Test func stopEndsAReadWaitingForTheNextPart() async throws {
+        let server = try DripServer(parts: 5, gap: .milliseconds(400))
         let host: any HTTPStreamHost = URLSessionHTTPStreamHost()
         let head = try await host.open(method: "GET", url: server.url, headers: "[]", body: [], timeout: 10)
         let first = try await host.read(id: head.id)
         #expect(String(decoding: first, as: UTF8.self).hasPrefix("part 0;"))
+        // A read waiting for the next part (400 ms off): stopped, it ends
+        // empty at once. (Without the stop it would read "part 1;".)
+        async let waiting = host.read(id: head.id)
+        try await Task.sleep(for: .milliseconds(50))
         host.stop(id: head.id)
-        #expect(try await host.read(id: head.id).isEmpty)
+        let next = try await waiting
+        #expect(next.isEmpty, "the waiting read got \(String(decoding: next, as: UTF8.self)) after the stop")
+        #expect(try await host.read(id: head.id).isEmpty, "a stopped exchange reads nothing more")
+    }
+
+    @Test func aBodyLeftUnreadIsReapedAndItsNextReadFails() async throws {
+        let server = try DripServer(parts: 5, gap: .milliseconds(100))
+        let host: any HTTPStreamHost = URLSessionHTTPStreamHost(idleLimit: .milliseconds(300))
+        let head = try await host.open(method: "GET", url: server.url, headers: "[]", body: [], timeout: 10)
+        _ = try await host.read(id: head.id)
+        // Unread past the limit: the sweep (a timer, no other traffic) closes
+        // it, and the next read fails rather than looking like the body's end.
+        try await Task.sleep(for: .milliseconds(1500))
+        do {
+            let part = try await host.read(id: head.id)
+            Issue.record("a reaped exchange read \(part.count) bytes")
+        } catch {
+            #expect("\(error)".hasPrefix("timedOut"), "\(error)")
+        }
+    }
+
+    @Test func twoReadsAtOnceAreEachAnswered() async throws {
+        let server = try DripServer(parts: 3, gap: .milliseconds(300))
+        let host: any HTTPStreamHost = URLSessionHTTPStreamHost()
+        let head = try await host.open(method: "GET", url: server.url, headers: "[]", body: [], timeout: 10)
+        // Two reads before either is answered: each takes a part, in turn,
+        // neither left waiting for good.
+        async let first = host.read(id: head.id)
+        async let second = host.read(id: head.id)
+        let parts = try await [first, second].map { String(decoding: $0, as: UTF8.self) }
+        #expect(Set(parts) == ["part 0;", "part 1;"], "\(parts)")
+        host.stop(id: head.id)
     }
 
     @Test func aRefusedConnectionFailsToOpen() async throws {

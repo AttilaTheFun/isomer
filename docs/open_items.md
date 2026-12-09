@@ -29,6 +29,19 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - rules_swift is pinned with a `git_override` (MODULE.bazel and
   examples/MODULE.bazel): replace it with a plain `bazel_dep` at the next
   rules_swift release.
+- **Known issue in 0.63.1 to 0.67.1, fixed in 0.68: a threaded wasm reactor
+  ran no task off the main actor.** In a reactor built for
+  wasm32-unknown-wasip1-threads, a job not the main actor's (a nonisolated
+  task, URLSession's requests among them) went to the threads runtime's
+  default executor, a cooperative one that nothing drains in a reactor, and
+  never ran. Single-threaded reactors (every plain and -i18n wasm build) were
+  not affected. The test that checks it (wasm_engine_tests' threaded
+  networking case, a Mac test) ran in no CI job, so the releases from 0.63.1
+  (#347, which brought the threads SDK back) shipped with it failing. 0.68
+  sends those jobs to the host's queue, as a single-threaded reactor's go
+  (swift_ffi's executor factory); the test is now wasmkit_networking_test,
+  run on every pull request, and wasm_engine_tests runs at verification. A
+  pool of guest threads for Swift's tasks is a later step.
 
 ## Linux and Windows (T3)
 
@@ -142,9 +155,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   - no bidirectional streaming: WebSocket (`URLSessionWebSocketTask`) or
     gRPC-Web through a proxy instead.
 
-  Planned: responses streamed and downloads written to a file as they
-  arrive (the transport gains a streaming exchange: fetch's body is a
-  `ReadableStream`; Android's HTTP host the same). Not planned: streamed
+  Responses are read as they arrive everywhere since 0.65 and 0.67
+  (`bytes(for:)`, data delegates: fetch's `ReadableStream` on the web,
+  URLSession in Apple's WasmView and the desktop wasm hosts, IsomerHTTP on
+  Android), and downloads go to a file as they arrive on Android. Not planned: streamed
   request bodies, which fetch allows only half-duplex, in Chromium, over
   HTTP/2 or later.
 
@@ -191,6 +205,16 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   the web and Android have no preview to present (an AgentUI attachment
   there opens its own viewer). A host-presented one on each would let the
   module join their SDKs.
+- **Two of the Swift SDKs' modules aren't built with library evolution**
+  (known, not asked for; docs/library_evolution.md, "The Swift SDKs'
+  modules"): FoundationEssentials (Android and the web; FoundationInternationalization
+  in the -i18n SDKs too) and, on Android, Dispatch (libdispatch's overlay as
+  swift.org builds it). A library built resilient warns only where it
+  imports one of them by name: `import Foundation` doesn't, Foundation
+  being resilient. A rebuild of the SDKs with them resilient and every
+  module's .swiftinterface beside it is drafted (isomer_hermetic_toolchains'
+  `sdk-library-evolution` branch: `sdk-check build-dispatch` and
+  `resilience`), for when a consumer needs it.
 - **Attributed text on Apple platforms reads Apple's attribute scope**
   (AGENTS.md, "Apple apps compiled against Isomer"): only the system's
   named colours and text styles (at each weight, bold, italic) come
@@ -199,9 +223,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   colour when it has one (as SwiftUI does an attributed link with a
   foreground colour); whether the React and Compose hosts do is unchecked.
 - **Dispatch:** on Android a library's `DispatchQueue.main.async` runs (the
-  host drains libdispatch's main queue); wasm has no Dispatch at all (`#if
-  canImport(Dispatch)`). docs/roadmap.md, "Dispatch, for apps as they are",
-  has the plan. (Combine's side of SwiftUI, `ObservableObject`,
+  host drains libdispatch's main queue); on wasm, Isomer's Swift SDKs carry
+  a Dispatch over the event loop since isomer-6.4.2.6 (0.65;
+  docs/upgrading.md). docs/roadmap.md, "Dispatch, for apps as they are",
+  has what's left: libdispatch on the threaded wasm target. (Combine's side of SwiftUI, `ObservableObject`,
   `@StateObject` and `onReceive`, is in since 0.42.)
 - Later, not 0.31 (docs/isomer_031_plan.md): Metal backends for Android,
   Windows and Linux; wasm to native Metal on Apple platforms; SwiftUI's
