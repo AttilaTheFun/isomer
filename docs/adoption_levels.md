@@ -67,12 +67,17 @@ long as the process. What lives in a Compose composition goes with it.
 | The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | lost: back at the top | made again |
 | The activity is recreated (rotation, a configuration change it doesn't handle) | kept | lost | made again |
 | The theme changes (dark mode, an activity handling `uiMode` itself) | kept | not measured | made again |
-| A pushed view is popped (back) | kept | the root's lost | the root's made again |
+| A pushed view is popped (back) | kept | kept (each level's, while a deeper one shows) | the root's made again |
 | The app goes to the background and comes back | kept | kept | not measured |
 | The process ends (Android reclaims it) | lost: the app starts afresh | lost | lost |
 
 Measured with `//examples/android/scene_keep_probe_android_application`,
-whose host switches a SwiftUI tab with Fragment `replace`.
+whose host switches a SwiftUI tab with Fragment `replace`. A pop keeps a
+level's scroll positions and fields since a navigation stack keeps each
+level's saved state while a deeper one shows (`rememberSaveable`,
+`rememberLazyListState` and `rememberScrollState` included); a pop forgets
+the levels below the one it shows, so a later push to that depth starts
+fresh.
 
 What a host does about it, today:
 - **Nothing, for Swift state:** a rebuilt page shows the same scene,
