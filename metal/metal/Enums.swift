@@ -453,6 +453,15 @@ public enum MTLMultisampleDepthResolveFilter: UInt, Sendable {
     case max = 2
 }
 
+/// What a command buffer's error says about where it went wrong
+/// (`MTLCommandBufferDescriptor.errorOptions`). Isomer's Metal takes it and
+/// reports no encoder's status yet: a command buffer's error is its own.
+public struct MTLCommandBufferErrorOption: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let encoderExecutionStatus = MTLCommandBufferErrorOption(rawValue: 1 << 0)
+}
+
 public struct MTLBlitOption: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }

@@ -74,6 +74,8 @@ IsoObject isomer_mtl_library_new_function(IsoObject library, IsoObject name);
 
 /// Autoreleased (+0).
 IsoObject isomer_mtl_command_queue_command_buffer(IsoObject queue);
+IsoObject isomer_mtl_command_queue_command_buffer_with_descriptor(IsoObject queue, IsoObject descriptor);
+IsoObject isomer_mtl_command_queue_command_buffer_with_unretained_references(IsoObject queue);
 IsoObject isomer_mtl_command_buffer_render_command_encoder(IsoObject buffer, IsoObject descriptor);
 IsoObject isomer_mtl_command_buffer_blit_command_encoder(IsoObject buffer);
 void isomer_mtl_command_buffer_commit(IsoObject buffer);
@@ -151,6 +153,7 @@ typedef enum IsoMTLKind {
     ISO_MTL_RENDER_PASS_COLOR_ATTACHMENT_DESCRIPTOR = 12,
     ISO_MTL_RENDER_PASS_DEPTH_ATTACHMENT_DESCRIPTOR = 13,
     ISO_MTL_RENDER_PASS_STENCIL_ATTACHMENT_DESCRIPTOR = 14,
+    ISO_MTL_COMMAND_BUFFER_DESCRIPTOR = 15,
 } IsoMTLKind;
 
 /// A new descriptor of `kind`, its defaults Metal's (+1).
@@ -312,6 +315,10 @@ typedef enum IsoMTLProperty {
     ISO_MTL_RPA_CLEAR_ALPHA = 723,      // double
     ISO_MTL_RPA_CLEAR_DEPTH = 724,      // double (a depth attachment's)
     ISO_MTL_RPA_CLEAR_STENCIL = 725,    // (a stencil attachment's)
+
+    // A command buffer descriptor.
+    ISO_MTL_CBD_RETAINED_REFERENCES = 800,
+    ISO_MTL_CBD_ERROR_OPTIONS = 801,
 } IsoMTLProperty;
 
 /// Integer, boolean and enum properties (enums as Metal's raw values).

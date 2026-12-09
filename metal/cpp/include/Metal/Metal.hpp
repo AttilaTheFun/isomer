@@ -359,6 +359,12 @@ enum CommandBufferStatus : NS::UInteger {
     CommandBufferStatusError = 5,
 };
 
+using CommandBufferErrorOption = NS::UInteger;
+enum : CommandBufferErrorOption {
+    CommandBufferErrorOptionNone = 0,
+    CommandBufferErrorOptionEncoderExecutionStatus = 1 << 0,
+};
+
 enum FunctionType : NS::UInteger {
     FunctionTypeVertex = 1,
     FunctionTypeFragment = 2,
@@ -1211,12 +1217,38 @@ class CommandBuffer : public NS::Referencing<CommandBuffer> {
     }
 };
 
+/// How a queue makes a command buffer. Isomer's buffers keep what they use
+/// either way, and report no encoder's status yet (errorOptions is taken).
+class CommandBufferDescriptor : public NS::Referencing<CommandBufferDescriptor> {
+  public:
+    static CommandBufferDescriptor *alloc() {
+        return Private::make<CommandBufferDescriptor>(ISO_MTL_COMMAND_BUFFER_DESCRIPTOR);
+    }
+    CommandBufferDescriptor *init() { return this; }
+    bool retainedReferences() const { return Private::getInt(this, ISO_MTL_CBD_RETAINED_REFERENCES) != 0; }
+    void setRetainedReferences(bool retained) { Private::setInt(this, ISO_MTL_CBD_RETAINED_REFERENCES, retained); }
+    CommandBufferErrorOption errorOptions() const {
+        return CommandBufferErrorOption(Private::getInt(this, ISO_MTL_CBD_ERROR_OPTIONS));
+    }
+    void setErrorOptions(CommandBufferErrorOption options) {
+        Private::setInt(this, ISO_MTL_CBD_ERROR_OPTIONS, int64_t(options));
+    }
+};
+
 class CommandQueue : public NS::Referencing<CommandQueue> {
   public:
     ISOMER_MTL_LABEL_AND_DEVICE
     /// A command buffer (autoreleased).
     CommandBuffer *commandBuffer() {
         return static_cast<CommandBuffer *>(isomer_mtl_command_queue_command_buffer(Private::h(this)));
+    }
+    CommandBuffer *commandBuffer(const CommandBufferDescriptor *descriptor) {
+        return static_cast<CommandBuffer *>(
+            isomer_mtl_command_queue_command_buffer_with_descriptor(Private::h(this), Private::h(descriptor)));
+    }
+    CommandBuffer *commandBufferWithUnretainedReferences() {
+        return static_cast<CommandBuffer *>(
+            isomer_mtl_command_queue_command_buffer_with_unretained_references(Private::h(this)));
     }
 };
 

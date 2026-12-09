@@ -163,6 +163,7 @@ public protocol MTLCommandQueue: AnyObject, Sendable {
     var label: String? { get set }
     var device: any MTLDevice { get }
     func makeCommandBuffer() -> (any MTLCommandBuffer)?
+    func makeCommandBuffer(descriptor: MTLCommandBufferDescriptor) -> (any MTLCommandBuffer)?
     func makeCommandBufferWithUnretainedReferences() -> (any MTLCommandBuffer)?
 }
 

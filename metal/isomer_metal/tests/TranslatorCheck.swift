@@ -117,6 +117,24 @@ fragment float4 rect_fs(RectVSOut in [[stage_in]]) {
 """
 
 let cases: [Case] = [
+    // An invariant position (preserveInvariance): WGSL's @invariant,
+    // GLSL's `invariant gl_Position`, on the vertex function's output.
+    Case(name: "invariant position", source: """
+        #include <metal_stdlib>
+        using namespace metal;
+        struct V { float4 position [[position, invariant]]; float2 uv; };
+        vertex V iv(uint vid [[vertex_id]]) {
+            V out;
+            out.position = float4(float(vid), 0, 0, 1);
+            out.uv = float2(0);
+            return out;
+        }
+        fragment float4 if_(V in [[stage_in]]) { return float4(in.uv, 0, 1); }
+        """, expectations: [
+        "iv": ["@builtin(position) @invariant"],
+    ], glslExpectations: [
+        "iv": ["invariant gl_Position;"],
+    ]),
     Case(name: "SwiftGPU", source: swiftGPUShaders, expectations: [
         "tex_vs": [
             "@group(0) @binding(0) var<storage, read> verts: array<f32>;",
