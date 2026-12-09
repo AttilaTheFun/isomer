@@ -189,6 +189,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -1866,6 +1867,16 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val inline = p.optString("displayMode") == "inline"
     val title = p.optString("title")
     val splitBack = if (depth == 0) LocalSplitBack.current else null
+    // Each level's saved state (its scroll positions, its fields), kept while
+    // a deeper screen shows, so a pop comes back to the root where it was,
+    // as on iOS. A pop forgets the levels below the one it shows: a push
+    // there later is a new screen.
+    val levels = rememberSaveableStateHolder()
+    val deepest = remember { intArrayOf(0) }
+    LaunchedEffect(depth) {
+        for (level in depth + 1..deepest[0]) levels.removeState("level$level")
+        deepest[0] = depth
+    }
     // The content, then a `.principal` item's own view when it has one.
     val principalView = if (p.optString("principalContent") == "1" && node.children.size > 1) node.children.last() else null
     val content = if (principalView != null) node.children.dropLast(1) else node.children
@@ -1934,7 +1945,9 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 ) {
                     Box(Modifier.fillMaxSize()
                         .then(if (underBar) Modifier else Modifier.padding(top = inner.top, bottom = inner.bottom))) {
-                        for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                        levels.SaveableStateProvider("level$depth") {
+                            for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                        }
                     }
                 }
             }.map { it.measure(constraints) }
@@ -1982,7 +1995,9 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalSplitBack provides null, LocalSafeArea provides safe.copy(top = 0.dp)) {
-                for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                levels.SaveableStateProvider("level$depth") {
+                    for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                }
             }
         }
     }
