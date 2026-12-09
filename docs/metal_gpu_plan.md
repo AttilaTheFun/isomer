@@ -90,7 +90,7 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
 After these, as they are needed: capability tiers by backend
 (`supportsFamily`), backends called directly rather than through the
 stream where a benchmark shows it matters, a C++ entry compatible with
-metal-cpp, rendering in a Worker through `OffscreenCanvas`, a Metal surface
+metal-cpp (begun: docs/metal_cpp.md), rendering in a Worker through `OffscreenCanvas`, a Metal surface
 for code that isn't SwiftUI, and GPU diagnostics.
 
 ## How each phase is checked
