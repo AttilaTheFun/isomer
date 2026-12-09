@@ -32,9 +32,11 @@ Registered first, they are tried first, and Isomer's platforms take them;
 other Android platforms don't match them and go on to the app's.
 
 On Linux they need an x86_64 execution platform, as the NDK's tools are
-x86_64: an arm64 Linux host fails at toolchain resolution unless it names one
-explicitly (`--extra_execution_platforms`, for a host that runs x86_64
-programs through Rosetta).
+x86_64. An arm64 Linux host that names none (`--extra_execution_platforms`,
+for a host that runs x86_64 programs through Rosetta) fails as Isomer's
+platform is built, with a message saying so: the last toolchain declared
+here takes Isomer's platforms where no host of r30's fits, so they never fall
+through to the app's own NDK.
 """
 
 # The hosts the NDK's tools run on. Linux's are x86_64 only: on an arm64 Linux
@@ -58,6 +60,15 @@ _TARGETS = {
 }
 
 _ISOMER = Label("@isomer//platforms:isomer")
+
+def _no_ndk_impl(ctx):
+    fail(ctx.attr.message)
+
+# The toolchain an Isomer platform gets where no host of r30's fits the
+# execution platform: it fails as it is analysed, saying why, rather than
+# let the build go on to the app's own NDK (which matches every Android
+# target) and compile Isomer's C++ with another NDK.
+_no_ndk = rule(implementation = _no_ndk_impl, attrs = {"message": attr.string()})
 
 def isomer_ndk_toolchains(name, ndk = "androidndk", hosts = ["darwin", "linux"], targets = None, visibility = None):
     """Declares the NDK's C++ toolchains for Isomer's Android platforms only.
@@ -92,3 +103,29 @@ def isomer_ndk_toolchains(name, ndk = "androidndk", hosts = ["darwin", "linux"],
                 toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
                 visibility = visibility,
             )
+
+    # Last for each target system (`:all` registers in the order of the
+    # names, and `zz` sorts after the hosts'): any execution platform, and a
+    # failure that says what to do.
+    _no_ndk(
+        name = "%s_zz_no_host" % name,
+        message = (
+            "isomer_ndk_toolchains: no C++ toolchain of NDK r30 runs on this execution platform " +
+            "(hosts: %s; on Linux the NDK's tools are x86_64). On an arm64 Linux host that runs " % ", ".join(hosts) +
+            "x86_64 programs (Rosetta), name an x86_64 Linux execution platform with " +
+            "--extra_execution_platforms; Isomer's platforms don't fall back to another NDK."
+        ),
+        visibility = ["//visibility:private"],
+    )
+    for target in (targets or _TARGETS.keys()):
+        native.toolchain(
+            name = "%s_zz_no_host_%s" % (name, target),
+            target_compatible_with = [
+                "@platforms//os:android",
+                _TARGETS[target],
+                _ISOMER,
+            ],
+            toolchain = ":%s_zz_no_host" % name,
+            toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+            visibility = visibility,
+        )
