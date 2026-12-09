@@ -1654,7 +1654,11 @@ or hosts it in its own activity: the `Isomer()` composable (in a
 `IsomerRuntime.prepare(context)` and the services installer, as the
 generated activity does. A process of its own (`process = ":isomer"`)
 keeps the Swift runtime, its memory and its main-actor work out of the
-host's process; the activity's process ends with it.
+host's process; the activity's process ends with it. SwiftUI's `colorScheme` follows the
+system under the `Isomer()` composable with no host code, an activity that
+handles `uiMode` itself included; under `IsomerFragment` (and `IsomerView`)
+the host calls `IsomerRuntime.setColorScheme(configuration)` from its
+`onConfigurationChanged`.
 
 The host supplies AndroidX, Compose and Kotlin. Isomer's runtime is built
 against Compose 1.7.8 (foundation, ui, runtime), Material 3 1.3.2,
