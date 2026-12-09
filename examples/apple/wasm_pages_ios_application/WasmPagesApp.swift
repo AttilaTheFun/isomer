@@ -4,7 +4,10 @@
 // on it as a feature with a root of its own. A native list pushes the
 // Storybook (a wasm page) or a native page, which pushes the corpus (another
 // wasm page); the Storybook's page presents the corpus as a sheet over it,
-// two features on screen over the one runtime.
+// two features on screen over the one runtime, and pushes a native page
+// over itself: back from it, the Storybook is where it was (the story it
+// showed, its scroll), as a page pushed over keeps running in the
+// background.
 //
 // `--open storybook` pushes the Storybook's page at launch and `--sheet
 // corpus` presents the corpus over it, for a picture without taps.
@@ -63,6 +66,7 @@ struct PagesRoot: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             Button("Corpus") { corpusShown = true }
+                            Button("Native") { path.append(.native) }
                         }
                 case .native:
                     NativePage(pages: pages, corpus: corpus)

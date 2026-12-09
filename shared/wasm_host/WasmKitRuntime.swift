@@ -503,6 +503,60 @@ public final class WasmKitRuntime: WasmRuntime {
         return handle
     }
 
+    /// Feature modules being loaded off the main thread, by their bytes: a
+    /// second page of one module waits for the first's load.
+    private var preparingFeatures: [[UInt8]: Task<Void, any Error>] = [:]
+
+    /// Loads `wasm`, a feature's side module, as `startFeature` would, its
+    /// parse, instantiation and constructors on a thread of their own (as
+    /// `loadSideModuleOffMain`), so a page's first open doesn't hold the
+    /// main thread; its entry is found here, on the main thread. Nothing for
+    /// a module loaded already. `startFeature` then starts it at once.
+    public func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws {
+        if featureModules[wasm] != nil || entrylessModules.contains(wasm) { return }
+        if let running = preparingFeatures[wasm] {
+            try await running.value
+            return
+        }
+        let task = Task { @MainActor in try await self.loadFeatureOffMain(wasm) }
+        preparingFeatures[wasm] = task
+        defer { preparingFeatures[wasm] = nil }
+        try await task.value
+    }
+
+    private func loadFeatureOffMain(_ wasm: [UInt8]) async throws {
+        guard let instance, let store else {
+            throw WasmKitRuntimeError.launchFailed("startFeature before launch")
+        }
+        guard threads == nil else {
+            throw WasmKitRuntimeError.launchFailed("side modules over a threaded runtime aren't supported")
+        }
+        let linker = try self.linker ?? WasmDynamicLinker(main: instance, store: store)
+        self.linker = linker
+        lateSymbols.linker = linker
+        elsewhere += 1
+        defer { leftElsewhere() }
+        let load = Unchecked((linker, wasm))
+        let module: WasmDynamicLinker.LoadedModule
+        do {
+            module = try await Self.offMain { Unchecked(try load.value.0.load(load.value.1)) }.value
+        } catch {
+            throw WasmKitRuntimeError.launchFailed("side module: \(error)")
+        }
+        let found: UInt32?
+        do {
+            found = try linker.tableSlot(for: "__main_argc_argv", in: module)
+        } catch {
+            entrylessModules.insert(wasm)
+            throw WasmKitRuntimeError.launchFailed("the side module's entry: \(error)")
+        }
+        guard let slot = found else {
+            entrylessModules.insert(wasm)
+            throw WasmKitRuntimeError.launchFailed("the side module has no entry (__main_argc_argv)")
+        }
+        featureModules[wasm] = slot
+    }
+
     /// How many side modules are loaded (a feature's started again reuses
     /// its own).
     public var sideModulesLoaded: Int { linker?.loaded.count ?? 0 }

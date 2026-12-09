@@ -163,6 +163,13 @@ public protocol WasmFeatureEngine: WasmRuntime {
     func stopFeature(_ handle: Int32)
     /// How many side modules are loaded.
     var sideModulesLoaded: Int { get }
+    /// Loads `wasm` ahead of `startFeature`, off the main thread where the
+    /// engine can (here, by default, nothing: `startFeature` loads it).
+    func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws
+}
+
+extension WasmFeatureEngine {
+    public func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws {}
 }
 
 /// An engine that can run a feature linked as a side module over a runtime
