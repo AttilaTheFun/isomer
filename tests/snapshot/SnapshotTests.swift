@@ -136,9 +136,10 @@ struct SnapshotRunner {
             Picker("Pick", selection: .constant(0)) { Text("A").tag(0) }
                 .frame(height: 200)
         })
-        if drawn["appSurface"] != 200 {
+        let surfaceHeight: Double = drawn["appSurface"] ?? -1
+        if surfaceHeight != 200 {
             failures += 1
-            print("FAIL representableFills: an app's representable framed 200 high is \(drawn["appSurface"].map(String.init) ?? "missing") high")
+            print("FAIL representableFills: an app's representable framed 200 high is \(surfaceHeight) high (-1: missing)")
         }
         if let picker = drawn["picker"], picker >= 200 {
             failures += 1
