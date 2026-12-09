@@ -2,7 +2,8 @@ package dev.isomer.metalprobe
 
 // The Metal surface probe's screen, chosen by `--es layout`:
 //   surface: one IsomerMetalSurfaceView, the whole screen;
-//   mixed:   an IsomerView above an IsomerMetalSurfaceView, both drawing every frame;
+//   mixed:   an IsomerView above an IsomerMetalSurfaceView, both drawing every frame
+//            (of different heights, so the probe tells their windows apart);
 //   two:     two IsomerViews, one above the other.
 // `adb shell am broadcast -a dev.isomer.metalprobe.EXPECT --ei x <px> --ei y <px>`
 // says where the next `input tap` lands (screen pixels): the probe compares
@@ -30,13 +31,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val layout = intent.getStringExtra("layout") ?: "surface"
-        val children: List<View> = when (layout) {
-            "mixed" -> listOf(isomerView(), surfaceView())
-            "two" -> listOf(isomerView(), isomerView())
-            else -> listOf(surfaceView())
+        val children: List<Pair<View, Float>> = when (layout) {
+            "mixed" -> listOf(isomerView() to 2f, surfaceView() to 3f)
+            "two" -> listOf(isomerView() to 1f, isomerView() to 1f)
+            else -> listOf(surfaceView() to 1f)
         }
-        for (child in children) {
-            column.addView(child, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        for ((child, weight) in children) {
+            column.addView(child, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, weight))
         }
         setContentView(column)
         for (surface in surfaces) SwiftUIBridge.probeStart(surface.surfaceID)

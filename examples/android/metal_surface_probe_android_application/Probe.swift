@@ -37,6 +37,21 @@ private func _androidLogWrite(_ priority: Int32, _ tag: UnsafePointer<CChar>, _ 
 @_extern(c, "eglGetCurrentSurface")
 private func _eglGetCurrentSurface(_ readDraw: Int32) -> UnsafeMutableRawPointer?
 
+@_extern(c, "eglGetCurrentDisplay")
+private func _eglGetCurrentDisplay() -> UnsafeMutableRawPointer?
+
+@_extern(c, "eglQuerySurface")
+private func _eglQuerySurface(
+    _ display: UnsafeMutableRawPointer?, _ surface: UnsafeMutableRawPointer?, _ attribute: Int32,
+    _ value: UnsafeMutablePointer<Int32>) -> UInt32
+
+/// The height in pixels of the window surface current now (0: none).
+private func currentSurfaceHeight() -> Int {
+    var height: Int32 = 0
+    _ = _eglQuerySurface(_eglGetCurrentDisplay(), _eglGetCurrentSurface(0x3059), 0x3056, &height)
+    return Int(height)
+}
+
 private func log(_ message: String) {
     _ = _androidLogWrite(4, "MetalProbe", message)
 }
@@ -55,6 +70,9 @@ private final class SurfaceProbe: NSObject, CAMetalDisplayLinkDelegate {
     var staleSizes = 0
     /// Presents after which the surface current before wasn't current again.
     var notPutBack = 0
+    /// Presents made while another view's window was current (one of
+    /// another height): what puts back what was current.
+    var fromAnotherWindow = 0
     var lastTimestamp: Double = 0
     var timestampsBackwards = 0
 
@@ -105,6 +123,7 @@ private final class SurfaceProbe: NSObject, CAMetalDisplayLinkDelegate {
         buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
         buffer.present(update.drawable)
         let before = _eglGetCurrentSurface(0x3059)
+        if currentSurfaceHeight() != texture.height { fromAnotherWindow += 1 }
         buffer.commit()
         if _eglGetCurrentSurface(0x3059) != before { notPutBack += 1 }
         if frames % 120 == 0 { report() }
@@ -112,7 +131,8 @@ private final class SurfaceProbe: NSObject, CAMetalDisplayLinkDelegate {
 
     func report() {
         log("probe: surface \(surface) frames \(frames) stale sizes \(staleSizes) not put back \(notPutBack) "
-            + "timestamps backwards \(timestampsBackwards) devices \(devices)")
+            + "of \(fromAnotherWindow) from another window, timestamps backwards \(timestampsBackwards) "
+            + "devices \(devices)")
     }
 
     /// Where the check tapped, in the view's points: the next began is compared.
