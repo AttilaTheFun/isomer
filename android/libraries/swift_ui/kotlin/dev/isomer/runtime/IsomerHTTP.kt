@@ -274,10 +274,57 @@ object IsomerHTTP {
          *  GZIPInputStream reads the coding's header when it is made). */
         var body: InputStream? = null
         @Volatile var stopped = false
+        /** A read is under way (a second waits for it: one at a time). */
+        @Volatile var reading = false
+        /** When it was last opened or read, for `reap`. */
+        @Volatile var touched = System.nanoTime()
+        /** Closed by `reap`, not by the guest: its next read fails. */
+        @Volatile var reaped = false
+    }
+
+    /**
+     * How long a stream may go unread before `reap` closes it: a guest that
+     * neither reads a body to its end nor stops it (its page gone, its task
+     * dropped) would otherwise keep its connection for good. Five minutes,
+     * or the seconds in the system property `debug.isomer.stream_idle_s`
+     * (`adb shell setprop`; the network probe's check sets it short).
+     */
+    private val idleNanos: Long = run {
+        val seconds = try {
+            val properties = Class.forName("android.os.SystemProperties")
+            (properties.getMethod("get", String::class.java).invoke(null, "debug.isomer.stream_idle_s") as? String)
+                ?.toLongOrNull()
+        } catch (_: Throwable) {
+            null
+        }
+        (seconds?.takeIf { it > 0 } ?: 5L * 60) * 1_000_000_000L
     }
 
     private val streams = java.util.concurrent.ConcurrentHashMap<Int, Stream>()
     private val streamIDs = AtomicInteger(0)
+    /** Streams `reap` closed that no read has been told of yet: the next read
+     *  of one fails, however late it comes. At most `REAPED_KEPT`, the oldest
+     *  (the lowest ids: they only grow) let go past that, so that the set
+     *  doesn't grow for good. */
+    private val reapedIDs = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private const val REAPED_KEPT = 256
+
+    /** Sweeps for unread streams (`reap`), on a timer, while any stream is
+     *  open: started by `open`, stopped by the sweep that finds none (both
+     *  under `sweepLock`, so that a stream opened as the last sweep stops
+     *  always has one). */
+    private val sweeper = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { work ->
+        Thread(work, "isomer-http-reaper").apply { isDaemon = true }
+    }
+    private val sweepLock = Any()
+    private var sweep: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun startSweeping() = synchronized(sweepLock) {
+        if (sweep == null) {
+            val every = maxOf(idleNanos / 2, 50_000_000L)
+            sweep = sweeper.scheduleWithFixedDelay({ reap() }, every, every, java.util.concurrent.TimeUnit.NANOSECONDS)
+        }
+    }
 
     /** Sends the request and answers `done` with the response's head, on a
      *  thread of its own; the body waits for `read`. */
@@ -290,6 +337,7 @@ object IsomerHTTP {
                 val connected = connect(method, url, headers, body, timeout)
                 val id = streamIDs.incrementAndGet()
                 streams[id] = Stream(connected)
+                startSweeping()
                 Result.success(StreamHead(id, connected.status, connected.fields, connected.url))
             } catch (error: Throwable) {
                 Result.failure(NetworkHostException.from(error))
@@ -302,26 +350,86 @@ object IsomerHTTP {
      * The next part of exchange `id`'s body, as much as has arrived (at
      * least a byte, at most 64 KB): answers `done` with it on a thread of its
      * own, or with an empty part once the body ended or the exchange was
-     * stopped. A failure ends the exchange.
+     * stopped. A failure ends the exchange; so does going unread past
+     * `idleNanos` (`reap`), after which a read fails.
      */
     fun read(id: Int, done: (Result<ByteArray>) -> Unit) {
-        val stream = streams[id] ?: return done(Result.success(ByteArray(0)))
+        val stream = streams[id]
+            ?: return done(if (reapedIDs.remove(id)) Result.failure(reapedFailure()) else Result.success(ByteArray(0)))
+        stream.touched = System.nanoTime()
         exchanges.execute {
-            val result = try {
-                val input = stream.body ?: opened(stream.connected).also { stream.body = it }
-                val buffer = ByteArray(1 shl 16)
-                val count = input.read(buffer)
-                if (count < 0) {
-                    end(id)
-                    Result.success(ByteArray(0))
-                } else {
-                    Result.success(buffer.copyOf(count))
+            // One read of a stream at a time: two would interleave its parts.
+            val result = synchronized(stream) {
+                stream.reading = true
+                try { readPart(id, stream) } finally {
+                    stream.reading = false
+                    stream.touched = System.nanoTime()
                 }
-            } catch (error: Throwable) {
-                end(id)
-                if (stream.stopped) Result.success(ByteArray(0)) else Result.failure(NetworkHostException.from(error))
             }
             done(result)
+        }
+    }
+
+    /** One read of `stream`'s body, on an exchange thread. */
+    private fun readPart(id: Int, stream: Stream): Result<ByteArray> {
+        if (stream.stopped) return stopped(stream)
+        return try {
+            val input = stream.body ?: opened(stream.connected).also { stream.body = it }
+            // Stopped while its body was opened (end() found none to close):
+            // closed here, so nothing keeps the connection.
+            if (stream.stopped) {
+                close(stream)
+                return stopped(stream)
+            }
+            val buffer = ByteArray(1 shl 16)
+            val count = input.read(buffer)
+            if (count < 0) {
+                end(id)
+                Result.success(ByteArray(0))
+            } else {
+                Result.success(buffer.copyOf(count))
+            }
+        } catch (error: Throwable) {
+            end(id)
+            if (stream.stopped) stopped(stream) else Result.failure(NetworkHostException.from(error))
+        }
+    }
+
+    /** What a read of a stopped stream answers: nothing more, or, reaped, a failure. */
+    private fun stopped(stream: Stream): Result<ByteArray> =
+        if (stream.reaped) Result.failure(reapedFailure()) else Result.success(ByteArray(0))
+
+    /** What a read of a reaped stream fails with. Reported as a timeout, as
+     *  the request's own idle timeout is (URLError.timedOut, the code Apple's
+     *  URLSession gives its idle timeouts): both mean the exchange went quiet
+     *  too long, the request's at the network, this one in the app, and the
+     *  message says which. */
+    private fun reapedFailure() =
+        NetworkHostException("timedOut", "the body went unread for ${idleNanos / 1_000_000_000} s and its stream was closed")
+
+    /** Closes every stream no read has touched for `idleNanos` (none is
+     *  under way): the guest that opened it has let it go. Its next read
+     *  fails. Stops sweeping once no stream is open (`open` starts it
+     *  again). */
+    private fun reap() {
+        val now = System.nanoTime()
+        for ((id, stream) in streams) {
+            if (!stream.reading && now - stream.touched > idleNanos) {
+                stream.reaped = true
+                stream.stopped = true
+                reapedIDs.add(id)
+                end(id)
+            }
+        }
+        val excess = reapedIDs.size - REAPED_KEPT
+        if (excess > 0) {
+            for (id in reapedIDs.sorted().take(excess)) reapedIDs.remove(id)
+        }
+        synchronized(sweepLock) {
+            if (streams.isEmpty()) {
+                sweep?.cancel(false)
+                sweep = null
+            }
         }
     }
 
@@ -334,6 +442,10 @@ object IsomerHTTP {
 
     private fun end(id: Int) {
         val stream = streams.remove(id) ?: return
+        close(stream)
+    }
+
+    private fun close(stream: Stream) {
         try { stream.body?.close() } catch (_: IOException) {}
         stream.connected.connection.disconnect()
     }
