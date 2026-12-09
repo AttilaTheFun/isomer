@@ -64,6 +64,9 @@ final class NavigationState {
     /// the visible screen (reset every build): `.hidden` takes the bar and
     /// its title away, `.visible` shows it where it would have none.
     var barVisibility: Visibility = .automatic
+    /// `.toolbarVisibility(_:for: .bottomBar)` on the visible screen (reset
+    /// every build): `.hidden` leaves its `.bottomBar` items out.
+    var bottomBarVisibility: Visibility = .automatic
     /// Push/pop transition animation state.
     var lastDepth = 0
     var transitionStart: Double = -1
@@ -399,6 +402,7 @@ extension NavigationStack: _PrimitiveView {
         nav.titleDisplayMode = .automatic
         nav.backButtonHidden = false
         nav.barVisibility = .automatic
+        nav.bottomBarVisibility = .automatic
         nav.resetRootTitle()
         var sub = ctx.descend("level\(nav.stack.count)")
         sub.navigation = nav
@@ -668,6 +672,7 @@ extension NavigationStack {
             nav.titleDisplayMode = .automatic
             nav.backButtonHidden = false
             nav.barVisibility = .automatic
+            nav.bottomBarVisibility = .automatic
             nav.resetRootTitle()
         }
         var sub = ctx.descend("level\(nav.stack.count)")
@@ -1717,7 +1722,8 @@ extension _NavigationSubtitleView: _InternalPrimitiveView {
 /// between. Built from views, so every renderer draws it.
 @MainActor
 func _withBottomBar(_ content: RenderNode, nav: NavigationState, ctx: inout BuildContext) -> RenderNode {
-    guard !nav.bottomBarItems.isEmpty else { return content }
+    // `.toolbarVisibility(.hidden, for: .bottomBar)`: the screen has none.
+    guard !nav.bottomBarItems.isEmpty, nav.bottomBarVisibility != .hidden else { return content }
     var sub = ctx.descend("bottombar")
     let row = RenderNode(kind: .stack(.horizontal))
     row.stackAlignment = .center
@@ -2327,14 +2333,18 @@ extension _BackButtonHiddenView: _InternalPrimitiveView {
 }
 
 extension View {
-    /// The navigation bar shown or hidden for this screen
-    /// (`.navigationBar`, or `.automatic`, which is the navigation bar
-    /// here); other bars are the host's.
+    /// Bars shown or hidden while this screen is the one shown:
+    /// `.navigationBar` (also `.automatic`) with its title, `.bottomBar` (the
+    /// screen's `.bottomBar` items) and `.tabBar` (the enclosing TabView's).
+    /// A screen pushed over it, or another tab, has its bars as it says.
+    /// `.visible` shows a navigation bar where it would have none.
+    @available(iOS 18.0, macOS 15.0, tvOS 18.0, watchOS 11.0, *)
     nonisolated public func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
         _ToolbarVisibilityView(child: self, visibility: visibility, bars: bars)
     }
 
-    /// `.toolbar(.hidden, for: .navigationBar)`, as `toolbarVisibility`.
+    /// As `toolbarVisibility(_:for:)`, its older name.
+    @available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
     nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
         _ToolbarVisibilityView(child: self, visibility: visibility, bars: bars)
     }
@@ -2352,9 +2362,15 @@ struct _ToolbarVisibilityView {
 extension _ToolbarVisibilityView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        let nav = ctx.navigation, visibility = visibility
+        let nav = ctx.navigation, tabBar = ctx.tabBar, visibility = visibility
         if bars.contains(.navigationBar) || bars.contains(.automatic) {
             Runtime.shared.registerFrameEffect { nav?.barVisibility = visibility }
+        }
+        if bars.contains(.bottomBar) {
+            Runtime.shared.registerFrameEffect { nav?.bottomBarVisibility = visibility }
+        }
+        if bars.contains(.tabBar) {
+            Runtime.shared.registerFrameEffect { tabBar?.visibility = visibility }
         }
         var sub = ctx.descend("barvisibility")
         return buildNode(view: child, ctx: &sub)

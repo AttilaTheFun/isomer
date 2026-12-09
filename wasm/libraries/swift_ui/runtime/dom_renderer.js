@@ -3616,7 +3616,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // style diffing across such transitions has left stale inline styles
     // (e.g. a dropped flex-grow centering a re-visited pane).
     let tabPill = null;
-    if (n.k === "hostView" && n.view === "tabs" && (n.params || {}).style === "tabBarOnly") {
+    if (n.k === "hostView" && n.view === "tabs" && (n.params || {}).style === "tabBarOnly"
+        && (n.params || {}).barHidden !== "1") {
       const tp = n.params;
       const labels = [];
       for (let i = 0; i < Number(tp.count || 0); i++) labels.push(tp["label" + i] || "");
@@ -4169,8 +4170,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           if ((n.params || {}).style === "sidebarAdaptable") {
             return h(SidebarTabs, { key, n, kids });
           }
-          if ((n.params || {}).style === "tabBarOnly" && tabPill && tabPill.consumed) {
-            // The selected tab's navigation bar took the pill: content only.
+          // `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown, or
+          // the selected tab's navigation bar took the pill: content only.
+          if ((n.params || {}).barHidden === "1"
+              || ((n.params || {}).style === "tabBarOnly" && tabPill && tabPill.consumed)) {
             return h("div", {
               key,
               style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0, alignSelf: "stretch", width: "100%" },

@@ -1754,6 +1754,7 @@ struct TabsBody: View {
                         Color.clear
                     }
                 }
+                .modifier(TabBarHiddenModifier(hidden: param("barHidden") == "1"))
                 .tabItem { Text(param("label\(index)") ?? "") }
                 .tag(index)
             }
@@ -2221,15 +2222,35 @@ struct BarVisibilityModifier: ViewModifier {
     let visibility: String?
 
     func body(content: Content) -> some View {
-        if #available(macOS 13.0, iOS 16.0, tvOS 16.0, watchOS 9.0, *), let visibility, visibility == "hidden" || visibility == "visible" {
-            #if os(macOS)
-            content.toolbar(visibility == "hidden" ? .hidden : .visible, for: .windowToolbar)
-            #else
+        // Not on the Mac: there the bar is the window's toolbar, and hiding it
+        // for one screen would hide it for every screen in the window.
+        #if os(macOS)
+        content
+        #else
+        if #available(iOS 16.0, tvOS 16.0, watchOS 9.0, *), let visibility, visibility == "hidden" || visibility == "visible" {
             content.toolbar(visibility == "hidden" ? .hidden : .visible, for: .navigationBar)
-            #endif
         } else {
             content
         }
+        #endif
+    }
+}
+
+/// `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown. The Mac's
+/// TabView has no bar of this kind.
+struct TabBarHiddenModifier: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+        #else
+        if #available(iOS 16.0, tvOS 16.0, watchOS 9.0, *), hidden {
+            content.toolbar(.hidden, for: .tabBar)
+        } else {
+            content
+        }
+        #endif
     }
 }
 

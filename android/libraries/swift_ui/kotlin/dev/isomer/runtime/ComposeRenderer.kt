@@ -1784,14 +1784,19 @@ private fun IsoTextField(
 @Composable
 private fun IsoTabs(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val j = node.json
+    // `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown: its
+    // content alone, to the bottom edge.
+    val barHidden = j.optJSONObject("params")?.optString("barHidden") == "1"
     Column(m.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The tab bar below takes the bottom safe area (Material's bar
             // pads for the navigation bar itself).
-            CompositionLocalProvider(LocalSafeArea provides LocalSafeArea.current.copy(bottom = 0.dp)) {
+            val safe = LocalSafeArea.current
+            CompositionLocalProvider(LocalSafeArea provides if (barHidden) safe else safe.copy(bottom = 0.dp)) {
                 for (c in node.children) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
             }
         }
+        if (barHidden) return@Column
         val bar = JSONObject()
             .put("view", "tabbar")
             .put("edit", j.optString("edit"))

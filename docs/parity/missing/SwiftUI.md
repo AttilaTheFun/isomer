@@ -11,7 +11,7 @@ Areas are ordered planned, then maybe, then the rest, larger first; within an ar
 | [Styles](#styles-429) | 429 | planned |
 | [Shaders, drawing and rendering](#shaders-drawing-and-rendering-317) | 317 | planned (shader effects with Isomer's Metal, after 0.31) |
 | [Controls](#controls-305) | 305 | planned |
-| [Navigation, tabs and search](#navigation-tabs-and-search-277) | 277 | planned |
+| [Navigation, tabs and search](#navigation-tabs-and-search-276) | 276 | planned |
 | [Text and fonts](#text-and-fonts-272) | 272 | planned |
 | [Layout](#layout-233) | 233 | planned |
 | [Documents, scenes, windows and commands](#documents-scenes-windows-and-commands-183) | 183 | planned |
@@ -26,7 +26,7 @@ Areas are ordered planned, then maybe, then the rest, larger first; within an ar
 | [Accessibility](#accessibility-322) | 322 | maybe (each renderer's accessibility API) |
 | [Tables](#tables-250) | 250 | maybe |
 | [Haptic feedback](#haptic-feedback-28) | 28 | maybe |
-| Total | 5131 | |
+| Total | 5130 | |
 
 After the areas, what Isomer's types lack beyond declarations: conformances 121, Sendable 25, overloads with other parameter types 280.
 
@@ -2964,13 +2964,13 @@ Intent: planned.
 
 - `typealias Body = some View` (iOS 14)
 
-## Navigation, tabs and search (277)
+## Navigation, tabs and search (276)
 
 Why: Value-based navigation (`NavigationPath`, `navigationDestination`), the rest of tabs and tab customization, search suggestions and scopes.
 
 Intent: planned.
 
-### `View` (51)
+### `View` (50)
 
 - `nonisolated func assistiveAccessNavigationIcon(_ icon: Image) -> some View` (iOS 26)
 - `nonisolated func assistiveAccessNavigationIcon(systemImage: String) -> some View` (iOS 26)
@@ -3021,7 +3021,6 @@ Intent: planned.
 - `nonisolated func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View` (iOS 16)
 - `nonisolated func toolbarRole(_ role: ToolbarRole) -> some View` (iOS 16)
 - `nonisolated func toolbarTitleMenu<C>(@ContentBuilder content: () -> C) -> some View where C : View` (iOS 16)
-- `nonisolated func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View` (iOS 18)
 - `nonisolated func windowToolbarFullScreenVisibility(_ visibility: WindowToolbarFullScreenVisibility) -> some View` (iOS 18)
 
 ### `Tab` (40)
