@@ -356,12 +356,11 @@ if has web; then
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
-    # threaded (its tasks off the main actor run too). And the JS WASI shim
-    # of swift_ffi: stdio as terminals, so a guest prints a line at a time.
+    # threaded (its tasks off the main actor run too).
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
         //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
-        //tests/wasm_engines:wasmkit_networking_test //tests/wasi_shim:wasi_shim_test
+        //tests/wasm_engines:wasmkit_networking_test
     results+=($?)
 fi
 if has linux; then
@@ -414,7 +413,7 @@ if has linux; then
         //swift_ffi/swift_ffi_plugin_library_tests \
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
-        //frameworks/core_transferable/tests:transferable_test \
+        //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)
     cd "$root/examples"
