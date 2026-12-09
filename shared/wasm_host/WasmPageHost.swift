@@ -91,14 +91,22 @@ public final class WasmPageHost {
     ) async throws -> WasmPage {
         let engine = try runningEngine()
         try await engine.prepareFeatureOffMain(sideModule: page)
-        // The runtime may have been let go meanwhile (another page closed
-        // past budget): the module is then loaded again, here.
-        let current = try runningEngine()
+        // Started when no other module's constructors run elsewhere (another
+        // page's open); the runtime may have been let go meanwhile (another
+        // page closed past budget): the module is then loaded again, here.
+        var current = try runningEngine()
+        while current.isBusyElsewhere {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                current.whenQuiet { done.resume() }
+            }
+            current = try runningEngine()
+        }
         return try start(engine: current, page: page, width: width, height: height, traits: traits, frames: frames)
     }
 
     /// `open`, its module loaded on the main thread (a host that has none
-    /// of its own: a test, a command).
+    /// of its own: a test, a command). It throws while another page's
+    /// module loads off the main thread (`open` waits for it).
     public func openNow(
         page: [UInt8], width: Double, height: Double, traits: Traits = Traits(), frames: @escaping Frames
     ) throws -> WasmPage {
@@ -143,6 +151,15 @@ public final class WasmPageHost {
         guard launch == launches else { return }
         early[handle] = nil
         guard pages.removeValue(forKey: handle) != nil else { return }
+        guard let engine else { return }
+        // Stopped, and the runtime let go, once no guest code runs elsewhere.
+        engine.whenQuiet { [weak self] in
+            guard let self, launch == self.launches else { return }
+            self.stopClosed(handle)
+        }
+    }
+
+    private func stopClosed(_ handle: Int32) {
         engine?.stopFeature(handle)
         if pages.isEmpty, modulesLoaded > moduleBudget {
             log("\(modulesLoaded) page modules loaded, past \(moduleBudget): the runtime is let go")
@@ -154,15 +171,22 @@ public final class WasmPageHost {
         }
     }
 
-    /// An event from the page's view (a tap, a field's text, a list's window).
+    /// An event from the page's view (a tap, a field's text, a list's
+    /// window); while another page's module loads, sent once it has.
     func send(_ handle: Int32, id: String, value: String) {
-        guard pages[handle] != nil else { return }
-        callWithStrings("iso_hot_feature_event", handle, id, value)
+        guard pages[handle] != nil, let engine else { return }
+        let launch = launches
+        engine.whenQuiet { [weak self] in
+            guard let self, launch == self.launches, self.pages[handle] != nil else { return }
+            self.callWithStrings("iso_hot_feature_event", handle, id, value)
+        }
     }
 
-    /// A key the page's field may take (`.onKeyPress`): whether it did.
+    /// A key the page's field may take (`.onKeyPress`): whether it did. Its
+    /// answer is needed now, so while another page's module loads the key
+    /// isn't taken (the field does what it does with a key not taken).
     func sendKey(_ handle: Int32, id: String, value: String) -> Bool {
-        guard pages[handle] != nil else { return false }
+        guard pages[handle] != nil, let engine, !engine.isBusyElsewhere else { return false }
         return callWithStrings("iso_hot_feature_key_event", handle, id, value)?.i32Value == 1
     }
 
@@ -188,20 +212,29 @@ public final class WasmPageHost {
         guard renderScheduled.insert(handle).inserted else { return }
         let launch = launches
         DispatchQueue.main.async { [weak self] in
-            guard let self, launch == self.launches else { return }
-            self.renderScheduled.remove(handle)
-            guard self.pages[handle] != nil, let engine = self.engine else { return }
-            _ = try? engine.call("iso_hot_feature_render", [.i32(handle)])
-            engine.pumpGuestJobs()
+            guard let self, launch == self.launches, let engine = self.engine else { return }
+            engine.whenQuiet { [weak self] in
+                guard let self, launch == self.launches else { return }
+                self.renderScheduled.remove(handle)
+                guard self.pages[handle] != nil, let engine = self.engine else { return }
+                _ = try? engine.call("iso_hot_feature_render", [.i32(handle)])
+                engine.pumpGuestJobs()
+            }
         }
     }
 
     // MARK: -
 
+    /// A call into the page's feature, when no guest code runs elsewhere
+    /// (another page's module loading): then, or once it has.
     private func call(_ name: String, _ handle: Int32, _ arguments: [WasmScalar]) {
         guard pages[handle] != nil, let engine else { return }
-        _ = try? engine.call(name, [.i32(handle)] + arguments)
-        render(handle)
+        let launch = launches
+        engine.whenQuiet { [weak self] in
+            guard let self, launch == self.launches, self.pages[handle] != nil, let engine = self.engine else { return }
+            _ = try? engine.call(name, [.i32(handle)] + arguments)
+            self.render(handle)
+        }
     }
 
     private func runningEngine() throws -> any WasmFeatureEngine {
@@ -234,6 +267,10 @@ public final class WasmPageHost {
             early[handle, default: []].append(frame)
         }
     }
+
+    /// Whether a page's module is loading off the main thread now (calls
+    /// into the pages wait for it).
+    public var isLoading: Bool { engine?.isBusyElsewhere ?? false }
 
     /// Frames held for handles no page has taken yet (drawn as a feature
     /// started, before its page took them): none between opens.

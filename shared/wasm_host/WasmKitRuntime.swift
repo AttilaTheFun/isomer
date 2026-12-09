@@ -434,6 +434,7 @@ public final class WasmKitRuntime: WasmRuntime {
         guard let instance, let store else {
             throw WasmKitRuntimeError.launchFailed("loadSideModule before launch")
         }
+        try refuseWhileElsewhere("loadSideModule")
         guard threads == nil else {
             throw WasmKitRuntimeError.launchFailed("side modules over a threaded runtime aren't supported")
         }
@@ -467,6 +468,9 @@ public final class WasmKitRuntime: WasmRuntime {
         guard let instance, let store else {
             throw WasmKitRuntimeError.launchFailed("startFeature before launch")
         }
+        // Its entry (and a load, for a module not loaded yet) would run
+        // guest code beside the constructors running elsewhere.
+        try refuseWhileElsewhere("startFeature")
         let entry: UInt32
         if let known = featureModules[wasm] {
             entry = known
@@ -507,6 +511,28 @@ public final class WasmKitRuntime: WasmRuntime {
     /// second page of one module waits for the first's load.
     private var preparingFeatures: [[UInt8]: Task<Void, any Error>] = [:]
 
+    /// The last load off the main thread asked for: each waits for the one
+    /// before, so one module loads at a time on the one linker.
+    private var loadTail: Task<Void, Never>?
+
+    /// Runs `load` once every load asked for before it has finished.
+    private func oneLoadAtATime(_ load: @escaping @MainActor () async throws -> Void) async throws {
+        let previous = loadTail
+        let task = Task { @MainActor in
+            await previous?.value
+            try await load()
+        }
+        loadTail = Task { @MainActor in _ = try? await task.value }
+        try await task.value
+    }
+
+    private func refuseWhileElsewhere(_ what: String) throws {
+        guard elsewhere == 0 else {
+            throw WasmKitRuntimeError.launchFailed(
+                "\(what) while a side module loads off the main thread: wait for it (whenQuiet, or an async open)")
+        }
+    }
+
     /// Loads `wasm`, a feature's side module, as `startFeature` would, its
     /// parse, instantiation and constructors on a thread of their own (as
     /// `loadSideModuleOffMain`), so a page's first open doesn't hold the
@@ -518,7 +544,13 @@ public final class WasmKitRuntime: WasmRuntime {
             try await running.value
             return
         }
-        let task = Task { @MainActor in try await self.loadFeatureOffMain(wasm) }
+        let task = Task { @MainActor in
+            try await self.oneLoadAtATime {
+                // Loaded by a load before it, meanwhile: nothing to do.
+                if self.featureModules[wasm] != nil || self.entrylessModules.contains(wasm) { return }
+                try await self.loadFeatureOffMain(wasm)
+            }
+        }
         preparingFeatures[wasm] = task
         defer { preparingFeatures[wasm] = nil }
         try await task.value
@@ -573,6 +605,10 @@ public final class WasmKitRuntime: WasmRuntime {
     /// main thread, which waits without blocking; work that comes due
     /// meanwhile waits for it (`elsewhere`).
     public func loadSideModuleOffMain(wasm: [UInt8]) async throws {
+        try await oneLoadAtATime { try await self.loadSideModuleOffMainNow(wasm: wasm) }
+    }
+
+    private func loadSideModuleOffMainNow(wasm: [UInt8]) async throws {
         guard let instance, let store else {
             throw WasmKitRuntimeError.launchFailed("loadSideModule before launch")
         }
@@ -781,10 +817,29 @@ public final class WasmKitRuntime: WasmRuntime {
         }
     }
 
-    /// Guest code that ran elsewhere has returned: what waited for it runs
-    /// (unless a tree is still undrawn: then after it).
+    /// Host calls into the guest that came while guest code ran elsewhere
+    /// (a page's events, sizes, renders, its close): run, in order, once it
+    /// has returned.
+    private var quietWork: [@MainActor () -> Void] = []
+
+    public var isBusyElsewhere: Bool { elsewhere > 0 }
+
+    public func whenQuiet(_ work: @escaping @MainActor () -> Void) {
+        if elsewhere == 0, quietWork.isEmpty {
+            work()
+        } else {
+            quietWork.append(work)
+        }
+    }
+
+    /// Guest code that ran elsewhere has returned: the host calls that
+    /// waited for it run, then what came due meanwhile (unless a tree is
+    /// still undrawn: then after it).
     private func leftElsewhere() {
         elsewhere -= 1
+        while elsewhere == 0, !quietWork.isEmpty {
+            quietWork.removeFirst()()
+        }
         guard elsewhere == 0, !treeUndrawn, !heldWork.isEmpty else { return }
         let held = heldWork
         heldWork = []

@@ -67,14 +67,18 @@ public struct WasmPageView: View {
             // state, in the background while it isn't shown.
             .onAppear {
                 model.isShown = true
-                model.open(host: host, page: page, size: geo.size, traits: traits)
+                model.size = geo.size
+                model.traits = traits
+                model.open(host: host, page: page)
             }
             .onDisappear { model.isShown = false }
-            .onChange(of: geo.size) { _, size in model.page?.resize(width: size.width, height: size.height) }
-            .onChange(of: colorScheme) { _, scheme in model.page?.setColorScheme(dark: scheme == .dark) }
+            // The model keeps the latest: a change while the page opens
+            // reaches it once it has.
+            .onChange(of: geo.size) { _, size in model.size = size }
+            .onChange(of: colorScheme) { _, _ in model.traits = traits }
             .onChange(of: scenePhase, initial: true) { _, phase in model.appScenePhase = Self.code(phase) }
-            .onChange(of: horizontalSizeClass) { _, _ in model.page?.setSizeClasses(horizontal: traits.horizontalSizeClass, vertical: traits.verticalSizeClass) }
-            .onChange(of: verticalSizeClass) { _, _ in model.page?.setSizeClasses(horizontal: traits.horizontalSizeClass, vertical: traits.verticalSizeClass) }
+            .onChange(of: horizontalSizeClass) { _, _ in model.traits = traits }
+            .onChange(of: verticalSizeClass) { _, _ in model.traits = traits }
         }
     }
 
@@ -117,23 +121,45 @@ final class WasmPageModel: ObservableObject {
     var isShown = false {
         didSet { page?.isShown = isShown }
     }
+    /// The view's size and traits, latest first: the page's, once it is open.
+    var size: CGSize = .zero {
+        didSet { if size != oldValue { page?.resize(width: size.width, height: size.height) } }
+    }
+    var traits = WasmPageHost.Traits() {
+        didSet {
+            guard traits != oldValue, let page else { return }
+            if traits.dark != oldValue.dark { page.setColorScheme(dark: traits.dark) }
+            if traits.horizontalSizeClass != oldValue.horizontalSizeClass
+                || traits.verticalSizeClass != oldValue.verticalSizeClass {
+                page.setSizeClasses(horizontal: traits.horizontalSizeClass, vertical: traits.verticalSizeClass)
+            }
+        }
+    }
 
-    func open(host: WasmPageHost, page bytes: [UInt8], size: CGSize, traits: WasmPageHost.Traits) {
+    func open(host: WasmPageHost, page bytes: [UInt8]) {
         guard page == nil, !opening else { return }
         opening = true
+        let openedSize = size, openedTraits = traits
         Task { @MainActor in
             defer { opening = false }
             do {
                 // Its module loaded off the main thread; started, and its
                 // first frames applied, here.
                 let opened = try await host.open(
-                    page: bytes, width: size.width, height: size.height, traits: traits
+                    page: bytes, width: openedSize.width, height: openedSize.height, traits: openedTraits
                 ) { [weak self] frame in
                     guard let self else { return }
                     self.tree = FlatPatchTree.apply(patch: frame, to: self.tree)
                 }
                 opened.appScenePhase = appScenePhase
                 opened.isShown = isShown
+                // What changed while it opened.
+                if size != openedSize { opened.resize(width: size.width, height: size.height) }
+                if traits.dark != openedTraits.dark { opened.setColorScheme(dark: traits.dark) }
+                if traits.horizontalSizeClass != openedTraits.horizontalSizeClass
+                    || traits.verticalSizeClass != openedTraits.verticalSizeClass {
+                    opened.setSizeClasses(horizontal: traits.horizontalSizeClass, vertical: traits.verticalSizeClass)
+                }
                 page = opened
             } catch {
                 failure = "The page didn't open: \(error)"

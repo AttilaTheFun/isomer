@@ -164,12 +164,21 @@ public protocol WasmFeatureEngine: WasmRuntime {
     /// How many side modules are loaded.
     var sideModulesLoaded: Int { get }
     /// Loads `wasm` ahead of `startFeature`, off the main thread where the
-    /// engine can (here, by default, nothing: `startFeature` loads it).
+    /// engine can (here, by default, nothing: `startFeature` loads it). One
+    /// load at a time per engine.
     func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws
+    /// Whether guest code runs off the main thread now (a module's
+    /// constructors, as it loads): no other guest call may run meanwhile.
+    var isBusyElsewhere: Bool { get }
+    /// Runs `work` (which calls the guest) now when nothing runs elsewhere,
+    /// else once that has returned, in the order asked.
+    func whenQuiet(_ work: @escaping @MainActor () -> Void)
 }
 
 extension WasmFeatureEngine {
     public func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws {}
+    public var isBusyElsewhere: Bool { false }
+    public func whenQuiet(_ work: @escaping @MainActor () -> Void) { work() }
 }
 
 /// An engine that can run a feature linked as a side module over a runtime

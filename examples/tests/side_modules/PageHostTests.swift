@@ -5,8 +5,9 @@
 // only its page; two pages of one module; a page not shown kept running and
 // going only with its owner; calls after a close; the first frames handed
 // over as the page opens; a page closed and opened again reusing its module;
-// and the runtime let go, once no page is open, when its modules are past
-// budget.
+// the runtime let go, once no page is open, when its modules are past
+// budget; two modules opened together, loaded one at a time; and a page's
+// event while another module loads, held until it has.
 
 import Foundation
 import IsomerWasmHost
@@ -105,6 +106,55 @@ final class PageHostTests: XCTestCase {
         XCTAssertEqual(host.launches, 2)
         XCTAssertEqual(host.modulesLoaded, 1)
         _ = (reopened, next)
+    }
+
+    /// Two different modules opened together: their loads take turns on the
+    /// one linker (never two at once), and both pages open and draw.
+    func testTwoModulesOpenedTogether() async throws {
+        let host = try host()
+        let storybook = try artifact("tests/side_modules/storybook_side.wasm")
+        let corpus = try artifact("tests/side_modules/corpus_side.wasm")
+        let a = FrameLog(), b = FrameLog()
+        let first = Task { try await host.open(page: storybook, width: 1024, height: 768) { a.bytes += $0 } }
+        let second = Task { try await host.open(page: corpus, width: 390, height: 844) { b.bytes += $0 } }
+        let (pageA, pageB) = try await (first.value, second.value)
+        XCTAssertNotEqual(pageA.handle, pageB.handle)
+        XCTAssertEqual(host.modulesLoaded, 2, "both modules loaded, each once")
+        XCTAssertEqual(host.launches, 1)
+        XCTAssertFalse(host.isLoading)
+        try await quiet { a.bytes.count + b.bytes.count }
+        XCTAssertFalse(a.bytes.isEmpty, "the Storybook page drew")
+        XCTAssertFalse(b.bytes.isEmpty, "the corpus page drew")
+        XCTAssertEqual(host.earlyFrames, 0)
+    }
+
+    /// A page's event, sent while another page's module loads off the main
+    /// thread, waits for the load (no guest code beside the constructors)
+    /// and then reaches its page.
+    func testAnEventWhileAnotherModuleLoads() async throws {
+        let host = try host()
+        let storybook = try artifact("tests/side_modules/storybook_side.wasm")
+        let corpus = try artifact("tests/side_modules/corpus_side.wasm")
+        let a = FrameLog(), b = FrameLog()
+        let pageA = try await host.open(page: storybook, width: 1024, height: 768) { a.bytes += $0 }
+        try await quiet { a.bytes.count }
+        let id = try XCTUnwrap(TapTargets.ids(a.bytes).first, "no tap target")
+        let before = a.bytes.count
+
+        let opening = Task { try await host.open(page: corpus, width: 390, height: 844) { b.bytes += $0 } }
+        try await settle { host.isLoading }
+        XCTAssertTrue(host.isLoading, "the corpus module is loading")
+        pageA.send(id: id, value: "")
+        pageA.resize(width: 1000, height: 700)
+        XCTAssertFalse(pageA.sendKey(id: id, value: "x"), "a key isn't taken while a module loads")
+        XCTAssertEqual(a.bytes.count, before, "nothing ran into the guest during the load")
+
+        let pageB = try await opening.value
+        try await settle { a.bytes.count > before }
+        try await quiet { a.bytes.count + b.bytes.count }
+        XCTAssertGreaterThan(a.bytes.count, before, "the tap reached its page once the load was done")
+        XCTAssertFalse(b.bytes.isEmpty, "and the page loading meanwhile opened")
+        _ = pageB
     }
 
     /// A page not shown (pushed over, a tab away) keeps running, in the
