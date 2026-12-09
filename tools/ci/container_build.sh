@@ -168,13 +168,21 @@ for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
 if [ $targets -eq 1 ]; then
     bazel build --keep_going $(log_of build) "$@"
     built=$?
-    # Bazel 8 hands a transition some native options as objects of their
-    # own, which the in-app SwiftProtobuf flag records (foundation/defs.bzl,
-    # _json_value): the Mac Storybook analysed with the flag on, where Bazel
-    # 8 builds the Apple apps (bazel8-apple).
-    if has apple && [[ "${USE_BAZEL_VERSION:-}" == 8.* ]]; then
-        bazel build --nobuild --@isomer//:swift_protobuf_in_app_configuration \
-            //apple/storybook_macos_application:storybook_macos_application || built=1
+    # The in-app SwiftProtobuf flag records the configuration it was reached
+    # in (foundation/defs.bzl, _json_value; Bazel 8 hands a transition some
+    # native options as objects of their own): the Mac Storybook, and an app
+    # with Apple SwiftUI beside Isomer tree views (WasmView, through
+    # beside_own_swift_ui and one_configuration), analysed with the flag on.
+    # Without convenience symlinks, and those the builds before it left
+    # removed: swiftpkg_isomer is a local repository at the checkout root,
+    # so Bazel digests that tree, examples/bazel-* among it, which point back
+    # into the execroot (a cycle, on a Mac, in the first release run of it).
+    if has apple; then
+        rm -f bazel-*
+        bazel build --nobuild --experimental_convenience_symlinks=ignore --features=swift.emit_symbol_graph \
+            --@isomer//:swift_protobuf_in_app_configuration \
+            //apple/storybook_macos_application:storybook_macos_application \
+            //apple/example_full_wasm_macos_application || built=1
     fi
 fi
 if [ "$mode" = package ]; then
@@ -300,14 +308,28 @@ if has android; then
     bazel build //electron/example_full_react_electron_application:example_windows_package
     results+=($?)
     # The checks that build for Android (some for wasm beside it; the
-    # library evolution test builds a resilient library against Isomer built
-    # with --@isomer//:library_evolution, for Android and the web).
+    # library evolution test builds resilient libraries, one for a wasm page
+    # and one over SwiftMap among them, and the Android wasm runtime, with
+    # library evolution on for the whole build and --@isomer//:library_evolution,
+    # for Android and the web).
     run_tests --test_output=errors //tests/foundation_networking:networking_test //tests/cxx_interop:cxx_interop_test \
         //tests/android_app_attributes:android_app_attributes_test //tests/android_aar:android_aar_test \
         //tests/swift6_app:swift6_app_test //tests/android_libcxx_shared:android_libcxx_shared_test \
         //tests/prebuilt_swift_library:prebuilt_swift_library_test \
-        //tests/library_evolution:library_evolution_test
+        //tests/library_evolution:library_evolution_test \
+        //tests/frameworks_module:frameworks_module_test
     results+=($?)
+    # A library naming SwiftUI through @isomer_frameworks, analysed with the
+    # module flag unset: the build must stop, naming the bazelrc line to add.
+    unset_log="$(bazel build --nobuild --@isomer_frameworks//:isomer=@isomer_frameworks//:unset \
+        //tests/frameworks_module:shared_view_android 2>&1)"
+    if printf "%s" "$unset_log" | grep -q "build --@isomer_frameworks//:isomer=@isomer//:swift_ui"; then
+        results+=(0)
+    else
+        echo "container_build.sh: an unset @isomer_frameworks flag did not stop the build naming its line:" >&2
+        printf "%s\n" "$unset_log" | tail -20 >&2
+        results+=(1)
+    fi
 fi
 if has apple && [ "$(uname -s)" = Darwin ]; then
     # Mixed mode on the Mac (docs/side_modules.md): the Storybook as a side
@@ -318,6 +340,11 @@ if has apple && [ "$(uname -s)" = Darwin ]; then
     # build of the side module, so the apple job runs them in its macOS VM.
     run_tests --test_output=errors //tests/side_modules:mixed_render_test //tests/side_modules:mixed_interpreted_render_test
     results+=($?)
+    # The engine seam on a Mac: every WasmRuntime (WasmKit, JSC, WasmEdge)
+    # runs the tap counter frame for frame, and the full app the same where
+    # it can. A Mac test alone, which ran in no job until 0.68.
+    run_tests --test_output=errors //tests/wasm_engines:wasm_engine_tests
+    results+=($?)
 fi
 if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook
@@ -327,10 +354,13 @@ if has web; then
     # run under the WASI Threads of WasmKit): the SQLite check, and the
     # threaded tap counter frame for frame with the single-threaded one. And a
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
-    # and the parsed modules WasmKit keeps, dropped with the last view.
+    # the parsed modules WasmKit keeps, dropped with the last view, and the
+    # network probe through an injected HTTP host, single-threaded and
+    # threaded (its tasks off the main actor run too).
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
-        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test
+        //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
+        //tests/wasm_engines:wasmkit_networking_test
     results+=($?)
 fi
 if has linux; then
@@ -361,6 +391,14 @@ if has linux; then
     # here does), and mixed mode on Linux (its thread on corelibs Foundation).
     bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
     results+=($?)
+    # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
+    # SwiftProtobuf flag on, which records the configuration it came from as
+    # JSON: on every pull request, not only where Apple apps build. With a
+    # feature set, as builds have: --features is a list, which an empty one
+    # never walks.
+    bazel build --nobuild --features=swift.emit_symbol_graph \
+        --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
+    results+=($?)
     # And the checks built for wasm, each a WASI command run in headless
     # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,
     # the Metal translator, and a program built out of band against a
@@ -372,7 +410,8 @@ if has linux; then
         //swift_ffi/swift_ffi_plugin_library_tests \
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
-        //frameworks/core_transferable/tests:transferable_test
+        //frameworks/core_transferable/tests:transferable_test \
+        //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)
     cd "$root/examples"
 fi
@@ -390,6 +429,11 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
         # (docs/android_maven.md): the Android Storybook built through one.
         bazel build --@isomer//android/maven:androidx=//tests/android_maven:androidx_for_isomer \
             //android/storybook_android_application:storybook_android_application_apk
+        results+=($?)
+        # SwiftMap on Android as an app of its own (its MapSurfaceView and
+        # bridge, which the Storybook, linking only the map engine, never
+        # builds), in the isomer module, where it lives.
+        (cd "$root" && bazel build //swift_map/android/applications/example_opengl_android_application:example_opengl_android_application_apk)
         results+=($?)
     fi
     df -h / /mnt 2> /dev/null || df -h /
@@ -505,6 +549,19 @@ if has android; then
         done
     fi
     [ -f "$platforms_out/android-x86_64/webview.apk" ] || { echo "no web-view APK"; results+=(1); }
+    # A compiled app with a wasm page in it (WasmView, its launch off the
+    # main thread), for the launch check after the stories there: a page
+    # that traps at launch fails it.
+    wasm_page=//android/wasm_page_android_application:wasm_page_android_application_apk
+    if bazel build "${x86[@]}" "$wasm_page"; then
+        for f in $(files "${x86[@]}" "$wasm_page"); do
+            case "$f" in
+                *_unsigned.apk) ;;
+                *.apk) cp "$exec_root/$f" "$platforms_out/android-x86_64/wasm_page.apk" ;;
+            esac
+        done
+    fi
+    [ -f "$platforms_out/android-x86_64/wasm_page.apk" ] || { echo "no wasm page APK"; results+=(1); }
 fi
 if has windows; then
     # The plain app kept before its headful build (above), for

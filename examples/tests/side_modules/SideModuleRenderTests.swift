@@ -169,6 +169,41 @@ final class SideModuleRenderTests: XCTestCase {
         XCTAssertFalse(trees[again, default: []].isEmpty, "the Storybook drew again under its new handle")
     }
 
+    /// The same feature loaded off the main thread (`loadOffMain`): the side
+    /// module's load (its parse, instantiation and constructors) runs there
+    /// too, and the feature takes every tap the reactor takes.
+    func testFeatureOverRuntimeModuleLoadedOffTheMainThread() async throws {
+        let reactor = try drive(main: try artifact("wasm/example_full_feature/example_full.wasm"), side: nil)
+
+        var stream: [UInt8] = []
+        var lines: [String] = []
+        let feature = WasmFeatureRuntime(runtime: { _ in
+            XCTFail("a side-module bundle made a reactor's engine")
+            return WasmKitRuntime()
+        }, log: { lines.append($0) })
+        defer { feature.forceShutdown() }
+        feature.epochMillis = { 1.7e12 }
+        feature.onTree = { stream += $0 }
+        feature.resize(width: 1024, height: 768)
+        feature.runtimeModule = .interpreted(
+            name: "storybook_runtime", source: .file(path: path("tests/side_modules/storybook_runtime.wasm")))
+        await feature.loadOffMain(bundle: WasmServiceBundle(
+            label: "storybook", module: .file(path: path("tests/side_modules/storybook_side.wasm")),
+            kind: .sideModule(runtime: "storybook_runtime")))
+        XCTAssertEqual(feature.status, "Loaded storybook")
+        let runtime = try XCTUnwrap(feature.engineRuntime)
+        // Its first frame, and with it the launch's timings: the side module
+        // loaded off the main thread.
+        for _ in 0..<300 where !lines.contains(where: { $0.hasPrefix("launch: ") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let timings = try XCTUnwrap(lines.first { $0.hasPrefix("launch: ") }, "\(lines)")
+        XCTAssertTrue(timings.contains("side module (off the main thread)"), timings)
+        let taps = try tapThrough(runtime, stream: { stream })
+        XCTAssertGreaterThan(reactor.taps, 50)
+        XCTAssertEqual(taps, reactor.taps)
+    }
+
     /// A side module naming another runtime build, or loaded with none
     /// given, is refused (a side module binds to its runtime's exact build).
     func testSideModuleOfAnotherRuntimeIsRefused() throws {

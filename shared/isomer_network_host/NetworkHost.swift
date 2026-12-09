@@ -126,6 +126,15 @@ public func installIsomerNetworkHosts(http: any HTTPHost, webSocket: any WebSock
     IsomerNetwork.webSocket = HostWebSocketTransport(host: webSocket)
 }
 
+/// Installs the host's streams beside the HTTP host `installIsomerNetworkHosts`
+/// installed (what a Kotlin host calls after it, before the runtime starts):
+/// `URLSession` then reads a body as it arrives, a part at a time.
+@ExportedFunction(namespace: "isomer")
+public func installIsomerHTTPStreamHost(stream: any HTTPStreamHost) {
+    guard let installed = IsomerNetwork.http as? HostHTTPTransport else { return }
+    IsomerNetwork.http = HostHTTPTransport(host: installed.host, streamHost: stream)
+}
+
 /// Installs the host's downloads to a file (what a Kotlin host calls before
 /// the runtime starts): `URLSession`'s download tasks then go through it,
 /// whatever HTTP host is installed.

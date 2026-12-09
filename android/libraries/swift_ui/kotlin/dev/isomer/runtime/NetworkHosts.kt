@@ -26,6 +26,8 @@ object NetworkHosts {
         installed = true
         val http = AndroidHTTPHost()
         SwiftUIBridge.installIsomerNetworkHosts(http = http, webSocket = AndroidWebSocketHost())
+        // Bodies read as they arrive (URLSession's bytes and data delegates).
+        SwiftUIBridge.installIsomerHTTPStreamHost(stream = AndroidHTTPStreamHost())
         // URLSession's download tasks: the body to its file as it arrives.
         SwiftUIBridge.installIsomerDownloadHost(download = http)
     }
@@ -49,6 +51,24 @@ class AndroidHTTPHost : HTTPHost, HTTPDownloadHost {
             continuation.resumeWith(result.map { HTTPHostResponse(it.status, NetworkHeaders.json(it.headers), it.body, it.url) })
         }
     }
+}
+
+/** `HTTPStreamHost` over IsomerHTTP's streams: the same exchange as
+ *  AndroidHTTPHost's, its body read a part at a time as it arrives. */
+class AndroidHTTPStreamHost : HTTPStreamHost {
+    override suspend fun open(
+        method: String, url: String, headers: String, body: ByteArray, timeout: Double,
+    ): HTTPHostStreamHead = suspendCoroutine { continuation ->
+        IsomerHTTP.open(method, url, NetworkHeaders.parse(headers), body, timeout) { result ->
+            continuation.resumeWith(result.map { HTTPHostStreamHead(it.id, it.status, NetworkHeaders.json(it.headers), it.url) })
+        }
+    }
+
+    override suspend fun read(id: Int): ByteArray = suspendCoroutine { continuation ->
+        IsomerHTTP.read(id) { continuation.resumeWith(it) }
+    }
+
+    override fun stop(id: Int) = IsomerHTTP.stop(id)
 }
 
 /** `WebSocketHost` over the runtime's RFC 6455 client (IsomerWebSockets). */

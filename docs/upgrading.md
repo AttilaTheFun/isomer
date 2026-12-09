@@ -78,3 +78,30 @@ own changes, and this page gathers them.
   module built with them has WebAssembly's exceptions, so a web app needs
   Chrome or Edge 137+, Firefox 131+ or Safari 18.4+; the plain and -i18n SDKs
   keep running in every browser.
+
+## From 0.66 to 0.67
+
+- **OSLog and `os` are the Swift SDK's on Android and the web.** Isomer's
+  Swift SDKs carry them from isomer-6.4.2.7, so Isomer builds its own only
+  on Linux and Windows now: `@isomer//:os_log` (and
+  `//frameworks/os_log`, `//frameworks/os_log/os`) links nothing on
+  Android and the web, and a target that names it there can drop it.
+  Building Isomer's beside the SDK's linked two OSLogs (duplicate
+  `$s5OSLog…` symbols) for any target compiled against the SDK's.
+
+## From 0.67 to 0.68
+
+- **`--@isomer//:library_evolution` reaches a wasm page's SwiftUI and
+  SwiftMap.** With the flag on, the SwiftUI, Isomer and HotBridge a wasm page
+  is built with (wasm/libraries/hot_swift_ui) and SwiftMap (Android, the web)
+  are built resilient too: a page's own library built with library evolution
+  no longer warns at `import SwiftUI`. With the flag on, an exhaustive
+  `switch` over one of their enums wants `@unknown default`, as one over
+  Apple's SwiftUI does. Off (the default), nothing changes.
+- **Library evolution for the whole build:**
+  `--features=swift.enable_library_evolution` beside
+  `--@isomer//:library_evolution` builds an Android app with wasm pages
+  (docs/library_evolution.md, "The whole build resilient"). WasmKit now
+  ignores a consumer's library evolution, treat-warnings-as-errors and
+  interface features, as Isomer's own packages do: a REPO.bazel patched into
+  WasmKit's repository for them can go.

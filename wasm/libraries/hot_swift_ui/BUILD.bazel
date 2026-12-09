@@ -1,6 +1,7 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 load("//foundation:defs.bzl", "one_configuration")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -30,7 +31,7 @@ swift_library(
     copts = [
         "-enable-experimental-feature",
         "Extern",
-    ],
+    ] + LIBRARY_EVOLUTION_COPTS,
     module_name = "HotBridge",
     deps = [":hot_swift_ui"] + select({
         # Natively (a host-configuration analysis, or apple/compiled): the
@@ -58,7 +59,7 @@ swift_library(
     copts = [
         "-enable-experimental-feature",
         "Extern",
-    ],
+    ] + LIBRARY_EVOLUTION_COPTS,
     module_name = "Isomer",
     deps = [":hot_swift_ui"],
 )
@@ -81,7 +82,7 @@ swift_library(
         "-DISOMER_NO_SWIFTUI_MACROS",
         "-enable-experimental-feature",
         "Extern",
-    ],
+    ] + LIBRARY_EVOLUTION_COPTS,
     module_name = "SwiftUI",
     deps = [
         ":slim_core_transferable",

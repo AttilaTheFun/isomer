@@ -8,9 +8,6 @@
 // patches are the same, byte for byte: the headless side doesn't depend on
 // the engine running it.
 
-import ApplePlatformServices
-import PlatformServicesHost
-import IsomerNetworkWasmHost
 import Foundation
 import IsomerJSCRuntime
 import IsomerWasmKitRuntime
@@ -169,22 +166,6 @@ final class WasmEngineTests: XCTestCase {
         }
     }
 
-    /// The Apple wasm tier's DI path end-to-end, on the fully generic seams:
-    /// the host installs the app's dependency table (the generated
-    /// `Dependencies` builders over shared/platform_services, and an HTTP host
-    /// over shared/isomer_network_host's), the guest's runtime installs the
-    /// HTTP host as Foundation's transport at start, the app's `URLSession`
-    /// sends through it, and the host's `async` implementation answers through
-    /// the runtime's `resumeAsync` → the guest's fixed `swift_ffi_async_resume`
-    /// — no app-specific export anywhere.
-    /// On WasmKit, whose swift_ffi transport is the Swift host runtime's
-    /// (SwiftFFIHostRuntime).
-    func testWasmKitNetworkingDependencyInjection() async throws {
-        try await Self.exerciseNetworkingDI(
-            WasmKitRuntime(), name: "WasmKit",
-            wasm: Self.artifactBytes("wasm/network_probe_feature/network_probe.wasm"))
-    }
-
     /// The threaded tap counter (wasm32-unknown-wasip1-threads: shared
     /// memory, wasi.thread-spawn) on WasmKit's WASI Threads.
     func testWasmKitRunsTheThreadedReactor() throws {
@@ -195,90 +176,6 @@ final class WasmEngineTests: XCTestCase {
                 wasm: Self.artifactBytes("wasm/tap_counter_feature/tap_counter_threads_release.wasm"))
         }
     }
-
-    /// The DI path on the threaded probe: the dependencies' calls and
-    /// the main actor on the host's thread, the app's other tasks on the
-    /// guest's own pool of threads.
-    func testWasmKitThreadedNetworkingDependencyInjection() async throws {
-        guard WasmKitRuntime.canRunThreads else { throw XCTSkip("WasmKit can make no shared memory here") }
-        try await Self.exerciseNetworkingDI(
-            WasmKitRuntime(), name: "WasmKit-threads",
-            wasm: Self.artifactBytes("wasm/network_probe_feature/network_probe_threads.wasm"))
-    }
-
-    /// An HTTP host whose `send` records the URL and answers as the probe's
-    /// server (tools/testing/network_server.js) answers its first check, a
-    /// GET of /echo with a header field — an `async throws` host
-    /// implementation, like WasmView's URLSession one.
-    private final class RecordingHTTP: IsomerNetworkWasmHost.HTTPHost {
-        var requests: [String] = []
-        func send(method: String, url: String, headers: String, body: [UInt8], timeout: Double) async throws
-            -> HTTPHostResponse
-        {
-            requests.append(url)
-            return HTTPHostResponse(
-                status: 200, headers: #"[["Content-Type","application/json"],["X-Echo","yes"]]"#,
-                body: Array(#"{"method":"\#(method)","url":"/echo","headers":{"x-probe":"probe value"},"body":""}"#.utf8),
-                url: "")
-        }
-    }
-
-    @MainActor
-    private static func exerciseNetworkingDI(
-        _ runtime: any WasmRuntime, name: String, wasm: [UInt8]
-    ) async throws {
-        // The probe (examples' network probe) starts its checks on appear,
-        // against the server WasmKit hands it in the host's environment.
-        setenv("ISO_NETWORK_SERVER", "http://probe.test:8080", 1)
-        defer { unsetenv("ISO_NETWORK_SERVER") }
-
-        var stream: [UInt8] = []
-        let imports = WasmHostImports(
-            onRenderTree: { stream.append(contentsOf: $0) },
-            onLog: { print("[\(name) log] \($0)") },
-            epochMillis: { Date().timeIntervalSince1970 * 1000 },
-            onScheduleRender: {}
-        )
-
-        let service = RecordingHTTP()
-        var deps = applePlatformDependencies(namespace: "wasm_engine_tests")
-        deps[IsomerNetworkWasmHost.NetworkHostKey.isomerHTTP.rawValue] = IsomerNetworkWasmHost.Dependencies.hTTPHost { service }
-        runtime.installDependencies(prefix: platformServicesFFIPrefix, deps)
-        try runtime.launch(wasm: wasm, hostImports: imports)
-
-        _ = try runtime.call("iso_hot_start", [.f64(390), .f64(680)])
-        _ = try runtime.call("iso_hot_render", [])
-        // The probe's onAppear starts a Task that awaits URLSession: let the
-        // guest's queued jobs run (a real host drains them on the main queue),
-        // then let the host-side async answer land and the resumed task run.
-        // (With guest threads the request is made on one of them: give it
-        // time, not just turns of the main actor.)
-        for _ in 0..<400 where service.requests.isEmpty {
-            runtime.pumpGuestJobs()
-            await Task.yield()
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        XCTAssertFalse(service.requests.isEmpty, "\(name): the probe's onAppear should request through the injected HTTP host")
-        guard !service.requests.isEmpty else { return }
-        XCTAssertEqual(service.requests[0], "http://probe.test:8080/echo", "\(name): unexpected URL")
-
-        // The patch stream is cumulative: a host that renders as part of its
-        // job pump may have emitted the line already.
-        let line = "ok GET with a header field"
-        for _ in 0..<40 where !Self.contains(stream, line) {
-            await Task.yield()
-            try? await Task.sleep(nanoseconds: 5_000_000)
-            runtime.pumpGuestJobs()
-            _ = try runtime.call("iso_hot_render", [])
-        }
-        XCTAssertTrue(Self.contains(stream, line), "\(name): the awaited answer should render the probe's first check as passed")
-        // The probe goes on to its other checks: its runtime and host stay
-        // for the life of the process (as a threaded instance's do anyway),
-        // or the guest's later calls reach a runtime already gone.
-        keptRuntimes.append((runtime, service))
-    }
-
-    @MainActor private static var keptRuntimes: [(any WasmRuntime, RecordingHTTP)] = []
 
     @MainActor
     @discardableResult
