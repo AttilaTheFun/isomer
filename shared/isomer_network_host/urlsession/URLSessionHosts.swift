@@ -172,9 +172,13 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         var opening: CheckedContinuation<HTTPHostStreamHead, any Error>?
         /// What arrived that no `read` has taken yet.
         var arrived = Data()
-        var reading: CheckedContinuation<[UInt8], any Error>?
+        /// Reads waiting for the next part, answered in order (a second
+        /// read before the first is answered waits behind it).
+        var reading: [CheckedContinuation<[UInt8], any Error>] = []
         var ended = false
         var failure: NetworkHostFailure?
+        /// When it was opened or last read, for `reap`.
+        var touched = ContinuousClock.now
 
         init(task: URLSessionDataTask, request: URLRequest) {
             self.task = task
@@ -208,9 +212,22 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
     private var exchanges: [Int32: Exchange] = [:]
     private var ids: [Int: Int32] = [:]
     private var lastID: Int32 = 0
+    /// Exchanges reaped (`reap`) that no read has been told of yet: the next
+    /// read of one fails, as its body was cut off, not ended, however late it
+    /// comes. At most `reapedKept`, the oldest (the lowest ids: they only
+    /// grow) let go past that, so that the set doesn't grow for good.
+    private var reaped: Set<Int32> = []
+    private let reapedKept = 256
+    /// Whether a sweep (`reap`) is scheduled.
+    private var sweeping = false
     private let session: URLSession
+    /// How long an exchange may go unread before it is reaped.
+    private let idleLimit: Duration
 
-    package init() {
+    /// `idleLimit`: how long a body nobody reads keeps its exchange (five
+    /// minutes; shorter in tests).
+    package init(idleLimit: Duration = .seconds(5 * 60)) {
+        self.idleLimit = idleLimit
         let delegate = Delegate()
         session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         delegate.host = self
@@ -232,7 +249,10 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
             exchange.opening = continuation
             exchanges[lastID] = exchange
             ids[task.taskIdentifier] = lastID
+            let sweep = !sweeping
+            sweeping = true
             lock.unlock()
+            if sweep { scheduleSweep() }
             task.resume()
         }
     }
@@ -241,11 +261,17 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             guard let exchange = exchanges[id] else {
+                let wasReaped = reaped.remove(id) != nil
                 lock.unlock()
-                continuation.resume(returning: [])
+                if wasReaped {
+                    continuation.resume(throwing: reapedFailure)
+                } else {
+                    continuation.resume(returning: [])
+                }
                 return
             }
-            if !exchange.arrived.isEmpty {
+            exchange.touched = .now
+            if !exchange.arrived.isEmpty, exchange.reading.isEmpty {
                 let part = [UInt8](exchange.arrived)
                 exchange.arrived = Data()
                 lock.unlock()
@@ -259,21 +285,75 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
                     continuation.resume(returning: [])
                 }
             } else {
-                exchange.reading = continuation
+                exchange.reading.append(continuation)
                 lock.unlock()
             }
+        }
+    }
+
+    /// Closes every exchange no read has touched for `idleLimit`, none
+    /// waiting and its head come: a guest that neither reads a body to its
+    /// end nor stops it (its page gone, its task dropped) would otherwise
+    /// keep it for good, and what arrives. Its next read fails. (One still
+    /// waiting for its head is the request's own timeout's.) Run on a timer
+    /// while any exchange is open.
+    ///
+    /// An exchange is forgotten and marked reaped in the same locked section
+    /// that finds it idle: a read that comes after finds it reaped and fails,
+    /// never one answered as if the body had ended.
+    private func reap() {
+        lock.lock()
+        let now = ContinuousClock.now
+        let idle = exchanges.filter {
+            $0.value.opening == nil && $0.value.reading.isEmpty && now - $0.value.touched > idleLimit
+        }
+        for (id, _) in idle {
+            forget(id)
+            reaped.insert(id)
+        }
+        if reaped.count > reapedKept {
+            for id in reaped.sorted().prefix(reaped.count - reapedKept) { reaped.remove(id) }
+        }
+        lock.unlock()
+        for exchange in idle.values { exchange.task.cancel() }
+    }
+
+    /// What a read of a reaped exchange throws. Reported as a timeout, as
+    /// the request's own idle timeout is (URLError.timedOut, the code Apple's
+    /// URLSession gives its idle timeouts): both mean the exchange went
+    /// quiet too long, the request's at the network, this one in the app,
+    /// and the message says which.
+    private var reapedFailure: NetworkHostFailure {
+        NetworkHostFailure("timedOut: the body went unread for \(idleLimit) and its exchange was closed")
+    }
+
+    /// The next sweep, half the idle limit from now; again while any
+    /// exchange is open.
+    private func scheduleSweep() {
+        let after = Double(idleLimit.components.seconds) / 2 + Double(idleLimit.components.attoseconds) / 2e18
+        DispatchQueue.global().asyncAfter(deadline: .now() + max(after, 0.05)) { [weak self] in
+            guard let self else { return }
+            self.reap()
+            self.lock.lock()
+            let again = !self.exchanges.isEmpty
+            self.sweeping = again
+            self.lock.unlock()
+            if again { self.scheduleSweep() }
         }
     }
 
     package func stop(id: Int32) {
         lock.lock()
         let exchange = exchanges[id]
-        let reading = exchange?.reading
-        exchange?.reading = nil
+        let reading = exchange?.reading ?? []
+        exchange?.reading = []
+        let opening = exchange?.opening
+        exchange?.opening = nil
         forget(id)
         lock.unlock()
         exchange?.task.cancel()
-        reading?.resume(returning: [])
+        for read in reading { read.resume(returning: []) }
+        opening?.resume(throwing: NetworkHostFailure("cancelled: the exchange was stopped"))
     }
 
     /// Drops an exchange's records (under `lock`).
@@ -312,8 +392,9 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
             lock.unlock()
             return
         }
-        if let reading = exchange.reading {
-            exchange.reading = nil
+        if !exchange.reading.isEmpty {
+            let reading = exchange.reading.removeFirst()
+            exchange.touched = .now
             lock.unlock()
             reading.resume(returning: [UInt8](data))
         } else {
@@ -340,13 +421,15 @@ package final class URLSessionHTTPStreamHost: HTTPStreamHost, @unchecked Sendabl
         exchange.ended = true
         exchange.failure = failure
         let reading = exchange.reading
-        exchange.reading = nil
-        if reading != nil { forget(id) }
+        exchange.reading = []
+        if !reading.isEmpty { forget(id) }
         lock.unlock()
-        if let failure {
-            reading?.resume(throwing: failure)
-        } else {
-            reading?.resume(returning: [])
+        for read in reading {
+            if let failure {
+                read.resume(throwing: failure)
+            } else {
+                read.resume(returning: [])
+            }
         }
     }
 }

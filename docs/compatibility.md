@@ -34,7 +34,20 @@ What these bring with them:
 - **rules_swift_package_manager brings rules_go and gazelle**, and its
   `go_deps` use is not dev-only in 1.26.0: its go.mod joins the graph's
   `go_deps` resolution, which can ask a root that pins an older Go or gazelle
-  for newer ones. (A fix is proposed upstream.)
+  for newer ones (Go 1.26 and `@rules_shell`). Its Go serves only its own
+  index tool, so a root on an older Go can patch that one
+  `use_extension(…, "go_deps")` in its MODULE.bazel to
+  `dev_dependency = True` (a `single_version_override` with `patches`).
+  (A fix is proposed upstream.)
+- **Isomer's rules_swift (4.3.0.isomer.2)** is upstream's 4.3.0 with five
+  pull requests, each a patch in the registry entry until a release has it
+  (MODULE.bazel lists them): #1860 (a wasm32-unknown-wasip1-threads SDK),
+  #1990 (a single-threaded and a threads wasm SDK side by side), #1995
+  (Swift/C++ interop on Android), all three open upstream; and #2000
+  (Android below API 28) and #2032 (generated proto sources copied with
+  `/.`), merged after 4.3.0. A root that carries a rules_swift fork of its
+  own merges those five into it, or adds what its fork has to this one:
+  Isomer moves to a plain rules_swift release once one has them all.
 
 ## isomer_android
 
@@ -53,6 +66,11 @@ What these bring with them:
   `src/tools/java/com/google/devtools/build/android/BUILD` to
   `@rules_android_maven//:com_google_protobuf_protobuf_java`, or moves its
   protobuf up.
+- **rules_android 0.7.3 downloads its Go SDK without pinned checksums**
+  (`go_sdk.download` with no `sdks`), so resolving the module graph fetches
+  Go's version list from go.dev: a build environment without that egress
+  fails there. A root that can't reach go.dev patches the download with
+  explicit `sdks` and their sha256 (upstream rules_android's to fix).
 - **Linux hosts on arm64** build Android through x86_64 binaries: NDK r30's
   LLVM (and Google's SDK tools) are published for x86_64 Linux alone, so an
   aarch64 Linux host runs them under Rosetta (a container on an Apple
@@ -149,6 +167,13 @@ build --@isomer//:swift_protobuf_in_app_configuration
 ```
 
 It applies where the package is taken by revision, as apps take it.
+
+**Darwin-only C APIs in a package.** A Swift package that calls Darwin's
+`OSAtomic…` functions (`OSAtomicAnd32Barrier`, `OSAtomicOr32Barrier`, long
+deprecated) doesn't build off Apple: no other SDK has them, and Isomer's
+won't (they'd bring a retired Darwin API into every one). Patch the package
+to use `Synchronization`'s `Atomic` (or a lock) off Apple, and ask it to
+move there.
 
 ## Patching Isomer
 
