@@ -230,10 +230,30 @@ class Executor {
   requestFrame(id) {
     const entry = this.surfaces.get(id);
     if (!entry || entry.frame) return;
+    this.watchResumes();
     entry.frame = requestAnimationFrame((timestamp) => {
       entry.frame = 0;
       this.bridge?.isomerSurfaceFrame?.(id, timestamp);
     });
+  }
+
+  /** A page frozen (or discarded and restored) may drop a frame it was
+   *  asked for: shown or resumed again, each surface waiting for one asks
+   *  anew, so its display links go on (one frame, not those missed). */
+  watchResumes() {
+    if (this.resumesWatched || typeof document === "undefined") return;
+    this.resumesWatched = true;
+    const askAgain = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const [id, entry] of this.surfaces) {
+        if (!entry.frame) continue;
+        cancelAnimationFrame(entry.frame);
+        entry.frame = 0;
+        this.requestFrame(id);
+      }
+    };
+    document.addEventListener("visibilitychange", askAgain);
+    document.addEventListener("resume", askAgain);
   }
 
   /** A surface's size and scale changes, to the app. */
@@ -264,7 +284,9 @@ class Executor {
     const pointer = (phase) => (e) => {
       if (!this.bridge?.isomerSurfacePointer) return;
       const rect = canvas.getBoundingClientRect();
-      if (phase === 0) canvas.setPointerCapture?.(e.pointerId);
+      // Capture keeps a drag's moves coming off the canvas; a pointer the
+      // browser has no record of can't be captured, and isn't lost for it.
+      if (phase === 0) { try { canvas.setPointerCapture?.(e.pointerId); } catch (_) {} }
       const coalesced = phase === 1 ? (e.getCoalescedEvents?.().length || 1) : 1;
       const pressure = e.pressure || (e.buttons ? 0.5 : 0);
       this.bridge.isomerSurfacePointer(
