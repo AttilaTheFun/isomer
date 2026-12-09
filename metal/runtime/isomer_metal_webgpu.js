@@ -323,14 +323,16 @@ class Executor {
     if (typeof ResizeObserver === "function") {
       entry.observer = new ResizeObserver((entries) => {
         const last = entries[entries.length - 1];
-        const device = last?.devicePixelContentBoxSize?.[0];
-        if (device) {
-          this.surfaceResized(id, entry, device.inlineSize, device.blockSize);
-        } else {
-          const box = last?.contentBoxSize?.[0];
-          const scale = globalThis.devicePixelRatio || 1;
-          if (box) this.surfaceResized(id, entry, Math.round(box.inlineSize * scale), Math.round(box.blockSize * scale));
-        }
+        const box = last?.contentBoxSize?.[0];
+        if (!box) return;
+        const scale = globalThis.devicePixelRatio || 1;
+        const width = Math.round(box.inlineSize * scale), height = Math.round(box.blockSize * scale);
+        // The device pixels the box snaps to, when they agree with
+        // devicePixelRatio (they differ from the product by a pixel at
+        // most; an emulated scale, as DevTools sets, leaves them unscaled).
+        const device = last.devicePixelContentBoxSize?.[0];
+        const snapped = device && Math.abs(device.inlineSize - width) <= 1 && Math.abs(device.blockSize - height) <= 1;
+        this.surfaceResized(id, entry, snapped ? device.inlineSize : width, snapped ? device.blockSize : height);
       });
       try {
         entry.observer.observe(entry.canvas, { box: "device-pixel-content-box" });

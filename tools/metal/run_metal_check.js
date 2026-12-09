@@ -58,7 +58,7 @@ const finish = (code) => { proc.kill(); try { fs.rmSync(profile, { recursive: tr
     if (state?.request?.startsWith("moves:")) {
       const [x, y] = state.request.slice(6).split(",").map(Number);
       const mouse = (type, dx, buttons) => send("Input.dispatchMouseEvent", {
-        type, x: x + dx, y: y + dx, button: "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1,
+        type, x: x + dx, y: y + dx, button: buttons || type !== "mouseMoved" ? "left" : "none", buttons, clickCount: type === "mouseMoved" ? 0 : 1,
       });
       await mouse("mouseMoved", 0, 0);
       await mouse("mousePressed", 0, 1);
