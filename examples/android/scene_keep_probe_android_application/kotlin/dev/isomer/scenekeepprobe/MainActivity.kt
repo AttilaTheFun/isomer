@@ -13,11 +13,11 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.compose.material3.Text
 import androidx.compose.ui.platform.ComposeView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import dev.isomer.runtime.AppHostViews
+import dev.isomer.runtime.KeptAndroidView
 import dev.isomer.runtime.Isomer
 import dev.isomer.runtime.IsomerRuntime
 
@@ -25,9 +25,12 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IsomerRuntime.prepare(this)
-        AppHostViews.factories["probeHost"] = { _, modifier, _ ->
-            val made = androidx.compose.runtime.remember { ++hostViewsMade }
-            Text("host view made $made", modifier)
+        // An Android View, kept across the composition being made again
+        // within this activity (AppHostViews.KeptAndroidView).
+        AppHostViews.factories["probeHost"] = { _, modifier, edit ->
+            AppHostViews.KeptAndroidView(edit, modifier, factory = { context ->
+                TextView(context).apply { text = "host view made ${++hostViewsMade}" }
+            })
         }
         // One id across the activity's recreations: the Fragment Android restores
         // after a rotation goes back into it.
