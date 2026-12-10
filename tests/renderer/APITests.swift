@@ -946,6 +946,27 @@ struct BottomBarVisibilityScreen: View {
     }
 }
 
+/// A search field placed in the bottom bar, the bar hidden or not.
+struct BottomBarSearchVisibilityScreen: View {
+    let hidden: Bool
+    @State private var query = ""
+
+    var body: some View {
+        NavigationStack {
+            List { Text("Row") }
+                .navigationTitle("Inbox")
+                .searchable(text: $query, prompt: "Find mail")
+                .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+                .toolbarVisibility(hidden ? .hidden : .automatic, for: .bottomBar)
+        }
+    }
+}
+
+/// How many search fields the tree has (host views of kind "search").
+func flatSearchFields(_ node: IsoFlat_Node) -> Int {
+    (node.kind == .hostview && node.view == "search" ? 1 : 0) + node.ch.reduce(0) { $0 + flatSearchFields($1) }
+}
+
 /// Two tabs; the first hides the tab bar while it is shown.
 struct TabBarVisibilityScreen: View {
     let selected: Int
@@ -1034,6 +1055,15 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     drawn = HostFrame(drawing.lastTree!)
     expect(drawn.shows("Row") && !drawn.shows("Compose"), "hidden, it doesn't")
+    // A search field placed in a hidden bottom bar is hidden with it; it
+    // doesn't move to the navigation bar.
+    Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(flatSearchFields(lastFlatTree(previous)) == 1, "a bottom bar's search field shows")
+    Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(flatSearchFields(lastFlatTree(previous)) == 0,
+           "hidden with its bar (got \(flatSearchFields(lastFlatTree(previous))) fields)")
 
     // `.tabBar`: hidden while the tab that says so is shown.
     Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 0) }
