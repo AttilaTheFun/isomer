@@ -10,6 +10,7 @@ internal import SwiftUI
 internal import IsomerSwiftUI
 package import IsomerFFI
 internal import IsomerNetworkHost
+internal import IsomerLocationHost
 
 #if canImport(SwiftGPU)
 import SwiftGPU
@@ -137,6 +138,8 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
         installInjectedNetworkHosts()
         // SecureStore over the page's storage (boot injects it).
         installInjectedSecureStore()
+        // CoreLocation over the page's Geolocation (boot injects it).
+        installInjectedLocationHost()
         if Runtime.shared.host == nil {
             _ = _application_main(0, nil)
         }

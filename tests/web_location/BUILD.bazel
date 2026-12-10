@@ -1,0 +1,24 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+
+# CoreLocation's provider on the web (wasm/libraries/swift_ui/runtime/
+# location.js) in the hermetic Node, over a Geolocation and a Permissions API
+# the test plays: what the guest's LocationHost answers in a secure context and
+# outside one, granted, denied and with no Geolocation at all. The guest's
+# side, CoreLocation over it in a page, is
+# examples/web/location_probe_web_application with browser_check --geolocation
+# (headless Chrome, by hand).
+
+# The module under test beside the test, which imports it as "./location.js".
+genrule(
+    name = "modules",
+    srcs = ["//wasm/libraries/swift_ui:runtime/location.js"],
+    outs = ["location.js"],
+    cmd = "cp $(SRCS) $(RULEDIR)/location.js",
+)
+
+js_test(
+    name = "location_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "location_test.mjs",
+)
