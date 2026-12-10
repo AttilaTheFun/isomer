@@ -81,8 +81,8 @@ struct Cell: ParsableCommand {
     @Option(help: "The NDK's API level and the APK's minSdkVersion.")
     var api: Int
 
-    @Option(help: "rules_android, held at the root: 0.6.0 (an older one, as an app may hold; the JNI library and the WASI command only) or 0.7.3 (isomer's; the APKs too, its tools' Maven pinned by isomer's lock file).")
-    var rulesAndroid: String = "0.6.0"
+    @Option(help: "rules_android, held at the root: 0.7 or later, isomer_android's floor (docs/compatibility.md); its tools' Maven pinned by isomer's lock file.")
+    var rulesAndroid: String = "0.7.3"
 
     @Option(help: "The SDKs' Swift release.")
     var swiftVersion: String = "6.4.2"
@@ -173,8 +173,11 @@ struct Cell: ParsableCommand {
             packageLine = ".package(url: \"https://github.com/AttilaTheFun/isomer.git\", revision: \"v\(isomer)\"),"
         }
 
-        // rules_android held at the root; with isomer's own (0.7.x), its
-        // tools' Maven pinned by isomer's lock file, as the examples do.
+        // rules_android held at the root (0.7 or later), its tools' Maven
+        // pinned by isomer's lock file, as the examples do.
+        guard !rulesAndroid.hasPrefix("0.6."), !rulesAndroid.hasPrefix("0.5.") else {
+            throw ValidationError("rules_android \(rulesAndroid): isomer_android's floor is 0.7 (docs/compatibility.md)")
+        }
         var rulesAndroidLines = [
             "", "bazel_dep(name = \"rules_android\", version = \"\(rulesAndroid)\")",
             "single_version_override(", "    module_name = \"rules_android\",", "    version = \"\(rulesAndroid)\",", ")",

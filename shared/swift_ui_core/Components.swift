@@ -337,8 +337,20 @@ extension TabView: _PrimitiveView {
         if entries.count > 1 {
             Runtime.shared.keepState(under: entries.indices.filter { $0 != index }.map { path + "/tab\($0)" })
         }
+        // The bar as the tab shown asks (reset every build).
+        let barKey = ctx.path + "#tabbarstate"
+        let barState: TabBarState
+        if let existing = ctx.storage.locations[barKey] as? TabBarState {
+            barState = existing
+        } else {
+            barState = TabBarState()
+            ctx.storage.locations[barKey] = barState
+        }
+        barState.visibility = .automatic
         var contentCtx = ctx.descend("tab\(index)")
+        contentCtx.tabBar = barState
         let contentNode = buildNode(view: selectedView, ctx: &contentCtx)
+        let barHidden = barState.visibility == .hidden
         let contentHolder = RenderNode.box(child: contentNode)
         contentHolder.expandsWidth = true
         contentHolder.expandsHeight = true
@@ -355,6 +367,8 @@ extension TabView: _PrimitiveView {
             "dark": Runtime.shared.colorScheme == .dark ? "1" : "0",
         ]
         params.merge(modernParams) { _, new in new }
+        // `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown.
+        if barHidden { params["barHidden"] = "1" }
         if modernEntries == nil {
             for (i, entry) in entries.enumerated() {
                 var itemCtx = ctx.descend("tabitem\(i)")
@@ -435,7 +449,7 @@ extension TabView: _PrimitiveView {
 
         let root = RenderNode(kind: .stack(.vertical))
         root.stackSpacing = 0
-        root.children = [contentHolder, barBox]
+        root.children = barHidden ? [contentHolder] : [contentHolder, barBox]
         root.identityPath = path
         root.ownsNavigation = true
         return root

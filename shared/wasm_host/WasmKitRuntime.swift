@@ -599,6 +599,9 @@ public final class WasmKitRuntime: WasmRuntime {
         _ = try? call("iso_hot_feature_stop", [.i32(handle)])
     }
 
+    /// Its `loadSideModuleOffMain` leaves the main thread.
+    public var loadsSideModulesOffMain: Bool { true }
+
     /// `loadSideModule` with the side module's parse, instantiation and
     /// constructors on a thread of their own (as `callOffMain` runs an
     /// export): the host calls its constructors make are answered on the
