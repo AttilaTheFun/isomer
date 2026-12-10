@@ -12,13 +12,15 @@
 # Swift and the image's own Visual Studio, built only (tier 2). The Apple
 # targets (the owner, 2026-11-27: no paid GitHub runners) on Nimbus'
 # self-hosted runners (`[self-hosted, isomer-ci]`): single-use Linux
-# containers that never take a pull request's job, get no secret and no
-# token that writes, and reach only the hosts Nimbus lists for isomer (its
-# `ci.egress`); built there with rules_applecross (.bazelrc's
-# apple_on_linux: Swift 6.4.2, its clean-room tools and Xcode 27.2's SDKs
-# from Nimbus' files, never on GitHub's runners, as Apple's SDKs may not be
-# redistributed; .github/actions/nimbus_bazel); what needs macOS itself
-# (the iPhone simulator, the Mac app on screen), and a proposal's and a
+# containers that take no fork's pull request (a pull request from a branch
+# of this repository builds there, the owner, 2026-12-10; a fork's on
+# GitHub's), get no secret and no token that writes, and reach only the
+# hosts Nimbus lists for isomer (its `ci.egress`); built there with
+# rules_applecross (.bazelrc's apple_on_linux: Swift 6.4.2, its clean-room
+# tools and Xcode 27.2's SDKs from Nimbus' files, never on GitHub's
+# runners, as Apple's SDKs may not be redistributed;
+# .github/actions/nimbus_bazel); what needs macOS itself (the iPhone
+# simulator, the Mac app on screen), and a proposal's and a
 # release's apps (built with Xcode, for Xcode's own rendering of their
 # icons), in a macOS VM with Xcode 27.2 such a job leases from Nimbus
 # (.github/actions/mac_vm). Bazel's caches on GitHub's
@@ -33,10 +35,15 @@
 #
 # - pull requests: container (web, Linux, Android; the required check),
 #   container-windows: every target built, then every test that draws
-#   nothing (container_build.sh pr). No Apple job (the owner, 2026-11-13:
-#   Apple builds at release verification): container-apple runs by hand,
-#   `run: container-apple`, on a branch that touches Apple code.
-# - main's commits: populate, populate-apple,
+#   nothing (container_build.sh pr). container's build is container-nimbus
+#   for a branch of this repository (Nimbus' runners, its cache read, never
+#   written) and container-github for a fork's (GitHub's runners and cache);
+#   one runs and the other is skipped, and container is the check of the
+#   two: it passes when the one that ran passed. No Apple job (the owner,
+#   2026-11-13: Apple builds at release verification): container-apple runs
+#   by hand, `run: container-apple`, on a branch that touches Apple code.
+# - main's commits: populate, populate-apple, populate-nimbus (container's
+#   targets into Nimbus' cache, for container-nimbus),
 #   populate-windows (the same, and what a release builds, into the cache;
 #   never a proof); bazel8, bazel8-apple. A broken Apple main is said in an
 #   issue (apple-failed).
@@ -111,8 +118,11 @@ jobs:
   # The web, Linux and Android in one job, one Bazel output base on the
   # runner's second disk: Swift's image on x86_64 (Android's SDK tools are
   # x86_64), the Linux apps' libraries added by job_tools.sh.
-  container:
-    if: github.event_name == 'pull_request'
+  container-github:
+    # A fork's pull request (GitHub gives it no secrets): on GitHub's runner.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     container:
       image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
@@ -141,6 +151,58 @@ jobs:
           name: execution-logs
           path: ${{ runner.temp }}/execution-logs
           retention-days: 7
+
+  # A pull request from a branch of this repository: the same build on
+  # Nimbus' runners (the project's arm64 image, which has every tool and the
+  # Linux apps' libraries; Android's x86_64 SDK tools under Rosetta). Nimbus'
+  # Bazel cache read, never written (nimbus_bazel's cache-write is
+  # populate-apple's alone); no secret, no token that writes.
+  container-nimbus:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, isomer-ci]
+    timeout-minutes: 180
+    env:
+      ISOMER_PLATFORMS: web linux android
+      ISOMER_ANDROID_X86_64: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+      - name: Every target built, and the tests that draw nothing
+        env:
+          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
+        run: exec tools/ci/container_build.sh pr
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: execution-logs
+          path: ${{ runner.temp }}/execution-logs
+          retention-days: 7
+
+  # The required check: one check named container whichever runner built the
+  # pull request. It passes when exactly one of the two ran and passed, the
+  # other skipped; a failed, cancelled or missing build fails it. (Two jobs
+  # both named container would make two checks, the skipped one counted as
+  # passed, which branch protection could take before the build finished.)
+  container:
+    if: always() && github.event_name == 'pull_request'
+    needs: [container-github, container-nimbus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The pull request's build passed
+        env:
+          ON_GITHUB: ${{ needs.container-github.result }}
+          ON_NIMBUS: ${{ needs.container-nimbus.result }}
+        run: |
+          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
+          case "$ON_GITHUB/$ON_NIMBUS" in
+            success/skipped | skipped/success) exit 0 ;;
+            *) exit 1 ;;
+          esac
 
   container-apple:
     if: github.event_name == 'workflow_dispatch' && inputs.run == 'container-apple'
@@ -250,6 +312,34 @@ jobs:
         run: exec tools/ci/container_build.sh all
       - name: The published Apple apps, built into the cache
         run: exec tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_APPLE
+
+  # main's web, Linux and Android built into Nimbus' cache, for
+  # container-nimbus (a pull request from a branch of this repository) to
+  # read, as populate fills GitHub's for a fork's. Nimbus writes its cache
+  # only for a job its `ci.populate` names, at a push to main (the job's
+  # OIDC token, checked by Nimbus).
+  populate-nimbus:
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, isomer-ci]
+    timeout-minutes: 180
+    concurrency:
+      group: populate-nimbus
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ISOMER_PLATFORMS: web linux android
+      ISOMER_ANDROID_X86_64: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: "true"
+      - name: The merged tree's web, Linux and Android targets, built into the cache
+        run: exec tools/ci/container_build.sh all
 
   populate-windows:
     if: github.event_name == 'push'
