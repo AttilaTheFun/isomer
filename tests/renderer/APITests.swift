@@ -956,7 +956,13 @@ struct BottomBarSearchVisibilityScreen: View {
             List { Text("Row") }
                 .navigationTitle("Inbox")
                 .searchable(text: $query, prompt: "Find mail")
-                .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+                .toolbar {
+                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("New", systemImage: "square.and.pencil") {}
+                    }
+                }
                 .toolbarVisibility(hidden ? .hidden : .automatic, for: .bottomBar)
         }
     }
@@ -1061,8 +1067,9 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: false) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     var tree = lastFlatTree(previous)
-    expect(findParam(tree, key: "bottomBar") == "search" && flatSearchFields(tree) == 0,
-           "a bottom bar's search field is the bar's, not the navigation bar's")
+    expect(findParam(tree, key: "bottomBar") == "search\nfixed\nbutton" && flatSearchFields(tree) == 0,
+           "a bottom bar's search field is the bar's, not the navigation bar's "
+               + "(bottomBar \(findParam(tree, key: "bottomBar") ?? "none"), \(flatSearchFields(tree)) in the navigation bar)")
     Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: true) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     tree = lastFlatTree(previous)
