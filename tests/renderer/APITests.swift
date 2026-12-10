@@ -674,6 +674,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkPathArcs()
     checkDragPrediction()
     checkBackButtonHidden(mock)
+    checkToolbarVisibility(mock)
     checkPathInFrame(mock)
     checkGesturePriorities(mock)
 }
@@ -875,6 +876,183 @@ func checkBackButtonHidden(_ previous: MockRenderer) {
     let drawn = HostFrame(drawing.lastTree!)
     expect(drawn.shows("Screen 1"), "the pushed screen shows")
     expect(flatNavbarParam(drawn.root, "back") == "0", "the drawn bar has no Back")
+}
+
+// MARK: toolbarVisibility
+
+/// A root with a title and a toolbar item, its bar hidden; or a bare root
+/// (no title, nothing in the bar), its bar made visible.
+struct BarVisibilityScreen: View {
+    let hidden: Bool
+
+    var body: some View {
+        NavigationStack {
+            if hidden {
+                List { Text("Row") }
+                    .navigationTitle("Inbox")
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Edit") {} } }
+                    .toolbarVisibility(.hidden, for: .navigationBar)
+            } else {
+                List { Text("Row") }
+                    .toolbar(.visible, for: .navigationBar)
+            }
+        }
+    }
+}
+
+/// A root whose bar is hidden, with a screen pushed over it (or not); the
+/// pushed screen says nothing of its bar.
+struct BarVisibilityPushScreen: View {
+    let pushed: Bool
+
+    var body: some View {
+        NavigationStack(path: .constant(pushed ? [1] : [Int]())) {
+            List { Text("Row") }
+                .navigationTitle("Inbox")
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .navigationDestination(for: Int.self) { _ in
+                    Text("Detail body").navigationTitle("Detail")
+                }
+        }
+    }
+}
+
+/// A titled root, its bar `.automatic` or left alone.
+struct BarAutomaticScreen: View {
+    let automatic: Bool
+
+    var body: some View {
+        NavigationStack {
+            if automatic {
+                List { Text("Row") }.navigationTitle("Inbox").toolbarVisibility(.automatic, for: .navigationBar)
+            } else {
+                List { Text("Row") }.navigationTitle("Inbox")
+            }
+        }
+    }
+}
+
+/// A screen with a `.bottomBar` item, the bottom bar hidden or not.
+struct BottomBarVisibilityScreen: View {
+    let hidden: Bool
+
+    var body: some View {
+        NavigationStack {
+            List { Text("Row") }
+                .navigationTitle("Inbox")
+                .toolbar { ToolbarItem(placement: .bottomBar) { Button("Compose") {} } }
+                .toolbarVisibility(hidden ? .hidden : .automatic, for: .bottomBar)
+        }
+    }
+}
+
+/// Two tabs; the first hides the tab bar while it is shown.
+struct TabBarVisibilityScreen: View {
+    let selected: Int
+
+    var body: some View {
+        TabView(selection: .constant(selected)) {
+            Text("Mail body")
+                .toolbarVisibility(.hidden, for: .tabBar)
+                .tabItem { Text("Mail") }
+                .tag(0)
+            Text("Notes body")
+                .tabItem { Text("Notes") }
+                .tag(1)
+        }
+    }
+}
+
+func flatHasNavbar(_ node: IsoFlat_Node) -> Bool {
+    node.view == "navbar" || node.ch.contains(where: flatHasNavbar)
+}
+
+/// The drawn navigation bar's title, if there is a bar.
+func flatNavbarTitle(_ node: IsoFlat_Node) -> String? {
+    if node.view == "navbar" { return node.params.first { $0.key == "title" }?.value }
+    for child in node.ch {
+        if let title = flatNavbarTitle(child) { return title }
+    }
+    return nil
+}
+
+func flatHasTabbar(_ node: IsoFlat_Node) -> Bool {
+    node.view == "tabbar" || node.ch.contains(where: flatHasTabbar)
+}
+
+@MainActor
+func checkToolbarVisibility(_ previous: MockRenderer) {
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barVisibility") == "hidden", "a host's own stack hears its bar is hidden")
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barVisibility") == "visible", "and that it is visible")
+
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    var drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Row"), "the hidden bar's screen shows")
+    expect(!flatHasNavbar(drawn.root), "the drawn stack has no bar")
+    expect(!drawn.shows("Inbox"), "nor the title, large or inline")
+    Runtime.shared.installRootView { BarVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(flatHasNavbar(drawn.root), "a bare root's bar, made visible, is drawn")
+
+    // A screen pushed over a root whose bar is hidden has its bar back; back
+    // at the root, the bar is hidden again.
+    Runtime.shared.installRootView { BarVisibilityPushScreen(pushed: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Detail body"), "the pushed screen shows")
+    expect(flatHasNavbar(drawn.root), "with its bar")
+    expect(flatNavbarTitle(drawn.root) == "Detail", "and its title")
+    Runtime.shared.installRootView { BarVisibilityPushScreen(pushed: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Row") && !flatHasNavbar(drawn.root), "the root's bar is hidden again")
+
+    // `.automatic` is as if nothing were said.
+    Runtime.shared.installRootView { BarAutomaticScreen(automatic: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let plain = HostFrame(drawing.lastTree!)
+    Runtime.shared.installRootView { BarAutomaticScreen(automatic: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Inbox") == plain.shows("Inbox"), "automatic keeps the title as it was")
+    expect(flatHasNavbar(drawn.root) == flatHasNavbar(plain.root), "and the bar")
+
+    // `.bottomBar`: hidden, the screen's bottom-bar items are left out.
+    Runtime.shared.installRootView { BottomBarVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(HostFrame(drawing.lastTree!).shows("Compose"), "a bottom bar's item shows")
+    Runtime.shared.installRootView { BottomBarVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Row") && !drawn.shows("Compose"), "hidden, it doesn't")
+
+    // `.tabBar`: hidden while the tab that says so is shown.
+    Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 0) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Mail body") && !flatHasTabbar(drawn.root), "the tab that hides the bar shows without it")
+    Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 1) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    drawn = HostFrame(drawing.lastTree!)
+    expect(drawn.shows("Notes body") && flatHasTabbar(drawn.root), "another tab has the bar")
+
+    // A host's own tab view hears it too.
+    Renderer.bind(previous)
+    Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 0) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barHidden") == "1", "a host's own tabs hear the bar is hidden")
+    Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 1) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barHidden") == nil, "and not on another tab")
 }
 
 // MARK: a shape asked for its path in its own size

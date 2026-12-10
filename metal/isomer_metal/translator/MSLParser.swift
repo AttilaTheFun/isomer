@@ -292,6 +292,7 @@ struct MSLParser {
             let next = try expectIdentifier()
             declarations.append(try finishDeclarator(type: type, name: next, location: location, isConstexpr: isConstexpr))
         }
+        for index in declarations.indices { declarations[index].attributes = leadingAttributes + declarations[index].attributes }
         try expect(";")
         unit.globals.append(contentsOf: declarations)
     }
@@ -595,7 +596,7 @@ struct MSLParser {
                 try expect("]")
             }
         }
-        _ = try parseAttributes()
+        declaration.attributes = try parseAttributes()
         if accept("=") {
             declaration.initializer = try parseInitializer()
         } else if current.isPunctuation("{") {

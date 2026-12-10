@@ -1055,6 +1055,8 @@ package struct BuildContext {
     /// Nearest enclosing navigation stack (for NavigationLink / titles).
     var navigation: NavigationState?
     var navigationLevel = 0
+    /// Nearest enclosing TabView's bar (for `.toolbarVisibility(_:for: .tabBar)`).
+    var tabBar: TabBarState?
 
     func descend(_ component: String) -> BuildContext {
         var copy = self

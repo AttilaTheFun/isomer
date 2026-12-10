@@ -392,8 +392,11 @@ if has linux; then
     results+=($?)
     cd "$root"
     # The Linux wasm cell too (the Linux Playground links it; nothing
-    # here does), and mixed mode on Linux (its thread on corelibs Foundation).
-    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime
+    # here does), mixed mode on Linux (its thread on corelibs Foundation),
+    # and the metal-cpp check (its C ABI, headers and C++, built here and
+    # run by hand, as the Metal checks on OpenGL ES are).
+    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
+        //metal/cpp/tests:gles_metal_cpp_check
     results+=($?)
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
     # SwiftProtobuf flag on, which records the configuration it came from as
@@ -412,7 +415,7 @@ if has linux; then
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
         //swift_ffi/swift_ffi_plugin_library_tests \
-        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
+        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
         //frameworks/core_transferable/tests:transferable_test \
         //frameworks/core_location/tests:core_location_test \

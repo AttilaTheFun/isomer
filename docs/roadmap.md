@@ -196,23 +196,17 @@ the other platforms as it is, and real apps and the libraries they take
 - **Android, Linux and Windows:** the toolchain's libdispatch, whose main
   queue each host drains (on Android the main looper watches its wake
   handle), so a library's `DispatchQueue.main.async` runs there.
-- **The web (wasm):** none (`#if canImport(Dispatch)`). Until there is one,
-  code that must build for the web moves its queues to actors and tasks.
+- **The web (wasm), single-threaded:** a `Dispatch` over the host's event
+  loop, in Isomer's Swift SDKs since isomer-6.4.2.6 (0.65): `main`, serial
+  and global queues, `async`, `asyncAfter`, groups and semaphores, the work
+  run on the one thread in order, from the same loop that runs Swift
+  Concurrency's jobs. A wait without a timeout that would block stops the
+  program, saying so (docs/upgrading.md, "From 0.64 to 0.65").
 
-The plan, in two steps:
-
-1. **`DispatchQueue` over the host's event loop on single-threaded wasm**:
-   Dispatch's interface (serial and concurrent queues, `async`, `asyncAfter`,
-   groups, work items, `DispatchQueue.main`), its work run on the one thread
-   in order, from the same loop that runs Swift Concurrency's jobs.
-   Concurrency in name only, as a single-threaded reactor has, but the same
-   source builds.
-2. **libdispatch on the threaded wasm target** once Isomer's Swift SDKs
-   have one (wasm32-wasip1-threads, with Swift 6.5's threads support, carried
-   in Isomer's 6.4.2 SDK build ahead of it): queues on the guest's threads,
-   as on Android.
-
-Not started.
+What's left: **libdispatch on the threaded wasm target** once Isomer's
+Swift SDKs have one (wasm32-wasip1-threads, with Swift 6.5's threads
+support, carried in Isomer's 6.4.2 SDK build ahead of it): queues on the
+guest's threads, as on Android. Not started.
 
 ## Also open
 
@@ -236,8 +230,6 @@ Not started.
   - a TabView's tabs exposed to the driver.
 - **The web's dashed strokes:** built-in shapes draw their stroke as a CSS
   border, which can't set dash lengths.
-- **rules_android 0.6 as isomer_android's floor:** CI's SDK smoke test
-  builds the JNI library and a WASI command with it, not the APKs.
 - **Upstream:** rules_swift_package_manager's Go dependencies
   (cgrindel/rules_swift_package_manager#2696), and rules_android's tools'
   protobuf-java (bazelbuild/rules_android#602).
