@@ -445,6 +445,7 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
         results+=($?)
     fi
     df -h / /mnt 2> /dev/null || df -h /
+    "$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
     for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
     exit 0
 fi
@@ -605,6 +606,9 @@ fi
 chmod -R a+rwX "$platforms_out"
 ls -lR "$platforms_out" | head -80
 df -h / /mnt 2> /dev/null || df -h /
+# What the repository cache holds, and what main saving it would trim
+# (tools/ci/ci_bazel.sh trim): its size against the 10 GB GitHub keeps.
+"$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
 for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
 exit 0
 '
