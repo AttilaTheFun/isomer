@@ -968,12 +968,6 @@ struct BottomBarSearchVisibilityScreen: View {
     }
 }
 
-/// How many navigation-bar search fields the tree has (host views of kind
-/// "search"; a bottom bar's field is the bar's own).
-func flatSearchFields(_ node: IsoFlat_Node) -> Int {
-    (node.kind == .hostview && node.view == "search" ? 1 : 0) + node.ch.reduce(0) { $0 + flatSearchFields($1) }
-}
-
 /// Two tabs; the first hides the tab bar while it is shown.
 struct TabBarVisibilityScreen: View {
     let selected: Int
@@ -1018,18 +1012,18 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     expect(findParam(lastFlatTree(previous), key: "barVisibility") == "visible", "and that it is visible")
 
     // A search field placed in a hidden bottom bar is hidden with it; it
-    // doesn't move to the navigation bar (a "search" host view there).
+    // doesn't move to the navigation bar (the navstack's searchPrompt).
     Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: false) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     var tree = lastFlatTree(previous)
-    expect(findParam(tree, key: "bottomBar") == "search\nfixed\nbutton" && flatSearchFields(tree) == 0,
+    expect(findParam(tree, key: "bottomBar") == "search\nfixed\nbutton" && findParam(tree, key: "searchPrompt") == nil,
            "a bottom bar's search field is the bar's (bottomBar \(findParam(tree, key: "bottomBar") ?? "none"), "
-               + "\(flatSearchFields(tree)) in the navigation bar)")
+               + "navigation bar's \(findParam(tree, key: "searchPrompt") ?? "none"))")
     Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: true) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     tree = lastFlatTree(previous)
-    expect(findParam(tree, key: "bottomBar") == nil && flatSearchFields(tree) == 0,
-           "hidden with its bar: in no bar (\(flatSearchFields(tree)) in the navigation bar)")
+    expect(findParam(tree, key: "bottomBar") == nil && findParam(tree, key: "searchPrompt") == nil,
+           "hidden with its bar, in no bar (navigation bar's \(findParam(tree, key: "searchPrompt") ?? "none"))")
 
     let drawing = DrawingMockRenderer()
     Renderer.bind(drawing)
