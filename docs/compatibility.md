@@ -66,11 +66,11 @@ What these bring with them:
   `src/tools/java/com/google/devtools/build/android/BUILD` to
   `@rules_android_maven//:com_google_protobuf_protobuf_java`, or moves its
   protobuf up.
-- **rules_android 0.7.3 downloads its Go SDK without pinned checksums**
-  (`go_sdk.download` with no `sdks`), so resolving the module graph fetches
-  Go's version list from go.dev: a build environment without that egress
-  fails there. A root that can't reach go.dev patches the download with
-  explicit `sdks` and their sha256 (upstream rules_android's to fix).
+- **rules_android's Go SDK isn't pinned.** rules_android 0.7.3's
+  `go_sdk.download` names no `sdks`, so module resolution fetches the list of
+  Go versions from go.dev. A build that can't reach go.dev patches in the
+  SDKs' checksums (`sdks = {…}`) until rules_android pins them
+  (hermetic_toolchains.md, "what to mirror").
 - **Linux hosts on arm64** build Android through x86_64 binaries: NDK r30's
   LLVM (and Google's SDK tools) are published for x86_64 Linux alone, so an
   aarch64 Linux host runs them under Rosetta (a container on an Apple
