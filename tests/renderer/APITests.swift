@@ -962,7 +962,8 @@ struct BottomBarSearchVisibilityScreen: View {
     }
 }
 
-/// How many search fields the tree has (host views of kind "search").
+/// How many navigation-bar search fields the tree has (host views of kind
+/// "search"; a bottom bar's field is the bar's own).
 func flatSearchFields(_ node: IsoFlat_Node) -> Int {
     (node.kind == .hostview && node.view == "search" ? 1 : 0) + node.ch.reduce(0) { $0 + flatSearchFields($1) }
 }
@@ -1059,11 +1060,14 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     // doesn't move to the navigation bar.
     Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: false) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
-    expect(flatSearchFields(lastFlatTree(previous)) == 1, "a bottom bar's search field shows")
+    var tree = lastFlatTree(previous)
+    expect(findParam(tree, key: "bottomBar") == "search" && flatSearchFields(tree) == 0,
+           "a bottom bar's search field is the bar's, not the navigation bar's")
     Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: true) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
-    expect(flatSearchFields(lastFlatTree(previous)) == 0,
-           "hidden with its bar (got \(flatSearchFields(lastFlatTree(previous))) fields)")
+    tree = lastFlatTree(previous)
+    expect(findParam(tree, key: "bottomBar") == nil && flatSearchFields(tree) == 0,
+           "hidden with its bar: in no bar (\(flatSearchFields(tree)) in the navigation bar)")
 
     // `.tabBar`: hidden while the tab that says so is shown.
     Runtime.shared.installRootView { TabBarVisibilityScreen(selected: 0) }
