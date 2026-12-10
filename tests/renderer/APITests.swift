@@ -968,8 +968,6 @@ struct BottomBarSearchVisibilityScreen: View {
     }
 }
 
-}
-
 /// Two tabs; the first hides the tab bar while it is shown.
 struct TabBarVisibilityScreen: View {
     let selected: Int
