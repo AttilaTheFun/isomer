@@ -445,6 +445,7 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
         results+=($?)
     fi
     df -h / /mnt 2> /dev/null || df -h /
+    "$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
     for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
     exit 0
 fi
