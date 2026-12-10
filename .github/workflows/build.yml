@@ -412,10 +412,7 @@ jobs:
         run: |
           base="$(sed -n 's|^ *url = "\(.*\)/swift-6.4.2-RELEASE_android.*|\1|p' examples/MODULE.bazel | head -1)"
           bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PWD" --sdk-base-url "$base" --variant ${{ matrix.variant }} --api ${{ matrix.api }}
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --startup-arg=--output_base=/mnt/consumer
-          # The APKs with rules_android 0.7.3 (0.6.0's tools' Maven is unpinned).
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PWD" --sdk-base-url "$base" --variant ${{ matrix.variant }} --api ${{ matrix.api }} --rules-android 0.7.3
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --no-wasm --out "$GITHUB_WORKSPACE/.ci/sdk-smoke" --startup-arg=--output_base=/mnt/consumer
+          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --out "$GITHUB_WORKSPACE/.ci/sdk-smoke" --startup-arg=--output_base=/mnt/consumer
           cp tests/sdk_consumer/cell.bzl "$GITHUB_WORKSPACE/.ci/sdk-smoke/"
       # One directory, named relative to the workspace (.ci/, which git
       # ignores, as verify's artifacts are): in a container job

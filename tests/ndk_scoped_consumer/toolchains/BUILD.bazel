@@ -1,0 +1,6 @@
+load("@isomer_android//:ndk_toolchains.bzl", "isomer_ndk_toolchains")
+
+isomer_ndk_toolchains(
+    name = "isomer_ndk",
+    hosts = ["linux"],
+)

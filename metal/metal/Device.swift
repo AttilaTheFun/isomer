@@ -183,12 +183,21 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
         }
         do {
             let translator = try MSLTranslator(source: text)
+            // A function constant the translator can't map fails here, used or not.
+            _ = try translator.functionConstants()
             var entryPoints: [String: TranslatedEntryPoint] = [:]
-            for (name, _) in translator.entryPoints {
-                // In the backend's shader language (WGSL on the web).
-                entryPoints[name] = try translator.translate(entryPoint: name, to: backend.shaderLanguage)
+            var unspecialized: [String: (MSLStage, String)] = [:]
+            for (name, stage) in translator.entryPoints {
+                do {
+                    // In the backend's shader language (WGSL on the web).
+                    entryPoints[name] = try translator.translate(entryPoint: name, to: backend.shaderLanguage)
+                } catch let error as MSLTranslationError where error.missingFunctionConstant != nil {
+                    // Made when its constants' values are given.
+                    unspecialized[name] = (stage, "program_source:\(error)")
+                }
             }
-            return IsomerLibrary(device: self, entryPoints: entryPoints)
+            return IsomerLibrary(
+                device: self, translator: translator, entryPoints: entryPoints, unspecialized: unspecialized)
         } catch let error as MSLTranslationError {
             throw MTLLibraryError(.compileFailure, "program_source:\(error)")
         }
@@ -646,35 +655,116 @@ final class IsomerDepthStencilState: MTLDepthStencilState, @unchecked Sendable {
 
 final class IsomerLibrary: MTLLibrary, @unchecked Sendable {
     let isomerDevice: IsomerDevice
+    let translator: MSLTranslator
     let entryPoints: [String: TranslatedEntryPoint]
+    /// The functions that use function constants, with the error that says
+    /// so: made by `makeFunction(name:constantValues:)`.
+    let unspecialized: [String: (stage: MSLStage, error: String)]
     var label: String?
 
-    init(device: IsomerDevice, entryPoints: [String: TranslatedEntryPoint]) {
+    init(
+        device: IsomerDevice, translator: MSLTranslator, entryPoints: [String: TranslatedEntryPoint],
+        unspecialized: [String: (MSLStage, String)]
+    ) {
         isomerDevice = device
+        self.translator = translator
         self.entryPoints = entryPoints
+        self.unspecialized = unspecialized.mapValues { (stage: $0.0, error: $0.1) }
     }
 
     var device: any MTLDevice { isomerDevice }
-    var functionNames: [String] { entryPoints.keys.sorted() }
+    var functionNames: [String] { (Array(entryPoints.keys) + Array(unspecialized.keys)).sorted() }
     var type: MTLLibraryType { .executable }
     var installName: String? { nil }
 
+    /// A function that uses function constants comes back unspecialized, as
+    /// on Apple's: a pipeline made with it fails, saying which constant
+    /// needs a value.
     func makeFunction(name functionName: String) -> (any MTLFunction)? {
-        guard let entryPoint = entryPoints[functionName] else { return nil }
-        return IsomerFunction(device: isomerDevice, entryPoint: entryPoint)
+        if let entryPoint = entryPoints[functionName] {
+            return IsomerFunction(device: isomerDevice, entryPoint: entryPoint)
+        }
+        if let entry = unspecialized[functionName] {
+            return IsomerFunction(device: isomerDevice, name: functionName, stage: entry.stage, unspecialized: entry.error)
+        }
+        return nil
+    }
+
+    func makeFunction(name: String, constantValues: MTLFunctionConstantValues) throws -> any MTLFunction {
+        guard entryPoints[name] != nil || unspecialized[name] != nil else {
+            throw MTLLibraryError(.functionNotFound, "no vertex, fragment or kernel function named '\(name)' in the library")
+        }
+        do {
+            var byName: [String: MSLConstantValue] = [:]
+            var byIndex: [Int: MSLConstantValue] = [:]
+            let declared = try translator.functionConstants()
+            for (key, value) in constantValues.values {
+                let constant: MSLFunctionConstant?
+                switch key {
+                case .name(let n): constant = declared.first { $0.name == n }
+                case .index(let i): constant = declared.first { $0.index == i }
+                }
+                switch value {
+                case .value(let v):
+                    switch key {
+                    case .name(let n): byName[n] = v
+                    case .index(let i): byIndex[i] = v
+                    }
+                case .unsupported(let type):
+                    // Unused by the source, it changes nothing; used, it's the wrong type.
+                    if let constant {
+                        throw MTLLibraryError(
+                            .compileFailure,
+                            "function constant '\(constant.name)' (index \(constant.index)) is a \(constant.typeName) but was given a value of MTLDataType.\(type); Isomer's Metal takes bool, int, uint and float function constants")
+                    }
+                }
+            }
+            let specialized = try translator.specialized(byName: byName, byIndex: byIndex)
+            let entryPoint = try specialized.translate(entryPoint: name, to: isomerDevice.backend.shaderLanguage)
+            return IsomerFunction(device: isomerDevice, entryPoint: entryPoint)
+        } catch let error as MSLTranslationError {
+            throw MTLLibraryError(.compileFailure, "program_source:\(error)")
+        }
+    }
+
+    func makeFunction(
+        name: String, constantValues: MTLFunctionConstantValues,
+        completionHandler: @escaping ((any MTLFunction)?, (any Error)?) -> Void
+    ) {
+        do {
+            completionHandler(try makeFunction(name: name, constantValues: constantValues), nil)
+        } catch {
+            completionHandler(nil, error)
+        }
     }
 }
 
 final class IsomerFunction: MTLFunction, @unchecked Sendable {
     let isomerDevice: IsomerDevice
-    let entryPoint: TranslatedEntryPoint
+    let name: String
+    let stage: MSLStage
+    private let translated: TranslatedEntryPoint?
+    /// Why a pipeline can't be made with it: it uses function constants and
+    /// was made without their values.
+    let unspecialized: String?
     var label: String?
     /// The backend's shader module, made when a pipeline first uses it.
     private var shaderID: Int32?
 
     init(device: IsomerDevice, entryPoint: TranslatedEntryPoint) {
         isomerDevice = device
-        self.entryPoint = entryPoint
+        name = entryPoint.name
+        stage = entryPoint.stage
+        translated = entryPoint
+        unspecialized = nil
+    }
+
+    init(device: IsomerDevice, name: String, stage: MSLStage, unspecialized: String) {
+        isomerDevice = device
+        self.name = name
+        self.stage = stage
+        translated = nil
+        self.unspecialized = unspecialized
     }
 
     deinit {
@@ -682,10 +772,22 @@ final class IsomerFunction: MTLFunction, @unchecked Sendable {
     }
 
     var device: any MTLDevice { isomerDevice }
-    var name: String { entryPoint.name }
+
+    /// The translated function; a pipeline checks `requireSpecialized()`
+    /// before it asks.
+    var entryPoint: TranslatedEntryPoint {
+        guard let translated else { preconditionFailure(unspecialized ?? "an unspecialized function") }
+        return translated
+    }
+
+    /// Throws when the function uses function constants it has no values
+    /// for.
+    func requireSpecialized() throws {
+        if let unspecialized { throw MTLLibraryError(.compileFailure, unspecialized) }
+    }
 
     var functionType: MTLFunctionType {
-        switch entryPoint.stage {
+        switch stage {
         case .vertex: return .vertex
         case .fragment: return .fragment
         case .kernel: return .kernel
@@ -729,6 +831,8 @@ final class IsomerRenderPipelineState: MTLRenderPipelineState, @unchecked Sendab
         if descriptor.fragmentFunction != nil, fragment?.functionType != .fragment {
             throw RenderPipelineError("the fragment function is not a fragment function")
         }
+        try vertex.requireSpecialized()
+        try fragment?.requireSpecialized()
         isomerDevice = device
         id = device.makeID()
         label = descriptor.label
@@ -824,6 +928,7 @@ final class IsomerComputePipelineState: MTLComputePipelineState, @unchecked Send
         guard let kernel = function as? IsomerFunction, kernel.functionType == .kernel else {
             throw MTLLibraryError(.functionNotFound, "a compute pipeline needs a kernel function")
         }
+        try kernel.requireSpecialized()
         isomerDevice = device
         id = device.makeID()
         self.label = label

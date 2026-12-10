@@ -31,10 +31,33 @@ vertex VertexOut vertex_main(VertexIn in [[stage_in]], constant float2 &offset [
     return out;
 }
 
+// Function constants, given when the function is made: `useVertexColor`
+// by index (true: the vertices' red is drawn; green would mean false) and
+// `brightness` by name (1: full red; a value lost or misread draws a
+// darker red, or fails for want of a value).
+constant bool useVertexColor [[function_constant(0)]];
+constant float brightness [[function_constant(1)]];
+
 fragment float4 fragment_main(VertexOut in [[stage_in]]) {
-    return in.color;
+    if (useVertexColor) {
+        return float4(in.color.rgb * brightness, in.color.a);
+    }
+    return float4(0, 1, 0, 1);
 }
 )";
+
+/// The fragment function specialized with `useVertexColor` (by index) and
+/// `brightness` (by name, where `withBrightness`) (+1).
+static MTL::Function *makeFragment(MTL::Library *library, bool useVertexColor, bool withBrightness,
+                                   NS::Error **error) {
+    MTL::FunctionConstantValues *constants = MTL::FunctionConstantValues::alloc()->init();
+    constants->setConstantValue(&useVertexColor, MTL::DataTypeBool, NS::UInteger(0));
+    const float brightness = 1;
+    if (withBrightness) constants->setConstantValue(&brightness, MTL::DataTypeFloat, MTLSTR("brightness"));
+    MTL::Function *function = library->newFunction(MTLSTR("fragment_main"), constants, error);
+    constants->release();
+    return function;
+}
 
 void isomer_metal_cpp_render_check(uint8_t *pixels, IsomerMetalCppRenderDone done, void *context) {
     static char failure[512];
@@ -57,8 +80,13 @@ void isomer_metal_cpp_render_check(uint8_t *pixels, IsomerMetalCppRenderDone don
         return fail(failure);
     }
     NS::SharedPtr<MTL::Function> vertexFunction = NS::TransferPtr(library->newFunction(MTLSTR("vertex_main")));
-    NS::SharedPtr<MTL::Function> fragmentFunction = NS::TransferPtr(library->newFunction(MTLSTR("fragment_main")));
-    if (!vertexFunction || !fragmentFunction) return fail("newFunction: a function is missing");
+    NS::SharedPtr<MTL::Function> fragmentFunction = NS::TransferPtr(makeFragment(library.get(), true, true, &error));
+    if (!vertexFunction) return fail("newFunction: vertex_main is missing");
+    if (!fragmentFunction) {
+        std::snprintf(failure, sizeof failure, "newFunction(constantValues): %s",
+                      error ? error->localizedDescription()->utf8String() : "no error");
+        return fail(failure);
+    }
 
     MTL::RenderPipelineDescriptor *descriptor = MTL::RenderPipelineDescriptor::alloc()->init();
     descriptor->setVertexFunction(vertexFunction.get());
@@ -182,5 +210,88 @@ const char *isomer_metal_cpp_ownership_check(void) {
         return finish("a label didn't round-trip");
     }
     if (NS::String::string(nullptr, NS::UTF8StringEncoding) != nullptr) return finish("a string of nullptr isn't nullptr");
+    return finish(nullptr);
+}
+
+const char *isomer_metal_cpp_function_constant_check(void) {
+    static char failure[512];
+    NS::AutoreleasePool *pool = NS::AutoreleasePool::alloc()->init();
+    auto finish = [&](const char *what) -> const char * {
+        pool->release();
+        return what;
+    };
+    // Whether `error` says `expected`.
+    auto says = [](NS::Error *error, const char *expected) {
+        return error && std::strstr(error->localizedDescription()->utf8String(), expected) != nullptr;
+    };
+
+    NS::SharedPtr<MTL::Device> device = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (!device) return finish("no device");
+    NS::Error *error = nullptr;
+    NS::SharedPtr<MTL::Library> library = NS::TransferPtr(
+        device->newLibrary(NS::String::string(kShaders, NS::UTF8StringEncoding), nullptr, &error));
+    if (!library) return finish("newLibrary failed");
+
+    // Without the constant's value: a function, but no pipeline from it.
+    NS::SharedPtr<MTL::Function> vertexFunction = NS::TransferPtr(library->newFunction(MTLSTR("vertex_main")));
+    NS::SharedPtr<MTL::Function> unspecialized = NS::TransferPtr(library->newFunction(MTLSTR("fragment_main")));
+    if (!vertexFunction || !unspecialized) return finish("newFunction(name) answered nullptr");
+    MTL::RenderPipelineDescriptor *descriptor = MTL::RenderPipelineDescriptor::alloc()->init();
+    descriptor->setVertexFunction(vertexFunction.get());
+    descriptor->setFragmentFunction(unspecialized.get());
+    descriptor->colorAttachments()->object(0)->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
+    error = nullptr;
+    MTL::RenderPipelineState *pipeline = device->newRenderPipelineState(descriptor, &error);
+    descriptor->release();
+    if (pipeline) {
+        pipeline->release();
+        return finish("a pipeline was made with a function missing its constant's value");
+    }
+    if (!says(error, "useVertexColor")) {
+        std::snprintf(failure, sizeof failure, "the unspecialized pipeline's error doesn't name the constant: %s",
+                      error ? error->localizedDescription()->utf8String() : "no error");
+        return finish(failure);
+    }
+
+    // A value of the wrong type, and one of a type Isomer doesn't take.
+    MTL::FunctionConstantValues *constants = MTL::FunctionConstantValues::alloc()->init();
+    const int32_t one = 1;
+    constants->setConstantValue(&one, MTL::DataTypeInt, NS::UInteger(0));
+    error = nullptr;
+    MTL::Function *wrong = library->newFunction(MTLSTR("fragment_main"), constants, &error);
+    if (wrong) wrong->release();
+    if (wrong || !says(error, "is a bool but was given a int")) {
+        constants->release();
+        return finish("an int value for a bool constant wasn't an error");
+    }
+    const uint16_t half = 0x3c00;
+    constants->reset();
+    constants->setConstantValue(&half, MTL::DataTypeHalf, MTLSTR("useVertexColor"));
+    error = nullptr;
+    MTL::Function *unsupported = library->newFunction(MTLSTR("fragment_main"), constants, &error);
+    if (unsupported) unsupported->release();
+    constants->release();
+    if (unsupported || !says(error, "MTLDataType.half")) return finish("a half value wasn't an error");
+
+    // `brightness` left out: the branch that uses it is taken, so the
+    // function can't be made, and the error names it. (The render check
+    // gives it by name: its full red is that value, read.)
+    error = nullptr;
+    MTL::Function *withoutBrightness = makeFragment(library.get(), true, false, &error);
+    if (withoutBrightness) withoutBrightness->release();
+    if (withoutBrightness || !says(error, "function constant 'brightness' has no value")) {
+        std::snprintf(failure, sizeof failure, "a constant left out wasn't an error naming it: %s",
+                      error ? error->localizedDescription()->utf8String() : "no error");
+        return finish(failure);
+    }
+    // Its branch not taken (useVertexColor false), it's not needed.
+    error = nullptr;
+    MTL::Function *green = makeFragment(library.get(), false, false, &error);
+    if (!green) {
+        std::snprintf(failure, sizeof failure, "useVertexColor false, brightness unneeded: %s",
+                      error ? error->localizedDescription()->utf8String() : "no error");
+        return finish(failure);
+    }
+    green->release();
     return finish(nullptr);
 }
