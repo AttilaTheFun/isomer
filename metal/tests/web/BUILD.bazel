@@ -1,4 +1,5 @@
-# Isomer's Metal end to end on a browser's WebGPU: MetalCheck.swift as a
+# Isomer's Metal end to end on a browser's WebGPU (and metal/cpp's C++
+# checks first): MetalCheck.swift as a
 # wasm reactor, its page (app.ts, bundled with the JavaScript bindings and
 # the executor by esbuild, a dev dependency of isomer's), and the driver
 # that runs it in headless Chrome (needs Chrome on the Mac, hence manual):
@@ -19,6 +20,7 @@ swift_library(
     tags = ["manual"],
     deps = [
         "//metal/metal",
+        "//metal/cpp/tests:triangle",
         "//metal/tests/checks",
         "//metal/web",
         "//swift_ffi/swift_ffi",

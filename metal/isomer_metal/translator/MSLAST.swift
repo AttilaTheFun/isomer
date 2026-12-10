@@ -78,6 +78,8 @@ public struct MSLVarDecl: Sendable {
     /// `device Particle &p = particles[i];`: another name for the storage.
     public var isReference = false
     public var location: MSLSourceLocation
+    /// `[[function_constant(0)]]` on a global: its attributes.
+    public var attributes: [MSLAttribute] = []
 }
 
 public indirect enum MSLExprKind: Sendable {

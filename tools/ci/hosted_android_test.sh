@@ -48,8 +48,9 @@ if [ -f "$wasm_page" ]; then
     drawn=""
     for _ in $(seq 1 30); do
         sleep 2
-        a shell uiautomator dump /sdcard/wasm-page.xml > /dev/null 2>&1 || true
-        if a exec-out cat /sdcard/wasm-page.xml 2> /dev/null | grep -q "Tapped 0 times"; then drawn=1; break; fi
+        # In /data/local/tmp, the shell's own (android_webview_test.sh's screen).
+        a shell uiautomator dump /data/local/tmp/wasm-page.xml > /dev/null 2>&1 || true
+        if a exec-out cat /data/local/tmp/wasm-page.xml 2> /dev/null | grep -q "Tapped 0 times"; then drawn=1; break; fi
     done
     if [ -n "$drawn" ] && [ -n "$(a shell pidof dev.isomer.wasmpage)" ]; then
         echo "hosted_android_test.sh: the wasm page drew its first frame"

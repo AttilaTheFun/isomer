@@ -95,6 +95,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.composed
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
@@ -188,6 +189,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -624,8 +626,14 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents): Mod
         m = if ((n.optJSONObject("params")?.optString("tapCount") ?: "") == "2") {
             // `onTapGesture(count: 2)`: a double tap.
             m.doubleTap(id, events)
+        } else if (n.optJSONObject("params")?.optString("button") == "plain") {
+            // `.buttonStyle(.plain)`: no ripple, the label dimmed while
+            // pressed, as Apple's plain button highlights.
+            m.plainPress(id, events)
         } else {
-            m.clickable { events.send(id, "") } // ripple via MaterialTheme
+            // A ripple (MaterialTheme's) inside the node's own shape: a
+            // corner radius clips it above.
+            m.clickable { events.send(id, "") }
         }
     }
     val p = n.optJSONArray("padding")
@@ -1784,14 +1792,19 @@ private fun IsoTextField(
 @Composable
 private fun IsoTabs(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val j = node.json
+    // `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown: its
+    // content alone, to the bottom edge.
+    val barHidden = j.optJSONObject("params")?.optString("barHidden") == "1"
     Column(m.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The tab bar below takes the bottom safe area (Material's bar
             // pads for the navigation bar itself).
-            CompositionLocalProvider(LocalSafeArea provides LocalSafeArea.current.copy(bottom = 0.dp)) {
+            val safe = LocalSafeArea.current
+            CompositionLocalProvider(LocalSafeArea provides if (barHidden) safe else safe.copy(bottom = 0.dp)) {
                 for (c in node.children) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
             }
         }
+        if (barHidden) return@Column
         val bar = JSONObject()
             .put("view", "tabbar")
             .put("edit", j.optString("edit"))
@@ -1859,11 +1872,28 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val inline = p.optString("displayMode") == "inline"
     val title = p.optString("title")
     val splitBack = if (depth == 0) LocalSplitBack.current else null
+    // Each level's saved state (its scroll positions, its fields), kept while
+    // a deeper screen shows, so a pop comes back to the root where it was,
+    // as on iOS. A pop forgets the levels below the one it shows: a push
+    // there later is a new screen.
+    val levels = rememberSaveableStateHolder()
+    val deepest = remember { intArrayOf(0) }
+    LaunchedEffect(depth) {
+        for (level in depth + 1..deepest[0]) levels.removeState("level$level")
+        deepest[0] = depth
+    }
     // The content, then a `.principal` item's own view when it has one.
     val principalView = if (p.optString("principalContent") == "1" && node.children.size > 1) node.children.last() else null
     val content = if (principalView != null) node.children.dropLast(1) else node.children
-    val showBar = depth > 0 || p.optString("leading").isNotEmpty() ||
-        p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
+    // `.toolbarVisibility(_:for: .navigationBar)`: hidden takes the bar and
+    // the title away; visible shows the bar where it would have none.
+    val barVisibility = p.optString("barVisibility")
+    val showBar = when (barVisibility) {
+        "hidden" -> false
+        "visible" -> true
+        else -> depth > 0 || p.optString("leading").isNotEmpty() ||
+            p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
+    }
     val bar: (@Composable () -> Unit)? = if (!showBar) null else ({
         val bar = JSONObject()
             .put("view", "navbar")
@@ -1927,7 +1957,9 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 ) {
                     Box(Modifier.fillMaxSize()
                         .then(if (underBar) Modifier else Modifier.padding(top = inner.top, bottom = inner.bottom))) {
-                        for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                        levels.SaveableStateProvider("level$depth") {
+                            for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                        }
                     }
                 }
             }.map { it.measure(constraints) }
@@ -1952,7 +1984,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // Below the status bar: the rows here sit on the page, not over it.
         Spacer(Modifier.height(safe.top))
         bar?.invoke()
-        if (!inline && title.isNotEmpty()) {
+        if (!inline && title.isNotEmpty() && barVisibility != "hidden") {
             // A top-level screen's title as Material's large top app bar
             // sets it: the headline type, regular weight, room above it.
             Text(
@@ -1975,7 +2007,9 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalSplitBack provides null, LocalSafeArea provides safe.copy(top = 0.dp)) {
-                for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                levels.SaveableStateProvider("level$depth") {
+                    for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                }
             }
         }
     }
@@ -3845,6 +3879,19 @@ private class OverChildrenPointerNode(handler: suspend PointerInputScope.() -> U
  *  view drawn moved or zoomed inside it (`.offset`/`.scaleEffect`) takes the
  *  taps wherever it is drawn, as SwiftUI hit-tests it. A tap that turns into
  *  a drag or pinch (consumed by guestGestures) doesn't count. */
+/** A plain button's press: no ripple, the whole label at [PLAIN_PRESSED_ALPHA]
+ *  while a finger is down. */
+private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    this
+        .graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
+        .clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+/** How far a pressed plain button's label fades. */
+private const val PLAIN_PRESSED_ALPHA = 0.35f
+
 private fun Modifier.doubleTap(id: String, events: IsoEvents): Modifier = pointerInputOverChildren(id) {
     suspend fun AwaitPointerEventScope.tapUp(down: PointerInputChange): Boolean {
         while (true) {
