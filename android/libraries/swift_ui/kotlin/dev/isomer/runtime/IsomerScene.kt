@@ -15,9 +15,17 @@ package dev.isomer.runtime
 // - App host views made with [AppHostViews.KeptAndroidView] are kept between
 //   compositions within one activity and dropped when that activity is
 //   destroyed for any reason (a recreated activity makes them again): a View
-//   holds its activity, and must never outlive it.
+//   holds its activity, and must never outlive it. Any activity, a
+//   LifecycleOwner or not: its destruction is heard through the
+//   application's activity callbacks.
+// - A saved value no composition asks for again (its view gone for good) is
+//   dropped after three saves without it, so the saved state doesn't grow
+//   with every screen the scene has shown; one merely not composed for a
+//   while (a tab not shown) keeps it that long.
 
 import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
@@ -31,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 
 internal object IsomerScene {
@@ -41,24 +48,50 @@ internal object IsomerScene {
     /** The default scene's saved Compose state between compositions. */
     var saved: Map<String, List<Any?>>? = null
 
+    /** How many saves in a row each saved key has gone unused. */
+    val unusedSaves = mutableMapOf<String, Int>()
+
     /** Kept host views, by their activity and key. */
     private val views = java.util.WeakHashMap<Activity, MutableMap<String, View>>()
-    private val watched = java.util.WeakHashMap<Activity, Boolean>()
+    private var callbacks: Application.ActivityLifecycleCallbacks? = null
 
-    /** Forgets what is kept for [activity] when it is destroyed: its views
-     *  always, the scene's state when it finishes for good. */
+    /** Forgets what is kept for an activity when it is destroyed: its views
+     *  always, the scene's state when it finishes for good. Through the
+     *  application's activity callbacks, so any activity is heard (a
+     *  LifecycleOwner or not); registered once. */
     fun watch(activity: Activity) {
-        if (watched.put(activity, true) != null) return
-        val owner = activity as? LifecycleOwner ?: return
-        owner.lifecycle.addObserver(object : LifecycleEventObserver {
-            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-                if (event != Lifecycle.Event.ON_DESTROY) return
-                source.lifecycle.removeObserver(this)
-                views.remove(activity)
-                watched.remove(activity)
-                if (activity.isFinishing && !activity.isChangingConfigurations) saved = null
+        if (callbacks != null) return
+        val made = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityDestroyed(destroyed: Activity) {
+                views.remove(destroyed)
+                if (destroyed.isFinishing && !destroyed.isChangingConfigurations) saved = null
             }
-        })
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+        }
+        activity.application.registerActivityLifecycleCallbacks(made)
+        callbacks = made
+    }
+
+    /** What [registry] saves, less what has gone unused three saves in a row. */
+    fun save(registry: TrackingSaveableStateRegistry): Map<String, List<Any?>> {
+        val all = registry.performSave()
+        val kept = mutableMapOf<String, List<Any?>>()
+        for ((key, value) in all) {
+            val unused = if (key in registry.used) 0 else (unusedSaves[key] ?: 0) + 1
+            if (unused >= 3) {
+                unusedSaves.remove(key)
+                continue
+            }
+            unusedSaves[key] = unused
+            kept[key] = value
+        }
+        unusedSaves.keys.retainAll(kept.keys)
+        return kept
     }
 
     fun takeView(activity: Activity?, key: String): View? {
@@ -81,6 +114,22 @@ internal object IsomerScene {
     }
 }
 
+/** A saveable-state registry that notes which keys this composition used
+ *  (asked for, or saved), for [IsomerScene.save] to drop the rest in time. */
+internal class TrackingSaveableStateRegistry(private val inner: SaveableStateRegistry) : SaveableStateRegistry by inner {
+    val used = mutableSetOf<String>()
+
+    override fun consumeRestored(key: String): Any? {
+        used += key
+        return inner.consumeRestored(key)
+    }
+
+    override fun registerProvider(key: String, valueProvider: () -> Any?): SaveableStateRegistry.Entry {
+        used += key
+        return inner.registerProvider(key, valueProvider)
+    }
+}
+
 internal fun Context.findActivity(): Activity? {
     var context: Context? = this
     while (context is ContextWrapper) {
@@ -100,7 +149,7 @@ internal fun IsomerSceneState(content: @Composable () -> Unit) {
         activity?.let(IsomerScene::watch)
         @Suppress("UNCHECKED_CAST")
         val restored = IsomerScene.saved ?: (parent?.consumeRestored(IsomerScene.SAVED_KEY) as? Map<String, List<Any?>>)
-        SaveableStateRegistry(restored) { parent?.canBeSaved(it) ?: true }
+        TrackingSaveableStateRegistry(SaveableStateRegistry(restored) { parent?.canBeSaved(it) ?: true })
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { content() }
     // After the content: effects are forgotten in reverse order, so this
@@ -108,12 +157,12 @@ internal fun IsomerSceneState(content: @Composable () -> Unit) {
     // Compose's own SaveableStateProvider does).
     DisposableEffect(registry, parent) {
         // Into the host's savedInstanceState too, where it can be saved there.
-        val entry = parent?.registerProvider(IsomerScene.SAVED_KEY) { registry.performSave() }
+        val entry = parent?.registerProvider(IsomerScene.SAVED_KEY) { IsomerScene.save(registry) }
         onDispose {
             // A composition goes after its activity's ON_DESTROY: one finishing
             // for good keeps nothing (IsomerScene.watch has cleared it).
             val finished = activity != null && activity.isFinishing && !activity.isChangingConfigurations
-            IsomerScene.saved = if (finished) null else registry.performSave()
+            IsomerScene.saved = if (finished) null else IsomerScene.save(registry)
             entry?.unregister()
         }
     }
