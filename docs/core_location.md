@@ -139,6 +139,23 @@ The runtime installs its provider as it starts (`AndroidLocationHost`, over
   - refused once asked is `.denied`;
   - never asked is `.notDetermined`.
 
+## On the web
+
+The page's runtime injects its provider (`location.js`, over `navigator.geolocation`):
+- **A secure context only:** browsers give a page Geolocation only over HTTPS or on
+  localhost. Elsewhere location is `.denied` at once: a request fails with
+  `CLError.denied` rather than waiting on a prompt that never comes, and
+  `locationServicesEnabled()` is false.
+- **The authorization** is the Permissions API's (`geolocation`):
+  - granted is `.authorizedWhenInUse`;
+  - denied is `.denied`;
+  - prompt is `.notDetermined`;
+  - a change in the browser's settings is told to the delegate.
+- **`requestWhenInUseAuthorization()`** asks for a position, which is when a browser
+  asks the user, and answers with the new status.
+- **Accuracy:** `desiredAccuracy` of 100 meters or finer asks for high accuracy
+  (`enableHighAccuracy`).
+
 ## Checked
 
 `//frameworks/core_location/tests:core_location_test`, on Linux, with a provider
@@ -158,3 +175,12 @@ the test installs:
 - a manager made and used on a thread of its own: its reads, and its requests
   reaching the provider on the main thread;
 - `distance(from:)`.
+
+On the web:
+- `//tests/web_location:location_test`, location.js in Node over a Geolocation and
+  Permissions API the test plays: an insecure origin, no Geolocation, granted, denied,
+  revoked in the settings, continuous updates.
+- `examples/web/location_probe_web_application` in headless Chrome (by hand,
+  `browser_check --geolocation`, until the page says it is done): with the location
+  allowed and set, the fix is it; without, Chrome's prompt is dismissed and the
+  request is denied.
