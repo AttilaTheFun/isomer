@@ -1,0 +1,120 @@
+# Core Location off Apple's platforms
+
+`import CoreLocation` builds on Android, the web, Linux and Windows against
+Isomer's CoreLocation (`frameworks/core_location`): Apple's API, a strict subset
+of its interface, reading a location provider that IsomerCoreLocation
+(`shared/isomer_core_location`) holds. On Apple's platforms the same source
+builds against Apple's CoreLocation.
+
+    swift_library(
+        name = "feature",
+        srcs = ["Feature.swift"],
+        deps = ["@isomer//:core_location"],   # Apple's on Apple's platforms
+    )
+
+`@isomer//:core_location` isn't in the SDK groups (`@isomer//:swift_ui`): an app
+that uses location depends on it. On Android that dependency is what declares
+the location permissions.
+
+## What's there
+
+- **`CLLocationManager`** and its delegate:
+  - authorization: `authorizationStatus`, `accuracyAuthorization`,
+    `requestWhenInUseAuthorization()`, `requestAlwaysAuthorization()`,
+    `locationManagerDidChangeAuthorization(_:)`;
+  - one fix: `requestLocation()`;
+  - continuous updates: `startUpdatingLocation()`, `stopUpdatingLocation()`,
+    `desiredAccuracy`, `distanceFilter`;
+  - `location`, the last fix in the process, and `locationServicesEnabled()`.
+    `location` is gone once access is denied or restricted, and a precise one
+    is gone once only an approximate location is allowed.
+- **`CLLocation`:** coordinate, altitudes, accuracies, course, speed, timestamp,
+  `distance(from:)`.
+- **The rest:** `CLLocationCoordinate2D`, `CLAuthorizationStatus`,
+  `CLAccuracyAuthorization`, `CLError` (`locationUnknown`, `denied`, `network`),
+  and the `kCLLocationAccuracy…` and `kCLDistanceFilterNone` constants.
+
+What isn't listed is absent, not stubbed: a call to it doesn't compile. Nothing
+logs a location, at any level.
+
+Not yet:
+- heading;
+- region monitoring, beacons and visits;
+- significant-change updates;
+- geocoding;
+- `CLLocationUpdate.liveUpdates` and `CLServiceSession`;
+- background updates.
+
+**How it differs from Apple's:**
+- A manager may be made and used from any thread, and calls its delegate on the
+  main thread. Apple's calls it on the run loop of the thread that made the
+  manager, which in practice is the main thread too.
+  `locationServicesEnabled()`, `authorizationStatus`, `accuracyAuthorization`
+  and `location` read the state as of its last change, from any thread; a
+  request reaches the provider on the main actor's next turn, from any thread,
+  and what it brings comes through the delegate, as with Apple's. Nothing traps
+  on a thread.
+- The delegate's methods have default implementations in a protocol extension
+  where Apple's are `@objc optional`. A delegate implements the ones it wants,
+  as on Apple's platforms.
+- `distance(from:)` is the haversine distance on a sphere of the WGS 84
+  ellipsoid's mean radius, within 0.5% of the distance on the ellipsoid.
+
+## Providers
+
+Every `CLLocationManager` in a process reads one provider (an
+`IsomerLocationProvider`). It runs at the finest `desiredAccuracy` any manager
+wants, and each manager hands its delegate the fixes its own `distanceFilter`
+lets through.
+
+- **The platform's:** a platform's runtime sets `IsomerCoreLocation.platformProvider`
+  as it starts, and the provider is made then, unless the app installed its own
+  first. Each platform's goes through IsomerLocationHost (added with Android's provider),
+  the interface its Kotlin or JavaScript implements.
+  - Android: `LocationManager`, or the fused provider where Play services are
+    there. The permission request goes through the hosting activity. An app's
+    manifest gets `ACCESS_FINE_LOCATION` and/or `ACCESS_COARSE_LOCATION` as the
+    accuracy it asks for needs, never background location unless the app asks
+    for it explicitly. (N17, phase 2.)
+  - The web: the Geolocation API, which browsers allow only in a secure context
+    (HTTPS, or localhost). On an insecure origin the provider reports denied at
+    once, rather than leave a request waiting. (N17, phase 3.)
+- **An app's own:** an app with a location stack of its own (its own policies,
+  a test route) installs it before its first manager asks, in place of the
+  platform's:
+
+  ```swift
+  import IsomerCoreLocation
+
+  IsomerCoreLocation.install(MyLocationProvider())
+  ```
+
+  A provider reports on the main thread through
+  `IsomerCoreLocation.providerUpdated(_:from:)`, `providerFailed(_:message:from:)`
+  and `providerAuthorizationChanged(from:)`, naming itself: what a replaced
+  provider says is ignored. A fix asked of a provider that is replaced, or whose
+  access is revoked before it answers, fails with `CLError.denied`.
+- **None** (Linux and Windows today, or a test that installs none): location
+  services are off. `locationServicesEnabled()` is false, the status is
+  `.restricted`, and a request fails with `CLError.denied`. Nothing makes up a
+  location.
+
+## Checked
+
+`//frameworks/core_location/tests:core_location_test`, on Linux, with a provider
+the test installs:
+- one fix, after the user's answer;
+- two managers sharing the provider at the finer accuracy, each with its own
+  distance filter, and the provider stopped when neither wants fixes;
+- the delegate told of the authorization once the manager is made;
+- a denied provider, a user who says no, no provider at all;
+- an app's own provider in the platform's place, installed before or after;
+- a fix asked for when access is revoked (to denied, or back to not
+  determined), or when the provider is replaced: it fails with `CLError.denied`,
+  and the next request reaches the provider;
+- a replaced provider's fixes, failures and authorization changes, ignored;
+- the last location gone on denied and restricted, and a precise one gone on
+  reduced accuracy;
+- a manager made and used on a thread of its own: its reads, and its requests
+  reaching the provider on the main thread;
+- `distance(from:)`.
