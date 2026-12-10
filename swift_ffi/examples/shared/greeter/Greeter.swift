@@ -172,6 +172,44 @@ public func fetchNumber(above minimum: Int) async throws -> Int {
     return minimum + 1
 }
 
+// A consumer-implemented interface with effects: a throwing method (an
+// exception the consumer's implementation throws arrives as a Swift Error),
+// an async one (Kotlin implements it as a suspend function), and lists of
+// every element type, as parameters and results.
+@ExportedInterface
+public protocol NameSource {
+    func names(joining parts: [String]) -> String
+    func pick(index: Int) throws -> String
+    func lookUp(key: String) async throws -> String
+    func total(values: [Int]) -> Int
+    func halves(values: [Double]) -> [Double]
+    func flipped(values: [Bool]) -> [Bool]
+    func doubled(values: [Int32]) -> [Int32]
+    func split(text: String) -> [String]
+}
+
+/// What Swift hears from a consumer's NameSource, one line each.
+@ExportedFunction
+public func describeNames(from source: any NameSource) async -> String {
+    var lines = ["joined: " + source.names(joining: ["a", "b", "c"])]
+    lines.append("total: \(source.total(values: [1, 2, 3]))")
+    lines.append("halves: \(source.halves(values: [1, 3]))")
+    lines.append("flipped: \(source.flipped(values: [true, false]))")
+    lines.append("doubled: \(source.doubled(values: [2, 21]))")
+    lines.append("split: \(source.split(text: "x,y"))")
+    for index in [1, 9] {
+        do { lines.append("pick(\(index)): " + (try source.pick(index: index))) } catch {
+            lines.append("pick(\(index)) failed: \(error)")
+        }
+    }
+    for key in ["k", "missing"] {
+        do { lines.append("lookUp(\(key)): " + (try await source.lookUp(key: key))) } catch {
+            lines.append("lookUp(\(key)) failed: \(error)")
+        }
+    }
+    return lines.joined(separator: "\n")
+}
+
 // A timed wait inside the guest (Task.sleep): the job crosses to the host
 // through `task_enqueue_after` and comes back once the delay is up.
 @ExportedFunction

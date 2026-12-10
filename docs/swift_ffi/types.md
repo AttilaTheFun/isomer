@@ -41,8 +41,33 @@ interface); the generator has the whole module and gives the real diagnosis.
 
 ## Effects: `throws`, `Result`, `async`
 
-Effects are supported on **free functions only** — interface methods take no
-effects (an entry on the roadmap).
+Effects bridge on free functions and on interface methods alike.
+
+- **On free functions:** as below.
+- **On a method a consumer implements** (a Kotlin object for an
+  `@ExportedInterface`), the generated dispatcher answers Swift as follows:
+  - `async`: a Kotlin `suspend` function, run as a coroutine; its result or
+    failure resumes the Swift caller.
+  - `throws`: any `Throwable` the implementation throws reaches the Swift
+    caller as an `Error` carrying its message.
+  - A method not declared `throws` has no way to report one. An exception
+    thrown there is a crash in the generated caller, so declare `throws` on a
+    method whose implementation can fail.
+- **Lists**, as parameters or results, cross both ways: `[Int]`, `[Int32]`,
+  `[Double]`, `[Bool]` and `[String]`, as Kotlin's `List<Long>`, `List<Int>`,
+  `List<Double>`, `List<Boolean>` and `List<String>`. The generator refuses any
+  other list (nested, or of structs), rather than emit one that fails at run
+  time.
+- **One call at a time on an instance in an async call.** An async call given
+  a Swift-owned instance uses it from its own task. While that call runs, the
+  consumer makes no other call on the same instance: its methods aren't
+  serialised, so a call alongside the task would race it. Debug builds hold
+  this. The instance counts as in flight until the task lets it go, and a call
+  on it meanwhile stops with a message saying so. A `@MainActor` protocol's
+  calls are serialised on the main actor already, and aren't checked.
+
+`swift_ffi/examples/shared/greeter`'s `NameSource` exercises each, implemented in
+Kotlin by the Android example.
 
 - **`throws` / `Result<T, E>`** both bridge the same way: the C ABI grows a
   trailing `void **error_out` slot; Kotlin receives `Result<T>` (failures wrap
