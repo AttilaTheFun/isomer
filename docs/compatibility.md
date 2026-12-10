@@ -34,16 +34,29 @@ What these bring with them:
 - **rules_swift_package_manager brings rules_go and gazelle**, and its
   `go_deps` use is not dev-only in 1.26.0: its go.mod joins the graph's
   `go_deps` resolution, which can ask a root that pins an older Go or gazelle
-  for newer ones. (A fix is proposed upstream.)
+  for newer ones (Go 1.26 and `@rules_shell`). Its Go serves only its own
+  index tool, so a root on an older Go can patch that one
+  `use_extension(…, "go_deps")` in its MODULE.bazel to
+  `dev_dependency = True` (a `single_version_override` with `patches`).
+  (A fix is proposed upstream.)
+- **Isomer's rules_swift (4.3.0.isomer.2)** is upstream's 4.3.0 with five
+  pull requests, each a patch in the registry entry until a release has it
+  (MODULE.bazel lists them): #1860 (a wasm32-unknown-wasip1-threads SDK),
+  #1990 (a single-threaded and a threads wasm SDK side by side), #1995
+  (Swift/C++ interop on Android), all three open upstream; and #2000
+  (Android below API 28) and #2032 (generated proto sources copied with
+  `/.`), merged after 4.3.0. A root that carries a rules_swift fork of its
+  own merges those five into it, or adds what its fork has to this one:
+  Isomer moves to a plain rules_swift release once one has them all.
 
 ## isomer_android
 
 | Module | Version | Why |
 | --- | --- | --- |
-| rules_android | 0.7.3 | `android_binary` and the rest of Isomer's Android macros, whose APKs are tested with it. With 0.6.0 held at the root, CI's SDK smoke test builds the JNI library and a WASI command, not the APKs: 0.6 is not yet a floor |
+| rules_android | 0.7.3 | `android_binary` and the rest of Isomer's Android macros, whose APKs are tested with it. 0.7 is the floor: a root holding an older one is not supported (CI's SDK smoke test holds 0.7.3 at the root) |
 | rules_kotlin | 2.2.2 | the Kotlin runtime and the activities Isomer's macros make; Isomer's Compose compiler plugin (2.2.21) matches its kotlinc |
 | rules_java | 9.3.0 | rules_android's Java actions, with its `toolchains` extension |
-| hermetic_android_toolchains | 0.5.0.isomer.3 | the NDK's C toolchains the Android Swift toolchain links through; .isomer.2's @androidsdk loads beside rules_android 0.6 as well as 0.7 (0.5.0's didn't), and runs on Linux hosts of any CPU; .isomer.3's fetches the SDK (142 MB) only for an Android target |
+| hermetic_android_toolchains | 0.5.0.isomer.3 | the NDK's C toolchains the Android Swift toolchain links through; .isomer.2's runs on Linux hosts of any CPU (and carried its own copy of rules_android's helper, for roots on 0.6, which the next version drops: keith/hermetic_android_toolchains#116); .isomer.3's fetches the SDK (142 MB) only for an Android target |
 
 - **rules_android's tools take the root's protobuf-java**
   (`@com_google_protobuf//:protobuf_java`). A root on an older protobuf (27.x)
@@ -53,6 +66,11 @@ What these bring with them:
   `src/tools/java/com/google/devtools/build/android/BUILD` to
   `@rules_android_maven//:com_google_protobuf_protobuf_java`, or moves its
   protobuf up.
+- **rules_android's Go SDK isn't pinned.** rules_android 0.7.3's
+  `go_sdk.download` names no `sdks`, so module resolution fetches the list of
+  Go versions from go.dev. A build that can't reach go.dev patches in the
+  SDKs' checksums (`sdks = {…}`) until rules_android pins them
+  (hermetic_toolchains.md, "what to mirror").
 - **Linux hosts on arm64** build Android through x86_64 binaries: NDK r30's
   LLVM (and Google's SDK tools) are published for x86_64 Linux alone, so an
   aarch64 Linux host runs them under Rosetta (a container on an Apple
@@ -149,6 +167,13 @@ build --@isomer//:swift_protobuf_in_app_configuration
 ```
 
 It applies where the package is taken by revision, as apps take it.
+
+**Darwin-only C APIs in a package.** A Swift package that calls Darwin's
+`OSAtomic…` functions (`OSAtomicAnd32Barrier`, `OSAtomicOr32Barrier`, long
+deprecated) doesn't build off Apple: no other SDK has them, and Isomer's
+won't (they'd bring a retired Darwin API into every one). Patch the package
+to use `Synchronization`'s `Atomic` (or a lock) off Apple, and ask it to
+move there.
 
 ## Patching Isomer
 
