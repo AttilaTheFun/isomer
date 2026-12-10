@@ -18,6 +18,10 @@ public struct MSLTranslator: Sendable {
         unit = try parser.parse()
     }
 
+    init(unit: MSLTranslationUnit) {
+        self.unit = unit
+    }
+
     /// The vertex, fragment and kernel functions the source declares.
     public var entryPoints: [(name: String, stage: MSLStage)] {
         unit.functions.compactMap { function in function.stage.map { (function.name, $0) } }

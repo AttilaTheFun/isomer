@@ -791,6 +791,14 @@ which SwiftPM allows only beneath a revision pin):
 .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.43.1"),
 ```
 
+An app that builds with Bazel alone needs this line too: it's where isomer's
+own Swift libraries (its SwiftUI, Combine and the frameworks beneath them)
+are built from, as `@swiftpkg_isomer`, so without it the build stops ("does
+not generate repository swiftpkg_isomer"). Its package graph (the packages
+isomer's Package.swift asks for) joins your Package.resolved for that
+reason. Its revision is the `bazel_dep`'s release; one patch can serve both
+(`@isomer_swift_package_patches`, docs/upgrading.md).
+
 use rules_swift_package_manager's own `swift_deps` extension (not a
 re-export of your own: isomer adds its wire protos' modules to it), and let
 the generated package repositories see `@isomer`, which those additions
@@ -922,6 +930,24 @@ swift.android_sdk(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
     sha256 = "521d69a0bf0c34003242f0d684098e704b426951ed4887a5337abd93e60b9d21",
+)
+```
+
+If your web code throws and catches C++ exceptions (or converts `String` to
+`std.string` and back through the CxxStdlib overlay), take a -exceptions
+bundle in place of the plain or -i18n one. Its programs need WebAssembly's
+exceptions: Chrome or Edge 137+, Firefox 131+ or Safari 18.4+.
+
+```starlark
+# The web, C++ exceptions:
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
+    sha256 = "822738b2dd9183295e07f37b2436babb02791d03558cc3dbc3ac48383ce1da9d",
+)
+# The web, C++ exceptions and formatting:
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
+    sha256 = "5533c1359d88dfb31cf040ef4ef2d9d83b588688977b96d6769b4870961470d2",
 )
 ```
 
@@ -1660,7 +1686,11 @@ or hosts it in its own activity: the `Isomer()` composable (in a
 `IsomerRuntime.prepare(context)` and the services installer, as the
 generated activity does. A process of its own (`process = ":isomer"`)
 keeps the Swift runtime, its memory and its main-actor work out of the
-host's process; the activity's process ends with it.
+host's process; the activity's process ends with it. SwiftUI's `colorScheme` follows the
+system under the `Isomer()` composable with no host code, an activity that
+handles `uiMode` itself included; under `IsomerFragment` (and `IsomerView`)
+the host calls `IsomerRuntime.setColorScheme(configuration)` from its
+`onConfigurationChanged`.
 
 The host supplies AndroidX, Compose and Kotlin. Isomer's runtime is built
 against Compose 1.7.8 (foundation, ui, runtime), Material 3 1.3.2,
