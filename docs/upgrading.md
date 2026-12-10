@@ -79,6 +79,35 @@ own changes, and this page gathers them.
   Chrome or Edge 137+, Firefox 131+ or Safari 18.4+; the plain and -i18n SDKs
   keep running in every browser.
 
+## From 0.65 to 0.66
+
+- **Apple's WasmView launches a large page off the main thread** (#414): a
+  bundle of 2 MB or more is parsed, instantiated, initialized and built
+  (its first `iso_hot_start`) on a thread of its own, and its first frame
+  comes back to the main thread; a smaller one still loads at once. Until
+  that frame, the page isn't the running one: events and frames go to
+  nothing, and a newer load or the view going away makes the launch give
+  up. The guest's host calls are still answered on the main thread. A
+  `WasmRuntime` of your own gains `launchOffMain` and `callOffMain`, whose
+  defaults run on the caller's thread, so it needs no change.
+- **Mixed mode routes a page's every call into the runtime natively** (#416):
+  `MixedNativePart.routesAll` is on by default, so a call goes native
+  wherever the native part has the function. The build still decides what
+  it has: a native part built with a `routed` list routes that list, as
+  before, and `wasm_mixed_native(route_exports = True)` (new) makes every
+  runtime export an entry point. `routesAll: false` narrows it to `routed`.
+- **Linux draws through Metal over OpenGL ES 3.1** (#409, #411): a Linux
+  build host needs `libgles-dev` (the apps link `-lGLESv2`), and
+  `//swift_gpu/linux` is gone: depend on `//swift_gpu/gles`.
+- **Android's GPU renderer draws through Metal over OpenGL ES 3.1** (#412),
+  falling back to OpenGL ES 2 where a device has no 3.1; Isomer's Android
+  library links `-lEGL` for it. Compose stays the default renderer.
+- **A `SwiftGPURendererSurface` of your own** gains `finishDrawing()`,
+  called before the host draws over a frame; its default does nothing.
+- **swift_ffi on Android decodes an async host answer where it arrives**
+  (#407), off the main thread, before the caller resumes; the caller's
+  executor is unchanged.
+
 ## From 0.66 to 0.67
 
 - **OSLog and `os` are the Swift SDK's on Android and the web.** Isomer's
