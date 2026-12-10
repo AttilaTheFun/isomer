@@ -44,6 +44,10 @@ public struct MSLToken: Equatable, Sendable {
 public struct MSLTranslationError: Error, Equatable, Sendable, CustomStringConvertible {
     public var message: String
     public var location: MSLSourceLocation?
+    /// The function constant with no value the translation needed, when
+    /// that is what failed: the function has to be made with constant
+    /// values (`makeFunction(name:constantValues:)`).
+    public var missingFunctionConstant: String?
 
     public init(_ message: String, at location: MSLSourceLocation? = nil) {
         self.message = message

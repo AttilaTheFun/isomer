@@ -1,0 +1,34 @@
+"""A consumer with an NDK of its own beside Isomer's r30 (README, "An app
+with an NDK of its own"), checked by hand: see README.md here."""
+
+module(name = "ndk_scoped_consumer")
+
+bazel_dep(name = "isomer", version = "0.68.1")
+local_path_override(module_name = "isomer", path = "../..")
+bazel_dep(name = "isomer_android", version = "0.68.1")
+local_path_override(module_name = "isomer_android", path = "../../android/module")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.18")
+
+# Isomer's NDK, r30, through hermetic_android_toolchains, its per-host
+# repositories named for isomer_ndk_toolchains.
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
+android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
+# The extension asks for an SDK tag too (.isomer.3 fetches it only for an
+# Android app's target, which this has none of).
+android.sdk(build_tools_version = "35.0.0", version = "35")
+android.ndk(api_level = 23, version = "r30")
+use_repo(android, "androidndk", "androidndk_linux")
+
+# The app's own NDK (another version), a local one through rules_android_ndk
+# ($ANDROID_NDK_HOME), renamed: both extensions call theirs androidndk.
+bazel_dep(name = "rules_android_ndk", version = "0.1.5")
+app_ndk = use_extension("@rules_android_ndk//:extension.bzl", "android_ndk_repository_extension")
+app_ndk.configure(api_level = 26)
+use_repo(app_ndk, app_ndk = "androidndk")
+
+# Isomer's first: its platforms take r30; the app's Android platforms don't
+# match these and go on to the app's NDK.
+register_toolchains("//toolchains:all")
+register_toolchains("@app_ndk//:all")

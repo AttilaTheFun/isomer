@@ -300,6 +300,9 @@ _ISO_RUNTIME_JS = [
     # URLSession's transports over fetch and WebSocket (boot.js and
     # hot_host.js import it).
     Label("//wasm/libraries/swift_ui:runtime/network.js"),
+    # CoreLocation's provider over Geolocation (boot.js and session_host.js
+    # import it).
+    Label("//wasm/libraries/swift_ui:runtime/location.js"),
     # `.sensoryFeedback`'s vibrations (boot.js and hot_host.js import it).
     Label("//wasm/libraries/swift_ui:runtime/haptics.js"),
     # `Font.custom`'s bundled fonts, loaded before the first frame (boot.js

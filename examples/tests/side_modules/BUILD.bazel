@@ -3,6 +3,10 @@ load("@isomer//tools/wasm:mixed.bzl", "wasm_mixed_native")
 load("@isomer//tools/wasm:side_modules.bzl", "wasm_runtime_module", "wasm_side_module")
 load("@rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
+# The runtime module and the two side modules are also an app's pages
+# (//apple/wasm_pages_ios_application: wasm pages over one runtime).
+package(default_visibility = ["//apple/wasm_pages_ios_application:__pkg__"])
+
 # The Storybook's app as a feature over one runtime module
 # (docs/side_modules.md): the runtime is what its reactor links but the app
 # and its stories; the side module is the app and the stories alone, linked
@@ -43,6 +47,7 @@ swift_test(
     name = "side_module_render_test",
     size = "large",
     srcs = [
+        "PageHostTests.swift",
         "SideModuleRenderTests.swift",
         "TapTargets.swift",
     ],
