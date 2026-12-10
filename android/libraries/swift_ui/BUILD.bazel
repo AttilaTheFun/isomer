@@ -96,6 +96,7 @@ swift_library(
         ":image_io",
         "//shared/isomer_swift_ui",
         "//drive:headful_driver",
+        "//shared/isomer_location_host",
         "//shared/isomer_network_host",
         "//swift_ffi/swift_ffi",
         "//swift_gpu/gles:swift_gpu",
