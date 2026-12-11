@@ -190,11 +190,29 @@ extension ABIEmitter {
             if method.isAsync {
                 body.append("let callId = try Int32(bridgeValue: arguments[0])")
             }
+            // An async method's instance and its interface arguments go to a
+            // task that alone uses them from then on, in hand-off boxes (an
+            // interface's existential isn't Sendable).
             for (index, parameter) in method.parameters.enumerated() {
-                body.append("let a\(index) = try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))")
-                values.append("a\(index)")
+                let decoded = "try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))"
+                if method.isAsync, case .interface = parameter.value.kind {
+                    body.append("let a\(index) = IsomerFFI.SwiftFFIHandOff(\(decoded))")
+                    values.append("a\(index).value")
+                } else {
+                    body.append("let a\(index) = \(decoded)")
+                    values.append("a\(index)")
+                }
             }
-            let rawCall = method.call("value.\(method.name)", values: values)
+            // Not called while an async call it was handed to runs (checked
+            // in debug builds; a main-actor protocol's calls are serialised
+            // on the main actor, so they can't overlap).
+            if !mainActor {
+                body.append("IsomerFFI.swiftFFICheckNotInFlight(value, \"\(name).\(method.name)\")")
+            }
+            if method.isAsync {
+                body.append("let target = IsomerFFI.SwiftFFIHandOff(value)")
+            }
+            let rawCall = method.call("\(method.isAsync ? "target.value" : "value").\(method.name)", values: values)
             // `call` already leads with its `try` and `await`.
             let call = rawCall
             let resultBlob: String

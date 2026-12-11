@@ -32,3 +32,26 @@ swift_library(
     }),
     deps = ["//metal/isomer_metal"],
 )
+
+# A surface of the backend's registry that is an EGL window surface of the
+# one context, beside the one current when a frame is drawn (Android's
+# views each have a window on the process's context): presenting makes it
+# current, copies and swaps, and puts back what was current. Its own module
+# so that only hosts that link EGL take it.
+swift_library(
+    name = "egl",
+    package_name = "isomer",
+    srcs = ["egl/EGLWindowSurface.swift"],
+    copts = [
+        "-enable-experimental-feature",
+        "Extern",
+    ] + LIBRARY_EVOLUTION_COPTS,
+    linkopts = ["-lEGL"],
+    module_name = "IsomerMetalEGL",
+    target_compatible_with = select({
+        "@platforms//os:android": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [":gles"],
+)

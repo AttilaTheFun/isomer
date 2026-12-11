@@ -445,8 +445,15 @@ enum ABIEmitter {
             let m = marshal(parameter, index: index, wasm: wasm)
             cParams.append(contentsOf: m.cParams)
             bindings.append(contentsOf: m.prelude)
-            bindings.append("let bound\(index) = \(m.value)")
-            values.append("bound\(index)")
+            // An interface's existential isn't Sendable: it goes to the task,
+            // which alone uses it from then on, in a hand-off box.
+            if case .interface = parameter.value.kind {
+                bindings.append("let bound\(index) = IsomerFFI.SwiftFFIHandOff(\(m.value))")
+                values.append("bound\(index).value")
+            } else {
+                bindings.append("let bound\(index) = \(m.value)")
+                values.append("bound\(index)")
+            }
         }
         if !wasm {
             cParams.append("_ completion: UnsafeRawPointer?")

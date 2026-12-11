@@ -226,6 +226,7 @@ public enum IsomerCoreLocation {
         lastFixReduced = source.reducedAccuracy
         lastFix = last
         oneShotPending = false
+        oneShotInUpdates = false
         let clients = liveClients
         // A one-shot request is answered once; the provider stops if no one
         // else wants fixes.
@@ -241,6 +242,7 @@ public enum IsomerCoreLocation {
     ) {
         guard isCurrent(source) else { return }
         oneShotPending = false
+        oneShotInUpdates = false
         for client in liveClients where client.continuousRequest != nil || client.oneShotRequest != nil {
             client.centerFailed(failure, message: message)
         }
@@ -270,11 +272,13 @@ public enum IsomerCoreLocation {
     /// Whether `lastFix` came while only an approximate location was allowed.
     private static var lastFixReduced = false
 
-    /// A one-shot request with the provider that will now never be
-    /// answered: its managers fail with CLError.denied.
+    /// A one-shot request with the provider (its own, or riding on another
+    /// manager's updates) that will now never be answered: its managers fail
+    /// with CLError.denied.
     private static func failPendingOneShot(message: String) {
-        guard oneShotPending else { return }
+        guard oneShotPending || oneShotInUpdates else { return }
         oneShotPending = false
+        oneShotInUpdates = false
         for client in liveClients where client.oneShotRequest != nil {
             client.centerFailed(.denied, message: message)
         }
@@ -359,6 +363,7 @@ public enum IsomerCoreLocation {
             // A one-shot request beside continuous updates is answered by
             // their next fix, at the finer of the two.
             let request = oneShot.map { continuous.merged(with: $0) } ?? continuous
+            oneShotInUpdates = oneShot != nil
             if !updating || current != request {
                 provider.startUpdates(request)
                 updating = true
@@ -371,6 +376,9 @@ public enum IsomerCoreLocation {
             updating = false
             current = nil
         }
+        // A one-shot request that rode on updates now stopped is asked for
+        // on its own.
+        oneShotInUpdates = false
         if let oneShot, !oneShotPending {
             oneShotPending = true
             provider.requestLocation(oneShot)
@@ -380,6 +388,9 @@ public enum IsomerCoreLocation {
     /// A one-shot request is with the provider; cleared by its answer (a
     /// fix or a failure).
     private static var oneShotPending = false
+    /// A one-shot request rides on continuous updates (another manager's),
+    /// which its next fix answers; cleared the same way.
+    private static var oneShotInUpdates = false
 
     /// For tests: forgets the provider, the managers and the last fix.
     public static func reset() {
@@ -389,6 +400,7 @@ public enum IsomerCoreLocation {
         current = nil
         updating = false
         oneShotPending = false
+        oneShotInUpdates = false
         lastFixReduced = false
         lastFix = nil
         updateSnapshot()
