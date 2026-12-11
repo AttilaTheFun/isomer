@@ -29,13 +29,14 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - rules_swift is pinned with a `git_override` (MODULE.bazel and
   examples/MODULE.bazel): replace it with a plain `bazel_dep` at the next
   rules_swift release.
-- **QuartzCore's RunLoop on wasm moves into the SDK's Foundation.** The wasm
-  Swift SDK's Foundation has no RunLoop, which CAMetalDisplayLink's
-  `add(to:forMode:)` names, so QuartzCore declares a minimal one on wasm
-  (`RunLoop.main`, `Mode.default` and `.common`;
-  metal/quartz_core/RunLoopStandIn.swift). At the next SDK release, the same
-  minimum goes into its Foundation and this file is deleted in the same
-  change, so that no build sees a RunLoop in both (an ambiguous name).
+- **QuartzCore's RunLoop on wasm and Android moves into Foundation.** The
+  wasm Swift SDK's Foundation, and the one Android's apps build against,
+  have no RunLoop, which CAMetalDisplayLink's `add(to:forMode:)` names, so
+  QuartzCore declares a minimal one there (`RunLoop.main`, `Mode.default`
+  and `.common`; metal/quartz_core/RunLoopStandIn.swift). At the next SDK
+  release, the same minimum goes into those Foundations and this file is
+  deleted in the same change, so that no build sees a RunLoop in both (an
+  ambiguous name).
 - **Known issue in 0.63.1 to 0.67.1, fixed in 0.68: a threaded wasm reactor
   ran no task off the main actor.** In a reactor built for
   wasm32-unknown-wasip1-threads, a job not the main actor's (a nonisolated

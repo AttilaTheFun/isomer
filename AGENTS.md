@@ -590,11 +590,17 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   trapped in `MainActor.assumeIsolated`; that context is the process's one,
   IsomerEGL, which every view's window surface shares and which outlives
   activities, made again only when lost (a new generation, which Swift
-  makes its devices again for); the Metal backend's surfaces are a
-  registry, GLESSurfaceRegistry, the IsomerView's window surface 1, and
-  //metal/gles:egl presents to another view's window and puts back what was
-  current; `adb shell am broadcast -a dev.isomer.LOSE_GL_CONTEXT` destroys
-  the context in a debuggable app, to check the recovery).
+  makes its devices again for); IsomerEGL is //android/libraries/egl's,
+  and numbers the process's surfaces (each IsomerView's window, each
+  IsomerMetalSurfaceView's); the one Metal backend on the context is
+  GLESContextBackend's, which every view asks for; its surfaces are a
+  registry, GLESSurfaceRegistry, by those numbers, and //metal/gles:egl
+  presents to a view's window that isn't current and puts back what was;
+  two IsomerViews each draw the one app into their own window;
+  `adb shell am broadcast -a dev.isomer.LOSE_GL_CONTEXT` destroys the
+  context in a debuggable app, to check the recovery; a display torn down
+  in the background, which the same recovery handles, can't be forced on
+  Waydroid and is untested on a device).
   Windows (DirectXGPUDevice over D3D11; the host rasterizes via
   DirectWrite / offscreen D2D / a CPU Gaussian shadow / WIC, and keeps its
   native widget layer — EDIT overlay, Win32 picker/webview children) and

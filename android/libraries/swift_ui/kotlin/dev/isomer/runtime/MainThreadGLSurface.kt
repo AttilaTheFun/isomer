@@ -25,7 +25,9 @@ import android.view.SurfaceView
  *
  * Its GL context is the process's one (IsomerEGL), which every view that
  * draws with Isomer's GL shares and which outlives the activity: only the
- * window surface is this view's, made and destroyed with its holder's.
+ * window surface is this view's, made and destroyed with its holder's, and
+ * known to Swift by [surfaceID]. Several at once (two IsomerViews) each draw
+ * the one app into their own window: a frame asked for is asked of each.
  */
 class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.Renderer) :
     SurfaceView(context), SurfaceHolder.Callback, IsomerEGL.Owner {
@@ -35,6 +37,9 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
     private var paused = false
     private var windowWidth = 0
     private var windowHeight = 0
+
+    /** Its number among the process's surfaces (Swift's, and the registry's). */
+    val surfaceID = IsomerEGL.newSurfaceID()
 
     init {
         holder.addCallback(this)
@@ -46,12 +51,20 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
         main.post(work)
     }
 
-    /** A frame on the next vsync (one however many ask before it). */
+    /**
+     * A frame on the next vsync (one however many ask before it), for this
+     * view and every other with a window: they draw the one app.
+     */
     override fun requestRender() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post { requestRender() }
             return
         }
+        for (view in withWindows) if (view !== this) view.scheduleFrame()
+        scheduleFrame()
+    }
+
+    private fun scheduleFrame() {
         if (frameScheduled) return
         frameScheduled = true
         Choreographer.getInstance().postFrameCallback {
@@ -71,6 +84,7 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         IsomerEGL.register(this)
+        withWindows.add(this)
         glSurface = IsomerEGL.createWindowSurface(holder.surface)
         if (!makeCurrent()) return
         renderer.onSurfaceCreated(null, null)
@@ -86,6 +100,7 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         IsomerEGL.unregister(this)
+        withWindows.remove(this)
         // The context stays (its programs and textures with it, for this
         // view's next window and every other view's); only the window's
         // surface goes.
@@ -121,7 +136,17 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
 
     private fun makeCurrent(): Boolean = IsomerEGL.makeCurrent(glSurface)
 
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        // Gone from its window (its activity's end, a rotation): Swift drops
+        // its state; attached again, it is made again.
+        SwiftUIBridge.nativeSurfaceRemoved(surfaceID)
+    }
+
     companion object {
+        /** The views with a window surface now. */
+        private val withWindows = LinkedHashSet<MainThreadGLSurface>()
+
         /**
          * The context's number (IsomerEGL's generation), bumped for each
          * context made: the renderer's devices are made again for a new one,

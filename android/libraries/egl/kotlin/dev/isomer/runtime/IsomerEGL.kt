@@ -62,6 +62,18 @@ object IsomerEGL {
 
     private val owners = LinkedHashSet<Owner>()
     private var remaking = false
+    private var lastSurfaceID = 0
+
+    /**
+     * A number for a new surface on the context (an IsomerView's window, an
+     * IsomerMetalSurfaceView's): unique in the process, as Swift's registry
+     * of surfaces and QuartzCore's layers know them.
+     */
+    @Synchronized
+    fun newSurfaceID(): Int {
+        lastSurfaceID += 1
+        return lastSurfaceID
+    }
 
     /** The context, made if there is none yet; false when EGL gives none. */
     fun ensure(): Boolean {
@@ -129,6 +141,14 @@ object IsomerEGL {
         val error = EGL14.eglGetError()
         if (isLoss(error)) remake() else Log.w("Isomer", "EGL: eglSwapBuffers failed (0x${Integer.toHexString(error)})")
         return false
+    }
+
+    /**
+     * An EGL call made elsewhere (Swift's present to a view's window)
+     * failed with `error`: the context made again if that is a loss.
+     */
+    fun failed(error: Int) {
+        if (isLoss(error)) remake() else Log.w("Isomer", "EGL: a present failed (0x${Integer.toHexString(error)})")
     }
 
     /**

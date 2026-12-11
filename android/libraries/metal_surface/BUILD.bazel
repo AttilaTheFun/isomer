@@ -1,0 +1,14 @@
+package(default_visibility = ["//visibility:public"])
+
+# IsomerMetalSurfaceView (dev.isomer.runtime): a SurfaceView for Metal outside
+# SwiftUI on the process's one GL context, whose layers' host is
+# //metal/android:host (IsomerMetalAndroidHost; docs/metal_surfaces.md, "On
+# Android"). An app compiles it beside the Kotlin bindings of an app library
+# that binds //metal/android:host (isomer_android_library's
+# `bound_libraries`, which names the facade IsomerMetalAndroidHostBridge),
+# and beside IsomerEGL: a SwiftUI app's runtime Kotlin carries it already;
+# an app without SwiftUI adds //android/libraries/egl:kotlin.
+filegroup(
+    name = "kotlin",
+    srcs = ["kotlin/dev/isomer/runtime/IsomerMetalSurfaceView.kt"],
+)
