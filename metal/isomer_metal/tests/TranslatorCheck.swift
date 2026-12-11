@@ -406,8 +406,25 @@ let functionConstantSource = """
     }
     """
 
+// A condition `a && false` / `a || true` folds only where `a` does nothing:
+// a call (a helper's, an atomic's) is kept, as it runs.
+let sideEffectSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+    constant bool off [[function_constant(0)]];
+    bool probe(float x) { return x > 0.25; }
+    fragment float4 se_f(float4 p [[position]]) {
+        float4 color = float4(0, 0, 0, 1);
+        if (probe(p.x) && off) { color.r = 0.75; }
+        if (p.y > 0.5 && off) { color.g = 0.625; }
+        if (p.x > 2.0 || !off) { color.b = 0.875; }
+        return color;
+    }
+    """
+
 struct Specialization {
     var name: String
+    var source: String = functionConstantSource
     var byName: [String: MSLConstantValue] = [:]
     var byIndex: [Int: MSLConstantValue] = [:]
     var entryPoint: String
@@ -439,6 +456,20 @@ let specializations: [Specialization] = [
     Specialization(
         name: "wrong type", byIndex: [0: .int(1)], entryPoint: "fc_v",
         error: "'hasColor' (index 0) is a bool but was given a int"),
+    Specialization(
+        name: "Int32.min", byIndex: [0: .bool(false), 1: .int(.min), 2: .float(1)], entryPoint: "fc_v",
+        contains: ["2147483647"], glslContains: ["2147483647"], lacks: ["2147483648"]),
+    Specialization(
+        name: "NaN", byIndex: [0: .bool(true), 2: .float(.nan)], entryPoint: "fc_v",
+        error: "'scale' (index 2) was given nan: a shader's float constant has to be finite"),
+    Specialization(
+        name: "infinity", byIndex: [0: .bool(true), 2: .float(-.infinity)], entryPoint: "fc_v",
+        error: "'scale' (index 2) was given -inf"),
+    // The call is kept with its branch's condition; the pure comparison's
+    // branch folds away; `|| !off` folds to true.
+    Specialization(
+        name: "side effects", source: sideEffectSource, byIndex: [0: .bool(false)], entryPoint: "se_f",
+        contains: ["probe(", "0.75", "0.875"], glslContains: ["probe(", "0.75"], lacks: ["0.625"]),
 ]
 
 let functionConstantFailures: [Failure] = [
@@ -453,7 +484,7 @@ func checkFunctionConstants() -> Int {
     var failed = 0
     for test in specializations {
         do {
-            let translator = try MSLTranslator(source: functionConstantSource)
+            let translator = try MSLTranslator(source: test.source)
             let specialized = test.byName.isEmpty && test.byIndex.isEmpty
                 ? translator : try translator.specialized(byName: test.byName, byIndex: test.byIndex)
             let wgsl = try specialized.translate(entryPoint: test.entryPoint)

@@ -8,6 +8,7 @@
 //   browser_check --site <dir> [--chrome <path>] [--width 1280] [--height 800]
 //                 [--until "<js>"] [--timeout 60] [--settle 2]
 //                 [--flag=<chrome flag>]… [--allow-errors] [--hold]
+//                 [--geolocation <latitude>,<longitude>[,<accuracy>]]
 //                 --page "<path and query>=<out.png>" [--page …]
 //
 // Each page is loaded in turn and waited for until `--until` (a JavaScript
@@ -59,6 +60,9 @@ struct Options {
     var dom = false
     var reference = ""
     var pages: [(path: String, out: String)] = []
+    /// `--geolocation <latitude>,<longitude>[,<accuracy>]`: the site's
+    /// pages are allowed the user's location, and it is this one.
+    var geolocation: [Double]? = nil
 
     static func parse(_ arguments: [String]) -> Options {
         var options = Options()
@@ -85,6 +89,13 @@ struct Options {
             case "--requests": options.requests = value(argument)
             case "--dom": options.dom = true
             case "--reference": options.reference = value(argument)
+            case "--geolocation":
+                let parts = value(argument).split(separator: ",").compactMap { Double($0) }
+                guard parts.count == 2 || parts.count == 3 else {
+                    FileHandle.standardError.write(Data("browser_check: --geolocation <latitude>,<longitude>[,<accuracy>]\n".utf8))
+                    exit(2)
+                }
+                options.geolocation = parts
             case "--page":
                 let page = value(argument)
                 guard let equals = page.lastIndex(of: "=") else { fail("--page wants <path>=<out.png>: \(page)") }
@@ -146,6 +157,14 @@ chrome.send("Runtime.enable", session: session)
 chrome.send("Emulation.setDeviceMetricsOverride",
             ["width": options.width, "height": options.height, "deviceScaleFactor": 1, "mobile": false], session: session)
 chrome.send("Emulation.setEmulatedMedia", ["features": [["name": "prefers-color-scheme", "value": "light"]]], session: session)
+// The user's location, allowed for the site's origin (without it, Chrome's
+// headless prompt is dismissed: the page is denied).
+if let geolocation = options.geolocation {
+    chrome.send("Browser.grantPermissions", ["permissions": ["geolocation"], "origin": "http://127.0.0.1:\(server.port)"])
+    chrome.send("Emulation.setGeolocationOverride",
+                ["latitude": geolocation[0], "longitude": geolocation[1], "accuracy": geolocation.count > 2 ? geolocation[2] : 5],
+                session: session)
+}
 
 /// The page's console and exceptions since the last call, printed; the
 /// errors among them returned.

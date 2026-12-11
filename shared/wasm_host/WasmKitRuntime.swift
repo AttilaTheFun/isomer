@@ -434,6 +434,7 @@ public final class WasmKitRuntime: WasmRuntime {
         guard let instance, let store else {
             throw WasmKitRuntimeError.launchFailed("loadSideModule before launch")
         }
+        try refuseWhileElsewhere("loadSideModule")
         guard threads == nil else {
             throw WasmKitRuntimeError.launchFailed("side modules over a threaded runtime aren't supported")
         }
@@ -467,6 +468,9 @@ public final class WasmKitRuntime: WasmRuntime {
         guard let instance, let store else {
             throw WasmKitRuntimeError.launchFailed("startFeature before launch")
         }
+        // Its entry (and a load, for a module not loaded yet) would run
+        // guest code beside the constructors running elsewhere.
+        try refuseWhileElsewhere("startFeature")
         let entry: UInt32
         if let known = featureModules[wasm] {
             entry = known
@@ -503,6 +507,88 @@ public final class WasmKitRuntime: WasmRuntime {
         return handle
     }
 
+    /// Feature modules being loaded off the main thread, by their bytes: a
+    /// second page of one module waits for the first's load.
+    private var preparingFeatures: [[UInt8]: Task<Void, any Error>] = [:]
+
+    /// The last load off the main thread asked for: each waits for the one
+    /// before, so one module loads at a time on the one linker.
+    private var loadTail: Task<Void, Never>?
+
+    /// Runs `load` once every load asked for before it has finished.
+    private func oneLoadAtATime(_ load: @escaping @MainActor () async throws -> Void) async throws {
+        let previous = loadTail
+        let task = Task { @MainActor in
+            await previous?.value
+            try await load()
+        }
+        loadTail = Task { @MainActor in _ = try? await task.value }
+        try await task.value
+    }
+
+    private func refuseWhileElsewhere(_ what: String) throws {
+        guard elsewhere == 0 else {
+            throw WasmKitRuntimeError.launchFailed(
+                "\(what) while a side module loads off the main thread: wait for it (whenQuiet, or an async open)")
+        }
+    }
+
+    /// Loads `wasm`, a feature's side module, as `startFeature` would, its
+    /// parse, instantiation and constructors on a thread of their own (as
+    /// `loadSideModuleOffMain`), so a page's first open doesn't hold the
+    /// main thread; its entry is found here, on the main thread. Nothing for
+    /// a module loaded already. `startFeature` then starts it at once.
+    public func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws {
+        if featureModules[wasm] != nil || entrylessModules.contains(wasm) { return }
+        if let running = preparingFeatures[wasm] {
+            try await running.value
+            return
+        }
+        let task = Task { @MainActor in
+            try await self.oneLoadAtATime {
+                // Loaded by a load before it, meanwhile: nothing to do.
+                if self.featureModules[wasm] != nil || self.entrylessModules.contains(wasm) { return }
+                try await self.loadFeatureOffMain(wasm)
+            }
+        }
+        preparingFeatures[wasm] = task
+        defer { preparingFeatures[wasm] = nil }
+        try await task.value
+    }
+
+    private func loadFeatureOffMain(_ wasm: [UInt8]) async throws {
+        guard let instance, let store else {
+            throw WasmKitRuntimeError.launchFailed("startFeature before launch")
+        }
+        guard threads == nil else {
+            throw WasmKitRuntimeError.launchFailed("side modules over a threaded runtime aren't supported")
+        }
+        let linker = try self.linker ?? WasmDynamicLinker(main: instance, store: store)
+        self.linker = linker
+        lateSymbols.linker = linker
+        elsewhere += 1
+        defer { leftElsewhere() }
+        let load = Unchecked((linker, wasm))
+        let module: WasmDynamicLinker.LoadedModule
+        do {
+            module = try await Self.offMain { Unchecked(try load.value.0.load(load.value.1)) }.value
+        } catch {
+            throw WasmKitRuntimeError.launchFailed("side module: \(error)")
+        }
+        let found: UInt32?
+        do {
+            found = try linker.tableSlot(for: "__main_argc_argv", in: module)
+        } catch {
+            entrylessModules.insert(wasm)
+            throw WasmKitRuntimeError.launchFailed("the side module's entry: \(error)")
+        }
+        guard let slot = found else {
+            entrylessModules.insert(wasm)
+            throw WasmKitRuntimeError.launchFailed("the side module has no entry (__main_argc_argv)")
+        }
+        featureModules[wasm] = slot
+    }
+
     /// How many side modules are loaded (a feature's started again reuses
     /// its own).
     public var sideModulesLoaded: Int { linker?.loaded.count ?? 0 }
@@ -513,12 +599,19 @@ public final class WasmKitRuntime: WasmRuntime {
         _ = try? call("iso_hot_feature_stop", [.i32(handle)])
     }
 
+    /// Its `loadSideModuleOffMain` leaves the main thread.
+    public var loadsSideModulesOffMain: Bool { true }
+
     /// `loadSideModule` with the side module's parse, instantiation and
     /// constructors on a thread of their own (as `callOffMain` runs an
     /// export): the host calls its constructors make are answered on the
     /// main thread, which waits without blocking; work that comes due
     /// meanwhile waits for it (`elsewhere`).
     public func loadSideModuleOffMain(wasm: [UInt8]) async throws {
+        try await oneLoadAtATime { try await self.loadSideModuleOffMainNow(wasm: wasm) }
+    }
+
+    private func loadSideModuleOffMainNow(wasm: [UInt8]) async throws {
         guard let instance, let store else {
             throw WasmKitRuntimeError.launchFailed("loadSideModule before launch")
         }
@@ -727,10 +820,29 @@ public final class WasmKitRuntime: WasmRuntime {
         }
     }
 
-    /// Guest code that ran elsewhere has returned: what waited for it runs
-    /// (unless a tree is still undrawn: then after it).
+    /// Host calls into the guest that came while guest code ran elsewhere
+    /// (a page's events, sizes, renders, its close): run, in order, once it
+    /// has returned.
+    private var quietWork: [@MainActor () -> Void] = []
+
+    public var isBusyElsewhere: Bool { elsewhere > 0 }
+
+    public func whenQuiet(_ work: @escaping @MainActor () -> Void) {
+        if elsewhere == 0, quietWork.isEmpty {
+            work()
+        } else {
+            quietWork.append(work)
+        }
+    }
+
+    /// Guest code that ran elsewhere has returned: the host calls that
+    /// waited for it run, then what came due meanwhile (unless a tree is
+    /// still undrawn: then after it).
     private func leftElsewhere() {
         elsewhere -= 1
+        while elsewhere == 0, !quietWork.isEmpty {
+            quietWork.removeFirst()()
+        }
         guard elsewhere == 0, !treeUndrawn, !heldWork.isEmpty else { return }
         let held = heldWork
         heldWork = []
@@ -999,3 +1111,6 @@ extension WasmRuntimeModule {
         }
     }
 }
+
+// Pages over one runtime (`WasmPageHost`): features started by handle.
+extension WasmKitRuntime: WasmFeatureEngine {}

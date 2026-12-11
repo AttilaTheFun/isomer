@@ -20,3 +20,38 @@ package(default_visibility = ["//visibility:public"])
         "windows_x86_64",
     ]
 ]
+
+# What tells Isomer's platforms apart from an app's own of the same OS and
+# CPU (an existing Android app builds its own C++ and Swift for
+# @platforms//os:android too): every platform Isomer builds for carries
+# `:isomer` (those above, and //swift_ffi/rules' that its rules transition
+# to), so a consumer selects on it by name rather than by a platform's
+# label.
+#
+#   cc_library(
+#       name = "codec",
+#       deps = select({
+#           "@isomer//platforms:is_isomer": [":codec_without_jni"],
+#           "//conditions:default": [":codec_with_jni"],
+#       }),
+#   )
+constraint_setting(
+    name = "runtime",
+    default_constraint_value = ":not_isomer",
+)
+
+constraint_value(
+    name = "isomer",
+    constraint_setting = ":runtime",
+)
+
+# Everywhere else: an app's own platforms, the host.
+constraint_value(
+    name = "not_isomer",
+    constraint_setting = ":runtime",
+)
+
+config_setting(
+    name = "is_isomer",
+    constraint_values = [":isomer"],
+)

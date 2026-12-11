@@ -87,9 +87,16 @@ function for those values, keeping only the branches they take
 (`is_function_constant_defined`, `if (fog)`), and the struct fields and parameters
 marked `[[function_constant(fog)]]` when `fog` is true.
 
+- The values are written into the translated shader as constants. They are not
+  WGSL `override`s: GLSL ES has none, and a field or parameter that goes with its
+  constant changes the shader's interface.
 - Constants may be `bool`, `int`, `uint` and `float`. Another type (`half`, a vector)
-  fails `newLibrary`, naming the constant.
-- A value of the wrong type fails `newFunction`, naming the constant.
+  fails `newLibrary`, naming the constant, even when nothing uses it. That is stricter
+  than Apple's Metal, which takes such a library.
+- A value of the wrong type, or a float that isn't finite (NaN, ±infinity), fails
+  `newFunction`, naming the constant.
+- `a && false` and `a || true` fold away only when `a` has no side effects (no call,
+  assignment or increment): a helper's call or an atomic in `a` still runs.
 - A constant used with no value fails too. `newFunction(name)` alone answers the
   function unspecialized, and the pipeline made with it fails, naming the constant
   that needs a value.
@@ -165,8 +172,9 @@ C++ written as it would be against metal-cpp (`metal/cpp/tests/Triangle.cpp`):
   read back through `getBytes` in the command buffer's completed handler;
 - NS::Object's counting: retain, release, an inner pool's drain, `NS::SharedPtr`, and
   a label round-tripped through `NS::String`;
-- function constants: the render check's fragment function takes its red from one,
-  and a function made without its value, a value of the wrong type and one of a type
+- function constants: the render check's fragment function takes its red from two,
+  one given by index and one by name, so a value lost or misread changes the picture;
+  a function made without a value it needs, a value of the wrong type and one of a type
   Isomer doesn't take each fail, naming the constant.
 
 On both backends (manual, as the Swift Metal checks are):

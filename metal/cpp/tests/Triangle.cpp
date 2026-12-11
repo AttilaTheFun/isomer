@@ -31,22 +31,29 @@ vertex VertexOut vertex_main(VertexIn in [[stage_in]], constant float2 &offset [
     return out;
 }
 
-// A function constant: true here, so the vertices' red is drawn (green
-// would mean it was taken as false).
+// Function constants, given when the function is made: `useVertexColor`
+// by index (true: the vertices' red is drawn; green would mean false) and
+// `brightness` by name (1: full red; a value lost or misread draws a
+// darker red, or fails for want of a value).
 constant bool useVertexColor [[function_constant(0)]];
+constant float brightness [[function_constant(1)]];
 
 fragment float4 fragment_main(VertexOut in [[stage_in]]) {
     if (useVertexColor) {
-        return in.color;
+        return float4(in.color.rgb * brightness, in.color.a);
     }
     return float4(0, 1, 0, 1);
 }
 )";
 
-/// The fragment function specialized with `useVertexColor` = `value` (+1).
-static MTL::Function *makeFragment(MTL::Library *library, bool value, NS::Error **error) {
+/// The fragment function specialized with `useVertexColor` (by index) and
+/// `brightness` (by name, where `withBrightness`) (+1).
+static MTL::Function *makeFragment(MTL::Library *library, bool useVertexColor, bool withBrightness,
+                                   NS::Error **error) {
     MTL::FunctionConstantValues *constants = MTL::FunctionConstantValues::alloc()->init();
-    constants->setConstantValue(&value, MTL::DataTypeBool, NS::UInteger(0));
+    constants->setConstantValue(&useVertexColor, MTL::DataTypeBool, NS::UInteger(0));
+    const float brightness = 1;
+    if (withBrightness) constants->setConstantValue(&brightness, MTL::DataTypeFloat, MTLSTR("brightness"));
     MTL::Function *function = library->newFunction(MTLSTR("fragment_main"), constants, error);
     constants->release();
     return function;
@@ -73,7 +80,7 @@ void isomer_metal_cpp_render_check(uint8_t *pixels, IsomerMetalCppRenderDone don
         return fail(failure);
     }
     NS::SharedPtr<MTL::Function> vertexFunction = NS::TransferPtr(library->newFunction(MTLSTR("vertex_main")));
-    NS::SharedPtr<MTL::Function> fragmentFunction = NS::TransferPtr(makeFragment(library.get(), true, &error));
+    NS::SharedPtr<MTL::Function> fragmentFunction = NS::TransferPtr(makeFragment(library.get(), true, true, &error));
     if (!vertexFunction) return fail("newFunction: vertex_main is missing");
     if (!fragmentFunction) {
         std::snprintf(failure, sizeof failure, "newFunction(constantValues): %s",
@@ -266,18 +273,25 @@ const char *isomer_metal_cpp_function_constant_check(void) {
     constants->release();
     if (unsupported || !says(error, "MTLDataType.half")) return finish("a half value wasn't an error");
 
-    // By name, and false: made (its picture would be green).
-    MTL::FunctionConstantValues *named = MTL::FunctionConstantValues::alloc()->init();
-    const bool no = false;
-    named->setConstantValue(&no, MTL::DataTypeBool, MTLSTR("useVertexColor"));
+    // `brightness` left out: the branch that uses it is taken, so the
+    // function can't be made, and the error names it. (The render check
+    // gives it by name: its full red is that value, read.)
     error = nullptr;
-    MTL::Function *byName = library->newFunction(MTLSTR("fragment_main"), named, &error);
-    named->release();
-    if (!byName) {
-        std::snprintf(failure, sizeof failure, "a value by name: %s",
+    MTL::Function *withoutBrightness = makeFragment(library.get(), true, false, &error);
+    if (withoutBrightness) withoutBrightness->release();
+    if (withoutBrightness || !says(error, "function constant 'brightness' has no value")) {
+        std::snprintf(failure, sizeof failure, "a constant left out wasn't an error naming it: %s",
                       error ? error->localizedDescription()->utf8String() : "no error");
         return finish(failure);
     }
-    byName->release();
+    // Its branch not taken (useVertexColor false), it's not needed.
+    error = nullptr;
+    MTL::Function *green = makeFragment(library.get(), false, false, &error);
+    if (!green) {
+        std::snprintf(failure, sizeof failure, "useVertexColor false, brightness unneeded: %s",
+                      error ? error->localizedDescription()->utf8String() : "no error");
+        return finish(failure);
+    }
+    green->release();
     return finish(nullptr);
 }
