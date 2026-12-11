@@ -818,7 +818,7 @@ extension EdgeInsets {
 
 // MARK: - Toolbar / scroll-edge appearance stubs (API compatibility)
 
-public enum Visibility: Sendable, Equatable {
+public enum Visibility: Sendable, Hashable, CaseIterable {
     case automatic
     case visible
     case hidden

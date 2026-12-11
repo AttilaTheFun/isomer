@@ -7,11 +7,12 @@
 
 import IsomerMetalWeb
 import Metal
+import QuartzCore
 
 public final class MetalWebSurface {
     public let device: MetalGPUDevice
     public let layer: IsomerMetalLayer
-    private var drawable: (any IsomerMetalDrawable)?
+    private var drawable: (any CAMetalDrawable)?
 
     /// Nil until the page has connected its executor (no Metal device).
     public init?(surface: Int32 = 1) {

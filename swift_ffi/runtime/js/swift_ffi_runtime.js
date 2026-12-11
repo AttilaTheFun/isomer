@@ -203,8 +203,13 @@ export function wasiShim(getMemory, overridesOrFactory = {}) {
       view().setBigUint64(out, 1000000n, true); // 1ms
       return WASI_SUCCESS;
     },
-    clock_time_get: (_id, _precision, out) => {
-      const ms = performance.timeOrigin + performance.now();
+    // REALTIME (0) is the epoch's (Foundation's Date); the others
+    // (MONOTONIC, 1, and the CPU-time clocks) are performance.now()'s,
+    // from the page's start: the clock requestAnimationFrame's timestamps
+    // are on, so ProcessInfo.systemUptime and CACurrentMediaTime agree with
+    // a display link's targetTimestamp.
+    clock_time_get: (id, _precision, out) => {
+      const ms = id === 0 ? performance.timeOrigin + performance.now() : performance.now();
       view().setBigUint64(out, BigInt(Math.round(ms * 1e6)), true);
       return WASI_SUCCESS;
     },
