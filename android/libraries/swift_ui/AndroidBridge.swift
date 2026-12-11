@@ -117,11 +117,13 @@ func _application_main() -> Int32
 /// one: MainThreadGLSurface then made an OpenGL ES 2 context), swift_gpu's
 /// OpenGL ES 2 device, drawing into the window directly.
 ///
-/// The devices are the current GL context's. MainThreadGLSurface keeps its
-/// context while its window's surface comes and goes (pause and resume),
-/// but a new view (an activity made again: a rotation) has a context of its
-/// own, maybe of another version: the surface notices (`checkContext`) and
-/// makes its devices again for it, and the renderer its textures.
+/// The devices are the GL context's: the process's one (Kotlin's IsomerEGL),
+/// which every view's window surface shares and which outlives activities
+/// (a rotation keeps it, and the devices and textures with it). It is made
+/// again only when lost (or its display torn down in the background): the
+/// surface notices the new context's generation (`checkContext`) and makes
+/// its devices again for it, a new Metal backend and device among them, and
+/// the renderer its textures.
 final class GLESRendererSurface: SwiftGPURendererSurface {
     var displayScale: Double = 1
     var widthPx = 0
@@ -194,8 +196,8 @@ nonisolated(unsafe) var gpuSurface: GLESRendererSurface?
 nonisolated(unsafe) var surfaceWidthPx = 0
 nonisolated(unsafe) var surfaceHeightPx = 0
 nonisolated(unsafe) var surfaceDensity = 1.0
-/// The GL context MainThreadGLSurface made last, by number: a new one is
-/// new even when EGL gives it a destroyed one's pointer.
+/// The GL context IsomerEGL made last, by number: a new one is new even when
+/// EGL gives it a destroyed one's pointer.
 nonisolated(unsafe) var glContextGeneration = 0
 
 /// The GL surface's device-pixel size + density, for the SwiftGPU renderer.
