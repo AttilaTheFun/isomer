@@ -93,6 +93,24 @@ What a host does about it:
   window and comes back, as Android does: a GL view binds its new surface. On
   an activity's recreation the `View` is made again, so keep what must
   survive that (a camera) in a model of the app's.
+- **A theme change can recreate the activity, even one that handles
+  `uiMode`.** Switching dark mode can change more of the configuration with
+  it: the screen size and layout (the system bars' insets change with the
+  theme, so the usable height moves) and the app's asset paths (a theme
+  overlay). An activity that declares only `android:configChanges="uiMode"`
+  is then recreated anyway, once or more per switch, and its host views are
+  made again. (Seen on Android 13 with the Scene Keep Probe: a switch
+  changed `uiMode`, then the screen size, then the asset paths, with up to
+  three recreations.) The trade-off:
+  - Declare `uiMode|screenSize|smallestScreenSize|screenLayout` to handle
+    the size changes too. The activity is then not recreated for them, and
+    its views must follow the new size themselves (`Isomer()` does: it reads
+    the configuration and resizes the scene).
+  - An asset-paths change can't be declared: Android recreates the activity
+    for it whatever the manifest says. A host view that must survive
+    anything keeps what matters in a model of the app's, as above.
+  - SwiftUI's `colorScheme` follows the theme either way (#447), and the
+    scene's Swift state is kept.
 
 `@Environment(\.scenePhase)` follows the host's lifecycle (`Isomer()`
 observes its `LifecycleOwner`): `.active` when resumed, `.inactive` when
