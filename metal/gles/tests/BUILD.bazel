@@ -36,3 +36,27 @@ swift_binary(
         "//metal/tests/checks",
     ],
 )
+
+# Two EGL surfaces of one context in the backend's surface registry (two
+# pbuffers, as two views' windows on Android): a frame presented to the
+# one not current lands there, and the current one is current again after.
+#
+#   bazel run //metal/gles/tests:egl_surfaces_check   # with EGL_PLATFORM=surfaceless
+swift_binary(
+    name = "egl_surfaces_check",
+    package_name = "isomer",
+    srcs = ["egl_surfaces/main.swift"],
+    copts = [
+        "-enable-experimental-feature",
+        "Extern",
+    ],
+    linkopts = ["-lEGL"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//metal/gles",
+        "//metal/gles:egl",
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)
