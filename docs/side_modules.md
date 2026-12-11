@@ -139,6 +139,51 @@ side module and back (from its file rather than bytes), each a new mixed
 runtime, native, the Storybook's first frame the same both times; a module
 read from a file, or a region of one, is its bytes.
 
+## Pages over one runtime, and reloading one
+
+An app whose screens are native SwiftUI pages and wasm pages interleaved
+(one navigation stack, a sheet over a page) runs every wasm page over one
+runtime module: `WasmPageHost` (shared/wasm_host) owns the engine, and each
+page is a side module of its own, started as a feature with a root of its
+own (`iso_hot_feature_start`, docs/roadmap.md's "a root per feature"). On
+Apple platforms `WasmPageView` shows one.
+
+- **Opening a page** loads its side module, or reuses it when the same
+  page (the same bytes) was opened before, and starts it; **closing** it
+  lets its root go (its state, subscriptions and frames) and keeps the
+  module, for the page shown again.
+- **Modules stay.** A side module can't be unloaded: its constructors
+  registered its Swift metadata (types, conformances), which the runtime
+  has no way to unregister. So the modules loaded grow with each distinct
+  page. Past `moduleBudget` (32), the host lets the whole runtime go the
+  next time no page is open, and the next page launches it anew, which
+  drops every module at once.
+- **A reload** (a page's new build, hot reload or an update) is a new
+  module: it loads beside the old one, and the page starts from it. The
+  old version stays loaded, unused, until the budget's relaunch. No
+  unloading is attempted; a real unload (the runtime forgetting a module's
+  metadata) is not planned unless production memory measurements call
+  for it.
+
+**What two versions of one page share** (checked with two builds of one
+side module in one runtime):
+
+- Each version runs its own code, and a lookup by **descriptor** keeps to
+  its own version: `as?` casts, protocol conformances, whether a type is a
+  `View`. A view
+  of the new build is the new build's type everywhere it is built.
+- A lookup by **mangled name** finds the version registered **first**:
+  `_typeByName` and whatever goes through it (a type rebuilt from a name
+  stored with state, `NSClassFromString`-style registries, a decoder that
+  names types). After a reload such code gets the old version's type.
+  Keep type names out of what outlives a reload, or relaunch the runtime
+  for that page (close every page, or a host's own relaunch).
+
+This is how Apple's platforms behave with a reloaded dynamic library too:
+`dlclose` does nothing to an image with Swift metadata in it (the
+runtime's registrations can't be taken back), so a hot-reloaded build loads
+beside the old one there as well, and the same by-name caveat applies.
+
 ## Mixed mode
 
 Interpreting the runtime is slow, and compiling all of it to C (wasm2c) is

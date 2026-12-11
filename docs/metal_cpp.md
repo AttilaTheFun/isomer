@@ -161,8 +161,8 @@ What isn't listed isn't implemented: a call to it fails to compile, never at run
 
 Not yet: compute (`ComputeCommandEncoder`, compute pipelines), argument buffers,
 heaps, fences and events, indirect commands, `NS::Array`/`NS::Dictionary`, and
-`CA::MetalLayer` (a drawable to present; it comes with a Metal surface for code that
-isn't SwiftUI, the plan's next part). Autorelease pools are one stack a process: code
+`CA::MetalLayer` (a drawable to present: QuartzCore's `CAMetalLayer`, which Swift has
+on the web already, docs/metal_surfaces.md; metal-cpp's comes next). Autorelease pools are one stack a process: code
 that draws from two threads at once isn't supported yet.
 
 ## Checked

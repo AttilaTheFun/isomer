@@ -14,7 +14,7 @@
 # - ISOMER_APPLE_ON_LINUX=1, so tools/ci/container_build.sh builds the
 #   Apple platforms here.
 # Nimbus' Bazel cache is read through the runner's ~/.bazelrc, which Nimbus
-# writes; with cache-write (populate-apple's alone) it is written too, once
+# writes; with cache-write (the populate jobs') it is written too, once
 # Nimbus has checked the job's OIDC token (a push to main, a job its
 # `ci.populate` names): the job needs `id-token: write`. Nothing of
 # BuildBuddy's or GitHub's cache, and no secret.
@@ -30,7 +30,10 @@ runs:
     - name: Nimbus' Bazel cache, written by this job
       if: inputs.cache-write == 'true'
       shell: bash
-      run: /opt/nimbus/bin/nimbus job cache-write
+      # Up to 10 minutes for Nimbus to record the runner's job: a claim takes
+      # 36-50 s, longer with several runners starting at once, and the
+      # command's own wait is 90 s.
+      run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
     - name: Bazel's settings
       shell: bash
       run: |

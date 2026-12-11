@@ -33,6 +33,36 @@ final class ExportedInterfaceMacroTests: XCTestCase {
         XCTAssertTrue(peers.contains("@c(swift_ffi_register_Counter)"), peers)
     }
 
+    /// A Swift-owned instance's invoke entry checks (debug builds) that no
+    /// async call it was handed to still runs; a main-actor protocol's calls
+    /// are serialised on the main actor, so its entry doesn't.
+    func testInvokeChecksNoAsyncCallHoldsTheInstance() throws {
+        func peers(_ text: String) throws -> String {
+            let source = Parser.parse(source: text)
+            let proto = try XCTUnwrap(source.statements.first?.item.as(ProtocolDeclSyntax.self))
+            let attribute = try XCTUnwrap(proto.attributes.compactMap { $0.as(AttributeSyntax.self) }
+                .first { $0.attributeName.trimmedDescription == "ExportedInterface" })
+            return try ExportedInterfaceMacro.expansion(
+                of: attribute, providingPeersOf: proto, in: BasicMacroExpansionContext())
+                .map(\.description).joined(separator: "\n")
+        }
+        let plain = try peers("""
+            @ExportedInterface
+            public protocol Counter {
+                func increment(by amount: Int) -> Int
+            }
+            """)
+        XCTAssertTrue(plain.contains("IsomerFFI.swiftFFICheckNotInFlight(value, \"Counter.increment\")"), plain)
+        let isolated = try peers("""
+            @ExportedInterface
+            @MainActor
+            public protocol Screen {
+                func title() -> String
+            }
+            """)
+        XCTAssertFalse(isolated.contains("swiftFFICheckNotInFlight"), isolated)
+    }
+
     func testNonProtocolDiagnoses() {
         assertMacroExpansion(
             """

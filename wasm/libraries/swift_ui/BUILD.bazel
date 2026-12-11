@@ -69,6 +69,7 @@ swift_library(
         "//shared/isomer_swift_ui",
         "//drive:headful_driver",
         "//shared/isomer_network_host",
+        "//shared/isomer_location_host",
         "//swift_ffi/swift_ffi",
         "//swift_gpu/wasm:swift_gpu",
         "//:foundation",
@@ -132,6 +133,7 @@ swift_library(
         ":swift_ui",
         "//metal/isomer_metal",
         "//metal/metal",
+        "//metal/quartz_core",
         "//metal/web",
         "//swift_ffi/swift_ffi",
         "//:isomer_foundation",
@@ -189,6 +191,7 @@ exports_files([
     "runtime/imported_files.js",
     "runtime/file_system.js",
     "runtime/network.js",
+    "runtime/location.js",
     "runtime/haptics.js",
     "runtime/fonts.js",
 ])
@@ -197,3 +200,11 @@ exports_files([
 # over the session protocol (web-view mode, docs/modes.md): every
 # `isomer_web_app` site has it beside index.html.
 exports_files(["webview.html"])
+
+# This package's Swift sources, for the test that reads which host view
+# kinds Isomer makes (tests/host_view_kinds).
+filegroup(
+    name = "swift_srcs",
+    srcs = glob(["*.swift"]),
+    visibility = ["//tests:__subpackages__"],
+)
