@@ -44,6 +44,11 @@ private func runCppChecks(then: @escaping () -> Void) {
     } else {
         reporter?.report(line: "ok C++ ownership: retain, release, autorelease pools, SharedPtr, labels")
     }
+    if let failure = isomer_metal_cpp_function_constant_check() {
+        reporter?.report(line: "FAIL C++ function constants: \(String(cString: failure))")
+    } else {
+        reporter?.report(line: "ok C++ function constants: unspecialized, wrong and unsupported types fail, naming the constant")
+    }
     let render = CppRender(then: then)
     isomer_metal_cpp_render_check(render.pixels, { context, failure in
         let render = Unmanaged<CppRender>.fromOpaque(context!).takeRetainedValue()

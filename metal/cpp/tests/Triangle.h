@@ -23,6 +23,12 @@ void isomer_metal_cpp_render_check(uint8_t *pixels, IsomerMetalCppRenderDone don
 /// autorelease pools, NS::SharedPtr. NULL where it holds, else what didn't.
 const char *isomer_metal_cpp_ownership_check(void);
 
+/// Checks function constants' failures through the headers: a function made
+/// without its constant's value makes no pipeline, and a value of the wrong
+/// or an unsupported type is an error, each naming the constant. NULL where
+/// they hold, else what didn't.
+const char *isomer_metal_cpp_function_constant_check(void);
+
 #ifdef __cplusplus
 }
 #endif

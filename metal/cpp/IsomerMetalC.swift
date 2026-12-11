@@ -303,6 +303,45 @@ public func isomer_mtl_library_new_function(_ handle: IsoObject, _ name: IsoObje
     cast(handle, (any MTLLibrary).self).makeFunction(name: string(name)).map { retained($0) }
 }
 
+@_cdecl("isomer_mtl_library_new_function_with_constants")
+public func isomer_mtl_library_new_function_with_constants(
+    _ handle: IsoObject, _ name: IsoObject, _ values: IsoObject, _ error: UnsafeMutablePointer<IsoObject?>?
+) -> IsoObject? {
+    do {
+        let function = try cast(handle, (any MTLLibrary).self).makeFunction(
+            name: string(name), constantValues: cast(values, MTLFunctionConstantValues.self))
+        return retained(function)
+    } catch let failure {
+        setError(error, failure)
+        return nil
+    }
+}
+
+private func constantValues(_ handle: IsoObject) -> MTLFunctionConstantValues { cast(handle, MTLFunctionConstantValues.self) }
+
+@_cdecl("isomer_mtl_function_constant_values_set_index")
+public func isomer_mtl_function_constant_values_set_index(_ handle: IsoObject, _ value: UnsafeRawPointer, _ type: UInt64, _ index: UInt64) {
+    constantValues(handle).setConstantValue(value, type: enumValue(Int64(type), MTLDataType.self), index: Int(index))
+}
+
+@_cdecl("isomer_mtl_function_constant_values_set_name")
+public func isomer_mtl_function_constant_values_set_name(_ handle: IsoObject, _ value: UnsafeRawPointer, _ type: UInt64, _ name: IsoObject) {
+    constantValues(handle).setConstantValue(value, type: enumValue(Int64(type), MTLDataType.self), withName: string(name))
+}
+
+@_cdecl("isomer_mtl_function_constant_values_set_range")
+public func isomer_mtl_function_constant_values_set_range(
+    _ handle: IsoObject, _ value: UnsafeRawPointer, _ type: UInt64, _ location: UInt64, _ length: UInt64
+) {
+    constantValues(handle).setConstantValues(
+        value, type: enumValue(Int64(type), MTLDataType.self), range: Int(location)..<Int(location + length))
+}
+
+@_cdecl("isomer_mtl_function_constant_values_reset")
+public func isomer_mtl_function_constant_values_reset(_ handle: IsoObject) {
+    constantValues(handle).reset()
+}
+
 // MARK: Command queues and buffers
 
 private func commandBuffer(_ handle: IsoObject) -> any MTLCommandBuffer { cast(handle, (any MTLCommandBuffer).self) }
@@ -310,6 +349,17 @@ private func commandBuffer(_ handle: IsoObject) -> any MTLCommandBuffer { cast(h
 @_cdecl("isomer_mtl_command_queue_command_buffer")
 public func isomer_mtl_command_queue_command_buffer(_ handle: IsoObject) -> IsoObject? {
     cast(handle, (any MTLCommandQueue).self).makeCommandBuffer().map { autoreleased($0) }
+}
+
+@_cdecl("isomer_mtl_command_queue_command_buffer_with_descriptor")
+public func isomer_mtl_command_queue_command_buffer_with_descriptor(_ handle: IsoObject, _ descriptor: IsoObject) -> IsoObject? {
+    cast(handle, (any MTLCommandQueue).self).makeCommandBuffer(descriptor: cast(descriptor, MTLCommandBufferDescriptor.self))
+        .map { autoreleased($0) }
+}
+
+@_cdecl("isomer_mtl_command_queue_command_buffer_with_unretained_references")
+public func isomer_mtl_command_queue_command_buffer_with_unretained_references(_ handle: IsoObject) -> IsoObject? {
+    cast(handle, (any MTLCommandQueue).self).makeCommandBufferWithUnretainedReferences().map { autoreleased($0) }
 }
 
 @_cdecl("isomer_mtl_command_buffer_render_command_encoder")
@@ -339,6 +389,8 @@ public func isomerMetalWaitFailure(_ buffer: any MTLCommandBuffer, until wanted:
     switch buffer.status {
     case .notEnqueued, .enqueued:
         return "MTL::CommandBuffer::\(name)() before commit(): commit the command buffer first"
+    // `commit()` marks a buffer scheduled before it returns, on every
+    // backend: a scheduled wait after commit always passes here.
     case let status where status.rawValue >= wanted.rawValue:
         return nil
     default:
@@ -667,6 +719,8 @@ public func isomer_mtl_descriptor_new(_ kind: Int32) -> IsoObject {
     case Int32(ISO_MTL_RENDER_PASS_COLOR_ATTACHMENT_DESCRIPTOR.rawValue): made = MTLRenderPassColorAttachmentDescriptor()
     case Int32(ISO_MTL_RENDER_PASS_DEPTH_ATTACHMENT_DESCRIPTOR.rawValue): made = MTLRenderPassDepthAttachmentDescriptor()
     case Int32(ISO_MTL_RENDER_PASS_STENCIL_ATTACHMENT_DESCRIPTOR.rawValue): made = MTLRenderPassStencilAttachmentDescriptor()
+    case Int32(ISO_MTL_COMMAND_BUFFER_DESCRIPTOR.rawValue): made = MTLCommandBufferDescriptor()
+    case Int32(ISO_MTL_FUNCTION_CONSTANT_VALUES.rawValue): made = MTLFunctionConstantValues()
     default: fatalError("Isomer's Metal: no descriptor of kind \(kind)")
     }
     return retained(made)
@@ -684,6 +738,7 @@ public func isomer_mtl_descriptor_copy(_ handle: IsoObject) -> IsoObject {
     switch object(handle) {
     case let descriptor as MTLTextureDescriptor: return retained(descriptor.copy() as AnyObject)
     case let descriptor as MTLStencilDescriptor: return retained(descriptor.copy() as AnyObject)
+    case let values as MTLFunctionConstantValues: return retained(values.copy() as AnyObject)
     default: fatalError("Isomer's Metal: \(type(of: object(handle))) can't be copied yet")
     }
 }
@@ -832,6 +887,8 @@ public func isomer_mtl_get_int(_ handle: IsoObject, _ property: Int32) -> Int64 
     case (ISO_MTL_RPA_LOAD_ACTION.rawValue, let o as MTLRenderPassAttachmentDescriptor): return raw(o.loadAction)
     case (ISO_MTL_RPA_STORE_ACTION.rawValue, let o as MTLRenderPassAttachmentDescriptor): return raw(o.storeAction)
     case (ISO_MTL_RPA_CLEAR_STENCIL.rawValue, let o as MTLRenderPassStencilAttachmentDescriptor): return Int64(o.clearStencil)
+    case (ISO_MTL_CBD_RETAINED_REFERENCES.rawValue, let o as MTLCommandBufferDescriptor): return o.retainedReferences ? 1 : 0
+    case (ISO_MTL_CBD_ERROR_OPTIONS.rawValue, let o as MTLCommandBufferDescriptor): return Int64(o.errorOptions.rawValue)
     default: noProperty(property, handle)
     }
 }
@@ -923,6 +980,9 @@ public func isomer_mtl_set_int(_ handle: IsoObject, _ property: Int32, _ value: 
     case (ISO_MTL_RPA_LOAD_ACTION.rawValue, let o as MTLRenderPassAttachmentDescriptor): o.loadAction = enumValue(value, MTLLoadAction.self)
     case (ISO_MTL_RPA_STORE_ACTION.rawValue, let o as MTLRenderPassAttachmentDescriptor): o.storeAction = enumValue(value, MTLStoreAction.self)
     case (ISO_MTL_RPA_CLEAR_STENCIL.rawValue, let o as MTLRenderPassStencilAttachmentDescriptor): o.clearStencil = UInt32(truncatingIfNeeded: value)
+    case (ISO_MTL_CBD_RETAINED_REFERENCES.rawValue, let o as MTLCommandBufferDescriptor): o.retainedReferences = bool
+    case (ISO_MTL_CBD_ERROR_OPTIONS.rawValue, let o as MTLCommandBufferDescriptor):
+        o.errorOptions = MTLCommandBufferErrorOption(rawValue: UInt(truncatingIfNeeded: value))
     default: noProperty(property, handle)
     }
 }
