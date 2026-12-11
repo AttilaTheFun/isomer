@@ -646,7 +646,10 @@ swift_ffi → partial → full):
   one SwiftUI card, and `examples/web/example_partial_webgpu_web_application` for the canvas mount.
 * **Android** — the `Isomer(modifier)` composable for Compose host apps,
   `IsomerFragment`/`IsomerView` for classic Views; package your
-  Swift with `isomer_android_library`. See
+  Swift with `isomer_android_library`. Your own host views (the composables
+  you register in `AppHostViews` for a `PlatformViewRepresentable`'s kind)
+  show under both; under `IsomerView` each sits over its GL surface, and a
+  `SurfaceView` among them (a map's, a video's) is ordered above it. See
   `examples/android/example_partial_compiled_android_application` for a normal Compose
   app embedding one SwiftUI card.
 
@@ -877,7 +880,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.3.0.isomer.2, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.1, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
