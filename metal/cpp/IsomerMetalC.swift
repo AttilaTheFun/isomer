@@ -4,8 +4,11 @@
 // Swift's own retain count, so `retain`/`release` are that object's, and
 // it goes when the last reference does, C's or Swift's.
 
+import Foundation
 import IsomerMetalC
+import IsomerSurfaceInput
 import Metal
+import QuartzCore
 import Synchronization
 
 // MARK: Handles
@@ -1105,5 +1108,229 @@ public func isomer_mtl_set_object(_ handle: IsoObject, _ property: Int32, _ valu
     case (ISO_MTL_RPA_RESOLVE_TEXTURE.rawValue, let o as MTLRenderPassAttachmentDescriptor):
         o.resolveTexture = optionalCast(value, (any MTLTexture).self)
     default: noProperty(property, handle)
+    }
+}
+
+// MARK: Drawables and layers (QuartzCore)
+
+@_cdecl("isomer_ca_metal_layer_create")
+public func isomer_ca_metal_layer_create() -> IsoObject {
+    retained(CAMetalLayer())
+}
+
+@_cdecl("isomer_ca_metal_layer_device")
+public func isomer_ca_metal_layer_device(_ layer: IsoObject) -> IsoObject? {
+    cast(layer, CAMetalLayer.self).device.map { unretained($0 as AnyObject) }
+}
+
+@_cdecl("isomer_ca_metal_layer_set_device")
+public func isomer_ca_metal_layer_set_device(_ layer: IsoObject, _ device: IsoObject?) {
+    cast(layer, CAMetalLayer.self).device = optionalCast(device, (any MTLDevice).self)
+}
+
+@_cdecl("isomer_ca_metal_layer_pixel_format")
+public func isomer_ca_metal_layer_pixel_format(_ layer: IsoObject) -> UInt64 {
+    UInt64(cast(layer, CAMetalLayer.self).pixelFormat.rawValue)
+}
+
+@_cdecl("isomer_ca_metal_layer_set_pixel_format")
+public func isomer_ca_metal_layer_set_pixel_format(_ layer: IsoObject, _ format: UInt64) {
+    guard let format = MTLPixelFormat(rawValue: UInt(format)) else {
+        fatalError("Isomer's Metal: \(format) is no MTLPixelFormat")
+    }
+    cast(layer, CAMetalLayer.self).pixelFormat = format
+}
+
+@_cdecl("isomer_ca_metal_layer_framebuffer_only")
+public func isomer_ca_metal_layer_framebuffer_only(_ layer: IsoObject) -> Bool {
+    cast(layer, CAMetalLayer.self).framebufferOnly
+}
+
+@_cdecl("isomer_ca_metal_layer_set_framebuffer_only")
+public func isomer_ca_metal_layer_set_framebuffer_only(_ layer: IsoObject, _ framebufferOnly: Bool) {
+    cast(layer, CAMetalLayer.self).framebufferOnly = framebufferOnly
+}
+
+@_cdecl("isomer_ca_metal_layer_drawable_size")
+public func isomer_ca_metal_layer_drawable_size(
+    _ layer: IsoObject, _ width: UnsafeMutablePointer<Double>?, _ height: UnsafeMutablePointer<Double>?
+) {
+    let size = cast(layer, CAMetalLayer.self).drawableSize
+    width?.pointee = Double(size.width)
+    height?.pointee = Double(size.height)
+}
+
+@_cdecl("isomer_ca_metal_layer_set_drawable_size")
+public func isomer_ca_metal_layer_set_drawable_size(_ layer: IsoObject, _ width: Double, _ height: Double) {
+    cast(layer, CAMetalLayer.self).drawableSize = CGSize(width: width, height: height)
+}
+
+@_cdecl("isomer_ca_metal_layer_next_drawable")
+public func isomer_ca_metal_layer_next_drawable(_ layer: IsoObject) -> IsoObject? {
+    cast(layer, CAMetalLayer.self).nextDrawable().map { autoreleased($0 as AnyObject) }
+}
+
+@_cdecl("isomer_ca_metal_drawable_texture")
+public func isomer_ca_metal_drawable_texture(_ drawable: IsoObject) -> IsoObject {
+    unretained(cast(drawable, (any CAMetalDrawable).self).texture as AnyObject)
+}
+
+@_cdecl("isomer_ca_metal_drawable_layer")
+public func isomer_ca_metal_drawable_layer(_ drawable: IsoObject) -> IsoObject {
+    unretained(cast(drawable, (any CAMetalDrawable).self).layer)
+}
+
+@_cdecl("isomer_mtl_drawable_present")
+public func isomer_mtl_drawable_present(_ drawable: IsoObject) {
+    cast(drawable, (any MTLDrawable).self).present()
+}
+
+@_cdecl("isomer_mtl_drawable_present_at_time")
+public func isomer_mtl_drawable_present_at_time(_ drawable: IsoObject, _ presentationTime: Double) {
+    cast(drawable, (any MTLDrawable).self).present(at: presentationTime)
+}
+
+@_cdecl("isomer_mtl_drawable_present_after_minimum_duration")
+public func isomer_mtl_drawable_present_after_minimum_duration(_ drawable: IsoObject, _ duration: Double) {
+    cast(drawable, (any MTLDrawable).self).present(afterMinimumDuration: duration)
+}
+
+@_cdecl("isomer_mtl_drawable_id")
+public func isomer_mtl_drawable_id(_ drawable: IsoObject) -> UInt64 {
+    UInt64(cast(drawable, (any MTLDrawable).self).drawableID)
+}
+
+@_cdecl("isomer_mtl_drawable_presented_time")
+public func isomer_mtl_drawable_presented_time(_ drawable: IsoObject) -> Double {
+    cast(drawable, (any MTLDrawable).self).presentedTime
+}
+
+@_cdecl("isomer_mtl_command_buffer_present_drawable")
+public func isomer_mtl_command_buffer_present_drawable(_ buffer: IsoObject, _ drawable: IsoObject) {
+    cast(buffer, (any MTLCommandBuffer).self).present(cast(drawable, (any MTLDrawable).self))
+}
+
+@_cdecl("isomer_mtl_command_buffer_present_drawable_at_time")
+public func isomer_mtl_command_buffer_present_drawable_at_time(
+    _ buffer: IsoObject, _ drawable: IsoObject, _ presentationTime: Double
+) {
+    cast(buffer, (any MTLCommandBuffer).self).present(cast(drawable, (any MTLDrawable).self), atTime: presentationTime)
+}
+
+@_cdecl("isomer_mtl_command_buffer_present_drawable_after_minimum_duration")
+public func isomer_mtl_command_buffer_present_drawable_after_minimum_duration(
+    _ buffer: IsoObject, _ drawable: IsoObject, _ duration: Double
+) {
+    cast(buffer, (any MTLCommandBuffer).self).present(
+        cast(drawable, (any MTLDrawable).self), afterMinimumDuration: duration)
+}
+
+// MARK: Isomer's own: surfaces, display links and input
+
+@_cdecl("isomer_metal_layer_for_surface")
+public func isomer_metal_layer_for_surface(_ surface: Int32) -> IsoObject {
+    let layer = CAMetalLayer()
+    layer._surface = surface
+    layer._refreshMetrics()
+    return retained(layer)
+}
+
+/// A C display link: CAMetalDisplayLink's updates to a C callback. It holds
+/// the link (whose delegate it is, weakly); going, it stops it.
+private final class CDisplayLink: NSObject, CAMetalDisplayLinkDelegate {
+    let link: CAMetalDisplayLink
+    let callback: IsoDisplayLinkCallback
+    let context: UnsafeMutableRawPointer?
+
+    init(layer: CAMetalLayer, callback: IsoDisplayLinkCallback, context: UnsafeMutableRawPointer?) {
+        link = CAMetalDisplayLink(metalLayer: layer)
+        self.callback = callback
+        self.context = context
+        super.init()
+        link.delegate = self
+        link.add(to: .main, forMode: .default)
+    }
+
+    deinit { link.invalidate() }
+
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        callback(context, unretained(update.drawable as AnyObject), update.targetTimestamp,
+                 update.targetPresentationTimestamp)
+    }
+}
+
+@_cdecl("isomer_display_link_create")
+public func isomer_display_link_create(
+    _ layer: IsoObject?, _ callback: IsoDisplayLinkCallback?, _ context: UnsafeMutableRawPointer?
+) -> IsoObject? {
+    guard let layer, let callback else { return nil }
+    return retained(CDisplayLink(layer: cast(layer, CAMetalLayer.self), callback: callback, context: context))
+}
+
+@_cdecl("isomer_display_link_set_paused")
+public func isomer_display_link_set_paused(_ link: IsoObject, _ paused: Bool) {
+    cast(link, CDisplayLink.self).link.isPaused = paused
+}
+
+@_cdecl("isomer_display_link_set_preferred_frame_rate")
+public func isomer_display_link_set_preferred_frame_rate(_ link: IsoObject, _ maximum: Float) {
+    cast(link, CDisplayLink.self).link.preferredFrameRateRange = CAFrameRateRange(minimum: 0, maximum: maximum)
+}
+
+@_cdecl("isomer_display_link_invalidate")
+public func isomer_display_link_invalidate(_ link: IsoObject) {
+    cast(link, CDisplayLink.self).link.invalidate()
+}
+
+/// A C handler's context, released (its `release`) when the handler that
+/// holds it goes.
+private final class CHandlerContext {
+    let context: UnsafeMutableRawPointer?
+    let release: IsoSurfaceEventRelease?
+
+    init(context: UnsafeMutableRawPointer?, release: IsoSurfaceEventRelease?) {
+        self.context = context
+        self.release = release
+    }
+
+    deinit { release?(context) }
+}
+
+@_cdecl("isomer_surface_set_event_handler")
+public func isomer_surface_set_event_handler(
+    _ surface: Int32, _ callback: IsoSurfaceEventCallback?, _ context: UnsafeMutableRawPointer?,
+    _ release: IsoSurfaceEventRelease?
+) {
+    guard let callback else {
+        IsomerSurfaceInput.setHandler(surface: surface, nil)
+        return
+    }
+    // The context goes with the closure: when the handler is replaced or
+    // removed (its surface too), once no call of it is running.
+    let owner = CHandlerContext(context: context, release: release)
+    IsomerSurfaceInput.setHandler(surface: surface) { event in
+        let context = owner.context
+        var c = IsoSurfaceEvent()
+        switch event {
+        case .pointer(let phase, let id, let x, let y, let kind, let buttons, let pressure, let modifiers, let coalesced):
+            c.kind = Int32(ISO_SURFACE_EVENT_POINTER.rawValue)
+            c.phase = phase.rawValue
+            c.id = id
+            c.x = x
+            c.y = y
+            c.pointerKind = kind.rawValue
+            c.buttons = buttons
+            c.pressure = pressure
+            c.modifiers = modifiers.rawValue
+            c.coalesced = coalesced
+        case .wheel(let deltaX, let deltaY, let x, let y, let modifiers):
+            c.kind = Int32(ISO_SURFACE_EVENT_WHEEL.rawValue)
+            c.deltaX = deltaX
+            c.deltaY = deltaY
+            c.x = x
+            c.y = y
+            c.modifiers = modifiers.rawValue
+        }
+        withUnsafePointer(to: &c) { callback(context, $0) }
     }
 }

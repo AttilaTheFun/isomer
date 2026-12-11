@@ -68,6 +68,8 @@ public enum IsomerSurfaceInput {
 
     /// A host's event for `surface`: to its handler, if any (main thread).
     public static func deliver(_ event: IsomerSurfaceEvent, surface: Int32) {
-        handlers[surface]?(event)
+        // Held for the call: a handler may replace or remove itself.
+        guard let handler = handlers[surface] else { return }
+        handler(event)
     }
 }

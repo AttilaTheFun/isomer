@@ -137,6 +137,15 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
     },
     /** Drawables refused because they were used after their frame's task. */
     get staleDrawables() { return executor.staleDrawables; },
+    /** How many times a surface's drawables were presented. */
+    presents(surface) { return executor.surfaces.get(surface)?.presents ?? 0; },
+    /** For a check: a pixel (drawable pixels) of the next drawable presented
+     *  on `surface`, as [r, g, b, a], or null. */
+    probePresented(surface, x, y) {
+      const entry = executor.surfaces.get(surface);
+      if (!entry) return Promise.resolve(null);
+      return new Promise((resolve) => entry.probes.push({ x, y, resolve }));
+    },
     device,
   };
   return host;
@@ -191,6 +200,7 @@ class Executor {
     const context = canvas.getContext("webgpu");
     const entry = {
       canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null, appSized: false, drawables: [],
+      presents: 0, probes: [],
     };
     this.surfaces.set(id, entry);
     this.watchSurface(id, entry);
@@ -276,6 +286,20 @@ class Executor {
       },
       destroy() { texture?.destroy(); },
     };
+  }
+
+  /** A pixel of a presented drawable, for a check: copied out after the
+   *  frame's commands, as [r, g, b, a] (0-255), or null. */
+  readProbe({ object, x, y, resolve }) {
+    const buffer = this.device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = this.device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: object.texture, origin: { x, y } }, { buffer, bytesPerRow: 256 }, [1, 1]);
+    this.queue.submit([encoder.finish()]);
+    buffer.mapAsync(GPUMapMode.READ).then(() => {
+      const [a, b, c, d] = new Uint8Array(buffer.getMappedRange(0, 4));
+      buffer.destroy();
+      resolve(object.texture.format.startsWith("bgra") ? [c, b, a, d] : [a, b, c, d]);
+    }).catch(() => resolve(null));
   }
 
   /** `work` once the current task has ended (a message's task follows it). */
@@ -442,7 +466,7 @@ class Executor {
 
   perform(bytes, token) {
     const reader = new Reader(bytes);
-    const frame = { encoder: null, pass: null, kind: null, state: null, reads: [], bindGroups: new Map(), gridOffset: 0 };
+    const frame = { encoder: null, pass: null, kind: null, state: null, reads: [], probes: [], bindGroups: new Map(), gridOffset: 0 };
     this.device.pushErrorScope("validation");
     while (!reader.done) {
       const opcode = reader.uint();
@@ -460,6 +484,7 @@ class Executor {
       for (const read of frame.reads) staging.push(this.encodeRead(frame.encoder, read));
     }
     if (frame.encoder) this.queue.submit([frame.encoder.finish()]);
+    for (const probe of frame.probes) this.readProbe(probe);
     this.device.popErrorScope().then((error) => { if (error) this.warn(error.message); });
     if (!token) return;
     const done = staging.length
@@ -911,8 +936,19 @@ class Executor {
       this.objects.set(id, object);
       surface.drawables.push([id, object]);
     },
-    // present: the browser presents the canvas when the task ends.
-    71(r) { r.int(); r.int(); },
+    // present: the browser presents the canvas when the task ends. Counted,
+    // and a pixel of what is presented read back where a check asked
+    // (probePresented), after the frame's commands.
+    71(r, frame) {
+      const surfaceID = r.int(), id = r.int();
+      const surface = this.surfaces.get(surfaceID);
+      if (!surface) return;
+      surface.presents += 1;
+      const object = this.objects.get(id);
+      const probe = surface.probes.shift();
+      if (probe && object?.texture) frame.probes.push({ ...probe, object });
+      else if (probe) probe.resolve(null);
+    },
   };
 
   // MARK: Pipelines and bindings

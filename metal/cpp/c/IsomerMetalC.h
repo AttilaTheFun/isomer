@@ -342,6 +342,99 @@ void isomer_mtl_set_double(IsoObject object, int property, double value);
 IsoObject isomer_mtl_get_object(IsoObject object, int property);
 void isomer_mtl_set_object(IsoObject object, int property, IsoObject value);
 
+// MARK: Drawables and layers (QuartzCore: CA::MetalLayer, CA::MetalDrawable)
+
+/// A layer with no surface (+1): it gives no drawables until bound to one
+/// (`isomer_metal_layer_for_surface` makes bound ones).
+IsoObject isomer_ca_metal_layer_create(void);
+/// Owned by the layer (+0).
+IsoObject isomer_ca_metal_layer_device(IsoObject layer);
+void isomer_ca_metal_layer_set_device(IsoObject layer, IsoObject device);
+uint64_t isomer_ca_metal_layer_pixel_format(IsoObject layer);
+void isomer_ca_metal_layer_set_pixel_format(IsoObject layer, uint64_t format);
+bool isomer_ca_metal_layer_framebuffer_only(IsoObject layer);
+void isomer_ca_metal_layer_set_framebuffer_only(IsoObject layer, bool framebufferOnly);
+void isomer_ca_metal_layer_drawable_size(IsoObject layer, double *width, double *height);
+void isomer_ca_metal_layer_set_drawable_size(IsoObject layer, double width, double height);
+/// The surface's next drawable (autoreleased), or NULL at once when none is
+/// free (it never waits: docs/metal_surfaces.md).
+IsoObject isomer_ca_metal_layer_next_drawable(IsoObject layer);
+/// Owned by the drawable (+0).
+IsoObject isomer_ca_metal_drawable_texture(IsoObject drawable);
+IsoObject isomer_ca_metal_drawable_layer(IsoObject drawable);
+
+/// MTL::Drawable: presented by a command buffer, or by itself (a command
+/// buffer of its own). A present at or after a time is shown with the next
+/// display frame, as every present is (docs/metal_surfaces.md).
+void isomer_mtl_drawable_present(IsoObject drawable);
+void isomer_mtl_drawable_present_at_time(IsoObject drawable, double presentationTime);
+void isomer_mtl_drawable_present_after_minimum_duration(IsoObject drawable, double duration);
+uint64_t isomer_mtl_drawable_id(IsoObject drawable);
+/// When it was presented, on CACurrentMediaTime's clock (0 until then).
+double isomer_mtl_drawable_presented_time(IsoObject drawable);
+/// Before the buffer is committed; after, it is refused (and logged).
+void isomer_mtl_command_buffer_present_drawable(IsoObject buffer, IsoObject drawable);
+void isomer_mtl_command_buffer_present_drawable_at_time(IsoObject buffer, IsoObject drawable,
+                                                        double presentationTime);
+void isomer_mtl_command_buffer_present_drawable_after_minimum_duration(IsoObject buffer, IsoObject drawable,
+                                                                       double duration);
+
+// MARK: Isomer's own: surfaces, display links and input
+//
+// metal-cpp has no display link or input: these are Isomer's, for C and
+// C++ that draws outside SwiftUI (include/Isomer/IsomerSurface.hpp wraps
+// them). Called and calling back on the main thread.
+
+/// A layer bound to the host's surface `surface` (+1): a page's canvas
+/// (1, or what `metalHost.addSurface` numbered), an Android view's.
+IsoObject isomer_metal_layer_for_surface(int32_t surface);
+
+/// A display frame: render into `drawable` (+0, valid during the call;
+/// retain it to keep it) and present it. Timestamps in seconds, on
+/// CACurrentMediaTime's clock.
+typedef void (*IsoDisplayLinkCallback)(void *context, IsoObject drawable, double targetTimestamp,
+                                       double targetPresentationTimestamp);
+/// A display link of `layer`, started (+1): `callback` once a display frame
+/// a drawable is free for. Released, or invalidated, it stops. NULL for a
+/// NULL `callback` (or layer).
+IsoObject isomer_display_link_create(IsoObject layer, IsoDisplayLinkCallback callback, void *context);
+void isomer_display_link_set_paused(IsoObject link, bool paused);
+/// At most `maximum` frames a second (0: the display's rate).
+void isomer_display_link_set_preferred_frame_rate(IsoObject link, float maximum);
+/// Stops it for good; its callback isn't called again.
+void isomer_display_link_invalidate(IsoObject link);
+
+typedef enum IsoSurfaceEventKind {
+    ISO_SURFACE_EVENT_POINTER = 0,
+    ISO_SURFACE_EVENT_WHEEL = 1,
+} IsoSurfaceEventKind;
+
+/// A surface's input event (IsomerSurfaceInput's): locations in points from
+/// its top left.
+typedef struct IsoSurfaceEvent {
+    int32_t kind;          // IsoSurfaceEventKind
+    int32_t phase;         // pointer: 0 began, 1 moved, 2 ended, 3 cancelled
+    int32_t id;            // pointer: the same from began to ended
+    int32_t pointerKind;   // pointer: 0 mouse, 1 touch, 2 pen
+    int32_t buttons;       // pointer: a mouse's held buttons (1, 2, 4)
+    int32_t modifiers;     // 1 shift, 2 control, 4 option, 8 command
+    int32_t coalesced;     // pointer: how many moves this one stands for
+    double x, y;
+    double pressure;       // pointer: 0 to 1
+    double deltaX, deltaY; // wheel: points (a pinch is a wheel with control)
+} IsoSurfaceEvent;
+
+typedef void (*IsoSurfaceEventCallback)(void *context, const IsoSurfaceEvent *event);
+/// Called once a handler's `context` is no longer used: the handler was
+/// replaced or removed, or its surface was (removeSurface).
+typedef void (*IsoSurfaceEventRelease)(void *context);
+/// Sets `surface`'s input handler (NULL `callback`: none). The host takes
+/// the surface's input only while it has one. `release` (may be NULL) is
+/// called with `context` when the handler goes, also from inside the
+/// handler's own call (after it returns).
+void isomer_surface_set_event_handler(int32_t surface, IsoSurfaceEventCallback callback, void *context,
+                                      IsoSurfaceEventRelease release);
+
 #ifdef __cplusplus
 }
 #endif

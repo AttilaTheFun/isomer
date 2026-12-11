@@ -25,8 +25,8 @@ SwiftUI's `MetalView` is a separate path: it draws inside a SwiftUI scene.
   `IsomerSurfaceInput.setHandler(surface:_:)`. It isn't Metal's: a GL or
   software renderer can use it too.
 
-The web is the first host. Android's (a view of its own) and metal-cpp's
-`CA::MetalLayer` follow.
+The web is the first host; Android's (a view of its own) follows. C++ written
+against metal-cpp gets the same through `CA::MetalLayer` ("From C++").
 
 ## On the web
 
@@ -86,6 +86,50 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
   how many each stands for. A trackpad's pinch is a wheel with `.control`
   held.
 
+## From C++
+
+metal-cpp's `CA::MetalLayer` and `CA::MetalDrawable` (`QuartzCore/QuartzCore.hpp`)
+are QuartzCore's layer and drawable. metal-cpp has no display link or input, so
+Isomer's own header binds and drives them (`Isomer/IsomerSurface.hpp`):
+
+```cpp
+#include <Isomer/IsomerSurface.hpp>
+
+CA::MetalLayer *layer = Isomer::layerForSurface(1);   // +1
+layer->setDevice(device);
+Isomer::DisplayLink link(layer, [&](CA::MetalDrawable *drawable, double target, double present) {
+    // render into drawable->texture(), then
+    // commandBuffer->presentDrawable(drawable); commandBuffer->commit();
+});
+Isomer::setSurfaceEventHandler(1, [&](const IsoSurfaceEvent &event) { /* … */ });
+```
+
+The link calls its function once a display frame on the main thread, as
+`CAMetalDisplayLink` does, until it is destroyed or invalidated;
+`setPaused` and `setPreferredFrameRate` are the Swift link's `isPaused` and
+`preferredFrameRateRange.maximum`. Everything in "On the web" holds for it.
+
+- A link may be destroyed, and a handler replaced or removed, from inside
+  its own call (a link that resets itself when done, a handler that removes
+  itself on a pointer's end): what runs lives until it returns.
+- The host owns a handler once it is set, and lets it go when it is
+  replaced or removed, or when its surface is (`removeSurface`).
+
+## Presenting
+
+A drawable is presented by a command buffer (`present(_:)`, metal-cpp's
+`presentDrawable`) before it is committed, or by itself (`present()`: a
+command buffer of its own, after the work already committed). A present on a
+buffer already committed is refused, with a log, as Apple's raises.
+`presentedTime` is when its command buffer completed, on
+`CACurrentMediaTime()`'s clock, and its presented handlers run then.
+
+Every present is shown with the next display frame (on the web when the
+frame's task ends, on OpenGL ES when the window swaps), so the `atTime:` and
+`afterMinimumDuration:` forms present then, whatever time they ask for. On
+the web a canvas shows what was drawn into its current texture whether or
+not it is presented; elsewhere, only what is presented is shown.
+
 ## Where it differs from Apple's
 
 - **`nextDrawable()` never waits.** Apple's waits up to a second for a
@@ -116,6 +160,15 @@ with the bundle and the reactor):
   burst of them when it's shown again, and frames at the display's rate
   after;
 - `removeSurface` taking the surface's input handler away.
+- C++ on a second canvas: a `CA::MetalLayer` bound to it, an `Isomer::DisplayLink`'s
+  frames drawn and presented (a pixel of the presented drawable read back:
+  the triangle's colour, and the clear colour around it), and a pointer
+  press through `Isomer::setSurfaceEventHandler`;
+- presenting before commit, by the drawable's own `present()`, and after
+  commit (refused): the page's present count and each drawable's
+  `presentedTime`;
+- a handler removed from inside itself, a link destroyed in its own frame,
+  and a handler released with its surface.
 
 `//metal/quartz_core/tests` checks the frame rate pacing with a fake
 clock: 30 a second at 60, 75, 120 and 144 Hz, 60 at 144 Hz, none skipped

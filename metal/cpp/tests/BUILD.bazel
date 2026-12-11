@@ -30,6 +30,27 @@ swift_interop_hint(
     module_name = "MetalCppCheck",
 )
 
+# metal-cpp's CA::MetalLayer and Isomer's display link and input, from C++:
+# run on the web by //metal/tests/surface_web's check.
+cc_library(
+    name = "surface_triangle",
+    srcs = ["SurfaceTriangle.cpp"],
+    hdrs = ["SurfaceTriangle.h"],
+    aspect_hints = [":surface_triangle_swift"],
+    copts = ["-std=c++17"] + select({
+        "@platforms//os:wasi": ["-fno-exceptions"],
+        "//conditions:default": [],
+    }),
+    tags = ["manual"],
+    visibility = ["//metal/tests/surface_web:__pkg__"],
+    deps = ["//metal/cpp:metal_cpp"],
+)
+
+swift_interop_hint(
+    name = "surface_triangle_swift",
+    module_name = "MetalCppSurfaceCheck",
+)
+
 swift_binary(
     name = "gles_metal_cpp_check",
     srcs = [

@@ -48,6 +48,8 @@ open class CAMetalLayer: CALayer {
 
     public override init() {
         super.init()
+        // Drawables' presentedTime, on this module's clock.
+        _isomerMediaTime = CACurrentMediaTime
     }
 
     open var drawableSize: CGSize {
