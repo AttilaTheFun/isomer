@@ -16,6 +16,34 @@ final class NavigationState {
         var presenter: String? = nil
         var presentedItem: AnyHashable? = nil
         var onPop: (() -> Void)? = nil
+        /// A number of its own, for a screen pushed with neither a value nor
+        /// a presenter (a destination link): what identifies it while it
+        /// stays on the stack.
+        var serial: Int = Entry.nextSerial()
+
+        nonisolated(unsafe) private static var serials = 0
+        private static func nextSerial() -> Int {
+            serials &+= 1
+            return serials
+        }
+
+        /// What identifies this screen at its place in the path: its value,
+        /// the modifier that presented it and its item, or its own number.
+        var levelKey: String {
+            if let value { return "v\(value.hashValue)" }
+            if let presenter { return "p\(presenter)|\(presentedItem.map { "\($0.hashValue)" } ?? "")" }
+            return "e\(serial)"
+        }
+    }
+
+    /// Each level's key, the root's first: the path to it, so a screen
+    /// replaced at the same depth (a path set anew) has a key of its own,
+    /// and its saved state (a host's scroll positions, fields) isn't the
+    /// last one's.
+    var levelKeys: [String] {
+        var keys = ["root"]
+        for entry in stack { keys.append(keys[keys.count - 1] + "/" + entry.levelKey) }
+        return keys
     }
 
     var stack: [Entry] = []
@@ -693,6 +721,9 @@ extension NavigationStack {
             "title": nav.currentTitle,
                 "subtitle": nav.currentSubtitle,
             "depth": "\(nav.stack.count)",
+            // Each level's key (the path to it), the root's first, separated
+            // by U+001E: what a host keys each level's saved state by.
+            "levelKeys": nav.levelKeys.joined(separator: "\u{1E}"),
             // `.navigationBarBackButtonHidden`: the host's bar shows no Back.
             "backHidden": nav.backButtonHidden ? "1" : "0",
             // `.toolbarVisibility(_:for: .navigationBar)`: "hidden" (no bar,

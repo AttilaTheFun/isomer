@@ -1,6 +1,7 @@
 // What an embedded SwiftUI scene keeps when its Android host rebuilds its
 // view (N18, step 0): a @State counter, a navigation stack pushed deep, a
-// long list's scroll position, and a host view (its creations counted by
+// long list's scroll position (each level's own: a screen replaced at the
+// same depth starts at its top), and a host view (its creations counted by
 // the host, shown inside it). The activity handles uiMode itself, as many
 // apps do: the scheme line shows SwiftUI's colorScheme following the system
 // all the same (N21). The host app (kotlin/) switches tabs with
@@ -42,9 +43,16 @@ struct ProbeRoot: View {
                 }
             }
             .navigationDestination(for: Int.self) { level in
-                VStack(spacing: 12) {
+                // A screen of its own at each level: "replace" puts another
+                // screen in its place at the same depth (a path set anew),
+                // which starts at its own top, not at this one's scroll.
+                List {
                     Text("level \(level)")
                     NavigationLink("deeper", value: level + 1)
+                    Button("replace") { path[path.count - 1] = level + 100 }
+                    ForEach(0..<100, id: \.self) { row in
+                        Text("level \(level) row \(row)")
+                    }
                 }
             }
         }

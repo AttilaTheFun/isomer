@@ -675,6 +675,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDragPrediction()
     checkBackButtonHidden(mock)
     checkToolbarVisibility(mock)
+    checkNavigationLevelKeys(mock)
     checkPathInFrame(mock)
     checkGesturePriorities(mock)
 }
@@ -876,6 +877,41 @@ func checkBackButtonHidden(_ previous: MockRenderer) {
     let drawn = HostFrame(drawing.lastTree!)
     expect(drawn.shows("Screen 1"), "the pushed screen shows")
     expect(flatNavbarParam(drawn.root, "back") == "0", "the drawn bar has no Back")
+}
+
+// MARK: Navigation level keys
+
+/// A stack bound to a path of values.
+struct LevelKeysScreen: View {
+    let path: [Int]
+
+    var body: some View {
+        NavigationStack(path: .constant(path)) {
+            Text("Root body")
+                .navigationDestination(for: Int.self) { value in Text("Screen \(value)") }
+        }
+    }
+}
+
+/// The keys a host keys each level's saved state by: the path to it, so a
+/// screen replaced at the same depth has a key of its own, and the same
+/// path the same keys.
+@MainActor
+func checkNavigationLevelKeys(_ previous: MockRenderer) {
+    func keys(_ path: [Int]) -> [String] {
+        Runtime.shared.installRootView { LevelKeysScreen(path: path) }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return (findParam(lastFlatTree(previous), key: "levelKeys") ?? "").split(separator: "\u{1E}").map(String.init)
+    }
+    let root = keys([])
+    expect(root == ["root"], "a root alone is one level (got \(root))")
+    let one = keys([1])
+    let two = keys([2])
+    expect(one.count == 2 && two.count == 2 && one[0] == "root", "a pushed screen adds a level (got \(one))")
+    expect(one[1] != two[1], "a screen replaced at the same depth has a key of its own")
+    expect(keys([1]) == one, "the same path, the same keys")
+    let deeper = keys([1, 3])
+    expect(deeper.count == 3 && Array(deeper.prefix(2)) == one, "a deeper level keeps the keys above it (got \(deeper))")
 }
 
 // MARK: toolbarVisibility
