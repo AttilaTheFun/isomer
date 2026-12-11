@@ -202,6 +202,65 @@ final class GeneratorTests: XCTestCase {
         XCTAssertTrue(kotlin.contains("external fun counterInvokeRaw(handle: Long, ordinal: Int, args: ByteArray): ByteArray"))
     }
 
+    /// Every list type an interface a consumer implements may take or return
+    /// ([Int], [Int32], [Double], [Bool], [String]): a Kotlin List of its
+    /// element in the contract, and each item checked as it is decoded (the
+    /// blob's Int is a Long, its Int32 an Int), so no list arrives as a Long.
+    func testKotlinInterfaceListsOfEveryElementType() throws {
+        let lists: [(swift: String, kotlin: String)] = [
+            ("[Int]", "Long"), ("[Int32]", "Int"), ("[Double]", "Double"), ("[Bool]", "Boolean"), ("[String]", "String"),
+        ]
+        let source = FFIInterface(
+            name: "Source",
+            methods: lists.enumerated().map { index, list in
+                FFIMethod(
+                    name: "echo\(index)",
+                    parameters: [FFIParameter(label: "values", type: list.swift)],
+                    returnType: list.swift)
+            })
+        // Passed into Swift as a parameter: consumers implement it.
+        let module = FFIModule(
+            functions: [
+                FFIFunction(name: "use", parameters: [FFIParameter(label: "source", type: "Source")], returnType: "Int")
+            ],
+            interfaces: [source],
+            sourceModules: ["Lists"])
+        let generator = Generator(module: module)
+        try generator.validate()
+        let kotlin = try generator.artifact(
+            kind: .kotlin, moduleName: "Lists", javaPackage: "dev.example.lists", javaClass: "Lists", libraryName: "lists")
+        for (index, list) in lists.enumerated() {
+            // The contract.
+            XCTAssertTrue(
+                kotlin.contains("fun echo\(index)(values: List<\(list.kotlin)>): List<\(list.kotlin)>"),
+                "\(list.swift) in the contract")
+            // Swift's call into a consumer's implementation: the argument.
+            XCTAssertTrue(
+                kotlin.contains(
+                    "val a0 = (swiftffi.BridgeBlob.decodeValue(r) as swiftffi.BridgeList).items.map { it as \(list.kotlin) }"),
+                "\(list.swift) as a consumer's argument")
+        }
+        // A Swift-owned instance's answer, decoded the same way.
+        XCTAssertTrue(kotlin.contains("return (decoded as swiftffi.BridgeList).items.map { it as Long }"))
+        XCTAssertFalse(kotlin.contains("values: Long"), "no list typed as a Long")
+    }
+
+    /// A list of a type the bridge doesn't carry is refused by the generator,
+    /// not emitted as something that fails at run time.
+    func testValidateRejectsAListOfAnUnsupportedElement() {
+        let module = FFIModule(
+            functions: [
+                FFIFunction(name: "use", parameters: [FFIParameter(label: "source", type: "Source")], returnType: "Int")
+            ],
+            interfaces: [
+                FFIInterface(name: "Source", methods: [
+                    FFIMethod(name: "nested", parameters: [FFIParameter(label: "values", type: "[[Int]]")], returnType: "Int")
+                ])
+            ],
+            sourceModules: ["Lists"])
+        XCTAssertThrowsError(try Generator(module: module).validate())
+    }
+
     func testJNIAdapterExportsJavaSymbols() throws {
         let adapter = try Generator(module: module).artifact(
             kind: .jniAdapter, moduleName: "Greeter",

@@ -19,8 +19,19 @@ _android.ndk(
     version = "r30",
 )
 
-bazel_dep(name = "rules_android", version = "0.6.0")
+bazel_dep(name = "rules_android", version = "0.7.3")
 single_version_override(
     module_name = "rules_android",
-    version = "0.6.0",
+    version = "0.7.3",
+)
+
+bazel_dep(name = "rules_jvm_external", version = "7.1")
+_maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+_maven.install(
+    name = "rules_android_maven",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["rules_android"],
+    lock_file = "@isomer//:rules_android_maven_install.json",
+    repositories = ["https://maven.google.com", "https://repo1.maven.org/maven2"],
+    use_starlark_android_rules = True,
 )

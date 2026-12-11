@@ -1,0 +1,13 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# CoreLocation over a provider the test installs: one fix, shared continuous
+# updates and distance filters, the authorization prompt, denial, no provider,
+# an app's own provider.
+swift_test(
+    name = "core_location_test",
+    srcs = ["CoreLocationTests.swift"],
+    deps = [
+        "//frameworks/core_location",
+        "//shared/isomer_core_location",
+    ],
+)

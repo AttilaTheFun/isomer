@@ -7,5 +7,5 @@ load("@isomer//swift_ffi/rules:kt_swift_library.bzl", _kt_swift_library = "kt_sw
 
 MIN_SDK_VERSION = 23
 I18N = True
-RULES_ANDROID = "0.6.0"
+RULES_ANDROID = "0.7.3"
 kt_swift_library = _kt_swift_library
