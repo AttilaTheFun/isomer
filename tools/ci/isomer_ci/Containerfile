@@ -1,0 +1,36 @@
+# isomer's CI image on Nimbus' runners (`[self-hosted, isomer-ci]`, arm64):
+# the project's agent image, pinned by digest as build.yml pins it, with
+# what Rosetta needs to run Android's x86_64 tools (the NDK's clang, aapt2):
+# glibc, libstdc++ and zlib for amd64; and the rest tools/ci/job_tools.sh
+# asks for, and what tools/ci/container_build.sh installs before the Linux
+# and web tests (Xvfb, NSS, Mesa's drivers and Chrome's libraries), so that
+# neither installs anything here and a job needs no Ubuntu archive: OpenGL
+# ES's headers (pkg-config's glesv2, for the Linux apps), jq, file, sudo,
+# zstd and xz; xvfb, libnss3 and the rest of container_build.sh's list.
+# Built and pushed to ghcr.io/attilathefun/isomer-ci by
+# .github/workflows/isomer_ci_image.yml (a push to main that changes this
+# file, or by hand); Nimbus runs isomer-ci's jobs in it, by digest.
+FROM ghcr.io/attilathefun/visor-agent@sha256:849dcf6aeb16119e3b769b4f0c410b93ac58ed1e3b3ef2801f7534def3fbaaf0
+
+# amd64 beside arm64: Ubuntu's arm64 packages are on ports.ubuntu.com, its
+# amd64 ones on archive.ubuntu.com and security.ubuntu.com. Each step is
+# skipped where the base has it already.
+RUN set -eux; \
+    dpkg --add-architecture amd64; \
+    grep -q '^Architectures: arm64' /etc/apt/sources.list.d/ubuntu.sources || \
+        sed -i 's/^Types: deb$/Types: deb\nArchitectures: arm64/' /etc/apt/sources.list.d/ubuntu.sources; \
+    [ -f /etc/apt/sources.list.d/ubuntu-amd64.sources ] || printf '%s\n' \
+        'Types: deb' 'URIs: http://archive.ubuntu.com/ubuntu/' 'Suites: noble noble-updates' 'Components: main' \
+        'Architectures: amd64' 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' '' \
+        'Types: deb' 'URIs: http://security.ubuntu.com/ubuntu/' 'Suites: noble-security' 'Components: main' \
+        'Architectures: amd64' 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+        > /etc/apt/sources.list.d/ubuntu-amd64.sources; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends libc6:amd64 libstdc++6:amd64 zlib1g:amd64 \
+        libgles-dev jq file sudo zstd xz-utils \
+        xvfb libnss3 libgl1-mesa-dri libegl-mesa0 libasound2t64 libxkbcommon0 libxcomposite1 libxdamage1 \
+        libxrandr2 libpango-1.0-0 libcairo2 libcups2t64 libdrm2 fonts-dejavu-core; \
+    rm -rf /var/lib/apt/lists/*
+
+LABEL org.opencontainers.image.source="https://github.com/AttilaTheFun/isomer" \
+      org.opencontainers.image.description="isomer's CI image on Nimbus' runners: the agent image with amd64 glibc, libstdc++ and zlib for Rosetta, and what tools/ci/job_tools.sh asks for."

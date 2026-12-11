@@ -7,6 +7,7 @@ import IsomerFFI
 import IsomerMetalWeb
 import Metal
 import MetalChecks
+import QuartzCore
 import MetalCppCheck
 
 @ExportedInterface
@@ -68,13 +69,13 @@ private func runCppChecks(then: @escaping () -> Void) {
 /// A frame to the page's canvas (surface 1): cleared to a color the page
 /// reads back.
 private func checkDrawable(_ device: any MTLDevice, _ queue: any MTLCommandQueue) {
-    let layer = IsomerMetalLayer()
+    let layer = IsomerMetalLayer(surface: 1)
     layer.device = device
     guard let drawable = layer.nextDrawable() else {
         metalCheckReport("FAIL drawable: none")
         return
     }
-    metalCheckExpect(drawable.texture.width == layer.drawableSize.width, "drawable: the canvas's size")
+    metalCheckExpect(drawable.texture.width == Int(layer.drawableSize.width), "drawable: the canvas's size")
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = drawable.texture
     pass.colorAttachments[0].loadAction = .clear

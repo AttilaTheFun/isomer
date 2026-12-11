@@ -880,7 +880,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.3.0.isomer.2, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.1, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
