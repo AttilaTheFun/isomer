@@ -646,7 +646,10 @@ swift_ffi → partial → full):
   one SwiftUI card, and `examples/web/example_partial_webgpu_web_application` for the canvas mount.
 * **Android** — the `Isomer(modifier)` composable for Compose host apps,
   `IsomerFragment`/`IsomerView` for classic Views; package your
-  Swift with `isomer_android_library`. See
+  Swift with `isomer_android_library`. Your own host views (the composables
+  you register in `AppHostViews` for a `PlatformViewRepresentable`'s kind)
+  show under both; under `IsomerView` each sits over its GL surface, and a
+  `SurfaceView` among them (a map's, a video's) is ordered above it. See
   `examples/android/example_partial_compiled_android_application` for a normal Compose
   app embedding one SwiftUI card.
 
