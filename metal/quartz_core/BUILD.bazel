@@ -1,0 +1,30 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
+
+package(default_visibility = ["//visibility:public"])
+
+# QuartzCore off Apple's platforms, a strict subset of Apple's: CAMetalLayer,
+# CAMetalDrawable and CAMetalDisplayLink over Isomer's Metal, for code that
+# draws with Metal outside SwiftUI (docs/metal_surfaces.md). A platform's
+# host binds a layer to a surface (a canvas, an Android view) and drives its
+# frames through the module's package-level display registry.
+swift_library(
+    name = "quartz_core",
+    package_name = "isomer",
+    srcs = glob(["*.swift"]),
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "QuartzCore",
+    # Apple platforms have the real one; this one would shadow it.
+    target_compatible_with = select({
+        "@platforms//os:macos": ["@platforms//:incompatible"],
+        "@platforms//os:ios": ["@platforms//:incompatible"],
+        "@platforms//os:tvos": ["@platforms//:incompatible"],
+        "@platforms//os:watchos": ["@platforms//:incompatible"],
+        "@platforms//os:visionos": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)

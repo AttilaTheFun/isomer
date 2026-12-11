@@ -133,6 +133,7 @@ swift_library(
         ":swift_ui",
         "//metal/isomer_metal",
         "//metal/metal",
+        "//metal/quartz_core",
         "//metal/web",
         "//swift_ffi/swift_ffi",
         "//:isomer_foundation",
