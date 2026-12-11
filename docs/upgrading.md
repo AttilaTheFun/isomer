@@ -117,6 +117,22 @@ own changes, and this page gathers them.
   Android and the web, and a target that names it there can drop it.
   Building Isomer's beside the SDK's linked two OSLogs (duplicate
   `$s5OSLog…` symbols) for any target compiled against the SDK's.
+- **`Runtime.shared` is the current root** (#427), for several features in
+  one runtime. It is the root of the task the code runs in, else the root
+  the running call named (`Runtime.run(in:)`), else root 0
+  (`Runtime.primary`), the one `shared` always was. With one root nothing
+  changes. With several, code that kept `Runtime.shared` in a variable
+  keeps the root current then, not the one current where it's used: read
+  it where it's needed. A model changed from outside every root's calls
+  rebuilds the views of each root that observes it.
+- **Android's wasm pages launch off the main thread** (#424): parsed,
+  instantiated and first built on a thread of their own, then adopted on
+  the main thread, which is free meanwhile. A page's engine is made and
+  called on the main thread only. Calls that arrive during the launch (an
+  async dependency's answer to a request the page made as it started) wait
+  and run in order once it has launched. 0.64.1 to 0.66.1 trapped at launch
+  with `WasmView`'s default, `offMainInit`; nothing changes for an app that
+  set it off.
 
 ## From 0.67 to 0.68
 

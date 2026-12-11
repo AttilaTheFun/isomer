@@ -23,3 +23,11 @@ swift_test(
     srcs = ["AsyncCallsTests.swift"],
     deps = ["//swift_ffi/swift_ffi"],
 )
+
+# An async call's hand-off: an instance in flight while a task holds it
+# (debug builds), and values untracked.
+swift_test(
+    name = "hand_off_tests",
+    srcs = ["HandOffTests.swift"],
+    deps = ["//swift_ffi/swift_ffi"],
+)

@@ -79,6 +79,12 @@ an app's `--platforms` (or a transition of its own):
 of the platforms declared in `@isomer//tools/platforms`, whose labels keep
 working: the two name one platform.
 
+Every platform Isomer builds for carries the constraint
+`@isomer//platforms:isomer`. An app that builds the same libraries for its
+own platforms too (an existing Android app's NDK build beside its embedded
+Swift) tells the two apart with `select` on
+`@isomer//platforms:is_isomer`, rather than by a platform's label.
+
 
 ### Modules: `SwiftUI` and `Isomer`
 
@@ -829,7 +835,7 @@ inject_repo(swift_deps, "isomer")
 
 # Android: the NDK and SDK, and rules_android pointed at that SDK.
 bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
-android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android")
+android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
 android.sdk(build_tools_version = "35.0.0", version = "35")
 android.ndk(api_level = 28, version = "r30")
 use_repo(android, "androidndk", "androidsdk")
@@ -843,6 +849,32 @@ register_toolchains("@androidndk//:all", "@androidsdk//:all")
 
 The isomer the root depends on and the one its Package.swift lists are the
 module's release: one isomer in the build.
+
+**An app with an NDK of its own** (an existing Android app whose C++ is built
+with an NDK other than r30, which Isomer's Android Swift SDK needs) keeps r30 to
+Isomer's platforms. It doesn't register `@androidndk//:all`, whose toolchains
+match every Android target. Instead, it declares r30's toolchains for targets
+carrying `@isomer//platforms:isomer` and registers those before its own:
+
+```starlark
+# MODULE.bazel: r30 as above, and the NDK's per-host repositories named too.
+use_repo(android, "androidndk", "androidndk_darwin", "androidndk_linux", "androidsdk")
+register_toolchains("//toolchains:all", "@androidsdk//:all")
+register_toolchains(...)  # the app's own NDK, after
+
+# toolchains/BUILD.bazel
+load("@isomer_android//:ndk_toolchains.bzl", "isomer_ndk_toolchains")
+
+isomer_ndk_toolchains(name = "isomer_ndk", hosts = ["darwin", "linux"])
+```
+
+The embedded Swift and the C++ built for it link with r30, and the app's own
+Android targets resolve to its NDK. A library built for both selects its
+variant on `@isomer//platforms:is_isomer`. On Linux the NDK's tools are
+x86_64, and the toolchains say so: on an arm64 Linux host, Isomer's platform
+fails with a message saying so, rather than fall through to your own NDK,
+unless you name an x86_64 execution platform yourself
+(`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
 rules_swift, 4.3.0.isomer.2, sorts above the version rules_applecross asks
@@ -1365,7 +1397,7 @@ host's NDK may be `@androidndk` already):
 
 ```starlark
 bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
-android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android")
+android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
 android.sdk(build_tools_version = "35.0.0", version = "35")
 android.ndk(api_level = 23, version = "r30")
 use_repo(android, swift_ndk = "androidndk")

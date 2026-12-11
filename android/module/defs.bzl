@@ -734,6 +734,8 @@ def isomer_android_app(
         bound_libraries = [],
         wasm_view = False,
         permissions = [],
+        location = None,
+        location_background = False,
         queries_packages = [],
         queries_intents = [],
         uses_cleartext_traffic = False,
@@ -775,7 +777,14 @@ def isomer_android_app(
     ACCESS_NETWORK_STATE, for Foundation's URLSession (and libwebrtc, whose
     NetworkMonitor aborts the process from a native thread without the
     latter — a bare SIGABRT in jvm.cc with no Java stack); naming them
-    again is harmless. `uses_cleartext_traffic = True` opts the app into
+    again is harmless. `location` declares what CoreLocation
+    (@isomer//:core_location) needs: "fine" (ACCESS_FINE_LOCATION, with
+    ACCESS_COARSE_LOCATION beside it, so the user may choose an approximate
+    location) or "coarse" (ACCESS_COARSE_LOCATION alone, for a
+    `desiredAccuracy` of a kilometer or more); without it location is
+    restricted on the device. `location_background = True` adds
+    ACCESS_BACKGROUND_LOCATION too, which nothing adds on its own (it needs
+    `location`). `uses_cleartext_traffic = True` opts the app into
     plain-HTTP and ws: peers (targetSdk 34 blocks cleartext by default; the
     runtime's WebSocket client keeps the same policy). `version_name` ("1.2")
     and `version_code` (an integer that only grows) are the manifest's
@@ -919,6 +928,20 @@ def isomer_android_app(
             '\n                <data android:scheme="%s" />' % url_scheme +
             "\n            </intent-filter>"
         )
+    # CoreLocation's: only what `location` names; background never unless asked.
+    if location not in [None, "fine", "coarse"]:
+        fail("location = %r: \"fine\" or \"coarse\"" % location)
+    if location_background and not location:
+        fail("location_background = True needs location = \"fine\" or \"coarse\"")
+    location_permissions = []
+    if location == "fine":
+        location_permissions.append("android.permission.ACCESS_FINE_LOCATION")
+    if location:
+        location_permissions.append("android.permission.ACCESS_COARSE_LOCATION")
+    if location_background:
+        location_permissions.append("android.permission.ACCESS_BACKGROUND_LOCATION")
+    permissions = permissions + [p for p in location_permissions if p not in permissions]
+
     # The template declares the network's two (manifest.xml.tpl).
     extra_permissions = "".join([
         '\n    <uses-permission android:name="%s" />' % permission
