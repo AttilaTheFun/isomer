@@ -37,5 +37,7 @@ package func renderViewOnce(
     let pass = RenderPass(host: host)
     host.beginFrame(width: width, height: height)
     draw(root, pass: pass)
+    // The host views placed, as a frame syncs them (nothing when none).
+    host.syncHostViews("[" + pass.hostViews.map { hostViewEntryJSON($0.0, frame: $0.1) }.joined(separator: ",") + "]")
     host.endFrame()
 }

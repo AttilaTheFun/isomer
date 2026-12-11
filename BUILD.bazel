@@ -101,6 +101,24 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# Core Location: Apple's on Apple platforms (nothing to link here: a Swift
+# import links it), Isomer's elsewhere (frameworks/core_location), over the
+# location provider the platform's runtime installs. Not in the SDK groups:
+# an application that uses it depends on it, and on Android that dependency
+# is what declares the location permissions (docs/core_location.md).
+alias(
+    name = "core_location",
+    actual = select({
+        "@platforms//os:macos": ":system_framework",
+        "@platforms//os:ios": ":system_framework",
+        "@platforms//os:tvos": ":system_framework",
+        "@platforms//os:watchos": ":system_framework",
+        "@platforms//os:visionos": ":system_framework",
+        "//conditions:default": "//frameworks/core_location",
+    }),
+    visibility = ["//visibility:public"],
+)
+
 alias(
     name = "core_graphics",
     actual = select({

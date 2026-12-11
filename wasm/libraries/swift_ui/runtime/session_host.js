@@ -27,6 +27,7 @@ import { Dependencies, load } from "../app_bridge.js";
 import { appFilesKey, openAppFiles } from "./file_system.js";
 import { loadBundledFonts } from "./fonts.js";
 import { browserNetworkHosts } from "./network.js";
+import { browserLocationHost } from "./location.js";
 import { createRasterHost } from "./raster.js";
 import { readClientMessage, serverMessage } from "./session_messages.js";
 
@@ -182,7 +183,11 @@ export function createSessionHost({
       ...(typeof wasi === "function" ? wasi(getMemory, builtins) : (wasi || {})),
     });
     bridge = await load(module, {
-      dependencies: { ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }), ...dependencies },
+      dependencies: {
+        ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }),
+        ...browserLocationHost(Dependencies, () => bridge),
+        ...dependencies,
+      },
       wasi: wasiWithFiles,
     });
     timing.loaded = performance.now();

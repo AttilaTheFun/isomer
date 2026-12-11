@@ -1,0 +1,28 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# One C library, built for the app's own Android platform and for Isomer's:
+# each compile's --sysroot names the NDK it resolved.
+cc_library(
+    name = "hello",
+    srcs = ["hello.c"],
+)
+
+# The app's Android platform: Android on arm64, without Isomer's constraint.
+platform(
+    name = "app_android_arm64",
+    constraint_values = [
+        "@platforms//os:android",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+# An x86_64 Linux execution platform, for an arm64 Linux host that runs the
+# NDKs' x86_64 tools through Rosetta: named on the check's command line
+# (README.md), never implied.
+platform(
+    name = "linux_x86_64_exec",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)

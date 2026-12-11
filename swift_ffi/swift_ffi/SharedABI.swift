@@ -136,6 +136,90 @@ public enum SwiftFFIAsyncCalls {
     }
 }
 
+/// A value the generated code hands to an async call's task (an interface's
+/// existential, which isn't Sendable). The contract: while that call runs,
+/// the consumer makes no other call on the same Swift-owned instance (its
+/// methods aren't serialised; one running alongside the task would race it).
+/// Debug builds hold the contract: the instance is counted as in flight until
+/// the task lets the box go, and a call on it through the instance's invoke
+/// entry meanwhile stops with a message (`swiftFFICheckNotInFlight`).
+public final class SwiftFFIHandOff<T>: @unchecked Sendable {
+    public let value: T
+    #if DEBUG
+    private let identity: ObjectIdentifier?
+    #endif
+
+    public init(_ value: T) {
+        self.value = value
+        #if DEBUG
+        identity = SwiftFFIInFlight.identity(of: value)
+        if let identity { SwiftFFIInFlight.enter(identity) }
+        #endif
+    }
+
+    #if DEBUG
+    deinit {
+        if let identity { SwiftFFIInFlight.leave(identity) }
+    }
+    #endif
+}
+
+#if DEBUG
+/// The Swift-owned instances an async call's task holds now (debug builds).
+enum SwiftFFIInFlight {
+    private static let lock = SwiftFFILock()
+    nonisolated(unsafe) private static var counts: [ObjectIdentifier: Int] = [:]
+
+    /// A class instance's identity; nil for a value (nothing shared to race).
+    static func identity(of value: Any) -> ObjectIdentifier? {
+        guard type(of: value) is AnyClass else { return nil }
+        return ObjectIdentifier(value as AnyObject)
+    }
+
+    static func enter(_ identity: ObjectIdentifier) {
+        lock.lock()
+        counts[identity, default: 0] += 1
+        lock.unlock()
+    }
+
+    static func leave(_ identity: ObjectIdentifier) {
+        lock.lock()
+        if let count = counts[identity], count > 1 { counts[identity] = count - 1 } else { counts[identity] = nil }
+        lock.unlock()
+    }
+
+    static func isInFlight(_ identity: ObjectIdentifier) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return counts[identity] != nil
+    }
+}
+#endif
+
+/// Whether an async call holds `value` now (debug builds; false in release).
+public func swiftFFIIsInFlight(_ value: Any) -> Bool {
+    #if DEBUG
+    guard let identity = SwiftFFIInFlight.identity(of: value) else { return false }
+    return SwiftFFIInFlight.isInFlight(identity)
+    #else
+    return false
+    #endif
+}
+
+/// Debug builds: stops when `value` (a Swift-owned instance) is called while
+/// an async call it was handed to still runs, which would race that call
+/// (SwiftFFIHandOff). Release builds check nothing.
+@inline(__always)
+public func swiftFFICheckNotInFlight(_ value: Any, _ call: @autoclosure () -> String) {
+    #if DEBUG
+    if let identity = SwiftFFIInFlight.identity(of: value), SwiftFFIInFlight.isInFlight(identity) {
+        fatalError(
+            "swift_ffi: \(call()) was called on an instance an async call is still using; "
+                + "calls on one instance must not overlap an async call it was handed to (docs/swift_ffi/types.md)")
+    }
+    #endif
+}
+
 /// A decoded answer, handed from the thread it was decoded on to the caller
 /// (which alone uses it from then on).
 public struct _SwiftFFIDecoded<T>: @unchecked Sendable {
