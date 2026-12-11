@@ -165,12 +165,14 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         return CGSize(width: width, height: height)
 
     case .hostView(let spec):
-        // Media/web host views (`.frame(height:)`) should fill a proposed
-        // height; controls (Picker/Menu) sit in stacks that propose nil along
-        // the axis, so they still take their intrinsic height.
+        // A host view fills a proposed height (`.frame(height:)`), as a
+        // UIViewRepresentable does: media, web, Metal and map views, and an
+        // app's own representables. Isomer's controls (a Picker, a Menu, a
+        // date picker, the bars) keep their own height, as Apple's do; in
+        // stacks that propose nil along the axis every one takes its
+        // intrinsic height.
         let intrinsic = hostViewIntrinsicSize(spec)
-        let fillsHeight = spec.kind == "video" || spec.kind == "webview" || spec.kind == "image"
-            || spec.kind == "map" || spec.kind == "metal"
+        let fillsHeight = !hostViewKeepsItsHeight(spec.kind)
         return CGSize(
             width: proposal.width ?? intrinsic.width,
             height: fillsHeight ? (proposal.height ?? intrinsic.height) : intrinsic.height

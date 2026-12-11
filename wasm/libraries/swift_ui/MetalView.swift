@@ -12,6 +12,7 @@
 @_exported import IsomerMetal
 @_exported import IsomerMetalWeb
 import Metal
+import QuartzCore
 import SwiftUI
 internal import IsomerGPURenderer
 

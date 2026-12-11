@@ -171,7 +171,8 @@ final class IsomerCommandBuffer: MTLCommandBuffer {
     func waitUntilCompleted() {}
 
     func present(_ drawable: any MTLDrawable) {
-        guard let drawable = drawable as? _IsomerSurfaceDrawable else { return }
+        guard let drawable = (drawable as? _IsomerSurfaceDrawable)
+            ?? (drawable as? any _IsomerSurfaceDrawableWrapper)?._surfaceDrawable else { return }
         commands.op(.present)
         commands.int(drawable.surface)
         commands.int(drawable.isomerTexture.id)
@@ -760,6 +761,12 @@ package final class _IsomerSurfaceDrawable: MTLDrawable {
     public func addPresentedHandler(_ block: @escaping MTLDrawablePresentedHandler) {
         presentedHandlers.append(block)
     }
+}
+
+/// A drawable that wraps a surface's (QuartzCore's CAMetalDrawable, which
+/// has its layer): what a command buffer presents.
+package protocol _IsomerSurfaceDrawableWrapper {
+    var _surfaceDrawable: _IsomerSurfaceDrawable { get }
 }
 
 nonisolated(unsafe) private var nextDrawableID = 0
