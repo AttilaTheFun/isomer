@@ -1,0 +1,20 @@
+load("//foundation:defs.bzl", "one_configuration")
+
+package(default_visibility = ["//visibility:public"])
+
+# Core Location off Apple's platforms: Apple's API over IsomerCoreLocation's
+# provider (//shared/isomer_core_location). An application depends on it
+# through @isomer//:core_location, which is Apple's own framework on Apple's
+# platforms.
+one_configuration(
+    name = "core_location",
+    actual = "@swiftpkg_isomer//:CoreLocation",
+    target_compatible_with = select({
+        "@platforms//os:macos": ["@platforms//:incompatible"],
+        "@platforms//os:ios": ["@platforms//:incompatible"],
+        "@platforms//os:tvos": ["@platforms//:incompatible"],
+        "@platforms//os:watchos": ["@platforms//:incompatible"],
+        "@platforms//os:visionos": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

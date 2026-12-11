@@ -49,6 +49,38 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   (swift_ffi's executor factory); the test is now wasmkit_networking_test,
   run on every pull request, and wasm_engine_tests runs at verification. A
   pool of guest threads for Swift's tasks is a later step.
+- **Known issue in Swift 6.4, fixed in Swift's main branch: "pattern that
+  the region-based isolation checker does not understand how to check".**
+  Swift 6.4.2's compiler rejects a `@MainActor` closure literal that awaits,
+  passed as a `sending @escaping @isolated(any)` parameter (a `Task`-like
+  API's operation, `TaskGroup.addTask`) from inside another main-actor
+  closure (a `Button`'s action):
+
+  ```swift
+  func task<T>(_ body: sending @escaping @isolated(any) () async -> T) {}
+  final class Service: Sendable { func value() async -> Int { 1 } }
+  func button(_ action: @escaping @MainActor () -> Void) {}
+
+  @MainActor func body(service: Service) {
+      button {
+          task { @MainActor in
+              _ = await service.value()   // error: pattern that the region-based
+          }                               // isolation checker does not understand
+      }
+  }
+  ```
+
+  It's the compiler's, on every platform, not the Android SDK's alone: Linux's
+  stock 6.4.2 raises it, and a 6.5 development snapshot compiles the same
+  source. swiftlang/swift#83642 has the same shape. Until a Swift release
+  with the fix, leave the closure unmarked and call a `@MainActor` function
+  from it, which compiles on 6.4.2:
+
+  ```swift
+  @MainActor func recenter(_ service: Service) async { _ = await service.value() }
+  ...
+  button { task { await recenter(service) } }
+  ```
 
 ## Linux and Windows (T3)
 

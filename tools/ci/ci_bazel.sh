@@ -6,7 +6,9 @@
 # tools/proof/proof.py's alike.
 #
 #   tools/ci/ci_bazel.sh setup [<cache>]   # the settings (<cache>: ISOMER_BAZEL_CACHE)
-#   tools/ci/ci_bazel.sh trim <cache> <GB> # the disk cache cut to <GB>, before it is saved
+#   tools/ci/ci_bazel.sh trim <cache> <GB> # the disk cache cut to <GB>, the repository cache's
+#                                          # big entries out, before they are saved
+#   tools/ci/ci_bazel.sh repository-report <cache>  # what trim would take from the repository cache
 #   tools/ci/ci_bazel.sh maven <cache>     # the Maven artifacts' cache, before it is saved
 #
 # setup writes:
@@ -90,6 +92,60 @@ here() { case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) pwd -W ;; *) pwd ;; esa
 ROOT="$(cd "$(dirname "$0")/../.." && here)"
 MARK="# tools/ci/ci_bazel.sh's: CI's Bazel settings"
 fail() { echo "ci_bazel: $*" >&2; exit 1; }
+
+
+# The repository cache as GitHub keeps it: everything at most a repository's
+# 10 GB shares with the disk caches, so GitHub doesn't evict the whole set
+# (it evicts what was used least long ago until the repository fits, the
+# entries just saved too). Out of it: Bazel's repository contents cache
+# (<repository>/contents: repositories already extracted, made again from
+# their downloads), and every download bigger than 256 MB (SDKs, the NDK,
+# toolchains), fetched again from where they come from (their mirrors
+# first: downloader.cfg). "report" says what that is without removing it.
+repository_trim() {
+    [ -d "$2" ] || { echo "ci_bazel: no repository cache in $2"; return 0; }
+    "$1" -I - "$2" "$3" << 'PY'
+import os, shutil, sys
+root, mode = sys.argv[1], sys.argv[2]
+big = 256 * 2**20
+
+def size(path):
+    total = 0
+    for folder, _, names in os.walk(path):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    return total
+
+before = size(root)
+contents = os.path.join(root, "contents")
+contents_size = size(contents) if os.path.isdir(contents) else 0
+entries = []
+store = os.path.join(root, "content_addressable")
+for folder, _, names in os.walk(store):
+    if "file" in names:
+        try:
+            entries.append((os.lstat(os.path.join(folder, "file")).st_size, folder))
+        except OSError:
+            pass
+entries.sort(reverse=True)
+large = [(s, f) for s, f in entries if s > big]
+print(f"ci_bazel: the repository cache is {before / 2**30:.2f} GB: repository contents {contents_size / 2**30:.2f} GB, "
+      f"{len(entries)} downloads {sum(s for s, _ in entries) / 2**30:.2f} GB, {len(large)} of them over 256 MB "
+      f"({sum(s for s, _ in large) / 2**30:.2f} GB)")
+for s, f in entries[:15]:
+    print(f"  {s / 2**20:8.0f} MB  {os.path.basename(f)[:16]}")
+if mode != "remove":
+    sys.exit(0)
+if os.path.isdir(contents):
+    shutil.rmtree(contents, ignore_errors=True)
+for _, f in large:
+    shutil.rmtree(f, ignore_errors=True)
+print(f"ci_bazel: the repository cache trimmed to {size(root) / 2**30:.2f} GB")
+PY
+}
 
 case "${1:-}" in
 setup)
@@ -238,6 +294,16 @@ for _, size, path in entries:
         removed += size
 print(f"ci_bazel: the disk cache is {kept / 2**30:.2f} GB ({removed / 2**30:.2f} GB of its oldest entries removed)")
 PY
+    repository_trim "$python" "$cache/repository" remove
+    ;;
+repository-report)
+    cache="${2:?usage: ci_bazel.sh repository-report <cache>}"
+    python=""
+    for candidate in python3 python; do
+        if command -v "$candidate" > /dev/null && "$candidate" -c "" 2> /dev/null; then python="$candidate"; break; fi
+    done
+    [ -n "$python" ] || fail "no Python here"
+    repository_trim "$python" "$cache/repository" report
     ;;
 maven)
     cache="${2:?usage: ci_bazel.sh maven <cache>}"
