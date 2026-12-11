@@ -1,0 +1,12 @@
+package(default_visibility = ["//visibility:public"])
+
+# IsomerEGL (dev.isomer.runtime): the process's one OpenGL ES context, which
+# every view that draws with Isomer's GL shares (an IsomerView's window, an
+# IsomerMetalSurfaceView's). Android's platform APIs only: compiled into an
+# app beside what uses it, the SwiftUI runtime's Kotlin (runtime_kotlin
+# carries it) or, in an app without SwiftUI, the Metal surface view's
+# (//android/libraries/metal_surface).
+filegroup(
+    name = "kotlin",
+    srcs = ["kotlin/dev/isomer/runtime/IsomerEGL.kt"],
+)

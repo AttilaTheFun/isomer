@@ -20,6 +20,9 @@ import javax.microedition.khronos.opengles.GL10
 class UIRenderer : GLSurfaceView.Renderer {
     private var started = false
 
+    /** Its view's window's number (MainThreadGLSurface.surfaceID). */
+    var surfaceID = 0
+
     /** Tap-latency instrumentation (see WasmGpuView): GLSurfaceView frames
      * never enter the gfxinfo pipeline, so the benchmark reads input-DOWN
      * receipt -> end of each GL frame from here instead. Stamped by
@@ -39,7 +42,7 @@ class UIRenderer : GLSurfaceView.Renderer {
         val density = NativeBridge.density
         // SwiftGPU draws in Swift and needs the surface's device-pixel size
         // (and a fresh-context signal, via contextLost() inside this call).
-        SwiftUIBridge.nativeSurfaceChanged(width, height, density.toDouble(), MainThreadGLSurface.contextGeneration)
+        SwiftUIBridge.nativeSurfaceChanged(surfaceID, width, height, density.toDouble(), MainThreadGLSurface.contextGeneration)
         if (!started) {
             NativeBridge.nativeStart(width / density, height / density)
             started = true
@@ -53,7 +56,7 @@ class UIRenderer : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         // SwiftGPU draws this frame in Swift (through swift_gpu) inside
         // nativeRender; there is no draw list to replay.
-        NativeBridge.nativeRender()
+        SwiftUIBridge.nativeRenderSurface(surfaceID)
         if (!firstFrameLogged) {
             firstFrameLogged = true
             // The honest content signal for benchmarks: SurfaceView is its own

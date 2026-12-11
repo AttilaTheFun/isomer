@@ -72,7 +72,7 @@ hosting activity finishes for good, and it joins the host's
 | --- | --- | --- | --- |
 | The view showing `Isomer()` is destroyed and made again (a tab switched with Fragment `replace`, a pager page recycled) | kept | kept | kept (the same `View`) |
 | The activity is recreated (rotation, a configuration change it doesn't handle) | kept | kept | made again (a `View` holds its activity) |
-| A pushed view is popped (back) | kept | kept: the root's where it was (#452) | not measured |
+| A pushed view is popped (back) | kept | kept (each level's, while a deeper one shows) | not measured |
 | The app goes to the background and comes back | kept | kept | not measured |
 | The activity finishes (back at the root) and is opened again | kept | started afresh | made again |
 | The process ends (Android reclaims it) | lost: the app starts afresh | restored from the host's saved instance state, where it saved one (not measured) | made again |
@@ -80,7 +80,11 @@ hosting activity finishes for good, and it joins the host's
 Measured with `//examples/android/scene_keep_probe_android_application`,
 whose host switches a SwiftUI tab with Fragment `replace`; its activity count
 after ten recreations is the baseline's. A host built as in "Tabs or pages with
-Fragments" (below) gets the table's behaviour.
+Fragments" (below) gets the table's behaviour. A pop keeps a level's scroll
+positions and fields since a navigation stack keeps each level's saved state
+while a deeper one shows (`rememberSaveable`, `rememberLazyListState` and
+`rememberScrollState` included); a pop forgets the levels below the one it
+shows, so a later push to that depth starts fresh.
 
 What a host does about it:
 - **Nothing, for Swift state:** a rebuilt page shows the same scene, where it

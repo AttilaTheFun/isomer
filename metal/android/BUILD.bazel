@@ -1,0 +1,44 @@
+# Isomer's Metal on Android's IsomerMetalSurfaceViews
+# (//android/libraries/metal_surface; docs/metal_surfaces.md, "On Android").
+
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
+
+package(default_visibility = ["//visibility:public"])
+
+# IsomerMetalAndroid: what an app's Swift imports, `CAMetalLayer(surface:)`
+# for a view's surface.
+swift_library(
+    name = "android",
+    package_name = "isomer",
+    srcs = ["MetalAndroid.swift"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMetalAndroid",
+    target_compatible_with = ["@platforms//os:android"],
+    deps = ["//metal/quartz_core"],
+)
+
+# IsomerMetalAndroidHost: the views' host, Kotlin's to call (swift_ffi
+# exports): their drawables, Choreographer's frames and MotionEvents, over
+# the process's one EGL context and its Metal backend. An app binds it
+# beside its Swift (isomer_android_library's `bound_libraries`), which names
+# its Kotlin facade IsomerMetalAndroidHostBridge; the app's own Swift doesn't
+# depend on it.
+swift_library(
+    name = "host",
+    package_name = "isomer",
+    srcs = ["MetalAndroidHost.swift"],
+    alwayslink = True,
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMetalAndroidHost",
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [
+        "//metal/gles",
+        "//metal/gles:egl",
+        "//metal/isomer_metal",
+        "//metal/metal",
+        "//metal/quartz_core",
+        "//shared/isomer_surface_input",
+        "//swift_ffi/swift_ffi",
+    ],
+)

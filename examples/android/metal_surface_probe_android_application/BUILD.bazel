@@ -1,0 +1,75 @@
+load("@rules_android//rules:rules.bzl", "android_binary")
+load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer_android//:defs.bzl", "apk_install_run", "isomer_android_library")
+
+# Metal surfaces on Android outside SwiftUI (docs/metal_surfaces.md, "On
+# Android"): IsomerMetalSurfaceViews drawn by QuartzCore's layers and
+# display links, beside IsomerViews on the one GL context. MainActivity.kt
+# lays out one surface, an IsomerView above a surface, or two IsomerViews
+# (`--es layout surface|mixed|two`); Probe.swift draws and logs what it sees
+# (tag MetalProbe).
+
+swift_library(
+    name = "app_swift",
+    srcs = ["Probe.swift"],
+    alwayslink = True,
+    copts = [
+        "-parse-as-library",
+        "-enable-experimental-feature",
+        "Extern",
+    ],
+    linkopts = [
+        "-llog",
+        "-lEGL",
+    ],
+    module_name = "MetalSurfaceProbe",
+    tags = ["manual"],
+    deps = [
+        "@isomer//:swift_ui",
+        "@isomer//android/libraries/swift_ui",
+        "@isomer//android/libraries/swift_ui:isomer",
+        "@isomer//metal/android",
+        "@isomer//metal/metal",
+        "@isomer//metal/quartz_core",
+        "@isomer//shared/isomer_surface_input",
+        "@isomer//swift_ffi/swift_ffi",
+    ],
+)
+
+# The runtime and the Metal surface view, the views' host
+# (IsomerMetalAndroidHost) bound beside the app's Swift (its Kotlin facade,
+# IsomerMetalAndroidHostBridge).
+isomer_android_library(
+    name = "isomer",
+    bound_libraries = ["@isomer//metal/android:host"],
+    extra_kotlin_srcs = ["@isomer//android/libraries/metal_surface:kotlin"],
+    swift_library = ":app_swift",
+)
+
+kt_android_library(
+    name = "probe_app",
+    srcs = glob(["kotlin/**/*.kt"]),
+    custom_package = "dev.isomer.metalprobe",
+    manifest = "AndroidManifest.xml",
+    tags = ["manual"],
+    deps = [
+        ":isomer",
+        "@isomer//android/maven:androidx",
+    ],
+)
+
+android_binary(
+    name = "metal_surface_probe_android_application_apk",
+    manifest = "AndroidManifest.xml",
+    deps = [
+        ":isomer_native",
+        ":probe_app",
+    ],
+)
+
+apk_install_run(
+    name = "metal_surface_probe_android_application",
+    activity = "dev.isomer.metalprobe/.MainActivity",
+    apk = ":metal_surface_probe_android_application_apk.apk",
+)
