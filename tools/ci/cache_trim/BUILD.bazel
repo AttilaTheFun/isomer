@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+
+# CI's Bazel caches cut to what GitHub keeps, before main saves them
+# (tools/ci/ci_bazel.sh trim and repository-report run it, through the
+# examples' Bazel, already warm in the job):
+#   bazel run @isomer//tools/ci/cache_trim -- disk <dir> --gigabytes <GB>
+#   bazel run @isomer//tools/ci/cache_trim -- repository <dir> [--report]
+swift_binary(
+    name = "cache_trim",
+    srcs = glob(["*.swift"]),
+    module_name = "CacheTrim",
+    visibility = ["//visibility:public"],
+    deps = ["@swift_argument_parser//:ArgumentParser"],
+)
