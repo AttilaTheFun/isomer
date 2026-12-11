@@ -300,8 +300,9 @@ if has android; then
     # The WasmKit host runtime for Android too: an app may host reactors
     # there (the Playground does), though no app here does; and mixed mode
     # over it (its thread on the Foundation of the Swift SDK there).
+    # CoreLocation and its provider for Android, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:android_arm64 @isomer//shared/wasm_host:wasmkit_runtime \
-        @isomer//shared/wasm_host:mixed_runtime
+        @isomer//shared/wasm_host:mixed_runtime @isomer//frameworks/core_location
     results+=($?)
     # The Windows Electron package, zipped by the jar of the hermetic JDK
     # (x86_64 on Linux, so built beside Android).
@@ -357,6 +358,9 @@ if has web; then
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
     # threaded (its tasks off the main actor run too).
+    # CoreLocation and its provider for the web, which no app here takes yet.
+    bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
+    results+=($?)
     run_tests --test_output=errors //tests/sqlite_wasi:sqlite_file_test //tests/webview_session:session_test \
         //tests/sqlite_wasi:sqlite_file_threads_test //tests/wasm_engines:wasmkit_threads_test \
         //tests/wasm_key_event:wasm_key_event_test //tests/wasm_engines:wasmkit_modules_test \
@@ -414,7 +418,9 @@ if has linux; then
         //swift_ffi/swift_ffi_plugin_library_tests \
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
+        //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi_generator_library_tests \
         //frameworks/core_transferable/tests:transferable_test \
+        //frameworks/core_location/tests:core_location_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)
     cd "$root/examples"
@@ -441,6 +447,7 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
         results+=($?)
     fi
     df -h / /mnt 2> /dev/null || df -h /
+    "$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
     for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
     exit 0
 fi
@@ -601,6 +608,9 @@ fi
 chmod -R a+rwX "$platforms_out"
 ls -lR "$platforms_out" | head -80
 df -h / /mnt 2> /dev/null || df -h /
+# What the repository cache holds, and what main saving it would trim
+# (tools/ci/ci_bazel.sh trim): its size against the 10 GB GitHub keeps.
+"$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
 for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
 exit 0
 '

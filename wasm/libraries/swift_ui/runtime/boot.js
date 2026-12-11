@@ -8,6 +8,7 @@ import { playHaptic } from "./haptics.js";
 import { appFilesKey, openAppFiles } from "./file_system.js";
 import { Dependencies, load } from "../app_bridge.js";
 import { browserNetworkHosts } from "./network.js";
+import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
 import { createDOMTreeRenderer } from "./dom_renderer.js";
 import { applyPatch } from "./flat_tree.js";
@@ -615,10 +616,15 @@ export async function boot({
     ...files.wasi(getMemory, builtins, { environment }),
     ...(typeof wasi === "function" ? wasi(getMemory, builtins) : (wasi || {})),
   });
-  // `URLSession` over the page's fetch and WebSocket (network.js): isoStart
-  // installs them before the app's @main runs.
+  // `URLSession` over the page's fetch and WebSocket (network.js), and
+  // CoreLocation over its Geolocation (location.js): isoStart installs them
+  // before the app's @main runs.
   bridge = await load(module, {
-    dependencies: { ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }), ...dependencies },
+    dependencies: {
+      ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }),
+      ...browserLocationHost(Dependencies, () => bridge),
+      ...dependencies,
+    },
     wasi: wasiWithFiles,
   });
   if (gpuHost) {

@@ -69,6 +69,7 @@ swift_library(
         "//shared/isomer_swift_ui",
         "//drive:headful_driver",
         "//shared/isomer_network_host",
+        "//shared/isomer_location_host",
         "//swift_ffi/swift_ffi",
         "//swift_gpu/wasm:swift_gpu",
         "//:foundation",
@@ -189,6 +190,7 @@ exports_files([
     "runtime/imported_files.js",
     "runtime/file_system.js",
     "runtime/network.js",
+    "runtime/location.js",
     "runtime/haptics.js",
     "runtime/fonts.js",
 ])

@@ -166,6 +166,7 @@ swift_library(
     package_name = "isomer",
     srcs = [
         "WasmFeatureRuntime.swift",
+        "WasmPageHost.swift",
         "WasmServiceBundle.swift",
     ],
     module_name = "IsomerWasmHost",
