@@ -9,6 +9,13 @@ import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.compositionContext
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import org.json.JSONArray
 import java.util.Calendar
 
@@ -17,6 +24,12 @@ import java.util.Calendar
  * field that opens a DatePickerDialog) over the GL surface, keyed by id —
  * the Android analogue of the web DOM overlay in boot.js. Changes are sent
  * back to the runtime via NativeBridge.nativeHostEvent on the main thread.
+ *
+ * An app's own host views (a `PlatformViewRepresentable` whose kind the app
+ * registers in [AppHostViews]) are the same composables the Compose host
+ * draws, each in a ComposeView here. A SurfaceView among them (a map's, a
+ * video's) is ordered above the GL surface (a media overlay): two plain
+ * SurfaceViews in one window have no order, and the GL surface could cover it.
  */
 class HostViewManager(
     private val activity: Activity,
@@ -24,9 +37,15 @@ class HostViewManager(
     private val surface: MainThreadGLSurface,
 ) : NativeBridge.HostViews {
 
-    private class Entry(val kind: String, val view: View)
+    private class Entry(val kind: String, val view: View) {
+        /** An app host view's node, which its composable reads. */
+        var node: androidx.compose.runtime.MutableState<org.json.JSONObject>? = null
+    }
 
     private val entries = HashMap<String, Entry>()
+
+    /** SurfaceViews already ordered above the GL surface. */
+    private val raised = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
 
     private companion object {
         const val ACCENT = 0xFF0A84FF.toInt()
@@ -70,7 +89,8 @@ class HostViewManager(
             var entry = entries[id]
             if (entry == null || entry.kind != kind) {
                 entry?.let { root.removeView(it.view) }
-                entry = Entry(kind, makeView(id, kind))
+                val factory = AppHostViews.factories[kind]
+                entry = factory?.let { appHostViewOrPlaceholder(id, kind, spec, it) } ?: Entry(kind, makeView(id, kind))
                 entries[id] = entry
                 root.addView(entry.view)
             }
@@ -82,7 +102,13 @@ class HostViewManager(
             params.leftMargin = (spec.getDouble("x") * density).toInt()
             params.topMargin = (spec.getDouble("y") * density).toInt()
             entry.view.layoutParams = params
-            updateView(id, entry.view, kind, spec)
+            val node = entry.node
+            if (node != null) {
+                val next = appNode(id, kind, spec)
+                if (next.toString() != node.value.toString()) node.value = next
+            } else {
+                updateView(id, entry.view, kind, spec)
+            }
         }
         val iterator = entries.entries.iterator()
         while (iterator.hasNext()) {
@@ -91,6 +117,148 @@ class HostViewManager(
                 root.removeView(e.value.view)
                 iterator.remove()
             }
+        }
+    }
+
+    /** The node an app host view's composable reads, as the Compose host's
+     *  (`v` its value, `params`, `options`, `edit` its event id). */
+    private fun appNode(id: String, kind: String, spec: org.json.JSONObject) = org.json.JSONObject()
+        .put("k", "hostView")
+        .put("view", kind)
+        .put("edit", id)
+        .put("v", spec.optString("value"))
+        .put("options", spec.optJSONArray("options") ?: JSONArray())
+        .put("params", spec.optJSONObject("params") ?: org.json.JSONObject())
+
+    /** The app's host view, or (should it fail to be made) an empty view
+     *  and a log line, rather than the app stopped. */
+    private fun appHostViewOrPlaceholder(
+        id: String,
+        kind: String,
+        spec: org.json.JSONObject,
+        factory: @androidx.compose.runtime.Composable (org.json.JSONObject, androidx.compose.ui.Modifier, String) -> Unit,
+    ): Entry = try {
+        appHostView(id, kind, spec, factory)
+    } catch (error: Throwable) {
+        android.util.Log.w("Isomer", "host view '$kind' couldn't be made: $error")
+        Entry(kind, View(activity))
+    }
+
+    /** What a ComposeView needs of the views around it (a lifecycle and a
+     *  saved-state registry), where the host gives none: an activity that
+     *  isn't a ComponentActivity. It follows IsomerView: resumed while it is
+     *  attached and resumed, started while paused, and destroyed when it is
+     *  detached, which disposes the compositions and the views they made. */
+    private class OverlayOwner : androidx.lifecycle.LifecycleOwner, androidx.savedstate.SavedStateRegistryOwner {
+        private val registry = androidx.lifecycle.LifecycleRegistry(this)
+        private val controller = androidx.savedstate.SavedStateRegistryController.create(this)
+        override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+        override val savedStateRegistry: androidx.savedstate.SavedStateRegistry get() = controller.savedStateRegistry
+
+        init {
+            controller.performRestore(null)
+            registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED
+        }
+
+        fun moveTo(state: androidx.lifecycle.Lifecycle.State) {
+            if (registry.currentState != androidx.lifecycle.Lifecycle.State.DESTROYED) registry.currentState = state
+        }
+    }
+
+    /** Ours, where the host gave the views no owner; null otherwise. */
+    private var overlayOwner: OverlayOwner? = null
+    private var paused = false
+
+    private fun ownerState() =
+        if (paused) androidx.lifecycle.Lifecycle.State.STARTED else androidx.lifecycle.Lifecycle.State.RESUMED
+
+    private fun ensureOwners() {
+        if (overlayOwner != null || root.findViewTreeLifecycleOwner() != null) return
+        installOwner()
+        // Destroyed with IsomerView's attachment; a new one if it is attached
+        // again (a lifecycle doesn't come back from destroyed).
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                if (overlayOwner == null) installOwner()
+            }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                overlayOwner?.moveTo(androidx.lifecycle.Lifecycle.State.DESTROYED)
+                overlayOwner = null
+            }
+        })
+    }
+
+    private fun installOwner() {
+        val owner = OverlayOwner()
+        overlayOwner = owner
+        root.setViewTreeLifecycleOwner(owner)
+        root.setViewTreeSavedStateRegistryOwner(owner)
+        // The overlays' compositions run here, on a recomposer of IsomerView's
+        // own: Compose would otherwise make the window's, at the view under
+        // the window's content, which looks for an owner from there and finds
+        // none where IsomerView sits inside the host's own layout. It ends
+        // with the owner.
+        val dispatcher = androidx.compose.ui.platform.AndroidUiDispatcher.CurrentThread
+        val recomposer = androidx.compose.runtime.Recomposer(dispatcher)
+        val scope = kotlinx.coroutines.CoroutineScope(dispatcher)
+        scope.launch { recomposer.runRecomposeAndApplyChanges() }
+        owner.lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY) {
+                recomposer.cancel()
+                scope.cancel()
+                if (root.compositionContext === recomposer) root.compositionContext = null
+            }
+        })
+        root.compositionContext = recomposer
+        if (root.isAttachedToWindow) owner.moveTo(ownerState())
+    }
+
+    /** IsomerView's onPause and onResume. */
+    fun setPaused(paused: Boolean) {
+        this.paused = paused
+        overlayOwner?.moveTo(ownerState())
+    }
+
+    private fun appHostView(
+        id: String,
+        kind: String,
+        spec: org.json.JSONObject,
+        factory: @androidx.compose.runtime.Composable (org.json.JSONObject, androidx.compose.ui.Modifier, String) -> Unit,
+    ): Entry {
+        ensureOwners()
+        val node = androidx.compose.runtime.mutableStateOf(appNode(id, kind, spec))
+        // What the composable reports goes to the runtime as the GL host's
+        // own controls' changes do.
+        val events = IsoEvents().apply { sink = { edit, value -> sendEvent(edit, value) } }
+        val view = androidx.compose.ui.platform.ComposeView(activity).apply {
+            setContent {
+                androidx.compose.runtime.CompositionLocalProvider(LocalIsoEvents provides events) {
+                    factory(node.value, androidx.compose.ui.Modifier.fillMaxSize(), id)
+                }
+            }
+        }
+        raiseSurfaceViews(view)
+        return Entry(kind, view).also { it.node = node }
+    }
+
+    /** Orders every SurfaceView `host` comes to hold above the GL surface,
+     *  as it appears (a composable makes its views as it composes). */
+    private fun raiseSurfaceViews(host: View) {
+        host.viewTreeObserver.addOnGlobalLayoutListener {
+            fun visit(view: View) {
+                if (view is android.view.SurfaceView && view !== surface && raised.add(view)) {
+                    view.setZOrderMediaOverlay(true)
+                    if (android.os.Build.VERSION.SDK_INT < 30 && view.visibility == View.VISIBLE) {
+                        // Before Android 11 the order is taken as the surface
+                        // is made: made again.
+                        view.visibility = View.INVISIBLE
+                        view.visibility = View.VISIBLE
+                    }
+                }
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i))
+            }
+            visit(host)
         }
     }
 

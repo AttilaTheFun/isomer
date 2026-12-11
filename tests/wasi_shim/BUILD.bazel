@@ -1,0 +1,23 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+
+# swift_ffi's WASI shim (swift_ffi/runtime/js/swift_ffi_runtime.js) in the
+# hermetic Node: stdin, stdout and stderr are character devices that can't
+# seek (so the guest's stdio line-buffers stdout, and every print reaches the
+# console as its line ends), other descriptors aren't, and what a guest
+# writes reaches the console a line at a time.
+
+# The module under test beside the test, which imports it as
+# "./swift_ffi_runtime.js".
+genrule(
+    name = "modules",
+    srcs = ["//swift_ffi/runtime/js:swift_ffi_runtime.js"],
+    outs = ["swift_ffi_runtime.js"],
+    cmd = "cp $(SRCS) $(RULEDIR)/swift_ffi_runtime.js",
+)
+
+js_test(
+    name = "wasi_shim_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "wasi_shim_test.mjs",
+)

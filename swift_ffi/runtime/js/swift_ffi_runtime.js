@@ -120,6 +120,7 @@ export function registerForeign(dispatcher) {
 const WASI_SUCCESS = 0;
 const WASI_EBADF = 8;
 const WASI_ENOSYS = 52;
+const WASI_FILETYPE_CHARACTER_DEVICE = 2;
 
 /** The minimal WASI surface a swift_ffi reactor touches (it performs no
  * I/O of its own). Randomness is REAL (`crypto.getRandomValues` — guest
@@ -159,8 +160,13 @@ export function wasiShim(getMemory, overridesOrFactory = {}) {
       return WASI_SUCCESS;
     },
     environ_get: () => WASI_SUCCESS,
-    fd_fdstat_get: (_fd, stat) => {
+    fd_fdstat_get: (fd, stat) => {
       for (let i = 0; i < 24; i++) view().setUint8(stat + i, 0);
+      // stdin, stdout and stderr are character devices that can't seek: a
+      // terminal, to the guest's stdio, which then line-buffers stdout. As
+      // an unknown file it buffered whole blocks after its first line, so a
+      // guest's prints after the first reached the console late or never.
+      if (fd <= 2) view().setUint8(stat, WASI_FILETYPE_CHARACTER_DEVICE);
       return WASI_SUCCESS;
     },
     fd_prestat_get: () => WASI_EBADF,
@@ -197,8 +203,13 @@ export function wasiShim(getMemory, overridesOrFactory = {}) {
       view().setBigUint64(out, 1000000n, true); // 1ms
       return WASI_SUCCESS;
     },
-    clock_time_get: (_id, _precision, out) => {
-      const ms = performance.timeOrigin + performance.now();
+    // REALTIME (0) is the epoch's (Foundation's Date); the others
+    // (MONOTONIC, 1, and the CPU-time clocks) are performance.now()'s,
+    // from the page's start: the clock requestAnimationFrame's timestamps
+    // are on, so ProcessInfo.systemUptime and CACurrentMediaTime agree with
+    // a display link's targetTimestamp.
+    clock_time_get: (id, _precision, out) => {
+      const ms = id === 0 ? performance.timeOrigin + performance.now() : performance.now();
       view().setBigUint64(out, BigInt(Math.round(ms * 1e6)), true);
       return WASI_SUCCESS;
     },

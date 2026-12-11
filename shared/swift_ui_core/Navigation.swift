@@ -16,6 +16,34 @@ final class NavigationState {
         var presenter: String? = nil
         var presentedItem: AnyHashable? = nil
         var onPop: (() -> Void)? = nil
+        /// A number of its own, for a screen pushed with neither a value nor
+        /// a presenter (a destination link): what identifies it while it
+        /// stays on the stack.
+        var serial: Int = Entry.nextSerial()
+
+        nonisolated(unsafe) private static var serials = 0
+        private static func nextSerial() -> Int {
+            serials &+= 1
+            return serials
+        }
+
+        /// What identifies this screen at its place in the path: its value,
+        /// the modifier that presented it and its item, or its own number.
+        var levelKey: String {
+            if let value { return "v\(value.hashValue)" }
+            if let presenter { return "p\(presenter)|\(presentedItem.map { "\($0.hashValue)" } ?? "")" }
+            return "e\(serial)"
+        }
+    }
+
+    /// Each level's key, the root's first: the path to it, so a screen
+    /// replaced at the same depth (a path set anew) has a key of its own,
+    /// and its saved state (a host's scroll positions, fields) isn't the
+    /// last one's.
+    var levelKeys: [String] {
+        var keys = ["root"]
+        for entry in stack { keys.append(keys[keys.count - 1] + "/" + entry.levelKey) }
+        return keys
     }
 
     var stack: [Entry] = []
@@ -693,6 +721,9 @@ extension NavigationStack {
             "title": nav.currentTitle,
                 "subtitle": nav.currentSubtitle,
             "depth": "\(nav.stack.count)",
+            // Each level's key (the path to it), the root's first, separated
+            // by U+001E: what a host keys each level's saved state by.
+            "levelKeys": nav.levelKeys.joined(separator: "\u{1E}"),
             // `.navigationBarBackButtonHidden`: the host's bar shows no Back.
             "backHidden": nav.backButtonHidden ? "1" : "0",
             // `.toolbarVisibility(_:for: .navigationBar)`: "hidden" (no bar,
@@ -1722,8 +1753,13 @@ extension _NavigationSubtitleView: _InternalPrimitiveView {
 /// between. Built from views, so every renderer draws it.
 @MainActor
 func _withBottomBar(_ content: RenderNode, nav: NavigationState, ctx: inout BuildContext) -> RenderNode {
-    // `.toolbarVisibility(.hidden, for: .bottomBar)`: the screen has none.
-    guard !nav.bottomBarItems.isEmpty, nav.bottomBarVisibility != .hidden else { return content }
+    // `.toolbarVisibility(.hidden, for: .bottomBar)`: the screen has none,
+    // and a search field placed in it is hidden with it (it doesn't move to
+    // the navigation bar).
+    guard !nav.bottomBarItems.isEmpty, nav.bottomBarVisibility != .hidden else {
+        if nav.bottomBarItems.contains(where: { $0 is _BottomBarSearch }) { Runtime.shared.pendingSearch = nil }
+        return content
+    }
     var sub = ctx.descend("bottombar")
     let row = RenderNode(kind: .stack(.horizontal))
     row.stackAlignment = .center
@@ -2363,14 +2399,23 @@ extension _ToolbarVisibilityView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let nav = ctx.navigation, tabBar = ctx.tabBar, visibility = visibility
+        // Each the same registration as last time when the bar and the
+        // visibility are, so the view can be built again alone.
+        let navID = nav.map(ObjectIdentifier.init), tabBarID = tabBar.map(ObjectIdentifier.init)
         if bars.contains(.navigationBar) || bars.contains(.automatic) {
-            Runtime.shared.registerFrameEffect { nav?.barVisibility = visibility }
+            Runtime.shared.registerFrameEffect(same: _sameEffect("barvisibility", navID, visibility)) {
+                nav?.barVisibility = visibility
+            }
         }
         if bars.contains(.bottomBar) {
-            Runtime.shared.registerFrameEffect { nav?.bottomBarVisibility = visibility }
+            Runtime.shared.registerFrameEffect(same: _sameEffect("bottombarvisibility", navID, visibility)) {
+                nav?.bottomBarVisibility = visibility
+            }
         }
         if bars.contains(.tabBar) {
-            Runtime.shared.registerFrameEffect { tabBar?.visibility = visibility }
+            Runtime.shared.registerFrameEffect(same: _sameEffect("tabbarvisibility", tabBarID, visibility)) {
+                tabBar?.visibility = visibility
+            }
         }
         var sub = ctx.descend("barvisibility")
         return buildNode(view: child, ctx: &sub)

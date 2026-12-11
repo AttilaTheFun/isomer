@@ -100,6 +100,12 @@ swift_library(
         "//shared/isomer_network_host",
         "//swift_ffi/swift_ffi",
         "//swift_gpu/gles:swift_gpu",
+        # The one Metal backend on the context (GLESContextBackend), and
+        # its registry of views' windows.
+        "//metal/gles",
+        # Presenting to a view's own window beside an IsomerView's (each a
+        # window surface of the one EGL context).
+        "//metal/gles:egl",
         "//:foundation",
     ],
 )
@@ -278,6 +284,9 @@ filegroup(
     srcs = [
         ":interpreter_kotlin",
         ":native_runtime_kotlin",
+        # The process's one GL context (IsomerEGL), which the GL surface
+        # draws on.
+        "//android/libraries/egl:kotlin",
     ],
 )
 

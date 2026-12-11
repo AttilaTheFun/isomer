@@ -134,69 +134,15 @@ $bazelisk = (Get-Command bazelisk -ErrorAction SilentlyContinue)
 $tool = if ($bazelisk) { 'bazelisk' } else { 'bazel' }
 Push-Location (Join-Path $PSScriptRoot '..\..\examples')
 try {
-    # rules_swift's proto rules as they run on Windows (an upstream fix for
-    # rules_swift to take; until then this runner's copy, by
-    # --override_repository): proto/swift_proto_compiler.bzl runs protoc with
-    # no environment at all (actions.run, no env, no use_default_shell_env),
-    # so protoc-gen-swift finds no Swift runtime on PATH (0xC0000135, a DLL
-    # not found), and runs its copy_swift_sources.sh as an executable, which
-    # Windows can't start (error 193). Here: both with the default shell
-    # environment (--action_env's PATH: the Swift runtime, Git's cp and
-    # touch), the script run by the shell (run_shell: Bazel's BAZEL_SH). And
-    # it joins protoc's --descriptor_set_in with ":", where protoc on Windows
-    # splits that list at ";" (a proto with dependencies: "No such file or
-    # directory" for the whole list).
-    #
     # Swift Testing as the installed platform carries it:
-    # <SDKROOT>\..\..\Library\Testing-<version> (its module and import
-    # libraries in usr\lib\swift\windows, its DLLs in usr\bin).
+    # <SDKROOT>\..\..\Library\Testing-<version>. rules_swift (4.4.0, with
+    # #2019 and #2020) compiles and links against it and runs protoc and
+    # its script as Windows needs; a test that runs takes its DLLs from PATH.
     $testing = Get-ChildItem -Directory -Path (Join-Path $env:SDKROOT '..\..\Library') -Filter 'Testing-*' -ErrorAction SilentlyContinue |
         Sort-Object Name | Select-Object -Last 1 -ExpandProperty FullName
     if (-not $testing) { throw "windows_build: no Library\Testing-* beside the SDK ($env:SDKROOT)" }
     # Its DLLs for a test that runs (Bazel's actions and tests take this PATH).
     $env:Path = "$testing\usr\bin;$env:Path"
-    & $tool fetch @repoEnv '--repo=@@rules_swift+' | Out-Host
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $outputBase = (& $tool info @repoEnv output_base | Select-Object -Last 1)
-    $patched = 'C:\rs'
-    if (-not (Test-Path $patched)) {
-        robocopy (Join-Path $outputBase 'external\rules_swift+') $patched /E /NFL /NDL /NJH /NJS /NP | Out-Null
-        if ($LASTEXITCODE -ge 8) { throw 'windows_build: rules_swift was not copied' }
-        $file = Join-Path $patched 'proto\swift_proto_compiler.bzl'
-        $text = [IO.File]::ReadAllText($file)
-        $edits = @(
-            @('tools = \[swift_proto_compiler_info\.internal\.plugin\],', "tools = [swift_proto_compiler_info.internal.plugin],`n        use_default_shell_env = True,"),
-            @('actions\.run\((\s+)inputs = depset\(\[temporary_output_directory\]\),', 'actions.run_shell($1inputs = depset([temporary_output_directory, copy_swift_sources_file]),'),
-            @('executable = copy_swift_sources_file,', "command = copy_swift_sources_file.path,`n        use_default_shell_env = True,"),
-            @('":"\.join\(\[f\.path for f in transitive_descriptor_sets\.to_list\(\)\]\)', '";".join([f.path for f in transitive_descriptor_sets.to_list()])')
-        )
-        foreach ($edit in $edits) {
-            if ([regex]::Matches($text, $edit[0]).Count -ne 1) { throw "windows_build: rules_swift's swift_proto_compiler.bzl isn't as expected ($($edit[0]))" }
-            $text = [regex]::Replace($text, $edit[0], $edit[1])
-        }
-        [IO.File]::WriteAllText($file, $text)
-        # Swift Testing beside XCTest. rules_swift's Windows toolchain gives
-        # a Swift compile XCTest's module directory (-I) and a link its
-        # import libraries (-LIBPATH), both under the platform's
-        # Developer\Library\XCTest-<version>, and nothing of Testing's, which
-        # the SDK keeps beside it (Developer\Library\Testing-<version>): a
-        # test that imports Testing finds no such module. Here its two
-        # directories go where XCTest's do (on Linux, @swift_windows_sdk's
-        # :testing and its compiled module do the same).
-        $file = Join-Path $patched 'swift\toolchains\swift_toolchain.bzl'
-        $text = [IO.File]::ReadAllText($file)
-        $testingSwift = "$($testing.Replace('\', '/'))/usr/lib/swift/windows"
-        $edits = @(
-            @('configurators = \[add_arg\("-sdk", sdkroot\)\],', "configurators = [add_arg(`"-sdk`", sdkroot), add_arg(`"-I$testingSwift`")],"),
-            @('"-LIBPATH:\{\}"\.format\(platform_lib_dir\),', "`"-LIBPATH:{}`".format(platform_lib_dir),`n        `"-LIBPATH:$testingSwift/{}`".format(arch),")
-        )
-        foreach ($edit in $edits) {
-            if ([regex]::Matches($text, $edit[0]).Count -ne 1) { throw "windows_build: rules_swift's swift_toolchain.bzl isn't as expected ($($edit[0]))" }
-            $text = [regex]::Replace($text, $edit[0], $edit[1])
-        }
-        [IO.File]::WriteAllText($file, $text)
-    }
-    $repoEnv += '--override_repository=rules_swift+=C:/rs'
     $command = $Bazel[0]
     $rest = @($Bazel | Select-Object -Skip 1)
     # CI's plain build of the Windows Storybook (each Windows job's first

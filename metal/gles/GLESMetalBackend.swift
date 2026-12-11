@@ -902,9 +902,109 @@ extension GLESMetalBackend.Surfaces {
     }
 }
 
+// MARK: - Several surfaces
+
+/// The process's surfaces on its one GL context, by number: what an Android
+/// process's views draw Metal's frames into (each view's window a surface of
+/// the one EGL context, Kotlin's IsomerEGL), and what the backend's
+/// `Surfaces` read (`GLESMetalBackend.Surfaces.registry`). The context's
+/// own window (the default framebuffer of the surface current when a frame
+/// is drawn: an IsomerView's) is surface 1; others are added as their views
+/// come and go. Main thread only, as the GL context is.
+public final class GLESSurfaceRegistry: @unchecked Sendable {
+    public static let shared = GLESSurfaceRegistry()
+
+    /// A surface: its drawable size in pixels (nil while it has none), and
+    /// what presenting a drawable's texture to it does.
+    public struct Surface {
+        public var size: () -> (width: Int, height: Int)?
+        public var present: (_ texture: UInt32, _ width: Int, _ height: Int) -> Void
+
+        public init(
+            size: @escaping () -> (width: Int, height: Int)?,
+            present: @escaping (_ texture: UInt32, _ width: Int, _ height: Int) -> Void
+        ) {
+            self.size = size
+            self.present = present
+        }
+
+        /// The current GL surface's default framebuffer, of `size()` pixels:
+        /// presenting copies a drawable there, its top row at the window's
+        /// top, and the window's owner swaps its buffers after (and may draw
+        /// over the frame first).
+        public static func window(size: @escaping () -> (width: Int, height: Int)?) -> Surface {
+            let read = _WindowReadFramebuffer()
+            return Surface(size: size) { texture, width, height in
+                read.copy(texture: texture, width: width, height: height, to: size() ?? (width, height))
+            }
+        }
+    }
+
+    private var surfaces: [Int32: Surface] = [:]
+
+    public init() {}
+
+    public func set(_ id: Int32, _ surface: Surface) {
+        surfaces[id] = surface
+    }
+
+    public func remove(_ id: Int32) {
+        surfaces[id] = nil
+    }
+
+    public func size(_ id: Int32) -> (width: Int, height: Int)? {
+        surfaces[id]?.size()
+    }
+
+    func present(_ id: Int32, texture: UInt32, width: Int, height: Int) {
+        surfaces[id]?.present(texture, width, height)
+    }
+}
+
+extension GLESMetalBackend.Surfaces {
+    /// The registry's surfaces, as they are when a frame asks.
+    public static func registry(_ registry: GLESSurfaceRegistry) -> Self {
+        Self(
+            size: { registry.size($0) },
+            present: { surface, texture, width, height in
+                registry.present(surface, texture: texture, width: width, height: height)
+            })
+    }
+}
+
+/// The process's one backend on its one GL context (Android's IsomerEGL):
+/// every view that draws Metal (an IsomerView's renderer, a Metal surface
+/// view) asks for it rather than making one of its own, so they share one
+/// device, its resources, and the registry's surfaces. A new context (one
+/// lost and made again: a new generation) gets a new backend, and so a new
+/// Metal device (MTLCreateSystemDefaultDevice's is the backend's).
+public enum GLESContextBackend {
+    nonisolated(unsafe) private static var backend: GLESMetalBackend?
+    nonisolated(unsafe) private static var generation = -1
+
+    /// The backend for context `generation`, which must be current: made
+    /// (and installed as `currentMetalBackend`) when the context is new, or
+    /// another backend was installed since; nil when the context is older
+    /// than OpenGL ES 3.1. `made` says it is a new one.
+    public static func current(generation: Int) -> (backend: GLESMetalBackend?, made: Bool) {
+        if let backend, generation == self.generation, currentMetalBackend === backend {
+            return (backend, false)
+        }
+        self.generation = generation
+        guard GLESMetalBackend.isSupported else {
+            backend = nil
+            return (nil, true)
+        }
+        let made = GLESMetalBackend(surfaces: .registry(.shared))
+        backend = made
+        currentMetalBackend = made
+        return (made, true)
+    }
+}
+
 /// The framebuffer a drawable's texture is read through when copied to the
 /// window.
-private final class _WindowReadFramebuffer: @unchecked Sendable {
+final class _WindowReadFramebuffer: @unchecked Sendable {
     private var framebuffer: GLuint = 0
 
     func copy(texture: GLuint, width: Int, height: Int, to window: (width: Int, height: Int)) {
