@@ -153,6 +153,34 @@ extension WasmRuntime {
     }
 }
 
+/// An engine that runs several features in one runtime (a root per
+/// feature, `WasmPageHost`): `WasmKitRuntime`.
+@MainActor
+public protocol WasmFeatureEngine: WasmRuntime {
+    /// Starts `wasm` (a side module, loaded or reused) as a feature; its handle.
+    func startFeature(sideModule wasm: [UInt8], width: Double, height: Double) throws -> Int32
+    /// Stops a feature: its root goes, its module stays.
+    func stopFeature(_ handle: Int32)
+    /// How many side modules are loaded.
+    var sideModulesLoaded: Int { get }
+    /// Loads `wasm` ahead of `startFeature`, off the main thread where the
+    /// engine can (here, by default, nothing: `startFeature` loads it). One
+    /// load at a time per engine.
+    func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws
+    /// Whether guest code runs off the main thread now (a module's
+    /// constructors, as it loads): no other guest call may run meanwhile.
+    var isBusyElsewhere: Bool { get }
+    /// Runs `work` (which calls the guest) now when nothing runs elsewhere,
+    /// else once that has returned, in the order asked.
+    func whenQuiet(_ work: @escaping @MainActor () -> Void)
+}
+
+extension WasmFeatureEngine {
+    public func prepareFeatureOffMain(sideModule wasm: [UInt8]) async throws {}
+    public var isBusyElsewhere: Bool { false }
+    public func whenQuiet(_ work: @escaping @MainActor () -> Void) { work() }
+}
+
 /// An engine that can run a feature linked as a side module over a runtime
 /// module (docs/side_modules.md): `launch` starts the runtime module, then
 /// `loadSideModule` places the feature in its memory and table and runs its

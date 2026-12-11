@@ -13,6 +13,7 @@ internal import IsomerSwiftUI
 import ImageIO
 package import IsomerFFI
 internal import IsomerNetworkHost
+internal import IsomerLocationHost
 import Synchronization
 @_spi(ExperimentalCustomExecutors) import _Concurrency
 @_spi(ExperimentalScheduling) import _Concurrency
@@ -376,6 +377,9 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         // SecureStore: what an app injected over the runtime's own (handed
         // to installIsomerSecureStore already).
         installInjectedSecureStore()
+        // CoreLocation's provider: what an app injected over the runtime's
+        // own (handed to installIsomerLocationHost already).
+        installInjectedLocationHost()
         installMainExecutorHook()
         Runtime.shared.displayScale = host.displayScale()
         // ImageIO decodes on whatever thread asks (the host's JNI attaches it).

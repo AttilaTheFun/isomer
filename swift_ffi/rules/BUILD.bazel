@@ -109,6 +109,7 @@ alias(
 platform(
     name = "wasm32-wasip1",
     constraint_values = [
+        "//platforms:isomer",
         "@platforms//cpu:wasm32",
         "@platforms//os:wasi",
     ],
@@ -120,6 +121,7 @@ platform(
 platform(
     name = "wasm32-wasip1-threads",
     constraint_values = [
+        "//platforms:isomer",
         "@platforms//cpu:wasm32",
         "@platforms//os:wasi",
         "@rules_swift//swift/toolchains/wasm:threaded",
@@ -129,6 +131,7 @@ platform(
 platform(
     name = "android-aarch64",
     constraint_values = [
+        "//platforms:isomer",
         "@platforms//cpu:aarch64",
         "@platforms//os:android",
     ],
@@ -137,6 +140,7 @@ platform(
 platform(
     name = "android-x86_64",
     constraint_values = [
+        "//platforms:isomer",
         "@platforms//cpu:x86_64",
         "@platforms//os:android",
     ],

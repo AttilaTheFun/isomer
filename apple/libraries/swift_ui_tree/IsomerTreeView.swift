@@ -1754,6 +1754,7 @@ struct TabsBody: View {
                         Color.clear
                     }
                 }
+                .modifier(TabBarHiddenModifier(hidden: param("barHidden") == "1"))
                 .tabItem { Text(param("label\(index)") ?? "") }
                 .tag(index)
             }
@@ -1976,6 +1977,7 @@ struct NavStackBody: View {
             .navigationTitle(param("title") ?? "")
             .modifier(TitleDisplayModeModifier(mode: param("displayMode")))
             .modifier(BackButtonHiddenModifier(hidden: param("backHidden") == "1"))
+            .modifier(BarVisibilityModifier(visibility: param("barVisibility")))
             .modifier(PreferredSchemeModifier(scheme: param("scheme")))
             .modifier(NavSearchModifier(
                 prompt: param("searchPrompt"),
@@ -2211,6 +2213,44 @@ struct BackButtonHiddenModifier: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// `.toolbarVisibility(_:for: .navigationBar)` as the page asked ("hidden",
+/// "visible"; otherwise the stack decides).
+struct BarVisibilityModifier: ViewModifier {
+    let visibility: String?
+
+    func body(content: Content) -> some View {
+        // Not on the Mac: there the bar is the window's toolbar, and hiding it
+        // for one screen would hide it for every screen in the window.
+        #if os(macOS)
+        content
+        #else
+        if #available(iOS 16.0, tvOS 16.0, watchOS 9.0, *), let visibility, visibility == "hidden" || visibility == "visible" {
+            content.toolbar(visibility == "hidden" ? .hidden : .visible, for: .navigationBar)
+        } else {
+            content
+        }
+        #endif
+    }
+}
+
+/// `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown. The Mac's
+/// TabView has no bar of this kind.
+struct TabBarHiddenModifier: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+        #else
+        if #available(iOS 16.0, tvOS 16.0, watchOS 9.0, *), hidden {
+            content.toolbar(.hidden, for: .tabBar)
+        } else {
+            content
+        }
+        #endif
     }
 }
 

@@ -830,7 +830,14 @@ public struct ToolbarPlacement: Sendable, Equatable {
     public static let navigationBar = ToolbarPlacement(name: "navigationBar")
     public static let tabBar = ToolbarPlacement(name: "tabBar")
     public static let bottomBar = ToolbarPlacement(name: "bottomBar")
-    public static let windowToolbar = ToolbarPlacement(name: "windowToolbar")
+    @available(*, unavailable, message: "A Mac window's toolbar: not in iOS's SwiftUI, nor Isomer's (docs/parity/SwiftUI.md)")
+    public static var windowToolbar: ToolbarPlacement { ToolbarPlacement(name: "windowToolbar") }
+}
+
+/// A TabView's bar, as the tab shown asks (`.toolbarVisibility(_:for: .tabBar)`),
+/// kept at the TabView's place.
+final class TabBarState {
+    var visibility: Visibility = .automatic
 }
 
 /// How a scroll's content is drawn where it passes under a bar (iOS 26):

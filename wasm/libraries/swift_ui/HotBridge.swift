@@ -486,6 +486,16 @@ public func iso_hot_feature_set_size_classes(_ handle: Int32, _ horizontal: Int3
     }
 }
 
+/// Feature `handle`'s scene phase (0 active, 1 inactive, 2 background): a
+/// page's, as its host sees it shown or not (a page pushed over keeps it
+/// running, in the background). The host pumps a frame after calling.
+@_cdecl("iso_hot_feature_set_scene_phase")
+public func iso_hot_feature_set_scene_phase(_ handle: Int32, _ phase: Int32) {
+    MainActor.assumeIsolated {
+        _inFeature(handle, ()) { $0.setScenePhase(phase == 2 ? .background : phase == 1 ? .inactive : .active) }
+    }
+}
+
 @_cdecl("iso_hot_feature_event")
 public func iso_hot_feature_event(
     _ handle: Int32, _ idPtr: UnsafePointer<UInt8>?, _ idLen: Int32,

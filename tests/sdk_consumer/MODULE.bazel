@@ -20,7 +20,7 @@ module(name = "isomer_sdk_consumer")
 include("//:cell.MODULE.bazel")
 
 # rules_swift: isomer's, from the registry by version (README).
-bazel_dep(name = "rules_swift", version = "4.3.0.isomer.2")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.1")
 bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
 bazel_dep(name = "rules_kotlin", version = "2.2.2")
 bazel_dep(name = "rules_java", version = "9.3.0")
@@ -29,7 +29,7 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
 
 # An older bazel_features held at the root, as an app that pins one does:
-# the oldest rules_swift 4.3.0 asks for. isomer and its dependencies must
+# the oldest rules_swift 4.4.0 asks for. isomer and its dependencies must
 # build with it.
 bazel_dep(name = "bazel_features", version = "1.54.0")
 single_version_override(
@@ -37,13 +37,9 @@ single_version_override(
     version = "1.54.0",
 )
 
-# rules_android is the cell's (cell.MODULE.bazel): 0.6.0 held at the root,
-# as an app on a fork of it does (isomer asks for 0.7.3), for the JNI
-# library's link; 0.7.3 for the APKs, whose tools' Maven isomer's lock file
-# pins (0.6.0's, unpinned, needs a host JDK to resolve).
-# hermetic_android_toolchains 0.5.0.isomer.3 makes @androidsdk load with
-# 0.6.0: .1 loaded string_flag from rules_android's helper.bzl, which only
-# 0.7 has.
+# rules_android is the cell's (cell.MODULE.bazel): held at the root, 0.7 or
+# later (isomer_android's floor; docs/compatibility.md), its tools' Maven
+# pinned by isomer's lock file.
 
 # Hermetic Go 1.24 for rules_android's Go tools (the APKs' deploy_info), as
 # the examples pin it: the host's Go is never asked.

@@ -22,6 +22,10 @@ extension Generator {
         case "Void", "()": return "void"
         default:
             if generics.contains(swift) { return swift }
+            // A list ([String], [Int], …): the runtime's traits<std::vector<T>>.
+            if swift.hasPrefix("["), swift.hasSuffix("]"), !swift.contains(":") {
+                return "std::vector<\(cppType(String(swift.dropFirst().dropLast()), generics: generics))>"
+            }
             if isStruct(swift) || isEnum(swift) { return swift }
             if let success = resultSuccess(swift) {
                 return "swiftffi::Result<\(cppType(success, generics: generics))>"
