@@ -420,7 +420,7 @@ if has linux; then
         //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
         //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi_generator_library_tests \
-        //frameworks/core_transferable/tests:transferable_test \
+        //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
         //frameworks/core_location/tests:core_location_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)

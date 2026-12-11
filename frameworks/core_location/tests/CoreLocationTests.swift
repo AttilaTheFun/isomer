@@ -292,6 +292,42 @@ func settle() async {
         #expect(provider.oneShots.count == 2)
     }
 
+    @Test func revokedWhileAFixRidesOnAnotherManagersUpdatesFailsIt() async {
+        // A one-shot request beside another manager's continuous updates is
+        // answered by their next fix: revoked before it comes, it fails too.
+        let provider = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(provider)
+        let updating = CLLocationManager()
+        updating.startUpdatingLocation()
+        let asking = CLLocationManager()
+        let recorder = Recorder()
+        asking.delegate = recorder
+        asking.requestLocation()
+        await settle()
+        #expect(provider.oneShots.isEmpty)
+        provider.change(to: .notDetermined)
+        #expect(recorder.errors.map(\.code) == [.denied])
+        updating.stopUpdatingLocation()
+    }
+
+    @Test func aFixRidingOnUpdatesThatStopIsAskedForOnItsOwn() async {
+        let provider = FakeProvider(authorization: .authorizedWhenInUse)
+        IsomerCoreLocation.install(provider)
+        let updating = CLLocationManager()
+        updating.startUpdatingLocation()
+        let asking = CLLocationManager()
+        let recorder = Recorder()
+        asking.delegate = recorder
+        asking.requestLocation()
+        await settle()
+        updating.stopUpdatingLocation()
+        await settle()
+        #expect(provider.oneShots.count == 1)
+        provider.report(fix(1, 2))
+        #expect(recorder.locations.count == 1)
+        #expect(recorder.errors.isEmpty)
+    }
+
     @Test func aProviderReplacedWhileAFixIsAskedForFailsItWithDenied() async {
         let first = FakeProvider(authorization: .authorizedWhenInUse)
         IsomerCoreLocation.install(first)
