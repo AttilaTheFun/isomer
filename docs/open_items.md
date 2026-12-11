@@ -29,6 +29,13 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - rules_swift is pinned with a `git_override` (MODULE.bazel and
   examples/MODULE.bazel): replace it with a plain `bazel_dep` at the next
   rules_swift release.
+- **QuartzCore's RunLoop on wasm moves into the SDK's Foundation.** The wasm
+  Swift SDK's Foundation has no RunLoop, which CAMetalDisplayLink's
+  `add(to:forMode:)` names, so QuartzCore declares a minimal one on wasm
+  (`RunLoop.main`, `Mode.default` and `.common`;
+  metal/quartz_core/RunLoopStandIn.swift). At the next SDK release, the same
+  minimum goes into its Foundation and this file is deleted in the same
+  change, so that no build sees a RunLoop in both (an ambiguous name).
 - **Known issue in 0.63.1 to 0.67.1, fixed in 0.68: a threaded wasm reactor
   ran no task off the main actor.** In a reactor built for
   wasm32-unknown-wasip1-threads, a job not the main actor's (a nonisolated
@@ -42,6 +49,38 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   (swift_ffi's executor factory); the test is now wasmkit_networking_test,
   run on every pull request, and wasm_engine_tests runs at verification. A
   pool of guest threads for Swift's tasks is a later step.
+- **Known issue in Swift 6.4, fixed in Swift's main branch: "pattern that
+  the region-based isolation checker does not understand how to check".**
+  Swift 6.4.2's compiler rejects a `@MainActor` closure literal that awaits,
+  passed as a `sending @escaping @isolated(any)` parameter (a `Task`-like
+  API's operation, `TaskGroup.addTask`) from inside another main-actor
+  closure (a `Button`'s action):
+
+  ```swift
+  func task<T>(_ body: sending @escaping @isolated(any) () async -> T) {}
+  final class Service: Sendable { func value() async -> Int { 1 } }
+  func button(_ action: @escaping @MainActor () -> Void) {}
+
+  @MainActor func body(service: Service) {
+      button {
+          task { @MainActor in
+              _ = await service.value()   // error: pattern that the region-based
+          }                               // isolation checker does not understand
+      }
+  }
+  ```
+
+  It's the compiler's, on every platform, not the Android SDK's alone: Linux's
+  stock 6.4.2 raises it, and a 6.5 development snapshot compiles the same
+  source. swiftlang/swift#83642 has the same shape. Until a Swift release
+  with the fix, leave the closure unmarked and call a `@MainActor` function
+  from it, which compiles on 6.4.2:
+
+  ```swift
+  @MainActor func recenter(_ service: Service) async { _ = await service.value() }
+  ...
+  button { task { await recenter(service) } }
+  ```
 
 ## Linux and Windows (T3)
 

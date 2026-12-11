@@ -43,6 +43,27 @@ extension Generator {
         }
     }
 
+    /// The element of a list an interface method takes or returns (the lists
+    /// validation allows, crossing as LIST blobs), else nil.
+    func kotlinListElement(_ swift: String) -> String? {
+        ["[Int]": "Int", "[Int32]": "Int32", "[Double]": "Double", "[Bool]": "Bool", "[String]": "String"][swift]
+    }
+
+    /// An interface method's parameter or return type: a list as a Kotlin
+    /// `List` of its element, else as elsewhere.
+    func kotlinMethodType(_ swift: String, returning: Bool = false) -> String {
+        if let element = kotlinListElement(swift) { return "List<\(kotlinType(element))>" }
+        return returning ? kotlinType(swift) : kotlinReturnType(swift)
+    }
+
+    /// A decoded LIST blob (`value`) as the Kotlin list of `swift`'s element:
+    /// each item checked as it is taken out, so a wrong element fails there
+    /// with its type, not later in the consumer's code.
+    func kotlinListDecode(_ value: String, _ swift: String) -> String? {
+        guard let element = kotlinListElement(swift) else { return nil }
+        return "(\(value) as swiftffi.BridgeList).items.map { it as \(kotlinType(element)) }"
+    }
+
     /// Declared return types name the concrete Swift-owned wrapper (so `close()`
     /// and `use { }` are visible); parameters accept the interface contract,
     /// which consumers may implement themselves.
@@ -432,9 +453,9 @@ extension Generator {
             out += "\ninterface \(interface.name) {\n"
             for method in interface.methods {
                 let params = method.parameters.enumerated()
-                    .map { "\(kotlinParameterName($0.element.label, $0.offset)): \(kotlinReturnType($0.element.type))" }
+                    .map { "\(kotlinParameterName($0.element.label, $0.offset)): \(kotlinMethodType($0.element.type))" }
                     .joined(separator: ", ")
-                let ret = isVoid(method.returnType) ? "" : ": \(kotlinType(method.returnType))"
+                let ret = isVoid(method.returnType) ? "" : ": \(kotlinMethodType(method.returnType, returning: true))"
                 // async → suspend (a consumer implementation completes when its
                 // coroutine returns; throwing methods throw).
                 out += "  \(method.isAsync ? "suspend " : "")fun \(method.name)(\(params))\(ret)\n"
@@ -467,10 +488,10 @@ extension Generator {
                 """
             for (ordinal, method) in interface.methods.enumerated() {
                 let params = method.parameters.enumerated()
-                    .map { "\(kotlinParameterName($0.element.label, $0.offset)): \(kotlinReturnType($0.element.type))" }
+                    .map { "\(kotlinParameterName($0.element.label, $0.offset)): \(kotlinMethodType($0.element.type))" }
                     .joined(separator: ", ")
                 if method.isAsync {
-                    let ret = isVoid(method.returnType) ? "" : ": \(kotlinType(method.returnType))"
+                    let ret = isVoid(method.returnType) ? "" : ": \(kotlinMethodType(method.returnType, returning: true))"
                     out += "\n  override suspend fun \(method.name)(\(params))\(ret) {\n    throw swiftffi.SwiftError(\"async interface methods on Swift-owned instances are not callable from Kotlin yet\")\n  }\n"
                     continue
                 }
@@ -507,10 +528,9 @@ extension Generator {
                     ret = ": \(kotlinType(method.returnType))"
                     body.append("@Suppress(\"UNCHECKED_CAST\")")
                     body.append("return swiftffi.BridgeBlob.asResult(decoded) as \(kotlinType(method.returnType))")
-                } else if method.returnType == "[String]" {
-                    ret = ": List<String>"
-                    body.append("@Suppress(\"UNCHECKED_CAST\")")
-                    body.append("return (decoded as swiftffi.BridgeList).items as List<String>")
+                } else if let list = kotlinListDecode("decoded", method.returnType) {
+                    ret = ": \(kotlinMethodType(method.returnType, returning: true))"
+                    body.append("return \(list)")
                 } else {
                     ret = ": \(kotlinType(method.returnType))"
                     body.append("return decoded as \(kotlinType(method.returnType))")
@@ -532,9 +552,8 @@ extension Generator {
                         if interfaces.contains(parameter.type) {
                             caseBody.append(
                                 "val a\(index) = Swift\(parameter.type)((swiftffi.BridgeBlob.decodeValue(r) as swiftffi.SwiftHandle).bits)")
-                        } else if parameter.type == "[String]" {
-                            caseBody.append("@Suppress(\"UNCHECKED_CAST\")")
-                            caseBody.append("val a\(index) = (swiftffi.BridgeBlob.decodeValue(r) as swiftffi.BridgeList).items as List<String>")
+                        } else if let list = kotlinListDecode("swiftffi.BridgeBlob.decodeValue(r)", parameter.type) {
+                            caseBody.append("val a\(index) = \(list)")
                         } else {
                             caseBody.append(
                                 "val a\(index) = swiftffi.BridgeBlob.decodeValue(r) as \(kotlinType(parameter.type))")

@@ -982,6 +982,28 @@ struct BottomBarVisibilityScreen: View {
     }
 }
 
+/// A search field placed in the bottom bar, the bar hidden or not.
+struct BottomBarSearchVisibilityScreen: View {
+    let hidden: Bool
+    @State private var query = ""
+
+    var body: some View {
+        NavigationStack {
+            List { Text("Row") }
+                .navigationTitle("Inbox")
+                .searchable(text: $query, prompt: "Find mail")
+                .toolbar {
+                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("New", systemImage: "square.and.pencil") {}
+                    }
+                }
+                .toolbarVisibility(hidden ? .hidden : .automatic, for: .bottomBar)
+        }
+    }
+}
+
 /// Two tabs; the first hides the tab bar while it is shown.
 struct TabBarVisibilityScreen: View {
     let selected: Int
@@ -1024,6 +1046,20 @@ func checkToolbarVisibility(_ previous: MockRenderer) {
     Runtime.shared.installRootView { BarVisibilityScreen(hidden: false) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     expect(findParam(lastFlatTree(previous), key: "barVisibility") == "visible", "and that it is visible")
+
+    // A search field placed in a hidden bottom bar is hidden with it; it
+    // doesn't move to the navigation bar (the navstack's searchPrompt).
+    Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    var tree = lastFlatTree(previous)
+    expect(findParam(tree, key: "bottomBar") == "search\nfixed\nbutton" && findParam(tree, key: "searchPrompt") == nil,
+           "a bottom bar's search field is the bar's (bottomBar \(findParam(tree, key: "bottomBar") ?? "none"), "
+               + "navigation bar's \(findParam(tree, key: "searchPrompt") ?? "none"))")
+    Runtime.shared.installRootView { BottomBarSearchVisibilityScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    tree = lastFlatTree(previous)
+    expect(findParam(tree, key: "bottomBar") == nil && findParam(tree, key: "searchPrompt") == nil,
+           "hidden with its bar, in no bar (navigation bar's \(findParam(tree, key: "searchPrompt") ?? "none"))")
 
     let drawing = DrawingMockRenderer()
     Renderer.bind(drawing)

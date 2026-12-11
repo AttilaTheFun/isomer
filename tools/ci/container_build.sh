@@ -410,13 +410,16 @@ if has linux; then
     # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,
     # the Metal translator, and a program built out of band against a
     # wasm_sdk_bundle (the Playground SDK, the Swift SDK Foundation in it).
-    run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/hub:hub_test \
+    run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/host_view_kinds:host_view_kinds_test \
+        //tests/hub:hub_test \
         //foundation/tests:foundation_test //foundation/tests:internationalization_test \
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
         //swift_ffi/swift_ffi_plugin_library_tests \
-        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //swift_ffi/swift_ffi/tests:bridgeable_tests \
+        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //metal/quartz_core/tests:quartz_core_test \
+        //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
+        //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi_generator_library_tests \
         //frameworks/core_transferable/tests:transferable_test \
         //frameworks/core_location/tests:core_location_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
