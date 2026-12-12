@@ -6,7 +6,9 @@
 # and web tests (Xvfb, NSS, Mesa's drivers and Chrome's libraries), so that
 # neither installs anything here and a job needs no Ubuntu archive: OpenGL
 # ES's headers (pkg-config's glesv2, for the Linux apps), jq, file, sudo,
-# zstd and xz; xvfb, libnss3 and the rest of container_build.sh's list.
+# zstd and xz; xvfb, libnss3 and the rest of container_build.sh's list;
+# and GitHub's CLI (gh), which the release scripts and the jobs that write
+# to GitHub (versions, drafts, an issue) call.
 # Built and pushed to ghcr.io/attilathefun/isomer-ci by
 # .github/workflows/isomer_ci_image.yml (a push to main that changes this
 # file, or by hand); Nimbus runs isomer-ci's jobs in it, by digest.
@@ -29,7 +31,8 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends libc6:amd64 libstdc++6:amd64 zlib1g:amd64 \
         libgles-dev jq file sudo zstd xz-utils \
         xvfb libnss3 libgl1-mesa-dri libegl-mesa0 libasound2t64 libxkbcommon0 libxcomposite1 libxdamage1 \
-        libxrandr2 libpango-1.0-0 libcairo2 libcups2t64 libdrm2 fonts-dejavu-core; \
+        libxrandr2 libpango-1.0-0 libcairo2 libcups2t64 libdrm2 fonts-dejavu-core \
+        gh; \
     rm -rf /var/lib/apt/lists/*
 
 LABEL org.opencontainers.image.source="https://github.com/AttilaTheFun/isomer" \
