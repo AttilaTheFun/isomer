@@ -204,6 +204,18 @@ jobs:
           //apple/storybook_ios_application:storybook_ios_sim_application
           //apple/storybook_isomer_ios_application
           //apple/storybook_macos_application:storybook_macos_application
+      # A mended main: the issue a broken one opened, closed by this job's
+      # token (the one that opened it), with the passing run named.
+      - name: A mended main, its issue closed
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Build failed on main"
+          for open in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number"); do
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "main passed on $GITHUB_SHA: $RUN"
+          done
       # A broken main, said in one issue (commented on while it stays broken).
       - name: A broken main, said in an issue
         if: failure()
