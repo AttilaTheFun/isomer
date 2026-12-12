@@ -1,115 +1,63 @@
-# Isomer's CI, by the owner's policy for protected repositories
-# (AttilaTheFun/reviews' docs/CI_POLICY.md) and the shape the owner set on
-# 2026-11-08: the tests without a GUI before a merge, every build after
-# one, the GUI tests by hand, and the screenshot proof only ahead of a
-# release (run: release, or run: proof by hand). On GitHub's own free
-# standard runners (a fork runs them as they are; AGENTS.md, "The release
-# proof" and "Signing"), but for the Apple targets: the web, Linux and
-# Android together, one job and one Bazel output base, in Swift's image (by
-# digest) on x86_64 Ubuntu, with the Linux apps' libraries added
-# (tools/ci/job_tools.sh; Android's SDK tools are x86_64, and the project's
-# own image is arm64 alone); Windows on windows-11-arm with swift.org's
-# Swift and the image's own Visual Studio, built only (tier 2). The Apple
-# targets (the owner, 2026-11-27: no paid GitHub runners) on Nimbus'
-# self-hosted runners (`[self-hosted, isomer-ci]`): single-use Linux
-# containers that take no fork's pull request (a pull request from a branch
-# of this repository builds there, the owner, 2026-12-10; a fork's on
-# GitHub's), get no secret and no token that writes, and reach only the
-# hosts Nimbus lists for isomer (its `ci.egress`); built there with
-# rules_applecross (.bazelrc's apple_on_linux: Swift 6.4.2, its clean-room
-# tools and Xcode 27.2's SDKs from Nimbus' files, never on GitHub's
-# runners, as Apple's SDKs may not be redistributed;
-# .github/actions/nimbus_bazel); what needs macOS itself (the iPhone
-# simulator, the Mac app on screen), and a proposal's and a
-# release's apps (built with Xcode, for Xcode's own rendering of their
-# icons), in a macOS VM with Xcode 27.2 such a job leases from Nimbus
-# (.github/actions/mac_vm). Bazel's caches on GitHub's
-# runners are GitHub's (.github/actions/bazel_cache), written by main's
-# builds alone, and BuildBuddy's remote cache, its key the
-# BUILDBUDDY_API_KEY secret, handed to the cache action's setup alone, in
-# every job, before a merge and after (tools/ci/ci_bazel.sh: each reads
-# and writes; main's push builds and the release jobs download every
-# output). A fork's pull request, which GitHub gives no secrets, builds on
-# GitHub's cache alone. On Nimbus' runners, Nimbus' own cache: read by
-# every job, written by populate-apple alone, at a push to main.
+# Isomer's CI: three jobs (the owner, 2026-12-12: "for each repo, one
+# pre-merge job, one post merge job, and one ad-hoc job to prepare a
+# release. all of these can also read and write to the cache"; fewer,
+# bigger jobs), each on one Nimbus runner that does every platform:
 #
-# Every job that builds and tests without a device, a write token or a
-# signing key runs on Nimbus' isomer-ci (the owner, 2026-12-12): bazel8,
-# sdk-smoke, verify, container-verify, proof, proof-android and
-# proof-compare beside container-nimbus and the populate jobs, with Nimbus'
-# cache (nimbus_bazel) in place of GitHub's and BuildBuddy's.
-# sdk-smoke-waydroid runs on Nimbus' isomer-android, Waydroid as the runner
-# itself. What else needs a device (an emulator or Waydroid), a token that
-# writes or the release environment's keys, and a fork's pull request,
-# stays on GitHub's runners for now.
+# - pr: a pull request. Every target built and every test that draws
+#   nothing (tools/ci/container_build.sh pr): the web, Linux and Android,
+#   then the Apple targets on Linux (rules_applecross). A branch of this
+#   repository builds on Nimbus (`[self-hosted, ci]`, its cache's
+#   pull-request partition written, main's read); a fork's on GitHub's
+#   Ubuntu runner in Swift's image (no secret, no Nimbus, built cold), the
+#   Apple step skipped. One job, one check (`pr`).
+# - main: each push to main. Every target built into Nimbus' cache (main's
+#   partition), what a release packages too, and the Storybooks with the
+#   oldest Bazel isomer supports; a failure is said in an issue.
+# - release: by hand (`run:`). verify: every build and test, the devices'
+#   included (Android under Waydroid in the job, the iPhone and the Mac in a
+#   macOS VM the job leases); proof: the screenshot proof alone; sdk-smoke:
+#   the SDK smoke test (its own mode while the runner has 8 CPUs);
+#   prerelease: the Alphas signed and drafted; release: verify, the proof,
+#   then the Alphas and the Production builds signed into one draft, so
+#   publishing it needs no job (the owner's rule: Applications reads a
+#   draft's builds as beta, a published release's Production ones as
+#   production); experiment: the Storybook Lab, unsigned, from any branch
+#   but a release branch.
 #
-# - pull requests: container (web, Linux, Android; the required check),
-#   container-windows: every target built, then every test that draws
-#   nothing (container_build.sh pr). container's build is container-nimbus
-#   for a branch of this repository (Nimbus' runners, its cache read, never
-#   written) and container-github for a fork's (GitHub's runners and cache);
-#   one runs and the other is skipped, and container is the check of the
-#   two: it passes when the one that ran passed. No Apple job (the owner,
-#   2026-11-13: Apple builds at release verification): container-apple runs
-#   by hand, `run: container-apple`, on a branch that touches Apple code.
-# - main's commits: populate, populate-apple, populate-nimbus (container's
-#   targets into Nimbus' cache, for container-nimbus),
-#   populate-windows (the same, and what a release builds, into the cache;
-#   never a proof); bazel8, bazel8-apple. A broken Apple main is said in an
-#   issue (apple-failed).
-# - by hand (`run:`): verify (the builds and tests, no proof: verify,
-#   verify-apple, verify-windows, container-verify, apple (iphone),
-#   apple (mac), android); proof (the screenshot proof alone: proof,
-#   verify-apple, proof-android, proof-shoot, the apple jobs,
-#   proof-compare); prerelease (main: the Alphas, built by apple (mac) and
-#   signed by alpha with the `release` environment's
-#   keys by build_tools' `sign` and drafted); release (main: verify's
-#   jobs and the proof, then the Alphas and a draft proposed for release;
-#   the one run that proves and verifies at once, which tools/ci/verified.sh
-#   asks for);
-#   experiment (any branch but a release branch: the Storybook Lab drafted
-#   unsigned, as no environment's keys reach a branch); waydroid-probe (a
-#   probe: whether Waydroid's Android boots on GitHub's hosted x86_64
-#   Ubuntu, tools/ci/waydroid_probe.sh; nothing depends on it). There is no adhoc
-#   run: a branch's builds are experiments only (the owner, 2026-11-12).
-#   Drafts are CI's: no agent publishes one or makes a tag.
-# - a published release (its v* tag, made in Reviews): verified
-#   (tools/ci/verified.sh), the proposal's Apple Alphas stamped Production
-#   and signed again (nothing Apple rebuilt), Android's built for
-#   production and signed, the assets attached (release-apple, release).
-# The signing keys reach only the alpha and release jobs' signing steps.
+# GitHub's runners keep, for now, what Nimbus can't run yet: Windows
+# (windows-11-arm, MSVC; pr-windows, main-windows, release-windows) until
+# Wine runs it, and the SDK smoke test's APKs at Android 6 and 9
+# (release-old-android: GitHub's x86_64 emulator) until Nimbus runs older
+# Androids. Neither is a required check.
+#
+# Signing: Nimbus' secret service (`nimbus job secrets-fetch`, its CI
+# grants naming this workflow, the release job, main and workflow_dispatch),
+# into a tmpfs folder build_tools' `sign --keys` reads, removed however the
+# job ends; the keys reach no other job and no macOS VM.
 name: Build
 on:
   push:
-    # main's commits: populate, and populate-apple on Nimbus.
     branches: [main]
   pull_request:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       run:
-        description: "What to run: verify (the tests, no proof), prerelease or release on main (verify on a branch to bisect); proof (the screenshot proof alone); experiment on any but a release branch; waydroid-probe (a probe of Waydroid on the hosted runner) on any; sdk-smoke (a consumer of Isomer's Swift SDKs, the ones this commit registers) on any; populate-apple (the Apple cache's builds, as each push to main) on main; container-apple (a pull request's Apple build) on any"
+        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), experiment on any but a release branch"
         type: choice
-        options: [verify, proof, prerelease, release, experiment, waydroid-probe, sdk-smoke, populate-apple, container-apple]
+        options: [verify, proof, sdk-smoke, prerelease, release, experiment]
         default: verify
       kind:
         description: The proof's kind
         type: choice
         options: [full, quick]
         default: full
-# A pull request's newer push (a rebase, an update with main) cancels its
-# branch's older run, whose result no longer counts. Every other run
-# (populate, a run by hand, a release) is a group of its own and never
-# cancelled, so a publish is never cut off halfway.
+# A pull request's newer push cancels its older run; every other run is a
+# group of its own, never cancelled, so a draft is never cut off halfway.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.head_ref) || format('build-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
-# What the publishing jobs build (flags as --name=value): the Apple apps on
-# Xcode in a Nimbus macOS VM, Android's and the site on GitHub's. The Android release key and its
-# certificate, pinned (build_tools' `sign android`).
 env:
   PUBLISHED_APPLE: >-
     --config=ci_device --compilation_mode=opt
@@ -123,112 +71,53 @@ env:
   ANDROID_PIN: 15B0FF4BA3BDD9EEE725C8A2E06D11513055B064DE899A09243BFA5370500959
 
 jobs:
-  # --- Pull requests: every platform built, the tests that draw nothing ---
+  # --- pr ------------------------------------------------------------------
 
-  # The web, Linux and Android in one job, one Bazel output base on the
-  # runner's second disk: Swift's image on x86_64 (Android's SDK tools are
-  # x86_64), the Linux apps' libraries added by job_tools.sh.
-  container-github:
-    # A fork's pull request (GitHub gives it no secrets): on GitHub's runner.
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
+  pr:
+    if: github.event_name == 'pull_request'
+    # A branch of this repository on Nimbus; a fork's on GitHub's runner, in
+    # Swift's image (an empty image runs the job on the runner itself).
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted","ci"]') || 'ubuntu-24.04' }}
     container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      # Bazel's tree on the runner's second disk (ISOMER_BAZEL_ROOT).
+      image: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4' || '' }}
       volumes: ["/mnt:/mnt"]
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       ISOMER_PLATFORMS: web linux android
       ISOMER_ANDROID_X86_64: "1"
-      ISOMER_BAZEL_ROOT: /mnt/bazel
+      # A fork's Bazel tree on GitHub's runner's second disk.
+      ISOMER_BAZEL_ROOT: ${{ github.event.pull_request.head.repo.full_name != github.repository && '/mnt/bazel' || '' }}
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+        if: runner.environment == 'self-hosted'
       - uses: ./.github/actions/bazel_cache
+        if: runner.environment != 'self-hosted'
         with:
           group: ubuntu
       - name: Every target built, and the tests that draw nothing
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
-        run: exec tools/ci/container_build.sh pr
-      # What each invocation ran, to find what the cache misses.
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: execution-logs
-          path: ${{ runner.temp }}/execution-logs
-          retention-days: 7
-
-  # A pull request from a branch of this repository: the same build on
-  # Nimbus' runners (the project's arm64 image, which has every tool and the
-  # Linux apps' libraries; Android's x86_64 SDK tools under Rosetta). Nimbus'
-  # Bazel cache read, never written (nimbus_bazel's cache-write is
-  # populate-apple's alone); no secret, no token that writes.
-  container-nimbus:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    env:
-      ISOMER_PLATFORMS: web linux android
-      ISOMER_ANDROID_X86_64: "1"
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      - name: Every target built, and the tests that draw nothing
-        env:
-          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
-        run: exec tools/ci/container_build.sh pr
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: execution-logs
-          path: ${{ runner.temp }}/execution-logs
-          retention-days: 7
-
-  # The required check: one check named container whichever runner built the
-  # pull request. It passes when exactly one of the two ran and passed, the
-  # other skipped; a failed, cancelled or missing build fails it. (Two jobs
-  # both named container would make two checks, the skipped one counted as
-  # passed, which branch protection could take before the build finished.)
-  container:
-    if: always() && github.event_name == 'pull_request'
-    needs: [container-github, container-nimbus]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: The pull request's build passed
-        env:
-          ON_GITHUB: ${{ needs.container-github.result }}
-          ON_NIMBUS: ${{ needs.container-nimbus.result }}
-        run: |
-          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
-          case "$ON_GITHUB/$ON_NIMBUS" in
-            success/skipped | skipped/success) exit 0 ;;
-            *) exit 1 ;;
-          esac
-
-  container-apple:
-    if: github.event_name == 'workflow_dispatch' && inputs.run == 'container-apple'
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    env:
-      ISOMER_PLATFORMS: apple
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/nimbus_bazel
+        run: tools/ci/container_build.sh pr
+      # The Apple targets on Linux: Nimbus serves Xcode's SDK to its own
+      # runners alone.
       - name: The Apple targets built, on Linux
-        run: exec tools/ci/container_build.sh pr
+        if: runner.environment == 'self-hosted'
+        env:
+          ISOMER_PLATFORMS: apple
+        run: tools/ci/container_build.sh pr
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: execution-logs
+          path: ${{ runner.temp }}/execution-logs
+          retention-days: 7
 
-  # Windows, built natively on GitHub's windows-11-arm (tools/ci/windows_build.ps1):
-  # tier 2, not a required check.
-  container-windows:
+  # GitHub's windows-11-arm until Wine runs Windows on Nimbus: built only
+  # (tier 2), not a required check.
+  pr-windows:
     if: github.event_name == 'pull_request'
     runs-on: windows-11-arm
     timeout-minutes: 180
@@ -242,8 +131,6 @@ jobs:
       - uses: ./.github/actions/bazel_cache
         with:
           group: windows
-      # Built only (Windows is tier 2): the Storybook, then with its driver
-      # and the Storybook's tests for Windows.
       - name: The Windows Storybook and its headful tests, built
         shell: pwsh
         run: |
@@ -252,95 +139,22 @@ jobs:
           tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//windows/storybook_windows_application' '//headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
 
-  # --- main: the merged tree built into GitHub's cache ---------------------
+  # --- main ----------------------------------------------------------------
 
-  populate:
+  main:
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
-    timeout-minutes: 180
-    env:
-      ISOMER_PLATFORMS: web linux android
-      ISOMER_ANDROID_X86_64: "1"
-      ISOMER_BAZEL_ROOT: /mnt/bazel
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - id: cache
-        uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      - name: The merged tree, built into the cache
-        env:
-          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
-        run: exec tools/ci/container_build.sh all
-      # And what a release builds here: the Android app and the site as
-      # alpha builds them (never the proof's apps: no proof on a push).
-      - name: The published Android app and site, built into the cache
-        run: exec tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
-      # The web, Linux and Android's share of GitHub's 10 GB: what the two
-      # groups (linux 3, android 2) had.
-      - uses: ./.github/actions/bazel_cache_save
-        if: ${{ !cancelled() }}
-        with:
-          group: ubuntu
-          gigabytes: 5
-          repository-hit: ${{ steps.cache.outputs.repository-hit }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: execution-logs
-          path: ${{ runner.temp }}/execution-logs
-          retention-days: 7
-
-  # The Apple cache's builds, on a Nimbus runner at each push to main (and
-  # by hand): Nimbus grants its cache's write to a push to main alone (the
-  # job's OIDC token, a job its `ci.populate` names). One at a time, the
-  # newest waiting: a newer push's replaces one that waits.
-  populate-apple:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run == 'populate-apple')
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 345
+    # One at a time, the newest waiting.
     concurrency:
-      group: populate-apple
+      group: isomer-main
       cancel-in-progress: false
     permissions:
       contents: read
+      # Nimbus' cache written (its OIDC check).
       id-token: write
-    env:
-      ISOMER_PLATFORMS: apple
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/nimbus_bazel
-        with:
-          cache-write: ${{ github.event_name == 'push' && 'true' || 'false' }}
-      - name: The merged tree's Apple targets, built into the cache
-        run: exec tools/ci/container_build.sh all
-      - name: The published Apple apps, built into the cache
-        run: exec tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_APPLE
-
-  # main's web, Linux and Android built into Nimbus' cache, for
-  # container-nimbus (a pull request from a branch of this repository) to
-  # read, as populate fills GitHub's for a fork's. Nimbus writes its cache
-  # only for a job its `ci.populate` names, at a push to main (the job's
-  # OIDC token, checked by Nimbus).
-  populate-nimbus:
-    if: github.event_name == 'push'
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    concurrency:
-      group: populate-nimbus
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      ISOMER_PLATFORMS: web linux android
-      ISOMER_ANDROID_X86_64: "1"
+      # A failure said in an issue.
+      issues: write
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
@@ -348,10 +162,68 @@ jobs:
       - uses: ./.github/actions/nimbus_bazel
         with:
           cache-write: "true"
-      - name: The merged tree's web, Linux and Android targets, built into the cache
-        run: exec tools/ci/container_build.sh all
+      - name: The web, Linux and Android targets, built into the cache
+        env:
+          ISOMER_PLATFORMS: web linux android
+          ISOMER_ANDROID_X86_64: "1"
+          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
+        run: tools/ci/container_build.sh all
+      - name: The published Android app and site, built into the cache
+        if: ${{ !cancelled() }}
+        env:
+          ISOMER_PLATFORMS: android web
+        run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
+      - name: The Apple targets, built into the cache
+        if: ${{ !cancelled() }}
+        env:
+          ISOMER_PLATFORMS: apple
+        run: tools/ci/container_build.sh all
+      - name: The published Apple apps, built into the cache
+        if: ${{ !cancelled() }}
+        env:
+          ISOMER_PLATFORMS: apple
+        run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_APPLE
+      # Last: another Bazel in the same output base.
+      - name: The Storybooks with Bazel 8.5.0
+        if: ${{ !cancelled() }}
+        env:
+          USE_BAZEL_VERSION: 8.5.0
+          ISOMER_PLATFORMS: web linux android
+        run: >-
+          tools/ci/container_build.sh
+          //web/storybook_web_application:storybook_web_application
+          //linux/storybook_linux_application:storybook_linux_application
+          //android/storybook_android_application:storybook_android_application_apk
+      - name: The Apple Storybooks with Bazel 8.5.0
+        if: ${{ !cancelled() }}
+        env:
+          USE_BAZEL_VERSION: 8.5.0
+          ISOMER_PLATFORMS: apple
+        run: >-
+          tools/ci/container_build.sh --ios_multi_cpus=sim_arm64
+          //apple/storybook_ios_application:storybook_ios_sim_application
+          //apple/storybook_isomer_ios_application
+          //apple/storybook_macos_application:storybook_macos_application
+      # A broken main, said in one issue (commented on while it stays broken).
+      - name: A broken main, said in an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Build failed on main"
+          body="main failed on $GITHUB_SHA: $RUN"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: execution-logs
+          path: ${{ runner.temp }}/execution-logs
+          retention-days: 7
 
-  populate-windows:
+  main-windows:
     if: github.event_name == 'push'
     runs-on: windows-11-arm
     timeout-minutes: 180
@@ -366,8 +238,6 @@ jobs:
         uses: ./.github/actions/bazel_cache
         with:
           group: windows
-      # Built only (Windows is tier 2): the Storybook, then with its driver
-      # and the Storybook's tests for Windows.
       - name: The Windows Storybook and its headful tests, built
         shell: pwsh
         run: |
@@ -382,311 +252,407 @@ jobs:
           gigabytes: 1
           repository-hit: ${{ steps.cache.outputs.repository-hit }}
 
-  bazel8:
-    # The Storybooks built with the oldest Bazel isomer supports: the web,
-    # Linux and Android together, as container builds them.
-    if: github.event_name == 'push'
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    env:
-      USE_BAZEL_VERSION: 8.5.0
-      ISOMER_PLATFORMS: web linux android
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      # Built only (container_build.sh's checks take Bazel 9's test flags).
-      - name: The Storybooks with Bazel 8.5.0
-        run: >-
-          exec tools/ci/container_build.sh
-          //web/storybook_web_application:storybook_web_application
-          //linux/storybook_linux_application:storybook_linux_application
-          //android/storybook_android_application:storybook_android_application_apk
+  # --- release (by hand) ---------------------------------------------------
 
-  bazel8-apple:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run == 'populate-apple')
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    concurrency:
-      group: bazel8-apple
-      cancel-in-progress: false
-    env:
-      USE_BAZEL_VERSION: 8.5.0
-      ISOMER_PLATFORMS: apple
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/nimbus_bazel
-      - name: The Apple Storybooks with Bazel 8.5.0
-        run: >-
-          exec tools/ci/container_build.sh --ios_multi_cpus=sim_arm64
-          //apple/storybook_ios_application:storybook_ios_sim_application
-          //apple/storybook_isomer_ios_application
-          //apple/storybook_macos_application:storybook_macos_application
-
-  # Apple isn't checked on a pull request, so a broken main is seen in
-  # populate-apple or bazel8-apple first: an issue says so (one, commented
-  # on each time it stays broken), from GitHub's runner, so no token that
-  # writes reaches Nimbus'.
-  apple-failed:
-    needs: [populate-apple, bazel8-apple]
-    if: ${{ failure() && github.event_name == 'push' }}
-    runs-on: ubuntu-24.04
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
+      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
+    # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
+    # Rosetta for Android's x86_64 tools; the iPhone's and the Mac's tests
+    # and pictures in a macOS VM leased from inside it (.github/actions/mac_vm)
+    # until the image's own iPhone simulator runs on that runner's kernel.
+    runs-on: [self-hosted, ci-android]
+    # Under Nimbus' runner's life (6 h, its wait and setup included).
+    timeout-minutes: 345
     permissions:
-      issues: write
-    steps:
-      - name: A broken main, said in an issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: "populate-apple ${{ needs.populate-apple.result }}, bazel8-apple ${{ needs.bazel8-apple.result }}"
-        run: |
-          title="Apple build failed on main"
-          body="$RESULTS on $GITHUB_SHA: $RUN"
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
-          if [ -n "$open" ]; then gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
-
-  # --- By hand: Isomer's Swift SDKs as a consumer links them -------------
-
-  # tests/sdk_consumer (docs/hermetic_toolchains.md, "The SDKs' checks"), a
-  # consumer shaped as an app outside this repository (Bazel 8, minSdk 23,
-  # a kt_swift_library's JNI library, an isolated swift_deps graph, an older
-  # bazel_features), built at the previous release first and then upgraded
-  # in the same output base to this commit's isomer and the SDKs it
-  # registers (examples/MODULE.bazel's), by the lines a consumer's upgrade
-  # changes (tools/ci/sdk_smoke cell); isomer_hermetic_toolchains' release
-  # run builds the same consumer against SDKs not yet released (its
-  # isomer_sdk.yml). Each cell: the JNI library for aarch64 and
-  # x86_64, the APKs, the WASI command run under WasmKit; then the x86_64
-  # APK on an emulator at the cell's API (sdk-smoke-android) and the arm64
-  # APK on Android 13 under Waydroid (sdk-smoke-waydroid).
-  # `bazel run --symlink_prefix=/`: no convenience symlinks at isomer's root,
-  # where Package.swift's Isomer target (path ".") would take the
-  # examples' .lproj under them for resources (tools/ci/sdk_smoke refuses
-  # them).
-  sdk-smoke:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run == 'sdk-smoke' || inputs.run == 'release')
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [plain, i18n]
-        api: [23, 28]
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 120
+      # The draft, its assets, the version counted from the releases.
+      contents: write
+      # Nimbus' cache written, and the signing keys (secrets-fetch).
+      id-token: write
     env:
-      ISOMER_PLATFORMS: android
-      # The release consumers upgrade from (README, "Upgrading isomer"),
-      # moved on at each release.
+      RUN: ${{ inputs.run }}
+      TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
+      PROOF: ${{ (inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
+      # The SDK smoke test in its own mode, not in verify or release, while
+      # the runner has 8 CPUs (folded back in once it has more).
+      SMOKE: ${{ inputs.run == 'sdk-smoke' && 'true' || 'false' }}
+      ALPHA: ${{ (inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
+      PRODUCTION: ${{ inputs.run == 'release' && 'true' || 'false' }}
+      PROOF_KIND: ${{ inputs.kind || 'full' }}
+      PARTS: ${{ github.workspace }}/.ci/proof-parts
+      APPS: ${{ github.workspace }}/.ci/proof-apps
+      # The release the SDK smoke test's consumers upgrade from (README,
+      # "Upgrading isomer"), moved on at each release.
       PREVIOUS_ISOMER: "0.57.1"
       PREVIOUS_SDK: https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.1
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The draft's changes since the previous release; a quick proof's
+          # stories. No token kept in .git: it goes into the macOS VM.
+          fetch-depth: 0
+          persist-credentials: false
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      # The downloads' mirrors and the repository cache with the Maven
-      # artifacts' cache in it, for isomer's Bazel and the consumer's
-      # (tools/ci/ci_bazel.sh writes the consumer's .bazelrc.user too); no
-      # disk cache: the consumer's builds are its own.
       - uses: ./.github/actions/nimbus_bazel
-      # The previous release at API 28, where it linked (isomer-6.4.2.1's
-      # SDKs were compiled for 28), its output base kept for the upgrade.
-      - name: The consumer at the previous release
+        with:
+          cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
+
+      # The version: counted from the releases (drafts too, which only a
+      # token that writes lists); the line open (no proposal on a line with
+      # a published release).
+      - name: Version
+        id: version
+        if: env.ALPHA == 'true' || env.RUN == 'experiment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/stamp_apps.sh
+      - name: The version, for the steps after
+        if: env.ALPHA == 'true' || env.RUN == 'experiment'
+        env:
+          STAMPED: ${{ steps.version.outputs.version }}
         run: |
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PREVIOUS_ISOMER" --sdk-base-url "$PREVIOUS_SDK" --variant ${{ matrix.variant }} --api 28
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --no-apks --no-wasm --startup-arg=--output_base=$RUNNER_TEMP/consumer
-      - name: Upgraded to this commit and the SDKs it registers
+          [ -n "$STAMPED" ] || { echo "::error::stamp_apps.sh wrote no version"; exit 1; }
+          echo "VERSION=$STAMPED" >> "$GITHUB_ENV"
+      - name: The version's line is open
+        if: env.ALPHA == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/check_version_line.sh "$VERSION"
+
+      # verify: every build and the tests in this container.
+      - name: The web, Linux and Android built and tested
+        if: env.TESTS == 'true'
+        env:
+          ISOMER_PLATFORMS: web linux android
+          ISOMER_ANDROID_TEST_ABI: arm64-v8a
+          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
+        run: tools/ci/container_build.sh
+      - name: The Apple targets built and tested, on Linux
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          ISOMER_PLATFORMS: apple
+        run: tools/ci/container_build.sh
+      - name: The tests that draw (the web in Chrome, Linux under Xvfb)
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          ISOMER_PLATFORMS: web linux
+        run: tools/ci/container_build.sh headful
+      # Android 13 under Waydroid in this job (tools/ci/hosted_android_emulator.sh
+      # boots it with the image's android-start).
+      - name: The Android Storybook's tests, on Android 13
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
+      - name: The Storybook's tests, headful on Android 13
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        run: tools/ci/hosted_headful_test.sh android .ci/platforms/headful/storybook-arm64-v8a.apk .ci/platform-tests/android/headful
+
+      # The SDK smoke test (tests/sdk_consumer; docs/hermetic_toolchains.md,
+      # "The SDKs' checks"): each cell built at the previous release, then
+      # upgraded in the same output base to this commit's isomer and SDKs,
+      # its arm64 APK run on Android 13 here. Its x86_64 APK and cell.bzl go
+      # to release-old-android, which runs them at the cell's own API.
+      - name: The SDK smoke test
+        if: ${{ !cancelled() && env.SMOKE == 'true' }}
+        env:
+          ISOMER_PLATFORMS: android
         run: |
           base="$(sed -n 's|^ *url = "\(.*\)/swift-6.4.2-RELEASE_android.*|\1|p' examples/MODULE.bazel | head -1)"
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PWD" --sdk-base-url "$base" --variant ${{ matrix.variant }} --api ${{ matrix.api }}
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --out "$GITHUB_WORKSPACE/.ci/sdk-smoke" --startup-arg=--output_base=$RUNNER_TEMP/consumer
-          cp tests/sdk_consumer/cell.bzl "$GITHUB_WORKSPACE/.ci/sdk-smoke/"
-      # One directory, named relative to the workspace (.ci/, which git
-      # ignores, as verify's artifacts are): in a container job
-      # ${{ runner.temp }} names the runner's directory, not the container's
-      # /__w/_temp, and of two such paths only one was found (the least
-      # common ancestor "/", the APK alone; release run 44635158410).
+          failed=0
+          for variant in plain i18n; do
+            for api in 23 28; do
+              cell="$variant-$api" consumer="$RUNNER_TEMP/consumer-$variant-$api"
+              echo "::group::The SDK smoke test, $cell"
+              if bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PREVIOUS_ISOMER" --sdk-base-url "$PREVIOUS_SDK" --variant "$variant" --api 28 &&
+                 bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --no-apks --no-wasm --startup-arg=--output_base="$consumer" &&
+                 bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PWD" --sdk-base-url "$base" --variant "$variant" --api "$api" &&
+                 bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --out "$PWD/.ci/sdk-smoke/$cell" --startup-arg=--output_base="$consumer"; then
+                cp tests/sdk_consumer/cell.bzl ".ci/sdk-smoke/$cell/"
+                serial="$(tools/ci/hosted_android_emulator.sh .ci/sdk-smoke/emulator.log .ci/sdk-smoke/serial < /dev/null > /dev/null && cat .ci/sdk-smoke/serial)" &&
+                  bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-android --adb adb --serial "$serial" --apk "$PWD/.ci/sdk-smoke/$cell/smoke_aarch64.apk" || failed=1
+              else
+                failed=1
+              fi
+              (cd tests/sdk_consumer && bazel --output_base="$consumer" shutdown) || true
+              rm -rf "$consumer"
+              echo "::endgroup::"
+            done
+          done
+          git checkout -- tests/sdk_consumer
+          exit $failed
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.SMOKE == 'true' }}
         with:
-          name: sdk-smoke-${{ matrix.variant }}-${{ matrix.api }}
+          name: sdk-smoke
           path: .ci/sdk-smoke/
-          if-no-files-found: error
           retention-days: 1
-      # For sdk-smoke-waydroid, on Nimbus' Waydroid runner, whose image has
-      # no Swift, git or Bazel: sdk_smoke linked with the static Swift
-      # runtime, the cell's arm64 APK and its cell.bzl, into the run's store.
-      - name: The Android run's files, into the run's store
-        run: |
-          bazel build --symlink_prefix=/ --features=swift.static_stdlib //tools/ci/sdk_smoke
-          tool="$(bazel info execution_root)/$(bazel cquery --features=swift.static_stdlib --output=files //tools/ci/sdk_smoke 2>/dev/null | head -1)"
-          [ -x "$tool" ] || { echo "::error::no sdk_smoke at $tool"; exit 1; }
-          cell="sdk-smoke-${{ matrix.variant }}-${{ matrix.api }}"
-          /opt/nimbus/bin/nimbus job storage-put "$tool" --name="$cell-tool" > /dev/null
-          /opt/nimbus/bin/nimbus job storage-put .ci/sdk-smoke/smoke_aarch64.apk --name="$cell-apk" > /dev/null
-          /opt/nimbus/bin/nimbus job storage-put .ci/sdk-smoke/cell.bzl --name="$cell-cell" > /dev/null
 
-  sdk-smoke-android:
-    # The cell's x86_64 APK on an emulator at its API, on GitHub's KVM
-    # (tools/ci/hosted_android_emulator.sh with the API's AOSP image): a
-    # temporary exception to CI on Nimbus, whose Waydroid has Android 13
-    # alone (sdk-smoke-waydroid), until Nimbus runs the older APIs.
-    needs: sdk-smoke
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'sdk-smoke' || inputs.run == 'release') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [plain, i18n]
-        api: [23, 28]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      # The sdk-smoke job's .ci/sdk-smoke/ (smoke_x86_64.apk, cell.bzl), at
-      # the same path here.
-      - uses: actions/download-artifact@v4
-        with:
-          name: sdk-smoke-${{ matrix.variant }}-${{ matrix.api }}
-          path: .ci/sdk-smoke
-      # sdk_smoke is built here, on the runner itself (the emulator wants its
-      # KVM): its FoundationNetworking links libcurl, whose development
-      # package the runner's image hasn't.
-      - name: The tool's libcurl
-        run: sudo apt-get install -y -qq libcurl4-openssl-dev > /dev/null
-      # The downloads' mirrors and retries for sdk_smoke's build (no cache).
-      - name: Bazel's settings
-        run: tools/ci/ci_bazel.sh setup
-      - name: The emulator at API ${{ matrix.api }}
-        run: |
-          cp .ci/sdk-smoke/cell.bzl tests/sdk_consumer/cell.bzl
-          tools/ci/hosted_android_emulator.sh .ci/emulator.log .ci/serial "system-images;android-${{ matrix.api }};default;x86_64" < /dev/null > /dev/null
-      - name: The checks on Android ${{ matrix.api }}
-        run: bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-android --adb "$ANDROID_HOME/platform-tools/adb" --serial "$(cat .ci/serial)" --apk "$PWD/.ci/sdk-smoke/smoke_x86_64.apk"
+      # The proof's apps: the web, Android (arm64, for Waydroid here), and
+      # the iPhone's and the Mac's on Linux; the web and Android pictured
+      # here, the iPhone and the Mac in the macOS VM below.
+      - name: The proof's web app built
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        env:
+          ISOMER_PLATFORMS: web
+        run: tools/ci/proof.sh --stage build --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-web"
+      - name: The proof's Android app built
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        env:
+          PROOF_ANDROID_ABI: arm64-v8a
+        run: tools/ci/proof.sh --stage build --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-android"
+      - name: The proof's iPhone and Mac apps built, on Linux
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        env:
+          ISOMER_PLATFORMS: apple
+        run: tools/ci/proof.sh --stage build --platform ios,macos --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-apple"
+      - name: The web pictured, in Chrome
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        run: tools/ci/proof.sh --stage shoot --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-web"
+      - name: Android pictured, on Android 13
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
 
-  sdk-smoke-waydroid:
-    # The cell's arm64 APK on Android 13 (API 33) under Waydroid, on Nimbus'
-    # Android runner: Waydroid has that one Android, so every cell runs
-    # there; sdk-smoke-android runs it at the cell's own API. sdk_smoke
-    # run-android, the APK and cell.bzl come from the cell's job through
-    # the run's store; no checkout (the runner's image has no git).
-    needs: sdk-smoke
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'sdk-smoke' || inputs.run == 'release') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [plain, i18n]
-        api: [23, 28]
-    runs-on: [self-hosted, isomer-android]
-    timeout-minutes: 30
-    env:
-      CELL: sdk-smoke-${{ matrix.variant }}-${{ matrix.api }}
-    steps:
-      - name: The cell's tool, APK and cell.bzl
-        run: |
-          mkdir -p "$RUNNER_TEMP/fixture"
-          /opt/nimbus/bin/nimbus job storage-get "$CELL-tool" --output="$RUNNER_TEMP/sdk_smoke"
-          /opt/nimbus/bin/nimbus job storage-get "$CELL-apk" --output="$RUNNER_TEMP/smoke_aarch64.apk"
-          /opt/nimbus/bin/nimbus job storage-get "$CELL-cell" --output="$RUNNER_TEMP/fixture/cell.bzl"
-          chmod +x "$RUNNER_TEMP/sdk_smoke"
-      # android-start's output to a file, never a pipe (it leaves its
-      # servers running, which would hold a pipe open).
-      - name: Android 13 under Waydroid
-        run: |
-          android-start 1080x2400 420 > "$RUNNER_TEMP/android-start.log" 2>&1 || { cat "$RUNNER_TEMP/android-start.log"; exit 1; }
-          adb devices
-      - name: The checks on Android 13
-        run: |
-          serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
-          [ -n "$serial" ] || { echo "::error::adb sees no device"; exit 1; }
-          "$RUNNER_TEMP/sdk_smoke" run-android --fixture "$RUNNER_TEMP/fixture" --adb adb --serial "$serial" --apk "$RUNNER_TEMP/smoke_aarch64.apk"
-
-  # --- By hand: verify (the GUI tests) ------------------------------------
-
-  verify:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    env:
-      ISOMER_PLATFORMS: web linux android
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      - name: Build, and the tests in the build container
-        run: exec tools/ci/container_build.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-test-apk
-          path: .ci/platforms/android-x86_64
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        with:
-          name: headful-apps-android
-          path: .ci/platforms/headful
-          retention-days: 3
-
-  # Every Apple app a run tests or pictures, built on one Nimbus runner in
-  # one Bazel output base: verify's (the test apps, the headful apps and
-  # their tests) and the proof's (its stage build, proof-apple's until the
-  # two were folded together). They run in the apple jobs: the iPhone's
-  # pictures on agent-sim's phones, everything else of the iPhone's and the
-  # Mac's in one macOS VM.
-  verify-apple:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release' || inputs.run == 'proof')
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    env:
-      ISOMER_PLATFORMS: apple
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          # A quick proof's stories include those of the story files a branch touches.
-          fetch-depth: 0
-      - uses: ./.github/actions/nimbus_bazel
-      - name: Build, on Linux
-        if: inputs.run != 'proof'
-        run: tools/ci/container_build.sh
-      - uses: actions/upload-artifact@v4
-        if: inputs.run != 'proof'
-        with:
-          name: apple-test-apps
-          path: |
-            .ci/platforms/*storybook_ios*.ipa
-            .ci/platforms/*storybook_macos*.zip
-            .ci/platforms/*webview_ios*.ipa
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        if: inputs.run != 'proof'
-        with:
-          name: headful-apps-apple
-          path: .ci/platforms/headful
-          retention-days: 3
-      - name: The proof's iPhone and Mac apps, on Linux
-        if: inputs.run != 'verify'
+      # The packages: Android's and the site at Alpha, Android's again at
+      # Production (its own build); the Apple apps are built in the VM.
+      - name: The Android app and the site, for the Alphas
+        if: env.ALPHA == 'true'
+        env:
+          ISOMER_PLATFORMS: android web
+        run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
+      - name: The Android app, for production
+        if: env.PRODUCTION == 'true'
+        env:
+          ISOMER_PLATFORMS: android
         run: >-
-          tools/ci/proof.sh --stage build --platform ios,macos --kind "$PROOF_KIND"
-          --apps "$RUNNER_TEMP/proof-apps" --review "$RUNNER_TEMP/proof-review"
-      - uses: actions/upload-artifact@v4
-        if: inputs.run != 'verify'
+          tools/ci/container_build.sh package .ci/production --config=prod --compilation_mode=opt
+          //android/storybook_android_application:storybook_android_application_apk
+
+      # Everything that needs macOS, in one VM with Xcode 27.2 leased from
+      # Nimbus (no key goes in): the iPhone's and the Mac's tests (the test
+      # stories, the Storybook's headful and hosted tests, mixed mode's
+      # render tests), their pictures, the Alphas built with Xcode (its own
+      # icons; unsigned, stamped and signed below), and at a release the
+      # iPhone app for the simulator.
+      - name: The iPhone's and the Mac's tests and pictures, and the Apple builds, in a macOS VM
+        if: ${{ !cancelled() && (env.TESTS == 'true' || env.PROOF == 'true' || env.ALPHA == 'true') }}
+        uses: ./.github/actions/mac_vm
         with:
-          name: proof-apps-ios
-          path: ${{ runner.temp }}/proof-apps/ios
-          retention-days: 1
+          git: "true"
+          env: |
+            TESTS=${{ env.TESTS }}
+            PROOF=${{ env.PROOF }}
+            ALPHA=${{ env.ALPHA }}
+            PRODUCTION=${{ env.PRODUCTION }}
+            PROOF_KIND=${{ env.PROOF_KIND }}
+            PUBLISHED_APPLE=${{ env.PUBLISHED_APPLE }}
+          out: .ci/platform-tests/apple .ci/proof-parts/proof-part-ios .ci/proof-parts/proof-part-macos .ci/packages .ci/simulator
+          run: |
+            failed=0
+            if [ "$TESTS" = true ]; then
+              HOSTED_APPLE_PLATFORMS="ios macos" tools/ci/hosted_apple_test.sh "$(ls .ci/platforms/*storybook_ios*.ipa | head -1)" \
+                "$(ls .ci/platforms/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple "$(ls .ci/platforms/*webview_ios*.ipa 2>/dev/null | head -1)" || failed=1
+              HEADFUL_APPLE_PARTS="ios macos hosted" tools/ci/hosted_headful_test.sh apple "$(ls .ci/platforms/headful/*storybook_ios*.ipa | head -1)" \
+                "$(ls .ci/platforms/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || failed=1
+              (cd examples && bazel test --test_output=errors //tests/side_modules:mixed_render_test \
+                //tests/side_modules:mixed_interpreted_render_test) || failed=1
+            fi
+            if [ "$PROOF" = true ]; then
+              tools/ci/proof.sh --stage shoot --platform ios --kind "$PROOF_KIND" \
+                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-parts/proof-part-ios" || failed=1
+              tools/ci/proof.sh --stage shoot --platform macos --kind "$PROOF_KIND" \
+                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-parts/proof-part-macos" || failed=1
+            fi
+            if [ "$ALPHA" = true ]; then
+              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || failed=1
+            fi
+            if [ "$PRODUCTION" = true ]; then
+              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
+                //apple/storybook_ios_application:storybook_ios_sim_application || failed=1
+            fi
+            exit $failed
       - uses: actions/upload-artifact@v4
-        if: inputs.run != 'verify'
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
         with:
-          name: proof-apps-macos
-          path: ${{ runner.temp }}/proof-apps/macos
-          retention-days: 1
+          name: platform-tests
+          path: .ci/platform-tests
+          retention-days: 14
+
+      # The proof (Reviews' format 2: proof.json and its files) from every
+      # part that came back (a missing platform's pictures fail it), and its
+      # comparison with the release before's (proof-diff.json, build_tools'
+      # proof-diff, built with no token in Bazel's environment; it never
+      # fails the job).
+      - name: The proof
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        run: tools/ci/proof.sh --stage compare --kind "$PROOF_KIND" --parts "$PARTS" --proof "$RUNNER_TEMP/proof"
+      - name: The proof's comparison
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$RUNNER_TEMP/proof/proof.json" ] || exit 0
+          cd examples
+          if env -u GH_TOKEN bazel build //tools/ci_tools:proof_diff; then
+            path="$(env -u GH_TOKEN bazel cquery --output=files //tools/ci_tools:proof_diff | head -1)"
+            "$(env -u GH_TOKEN bazel info execution_root)/$path" make "$RUNNER_TEMP/proof" || echo "::warning::the proof's comparison wasn't made"
+          else
+            echo "::warning::the proof's comparison wasn't made: proof-diff didn't build"
+          fi
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.run != 'verify' }}
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
         with:
-          name: proof-part-build-apple
-          path: ${{ runner.temp }}/proof-review
+          name: proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 90
+
+      # --- Signed and drafted: only when everything above passed. ---------
+      - name: The icon's dark appearance
+        if: env.ALPHA == 'true'
+        run: tools/ci/check_mac_icons.sh .ci/packages
+      # build_tools' `sign` and what it runs, built before any key is here.
+      - name: The signing tools
+        if: env.ALPHA == 'true' || env.RUN == 'experiment'
+        working-directory: examples
+        run: |
+          bazel build //tools/ci_tools:all
+          base="$(bazel info output_base)" root="$(bazel info execution_root)"
+          for tool in sign rcodesign dmg java apksigner aapt2; do
+            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
+            [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
+            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
+            echo "BUILD_TOOLS_${tool^^}=$path" >> "$GITHUB_ENV"
+          done
+      # The keys from Nimbus' secret service (its CI grants: this workflow,
+      # this job, main, workflow_dispatch) into a tmpfs folder `sign --keys`
+      # reads: the shared Apple identities (password-less), notary key and
+      # profiles (apple-profiles-2 … -9 each on its own, one not granted
+      # skipped), this repository's Android key, and the builder's values.
+      - name: The signing keys
+        if: env.ALPHA == 'true'
+        run: |
+          nimbus=/opt/nimbus/bin/nimbus
+          keys="$("$nimbus" job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id apple-notary-issuer apple-development-p12 apple-profiles update-app-group update-applications-bundle-ids github-shared-infoplist android-isomer-keystore android-isomer-password)"
+          echo "NIMBUS_KEYS=$keys" >> "$GITHUB_ENV"
+          # `sign android --app` reads the key by its alias (storybook).
+          mv "$keys/android-isomer-keystore" "$keys/android-$ANDROID_KEY-keystore"
+          mv "$keys/android-isomer-password" "$keys/android-$ANDROID_KEY-password"
+          for n in 2 3 4 5 6 7 8 9; do
+            folder="$(mktemp -d -p /dev/shm profiles-XXXXXX)"
+            if "$nimbus" job secrets-fetch "apple-profiles-$n" --to="$folder" > /dev/null 2> "$RUNNER_TEMP/profiles.log"; then
+              mv "$folder/apple-profiles-$n" "$keys/apple-profiles-$n"
+            elif grep -q "no CI grant gives apple-profiles-$n to " "$RUNNER_TEMP/profiles.log"; then
+              echo "apple-profiles-$n: not granted to this job, skipped"
+            else
+              cat "$RUNNER_TEMP/profiles.log" >&2; rm -rf "$folder"; exit 1
+            fi
+            rm -rf "$folder"
+          done
+          rm -f "$RUNNER_TEMP/profiles.log"
+      # The Apple apps (build_tools v0.11.0: a variant other than
+      # Production named in the file, <App>-<version>-<platform>-alpha.<ext>;
+      # one builds.json line a file): Alpha, and at a release Production
+      # too (its BuildVariant set as it is signed, the Mac's disk image
+      # beside it, notarized). The builder's values stamped in as they are
+      # signed: UpdateKit's app group and the Applications' bundle ids, the
+      # shared sign-in's keys and groups.
+      - name: Sign the Apple apps
+        if: env.ALPHA == 'true'
+        run: |
+          group="$(cat "$NIMBUS_KEYS/update-app-group")"
+          ids="$(cat "$NIMBUS_KEYS/update-applications-bundle-ids")"
+          shared="$(cat "$NIMBUS_KEYS/github-shared-infoplist")"
+          [ -n "$group" ] && [ -n "$shared" ] || { echo "::error::no app group or shared sign-in keys"; exit 1; }
+          umask 077; infoplist="$RUNNER_TEMP/infoplist.json" groups="$RUNNER_TEMP/groups.json"
+          jq -n --arg group "$group" --arg ids "$ids" --argjson keys "$shared" \
+            '($ids | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ids
+             | {UpdateKitAppGroup: $group} + (if ($ids | length) > 0 then {UpdateKitApplicationsBundleIDs: $ids} else {} end) + $keys' > "$infoplist"
+          jq -n --arg group "$group" --argjson keys "$shared" \
+            '{app: ([$group, ($keys.GitHubSharedLockGroup // "")] | map(select(. != "")) | unique),
+              keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
+          "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
+            --add-infoplist "$infoplist" --add-groups "$groups" \
+            --app Storybook --ipa-kind ad-hoc,development --variant Alpha \
+            --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
+            .ci/packages/*.ipa .ci/packages/*.zip
+          if [ "$PRODUCTION" = true ]; then
+            "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
+              --add-infoplist "$infoplist" --add-groups "$groups" \
+              --app Storybook --ipa-kind ad-hoc,development --variant Production --dmg "$BUILD_TOOLS_DMG" \
+              --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
+              .ci/packages/*.ipa .ci/packages/*.zip
+          fi
+          rm -f "$infoplist" "$groups"
+      # Android's: its release key, its certificate pinned (ANDROID_PIN).
+      - name: Sign the Android app
+        if: env.ALPHA == 'true'
+        run: |
+          "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
+            --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
+            --name Storybook --variant Alpha \
+            --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
+            .ci/packages/*.apk
+          if [ "$PRODUCTION" = true ]; then
+            "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
+              --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
+              --name Storybook --variant Production \
+              --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
+              .ci/production/*.apk
+          fi
+      - name: The signing keys, removed
+        if: always()
+        run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
+      # A release's proof among the draft's assets (proof.zip, its
+      # comparison beside it), and the draft made with its builds attached
+      # (edited later only by `gh release edit <tag> --notes-file`, which
+      # keeps its tag).
+      - name: The proof, among the assets
+        if: env.PRODUCTION == 'true'
+        run: |
+          if [ -f "$RUNNER_TEMP/proof/proof-diff.json" ]; then
+            mv "$RUNNER_TEMP/proof/proof-diff.json" "$RUNNER_TEMP/assets/proof-diff.json"
+          fi
+          tools/ci/proof_zip.sh "$RUNNER_TEMP/proof" "$RUNNER_TEMP/assets/proof.zip"
+      - name: The draft, its builds attached
+        if: env.ALPHA == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/draft_release.sh "$VERSION" "$RUN" .ci/packages/isomer-site.tar.gz
+          tools/ci/attach_release.sh "v$VERSION" "$RUNNER_TEMP/assets"
+          if [ "$PRODUCTION" = true ]; then tools/ci/release_extras.sh upload "v$VERSION" .ci/simulator; fi
+
+      # An experiment: the Storybook Lab, unsigned (no key reaches a
+      # branch), drafted as Applications reads an experiment's.
+      - name: The experiment, built
+        if: env.RUN == 'experiment'
+        env:
+          ISOMER_PLATFORMS: apple
+        run: >-
+          tools/ci/container_build.sh package .ci/packages --config=adhoc --config=ci_device
+          --compilation_mode=opt //apple/storybook_ios_application:storybook_experiment_ios_application
+      - name: The experiment's draft
+        if: env.RUN == 'experiment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$BUILD_TOOLS_SIGN" apple --unsigned --app "Storybook Lab" \
+            --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
+            .ci/packages/*.ipa
+          git log -1 --format=%B > "$RUNNER_TEMP/notes.md"
+          tools/ci/experiment_release.sh storybook-lab \
+            "The Storybook as an experiment: the publishing path for experiments, before the whole wasm apps" \
+            "$RUNNER_TEMP/assets" "$RUNNER_TEMP/notes.md"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: execution-logs
+          path: ${{ runner.temp }}/execution-logs
           retention-days: 7
 
-  verify-windows:
+  # GitHub's windows-11-arm until Wine runs Windows on Nimbus.
+  release-windows:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
     runs-on: windows-11-arm
     timeout-minutes: 180
@@ -700,8 +666,6 @@ jobs:
       - uses: ./.github/actions/bazel_cache
         with:
           group: windows
-      # Built only (Windows is tier 2): the Storybook, then with its driver
-      # and the Storybook's tests for Windows.
       - name: The Windows Storybook and its headful tests, built
         shell: pwsh
         run: |
@@ -710,836 +674,33 @@ jobs:
           tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//windows/storybook_windows_application' '//headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
 
-  container-verify:
-    # By hand, beside verify and apple: the tests that draw, in a Linux
-    # container. The web Storybook in headless Chrome, its test stories
-    # pictured; and the Storybook's tests run headful, the web app in Chrome
-    # and the Linux app under Xvfb, driven as apple drives the iPhone's and
-    # the Mac's (tools/ci/container_build.sh headful). A release needs it.
-    if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 120
-    env:
-      ISOMER_PLATFORMS: web linux
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      - name: The tests that draw
-        env:
-          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
-        run: exec tools/ci/container_build.sh headful
-
-  # The Apple apps tested and pictured, two jobs a run, one macOS VM at most
-  # (Nimbus lends two VMs to everyone): what an iPhone simulator does on
-  # agent-sim's phones in a Linux container, everything that needs macOS
-  # in one VM. Named apple (…), which tools/ci/verified.sh asks for.
-  apple-iphone:
-    # The iPhone's on an agent-sim phone (its `xcrun simctl` and `agent-sim
-    # xctest`, on a Nimbus runner with Apple's runtime, `[self-hosted,
-    # isomer-ios]`): at verify, the test stories (tools/ci/hosted_apple_test.sh's
-    # iPhone half, the web-view app's too) and the Storybook's tests hosted
-    # in the iPhone app (tools/ci/hosted_headful_test.sh's `hosted`); at a
-    # proof, the proof's pictures.
-    name: apple (iphone)
-    needs: verify-apple
-    if: ${{ !cancelled() && needs.verify-apple.result == 'success' }}
-    runs-on: [self-hosted, isomer-ios]
-    timeout-minutes: 120
-    env:
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        if: inputs.run != 'proof'
-        with:
-          name: apple-test-apps
-          path: .ci/apple
-      - uses: actions/download-artifact@v4
-        if: inputs.run != 'proof'
-        with:
-          name: headful-apps-apple
-          path: .ci/headful
-      - uses: actions/download-artifact@v4
-        if: inputs.run != 'verify'
-        with:
-          name: proof-apps-ios
-          path: ${{ runner.temp }}/apps/ios
-      - name: The iPhone Storybook's test stories
-        if: inputs.run != 'proof'
-        env:
-          HOSTED_APPLE_PLATFORMS: ios
-        run: >-
-          tools/ci/hosted_apple_test.sh "$(ls .ci/apple/*storybook_ios*.ipa | head -1)" ""
-          .ci/platform-tests/apple "$(ls .ci/apple/*webview_ios*.ipa 2>/dev/null | head -1)"
-      - name: The Storybook's tests hosted in the iPhone app
-        if: ${{ !cancelled() && inputs.run != 'proof' }}
-        env:
-          HEADFUL_APPLE_PARTS: hosted
-        run: >-
-          tools/ci/hosted_headful_test.sh apple "$(ls .ci/headful/*storybook_ios*.ipa | head -1)"
-          "$(ls .ci/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful
-      - name: The proof's iPhone pictures
-        if: ${{ !cancelled() && inputs.run != 'verify' }}
-        run: >-
-          tools/ci/proof.sh --stage shoot --platform ios --kind "$PROOF_KIND"
-          --apps "$RUNNER_TEMP/apps" --review "$RUNNER_TEMP/review"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.run != 'proof' }}
-        with:
-          name: platform-tests-apple-iphone
-          path: .ci/platform-tests/apple
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.run != 'verify' }}
-        with:
-          name: proof-part-ios
-          path: ${{ runner.temp }}/review
-          retention-days: 7
-
-  apple-mac:
-    # Everything that needs macOS, in one Nimbus macOS VM (Xcode 27.2) this
-    # job leases (.github/actions/mac_vm): at verify, the Mac's test stories
-    # (tools/ci/hosted_apple_test.sh's Mac half, its own screen), the
-    # Storybook's headful tests (tools/ci/hosted_headful_test.sh: driving
-    # the iPhone app and the Mac app; their runner a Mac command, as
-    # verify-apple built it) and mixed mode's render tests on
-    # the Mac (built by Bazel in the VM); at a proof, the proof's Mac
-    # pictures; at a prerelease or release, then, the Alphas, built with
-    # Xcode for its own rendering of their icons (unsigned, without the
-    # builder's values: alpha stamps and signs them on GitHub's runner).
-    name: apple (mac)
-    needs: [verify-apple, alpha-version]
-    if: >-
-      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      (needs.verify-apple.result == 'success' || (inputs.run == 'prerelease' && needs.verify-apple.result == 'skipped')) &&
-      (needs.alpha-version.result == 'success' || needs.alpha-version.result == 'skipped') &&
-      (inputs.run == 'verify' || inputs.run == 'proof' || inputs.run == 'prerelease' || inputs.run == 'release') }}
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 240
-    env:
-      TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
-      PROOF: ${{ (inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
-      ALPHA: ${{ (inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          # .git goes into the Mac VM (.github/actions/mac_vm): no token in it.
-          persist-credentials: false
-      - name: Version
-        if: env.ALPHA == 'true'
-        env:
-          VERSION: ${{ needs.alpha-version.outputs.version }}
-        run: tools/ci/stamp_apps.sh "$VERSION"
-      - uses: actions/download-artifact@v4
-        if: env.TESTS == 'true'
-        with:
-          name: apple-test-apps
-          path: .ci/apple
-      - uses: actions/download-artifact@v4
-        if: env.TESTS == 'true'
-        with:
-          name: headful-apps-apple
-          path: .ci/headful
-      - uses: actions/download-artifact@v4
-        if: env.PROOF == 'true'
-        with:
-          name: proof-apps-macos
-          path: .ci/proof-apps/macos
-      - name: The Mac's tests and pictures, and the Alphas, in a macOS VM
-        uses: ./.github/actions/mac_vm
-        with:
-          git: "true"
-          env: |
-            TESTS=${{ env.TESTS }}
-            PROOF=${{ env.PROOF }}
-            ALPHA=${{ env.ALPHA }}
-            PROOF_KIND=${{ env.PROOF_KIND }}
-            PUBLISHED_APPLE=${{ env.PUBLISHED_APPLE }}
-          out: .ci/platform-tests .ci/proof-review .ci/packages
-          run: |
-            failed=0
-            if [ "$TESTS" = true ]; then
-              HOSTED_APPLE_PLATFORMS=macos tools/ci/hosted_apple_test.sh "" \
-                "$(ls .ci/apple/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple || failed=1
-              HEADFUL_APPLE_PARTS="ios macos" tools/ci/hosted_headful_test.sh apple "$(ls .ci/headful/*storybook_ios*.ipa | head -1)" \
-                "$(ls .ci/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || failed=1
-              (cd examples && bazel test --test_output=errors //tests/side_modules:mixed_render_test \
-                //tests/side_modules:mixed_interpreted_render_test) || failed=1
-            fi
-            if [ "$PROOF" = true ]; then
-              tools/ci/proof.sh --stage shoot --platform macos --kind "$PROOF_KIND" \
-                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-review" || failed=1
-            fi
-            if [ "$ALPHA" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || failed=1
-            fi
-            exit $failed
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        with:
-          name: platform-tests-apple-mac
-          path: .ci/platform-tests/apple
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
-        with:
-          name: proof-part-macos
-          path: .ci/proof-review
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: env.ALPHA == 'true'
-        with:
-          name: alpha-apple
-          path: |
-            .ci/packages/*.ipa
-            .ci/packages/*.zip
-          retention-days: 1
-          if-no-files-found: error
-
-  android:
-    # The Android Storybook's tests on GitHub's own Ubuntu runner, Android 13
-    # under Waydroid in a container on the runner's own kernel
-    # (tools/ci/hosted_android_test.sh, tools/ci/hosted_waydroid.sh);
-    # ISOMER_ANDROID_PHONE: emulator for the emulator on its KVM instead.
-    needs: verify
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      ISOMER_ANDROID_PHONE: waydroid
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: android-test-apk
-          path: .ci/android
-      - name: The Android Storybook's tests
-        run: tools/ci/hosted_android_test.sh .ci/android/storybook.apk .ci/platform-tests/android
-      - uses: actions/download-artifact@v4
-        with:
-          name: headful-apps-android
-          path: .ci/headful
-      # Bazel's downloads kept between runs in GitHub's cache: GitHub's
-      # release downloads, where most of them come from, have failed for
-      # an hour at a time with 504s.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/isomer-bazel-repository
-          key: bazel-repository-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'examples/MODULE.bazel', 'examples/third_party/swift_packages/Package.resolved') }}
-          restore-keys: bazel-repository-${{ runner.os }}-
-      - name: The Storybook's tests, headful on Android
-        run: exec tools/ci/hosted_headful_test.sh android .ci/headful/storybook-x86_64.apk .ci/platform-tests/android/headful
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: platform-tests-android
-          path: .ci/platform-tests/android
-          retention-days: 14
-
-  # --- By hand: the proof, built where each platform builds -------------
-
-  proof:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof')
-    runs-on: [self-hosted, isomer-ci]
-    concurrency:
-      group: isomer-proof-${{ github.ref }}
-      cancel-in-progress: false
-    timeout-minutes: 180
-    env:
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-      ISOMER_PLATFORMS: web
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      - name: The web app built
-        run: exec tools/ci/proof.sh --stage build --platform web --kind "$PROOF_KIND" --apps "$RUNNER_TEMP/proof-apps" --review "$RUNNER_TEMP/proof-review"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: proof-apps-web
-          path: ${{ runner.temp }}/proof-apps/web
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: proof-part-build-web
-          path: ${{ runner.temp }}/proof-review
-          retention-days: 7
-
-  proof-android:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof')
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 180
-    env:
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      - name: The Android app built, for x86_64
-        run: exec tools/ci/proof.sh --stage build --platform android --kind "$PROOF_KIND" --apps "$RUNNER_TEMP/proof-apps" --review "$RUNNER_TEMP/proof-review"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: proof-apps-android
-          path: ${{ runner.temp }}/proof-apps/hosted/android
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: proof-part-build-android
-          path: ${{ runner.temp }}/proof-review
-          retention-days: 7
-
-  # The proof pictured on GitHub's own Ubuntu runners (tools/ci/proof.sh
-  # --stage shoot, tools/proof/proof.py --here): the Android Storybook under
-  # Waydroid on the runner's own kernel (ISOMER_ANDROID_PHONE: emulator for
-  # the emulator on its KVM), the web in its Chrome. The iPhone's and the
-  # Mac's are the apple jobs'. Each its own part, whatever came back: a
-  # broken screen is what the proof is for.
-  proof-shoot:
-    needs: [proof, proof-android]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof') }}
+  # The SDK smoke test's x86_64 APKs at their cells' own API (Android 6 and
+  # 9), on GitHub's x86_64 emulator until Nimbus runs older Androids.
+  release-old-android:
+    needs: release
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.run == 'sdk-smoke' }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [android, web]
+        variant: [plain, i18n]
+        api: [23, 28]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      ISOMER_ANDROID_PHONE: waydroid
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          # A quick proof's stories include those of the story files a branch touches.
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: proof-apps-${{ matrix.platform }}
-          path: ${{ runner.temp }}/apps/${{ matrix.platform == 'android' && 'hosted/android' || matrix.platform }}
-      - name: The apps pictured here
-        run: >-
-          exec tools/ci/proof.sh --stage shoot --platform ${{ matrix.platform }} --kind "$PROOF_KIND"
-          --apps "$RUNNER_TEMP/apps" --review "$RUNNER_TEMP/review"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: proof-part-${{ matrix.platform }}
-          path: ${{ runner.temp }}/review
-          retention-days: 7
-
-  # The parts written into the `proof` artifact Reviews reads (format 2:
-  # proof.json and its files; tools/ci/proof_write.swift), whichever came
-  # back (a missing platform's pictures fail it). Nothing is compared: the
-  # job keeps its name, which verified.sh asks for.
-  proof-compare:
-    needs: [proof, verify-apple, proof-android, proof-shoot, apple-iphone, apple-mac]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof') }}
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: proof-part-*
-          path: ${{ runner.temp }}/parts
-      - name: The proof
-        run: exec tools/ci/proof.sh --stage compare --kind "$PROOF_KIND" --parts "$RUNNER_TEMP/parts" --proof "$RUNNER_TEMP/proof"
-      # The proof's comparison with the release before's (proof-diff.json,
-      # the private AttilaTheFun/reviews' docs/PROOF_FORMAT.md, "The
-      # comparison: proof-diff.json"; AttilaTheFun/build_tools' proof-diff,
-      # the examples' //tools/ci_tools:proof_diff), made once here and kept
-      # in the proof's folder, so the artifact carries it and a release
-      # attaches it beside proof.zip. Built with no token in Bazel's
-      # environment, then run directly. Never fails the job.
-      - uses: ./.github/actions/nimbus_bazel
-        if: ${{ !cancelled() }}
-      - name: The proof's comparison
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          [ -f "$RUNNER_TEMP/proof/proof.json" ] || exit 0
-          cd examples
-          if env -u GH_TOKEN bazel build //tools/ci_tools:proof_diff; then
-            path="$(env -u GH_TOKEN bazel cquery --output=files //tools/ci_tools:proof_diff | head -1)"
-            if [ -n "$path" ]; then
-              "$(env -u GH_TOKEN bazel info execution_root)/$path" make "$RUNNER_TEMP/proof" ||
-                echo "::warning::the proof's comparison wasn't made"
-            else
-              echo "::warning::the proof's comparison wasn't made: no proof-diff"
-            fi
-          else
-            echo "::warning::the proof's comparison wasn't made: proof-diff didn't build"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: proof
-          path: ${{ runner.temp }}/proof
-          retention-days: 90
-
-  # --- By hand on main: a proposal (prerelease, or release once verified) -
-
-  # The proposal's version, counted from the releases (drafts too, which
-  # only a token that writes lists), on GitHub's runner at the run's start
-  # (no token that writes reaches Nimbus'): apple (mac) builds the Alphas
-  # at it, alpha signs and drafts them.
-  alpha-version:
-    if: >-
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      (inputs.run == 'prerelease' || inputs.run == 'release')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v5
-      - id: version
-        name: Version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/stamp_apps.sh
-
-  alpha:
-    # The proposal: Android's Alpha and the site built, every build signed
-    # (build_tools' `sign`: a platform whose keys aren't set is
-    # skipped, saying so), the draft made and the builds attached.
-    # A prerelease: the version and apple (mac)'s Alphas. A release: those
-    # once every check and the proof passed.
-    needs: [alpha-version, apple-mac, verify, verify-apple, container-verify, apple-iphone, android, proof-compare]
-    if: >-
-      ${{ !cancelled() && needs.alpha-version.result == 'success' && needs.apple-mac.result == 'success' &&
-      (inputs.run == 'prerelease' || (needs.verify.result == 'success' && needs.verify-apple.result == 'success' &&
-      needs.container-verify.result == 'success' && needs.apple-iphone.result == 'success' &&
-      needs.android.result == 'success' && needs.proof-compare.result == 'success')) }}
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
-    environment: release
-    timeout-minutes: 180
-    permissions:
-      # The draft release.
-      contents: write
-      # This run's proof artifact.
-      actions: read
-    env:
-      ISOMER_PLATFORMS: android web
-      ISOMER_BAZEL_ROOT: /mnt/bazel
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          # The draft's changes since the previous release.
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - name: Version
-        env:
-          VERSION: ${{ needs.alpha-version.outputs.version }}
-        run: tools/ci/stamp_apps.sh "$VERSION"
-      # The owner's line rule: no proposal on a line that already has a
-      # published release (tools/ci/check_version_line.sh), before anything
-      # is built.
-      - name: The version's line is open
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.alpha-version.outputs.version }}
-        run: tools/ci/check_version_line.sh "$VERSION"
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      # exec: the runner's cancel reaches the build.
-      - name: Build
-        run: exec tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
-      - uses: actions/download-artifact@v4
-        with:
-          name: alpha-apple
-          path: .ci/packages
-      # Nothing is published if the Mac app's icon has no dark appearance.
-      - name: The icon's dark appearance
-        run: tools/ci/check_mac_icons.sh .ci/packages
-      # build_tools' `sign` and what it runs (the examples' //tools/ci_tools), built in a
-      # step with no key in its environment (build_tools' README: Bazel's
-      # server and build events see its client's environment), their paths
-      # handed to the signing steps, which run `sign` directly.
-      - name: The signing tools
-        shell: bash
-        working-directory: examples
-        run: |
-          bazel build //tools/ci_tools:all
-          base="$(bazel info output_base)" root="$(bazel info execution_root)"
-          for tool in sign rcodesign dmg java apksigner aapt2; do
-            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
-            [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
-            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
-            echo "BUILD_TOOLS_${tool^^}=$path" >> "$GITHUB_ENV"
-          done
-      # The keys reach these steps alone, each its own platform's. The Apple
-      # apps, named <App>-<version>-<platform>.<ext>, each line of
-      # builds.json written (the Mac's icon beside it); an ad hoc profile
-      # where a distribution identity is set, else development's.
-      # A platform whose keys aren't set is skipped, saying so in the
-      # summary.
-      # The builder's values (secrets, so never on Nimbus' runner, which
-      # built the apps without them) stamped in as the apps are signed, as
-      # examples/tools/signing/defs.bzl stamps a Mac's own build: the
-      # Info.plist's UpdateKitAppGroup, UpdateKitApplicationsBundleIDs and
-      # ISOMER_INFOPLIST's keys; the app groups (UpdateKit's, the shared
-      # sign-in's lock group); the shared sign-in's keychain group.
-      - name: Sign the Apple apps
-        env:
-          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
-          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
-          APPLE_DEVELOPMENT_P12: ${{ secrets.APPLE_DEVELOPMENT_P12 }}
-          APPLE_DEVELOPMENT_PASSWORD: ${{ secrets.APPLE_DEVELOPMENT_PASSWORD }}
-          APPLE_PROFILES: ${{ secrets.APPLE_PROFILES }}
-          ISOMER_UPDATE_APP_GROUP: ${{ secrets.ISOMER_UPDATE_APP_GROUP }}
-          ISOMER_UPDATE_APPLICATIONS_BUNDLE_IDS: ${{ secrets.ISOMER_UPDATE_APPLICATIONS_BUNDLE_IDS }}
-          ISOMER_INFOPLIST: ${{ secrets.ISOMER_INFOPLIST }}
-        run: |
-          test -n "$ISOMER_UPDATE_APP_GROUP" || { echo "::error::ISOMER_UPDATE_APP_GROUP is not set: the Alphas' UpdateKit would do nothing"; exit 1; }
-          test -n "$ISOMER_INFOPLIST" || { echo "::error::ISOMER_INFOPLIST is not set: the Alphas would not share the sign-in"; exit 1; }
-          umask 077; infoplist="$RUNNER_TEMP/infoplist.json"
-          jq -n --arg group "$ISOMER_UPDATE_APP_GROUP" --arg ids "$ISOMER_UPDATE_APPLICATIONS_BUNDLE_IDS" --argjson keys "$ISOMER_INFOPLIST" \
-            '($ids | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ids
-             | {UpdateKitAppGroup: $group} + (if ($ids | length) > 0 then {UpdateKitApplicationsBundleIDs: $ids} else {} end) + $keys' > "$infoplist"
-          groups="$RUNNER_TEMP/groups.json"
-          jq -n --arg group "$ISOMER_UPDATE_APP_GROUP" --argjson keys "$ISOMER_INFOPLIST" \
-            '{app: ([$group, ($keys.GitHubSharedLockGroup // "")] | map(select(. != "")) | unique),
-              keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
-          "$BUILD_TOOLS_SIGN" apple --key-from-env --rcodesign "$BUILD_TOOLS_RCODESIGN" \
-            --add-infoplist "$infoplist" --add-groups "$groups" \
-            --app Storybook --ipa-kind ad-hoc,development --skip-missing-keys \
-            --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
-            .ci/packages/*.ipa .ci/packages/*.zip
-          rm -f "$infoplist" "$groups"
-      # Android's: its release key, its certificate pinned (ANDROID_PIN),
-      # named <App>-<versionName>-android.apk; skipped, saying so in the
-      # summary, when the key isn't set.
-      - name: Sign the Android app
-        env:
-          ANDROID_SIGNING_KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
-          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
-        run: >-
-          "$BUILD_TOOLS_SIGN" android --key-from-env --app "$ANDROID_KEY" --pin "$ANDROID_PIN"
-          --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2"
-          --name Storybook --variant Alpha --skip-missing-keys
-          --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA"
-          .ci/packages/*.apk
-      # A release's proof (this run's `proof`, Reviews' format 2), zipped
-      # among the draft's assets as proof.zip: the release keeps it, and
-      # Reviews compares the next release's with it.
-      - uses: actions/download-artifact@v4
-        if: inputs.run == 'release'
-        with:
-          name: proof
-          path: ${{ runner.temp }}/proof
-      # Its comparison (proof-diff.json) beside it when the proof job made
-      # one, not in it.
-      - name: The proof, among the assets
-        if: inputs.run == 'release'
-        run: |
-          if [ -f "$RUNNER_TEMP/proof/proof-diff.json" ]; then
-            mv "$RUNNER_TEMP/proof/proof-diff.json" "$RUNNER_TEMP/assets/proof-diff.json"
-          fi
-          tools/ci/proof_zip.sh "$RUNNER_TEMP/proof" "$RUNNER_TEMP/assets/proof.zip"
-      - name: The draft release, its builds attached
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KIND: ${{ inputs.run }}
-          VERSION: ${{ needs.alpha-version.outputs.version }}
-        run: |
-          tools/ci/draft_release.sh "$VERSION" "$KIND" .ci/packages/isomer-site.tar.gz
-          tools/ci/attach_release.sh "v$VERSION" "$RUNNER_TEMP/assets"
-
-  # An experiment (the private AttilaTheFun/applications' docs/EXPERIMENTS.md),
-  # drafted unsigned (tools/ci/experiment_release.sh): the `release`
-  # environment is main's and v* tags' alone, so a branch's experiment
-  # signed would need an environment of its own.
-  # The experiment's version, counted from the releases (drafts too, which
-  # only a token that writes lists), on GitHub's runner: no such token
-  # reaches Nimbus'.
-  experiment-version:
-    if: >
-      github.event_name == 'workflow_dispatch' && inputs.run == 'experiment' &&
-      !startsWith(github.ref, 'refs/heads/release-')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v5
-      - id: version
-        name: Version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/stamp_apps.sh
-
-  experiment:
-    needs: experiment-version
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v5
-      - name: Version
-        env:
-          VERSION: ${{ needs.experiment-version.outputs.version }}
-        run: tools/ci/stamp_apps.sh "$VERSION"
-      - uses: ./.github/actions/nimbus_bazel
-      - name: Build
-        env:
-          ISOMER_PLATFORMS: apple
-        run: >-
-          exec tools/ci/container_build.sh package .ci/packages --config=adhoc --config=ci_device
-          --compilation_mode=opt //apple/storybook_ios_application:storybook_experiment_ios_application
-      - name: Notes
-        run: git log -1 --format=%B > "$RUNNER_TEMP/notes.md"
-      # build_tools' `sign` (the examples' //tools/ci_tools:sign), which
-      # saves the build as built (--unsigned: no keys reach a branch's run),
-      # named and described as Applications reads an experiment's (AdHoc,
-      # "signed": false).
-      - name: The signing tool
-        shell: bash
-        working-directory: examples
-        run: |
-          bazel build //tools/ci_tools:sign
-          path="$(bazel cquery --output=files //tools/ci_tools:sign | head -1)"
-          [ -n "$path" ] || { echo "::error::no sign"; exit 1; }
-          echo "BUILD_TOOLS_SIGN=$(bazel info execution_root)/$path" >> "$GITHUB_ENV"
-      - name: The build, saved as built
-        run: >-
-          "$BUILD_TOOLS_SIGN" apple --unsigned --app "Storybook Lab"
-          --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets"
-          .ci/packages/*.ipa
-      - run: cp "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/assets/notes.md"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: experiment
-          path: ${{ runner.temp }}/assets
-          retention-days: 1
-          if-no-files-found: error
-
-  # The experiment's draft, from GitHub's runner (the token that writes).
-  experiment-draft:
-    needs: experiment
-    if: ${{ !cancelled() && needs.experiment.result == 'success' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          name: experiment
-          path: ${{ runner.temp }}/assets
-      - name: The experiment's draft
-        env:
-          GH_TOKEN: ${{ github.token }}
+          name: sdk-smoke
+          path: .ci/sdk-smoke
+      - name: The tool's libcurl
+        run: sudo apt-get install -y -qq libcurl4-openssl-dev > /dev/null
+      - name: Bazel's settings
+        run: tools/ci/ci_bazel.sh setup
+      - name: The emulator at API ${{ matrix.api }}
         run: |
-          mv "$RUNNER_TEMP/assets/notes.md" "$RUNNER_TEMP/notes.md"
-          tools/ci/experiment_release.sh storybook-lab \
-            "The Storybook as an experiment: the publishing path for experiments, before the whole wasm apps" \
-            "$RUNNER_TEMP/assets" "$RUNNER_TEMP/notes.md"
-
-  # --- By hand: a probe -------------------------------------------------
-
-  waydroid-probe:
-    # Whether Waydroid (Android in a container on the host's own kernel,
-    # binder and all) boots on GitHub's hosted x86_64 Ubuntu, so the Android
-    # GUI tests could run in the same job as everything else
-    # (tools/ci/waydroid_probe.sh: the kernel, binder, Waydroid from its
-    # repository, its container and a session, Android's boot and adb; the
-    # findings in the run's summary). On the runner itself, not in a
-    # container. Nothing depends on it, and it never fails the run.
-    if: github.event_name == 'workflow_dispatch' && inputs.run == 'waydroid-probe'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v5
-      - name: Waydroid, probed
-        continue-on-error: true
-        run: tools/ci/waydroid_probe.sh "$RUNNER_TEMP/waydroid-probe"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        with:
-          name: waydroid-probe
-          path: ${{ runner.temp }}/waydroid-probe
-          retention-days: 1
-
-  # --- A published release: nothing Apple rebuilt -----------------------
-
-  # The iPhone app for the simulator, a release's asset: built with Xcode
-  # 27.2 in a Nimbus macOS VM, as the Alphas are (Xcode's own icons).
-  release-apple:
-    if: github.event_name == 'release' && !github.event.release.prerelease
-    runs-on: [self-hosted, isomer-ci]
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v5
-      # The release's own version: its tag's (vX.Y.N), no token needed.
-      - name: Version
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: tools/ci/stamp_apps.sh "${TAG#v}"
-      - name: The iPhone's, for the simulator, with Xcode in a macOS VM
-        uses: ./.github/actions/mac_vm
-        with:
-          env: |
-            ISOMER_PLATFORMS=apple
-          out: .ci/simulator
-          run: >-
-            tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64
-            //apple/storybook_ios_application:storybook_ios_sim_application
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-simulator
-          path: .ci/simulator
-          retention-days: 1
-          if-no-files-found: error
-
-  release:
-    needs: release-apple
-    if: ${{ !cancelled() && needs.release-apple.result == 'success' }}
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
-    environment: release
-    timeout-minutes: 120
-    permissions:
-      # The release's assets.
-      contents: write
-      # Its commit's verify run.
-      actions: read
-    env:
-      ISOMER_PLATFORMS: android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
-    steps:
-      # The tag's commit, with main's history beside it.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      # A release is a main commit: a tag whose commit isn't on main stops here.
-      - name: The release is a main commit
-        run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME's commit is not on main"; exit 1; }
-      # No release of a commit not verified (its verify and proof passed, in a
-      # run by hand): checked before anything is signed.
-      - name: The commit was verified
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/verified.sh "$GITHUB_SHA"
-      - name: The proposal's Alphas
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/release_alphas.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/alphas"
-      # Android's build: the version of this commit's release
-      # (tools/ci/version_from_tags.sh finds it by its commit).
-      - name: Version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/stamp_apps.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      - name: Android's, for production
+          cp ".ci/sdk-smoke/${{ matrix.variant }}-${{ matrix.api }}/cell.bzl" tests/sdk_consumer/cell.bzl
+          tools/ci/hosted_android_emulator.sh .ci/emulator.log .ci/serial "system-images;android-${{ matrix.api }};default;x86_64" < /dev/null > /dev/null
+      - name: The checks on Android ${{ matrix.api }}
         run: >-
-          tools/ci/container_build.sh package .ci/android --config=prod --compilation_mode=opt
-          //android/storybook_android_application:storybook_android_application_apk
-      # build_tools' `sign` and what it runs (the examples' //tools/ci_tools), built in a
-      # step with no key in its environment (build_tools' README: Bazel's
-      # server and build events see its client's environment), their paths
-      # handed to the signing steps, which run `sign` directly.
-      - name: The signing tools
-        shell: bash
-        working-directory: examples
-        run: |
-          bazel build //tools/ci_tools:all
-          base="$(bazel info output_base)" root="$(bazel info execution_root)"
-          for tool in sign rcodesign dmg java apksigner aapt2; do
-            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
-            [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
-            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
-            echo "BUILD_TOOLS_${tool^^}=$path" >> "$GITHUB_ENV"
-          done
-      # The keys reach these steps alone, each its own platform's. The Apple
-      # apps, named <App>-<version>-<platform>.<ext>, each line of
-      # builds.json written (the Mac's icon beside it); an ad hoc profile
-      # where a distribution identity is set, else development's.
-      # Production: each app's BuildVariant made Production as it is signed
-      # again (the proposal's tested Alphas promoted), the Mac's disk image
-      # beside it.
-      # A key not set fails the release, never publishing it without
-      # that platform's app.
-      - name: Sign the Apple apps
-        env:
-          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
-          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
-          APPLE_DEVELOPMENT_P12: ${{ secrets.APPLE_DEVELOPMENT_P12 }}
-          APPLE_DEVELOPMENT_PASSWORD: ${{ secrets.APPLE_DEVELOPMENT_PASSWORD }}
-          APPLE_PROFILES: ${{ secrets.APPLE_PROFILES }}
-        run: >-
-          "$BUILD_TOOLS_SIGN" apple --key-from-env --rcodesign "$BUILD_TOOLS_RCODESIGN"
-          --app Storybook --ipa-kind ad-hoc,development
-          --variant Production --dmg "$BUILD_TOOLS_DMG"
-          --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets"
-          "$RUNNER_TEMP"/alphas/*
-      # Android's: its release key, its certificate pinned (ANDROID_PIN),
-      # named <App>-<versionName>-android.apk; a key not set fails the release.
-      - name: Sign the Android app
-        env:
-          ANDROID_SIGNING_KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
-          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
-        run: >-
-          "$BUILD_TOOLS_SIGN" android --key-from-env --app "$ANDROID_KEY" --pin "$ANDROID_PIN"
-          --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2"
-          --name Storybook --variant Production
-          --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA"
-          .ci/android/*.apk
-      - name: The signed builds, attached
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/attach_release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/assets"
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-simulator
-          path: .ci/simulator
-      - name: The release's assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/release_extras.sh upload "$GITHUB_REF_NAME" .ci/simulator
+          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-android --adb "$ANDROID_HOME/platform-tools/adb"
+          --serial "$(cat .ci/serial)" --apk "$PWD/.ci/sdk-smoke/${{ matrix.variant }}-${{ matrix.api }}/smoke_x86_64.apk"
