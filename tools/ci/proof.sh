@@ -20,12 +20,13 @@
 #       each platform's apps built into <apps>/<platform>/: web in CI's
 #       Linux container, ios and macos on a Mac with its Xcode (Apple's
 #       SDKs aren't served to Linux: tools/ci/container_build.sh), android
-#       for x86_64 on the x86_64 Ubuntu runner (in <apps>/hosted/android/,
-#       for that runner's emulator)
+#       for PROOF_ANDROID_ABI (in <apps>/hosted/android/, for the shooting
+#       runner's phone)
 #   --stage shoot --platform ios|macos|android|web --apps <dir> --review <dir>
 #       (GitHub's runner: `xcode-27` for the iPhone and the Mac, Ubuntu for
-#       Android and the web) one platform's apps pictured on that machine
-#       (proof.py --here), into <review>
+#       the web; Nimbus' Android runner, or GitHub's Ubuntu, for Android)
+#       one platform's apps pictured on that machine (proof.py --here), into
+#       <review>
 #   --stage compare --parts <dir> --proof <dir>
 #       (CI's container) the stages' <review> folders, as subfolders of
 #       <parts>, written into the proof
@@ -45,6 +46,9 @@
 # (tier 2) are proof.py's alone, run by hand: CI pictures tier 1.
 #
 #   PROOF_REF           the ref the proof is of (default: GITHUB_REF, else the branch)
+#   PROOF_ANDROID_ABI   the ABI the build stage builds Android's Storybook for:
+#                       the shooting runner's (default x86_64, GitHub's Ubuntu;
+#                       arm64-v8a for Nimbus' Android runner)
 #   PROOF_PYTHON        the python3 that runs proof.py, with Pillow, which crops
 #                       the desktops' pictures (default: the PATH's python3)
 #   PROOF_VERSION       the version the proof is of (default: the Storybook's
@@ -103,6 +107,8 @@ commit="$(git rev-parse HEAD)"
 ref="${PROOF_REF:-${GITHUB_REF:-refs/heads/$(git branch --show-current)}}"
 repo="${GITHUB_REPOSITORY:-AttilaTheFun/isomer}"
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/isomer-proof.XXXXXX")"
+android_abi="${PROOF_ANDROID_ABI:-x86_64}"
+case "$android_abi" in x86_64 | arm64-v8a) ;; *) echo "proof.sh: PROOF_ANDROID_ABI is x86_64 or arm64-v8a" >&2; exit 2 ;; esac
 started=$SECONDS
 phase() { echo "proof.sh: $1 ($((SECONDS - started)) s in)"; }
 
@@ -167,9 +173,9 @@ build() {
             --commit "$commit" || { echo "::error::the apps didn't build"; exit 1; }
     fi
     if [[ ",$platform," == *",android,"* ]]; then
-        background "$python" -u "$ROOT/tools/proof/proof.py" android --android-abi x86_64 \
+        background "$python" -u "$ROOT/tools/proof/proof.py" android --android-abi "$android_abi" \
             --build-to "$apps/hosted" --review "$review" --commit "$commit" ||
-            { echo "::error::the Android Storybook (x86_64) didn't build"; exit 1; }
+            { echo "::error::the Android Storybook ($android_abi) didn't build"; exit 1; }
     fi
     echo "::endgroup::"
     phase "built"
@@ -209,7 +215,11 @@ shoot_setup() {
             fi
             osascript -l JavaScript -e 'ObjC.import("AppKit"); const f = $.NSScreen.mainScreen.frame; `screen ${f.size.width}x${f.size.height}`' ;;
         android)
-            export PROOF_ADB="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/platform-tools/adb"
+            # The SDK's adb on GitHub's runner; the image's own on a Nimbus
+            # Android runner, which has no SDK.
+            local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+            if [ -n "$sdk" ]; then PROOF_ADB="$sdk/platform-tools/adb"; else PROOF_ADB="$(command -v adb)"; fi
+            export PROOF_ADB
             "$ROOT/tools/ci/hosted_android_emulator.sh" "$review/emulator.log" "$work/serial" < /dev/null
             PROOF_ANDROID_SERIAL="$(cat "$work/serial")"
             export PROOF_ANDROID_SERIAL ;;
@@ -227,7 +237,8 @@ shoot_setup() {
 # --stage shoot: the platform's apps pictured on this machine.
 shoot() {
     local from="$apps"
-    # Android's for x86_64, the runner's.
+    # Android's for the shooting runner's ABI (PROOF_ANDROID_ABI at the
+    # build stage).
     [ "$platform" != android ] || from="$apps/hosted"
     echo "::group::$platform's apps, pictured here (tools/proof/proof.py --here)"
     background "$python" -u "$ROOT/tools/proof/proof.py" "$platform" --here --from "$from" \
