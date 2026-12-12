@@ -44,9 +44,15 @@ if [ -z "${3:-}" ] && command -v android-start > /dev/null; then
     if [ ! -f "$overlay/manifest.xml" ] && command -v debugfs > /dev/null &&
         debugfs -R "cat /etc/vintf/manifest.xml" /usr/share/waydroid-extra/images/vendor.img > "$log.manifest.xml" 2> /dev/null &&
         grep -q '<name>android.hardware.media.omx</name>' "$log.manifest.xml"; then
-        mkdir -p "$overlay"
-        perl -0pe 's{\s*<hal format="hidl">\s*<name>android\.hardware\.media\.omx</name>.*?</hal>}{}s' \
-            "$log.manifest.xml" > "$overlay/manifest.xml"
+        # Each <hal> block kept but the one that names media.omx; installed
+        # only when that came out and the rest is there.
+        awk '/<hal[ >]/ { block = $0; inside = 1; next }
+             inside { block = block "\n" $0; if (/<\/hal>/) { inside = 0; if (block !~ /android\.hardware\.media\.omx/) print block }; next }
+             { print }' "$log.manifest.xml" > "$log.manifest.fixed.xml"
+        if [ -s "$log.manifest.fixed.xml" ] && grep -q '</manifest>' "$log.manifest.fixed.xml" &&
+            ! grep -q 'android.hardware.media.omx' "$log.manifest.fixed.xml"; then
+            mkdir -p "$overlay" && cp "$log.manifest.fixed.xml" "$overlay/manifest.xml"
+        fi
     fi
     android-start 1080x2400 420 > "$log" 2>&1 || { tail -5 "$log" >&2; exit 1; }
     serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
