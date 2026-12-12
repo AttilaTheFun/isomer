@@ -44,6 +44,10 @@
 #   ISOMER_EXECUTION_LOGS  a folder for Bazel's execution logs (compact),
 #                    to compare two runs' action keys when the cache misses
 #   ISOMER_ANDROID_X86_64  pr and all: the Android test APK for x86_64 too
+#   ISOMER_ANDROID_TEST_ABI  verify: the ABI of the Android apps put in
+#                    .ci/platforms for the phone that tests them (x86_64,
+#                    the default: the GitHub Ubuntu runner; arm64-v8a: Waydroid
+#                    on a Nimbus Android runner)
 #
 # With no arguments (verify's run) the tests run after the build: the core's
 # (the mock renderer's and the snapshots', isomer's own module) and the
@@ -527,12 +531,16 @@ if has apple; then
     fi
 fi
 if has android; then
-    # The Android Storybook for x86_64, for the emulator on the GitHub
-    # Ubuntu runner (tools/ci/hosted_android_test.sh), and with its driver
-    # built in, for the Storybook tests run headful there.
-    x86=(--android_platforms=@rules_android//:x86_64)
+    # The Android Storybook for the phone that tests it
+    # (ISOMER_ANDROID_TEST_ABI: x86_64 for the emulator or Waydroid on the
+    # GitHub Ubuntu runner, arm64-v8a for Waydroid on a Nimbus Android
+    # runner; tools/ci/hosted_android_test.sh), and with its driver built
+    # in, for the Storybook tests run headful there.
+    abi="${ISOMER_ANDROID_TEST_ABI:-x86_64}"
+    case "$abi" in x86_64 | arm64-v8a) ;; *) echo "container_build.sh: ISOMER_ANDROID_TEST_ABI is x86_64 or arm64-v8a" >&2; exit 2 ;; esac
+    x86=(--android_platforms=@rules_android//:$abi)
     android=//android/storybook_android_application:storybook_android_application_apk
-    mkdir -p "$platforms_out/android-x86_64"
+    mkdir -p "$platforms_out/android-$abi"
     for flavour in plain headful; do
         extra=()
         [ "$flavour" = plain ] || extra=(--@isomer//drive:headful)
@@ -540,8 +548,8 @@ if has android; then
             for f in $(files ${extra[@]+"${extra[@]}"} "${x86[@]}" "$android"); do
                 case "$f" in
                     *_unsigned.apk) ;;
-                    *.apk) if [ "$flavour" = plain ]; then cp "$exec_root/$f" "$platforms_out/android-x86_64/storybook.apk"
-                           else cp "$exec_root/$f" "$platforms_out/headful/storybook-x86_64.apk"; fi ;;
+                    *.apk) if [ "$flavour" = plain ]; then cp "$exec_root/$f" "$platforms_out/android-$abi/storybook.apk"
+                           else cp "$exec_root/$f" "$platforms_out/headful/storybook-$abi.apk"; fi ;;
                 esac
             done
         else
@@ -549,18 +557,18 @@ if has android; then
         fi
     done
     # The Storybook in web-view mode (its site in the APK, Kotlin only; for
-    # x86_64 too, as AndroidX brings a native library of its own), for the
-    # web-view test after the stories there.
+    # the ABI of the phone too, as AndroidX brings a native library of its own),
+    # for the web-view test after the stories there.
     webview=//android/webview_android_application:webview_android_application_apk
     if bazel build "${x86[@]}" "$webview"; then
         for f in $(files "${x86[@]}" "$webview"); do
             case "$f" in
                 *_unsigned.apk) ;;
-                *.apk) cp "$exec_root/$f" "$platforms_out/android-x86_64/webview.apk" ;;
+                *.apk) cp "$exec_root/$f" "$platforms_out/android-$abi/webview.apk" ;;
             esac
         done
     fi
-    [ -f "$platforms_out/android-x86_64/webview.apk" ] || { echo "no web-view APK"; results+=(1); }
+    [ -f "$platforms_out/android-$abi/webview.apk" ] || { echo "no web-view APK"; results+=(1); }
     # A compiled app with a wasm page in it (WasmView, its launch off the
     # main thread), for the launch check after the stories there: a page
     # that traps at launch fails it.
@@ -569,11 +577,11 @@ if has android; then
         for f in $(files "${x86[@]}" "$wasm_page"); do
             case "$f" in
                 *_unsigned.apk) ;;
-                *.apk) cp "$exec_root/$f" "$platforms_out/android-x86_64/wasm_page.apk" ;;
+                *.apk) cp "$exec_root/$f" "$platforms_out/android-$abi/wasm_page.apk" ;;
             esac
         done
     fi
-    [ -f "$platforms_out/android-x86_64/wasm_page.apk" ] || { echo "no wasm page APK"; results+=(1); }
+    [ -f "$platforms_out/android-$abi/wasm_page.apk" ] || { echo "no wasm page APK"; results+=(1); }
 fi
 if has windows; then
     # The plain app kept before its headful build (above), for
