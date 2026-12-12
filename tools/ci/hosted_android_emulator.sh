@@ -1,6 +1,7 @@
 #!/bin/bash
 # An Android phone on GitHub's own Ubuntu runner (x86_64, with KVM: free for
-# a public repository): Waydroid's by default (below), else this emulator,
+# a public repository): Waydroid's by default (below), else this emulator;
+# on a Nimbus Android runner, its own Waydroid (android-start). It serves
 # for the Android Storybook's tests
 # (tools/ci/hosted_android_test.sh) and pictures (tools/ci/proof.sh): the
 # runner's Android SDK's emulator, an x86_64 Android 15 (the AOSP image)
@@ -22,6 +23,18 @@ exec < /dev/null
 log="${1:?usage: hosted_android_emulator.sh <emulator log> <serial file>}"
 serial_file="${2:?usage: hosted_android_emulator.sh <emulator log> <serial file>}"
 mkdir -p "$(dirname "$log")"
+
+# On a Nimbus Android runner (Waydroid as the machine itself): the phone
+# its image's android-start boots, shaped as above, its output to the log
+# (never a pipe: what it starts keeps running). No system image is booted
+# there: Waydroid's Android 13 is the one it has.
+if [ -z "${3:-}" ] && command -v android-start > /dev/null; then
+    android-start 1080x2400 420 > "$log" 2>&1 || { tail -5 "$log" >&2; exit 1; }
+    serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
+    [ -n "$serial" ] || { echo "hosted_android_emulator.sh: adb sees no device after android-start" >&2; exit 1; }
+    echo "$serial" > "$serial_file"
+    exit 0
+fi
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?no Android SDK on this runner}}"
 
 # The phone is Waydroid's (tools/ci/hosted_waydroid.sh: Android 13 in a
