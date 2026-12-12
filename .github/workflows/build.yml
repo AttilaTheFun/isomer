@@ -37,9 +37,11 @@
 # signing key runs on Nimbus' isomer-ci (the owner, 2026-12-12): bazel8,
 # sdk-smoke, verify, container-verify, proof, proof-android and
 # proof-compare beside container-nimbus and the populate jobs, with Nimbus'
-# cache (nimbus_bazel) in place of GitHub's and BuildBuddy's. What needs a
-# device (an emulator or Waydroid), a token that writes or the release
-# environment's keys, and a fork's pull request, stays on GitHub's runners.
+# cache (nimbus_bazel) in place of GitHub's and BuildBuddy's.
+# sdk-smoke-waydroid runs on Nimbus' isomer-android, Waydroid as the runner
+# itself. What else needs a device (an emulator or Waydroid), a token that
+# writes or the release environment's keys, and a fork's pull request,
+# stays on GitHub's runners for now.
 #
 # - pull requests: container (web, Linux, Android; the required check),
 #   container-windows: every target built, then every test that draws
@@ -457,7 +459,8 @@ jobs:
   # run builds the same consumer against SDKs not yet released (its
   # isomer_sdk.yml). Each cell: the JNI library for aarch64 and
   # x86_64, the APKs, the WASI command run under WasmKit; then the x86_64
-  # APK on an emulator at the cell's API (sdk-smoke-android).
+  # APK on an emulator at the cell's API (sdk-smoke-android) and the arm64
+  # APK on Android 13 under Waydroid (sdk-smoke-waydroid).
   # `bazel run --symlink_prefix=/`: no convenience symlinks at isomer's root,
   # where Package.swift's Isomer target (path ".") would take the
   # examples' .lproj under them for resources (tools/ci/sdk_smoke refuses
@@ -509,10 +512,24 @@ jobs:
           path: .ci/sdk-smoke/
           if-no-files-found: error
           retention-days: 1
+      # For sdk-smoke-waydroid, on Nimbus' Waydroid runner, whose image has
+      # no Swift, git or Bazel: sdk_smoke linked with the static Swift
+      # runtime, the cell's arm64 APK and its cell.bzl, into the run's store.
+      - name: The Android run's files, into the run's store
+        run: |
+          bazel build --symlink_prefix=/ --features=swift.static_stdlib //tools/ci/sdk_smoke
+          tool="$(bazel info execution_root)/$(bazel cquery --features=swift.static_stdlib --output=files //tools/ci/sdk_smoke 2>/dev/null | head -1)"
+          [ -x "$tool" ] || { echo "::error::no sdk_smoke at $tool"; exit 1; }
+          cell="sdk-smoke-${{ matrix.variant }}-${{ matrix.api }}"
+          /opt/nimbus/bin/nimbus job storage-put "$tool" --name="$cell-tool" > /dev/null
+          /opt/nimbus/bin/nimbus job storage-put .ci/sdk-smoke/smoke_aarch64.apk --name="$cell-apk" > /dev/null
+          /opt/nimbus/bin/nimbus job storage-put .ci/sdk-smoke/cell.bzl --name="$cell-cell" > /dev/null
 
   sdk-smoke-android:
     # The cell's x86_64 APK on an emulator at its API, on GitHub's KVM
-    # (tools/ci/hosted_android_emulator.sh with the API's AOSP image).
+    # (tools/ci/hosted_android_emulator.sh with the API's AOSP image): a
+    # temporary exception to CI on Nimbus, whose Waydroid has Android 13
+    # alone (sdk-smoke-waydroid), until Nimbus runs the older APIs.
     needs: sdk-smoke
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'sdk-smoke' || inputs.run == 'release') }}
     strategy:
@@ -544,6 +561,43 @@ jobs:
           tools/ci/hosted_android_emulator.sh .ci/emulator.log .ci/serial "system-images;android-${{ matrix.api }};default;x86_64" < /dev/null > /dev/null
       - name: The checks on Android ${{ matrix.api }}
         run: bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-android --adb "$ANDROID_HOME/platform-tools/adb" --serial "$(cat .ci/serial)" --apk "$PWD/.ci/sdk-smoke/smoke_x86_64.apk"
+
+  sdk-smoke-waydroid:
+    # The cell's arm64 APK on Android 13 (API 33) under Waydroid, on Nimbus'
+    # Android runner: Waydroid has that one Android, so every cell runs
+    # there; sdk-smoke-android runs it at the cell's own API. sdk_smoke
+    # run-android, the APK and cell.bzl come from the cell's job through
+    # the run's store; no checkout (the runner's image has no git).
+    needs: sdk-smoke
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'sdk-smoke' || inputs.run == 'release') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, i18n]
+        api: [23, 28]
+    runs-on: [self-hosted, isomer-android]
+    timeout-minutes: 30
+    env:
+      CELL: sdk-smoke-${{ matrix.variant }}-${{ matrix.api }}
+    steps:
+      - name: The cell's tool, APK and cell.bzl
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture"
+          /opt/nimbus/bin/nimbus job storage-get "$CELL-tool" --output="$RUNNER_TEMP/sdk_smoke"
+          /opt/nimbus/bin/nimbus job storage-get "$CELL-apk" --output="$RUNNER_TEMP/smoke_aarch64.apk"
+          /opt/nimbus/bin/nimbus job storage-get "$CELL-cell" --output="$RUNNER_TEMP/fixture/cell.bzl"
+          chmod +x "$RUNNER_TEMP/sdk_smoke"
+      # android-start's output to a file, never a pipe (it leaves its
+      # servers running, which would hold a pipe open).
+      - name: Android 13 under Waydroid
+        run: |
+          android-start 1080x2400 420 > "$RUNNER_TEMP/android-start.log" 2>&1 || { cat "$RUNNER_TEMP/android-start.log"; exit 1; }
+          adb devices
+      - name: The checks on Android 13
+        run: |
+          serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
+          [ -n "$serial" ] || { echo "::error::adb sees no device"; exit 1; }
+          "$RUNNER_TEMP/sdk_smoke" run-android --fixture "$RUNNER_TEMP/fixture" --adb adb --serial "$serial" --apk "$RUNNER_TEMP/smoke_aarch64.apk"
 
   # --- By hand: verify (the GUI tests) ------------------------------------
 
