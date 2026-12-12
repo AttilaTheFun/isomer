@@ -11,7 +11,7 @@
 #       macos": the tests driving the iPhone app, the tests hosted in it, the
 #       Mac's). `hosted` runs on Linux too, on agent-sim's phones (a Nimbus
 #       runner with Apple's runtime), so CI runs it there and the rest in the VM
-#   tools/ci/hosted_headful_test.sh android <the x86_64 .apk> <out>
+#   tools/ci/hosted_headful_test.sh android <the .apk, for the phone's ABI> <out>
 #       (Ubuntu with KVM) tools/ci/hosted_android_emulator.sh's phone
 #   tools/ci/hosted_headful_test.sh windows <the windows-headful folder> <out>
 #       (windows-11-arm, Git's bash) the app and its tests as CI's container
@@ -267,15 +267,22 @@ android)
     apk="$(absolute "${1:?<.apk>}")"
     mkdir -p "${2:?<out>}"
     out="$(cd "$2" && pwd)"
-    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?no Android SDK on this runner}}"
-    adb="$sdk/platform-tools/adb"
+    # The SDK's adb on GitHub's runner; the image's own on a Nimbus Android
+    # runner, which has no SDK.
+    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [ -n "$sdk" ]; then adb="$sdk/platform-tools/adb"; else adb="$(command -v adb)" || { echo "hosted_headful_test: no adb" >&2; exit 1; }; fi
     # The test links swift.org's Foundation, whose networking wants libcurl's
-    # and libxml2's development libraries, which Ubuntu's runner lacks.
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-        libcurl4-openssl-dev libxml2-dev > /dev/null ||
-        { sudo apt-get update -qq > /dev/null &&
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-              libcurl4-openssl-dev libxml2-dev > /dev/null; }
+    # and libxml2's development libraries, which Ubuntu's runner lacks (a
+    # Nimbus image has them: nothing installed there).
+    if [ ! -e /usr/include/curl/curl.h ] && [ ! -e /usr/include/aarch64-linux-gnu/curl/curl.h ] &&
+       [ ! -e /usr/include/x86_64-linux-gnu/curl/curl.h ] || [ ! -d /usr/include/libxml2 ]; then
+        as_root=(); [ "$(id -u)" = 0 ] || as_root=(sudo)
+        "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            libcurl4-openssl-dev libxml2-dev > /dev/null ||
+            { "${as_root[@]}" apt-get update -qq > /dev/null &&
+              "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+                  libcurl4-openssl-dev libxml2-dev > /dev/null; }
+    fi
     # The job's phone (an emulator or Waydroid's) if one is up already (the picture tests leave theirs
     # running), else one booted here.
     serial="$("$adb" devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"

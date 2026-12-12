@@ -1,9 +1,10 @@
 #!/bin/bash
 # The Android Storybook's stories on GitHub's own Ubuntu runner (x86_64, with
-# KVM: free for a public repository), where CI runs them. The phone is
-# tools/ci/hosted_android_emulator.sh's; the app is the x86_64 test APK CI's
-# Android build made (tools/ci/container_build.sh with ISOMER_PLATFORMS=android,
-# on GitHub's x86_64 Ubuntu runner). Then tools/ci/android_test.sh, and, with
+# KVM: free for a public repository), or on a Nimbus Android runner (arm64,
+# Waydroid as the runner itself). The phone is
+# tools/ci/hosted_android_emulator.sh's; the app is the test APK CI's
+# Android build made for that phone (tools/ci/container_build.sh with
+# ISOMER_PLATFORMS=android, ISOMER_ANDROID_TEST_ABI). Then tools/ci/android_test.sh, and, with
 # the Storybook in web-view mode beside it (webview.apk), on the same phone
 # tools/ci/android_webview_test.sh.
 #
@@ -19,14 +20,17 @@ mkdir -p "${2:?<out>}"
 out="$(cd "$2" && pwd)"
 stories=($(sed -n 's/^ *"\([a-z]*\.[a-z]*\)",$/\1/p' "$ROOT/examples/tests/platforms/stories.bzl"))
 [ ${#stories[@]} -gt 0 ] || { echo "hosted_android_test.sh: no stories" >&2; exit 1; }
-sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?no Android SDK on this runner}}"
+# The SDK's adb on GitHub's runner; the image's own on a Nimbus Android
+# runner (Waydroid as the runner itself), which has no SDK.
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -n "$sdk" ]; then adb="$sdk/platform-tools/adb"; else adb="$(command -v adb)" || { echo "hosted_android_test.sh: no adb" >&2; exit 1; }; fi
 "$ROOT/tools/ci/hosted_android_emulator.sh" "$out/emulator.log" "$out/serial" < /dev/null > /dev/null
 serial="$(cat "$out/serial")"
 status=0
-"$ROOT/tools/ci/android_test.sh" "$sdk/platform-tools/adb" "$serial" "$apk" "$out" "${stories[@]}" || status=1
+"$ROOT/tools/ci/android_test.sh" "$adb" "$serial" "$apk" "$out" "${stories[@]}" || status=1
 webview="$(dirname "$apk")/webview.apk"
 if [ -f "$webview" ]; then
-    "$ROOT/tools/ci/android_webview_test.sh" "$sdk/platform-tools/adb" "$serial" "$webview" "$out/webview" || status=1
+    "$ROOT/tools/ci/android_webview_test.sh" "$adb" "$serial" "$webview" "$out/webview" || status=1
 else
     echo "hosted_android_test.sh: no web-view app beside the Storybook ($webview)" >&2
     status=1
@@ -35,7 +39,7 @@ fi
 # its first frame (the tap counter's "Tapped 0 times") with the app alive.
 wasm_page="$(dirname "$apk")/wasm_page.apk"
 if [ -f "$wasm_page" ]; then
-    a() { "$sdk/platform-tools/adb" -s "$serial" "$@"; }
+    a() { "$adb" -s "$serial" "$@"; }
     # Installed and launched as the Storybook is (android_test.sh): each
     # failure said, never set -e ending the script without a word (monkey,
     # here until 0.67.1's release run, aborted there with -5, exit 251).
