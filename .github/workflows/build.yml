@@ -33,6 +33,14 @@
 # GitHub's cache alone. On Nimbus' runners, Nimbus' own cache: read by
 # every job, written by populate-apple alone, at a push to main.
 #
+# Every job that builds and tests without a device, a write token or a
+# signing key runs on Nimbus' isomer-ci (the owner, 2026-12-12): bazel8,
+# sdk-smoke, verify, container-verify, proof, proof-android and
+# proof-compare beside container-nimbus and the populate jobs, with Nimbus'
+# cache (nimbus_bazel) in place of GitHub's and BuildBuddy's. What needs a
+# device (an emulator or Waydroid), a token that writes or the release
+# environment's keys, and a fork's pull request, stays on GitHub's runners.
+#
 # - pull requests: container (web, Linux, Android; the required check),
 #   container-windows: every target built, then every test that draws
 #   nothing (container_build.sh pr). container's build is container-nimbus
@@ -376,24 +384,16 @@ jobs:
     # The Storybooks built with the oldest Bazel isomer supports: the web,
     # Linux and Android together, as container builds them.
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, isomer-ci]
     timeout-minutes: 180
     env:
       USE_BAZEL_VERSION: 8.5.0
       ISOMER_PLATFORMS: web linux android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          disk: "false"
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       # Built only (container_build.sh's checks take Bazel 9's test flags).
       - name: The Storybooks with Bazel 8.5.0
         run: >-
@@ -469,10 +469,7 @@ jobs:
       matrix:
         variant: [plain, i18n]
         api: [23, 28]
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, isomer-ci]
     timeout-minutes: 120
     env:
       ISOMER_PLATFORMS: android
@@ -488,21 +485,18 @@ jobs:
       # artifacts' cache in it, for isomer's Bazel and the consumer's
       # (tools/ci/ci_bazel.sh writes the consumer's .bazelrc.user too); no
       # disk cache: the consumer's builds are its own.
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          disk: "false"
+      - uses: ./.github/actions/nimbus_bazel
       # The previous release at API 28, where it linked (isomer-6.4.2.1's
       # SDKs were compiled for 28), its output base kept for the upgrade.
       - name: The consumer at the previous release
         run: |
           bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PREVIOUS_ISOMER" --sdk-base-url "$PREVIOUS_SDK" --variant ${{ matrix.variant }} --api 28
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --no-apks --no-wasm --startup-arg=--output_base=/mnt/consumer
+          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --no-apks --no-wasm --startup-arg=--output_base=$RUNNER_TEMP/consumer
       - name: Upgraded to this commit and the SDKs it registers
         run: |
           base="$(sed -n 's|^ *url = "\(.*\)/swift-6.4.2-RELEASE_android.*|\1|p' examples/MODULE.bazel | head -1)"
           bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PWD" --sdk-base-url "$base" --variant ${{ matrix.variant }} --api ${{ matrix.api }}
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --out "$GITHUB_WORKSPACE/.ci/sdk-smoke" --startup-arg=--output_base=/mnt/consumer
+          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --out "$GITHUB_WORKSPACE/.ci/sdk-smoke" --startup-arg=--output_base=$RUNNER_TEMP/consumer
           cp tests/sdk_consumer/cell.bzl "$GITHUB_WORKSPACE/.ci/sdk-smoke/"
       # One directory, named relative to the workspace (.ci/, which git
       # ignores, as verify's artifacts are): in a container job
@@ -555,22 +549,15 @@ jobs:
 
   verify:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, isomer-ci]
     timeout-minutes: 180
     env:
       ISOMER_PLATFORMS: web linux android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       - name: Build, and the tests in the build container
         run: exec tools/ci/container_build.sh
       - uses: actions/upload-artifact@v4
@@ -676,22 +663,15 @@ jobs:
     # and the Linux app under Xvfb, driven as apple drives the iPhone's and
     # the Mac's (tools/ci/container_build.sh headful). A release needs it.
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, isomer-ci]
     timeout-minutes: 120
     env:
       ISOMER_PLATFORMS: web linux
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       - name: The tests that draw
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
@@ -912,10 +892,7 @@ jobs:
 
   proof:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, isomer-ci]
     concurrency:
       group: isomer-proof-${{ github.ref }}
       cancel-in-progress: false
@@ -923,17 +900,13 @@ jobs:
     env:
       PROOF_KIND: ${{ inputs.kind || 'full' }}
       ISOMER_PLATFORMS: web
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       - name: The web app built
         run: exec tools/ci/proof.sh --stage build --platform web --kind "$PROOF_KIND" --apps "$RUNNER_TEMP/proof-apps" --review "$RUNNER_TEMP/proof-review"
       - uses: actions/upload-artifact@v4
@@ -950,24 +923,17 @@ jobs:
 
   proof-android:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, isomer-ci]
     timeout-minutes: 180
     env:
       PROOF_KIND: ${{ inputs.kind || 'full' }}
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       - name: The Android app built, for x86_64
         run: exec tools/ci/proof.sh --stage build --platform android --kind "$PROOF_KIND" --apps "$RUNNER_TEMP/proof-apps" --review "$RUNNER_TEMP/proof-review"
       - uses: actions/upload-artifact@v4
@@ -1027,8 +993,7 @@ jobs:
   proof-compare:
     needs: [proof, verify-apple, proof-android, proof-shoot, apple-iphone, apple-mac]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof') }}
-    runs-on: ubuntu-24.04-arm
-    container: ghcr.io/attilathefun/visor-agent@sha256:849dcf6aeb16119e3b769b4f0c410b93ac58ed1e3b3ef2801f7534def3fbaaf0
+    runs-on: [self-hosted, isomer-ci]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1055,12 +1020,8 @@ jobs:
       # in the proof's folder, so the artifact carries it and a release
       # attaches it beside proof.zip. Built with no token in Bazel's
       # environment, then run directly. Never fails the job.
-      - uses: ./.github/actions/bazel_cache
+      - uses: ./.github/actions/nimbus_bazel
         if: ${{ !cancelled() }}
-        with:
-          group: ubuntu
-          disk: "false"
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
       - name: The proof's comparison
         if: ${{ !cancelled() }}
         shell: bash
