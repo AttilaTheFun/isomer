@@ -28,9 +28,12 @@ isomer_apple are taken only by the apps that build those platforms
 
 What these bring with them:
 
-- **rules_swift 4.4.0 asks for bazel_features 1.54.0.** A root's override
-  below it fails as `@rules_swift//swift` loads ("'struct' value has no field
-  or method 'label_build_setting_has_scope'"): raise it, or drop it.
+- **rules_cc 0.2.29 asks for bazel_features 1.55.0** (apple_support 2.13.0
+  brings that rules_cc; rules_swift 4.4.0 asks for 1.54.0). A root's
+  override below it fails as rules_cc's `cc` package loads ("'struct' value
+  has no field or method '_toolchain_type_in_rules_cc'"), or, below 1.54.0,
+  as `@rules_swift//swift` loads ("… 'label_build_setting_has_scope'"):
+  raise it, or drop it.
 - **rules_swift_package_manager brings rules_go and gazelle**, and its
   `go_deps` use is not dev-only in 1.26.0: its go.mod joins the graph's
   `go_deps` resolution, which can ask a root that pins an older Go or gazelle
