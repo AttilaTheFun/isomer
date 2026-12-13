@@ -29,6 +29,31 @@ mkdir -p "$(dirname "$log")"
 # (never a pipe: what it starts keeps running). No system image is booted
 # there: Waydroid's Android 13 is the one it has.
 if [ -z "${3:-}" ] && command -v android-start > /dev/null; then
+    # Two fixes to the Android image before it boots, until Nimbus' images
+    # carry them (its #436 and #437); each harmless once they do:
+    # - Android's cgroups writable in Waydroid's container: mounted
+    #   read-only, Android can make no process group, so an isolated process
+    #   (WebView's sandboxed renderer) never runs;
+    # - the vendor image's manifest without the media.omx HAL it declares
+    #   but doesn't ship: mediaserver waits for it forever, so WebView's
+    #   first codec query (as it starts) never returns, and a web view never
+    #   loads its page's later requests.
+    sed -i 's/^lxc.mount.auto = cgroup:ro /lxc.mount.auto = cgroup:rw /' \
+        /usr/lib/waydroid/data/configs/config_base /var/lib/waydroid/lxc/waydroid/config 2> /dev/null || true
+    overlay=/var/lib/waydroid/overlay/vendor/etc/vintf
+    if [ ! -f "$overlay/manifest.xml" ] && command -v debugfs > /dev/null &&
+        debugfs -R "cat /etc/vintf/manifest.xml" /usr/share/waydroid-extra/images/vendor.img > "$log.manifest.xml" 2> /dev/null &&
+        grep -q '<name>android.hardware.media.omx</name>' "$log.manifest.xml"; then
+        # Each <hal> block kept but the one that names media.omx; installed
+        # only when that came out and the rest is there.
+        awk '/<hal[ >]/ { block = $0; inside = 1; next }
+             inside { block = block "\n" $0; if (/<\/hal>/) { inside = 0; if (block !~ /android\.hardware\.media\.omx/) print block }; next }
+             { print }' "$log.manifest.xml" > "$log.manifest.fixed.xml"
+        if [ -s "$log.manifest.fixed.xml" ] && grep -q '</manifest>' "$log.manifest.fixed.xml" &&
+            ! grep -q 'android.hardware.media.omx' "$log.manifest.fixed.xml"; then
+            mkdir -p "$overlay" && cp "$log.manifest.fixed.xml" "$overlay/manifest.xml"
+        fi
+    fi
     android-start 1080x2400 420 > "$log" 2>&1 || { tail -5 "$log" >&2; exit 1; }
     serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
     [ -n "$serial" ] || { echo "hosted_android_emulator.sh: adb sees no device after android-start" >&2; exit 1; }
