@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/build_tools.git",
       "state" : {
-        "revision" : "cbe00d1be6ef1970571518a1acde8473d746c3f2",
-        "version" : "0.11.1"
+        "revision" : "ced462114449d3306a250887725fb2eefa930f73",
+        "version" : "0.11.2"
       }
     },
     {
