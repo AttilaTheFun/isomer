@@ -183,7 +183,15 @@ jobs:
         env:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_APPLE
-      # Last: another Bazel in the same output base.
+      # Last, with Bazel 8.5.0 in an output base of its own: in the same one
+      # as Bazel 9's builds above, its Swift module cache clashes with theirs
+      # ("module '_Builtin_stddef' is defined in both").
+      - name: Bazel 8's own output base
+        if: ${{ !cancelled() }}
+        run: |
+          for rc in .bazelrc.user examples/.bazelrc.user; do
+            echo "startup --output_user_root=$RUNNER_TEMP/bazel8" >> "$rc"
+          done
       - name: The Storybooks with Bazel 8.5.0
         if: ${{ !cancelled() }}
         env:
