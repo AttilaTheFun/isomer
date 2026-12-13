@@ -36,33 +36,41 @@ import { fromBase64, toBase64 } from "./runtime/session_messages.js";
 
 // The native app's channel: WebKit's message handler, or a MessagePort the
 // app hands the page (a web view without WebKit's handlers: Android's).
+// Never awaited at the module's top level: a module's top-level await holds
+// back DOMContentLoaded and the load event in current Chromium (Android's
+// WebView 153), and Android's app hands the port over only once the page
+// has loaded (onPageFinished), so the two would wait on each other forever.
+// The listener is added at once, and the session starts when the port comes.
 const webkit = window.webkit?.messageHandlers?.isomer;
-const channel = webkit
-  ? { post: (message) => webkit.postMessage(message), control: (message) => webkit.postMessage(message),
-      listen: (receive) => { window.isomerSession = { receive }; } }
-  : await new Promise((resolve) => {
-      window.addEventListener("message", function take(event) {
-        const port = event.data === "isomer" ? event.ports?.[0] : undefined;
-        if (!port) return;
-        window.removeEventListener("message", take);
-        resolve({ post: (message) => port.postMessage(message), control: (message) => port.postMessage(JSON.stringify(message)),
-                  listen: (receive) => { port.onmessage = (event) => receive(event.data); } });
-      });
-    });
-const query = new URLSearchParams(location.search);
-const host = createSessionHost({
-  send: (bytes) => channel.post(toBase64(bytes)),
-  onEnd: (error) => channel.control({ error: String(error?.stack ?? error) }),
-  bundleIdentifier: query.get("bundleIdentifier") ?? undefined,
-  bundleName: query.get("bundleName") ?? undefined,
-  bundleVersion: query.get("bundleVersion") ?? undefined,
-  bundleBuild: query.get("bundleBuild") ?? undefined,
-  // The reactor compiled from the page's Cache Storage (session_host.js);
-  // `?reactorCache=0` compiles it from the app's files every time.
-  cacheReactor: query.get("reactorCache") !== "0",
-});
-channel.listen((message) => host.receive(fromBase64(message)));
-channel.control({ ready: true });
+if (webkit) {
+  start({ post: (message) => webkit.postMessage(message), control: (message) => webkit.postMessage(message),
+          listen: (receive) => { window.isomerSession = { receive }; } });
+} else {
+  window.addEventListener("message", function take(event) {
+    const port = event.data === "isomer" ? event.ports?.[0] : undefined;
+    if (!port) return;
+    window.removeEventListener("message", take);
+    start({ post: (message) => port.postMessage(message), control: (message) => port.postMessage(JSON.stringify(message)),
+            listen: (receive) => { port.onmessage = (event) => receive(event.data); } });
+  });
+}
+
+function start(channel) {
+  const query = new URLSearchParams(location.search);
+  const host = createSessionHost({
+    send: (bytes) => channel.post(toBase64(bytes)),
+    onEnd: (error) => channel.control({ error: String(error?.stack ?? error) }),
+    bundleIdentifier: query.get("bundleIdentifier") ?? undefined,
+    bundleName: query.get("bundleName") ?? undefined,
+    bundleVersion: query.get("bundleVersion") ?? undefined,
+    bundleBuild: query.get("bundleBuild") ?? undefined,
+    // The reactor compiled from the page's Cache Storage (session_host.js);
+    // `?reactorCache=0` compiles it from the app's files every time.
+    cacheReactor: query.get("reactorCache") !== "0",
+  });
+  channel.listen((message) => host.receive(fromBase64(message)));
+  channel.control({ ready: true });
+}
 </script>
 </body>
 </html>
