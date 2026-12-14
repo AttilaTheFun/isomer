@@ -350,6 +350,16 @@ jobs:
           ISOMER_ANDROID_TEST_ABI: arm64-v8a
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
         run: tools/ci/container_build.sh
+      # Android 13 under Waydroid in this job (tools/ci/hosted_android_emulator.sh
+      # boots it with the image's android-start), right after the build that
+      # made its apps: container_build.sh empties .ci/platforms each time it
+      # runs, so the Apple build below would take them away.
+      - name: The Android Storybook's tests, on Android 13
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
+      - name: The Storybook's tests, headful on Android 13
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        run: tools/ci/hosted_headful_test.sh android .ci/platforms/headful/storybook-arm64-v8a.apk .ci/platform-tests/android/headful
       - name: The Apple targets built and tested, on Linux
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         env:
@@ -360,14 +370,6 @@ jobs:
         env:
           ISOMER_PLATFORMS: web linux
         run: tools/ci/container_build.sh headful
-      # Android 13 under Waydroid in this job (tools/ci/hosted_android_emulator.sh
-      # boots it with the image's android-start).
-      - name: The Android Storybook's tests, on Android 13
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
-      - name: The Storybook's tests, headful on Android 13
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        run: tools/ci/hosted_headful_test.sh android .ci/platforms/headful/storybook-arm64-v8a.apk .ci/platform-tests/android/headful
 
       # The SDK smoke test (tests/sdk_consumer; docs/hermetic_toolchains.md,
       # "The SDKs' checks"): each cell built at the previous release, then
