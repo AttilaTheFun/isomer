@@ -56,7 +56,7 @@ static NSArray *BenchQuery(const char *sql, NSString *argument, id (^row)(sqlite
       "WHERE ?1 = '' OR first_name LIKE ?1 || '%' OR last_name LIKE ?1 || '%' OR full_name LIKE ?1 || '%' "
       "ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE",
       prefix, ^id(sqlite3_stmt *statement) {
-        return [[SCCBenchNativeContactRow alloc] initWithId:sqlite3_column_int64(statement, 0)
+        return [[SCCBenchNativeContactRow alloc] initWithId2:(double)sqlite3_column_int64(statement, 0)
                                                       name:BenchText(statement, 1)
                                                    company:BenchText(statement, 2)];
       });
@@ -70,8 +70,8 @@ static NSArray *BenchQuery(const char *sql, NSString *argument, id (^row)(sqlite
       prefix, ^id(sqlite3_stmt *statement) { return BenchText(statement, 0); });
 }
 
-- (SCCBenchNativeContactCard *)detailWithId:(double)id {
-  NSString *key = [NSString stringWithFormat:@"%lld", (long long)id];
+- (SCCBenchNativeContactCard *)detailWithId2:(double)id2 {
+  NSString *key = [NSString stringWithFormat:@"%lld", (long long)id2];
   return BenchQuery(
       "SELECT full_name, phone, email, company, city FROM contacts WHERE id = ?1", key,
       ^id(sqlite3_stmt *statement) {
