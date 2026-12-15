@@ -2,6 +2,35 @@
 
 Open items that are not yet tracked in code or docs.
 
+## What a downstream app asked for (2026-12-15, on 0.68.1): still open
+
+Done in 0.69's PRs: the Android embedding (no activity kept, back to the
+host, the background, the host's fonts), the bar (principal views, the
+stack's params, `toolbarBackground`), the layout (`multilineTextAlignment`,
+filling images, `ignoresSafeArea`, overflow, a GeometryReader's placement)
+and the docs (a root's lines, the one patch, the graph). Open:
+
+- **Names the `Isomer` module exports** (`Map`, swift_ffi's `Lazy`) shadow an
+  app's own. Isomer's `Map` isn't MapKit's API, so it can't move under a
+  `MapKit` module (the strict-subset rule); a module of its own the umbrella
+  doesn't export, and swift_ffi's runtime types off its top level, both
+  break apps that use them. To decide.
+- **`Data` across swift_ffi**, a byte type in every generator (C, C++, JNI,
+  Kotlin, TypeScript). A response body is no longer cast element by element
+  since 0.65 (#387): a trace from 0.68.1 of where the main thread's time goes
+  would show whether something else is.
+- **The patched modules as archives** (rules_swift 4.4.0.isomer.1,
+  hermetic_android_toolchains 0.5.0.isomer.3): each one's patched source as
+  an asset of isomer's release, with its integrity, for a build that takes
+  them by `archive_override`. A release-job change.
+- **A build-time check of an embedding app's manifest**: an app taking
+  CoreLocation through `isomer_android_library` declares the location
+  permissions itself (a library's don't reach the binary in Bazel's merge);
+  nothing says so when it forgets.
+- **Isomer's SwiftUI for third-party libraries** that `import SwiftUI` and
+  don't name Isomer: Isomer's SwiftUI in the SDKs, as Foundation is since
+  0.56, or an implicit dependency the toolchain adds on Isomer's platforms.
+
 ## Move isomer to the Isomer Swift organization (after the next release)
 
 GitHub's hosted-runner limits are per account (20 jobs at once on the free
