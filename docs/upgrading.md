@@ -189,3 +189,52 @@ own changes, and this page gathers them.
   rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
   "rust_library")`. It used to load rules_rust itself, which isomer has only
   as a dev dependency, so it couldn't be loaded from another module at all.
+- **swift_ffi's `Lazy` is removed; closures cross instead** (0.69). `Lazy<T>`
+  (exported at the top level of `Isomer`, where it shadowed an app's own
+  `Lazy`) is gone, with no replacement type: keep your own lazy types and
+  capture them in closures.
+  - **An exported function returns a closure** where it returned a `Lazy`:
+    `func expensive() -> Lazy<String> { Lazy { compute() } }` becomes
+    `func expensive() -> () -> String { { compute() } }`. Closures over
+    bridgeable value types cross both ways, throwing or not, with any
+    arguments (docs/swift_ffi/types.md). The consumer gets a native function
+    that keeps the Swift closure alive: Kotlin a function type (was
+    `swiftffi.SwiftLazy<T>` and `.value`; for the old caching, wrap the
+    function in Kotlin's own `val value by lazy { expensive() }`), C++ a
+    `std::function` (was `swiftffi::Lazy<T>` and `.value()`), JavaScript a
+    function (was the runtime's `Lazy` and `.value()`), C a handle with
+    `swift_ffi_closure_call` / `swift_ffi_closure_release` (were
+    `swift_ffi_lazy_get` / `swift_ffi_lazy_release`). Each call runs the
+    closure again; a Swift computation that must run once caches in Swift.
+    A production reactor's curated export list gets the two new fixed
+    entries from `swift_wasm_reactor` itself; a hand-written list exports
+    `swift_ffi_closure_call` and `swift_ffi_closure_release` in place of the
+    lazy ones.
+  - **`@ExportedInterface` methods take closures**, `@escaping` ones, both
+    ways (a consumer's closure into a Swift-owned instance, Swift's into a
+    consumer's implementation). Closure returns from interface methods are
+    refused.
+  - **Dependency injection takes an instance or a factory closure**:
+    `installDependencies([Key.counter: Lazy<any Counter> { counter }])`
+    becomes `installDependencies([Key.counter: { counter } as () -> any Counter])`
+    (or the instance, `counter`; the dictionary is `[Key: Any]` and
+    `AnyExportable` is gone). A lookup reads both shapes:
+    `(dependencies[key] as? Lazy<any Counter>)?.value ?? dependencies[key] as? any Counter`
+    becomes `(dependencies[key] as? () -> any Counter)?() ?? dependencies[key] as? any Counter`.
+    A factory runs on every lookup: keep what it gave you where you need
+    one instance. The closure's type must be exactly `() -> any Counter`
+    (spell it with `as` or a typed `let`: `{ CounterImpl() }` alone is a
+    `() -> CounterImpl`, which the cast doesn't match).
+  - **The wasm hosts' `lazy` flag is `factory`**: the generated
+    `Dependencies.<interface>(lazy:_:)` builders (Swift host, JavaScript)
+    take `factory:` (default `true`: the guest sees a factory closure; host
+    construction is deferred to the first call either way), the C host's
+    `<module>_dependency` and `SwiftFFIHostDependency` have `int factory`,
+    the Swift host's `SwiftFFIDependency(key:registerSymbol:factory:…)`,
+    and Android's `WasmDependency(…, factory = …, …)`.
+- **swift_ffi bridges Foundation's `Data`** (0.69) wherever it bridges
+  `[UInt8]` (parameters and returns, interface methods, struct fields,
+  `Result` and async payloads, closures), in the same wire form and as the
+  same consumer types: Kotlin `ByteArray`, TypeScript `Uint8Array`, C++
+  `std::vector<uint8_t>`, C `(const uint8_t *, len)`, Rust `Vec<u8>`.
+  Nothing to change; `[UInt8]` keeps working.

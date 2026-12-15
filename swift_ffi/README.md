@@ -143,7 +143,8 @@ Values are copied at the boundary; exported interfaces cross as owned handles.
 | `Double`             | `Double`      | `number`      |
 | `Bool`               | `Boolean`     | `boolean`     |
 | `String`             | `String`      | `string`      |
-| `[UInt8]`            | `ByteArray`   | `Uint8Array`  |
+| `[UInt8]`, `Data`    | `ByteArray`   | `Uint8Array`  |
+| closure (in or out)  | function type | function      |
 | `@ExportedStruct`    | data class    | object        |
 | exported interface   | wrapper class | wrapper class |
 | `Void` return        | `Unit`        | `void`        |
@@ -153,7 +154,10 @@ Values are copied at the boundary; exported interfaces cross as owned handles.
 
 Free functions may also be `throws` or return `Result<T, E>` (→ Kotlin
 `Result<T>` / a TypeScript `Result` union) and may be `async` (→ Kotlin
-`suspend` / a TypeScript `Promise`); `async throws` composes. The C ABI, the
+`suspend` / a TypeScript `Promise`); `async throws` composes. Closures cross
+both ways: as parameters (of functions, and `@escaping` ones of interface
+methods) and as an exported function's return, which the consumer receives
+as a native function keeping the Swift closure alive. The C ABI, the
 effect mappings, and the naming conventions are specified in
 [docs/types.md](../docs/swift_ffi/types.md).
 

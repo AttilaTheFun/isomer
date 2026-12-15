@@ -196,10 +196,10 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 
 ### IsomerFFI (119)
 
-- `AnyExportable` (protocol)
 - `Array` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `Bool` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `Bridgeable` (protocol): `bridgeValue`, `init(bridgeValue:)`
+- `Data` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `BridgeDecodingError` (structure): `description`, `init(_:)`
 - `BridgeError` (structure): `description`, `init(_:)`
 - `BridgeList` (structure): `bridgeValue`, `init(bridgeValue:)`, `init(items:)`, `items`
@@ -217,7 +217,6 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `installDependencies(_:)` (function)
 - `Int` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `Int32` (extended): `bridgeValue`, `init(bridgeValue:)`
-- `Lazy` (class): `init(_:)`, `init(value:)`, `value`
 - `Result` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `String` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `SwiftFFIAsyncCalls` (enumeration): `next()`, `resume(_:_:)`, `wait(_:immediate:)`
@@ -225,12 +224,12 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `SwiftFFIBlob` (enumeration): `bindAny(_:)`, `decode(_:)`, `decode(_:_:)`, `decodeSequence(_:)`, `encode(_:)`, `encodeError(_:)`, `errorMessage(of:)`, `Tag`, `tag(of:)`, `Tag.bool`, `Tag.bytes`, `Tag.double`, `Tag.error`, `Tag.foreign`, `Tag.handle`, `Tag.int`, `Tag.int32`, `Tag.list`, `Tag.string`, `Tag.structure`, `Tag.void`
 - `SwiftFFIBridge` (enumeration): `bytes(_:_:)`, `string(_:_:)`, `unpackForeignBytes(_:)`, `unpackForeignString(_:)`
 - `SwiftFFIClosureBox` (class): `init(copying:)`, `init(copyingRaw:)`, `invoke(_:)`
+- `SwiftFFIClosureHandle` (class): `call(_:)`, `init(_:)`, `retained()`, `retainedValue()`
 - `SwiftFFIDependencies` (structure): `init()`, `subscript(_:)`
-- `SwiftFFIDependencyFactory` (structure): `init(direct:lazy:)`
+- `SwiftFFIDependencyFactory` (structure): `init(instance:factory:)`
 - `swiftFFIDependencyResolver` (global variable)
 - `SwiftFFIDispatcher` (protocol): `invoke(_:)`
 - `swiftFFIInstallExecutor()` (function)
-- `SwiftFFILazyBox` (class): `bytes()`, `init(_:)`
 - `swiftFFIRegisterDependencyFactory(key:factory:)` (function)
 - `SwiftFFIStringBox` (class): `bytes`, `init(_:)`, `init(bytes:)`
 - `SwiftFFIWasmDispatcher` (class): `init(id:)`, `invoke(_:)`
