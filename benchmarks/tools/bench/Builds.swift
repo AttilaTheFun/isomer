@@ -116,8 +116,11 @@ struct Builder {
             throw CommandFailed(command: "cquery \(target)", status: 1, output: files)
         }
         // cquery's paths are the execution root's (bazel-out/…).
-        let root = try run(["bazel", "info", "execution_root"] + flags, in: workspace)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // (`run` answers standard error too: Bazel's INFO lines around it.)
+        let info = try run(["bazel", "info", "execution_root"] + flags, in: workspace)
+        guard let root = info.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).last(where: { $0.hasPrefix("/") }) else {
+            throw CommandFailed(command: "bazel info execution_root", status: 1, output: info)
+        }
         return file.hasPrefix("/") ? file : "\(root)/\(file)"
     }
 
