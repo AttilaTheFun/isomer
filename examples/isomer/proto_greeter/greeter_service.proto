@@ -3,7 +3,7 @@ syntax = "proto3";
 
 package iso.example;
 
-import "proto_greeter/greeter.proto";
+import "isomer/proto_greeter/greeter.proto";
 
 service Greeter {
   rpc Greet(GreetingRequest) returns (GreetingResponse);

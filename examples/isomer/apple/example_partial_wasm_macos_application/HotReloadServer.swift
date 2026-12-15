@@ -95,7 +95,7 @@ final class Server {
 
     // Relative to the EXAMPLES workspace (BUILD_WORKSPACE_DIRECTORY when this
     // is `bazel run` from examples/ — the workspace the demo apps live in).
-    private let pkg = "wasm/hot_demo_feature"
+    private let pkg = "isomer/wasm/hot_demo_feature"
     private var wasmPath: String { workspace + "/bazel-bin/" + pkg + "/hot_demo.wasm" }
     private var sourceDir: String { workspace + "/" + pkg }
     private var lastStamp: TimeInterval = 0

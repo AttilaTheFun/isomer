@@ -89,7 +89,7 @@ final class WasmKitThreadsTests: XCTestCase {
     private static func artifactBytes(_ relative: String) throws -> [UInt8] {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
         let workspace = ProcessInfo.processInfo.environment["TEST_WORKSPACE"] ?? "_main"
-        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/\(relative)")))
+        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/isomer/\(relative)")))
     }
 
     /// The first "<path>.tap" id in a serialized tree.
