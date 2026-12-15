@@ -1,0 +1,6 @@
+# The root ignores every *.xcodeproj/ (rules_xcodeproj's, generated); React
+# Native's and Flutter's iOS apps keep theirs in the tree, as each framework's
+# own build needs them.
+!*/flutter/ios/Runner.xcodeproj/
+!*/react_native/ios/*.xcodeproj/
+xcuserdata/
