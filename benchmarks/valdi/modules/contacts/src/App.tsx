@@ -85,18 +85,28 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
 
 @NavigationPage(module)
 export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
+  private stopObservingBack?: () => void;
+
   onCreate(): void {
     changed('open');
+    // Android's back button pops through here too.
+    this.stopObservingBack = this.navigationController.registerBackButtonObserver(this.back);
   }
 
   onDestroy(): void {
-    changed('back');
+    this.stopObservingBack?.();
   }
+
+  /** Back to the list: reported as its transition starts, as the other apps' back is. */
+  private back = (): void => {
+    this.navigationController.pop();
+    changed('back');
+  };
 
   onRender(): void {
     const card = detail(this.viewModel.id);
     <view backgroundColor="white" width="100%" height="100%" padding={20} paddingTop={20 + Device.getDisplayTopInset()} flexDirection="column">
-      <view accessibilityId="back" paddingTop={8} paddingBottom={8} marginBottom={8} onTap={() => this.navigationController.pop()}>
+      <view accessibilityId="back" paddingTop={8} paddingBottom={8} marginBottom={8} onTap={this.back}>
         <label value="Back" font={systemFont(17)} color="#5957D6" />
       </view>
       <label accessibilityId="detail-name" value={card.name} font={systemBoldFont(28)} marginBottom={12} />
