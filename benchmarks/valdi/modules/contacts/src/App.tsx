@@ -7,6 +7,7 @@
 
 import { $slot } from 'valdi_core/src/CompilerIntrinsics';
 import { StatefulComponent } from 'valdi_core/src/Component';
+import { Device } from 'valdi_core/src/Device';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { NavigationPage } from 'valdi_navigation/src/NavigationPage';
 import { NavigationPageComponent } from 'valdi_navigation/src/NavigationPageComponent';
@@ -39,7 +40,7 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
   }
 
   onRender(): void {
-    <view backgroundColor="white" width="100%" height="100%" flexDirection="column">
+    <view backgroundColor="white" width="100%" height="100%" flexDirection="column" paddingTop={Device.getDisplayTopInset()}>
       <textfield
         accessibilityId="search"
         value={this.state.query}
@@ -94,7 +95,7 @@ export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
 
   onRender(): void {
     const card = detail(this.viewModel.id);
-    <view backgroundColor="white" width="100%" height="100%" padding={20} flexDirection="column">
+    <view backgroundColor="white" width="100%" height="100%" padding={20} paddingTop={20 + Device.getDisplayTopInset()} flexDirection="column">
       <view accessibilityId="back" paddingTop={8} paddingBottom={8} marginBottom={8} onTap={() => this.navigationController.pop()}>
         <label value="Back" font={systemFont(17)} color="#5957D6" />
       </view>
