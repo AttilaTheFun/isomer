@@ -24,6 +24,9 @@ targets:
       path: Info.plist
       properties:
         UILaunchScreen: {}
+        # Compose Multiplatform asks for it (and refuses to start without):
+        # the full refresh rate on a ProMotion iPhone, as Flutter's template has.
+        CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
