@@ -1,0 +1,61 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+# The example application's own sources (its @main, the native platform
+# services a compiled cell installs), compiled for all platforms beside
+# the Storybook library they show (//isomer/storybook): an app that
+# compiles :srcs depends on it.
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.swift"]) + ["//isomer/shared/platform_services:native_srcs"],
+    visibility = ["//visibility:public"],
+)
+
+# The Storybook's images (its assets/ and asset catalog).
+alias(
+    name = "assets",
+    actual = "//isomer/storybook:assets",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "xcassets",
+    actual = "//isomer/storybook:xcassets",
+    visibility = ["//visibility:public"],
+)
+
+# `bazel run //isomer/shared/example_application:run_all` builds and launches the
+# example application on every platform at once: macOS app, iOS simulator,
+# Android emulator (auto-booted), and the Electron shell for the web build.
+sh_binary(
+    name = "run_all",
+    srcs = ["run_all.sh"],
+    args = [
+        "$(rlocationpath //isomer/apple/storybook_macos_application)",
+        "$(rlocationpath //isomer/apple/storybook_ios_application)",
+        "$(rlocationpath //isomer/android/storybook_android_application:storybook_android_application_apk.apk)",
+        "$(rlocationpath @android_platform_tools//:adb)",
+        "$(rlocationpath @isomer//tools/android/emulator:run_emulator.sh)",
+        "$(rlocationpath @android_emulator//:emulator/emulator)",
+        "$(rlocationpath @android_system_image//:system.img)",
+        "$(rlocationpath @android_platform_tools//:adb)",
+        "$(rlocationpath @electron//:electron_path.txt)",
+        "$(rlocationpath //isomer/electron:package.json)",
+        "$(rlocationpath //isomer/web/storybook_web_application:site)",
+    ],
+    data = [
+        ":assets",
+        "//isomer/android/storybook_android_application:storybook_android_application_apk.apk",
+        "//isomer/apple/storybook_ios_application",
+        "//isomer/apple/storybook_macos_application",
+        "@isomer//tools/android/emulator:run_emulator.sh",
+        "//isomer/electron:main.js",
+        "//isomer/electron:package.json",
+        "//isomer/web/storybook_web_application:site",
+        "@android_emulator//:all",
+        "@android_emulator//:emulator/emulator",
+        "@android_platform_tools//:adb",
+        "@android_system_image//:all",
+        "@android_system_image//:system.img",
+        "@electron//:electron_path.txt",
+    ],
+)

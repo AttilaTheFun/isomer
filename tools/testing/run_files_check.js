@@ -1,6 +1,6 @@
 // run_files_check.js <site directory> — the web's app files end to end
 // (wasm/libraries/swift_ui/runtime/file_system.js), through the files probe
-// (examples/web/files_probe_web_application). Serves the probe's site on a
+// (examples/isomer/web/files_probe_web_application). Serves the probe's site on a
 // loopback port of its own, loads it in headless Chrome with a fresh
 // profile, and checks across reloads that what the app wrote under its home
 // is there again and /tmp is not, that a write made just before a reload
@@ -64,7 +64,9 @@ async function finish(code) {
   // Port 0: Chrome picks its own and says which in the profile. A window
   // tall enough for every line of the probe's report: its list draws only
   // the rows on screen, and the checks read the page's text.
-  browser = spawn(chrome, ["--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
+  browser = spawn(chrome, ["--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
     "--window-size=800,4000", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
   let port = null;
   for (let i = 0; i < 100 && !port; i++) {

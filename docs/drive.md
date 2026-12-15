@@ -58,9 +58,9 @@ Android emulator and the web, driven from one terminal at once, in the
 examples:
 
 ```sh
-bazel run //apple/storybook_ios_application --config=cli       # builds, installs, launches in a simulator
-bazel run //android/storybook_android_application --config=cli # boots the emulator, installs, launches
-bazel run //web/storybook_web_application --config=cli         # serves it and opens a browser
+bazel run //isomer/apple/storybook_ios_application --config=cli       # builds, installs, launches in a simulator
+bazel run //isomer/android/storybook_android_application --config=cli # boots the emulator, installs, launches
+bazel run //isomer/web/storybook_web_application --config=cli         # serves it and opens a browser
 bazel run //xplat/iso -- apps                                  # in another shell: ios, android, web
 bazel run //xplat/iso -- tap ObservableObject                  # a story, scrolled to and opened, on each
 bazel run //xplat/iso -- tap Tap

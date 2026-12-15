@@ -1,0 +1,55 @@
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@valdi//bzl/valdi:valdi_android_library.bzl", "valdi_android_library")
+load("@valdi//bzl/valdi:valdi_module.bzl", "valdi_module")
+
+# The Valdi apps' native module (src/BenchNative.d.ts): the canned
+# database's queries and the bench host's calls, in Kotlin on Android and
+# Objective-C on iOS. The bench host itself (BenchHost.kt, BenchHost.swift)
+# is the one every framework's app links, copied in from ../../../host by
+# //tools/bench before a build (it is outside this workspace).
+
+valdi_android_library(
+    name = "bench_native_android_impl",
+    srcs = glob(["android/*.kt"]),
+    custom_package = "dev.isomer.bench.valdi",
+    # Its provider installs the bench host on the app's activity.
+    manifest = "android/AndroidManifest.xml",
+    deps = [
+        ":bench_native_api_kt",
+        "@valdi//valdi:valdi_java",
+    ],
+)
+
+swift_library(
+    name = "bench_host_ios",
+    srcs = ["ios/BenchHost.swift"],
+    generated_header_name = "BenchHost-Swift.h",
+    generates_header = True,
+    module_name = "BenchHost",
+    target_compatible_with = ["@platforms//os:ios"],
+)
+
+# (iOS only, as Valdi's own polyglot modules' are: valdi_module builds its
+# deps for the host's tools too.)
+objc_library(
+    name = "bench_native_ios_impl",
+    srcs = ["ios/BenchNativeModule.m"],
+    copts = ["-I."],
+    sdk_dylibs = ["libsqlite3"],
+    target_compatible_with = ["@platforms//os:ios"],
+    deps = [
+        ":bench_host_ios",
+        ":bench_native_api_objc",
+    ],
+)
+
+valdi_module(
+    name = "bench_native",
+    srcs = glob(["src/**/*.ts"]),
+    android_class_path = "dev.isomer.bench.valdi",
+    android_deps = [":bench_native_android_impl"],
+    ios_deps = [":bench_native_ios_impl"],
+    ios_module_name = "SCCBenchNative",
+    visibility = ["//visibility:public"],
+    deps = ["@valdi//src/valdi_modules/src/valdi/valdi_core"],
+)

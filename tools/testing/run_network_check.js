@@ -1,7 +1,7 @@
 // run_network_check.js <site directory> — Foundation's networking on the web
 // end to end: URLSession in a page, over the page's fetch and WebSocket
 // (wasm/libraries/swift_ui/runtime/network.js), through the network probe
-// (examples/web/network_probe_web_application). Serves the probe's site from
+// (examples/isomer/web/network_probe_web_application). Serves the probe's site from
 // network_server.js, whose HTTP and WebSocket endpoints the probe checks
 // against at the page's own origin, loads it in headless Chrome with a fresh
 // profile, waits for the probe's "done" line, and prints what it reported;
@@ -47,7 +47,9 @@ async function finish(code) {
   server = await startNetworkServer({ site });
   const base = `${server.url}/`;
   // Port 0: Chrome picks its own and says which in the profile.
-  browser = spawn(chrome, ["--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
+  browser = spawn(chrome, ["--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
   let port = null;
   for (let i = 0; i < 100 && !port; i++) {

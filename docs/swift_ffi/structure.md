@@ -187,7 +187,7 @@ host's now: Isomer's native hosts inject WasmKit (`WasmKitRuntime`,
 
 ## `examples/` — the integration matrix
 
-One annotated module — `//swift_ffi/examples/shared/greeter` — exercises the full
+One annotated module — `//swift_ffi/shared` — exercises the full
 surface (functions, structs, interfaces both directions, `throws`, `async`,
 bytes) and is delivered unchanged by every cell in the platform × mode matrix
 (`compiled` = natively linked over the C ABI; `wasm` = reactor under an
@@ -201,8 +201,9 @@ engine). The shared building blocks:
 - `greeter_host` — the `swift_wasm_library` building block: native Swift host
   bindings + reactor, compile-checking the `swift-host-wasm` backend.
 
-Per-platform apps live at
-`//swift_ffi/examples/<platform>/example_<platform>_<mode>_application`;
+Per-platform apps live in the examples module, by host language
+(`@examples//swift_ffi/kotlin`, `//swift_ffi/swift/ios`, `//swift_ffi/c/linux`,
+`//swift_ffi/typescript`, …);
 [examples.md](examples.md) has the full matrix — which cells are runnable,
 from which host OS, and what each verifies. Treat the examples as living
 integration tests: a generator or runtime change isn't done until the
@@ -217,8 +218,8 @@ affected cells still build (and run, where the host OS allows).
   `package(features = …)`, Swift 6 mode).
 - **Run the matrix** for anything touching generation or runtimes: at minimum
   the Linux-independent cells your host can build, e.g.
-  `bazel build //swift_ffi/examples/...` on macOS covers the web, Android, iOS, and
-  shared targets.
+  `cd examples && bazel build //swift_ffi/...` on macOS covers the web,
+  Android, iOS, and shared targets.
 - **`--strategy=SwiftCompile=local`** is already in `.bazelrc` — macro
   expansion fails sandboxed (the plugin is host-built but loaded by the
   cross-compile frontend). Don't remove it. More build gotchas of this kind

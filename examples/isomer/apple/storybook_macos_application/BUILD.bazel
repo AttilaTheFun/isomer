@@ -1,0 +1,80 @@
+load("@build_bazel_rules_apple//apple:macos.bzl", "macos_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@rules_xcodeproj//xcodeproj:defs.bzl", "top_level_target", "xcodeproj")
+load("//tools/signing:defs.bzl", "app_entitlements", "stamped_infoplist")
+load("//tools/variant:defs.bzl", "variant_infoplist")
+
+# What the apps tell UpdateKit (the distributor's app group and, on a Mac,
+# its bundle ids) and the builder's other keys (ShakeKit's, the shared GitHub
+# sign-in's), from the builder's environment (tools/signing).
+stamped_infoplist(name = "stamped_plist")
+
+# The Storybook on the Mac: the Storybook's own app, which releases hand out.
+# One bundle id for every build and for the iPhone's
+# (the private AttilaTheFun/applications' docs/VARIANTS.md).
+BUNDLE_ID = "com.LoganShire.Storybook"
+
+# BuildVariant and the name under its icon (//tools/variant), as the
+# iPhone's. Its entitlements are the builder's alone (tools/signing's
+# app_entitlements): the app groups (UpdateKit's, the shared GitHub
+# sign-in's) and the shared sign-in's keychain group, which its Developer ID
+# profile must allow (build_tools' `sign apple`); a build with none of them
+# set has none, and then AppUpdates.start() logs that there is no container
+# and ShakeKit does nothing.
+variant_infoplist(
+    name = "variant_plist",
+    display_name = "Storybook",
+    # Its link scheme: how Applications opens it, and links into it.
+    url_scheme = "storybook",
+)
+
+# The Storybook (//isomer/shared/example_application), compiled against Apple's
+# SwiftUI for macOS.
+swift_library(
+    name = "storybook_macos_application_lib",
+    srcs = ["//isomer/shared/example_application:srcs"],
+    data = ["//isomer/shared/example_application:xcassets"],
+    deps = [
+        "//isomer/storybook",
+        "//isomer/shared/platform_services",
+        "@isomer//apple/libraries/swift_ui",
+        "@isomer//apple/libraries/swift_ui:isomer",
+        # The build it is, its updates, crash reports and shake to report
+        # (ExampleApp.swift).
+        "@swiftpkg_shireworks_kit//:ShireworksKit",
+    ],
+)
+
+# `bazel run //isomer/apple/storybook_macos_application` launches the app.
+macos_application(
+    name = "storybook_macos_application",
+    app_icons = ["//isomer/storybook/artwork/storybook_icon:app_icon"],
+    bundle_id = BUNDLE_ID,
+    bundle_name = "Storybook",
+    infoplists = [
+        "Info.plist",
+        ":stamped_plist",
+        ":variant_plist",
+    ],
+    entitlements = app_entitlements(
+        name = "app_entitlements",
+        bundle_id = BUNDLE_ID,
+    ),
+    minimum_os_version = "14.0",
+    # Font.custom's fonts (the text.custom story): ATSApplicationFontsPath
+    # names the bundle's Resources.
+    resources = ["//isomer/storybook:fonts"],
+    visibility = ["//visibility:public"],
+    deps = [":storybook_macos_application_lib"],
+)
+
+# `bazel run //isomer/apple/storybook_macos_application:storybook_macos_application_project`
+# generates StorybookMacos.xcodeproj in this directory (gitignored).
+xcodeproj(
+    name = "storybook_macos_application_project",
+    project_name = "StorybookMacos",
+    tags = ["manual"],
+    top_level_targets = [
+        top_level_target(":storybook_macos_application"),
+    ],
+)

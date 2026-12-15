@@ -77,6 +77,28 @@ func checkContentShape(_ mock: MockRenderer) {
            "the shape on the button, from outside or its label; a rectangle is the bounds (got \(taps.map { param($0, "contentShape") ?? "-" }))")
 }
 
+// MARK: A field's font
+
+struct FieldFontScreen: View {
+    var body: some View {
+        VStack {
+            TextField("Name", text: .constant(""))
+            TextEditor(text: .constant("let x = 1"))
+                .font(.system(size: 13, design: .monospaced))
+        }
+    }
+}
+
+@MainActor
+func checkFieldAppFont(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { FieldFontScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let fields = flatNodes(lastFlatTree(mock)) { $0.kind == .textfield }
+    expect(fields.count == 2, "a field and an editor (got \(fields.count))")
+    expect(fields.map { param($0, "appFont") } == [nil, "1"], "only the editor's font is the app's")
+    expect(param(fields[1], "mono") == "1" && fields[1].size == 13, "the editor's font is 13-point monospaced (got \(String(describing: fields[1].size)))")
+}
+
 // MARK: TextField(_:text:selection:)
 
 nonisolated(unsafe) var composerText = ""
@@ -685,6 +707,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkHostModifiers(mock)
     checkSecureField(mock)
     checkContentShape(mock)
+    checkFieldAppFont(mock)
     checkItemSheet(mock)
     checkBindingForEach(mock)
     checkRowTraitsInModifier(mock)

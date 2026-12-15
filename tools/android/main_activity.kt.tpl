@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 setContent { IsoTree() }
                 // Uniform benchmark content signal: the first draw that
                 // includes the decoded tree (the GL path logs
-                // [gpu-first-frame] instead; see docs/benchmarks.md).
+                // [gpu-first-frame] instead; see benchmarks/README.md).
                 ContentFrame.install(window.decorView) { ComposeTreeState.tree.value != null }
                 dev.isomer.runtime.TapProbe.install(this)
             }

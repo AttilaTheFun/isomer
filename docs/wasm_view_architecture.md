@@ -92,7 +92,7 @@ in the swift_ffi repo) plus an **engine-agnostic `SwiftFFIWasmHost` runtime**;
 module facade, and the `swift_ffi` import table (foreign dispatchers) from the
 same IR the TS transport uses, so it works for **arbitrary
 `@ExportedInterface`s** — no longer a hand-written per-capability ABI. Verified
-end-to-end by `//examples/apple/example_swift_ffi_host:host_test` (both
+end-to-end by `//isomer/apple/example_swift_ffi_host:host_test` (both
 directions below). The hand-written `iso_host` capability ABI (Phase 2) still
 serves the `WasmView` demo; this generator is the general replacement.
 (Currently sync-only: async facade calls trap, its imports stubbed so
@@ -190,7 +190,7 @@ exists: the **`swift-host-wasm` generator kind** + engine-agnostic
 **arbitrary `@ExportedInterface`s** as injected deps and as service bundles,
 from the same IR the TS transport uses. `isomer` supplies the WasmKit
 engine (`SwiftFFIWasmKitEngine`, in `//apple/libraries/wasm_view`) and a
-worked round-trip (`//examples/apple/example_swift_ffi_host`):
+worked round-trip (`//isomer/apple/example_swift_ffi_host`):
 
 ```swift
 // wasm-core: a dependency the feature consumes, implemented natively
@@ -311,7 +311,7 @@ heap) rather than code.
     `SwiftFFIWasmHost` runtime (swift_ffi a2ae504) + `SwiftFFIWasmKitEngine`
     (isomer) auto-wire arbitrary `@ExportedInterface`s as injected deps
     and service bundles. Verified end-to-end by
-    `//examples/apple/example_swift_ffi_host:host_test` (native impl injected
+    `//isomer/apple/example_swift_ffi_host:host_test` (native impl injected
     into a wasm feature; wasm service consumed as a native handle). See "The
     swift_ffi native transport generator — DONE" above. Async marshalling +
     a `swift_host_library` macro are the remaining polish.
@@ -322,7 +322,7 @@ heap) rather than code.
     `async_<name>_complete`) to native Swift `async` via a synchronous pump.
     Verified: `example_swift_ffi_host` async round-trip.
   - *`swift_host_library` macro — DONE* (swift_ffi bb31f98). Wraps the reactor +
-    host bindings; `example_swift_ffi_host` and `examples/apple/greeter_host`
+    host bindings; `example_swift_ffi_host` and `examples/isomer/apple/greeter_host`
     use it.
   - *BundleProvider + WasmServiceBundle — DONE* (10833b8). `BundleProvider`
     yields a synchronous initial bundle + an async stream of updates;
@@ -337,7 +337,7 @@ heap) rather than code.
     (`installApp`) stays `.app`; `Runtime.start` enforces it.
   - *Swap WasmView DI to the generalized transport — DONE* (8aa9aa6). The DI is
     now the swift_ffi transport, not the hand-written `iso_host` ABI.
-    `//shared/platform_services` (formerly app_services) is a
+    `//isomer/shared/platform_services` (formerly app_services) is a
     swift_ffi module — `@ExportedInterface`s (`KeychainService`,
     `AnalyticsService`, `ConfigurationService`, …; networking and files were
     services too until 0.31, when Foundation's URLSession and FileManager

@@ -5,7 +5,7 @@ package(default_visibility = ["//visibility:public"])
 
 # The SwiftMap module for the web: the shared core engine plus the swift_ffi
 # host bridge. Built for wasm32 through ts_swift_wasm_library's platform
-# transition (see //swift_map/web/applications/example_webgpu_web_application).
+# transition (see //swift_map/example_webgpu_web_application).
 swift_library(
     name = "swift_map",
     srcs = [

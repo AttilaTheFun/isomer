@@ -68,7 +68,7 @@ Linux libraries built with pointer authentication and hangs at its first
 start. A headful app (`--@isomer//drive:headful`) needs Wine Staging 11.16
 or later: its driver's SwiftNIO wakes its event loop through AF_UNIX
 sockets, which Wine 10 lacks (WSAEAFNOSUPPORT; examples'
-//tests/wine_nio:nio_probe checks a Wine). It ran in a Wine Staging 11.21
+//isomer/tests/wine_nio:nio_probe checks a Wine). It ran in a Wine Staging 11.21
 image until 2026-11-15 (tools/ci/windows_test.sh, in git's history). Direct3D 11 goes through Wine onto Mesa's software
 OpenGL under Xvfb. Wine's DirectWrite and fonts are its own, so what it
 draws checks that an app runs, never what Windows draws: the proof's Windows

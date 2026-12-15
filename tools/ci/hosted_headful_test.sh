@@ -40,7 +40,7 @@ cleanup() {
 trap cleanup EXIT
 # CI's mirrors: GitHub's at Bazel's mirror, Maven Central's at Google's.
 cp "$ROOT/tools/ci/downloader.cfg" "$work/downloader.cfg"
-package=//headless/storybook_headless_application
+package=//isomer/headless/storybook_headless_application
 failures=0
 # The iPhone's and the Mac's tests as CI's container built them, a Mac
 # command beside the apps (storybook_headful_apple_runner): run as they are,

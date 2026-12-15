@@ -132,3 +132,145 @@ func checkTwoRoots(_ mock: MockRenderer) {
     lone.value = 1
     expect(host.scheduledRenders == asked, "a change seen only by a root that is gone asks root 0 for no frame")
 }
+
+// MARK: Scenes by id
+
+/// An app of two window groups: the main one, and one a host shows by its id.
+struct TwoScenesApp: App {
+    var body: some Scene {
+        WindowGroup { Text("Main scene") }
+        WindowGroup("Detail", id: "detail") { Text("Detail scene") }
+    }
+}
+
+/// An app of one scene, as every app before SceneBuilder.
+struct OneSceneApp: App {
+    var body: some Scene {
+        WindowGroup("One") { Text("Only scene") }
+    }
+}
+
+/// What a root of its own draws for `make`.
+@MainActor
+func drawnByOwnRoot(_ make: @escaping () -> any View) -> RenderNode? {
+    let root = Runtime()
+    let mock = MockRenderer()
+    Runtime.run(in: root) {
+        Renderer.bind(mock)
+        root.installRootView(make)
+        root.start(host: StubHost(), width: 320, height: 480)
+        root.setNeedsRender()
+        root.renderFrame()
+    }
+    return mock.lastTree
+}
+
+@MainActor
+func checkScenesByID(_ mock: MockRenderer) {
+    let app = Runtime()
+    Runtime.run(in: app) { app.installApp(TwoScenesApp()) }
+    let detail = app.sceneRootView(id: "detail")
+    let unknown = app.sceneRootView(id: "elsewhere")
+    expect(detail?.title == "Detail", "a window group by its id (got \(detail?.title ?? "none"))")
+    expect(unknown?.title == "", "an id no window group has: the app's first (got \(unknown?.title ?? "none"))")
+    if let detail, let tree = drawnByOwnRoot(detail.make) {
+        expect(findTextInTree(tree, "Detail scene") && !findTextInTree(tree, "Main scene"), "the detail scene's root draws its view")
+    } else {
+        expect(false, "the detail scene drew a frame")
+    }
+    if let unknown, let tree = drawnByOwnRoot(unknown.make) {
+        expect(findTextInTree(tree, "Main scene"), "another id's root draws the app's first scene")
+    } else {
+        expect(false, "the first scene drew a frame")
+    }
+
+    // One scene: as before SceneBuilder, the app's root and its title.
+    let single = Runtime()
+    Runtime.run(in: single) { single.installApp(OneSceneApp()) }
+    expect(single.windowTitle == "One", "one window group's title (got \(single.windowTitle))")
+    expect(single.sceneRootView(id: "any")?.title == "One", "any id shows the one scene")
+}
+
+/// A root beside another (a scene by key) names its handlers with a prefix
+/// of its own, so a host can route each event to its root, and the same
+/// view in two roots has handlers that never meet.
+@MainActor
+func checkHandlePrefix(_ mock: MockRenderer) {
+    var trees: [RenderNode] = []
+    for _ in 0..<2 {
+        if let tree = drawnByOwnRoot({ TwoRootsScreen(name: "P", model: TwoRootsModel()) }) { trees.append(tree) }
+    }
+    guard trees.count == 2 else {
+        expect(false, "both roots drew a frame")
+        return
+    }
+    let plain = FlatTreeEncoder()
+    _ = plain.encode(root: trees[0])
+    let prefixed = FlatTreeEncoder()
+    prefixed.handlePrefix = "s1_"
+    _ = prefixed.encode(root: trees[1])
+    let plainTaps = plain.handlers.keys.filter { $0.hasSuffix(".tap") }
+    let prefixedTaps = prefixed.handlers.keys.filter { $0.hasSuffix(".tap") }
+    expect(!plainTaps.isEmpty && plainTaps.allSatisfy { $0.hasPrefix("n") }, "the process's root's ids as before (got \(plainTaps))")
+    expect(!prefixedTaps.isEmpty && prefixedTaps.allSatisfy { $0.hasPrefix("s1_n") }, "a scene's ids carry its prefix (got \(prefixedTaps))")
+    expect(Set(plainTaps).isDisjoint(with: prefixedTaps), "the same view's handlers in two roots never meet")
+}
+
+// MARK: A forgotten scene keeps nothing
+
+/// A model a scene's view makes, remembered weakly where it was made last.
+final class ForgetProbeModel: ObservableObject {
+    @Published var value = 0
+    nonisolated(unsafe) static weak var last: ForgetProbeModel?
+
+    init() { Self.last = self }
+}
+
+struct ForgetProbeScreen: View {
+    @StateObject private var model = ForgetProbeModel()
+    @State private var count = 0
+
+    var body: some View {
+        VStack {
+            Text("forget \(count) \(model.value)")
+            Button("Add") {
+                count += 1
+                model.value += 1
+            }
+        }
+    }
+}
+
+/// A scene by key, forgotten (KeyedScenes.forget): nothing keeps its root,
+/// nor what its views made, so a host making and forgetting scenes (a tab
+/// each) doesn't grow.
+@MainActor
+func checkForgottenSceneIsReleased(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { ForgetProbeScreen() }
+    weak var root: Runtime?
+    weak var model: ForgetProbeModel?
+    do {
+        let sceneMock = MockRenderer()
+        ForgetProbeModel.last = nil
+        guard let scene = KeyedScenes.make("forget-probe", start: { scene, rootView in
+            Renderer.bind(sceneMock)
+            scene.root.installRootView(rootView)
+            scene.root.start(host: StubHost(), width: 320, height: 480)
+            scene.root.setNeedsRender()
+            scene.root.renderFrame()
+        }) else {
+            expect(false, "a scene by key is made once the process's root has a view")
+            return
+        }
+        root = scene.root
+        model = ForgetProbeModel.last
+        expect(model != nil, "the scene's view made its model")
+        expect(sceneMock.lastTree.map { findTextInTree($0, "forget 0 0") } ?? false, "the scene drew its own view")
+        expect(KeyedScenes.scene(forHandle: scene.prefix + "nabc")?.key == "forget-probe", "its handler ids find it")
+        expect(KeyedScenes.scene(forHandle: "nabc") == nil, "the process's root's ids find no scene")
+        KeyedScenes.forget("forget-probe")
+    }
+    expect(KeyedScenes.scene("forget-probe") == nil, "a forgotten scene is gone from the scenes")
+    expect(root == nil, "nothing keeps a forgotten scene's root")
+    expect(model == nil, "nor a model its view made")
+}

@@ -416,6 +416,55 @@ func checkValueNavigation(_ mock: MockRenderer) {
     expect(findTextInTree(mock.lastTree!, "Detail 5"), "an app started on a path shows its screen")
 }
 
+struct RowLinkScreen: View {
+    @Binding var path: [Int]
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                NavigationLink(value: 1) {
+                    VStack(alignment: .leading) {
+                        Text("Row one")
+                        Text("Its company")
+                    }
+                }
+                .padding(.vertical, 4)
+                NavigationLink("Row two", value: 2)
+            }
+            .navigationDestination(for: Int.self) { Text("Opened \($0)") }
+        }
+    }
+}
+
+/// A List's row that is a NavigationLink opens from anywhere in the row,
+/// its insets too, as SwiftUI's does: the row's cell takes the tap (and
+/// draws the press), not the link's label inside the cell's padding; under
+/// a modifier's wrapper too.
+@MainActor
+func checkListRowLinkIsWholeRow(_ mock: MockRenderer) {
+    var path: [Int] = []
+    let binding = Binding(get: { path }, set: { path = $0 })
+    Runtime.shared.installRootView { RowLinkScreen(path: binding) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    let frame = HostFrame(mock.lastTree!)
+    guard let list = flatNodes(frame.root, where: { $0.kind == .scroll }).first, let column = list.ch.first else {
+        expect(false, "the list is in the tree")
+        return
+    }
+    for label in ["Row one", "Row two"] {
+        guard let cell = column.ch.first(where: { findText($0, label) }) else {
+            expect(false, "\(label)'s cell is in the list")
+            continue
+        }
+        expect(cell.tap != nil, "\(label)'s cell takes the tap")
+        expect(flatNodes(cell, where: { $0.tap != nil }).count == 1, "\(label)'s link inside its cell takes none of its own")
+    }
+    expect(frame.tap("Row one"), "the row is a tap target")
+    expect(path == [1], "the row's tap opened its link (\(path))")
+    expect(findTextInTree(mock.lastTree!, "Opened 1"), "the link's destination shows")
+}
+
 /// A List's sections with footers, as Releases' build page has them (the
 /// footer says why an install did not go through).
 struct ListFooterScreen: View {
@@ -2894,8 +2943,12 @@ struct Main {
         checkDismissFromSheetToolbar(mock)
         checkPickerInFormRow(mock)
         checkValueNavigation(mock)
+        checkListRowLinkIsWholeRow(mock)
         checkObservableObject(mock)
         checkTwoRoots(mock)
+        checkScenesByID(mock)
+        checkHandlePrefix(mock)
+        checkForgottenSceneIsReleased(mock)
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)

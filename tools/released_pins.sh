@@ -61,6 +61,18 @@ for manifest in $(git ls-files 'Package.swift' '*/Package.swift'); do
   done || status=1
 done
 for module in $(git ls-files 'MODULE.bazel' '*/MODULE.bazel'); do
+  # The benchmark's Valdi workspace (benchmarks/valdi, a workspace of its
+  # own that nothing of isomer's depends on) takes Valdi from a release's
+  # archive: Valdi publishes no registry module. Its VALDI_TAG must be a
+  # tag of Valdi's repository.
+  if [ "$module" = benchmarks/valdi/MODULE.bazel ]; then
+    tag=$(sed -n 's/^VALDI_TAG = "\([^"]*\)"$/\1/p' "$module")
+    if [ -z "$tag" ] || [ -z "$(git ls-remote https://github.com/Snapchat/Valdi "refs/tags/$tag")" ]; then
+      echo "$module: VALDI_TAG (\"$tag\") is not a tag of Snapchat/Valdi" >&2
+      status=1
+    fi
+    continue
+  fi
   if grep -n -E '^[[:space:]]*(git_override|archive_override)\(' "$module"; then
     echo "$module: a module from git or an archive, not a registry release" >&2
     status=1
@@ -97,6 +109,12 @@ done
 frameworks_version=$(sed -n '/^module(/,/^)/s/^[[:space:]]*version = "\([^"]*\)",*$/\1/p' frameworks/module/MODULE.bazel)
 if [ "$frameworks_version" != "$isomer_version" ]; then
   echo "frameworks/module/MODULE.bazel: its version must be isomer's ($isomer_version), not $frameworks_version" >&2
+  status=1
+fi
+# isomer depends on it (its platform constraint) at that same version.
+frameworks_pin=$(sed -n 's/^bazel_dep(name = "isomer_frameworks", version = "\([^"]*\)".*/\1/p' MODULE.bazel)
+if [ "$frameworks_pin" != "$isomer_version" ]; then
+  echo "MODULE.bazel: its isomer_frameworks dependency must be isomer's version ($isomer_version), not $frameworks_pin" >&2
   status=1
 fi
 [ "$status" = 0 ] && echo "Every dependency is pinned to a released version."

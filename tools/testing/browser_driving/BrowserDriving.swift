@@ -165,7 +165,9 @@ public final class Chrome: @unchecked Sendable {
         var commands: [Int32] = [0, 0]
         var replies: [Int32] = [0, 0]
         guard pipe(&commands) == 0, pipe(&replies) == 0 else { fail("pipe: \(errno)") }
-        let arguments = [path, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=\(profile)",
+        let arguments = [path, "--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--remote-debugging-pipe", "--user-data-dir=\(profile)",
                          "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio",
                          "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb",
                          "--window-size=\(width),\(height)"]

@@ -50,6 +50,8 @@ let package = Package(
         // Core Location off Apple, and the provider beneath it.
         .library(name: "CoreLocation", targets: ["CoreLocation"]),
         .library(name: "IsomerCoreLocation", targets: ["IsomerCoreLocation"]),
+        .library(name: "AVFoundation", targets: ["AVFoundation"]),
+        .library(name: "IsomerAVFoundation", targets: ["IsomerAVFoundation"]),
         // On Apple platforms: what Isomer adds to Apple's frameworks (below).
         .library(name: "Isomer", targets: ["Isomer"]),
         // Driving and serving an app (drive/, docs/drive_plan.md).
@@ -145,6 +147,20 @@ let package = Package(
             path: "frameworks/core_location",
             exclude: ["BUILD.bazel", "tests"]
         ),
+        // AVFoundation's audio input under Apple's name
+        // (frameworks/av_foundation), over the microphone a platform's
+        // runtime or the app installs (IsomerAVFoundation).
+        .target(
+            name: "IsomerAVFoundation",
+            path: "shared/isomer_av_foundation",
+            exclude: ["BUILD.bazel"]
+        ),
+        .target(
+            name: "AVFoundation",
+            dependencies: ["IsomerAVFoundation"],
+            path: "frameworks/av_foundation",
+            exclude: ["BUILD.bazel", "tests"]
+        ),
         // SwiftUI's macros, expanded as Apple's plugin expands them
         // (swift_ui_macros/).
         .macro(
@@ -219,7 +235,7 @@ let package = Package(
             // (.lproj, asset catalogs) would otherwise be this target's
             // resources.
             exclude: [
-                ".github", "android", "cli", "core_graphics", "docs", "drive", "examples",
+                ".github", "android", "benchmarks", "cli", "core_graphics", "docs", "drive", "examples",
                 "foundation", "frameworks", "headless", "linux", "metal", "swift_ffi",
                 "swift_gpu", "swift_map", "swift_ui_macros", "tests", "third_party", "tools",
                 "wasm", "web", "windows", "xplat",

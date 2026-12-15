@@ -3,7 +3,7 @@
 // Desktop cells draw every pixel themselves (SwiftGPU), so no external
 // accessibility/automation harness can see the content; instead the host loop
 // drives the benchmark from the inside, through the same code paths real input
-// takes (see docs/benchmarks.md#windows / #linux):
+// takes (see benchmarks/README.md#windows / #linux):
 //
 //   [iso-content-frame] <epoch_ms>   logged after the first presented frame
 //   [iso-tap] <ms>                   per tap: pointer dispatch -> the present
