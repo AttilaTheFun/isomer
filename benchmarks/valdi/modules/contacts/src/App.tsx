@@ -54,14 +54,15 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
         onChange={event => this.search(event.text)}
       />
       {this.state.suggested.forEach((name, index) => {
-        <label
+        <view
           accessibilityId={`suggestion-${index}`}
-          value={name}
           paddingLeft={20}
           paddingTop={6}
           paddingBottom={6}
           onTap={() => this.search(name)}
-        />;
+        >
+          <label value={name} />
+        </view>;
       })}
       <scroll accessibilityId="list" flexGrow={1} width="100%">
         {this.state.results.forEach(contact => {
