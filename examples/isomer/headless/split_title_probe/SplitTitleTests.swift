@@ -11,7 +11,7 @@ struct SplitTitleTests {
     private func launch(width: Int, extra: [String: String] = [:]) throws -> HeadlessApp {
         let environment = ProcessInfo.processInfo.environment
         let root = "\(environment["TEST_SRCDIR"] ?? "")/\(environment["TEST_WORKSPACE"] ?? "_main")"
-        return try HeadlessApp(executable: "\(root)/headless/split_title_probe/split_title_probe",
+        return try HeadlessApp(executable: "\(root)/isomer/headless/split_title_probe/split_title_probe",
                                environment: ["ISO_HEADLESS_WIDTH": String(width)].merging(extra) { $1 })
     }
 

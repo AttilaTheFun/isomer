@@ -19,6 +19,10 @@ frameworks, once, in its .bazelrc:
 
 Without that line such a build fails, saying so.
 
+Isomer's platform constraint is here too (//platforms: `isomer`,
+`is_isomer`), for a module that doesn't depend on isomer to select on;
+isomer depends on this module for it.
+
 Released with isomer, from isomer's tag (this directory of it), at isomer's
 version (tools/released_pins.sh checks it).
 """

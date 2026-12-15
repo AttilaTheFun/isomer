@@ -35,7 +35,7 @@ struct DriverProbeTests {
                                    arguments: arguments, fresh: fresh)
         }
         let root = "\(environment["TEST_SRCDIR"] ?? "")/\(environment["TEST_WORKSPACE"] ?? "_main")"
-        return try HeadlessApp(executable: "\(root)/headless/driver_probe/driver_probe",
+        return try HeadlessApp(executable: "\(root)/isomer/headless/driver_probe/driver_probe",
                                environment: extra.merging(["PROBE_SCREEN": screen]) { $1 }, arguments: arguments)
     }
 

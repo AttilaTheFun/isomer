@@ -72,7 +72,7 @@ struct StorybookHeadlessTests {
         #else
         let root = "\(environment["TEST_SRCDIR"] ?? "")/\(environment["TEST_WORKSPACE"] ?? "_main")"
         return try HeadlessApp(
-            executable: "\(root)/headless/storybook_headless_application/storybook_headless_application",
+            executable: "\(root)/isomer/headless/storybook_headless_application/storybook_headless_application",
             environment: launchEnvironment)
         #endif
         #endif

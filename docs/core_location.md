@@ -129,7 +129,12 @@ The runtime installs its provider as it starts (`AndroidLocationHost`, over
   `"coarse"` declares `ACCESS_COARSE_LOCATION` alone, enough for a
   `desiredAccuracy` of a kilometer or more. `location_background = True` adds
   `ACCESS_BACKGROUND_LOCATION`, and nothing adds it otherwise.
-- **An existing app that embeds Isomer** declares the same in its own manifest.
+- **An existing app that embeds Isomer** declares the same in its own manifest,
+  or, embedding an `isomer_android_aar`, gives the AAR the same `location`
+  (and `location_background`): they go into the library's manifest, which a
+  Gradle host's build merges into its own. A Bazel `android_binary` doesn't
+  take a library's permissions, so there its own manifest declares them
+  (`isomer_android_library` has no `location` for that reason).
 - **With neither permission declared,** location is `.restricted`, and the log
   says once what to add.
 - **Authorization** maps to Apple's:

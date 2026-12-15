@@ -21,7 +21,7 @@ final class SideModuleRenderTests: XCTestCase {
     func path(_ relative: String) -> String {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
         let workspace = ProcessInfo.processInfo.environment["TEST_WORKSPACE"] ?? "_main"
-        return "\(dir)/\(workspace)/\(relative)"
+        return "\(dir)/\(workspace)/isomer/\(relative)"
     }
 
     func artifact(_ relative: String) throws -> [UInt8] {

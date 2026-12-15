@@ -295,7 +295,7 @@ final class WasmEngineTests: XCTestCase {
     private static func artifactBytes(_ relative: String) throws -> [UInt8] {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
         let workspace = ProcessInfo.processInfo.environment["TEST_WORKSPACE"] ?? "_main"
-        let data = try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/\(relative)"))
+        let data = try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/isomer/\(relative)"))
         return [UInt8](data)
     }
 

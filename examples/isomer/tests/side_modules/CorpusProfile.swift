@@ -20,7 +20,7 @@ final class CorpusProfile: XCTestCase {
     func artifact(_ relative: String) throws -> [UInt8] {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
         let workspace = ProcessInfo.processInfo.environment["TEST_WORKSPACE"] ?? "_main"
-        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/tests/side_modules/\(relative)")))
+        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/isomer/tests/side_modules/\(relative)")))
     }
 
     func testProfileTheCorpus() throws {

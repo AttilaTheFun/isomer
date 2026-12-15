@@ -11,7 +11,7 @@ final class WasmKitModulesTests: XCTestCase {
     func artifact(_ relative: String) throws -> [UInt8] {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
         let workspace = ProcessInfo.processInfo.environment["TEST_WORKSPACE"] ?? "_main"
-        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/\(relative)")))
+        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/isomer/\(relative)")))
     }
 
     func testParsedModulesGoWithTheLastViewAndOnForget() throws {

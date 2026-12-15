@@ -82,7 +82,7 @@ from the build fails the load, whatever is used):
 | `@isomer_apple//:defs.bzl` (0.58) | 0.58: the Android set and rules_apple; 0.59: rules_apple and the web's |
 | `@isomer_android//:defs.bzl` (0.59) | the Android set and the web's |
 | `@isomer//swift_ffi/rules:kt_swift_library.bzl` | rules_cc, rules_kotlin, rules_swift |
-| `@isomer//swift_ffi/rules:rs_swift_library.bzl` | rules_rust (the app's own: not a dependency of isomer) |
+| `@isomer//swift_ffi/rules:rs_swift_library.bzl` | rules_rust (the app's own, its `rust_library` passed in: not a dependency of isomer) |
 | the other swift_ffi rules (`js_swift_wasm_library`, `swift_wasm_reactor`, `cc_swift_library`, …) | rules_cc, rules_swift |
 | `@isomer//apple/compiled:defs.bzl`, `@isomer//foundation:defs.bzl` | rules_cc, rules_swift |
 | `@isomer//tools/platforms` (platforms, transition) | platforms |
@@ -324,7 +324,10 @@ swift_library(
 ```
 
 It has `:swift_ui`, `:combine`, `:core_transferable`,
-`:uniform_type_identifiers` and `:photos_ui`. On Apple's platforms each is
+`:uniform_type_identifiers` and `:photos_ui`, and Isomer's platform
+constraint (0.69), for such a library to select on without depending on
+isomer: `@isomer_frameworks//platforms:is_isomer` (true on every platform
+Isomer builds for; `@isomer//platforms:is_isomer` is its alias). On Apple's platforms each is
 nothing (Apple's frameworks are the system's), so an Apple-only graph takes
 this module and nothing of isomer's. A root that builds for Android, the
 web, Linux or Windows also depends on isomer, and adds one line to its

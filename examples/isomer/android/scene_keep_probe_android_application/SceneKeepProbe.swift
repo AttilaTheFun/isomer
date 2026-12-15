@@ -5,7 +5,9 @@
 // the host, shown inside it). The activity handles uiMode itself, as many
 // apps do: the scheme line shows SwiftUI's colorScheme following the system
 // all the same (N21). The host app (kotlin/) switches tabs with
-// Fragment replace, as an app with its own navigation does.
+// Fragment replace, as an app with its own navigation does. Its tabs A and
+// B show scenes by key (N18, step 2): "detail" is a window group of its own,
+// "other" the app's first again; each keeps its own count, depth and scroll.
 
 import Isomer
 import SwiftUI
@@ -14,10 +16,12 @@ import SwiftUI
 struct SceneKeepProbeApp: App {
     var body: some Scene {
         WindowGroup { ProbeRoot() }
+        WindowGroup(id: "detail") { ProbeRoot(title: "detail scene") }
     }
 }
 
 struct ProbeRoot: View {
+    var title = "first scene"
     @State private var count = 0
     @State private var path: [Int] = []
     @Environment(\.colorScheme) private var colorScheme
@@ -30,6 +34,7 @@ struct ProbeRoot: View {
                 Button("plain \(count)") { count += 1 }
                     .buttonStyle(.plain)
                     .padding(12)
+                Text(title)
                 List {
                     Button("count \(count)") { count += 1 }
                     NavigationLink("push", value: 1)

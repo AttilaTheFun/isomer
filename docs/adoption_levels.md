@@ -90,7 +90,8 @@ What a host does about it:
 - **Nothing, for Swift state:** a rebuilt page shows the same scene, where it
   was. Don't install a new root per page: that is what would start it over.
 - **One `Isomer()` at a time** shows the default scene; two on screen at once
-  share its saved state.
+  share its saved state. Two places that each need their own (two tabs, a
+  pager's pages) show scenes by key (below).
 - **A host view with state of its own** (a map, a player): make its Android
   `View` with `AppHostViews.KeptAndroidView(key = edit, …)` in its factory. A
   `SurfaceView`'s surface is still destroyed and made again as it leaves the
@@ -123,6 +124,52 @@ its tasks, timers and network requests go on while the process lives, as on
 iOS until the system suspends the app. Pause what shouldn't run unseen
 (polling, animations, location updates) on `.background`.
 
+
+### On Android: scenes by key
+
+A host that shows the app in more than one place, each with state of its
+own (a tab per feature, a pager of the same screen), shows a scene by key
+in each:
+
+```kotlin
+val scene = rememberIsomerScene("profile")
+Isomer(scene = scene, modifier = Modifier.fillMaxSize())
+```
+
+- **What it shows:** the app's window group with that id, else its first
+  (the same app again):
+
+  ```swift
+  @main
+  struct MyApp: App {
+      var body: some Scene {
+          WindowGroup { Home() }
+          WindowGroup(id: "profile") { Profile() }
+      }
+  }
+  ```
+
+- **Its own root:** its `@State`, navigation, scroll positions and fields are
+  its own, apart from the default scene's and every other scene's. Models
+  the app shares (an `@Observable` held by the app, a store) are shared, as
+  across an iPad app's windows.
+- **How long it lives:** until `IsomerScenes.forget(key)`. It is kept while
+  the view showing it comes and goes and across activity recreations, as the
+  default scene is, and isn't forgotten when an activity finishes: forget a
+  scene when the place that showed it is gone for good, and shown again it
+  starts anew. More than eight alive at once is logged, once each.
+- **Its phase:** `.active` while shown in a resumed activity, `.inactive`
+  while that activity is paused, `.background` while not shown or the
+  activity is stopped. Its tasks keep running in the background.
+- **Back** goes to its navigation first; what it doesn't take goes on to
+  the host's own back handling.
+- **App host views** are made and kept as under `Isomer()`; their events
+  reach the scene's root by their ids.
+- **Its size** is the composable's own, not the window's.
+
+The default `Isomer()` is unchanged, and may be shown beside scenes by key.
+`//examples/android/scene_keep_probe_android_application`'s tabs A and B
+show two.
 
 ### On Android: tabs or pages with Fragments, the recommended pattern
 

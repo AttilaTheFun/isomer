@@ -20,7 +20,7 @@ final class RemoteTests: XCTestCase {
         return "\(environment["TEST_SRCDIR"] ?? "")/\(environment["TEST_WORKSPACE"] ?? "_main")"
     }
 
-    private static var app: String { "\(root)/headless/storybook_headless_application/storybook_headless_application" }
+    private static var app: String { "\(root)/isomer/headless/storybook_headless_application/storybook_headless_application" }
 
     override func tearDown() {
         for process in processes where process.isRunning { process.terminate() }

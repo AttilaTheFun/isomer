@@ -112,7 +112,7 @@ final class WasmKitNetworkingTests: XCTestCase {
     private static func artifactBytes(_ relative: String) throws -> [UInt8] {
         let dir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] ?? ""
         let workspace = ProcessInfo.processInfo.environment["TEST_WORKSPACE"] ?? "_main"
-        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/\(relative)")))
+        return [UInt8](try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(workspace)/isomer/\(relative)")))
     }
 
     private static func contains(_ haystack: [UInt8], _ needle: String) -> Bool {
