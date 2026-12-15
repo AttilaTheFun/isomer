@@ -70,7 +70,7 @@ open class AVAudioConverter: NSObject, @unchecked Sendable {
     /// `inputBlock` as it needs it. `.haveData` when it made frames;
     /// `.inputRanDry` when the block had none now and nothing was made;
     /// `.endOfStream` once the stream ended and all of it is out.
-    open func convert(to outputBuffer: AVAudioBuffer, error outError: NSErrorPointer,
+    open func convert(to outputBuffer: AVAudioBuffer, error outError: UnsafeMutablePointer<NSError?>?,
                       withInputFrom inputBlock: AVAudioConverterInputBlock) -> AVAudioConverterOutputStatus {
         guard let output = outputBuffer as? AVAudioPCMBuffer, output.format == outputFormat else {
             outError?.pointee = Self.error("the output buffer isn't in the converter's output format")
