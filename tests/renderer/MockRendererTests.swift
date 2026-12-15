@@ -2947,6 +2947,8 @@ struct Main {
         checkObservableObject(mock)
         checkTwoRoots(mock)
         checkScenesByID(mock)
+        checkHandlePrefix(mock)
+        checkForgottenSceneIsReleased(mock)
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)

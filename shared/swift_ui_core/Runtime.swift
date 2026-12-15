@@ -316,7 +316,7 @@ package final class Runtime {
         host?.platformCommand(key, value)
     }
     /// System (host) color-scheme preference.
-    var systemColorScheme: ColorScheme = .light
+    package var systemColorScheme: ColorScheme = .light
 
     /// The host reports the system appearance here (each platform bridge maps
     /// its native signal — `prefers-color-scheme` on the web, trait/appearance
