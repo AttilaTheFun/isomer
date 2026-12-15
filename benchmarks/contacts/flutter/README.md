@@ -1,17 +1,14 @@
-# contacts
+# The contacts app in Flutter
 
-A new Flutter project.
+`lib/main.dart` is the app (sqflite over the canned database, copied into
+`assets/` by //tools/bench). It reaches the bench host every framework's app
+links (../../README.md) over the `bench` method channel: Android's
+MainActivity installs `../../../host/android/BenchHost.kt` (a source set of the
+app), iOS's AppDelegate the BenchHost pod (`../../BenchHost.podspec`).
 
-## Getting Started
+//tools/bench builds it:
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Android: `flutter build apk --release --split-per-abi --target-platform android-arm64`.
+- iOS: `flutter pub get`, `pod install` in `ios/` (the bench host is a pod, so
+  the app's plugins come through CocoaPods too: `pubspec.yaml` opts out of
+  Swift Package Manager), then `flutter build ipa --release`.
