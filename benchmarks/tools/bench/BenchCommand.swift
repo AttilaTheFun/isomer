@@ -96,6 +96,8 @@ struct BenchCommand: ParsableCommand {
                 let destination = "\(out)/bench-\(framework.idPart)-\(app.idPart).ipa"
                 try? FileManager.default.removeItem(atPath: destination)
                 try FileManager.default.copyItem(atPath: built, toPath: destination)
+                // Bazel's outputs are read-only; the copy is the job's to sign and clean up.
+                try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination)
                 log("\(subject.label): \(destination)")
             }
         }
