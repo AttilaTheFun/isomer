@@ -1,0 +1,22 @@
+load("//foundation:defs.bzl", "one_configuration")
+
+package(default_visibility = ["//visibility:public"])
+
+# AVFoundation's audio input off Apple's platforms: Apple's API (the input
+# node and its taps, formats and buffers, the converter, the session and the
+# microphone's permission) over IsomerAVFoundation's provider
+# (//shared/isomer_av_foundation). An application depends on it through
+# @isomer//:av_foundation, which is Apple's own framework on Apple's
+# platforms.
+one_configuration(
+    name = "av_foundation",
+    actual = "@swiftpkg_isomer//:AVFoundation",
+    target_compatible_with = select({
+        "@platforms//os:macos": ["@platforms//:incompatible"],
+        "@platforms//os:ios": ["@platforms//:incompatible"],
+        "@platforms//os:tvos": ["@platforms//:incompatible"],
+        "@platforms//os:watchos": ["@platforms//:incompatible"],
+        "@platforms//os:visionos": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

@@ -13,6 +13,7 @@ internal import IsomerSwiftUI
 import ImageIO
 package import IsomerFFI
 internal import IsomerNetworkHost
+internal import IsomerAudioInputHost
 internal import IsomerLocationHost
 import Synchronization
 @_spi(ExperimentalCustomExecutors) import _Concurrency
@@ -452,6 +453,9 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         // CoreLocation's provider: what an app injected over the runtime's
         // own (handed to installIsomerLocationHost already).
         installInjectedLocationHost()
+        // AVFoundation's microphone: what an app injected over the runtime's
+        // own (handed to installIsomerAudioInputHost already).
+        installInjectedAudioInputHost()
         installMainExecutorHook()
         Runtime.shared.displayScale = host.displayScale()
         // ImageIO decodes on whatever thread asks (the host's JNI attaches it).
