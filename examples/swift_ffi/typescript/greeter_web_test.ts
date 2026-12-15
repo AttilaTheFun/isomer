@@ -116,6 +116,29 @@ assertEqual(bridge.checksum(new Uint8Array([1, 2, 3])), 6, "bytes parameter");
 const doubledBytes = bridge.doubled(new Uint8Array([7, 9]));
 assertEqual(doubledBytes.join(","), "7,7,9,9", "bytes return");
 
+// Foundation's Data crosses as Uint8Array, both ways: empty, small and about
+// a megabyte.
+for (const count of [0, 5, 1 << 20]) {
+  const data = new Uint8Array(count);
+  for (let i = 0; i < count; i++) data[i] = (i * 13 + 1) & 0xff;
+  const reversed = bridge.reversedData(data);
+  assertEqual(reversed.length, count, `reversedData length (${count})`);
+  let same = true;
+  for (let i = 0; i < count; i++) if (reversed[i] !== data[count - 1 - i]) { same = false; break; }
+  assertEqual(same, true, `reversedData bytes (${count})`);
+  const made = bridge.makeData(count);
+  assertEqual(made.length, count, `makeData (${count})`);
+  assertEqual(count === 0 || made[count - 1] === (((count - 1) * 7) & 0xff), true, `makeData bytes (${count})`);
+  assertEqual(bridge.packetSize({ payload: data, label: "p" }), count, `Data struct field in (${count})`);
+  assertEqual(bridge.makePacket(count).payload.length, count, `Data struct field out (${count})`);
+  assertEqual(bridge.makeDataReverser()(data).length, count, `Data through a closure (${count})`);
+  assertEqual(
+    bridge.roundTripData({ store: (bytes) => bytes.slice().reverse() }, count),
+    true,
+    `Data through a consumer's interface (${count})`,
+  );
+}
+
 // Swift `throws` and `Result` returns both bridge as Result<T>.
 assertEqual(expectOk(bridge.requireEven(42), "requireEven(42)"), 21, "throwing success");
 assertEqual(expectError(bridge.requireEven(7), "requireEven(7)"), "7 is odd", "throwing failure");
@@ -184,15 +207,51 @@ assertEqual(
   "closure returning String",
 );
 
-// Lazy<T>: the Swift-side computation defers to the first unwrap and caches.
-const lazy = bridge.expensiveGreeting("web");
-const lazyValue = lazy.value();
+// Closures crossing Swift -> consumer: a returned Swift closure is a plain
+// function that keeps the closure alive (released once it is collected).
+const greet = bridge.expensiveGreeting("web");
+const first = greet();
+assertEqual(first.startsWith("Expensively greeting web"), true, "returned closure called");
+assertEqual(greet() === first, false, "each call runs the Swift closure again");
+const accumulate = bridge.makeAccumulator(10);
+assertEqual(accumulate(5), 15, "closure with an argument");
+assertEqual(accumulate(5), 20, "the closure keeps its state");
+const halve = bridge.makeHalver();
+assertEqual(halve(42), 21, "throwing closure, success");
+{
+  let message = "";
+  try {
+    halve(7);
+  } catch (error) {
+    message = error instanceof BridgedError ? error.message : `not a SwiftError: ${error}`;
+  }
+  assertEqual(message, "7 is odd", "throwing closure, failure");
+}
+const measured = bridge.makeMeasurer(10)("hi");
+assertEqual(measured.label, "HI", "closure returning a struct");
+assertEqual(bridge.makeToner()("web", "formal"), "Good day, web.", "closure taking an enum");
+
+// A closure as an interface method's parameter, both ways: TypeScript's
+// closure into a Swift-owned Ticker, and Swift's closure into a TypeScript
+// Ticker (which keeps it and calls it after the call returned).
+const ticker = bridge.makeTicker();
+assertEqual(ticker.tick(3, (i) => `ts${i}`), "ts1 ts2 ts3", "consumer closure into a Swift-owned method");
+ticker.close();
+let kept: ((index: number) => string) | undefined;
 assertEqual(
-  lazyValue.startsWith("Expensively greeting web"),
-  true,
-  "Lazy computes on first unwrap",
+  bridge.driveTicker(
+    {
+      tick(times, onTick) {
+        kept = onTick;
+        return Array.from({ length: times }, (_, i) => onTick(i + 1)).join(" ");
+      },
+    },
+    2,
+  ),
+  "swift tick 1 swift tick 2 (2 calls)",
+  "Swift closure into a consumer's method",
 );
-assertEqual(lazy.value(), lazyValue, "Lazy caches");
+assertEqual(kept?.(9), "swift tick 9", "a kept Swift closure still works after the call");
 
 // Result<T, Error> as a first-class value (a parameter here).
 assertEqual(
@@ -208,8 +267,9 @@ assertEqual(
 
 assertEqual(bridge.tonedGreeting("web", "cheerful"), "Hey hey, web!", "enum parameter");
 
-// Dependency injection: the host injects a lazily-constructed Counter; the
-// guest resolves it through the dependency dictionary and drives it.
+// Dependency injection: the host injects a Counter it constructs on first use;
+// the guest resolves it through the dependency dictionary (as a factory
+// closure by default, or the instance) and drives it.
 let constructed = 0;
 class HostCounter {
   private count = 0;
@@ -229,5 +289,10 @@ assertEqual(bridgeWithDeps.dependentCount(), 1, "guest resolves and drives the i
 assertEqual(constructed, 1, "dependency constructed on first use");
 assertEqual(bridgeWithDeps.dependentCount(), 2, "the same instance persists");
 assertEqual(bridge.dependentCount(), -1, "absent dependencies resolve nil");
+const bridgeWithInstance = await load(readFileSync(wasmPath), {
+  dependencies: { counter: Dependencies.counter(() => new HostCounter(), false) },
+});
+assertEqual(bridgeWithInstance.dependentCount(), 1, "an injected instance (not a factory) resolves too");
+assertEqual(bridgeWithInstance.dependentCount(), 2, "and persists");
 
 console.log("greeter_web_test: OK");

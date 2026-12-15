@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 
 package(
     features = [
@@ -28,10 +28,23 @@ cc_library(
 )
 
 # Host-platform smoke runner (`bazel run`): executes the full compiled-mode
-# check suite — including the bridge-v2 surface (generics, closures, Lazy,
-# Result values) — on the development machine.
+# check suite — including the bridge-v2 surface (generics, closures both
+# ways, Result values) — on the development machine.
 cc_binary(
     name = "smoke",
     srcs = ["smoke.c"],
+    deps = [":greeter_compiled_host"],
+)
+
+# The same checks as a test. Manual: on Linux a C/C++ binary linking the
+# compiled greeter needs the Swift runtime's directory and its swiftrt.o
+# (the toolchain's usr/lib/swift/linux), which rules_cc doesn't add:
+#
+#   L=$(bazel info output_base)/external/rules_swift++swift+swift_toolchain_<os>-<arch>/usr/lib/swift/linux
+#   bazel test //swift_ffi/c/host:smoke_test --linkopt=-L$L --linkopt=-Wl,-rpath,$L --linkopt=$L/<arch>/swiftrt.o
+cc_test(
+    name = "smoke_test",
+    srcs = ["smoke.c"],
+    tags = ["manual"],
     deps = [":greeter_compiled_host"],
 )
