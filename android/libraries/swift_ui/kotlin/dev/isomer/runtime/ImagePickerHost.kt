@@ -19,14 +19,24 @@ import kotlin.concurrent.thread
 
 object ImagePickerHost {
     private var launcher: ActivityResultLauncher<String>? = null
-    private var activity: ComponentActivity? = null
+    private var registeredOn: java.lang.ref.WeakReference<ComponentActivity>? = null
+    // The app's context, not the activity: this object lives as long as the
+    // process, and holds the launchers only while their activity does.
+    private var context: android.content.Context? = null
     private var pending: ((String) -> Unit)? = null
     private var maxDimension = 1280
     private val main = Handler(Looper.getMainLooper())
 
     /** Registers the picker on `activity` (call from onCreate). */
     fun attach(activity: ComponentActivity) {
-        this.activity = activity
+        context = activity.applicationContext
+        activity.lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY && registeredOn?.get() === activity) {
+                launcher = null
+                registeredOn = null
+            }
+        })
+        registeredOn = java.lang.ref.WeakReference(activity)
         launcher = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             val callback = pending
             pending = null
@@ -53,7 +63,7 @@ object ImagePickerHost {
     }
 
     private fun dataURL(uri: Uri, maxDimension: Int): String {
-        val resolver = activity?.contentResolver ?: return ""
+        val resolver = context?.contentResolver ?: return ""
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
@@ -66,7 +76,7 @@ object ImagePickerHost {
             decoded, maxOf(1, (decoded.width * scale).toInt()), maxOf(1, (decoded.height * scale).toInt()), true) else decoded
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
-        val folder = java.io.File(activity?.cacheDir ?: return "", "iso-picked").apply { mkdirs() }
+        val folder = java.io.File(context?.cacheDir ?: return "", "iso-picked").apply { mkdirs() }
         val file = java.io.File(folder, java.util.UUID.randomUUID().toString() + ".jpg")
         file.writeBytes(out.toByteArray())
         return "file://" + file.absolutePath

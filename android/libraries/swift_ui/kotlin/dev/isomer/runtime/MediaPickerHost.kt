@@ -27,7 +27,10 @@ import java.io.File
 import kotlin.concurrent.thread
 
 object MediaPickerHost {
-    private var activity: ComponentActivity? = null
+    // The app's context, not the activity: this object lives as long as the
+    // process, and holds the launchers only while their activity does.
+    private var context: android.content.Context? = null
+    private var registeredOn: java.lang.ref.WeakReference<ComponentActivity>? = null
     private var files: ActivityResultLauncher<Array<String>>? = null
     private var file: ActivityResultLauncher<Array<String>>? = null
     private var photos: ActivityResultLauncher<PickVisualMediaRequest>? = null
@@ -42,7 +45,14 @@ object MediaPickerHost {
 
     /** Registers the pickers on `activity` (call from onCreate). */
     fun attach(activity: ComponentActivity) {
-        this.activity = activity
+        context = activity.applicationContext
+        activity.lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY && registeredOn?.get() === activity) {
+                files = null; file = null; photos = null; photo = null; camera = null; save = null
+                registeredOn = null
+            }
+        })
+        registeredOn = java.lang.ref.WeakReference(activity)
         files = activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { deliver(it) }
         file = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { deliver(listOfNotNull(it)) }
         photos = activity.registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { deliver(it) }
@@ -83,7 +93,7 @@ object MediaPickerHost {
         pending = null
         saving = null
         val uri = result?.data?.data
-        val resolver = activity?.contentResolver
+        val resolver = context?.contentResolver
         if (callback == null) return
         if (uri == null || bytes == null || resolver == null) { callback(""); return }
         thread(name = "iso-save") {
@@ -134,7 +144,7 @@ object MediaPickerHost {
      *  permission needed from Android 10), removed once copied. Not a
      *  pending one: the camera app can't open another app's pending entry. */
     private fun cameraUri(): Uri? {
-        val resolver = activity?.contentResolver ?: return null
+        val resolver = context?.contentResolver ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "photo-${System.currentTimeMillis()}.jpg")
@@ -146,31 +156,31 @@ object MediaPickerHost {
     private fun deliver(uris: List<Uri>, removeAfter: Uri? = null) {
         val callback = pending
         pending = null
-        val activity = activity
-        if (callback == null || activity == null || uris.isEmpty()) {
-            removeAfter?.let { uri -> thread { runCatching { activity?.contentResolver?.delete(uri, null, null) } } }
+        val context = context
+        if (callback == null || context == null || uris.isEmpty()) {
+            removeAfter?.let { uri -> thread { runCatching { context?.contentResolver?.delete(uri, null, null) } } }
             callback?.invoke("")
             return
         }
         thread(name = "iso-pick-copy") {
             val paths = uris.mapNotNull { uri ->
-                try { copy(activity, uri) } catch (error: Exception) {
+                try { copy(context, uri) } catch (error: Exception) {
                     android.util.Log.w("Isomer", "copying a pick failed", error); null
                 }
             }
-            removeAfter?.let { runCatching { activity.contentResolver.delete(it, null, null) } }
+            removeAfter?.let { runCatching { context.contentResolver.delete(it, null, null) } }
             main.post { callback(paths.joinToString("\n")) }
         }
     }
 
-    private fun copy(activity: ComponentActivity, uri: Uri): String? {
-        val resolver = activity.contentResolver
+    private fun copy(context: android.content.Context, uri: Uri): String? {
+        val resolver = context.contentResolver
         var name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         } ?: uri.lastPathSegment ?: "file"
         name = name.replace("/", "_")
         serial += 1
-        val folder = File(activity.cacheDir, "iso-import/$serial").apply { mkdirs() }
+        val folder = File(context.cacheDir, "iso-import/$serial").apply { mkdirs() }
         val out = File(folder, name)
         resolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return null
         return out.absolutePath

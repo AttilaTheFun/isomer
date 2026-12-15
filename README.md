@@ -1676,7 +1676,9 @@ isomer_android_aar(
   `extra_binary_deps` put them in its APK: .so files, `cc_binary(linkshared
   = True)` targets or `cc_library` targets over prebuilt .so files, built
   for arm64.
-- **assets/**: `assets`, `fonts` (in assets/fonts/, for `Font.custom`) and
+- **assets/**: `assets`, `fonts` (in assets/fonts/, for `Font.custom`; a
+  host that ships its faces in `res/font/` needn't package them again:
+  docs/adoption_levels.md, "The host's fonts") and
   `resources` (in assets/bundle/, Bundle.main's), laid out as
   `isomer_android_app`'s APK has them. The host's build merges them into
   its own assets/, so two embedded Isomer apps share one fonts/ and one

@@ -189,3 +189,11 @@ own changes, and this page gathers them.
   rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
   "rust_library")`. It used to load rules_rust itself, which isomer has only
   as a dev dependency, so it couldn't be loaded from another module at all.
+- **Android: a back SwiftUI doesn't take goes on to the host's own back
+  handling** under `Isomer()` and the generated activity's Compose path,
+  as it already did under `Isomer(scene)`. It used to finish the activity.
+  An app that shows Isomer in one of its own screens now has that screen
+  popped (a fragment's back stack), and a whole-app activity gets Android's
+  own back: from Android 12 the task's root activity goes to the background
+  rather than finishing. `Isomer(onBackUnhandled = …)` runs instead, for an
+  app that wants something else (docs/adoption_levels.md).
