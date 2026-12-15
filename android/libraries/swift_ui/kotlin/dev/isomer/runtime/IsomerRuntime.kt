@@ -26,7 +26,8 @@ object IsomerRuntime {
      * What the app's Swift needs before any of it runs: its directories in
      * the environment, where Foundation's FileManager finds them
      * (AppDirectories), Foundation's networking (NetworkHosts) and the
-     * Isomer module's SecureStore (AndroidSecureStoreHost). Each embedding
+     * Isomer module's SecureStore (AndroidSecureStoreHost), CoreLocation's
+     * and AVFoundation's hosts. Each embedding
      * surface calls it as it is made, on the main thread, and the generated
      * MainActivity first of all; once is enough.
      */
@@ -35,6 +36,7 @@ object IsomerRuntime {
         NetworkHosts.install()
         AndroidSecureStoreHost.install(context)
         AndroidLocationHost.install(context)
+        AndroidAudioInputHost.install(context)
     }
 
     /**
