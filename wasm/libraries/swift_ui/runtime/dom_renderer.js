@@ -895,6 +895,132 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return out;
   }
 
+  // A WebView's iframe. `WebView(url:)` sets its src. `WebView(_ page:)`
+  // (params.page "1", the Isomer module's WebPage) numbers what it asks:
+  // `load` (its URL the value; an HTML string's in params.html, the value
+  // its base) and `command` ("<number>:<verb>": reload, reloadFromOrigin,
+  // stop, go:<steps>); a number not seen before is done, except the command
+  // found when the frame is made. What the frame lets the page see goes back
+  // as the view's value, a JSON object (WebPage's `_hostReported`). An
+  // iframe shows the app little of a page from another origin: its loads
+  // (the `load` event), not its address once the person follows a link in
+  // it, nor its title, nor its progress, nor a failure (a page that doesn't
+  // load fires `load` too); so the history is the frame's own record of the
+  // loads it saw, and going back or forward loads that entry's URL again
+  // (docs/web_view.md).
+  function webFrameController() {
+    const c = {
+      node: null, frame: null,
+      load: null, command: null, requested: "", html: null, loading: false, items: [], index: -1, going: null,
+    };
+    const report = (message) => { if (c.node) sendEvent(c.node.edit, JSON.stringify(message)); };
+    const history = () => ({ items: c.items.map(({ url, initialURL, title }) => ({ url, initialURL, title })), index: c.index });
+    // The URL and title of the frame's page where its origin is the app's
+    // (or it is an HTML string's); null where they are another origin's.
+    const seen = () => {
+      try {
+        const w = c.frame.contentWindow;
+        const href = w.location.href;
+        return { url: href === "about:srcdoc" ? c.requested : href, title: w.document.title || "" };
+      } catch {
+        return null;
+      }
+    };
+    const navigate = (url, html) => {
+      c.loading = true;
+      c.requested = url;
+      c.html = html;
+      report({ event: "start", url });
+      if (html != null) {
+        const base = url && url !== "about:blank" ? `<base href="${url.replace(/"/g, "&quot;")}">` : "";
+        c.frame.srcdoc = base + html;
+      } else {
+        if (c.frame.hasAttribute("srcdoc")) c.frame.removeAttribute("srcdoc");
+        c.frame.src = url;
+      }
+    };
+    const perform = (verb) => {
+      if (verb === "reload" || verb === "reloadFromOrigin") {
+        const item = c.items[c.index];
+        if (item) navigate(item.url, item.html);
+      } else if (verb === "stop") {
+        try { c.frame.contentWindow.stop(); } catch { /* another origin's page */ }
+        if (c.loading) {
+          c.loading = false;
+          report({ event: "fail", error: "stopped" });
+        }
+      } else if (verb.startsWith("go:")) {
+        const target = c.index + Number(verb.slice(3));
+        const item = c.items[target];
+        if (!item || target === c.index) return;
+        c.going = target;
+        navigate(item.url, item.html);
+      }
+    };
+    const loaded = () => {
+      // The frame's first about:blank, before anything was asked.
+      if (!c.requested && c.html == null && c.index < 0) return;
+      const known = seen();
+      const url = known ? known.url : c.requested;
+      const title = known ? known.title : "";
+      if (!c.loading) report({ event: "start", url });
+      c.loading = false;
+      if (c.going != null) {
+        c.index = c.going;
+        c.going = null;
+        c.items[c.index] = { ...c.items[c.index], url, title };
+      } else if (c.index >= 0 && c.items[c.index].url === url) {
+        c.items[c.index] = { ...c.items[c.index], title, html: c.html };
+      } else {
+        c.items = c.items.slice(0, c.index + 1);
+        c.items.push({ url, initialURL: c.requested || url, title, html: c.html });
+        c.index = c.items.length - 1;
+      }
+      report({ event: "commit", url });
+      report({ event: "finish", url, title, history: history() });
+    };
+    // What the node asks that hasn't been done, once the frame is there.
+    c.sync = () => {
+      const n = c.node;
+      if (!c.frame || !n) return;
+      const p = n.params || {};
+      const load = String(p.load || "0");
+      if (load !== c.load) {
+        c.load = load;
+        if (load !== "0" && (n.v || p.html != null)) navigate(n.v || "", p.html);
+      }
+      const command = p.command || "";
+      if (command !== c.command) {
+        const first = c.command === null;
+        c.command = command;
+        if (!first && command) perform(command.slice(command.indexOf(":") + 1));
+      }
+    };
+    c.ref = (el) => {
+      if (c.frame) c.frame.removeEventListener("load", loaded);
+      c.frame = el;
+      if (el) {
+        el.addEventListener("load", loaded);
+        c.sync();
+      }
+    };
+    return c;
+  }
+
+  function WebFrame({ n, frameProps }) {
+    const controller = R.useRef(null);
+    if (!controller.current) controller.current = webFrameController();
+    const c = controller.current;
+    const page = (n.params || {}).page === "1";
+    c.node = page ? n : null;
+    R.useLayoutEffect(() => { c.sync(); });
+    const props = { ...frameProps };
+    if (page) props.ref = c.ref;
+    else props.src = n.v;
+    props.style = { ...props.style, border: "none", width: "100%", height: "100%", flex: 1, alignSelf: "stretch" };
+    return h("iframe", props);
+  }
+
   // The code editor host view (`CodeEditor(text:fileName:)` on the web): a
   // transparent-text textarea for input and caret over a <pre> underlay
   // carrying the highlighted copy; both share font metrics and scroll.
@@ -2821,9 +2947,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         props.style = { ...props.style, maxWidth: "100%", objectFit: "contain" };
         return h("img", props);
       case "webview":
-        props.src = n.v;
-        props.style = { ...props.style, border: "none", width: "100%", height: "100%", flex: 1, alignSelf: "stretch" };
-        return h("iframe", props);
+        return h(WebFrame, { key: props.key, n, frameProps: props });
       case "codeeditor":
         return h(CodeEditor, { key: props.key, n });
       case "surface": {

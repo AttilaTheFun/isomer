@@ -692,6 +692,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkRowSeparatorTrait(mock)
     checkTextFieldSelection(mock)
     checkToggleStyles(mock)
+    checkWebPage(mock)
     checkAccessibilityText(mock)
     checkTemplateImages(mock)
     checkPathArcs()
