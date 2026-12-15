@@ -53,6 +53,9 @@ struct Builder {
             try run(["./gradlew", ":androidApp:assembleRelease"], in: directory, quiet: false)
             return "\(directory)/androidApp/build/outputs/apk/release/androidApp-release.apk"
         case (.kotlinMultiplatform, .ios):
+            if let sdk = ProcessInfo.processInfo.environment["ANDROID_HOME"] {
+                try Data("sdk.dir=\(sdk)\n".utf8).write(to: URL(fileURLWithPath: "\(directory)/local.properties"))
+            }
             try run(["xcodegen", "generate", "--spec", "\(directory)/iosApp/project.yml"], in: "\(directory)/iosApp", quiet: false)
             return try ipa(of: try xcodeBuild(project: try only(in: "\(directory)/iosApp", suffix: ".xcodeproj"), in: directory), named: subject)
         case (.valdi, .android):
@@ -116,6 +119,39 @@ struct Builder {
         let root = try run(["bazel", "info", "execution_root"] + flags, in: workspace)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return file.hasPrefix("/") ? file : "\(root)/\(file)"
+    }
+
+    /// A Mac readied for the iPhone's builds (a fresh Xcode VM, say): the
+    /// frameworks' tools installed where they're missing (Homebrew's node,
+    /// CocoaPods, XcodeGen and JDK 21; Flutter's stable SDK; the Android
+    /// SDK, whose platform Kotlin Multiplatform's Gradle configures even for
+    /// the iPhone), and the environment the builds run in set.
+    static func prepareMac() throws {
+        let home = NSHomeDirectory()
+        let tools = ["node", "cocoapods", "xcodegen", "openjdk@21"]
+        try run(["brew", "install", "-q"] + tools, environment: ["HOMEBREW_NO_AUTO_UPDATE": "1"], quiet: false)
+        let brew = try run(["brew", "--prefix", "openjdk@21"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let javaHome = "\(brew)/libexec/openjdk.jdk/Contents/Home"
+        let flutter = "\(home)/flutter"
+        if !FileManager.default.fileExists(atPath: "\(flutter)/bin/flutter") {
+            try run(["git", "clone", "-q", "--depth", "1", "-b", "stable", "https://github.com/flutter/flutter.git", flutter], quiet: false)
+        }
+        let android = "\(home)/android-sdk"
+        if !FileManager.default.fileExists(atPath: "\(android)/platforms/android-37.2") {
+            let tools = "\(android)/cmdline-tools"
+            try FileManager.default.createDirectory(atPath: tools, withIntermediateDirectories: true)
+            try run(["curl", "-sfL", "-o", "\(tools)/tools.zip",
+                     "https://dl.google.com/android/repository/commandlinetools-mac-13114758_latest.zip"])
+            try run(["unzip", "-q", "-o", "tools.zip"], in: tools)
+            try? FileManager.default.removeItem(atPath: "\(tools)/latest")
+            try FileManager.default.moveItem(atPath: "\(tools)/cmdline-tools", toPath: "\(tools)/latest")
+            let sdkmanager = "\(tools)/latest/bin/sdkmanager"
+            try run(["sh", "-c", "yes | \"$0\" --licenses > /dev/null", sdkmanager], environment: ["JAVA_HOME": javaHome])
+            try run([sdkmanager, "platforms;android-37.2", "build-tools;36.0.0"], environment: ["JAVA_HOME": javaHome], quiet: false)
+        }
+        setenv("JAVA_HOME", javaHome, 1)
+        setenv("ANDROID_HOME", android, 1)
+        setenv("PATH", "\(flutter)/bin:\(javaHome)/bin:" + (ProcessInfo.processInfo.environment["PATH"] ?? ""), 1)
     }
 
     /// An Xcode workspace's (or project's) app built for Release for an

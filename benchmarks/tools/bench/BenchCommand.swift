@@ -87,6 +87,7 @@ struct BenchCommand: ParsableCommand {
     /// Every app's unsigned .ipa (<stem>.ipa) and the tests' bundle into `out`.
     private func unsignedIPhoneBuilds(apps: [AppName], frameworks: [Framework], builder: Builder, root: String, out: String) throws {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        try Builder.prepareMac()
         for app in apps {
             for framework in frameworks {
                 let subject = Subject(app: app, framework: framework)
