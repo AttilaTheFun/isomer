@@ -20,7 +20,9 @@ const profile = fs.mkdtempSync("/tmp/metal-check-profile-");
 const blank = `${profile}/blank.html`;
 fs.writeFileSync(blank, "<!doctype html><title>metal check</title><body></body>");
 const port = 9333 + Math.floor(Math.random() * 500);
-const proc = spawn(chrome, ["--headless=new", "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-mock-keychain",
+const proc = spawn(chrome, ["--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-mock-keychain",
   "--password-store=basic", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", ...extraFlags, `file://${blank}`],
   { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

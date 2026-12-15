@@ -8,7 +8,9 @@ const [url, waitS = "10", expression = "1"] = process.argv.slice(2);
 const chrome = process.env.CDP_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const profile = fs.mkdtempSync("/tmp/cdp-profile-");
 const port = 9333 + Math.floor(Math.random() * 500);
-const proc = spawn(chrome, ["--headless=new", "--disable-gpu", "--use-mock-keychain", "--password-store=basic", `--remote-debugging-port=${port}`, "--window-size=1200,800", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+const proc = spawn(chrome, ["--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--disable-gpu", "--use-mock-keychain", "--password-store=basic", `--remote-debugging-port=${port}`, "--window-size=1200,800", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   let targets = null;

@@ -324,7 +324,10 @@ swift_library(
 ```
 
 It has `:swift_ui`, `:combine`, `:core_transferable`,
-`:uniform_type_identifiers` and `:photos_ui`. On Apple's platforms each is
+`:uniform_type_identifiers` and `:photos_ui`, and Isomer's platform
+constraint (0.69), for such a library to select on without depending on
+isomer: `@isomer_frameworks//platforms:is_isomer` (true on every platform
+Isomer builds for; `@isomer//platforms:is_isomer` is its alias). On Apple's platforms each is
 nothing (Apple's frameworks are the system's), so an Apple-only graph takes
 this module and nothing of isomer's. A root that builds for Android, the
 web, Linux or Windows also depends on isomer, and adds one line to its

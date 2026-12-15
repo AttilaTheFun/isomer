@@ -7,6 +7,9 @@ bazel_dep(name = "isomer", version = "0.68.1")
 local_path_override(module_name = "isomer", path = "../..")
 bazel_dep(name = "isomer_android", version = "0.68.1")
 local_path_override(module_name = "isomer_android", path = "../../android/module")
+# Isomer's platform constraint is isomer_frameworks': overridden with isomer.
+bazel_dep(name = "isomer_frameworks", version = "0.68.1")
+local_path_override(module_name = "isomer_frameworks", path = "../../frameworks/module")
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_cc", version = "0.2.18")

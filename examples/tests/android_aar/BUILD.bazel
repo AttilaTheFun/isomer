@@ -102,6 +102,8 @@ isomer_android_aar(
         ":libaar_extra.so",
     ],
     fonts = [":font"],
+    # CoreLocation's permissions, in the library's manifest.
+    location = "coarse",
     package = "dev.isomer.aartest",
     provided_deps = [":host_sdk"],
     resources = [

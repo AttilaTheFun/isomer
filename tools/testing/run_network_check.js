@@ -47,7 +47,9 @@ async function finish(code) {
   server = await startNetworkServer({ site });
   const base = `${server.url}/`;
   // Port 0: Chrome picks its own and says which in the profile.
-  browser = spawn(chrome, ["--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
+  browser = spawn(chrome, ["--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
   let port = null;
   for (let i = 0; i < 100 && !port; i++) {
