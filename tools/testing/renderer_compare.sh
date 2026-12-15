@@ -43,7 +43,7 @@ fi
 # each area's stories as its file does (tools/proof/proof.py's stories()).
 stories=("$@")
 if [ ${#stories[@]} -eq 0 ]; then
-    storybook="$ROOT/examples/storybook"
+    storybook="$ROOT/examples/isomer/storybook"
     areas="$(tr '\n' ' ' < "$storybook/Story.swift" | sed -n 's/.*areas: \[StoryArea\] = \[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d ' ')"
     for area in $areas; do
         file="$(grep -l "static let $area = StoryArea(" "$storybook"/stories/*.swift | head -1)"
