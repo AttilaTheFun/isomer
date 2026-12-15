@@ -19,13 +19,22 @@ interface ListState {
   query: string;
   results: ContactRow[];
   suggested: string[];
+  /** The status bar's height: Valdi lays out under it. */
+  topInset: number;
 }
 
 class ContactsList extends StatefulComponent<{ navigation: NavigationController }, ListState> {
-  state: ListState = { query: '', results: contacts(''), suggested: [] };
+  state: ListState = { query: '', results: contacts(''), suggested: [], topInset: Device.getDisplayTopInset() };
+  private insets?: { cancel(): void };
 
   onCreate(): void {
     contentReady();
+    // Not known yet at the first render: laid out again once it is.
+    this.insets = Device.observeDisplayInsetChange(() => this.setState({ topInset: Device.getDisplayTopInset() }));
+  }
+
+  onDestroy(): void {
+    this.insets?.cancel();
   }
 
   private search = (text: string): void => {
@@ -40,7 +49,7 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
   }
 
   onRender(): void {
-    <view backgroundColor="white" width="100%" height="100%" flexDirection="column" paddingTop={Device.getDisplayTopInset()}>
+    <view backgroundColor="white" width="100%" height="100%" flexDirection="column" paddingTop={this.state.topInset}>
       <textfield
         accessibilityId="search"
         value={this.state.query}
