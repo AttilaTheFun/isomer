@@ -150,3 +150,38 @@ own changes, and this page gathers them.
   ignores a consumer's library evolution, treat-warnings-as-errors and
   interface features, as Isomer's own packages do: a REPO.bazel patched into
   WasmKit's repository for them can go.
+
+## From 0.68 to 0.69
+
+- **isomer depends on isomer_frameworks** (0.69): Isomer's platform
+  constraint (`@isomer//platforms:isomer`, `:is_isomer`, `:not_isomer`,
+  `:runtime`) is now defined in isomer_frameworks
+  (`@isomer_frameworks//platforms:…`), which depends on nothing of
+  isomer's, so a module that doesn't depend on isomer can select on it.
+  `@isomer//platforms`' labels are aliases of those and keep working.
+  - Taking isomer from the registry by version: nothing to change, isomer
+    brings isomer_frameworks at its own version.
+  - **Overriding isomer** (`local_path_override`, `git_override`, an
+    `archive_override` of a commit): override isomer_frameworks the same
+    way, from the same checkout or commit (its `frameworks/module`), as
+    for isomer_android:
+
+    ```starlark
+    git_override(module_name = "isomer", remote = "…", commit = "…")
+    git_override(module_name = "isomer_frameworks", remote = "…", commit = "…", strip_prefix = "frameworks/module")
+    ```
+
+    Without it, a commit between releases (whose MODULE.bazel names the
+    next release's version) fails as the module graph is resolved:
+
+    ```
+    ERROR: Error computing the main repository mapping: in module dependency chain <root> -> isomer@_ -> isomer_frameworks@<version>: module not found in registries: isomer_frameworks@<version>
+    ```
+
+    and one that resolves to an older isomer_frameworks (a
+    `single_version_override` of it) fails at the first platform:
+
+    ```
+    ERROR: no such package '@@isomer_frameworks+//platforms': BUILD file not found in directory 'platforms' of external repository @@isomer_frameworks+
+    ```
+
