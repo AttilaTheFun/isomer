@@ -62,7 +62,8 @@ Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 
 | Path | What |
 | --- | --- |
-| `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `valdi`, `flutter` (each non-Bazel app's README says how it builds) |
+| `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `flutter` (each non-Bazel app's README says how it builds) |
+| `valdi/` | Valdi's two apps, one Valdi workspace (its own Bazel module), and their native module |
 | `tap_counter/isomer/<platform>/…` | Isomer's earlier counter cells: compiled, wasm, JavaScriptCore, Metal, native, desktop |
 | `contacts/data/` | the canned database |
 | `host/` | the native bench host every app links |

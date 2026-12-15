@@ -9,12 +9,17 @@ struct Builder {
     /// This module's directory (BUILD_WORKSPACE_DIRECTORY under `bazel run`).
     let root: String
 
-    func project(_ subject: Subject) -> String { "\(root)/\(subject.app.rawValue)/\(subject.framework.rawValue)" }
+    /// The app's project: `<app>/<framework>/`, but Valdi's two apps are one
+    /// workspace of their own (`valdi/`).
+    func project(_ subject: Subject) -> String {
+        subject.framework == .valdi ? "\(root)/valdi" : "\(root)/\(subject.app.rawValue)/\(subject.framework.rawValue)"
+    }
 
     func build(_ subject: Subject, for platform: Platform) throws -> String {
         log("building \(subject.label) for \(platform.rawValue)")
         let directory = project(subject)
         try copyDatabase(subject)
+        if subject.framework == .valdi { try copyBenchHost(into: directory) }
         switch (subject.framework, platform) {
         case (.isomer, .android):
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android_apk",
@@ -37,11 +42,10 @@ struct Builder {
             try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
             return try xcodeArchive(workspace: try only(in: "\(directory)/ios", suffix: ".xcworkspace"), in: directory)
         case (.valdi, .android):
-            try run(["valdi", "package", "android", "--release"], in: directory, quiet: false)
-            return try only(in: "\(directory)/bazel-bin", suffix: ".apk", recursive: true)
+            return try bazelOutput("//:\(subject.app.rawValue)_android", flags: ["-c", "opt"], suffix: ".apk", in: directory)
         case (.valdi, .ios):
-            try run(["valdi", "package", "ios", "--release"], in: directory, quiet: false)
-            return try only(in: "\(directory)/bazel-bin", suffix: ".ipa", recursive: true)
+            return try bazelOutput("//:\(subject.app.rawValue)_ios", flags: ["-c", "opt", "--ios_multi_cpus=arm64"],
+                                   suffix: ".ipa", in: directory)
         }
     }
 
@@ -56,7 +60,8 @@ struct Builder {
         case .flutter: ["\(directory)/assets/contacts.sqlite"]
         // (On iOS the BenchHost pod's ContactsData subspec bundles it.)
         case .reactNative: ["\(directory)/android/app/src/main/assets/custom/contacts.sqlite"]
-        case .valdi, .isomer: []
+        case .valdi: ["\(directory)/data/contacts.sqlite"]
+        case .isomer: []
         }
         for place in places {
             try? FileManager.default.createDirectory(
@@ -66,16 +71,27 @@ struct Builder {
         }
     }
 
-    /// A Bazel target's output with `suffix`, built with `flags`.
-    func bazelOutput(_ target: String, flags: [String], suffix: String) throws -> String {
-        try run(["bazel", "build"] + flags + [target], in: root, quiet: false)
-        let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: root)
+    /// The bench host's two files, copied into Valdi's workspace (gitignored):
+    /// a workspace of its own, it can't take them by label from this one.
+    private func copyBenchHost(into directory: String) throws {
+        for (file, place) in [("host/android/BenchHost.kt", "android"), ("host/ios/BenchHost.swift", "ios")] {
+            let destination = "\(directory)/modules/bench_native/\(place)/\((file as NSString).lastPathComponent)"
+            try? FileManager.default.removeItem(atPath: destination)
+            try FileManager.default.copyItem(atPath: "\(root)/\(file)", toPath: destination)
+        }
+    }
+
+    /// A Bazel target's output with `suffix`, built with `flags` in `workspace` (this module's by default).
+    func bazelOutput(_ target: String, flags: [String], suffix: String, in workspace: String? = nil) throws -> String {
+        let workspace = workspace ?? root
+        try run(["bazel", "build"] + flags + [target], in: workspace, quiet: false)
+        let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: workspace)
         guard let file = files.split(separator: "\n").map(String.init)
             .first(where: { $0.hasSuffix(suffix) && !$0.contains("unsigned") }) else {
             throw CommandFailed(command: "cquery \(target)", status: 1, output: files)
         }
         // cquery's paths are the execution root's (bazel-out/…).
-        let root = try run(["bazel", "info", "execution_root"] + flags, in: self.root)
+        let root = try run(["bazel", "info", "execution_root"] + flags, in: workspace)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return file.hasPrefix("/") ? file : "\(root)/\(file)"
     }

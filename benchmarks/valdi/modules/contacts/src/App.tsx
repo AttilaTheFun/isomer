@@ -12,7 +12,7 @@ import { NavigationPage } from 'valdi_navigation/src/NavigationPage';
 import { NavigationPageComponent } from 'valdi_navigation/src/NavigationPageComponent';
 import { NavigationRoot } from 'valdi_navigation/src/NavigationRoot';
 import { NavigationController } from 'valdi_navigation/src/NavigationController';
-import { begin, changed, contacts, ContactRow, contentReady, detail, suggestions } from './BenchNative';
+import { begin, changed, contacts, ContactRow, contentReady, detail, suggestions } from 'bench_native/src/BenchNative';
 
 interface ListState {
   query: string;
@@ -103,6 +103,12 @@ export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
   }
 }
 
+/**
+ * The app's root component (valdi_application's root_component_path).
+ *
+ * @Component
+ * @ExportModel
+ */
 export class ContactsApp extends StatefulComponent<{}, {}> {
   onRender(): void {
     <NavigationRoot>

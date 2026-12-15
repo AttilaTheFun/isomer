@@ -1,0 +1,7 @@
+bazel-*
+node_modules
+# Copied in by //tools/bench before a build: the bench host (one file for
+# every framework's app, outside this workspace) and the canned database.
+/modules/bench_native/android/BenchHost.kt
+/modules/bench_native/ios/BenchHost.swift
+/data/

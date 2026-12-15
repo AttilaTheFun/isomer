@@ -5,12 +5,18 @@
 
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { changed, contentReady } from './BenchNative';
+import { changed, contentReady } from 'bench_native/src/BenchNative';
 
 interface State {
   count: number;
 }
 
+/**
+ * The app's root component (valdi_application's root_component_path).
+ *
+ * @Component
+ * @ExportModel
+ */
 export class TapCounterApp extends StatefulComponent<{}, State> {
   state: State = { count: 0 };
 
