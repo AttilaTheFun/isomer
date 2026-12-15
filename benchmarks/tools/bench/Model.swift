@@ -19,6 +19,7 @@ enum Framework: String, CaseIterable, Codable {
     case reactNative = "react_native"
     case valdi
     case flutter
+    case kotlinMultiplatform = "kotlin_multiplatform"
 
     var idPart: String { rawValue.replacingOccurrences(of: "_", with: "") }
 
@@ -28,6 +29,7 @@ enum Framework: String, CaseIterable, Codable {
         case .reactNative: "React Native"
         case .valdi: "Valdi"
         case .flutter: "Flutter"
+        case .kotlinMultiplatform: "Kotlin Multiplatform"
         }
     }
 }

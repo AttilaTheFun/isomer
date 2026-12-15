@@ -1,6 +1,7 @@
 # Benchmarks
 
-Isomer beside React Native, Valdi and Flutter, on a phone of each platform:
+Isomer beside React Native, Valdi, Flutter and Kotlin Multiplatform
+(Compose Multiplatform), on a phone of each platform:
 two apps, each written the same way in every framework, measured the same
 way whatever draws them.
 
@@ -37,22 +38,24 @@ Every app links the same small native **bench host** (`host/android`,
 `host/ios`), which records when an input arrives and when the app says the
 change it asked for is ready. The framework's code only reports
 `changed(kind)` (Isomer directly; React Native through a native module;
-Flutter through a method channel; Valdi through a native module); the host
+Flutter through a method channel; Valdi through a native module; Kotlin
+Multiplatform through an interface each platform's app implements); the host
 times it to the start of the first frame after the report, so each
 framework's own way of getting a change to the screen is inside the number.
 
-| Metric | Android (adb, from the host machine) | iOS (XCUITest) |
+| Metric | Android (an instrumentation on the phone, `harness/android_bench`) | iOS (XCUITest, `harness/ios_bench`) |
 | --- | --- | --- |
 | **App size** | the release APK for arm64-v8a | the release .ipa for arm64, and its .app |
 | **Startup** | cold start (`am force-stop`, `am start -W`): to the first content (the host's `reportFullyDrawn`), 10 runs | `XCTApplicationLaunchMetric` to the first content, 10 runs |
 | **Tap** | the counter's button tapped 20 times: touch-up → first frame after the new count | the same, from the host's touch-up |
-| **Scroll** | the contacts list flung 10 times: frames presented for the app's layer (`dumpsys SurfaceFlinger --latency`), share over one refresh interval | `XCTHitchMetric` over the same flings |
-| **Navigation** | a contact opened and closed 10 times: touch-up → first frame of the details (and of the list, back) | the same |
+| **Scroll** | the contacts list flung 10 times: frames presented for the app's buffer layer (`dumpsys SurfaceFlinger --latency`), the share over 1.5 refresh intervals | `XCTHitchMetric` over the same flings (iOS 26 and later; before, UIKit's scrolling signposts, which a framework without a UIScrollView doesn't send) |
+| **Navigation** | the first contact (a tap on its name) opened and closed 10 times: touch-up → first frame of the details (and of the list, back) | the same |
 | **Search** | "ma", "lee", "sar" typed a key at a time: the query reaching the app's code → first frame with the results and suggestions | the same |
 
 Builds: Isomer's apps with `--config=android_release` / `-c opt`; React
 Native with Hermes, its release variant and R8; Flutter `--release`
-(`--split-per-abi` on Android); Valdi's release build. ART compiles every
+(`--split-per-abi` on Android); Valdi's with `-c opt`; Kotlin Multiplatform's
+release variant with R8 and a Release archive. ART compiles every
 app `speed` before it is measured, as the earlier matrix did.
 
 The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
@@ -62,7 +65,7 @@ Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 
 | Path | What |
 | --- | --- |
-| `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `flutter` (each non-Bazel app's README says how it builds) |
+| `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `flutter`, `kotlin_multiplatform` (each non-Bazel app's README says how it builds) |
 | `valdi/` | Valdi's two apps, one Valdi workspace (its own Bazel module), and their native module |
 | `tap_counter/isomer/<platform>/…` | Isomer's earlier counter cells: compiled, wasm, JavaScriptCore, Metal, native, desktop |
 | `contacts/data/` | the canned database |

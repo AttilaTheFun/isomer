@@ -41,6 +41,12 @@ struct Builder {
             try run(["npm", "ci"], in: directory, quiet: false)
             try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
             return try xcodeArchive(workspace: try only(in: "\(directory)/ios", suffix: ".xcworkspace"), in: directory)
+        case (.kotlinMultiplatform, .android):
+            try run(["./gradlew", ":androidApp:assembleRelease"], in: directory, quiet: false)
+            return "\(directory)/androidApp/build/outputs/apk/release/androidApp-release.apk"
+        case (.kotlinMultiplatform, .ios):
+            try run(["xcodegen", "generate", "--spec", "\(directory)/iosApp/project.yml"], in: "\(directory)/iosApp", quiet: false)
+            return try xcodeArchive(project: try only(in: "\(directory)/iosApp", suffix: ".xcodeproj"), in: directory)
         case (.valdi, .android):
             return try bazelOutput("//:\(subject.app.rawValue)_android", flags: ["-c", "opt"], suffix: ".apk", in: directory)
         case (.valdi, .ios):
@@ -61,6 +67,8 @@ struct Builder {
         // (On iOS the BenchHost pod's ContactsData subspec bundles it.)
         case .reactNative: ["\(directory)/android/app/src/main/assets/custom/contacts.sqlite"]
         case .valdi: ["\(directory)/data/contacts.sqlite"]
+        // (On iOS its Xcode project takes contacts/data's by path.)
+        case .kotlinMultiplatform: ["\(directory)/androidApp/src/main/assets/contacts.sqlite"]
         case .isomer: []
         }
         for place in places {
@@ -96,12 +104,13 @@ struct Builder {
         return file.hasPrefix("/") ? file : "\(root)/\(file)"
     }
 
-    /// An Xcode workspace's app archived for Release and exported for
-    /// development (the phone's own team), as an .ipa.
-    private func xcodeArchive(workspace: String, in directory: String) throws -> String {
-        let scheme = URL(fileURLWithPath: workspace).deletingPathExtension().lastPathComponent
+    /// An Xcode workspace's (or project's) app archived for Release and
+    /// exported for development (the phone's own team), as an .ipa.
+    private func xcodeArchive(workspace: String? = nil, project: String? = nil, in directory: String) throws -> String {
+        guard let container = workspace ?? project else { throw CommandFailed(command: "xcodeArchive", status: 1, output: "no project") }
+        let scheme = URL(fileURLWithPath: container).deletingPathExtension().lastPathComponent
         let archive = "\(directory)/build/\(scheme).xcarchive"
-        try run(["xcodebuild", "-workspace", workspace, "-scheme", scheme, "-configuration", "Release",
+        try run(["xcodebuild", workspace != nil ? "-workspace" : "-project", container, "-scheme", scheme, "-configuration", "Release",
                  "-sdk", "iphoneos", "-destination", "generic/platform=iOS", "-archivePath", archive,
                  "-allowProvisioningUpdates", "archive"], in: directory, quiet: false)
         let options = "\(directory)/build/ExportOptions.plist"

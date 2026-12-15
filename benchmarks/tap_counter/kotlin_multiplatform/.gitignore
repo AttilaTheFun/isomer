@@ -1,0 +1,8 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+# Written from iosApp/project.yml by //tools/bench.
+/iosApp/*.xcodeproj/
+# Copied in by //tools/bench: the canned database.
+/androidApp/src/main/assets/
