@@ -4,7 +4,7 @@
 #
 # The site is not built here. It is the `isomer-site.tar.gz` asset of a
 # GitHub release, the Build workflow's alpha job's build of
-# //web/storybook_web_application:isomer_site (in the examples), attached
+# //isomer/web/storybook_web_application:isomer_site (in the examples), attached
 # to the draft release it makes. Compiled output never goes into git.
 #
 # On GitHub's own Ubuntu runner, with curl and tar alone: the asset comes from the
