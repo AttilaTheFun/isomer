@@ -30,7 +30,7 @@ and `--ios-results <directory>` reads the results they downloaded.
 
 ## Results
 
-Measured on the phones attached to the Studio and lent by Nimbus. Medians;
+Measured on lab phones lent by Nimbus. Medians;
 each metric's method is below.
 
 <!-- results -->

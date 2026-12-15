@@ -4,7 +4,7 @@
 // run, and the run's .xcresult comes back: each test prints
 // `BENCH <name> <json>`, and scrolling is the hitch metric's ratio.
 //
-// Through `sw`, Nimbus' CLI, where one is configured for the Studio (a key
+// Through `sw`, Nimbus' CLI, where one is configured for the lab's Nimbus server (a key
 // or a terminal session). Elsewhere (an agent's container) the runner
 // prints the same steps for whoever drives the phone (an agent, through
 // Nimbus' MCP tools), and a second run with --ios-results reads the
