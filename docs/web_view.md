@@ -1,0 +1,93 @@
+# Web views
+
+`WebView` and `WebPage` are the Isomer module's (`import Isomer`), on every
+platform, Apple's included. `WebView(url:)` shows a page. `WebView(_ page:)`
+shows a `WebPage`, WebKit's (iOS 26, macOS 26) in a subset: the same names
+and signatures, so code written against WebKit's builds against Isomer's.
+
+```swift
+import Isomer
+
+struct Browser: View {
+    @State private var page = WebPage()
+
+    var body: some View {
+        NavigationStack {
+            WebView(page)
+                .overlay(alignment: .top) {
+                    if page.isLoading { ProgressView(value: page.estimatedProgress) }
+                }
+                .navigationTitle(page.title)
+                .toolbar {
+                    Button("Back") {
+                        if let item = page.backForwardList.backList.last { page.load(item) }
+                    }
+                    .disabled(page.backForwardList.backList.isEmpty)
+                }
+        }
+        .onAppear { page.load(URLRequest(url: URL(string: "https://swift.org")!)) }
+    }
+}
+```
+
+## What's there
+
+- `WebPage(configuration:)`; `WebPage.Configuration()` (none of its
+  settings yet).
+- State, observable: `url`, `title`, `isLoading`, `estimatedProgress`,
+  `backForwardList` (`backList`, `currentItem`, `forwardList`, and a
+  subscript counting from the current item; each `Item` its `id`, `url`,
+  `initialURL` and `title`).
+- Navigation: `load(_: URLRequest)` (its URL; the method, headers and body
+  are a plain GET's), `load(_: URL?)`, `load(html:baseURL:)`,
+  `load(_: BackForwardList.Item)` (back or forward to it, as many steps as it
+  is from the current item), `reload(fromOrigin:)`, `stopLoading()`. Each
+  `load` and `reload` returns the navigation's events
+  (`startedProvisionalNavigation`, `receivedServerRedirect`, `committed`,
+  `finished`), and throws a `NavigationError` if it fails; the result can be
+  ignored.
+- Not there: a navigation decider, a dialog presenter, `callJavaScript`,
+  snapshots and PDFs, and the rest of WebKit's `WebPage` and `WebView`
+  modifiers.
+
+A page loads once its `WebView` is on screen: a `load` made before then waits
+for it. One `WebView` shows a page at a time, as in WebKit.
+
+## Each platform
+
+| | Loads, reload, stop, back and forward | `isLoading` | `title`, `url` | `estimatedProgress` | Failures |
+|---|---|---|---|---|---|
+| Apple (`WKWebView`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Android (`android.webkit.WebView`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Web (`<iframe>`) | ✅¹ | ✅¹ | same origin only² | 0, then 1 | no³ |
+| Linux, Windows | the first load only | no | no | no | no |
+
+1. The iframe sees a page's loads (its `load` event) but, for a page of
+   another origin, not where the person went inside it. The history is the
+   frame's own record of the loads it saw, and back and forward load that
+   entry's URL again (a new load, not the browser's own history); a link
+   followed inside another origin's page shows as a load of the address
+   last asked for.
+2. A page of the app's own origin, or HTML loaded with `load(html:)`, gives
+   its address and title; another origin's gives neither (`title` stays
+   `""`, `url` is the address asked for).
+3. An iframe fires `load` for a page that didn't load as for one that did;
+   `stopLoading()` ends the navigation with an error.
+
+Linux (WebKitGTK) and Windows (the WebBrowser control) show the page's URL
+as `WebView(url:)` does, and report nothing back.
+
+## How it works
+
+`WebView(_ page:)` is the `webview` host view, as `WebView(url:)` is, with
+parameters: `page` "1", `load` (the request's number; its URL the value, an
+HTML string's in `html`) and `command` (`<number>:<verb>`: `reload`,
+`reloadFromOrigin`, `stop`, `go:<steps>`). The host does what a number it
+hasn't seen asks (except a command it finds as it makes its view) and
+reports the web view's state as the host view's value, a JSON object with
+`event` (`start`, `redirect`, `commit`, `finish`, `fail`), `url`, `title`,
+`progress` and `history`. The hosts: `IsomerPageWebView.kt` (Android, the
+Compose renderer and the GL path), `dom_renderer.js`'s `WebFrame` (the web),
+`TreeHostViews.swift` (Apple's tree renderer); `AppleWebView.swift` is a
+`WKWebView` of its own. tests/renderer/WebPageTests.swift checks the Swift
+side.

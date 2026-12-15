@@ -2486,15 +2486,18 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             }
         }
         "image" -> IsoImage(n.optString("v"), n.optString("v").startsWith("http"), true, m)
-        "webview" -> AndroidView(
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    loadUrl(n.optString("v"))
-                }
-            },
-            modifier = m.fillMaxWidth(),
-        )
+        "webview" -> {
+            // A web view (IsomerPageWebView: a WebPage's loads and commands,
+            // its state reported back as the view's value).
+            val context = LocalContext.current
+            val web = remember { IsomerPageWebView(context) }
+            web.report = { events.send(edit, it) }
+            AndroidView(
+                factory = { web.webView },
+                update = { web.update(n.optString("v"), n.optJSONObject("params")) },
+                modifier = m.fillMaxWidth(),
+            )
+        }
         "video" -> Surface(
             m.fillMaxWidth().clickable { HostServices.openUrl(n.optString("v")) },
             shape = RoundedCornerShape(12.dp),
