@@ -6,3 +6,4 @@ local.properties
 /iosApp/*.xcodeproj/
 # Copied in by //tools/bench: the canned database.
 /androidApp/src/main/assets/
+/iosApp/Info.plist
