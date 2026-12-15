@@ -190,3 +190,28 @@ func checkScenesByID(_ mock: MockRenderer) {
     expect(single.windowTitle == "One", "one window group's title (got \(single.windowTitle))")
     expect(single.sceneRootView(id: "any")?.title == "One", "any id shows the one scene")
 }
+
+/// A root beside another (a scene by key) names its handlers with a prefix
+/// of its own, so a host can route each event to its root, and the same
+/// view in two roots has handlers that never meet.
+@MainActor
+func checkHandlePrefix(_ mock: MockRenderer) {
+    var trees: [RenderNode] = []
+    for _ in 0..<2 {
+        if let tree = drawnByOwnRoot({ TwoRootsScreen(name: "P", model: TwoRootsModel()) }) { trees.append(tree) }
+    }
+    guard trees.count == 2 else {
+        expect(false, "both roots drew a frame")
+        return
+    }
+    let plain = FlatTreeEncoder()
+    _ = plain.encode(root: trees[0])
+    let prefixed = FlatTreeEncoder()
+    prefixed.handlePrefix = "s1_"
+    _ = prefixed.encode(root: trees[1])
+    let plainTaps = plain.handlers.keys.filter { $0.hasSuffix(".tap") }
+    let prefixedTaps = prefixed.handlers.keys.filter { $0.hasSuffix(".tap") }
+    expect(!plainTaps.isEmpty && plainTaps.allSatisfy { $0.hasPrefix("n") }, "the process's root's ids as before (got \(plainTaps))")
+    expect(!prefixedTaps.isEmpty && prefixedTaps.allSatisfy { $0.hasPrefix("s1_n") }, "a scene's ids carry its prefix (got \(prefixedTaps))")
+    expect(Set(plainTaps).isDisjoint(with: prefixedTaps), "the same view's handlers in two roots never meet")
+}

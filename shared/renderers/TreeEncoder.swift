@@ -1449,8 +1449,14 @@ package final class FlatTreeEncoder {
             hash ^= UInt64(byte)
             hash = hash &* 0x0000_0100_0000_01B3
         }
-        return "n" + String(hash, radix: 36)
+        return handlePrefix + "n" + String(hash, radix: 36)
     }
+
+    /// What every handler id this encoder makes starts with: "" for a
+    /// process's one root; a root of its own beside it (a scene by key) has
+    /// its own, so its ids never meet the other's and a host can route an
+    /// event by it.
+    package var handlePrefix = ""
 
     private func greediness(_ node: RenderNode) -> (w: Bool, h: Bool) {
         if let known = greedinessMemo[ObjectIdentifier(node)] { return (known.w, known.h) }
