@@ -2,7 +2,7 @@
 # of the C++/Swift consumer cells (v1 surface: scalars, strings, bytes,
 # structs, throwing).
 
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 load("//swift_ffi/rules:rs_swift_library.bzl", "rs_swift_library")
 
 package(
@@ -21,6 +21,7 @@ rs_swift_library(
     name = "greeter_rust_client",
     module_name = "Greeter",
     swift = "//swift_ffi/examples/shared/greeter",
+    rust_library = rust_library,
 )
 
 rust_binary(

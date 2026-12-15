@@ -184,4 +184,8 @@ own changes, and this page gathers them.
     ```
     ERROR: no such package '@@isomer_frameworks+//platforms': BUILD file not found in directory 'platforms' of external repository @@isomer_frameworks+
     ```
-
+- **`rs_swift_library` takes the caller's `rust_library`** (the rule from
+  your own rules_rust): `rs_swift_library(name = …, swift = …,
+  rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
+  "rust_library")`. It used to load rules_rust itself, which isomer has only
+  as a dev dependency, so it couldn't be loaded from another module at all.
