@@ -882,6 +882,15 @@ package final class FlatTreeEncoder {
             // Its text style, as a Text's: a field's line height is its
             // font's, and a growing field (a composer) is lines of it.
             if let style = node.font.textStyle { out.params = (out.params ?? []) + [("textStyle", style)] }
+            // A font the app chose (`.font(.system(size: 13, design:
+            // .monospaced))` on a code editor): hosts with a field font of
+            // their own (Compose's) draw the app's instead, in its design.
+            if !node.fontAuto {
+                out.params = (out.params ?? []) + [("appFont", "1")]
+                if node.font.design == .serif { out.params = (out.params ?? []) + [("design", "serif")] }
+                if node.font.design == .rounded { out.params = (out.params ?? []) + [("design", "rounded")] }
+                if let family = node.font.family { out.params = (out.params ?? []) + [("family", family)] }
+            }
         default:
             break
         }
