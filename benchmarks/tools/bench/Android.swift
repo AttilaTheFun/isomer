@@ -39,7 +39,7 @@ struct AndroidBench {
 
     func measure(_ measurement: inout Measurement) throws {
         let output = try adb.shell(
-            "am instrument -w -e package \(package) -e app \(subject.app.rawValue) "
+            "am instrument -w -e package \(package) -e app \(subject.app.rawValue) -e class dev.isomer.bench.harness.BenchScenarios "
                 + "dev.isomer.bench.harness/androidx.test.runner.AndroidJUnitRunner")
         guard output.contains("OK (") else { throw CommandFailed(command: "am instrument \(package)", status: 1, output: output) }
         let json = try adb.call(["exec-out", "cat", "/sdcard/Android/media/dev.isomer.bench.harness/\(package).json"])

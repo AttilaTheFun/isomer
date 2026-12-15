@@ -4,6 +4,7 @@
      test on the phone itself, so one adb call runs a whole app's scenarios:
 
        adb shell am instrument -w -e package dev.isomer.bench.contacts.flutter -e app contacts \
+         -e class dev.isomer.bench.harness.BenchScenarios \
          dev.isomer.bench.harness/androidx.test.runner.AndroidJUnitRunner
        adb exec-out cat /sdcard/Android/media/dev.isomer.bench.harness/dev.isomer.bench.contacts.flutter.json
 -->
