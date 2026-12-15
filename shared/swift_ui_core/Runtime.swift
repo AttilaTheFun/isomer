@@ -598,9 +598,26 @@ package final class Runtime {
         // the app runs (first kept outside a frame's build: `unmanaged`).
         var app = app
         _connectDynamicProperties(of: &app, path: "app", storage: storage, env: EnvironmentValues())
-        let scene = primitiveScene(app.body, path: "app")
+        let scenes = primitiveScenes(app.body, path: "app")
+        guard let scene = scenes.first else { return }
         windowTitle = scene.windowTitle
         makeRootView = { scene.makeRootView() }
+        sceneRootViews = [:]
+        for other in scenes {
+            guard let id = other.sceneID, sceneRootViews[id] == nil else { continue }
+            sceneRootViews[id] = (other.windowTitle, { other.makeRootView() })
+        }
+    }
+
+    /// The app's scenes by id (`WindowGroup(id:)`): their window titles and
+    /// root views, for a root of their own to show.
+    private var sceneRootViews: [String: (title: String, make: () -> any View)] = [:]
+
+    /// What a root shows for the scene `id`: the window group with that id,
+    /// else the app's first (the same app again, a scene of its own).
+    package func sceneRootView(id: String) -> (title: String, make: () -> any View)? {
+        if let scene = sceneRootViews[id] { return scene }
+        return makeRootView.map { (windowTitle, $0) }
     }
 
     /// Host an arbitrary root view (for incremental adoption: embedding a
