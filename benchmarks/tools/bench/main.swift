@@ -45,22 +45,10 @@ struct BenchCommand: ParsableCommand {
                     if !sizeOnly {
                         switch platform {
                         case .android:
-                            let bench = AndroidBench(adb: Adb(serial: serial), subject: subject)
+                            let bench = AndroidBench(adb: Adb(serial: serial), subject: subject, harness: try harnessAPK(builder))
                             results.device = bench.adb.model
                             try bench.install(artifact)
-                            measurement.startupMs = try bench.startups(10)
-                            switch app {
-                            case .tapCounter:
-                                measurement.tapMs = try bench.taps()
-                            case .contacts:
-                                let navigation = try bench.navigation()
-                                measurement.openMs = navigation.open
-                                measurement.backMs = navigation.back
-                                measurement.searchMs = try bench.searches()
-                                let scroll = try bench.scrolling()
-                                measurement.scrollJank = scroll.jank
-                                measurement.scrollFrames = scroll.frames
-                            }
+                            try bench.measure(&measurement)
                         case .ios:
                             guard let udid else { throw ValidationError("--udid: the iPhone's") }
                             let bench = IOSBench(root: root, udid: udid, subject: subject)
@@ -77,6 +65,11 @@ struct BenchCommand: ParsableCommand {
             }
         }
         try Report(root: root).write()
+    }
+
+    /// The Android harness, built once.
+    private func harnessAPK(_ builder: Builder) throws -> String {
+        try builder.bazelOutput("//harness/android_bench:android_bench", flags: [], suffix: ".apk")
     }
 
     private func parse<T: RawRepresentable>(_ type: T.Type, _ value: String, _ option: String) throws -> T where T.RawValue == String {

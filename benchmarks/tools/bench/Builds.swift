@@ -45,7 +45,7 @@ struct Builder {
     }
 
     /// A Bazel target's output with `suffix`, built with `flags`.
-    private func bazelOutput(_ target: String, flags: [String], suffix: String) throws -> String {
+    func bazelOutput(_ target: String, flags: [String], suffix: String) throws -> String {
         try run(["bazel", "build"] + flags + [target], in: root, quiet: false)
         let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: root)
         guard let file = files.split(separator: "\n").map(String.init).first(where: { $0.hasSuffix(suffix) }) else {
