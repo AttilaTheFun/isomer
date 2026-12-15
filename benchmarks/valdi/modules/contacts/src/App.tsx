@@ -48,7 +48,7 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
         margin={8}
         marginLeft={16}
         marginRight={16}
-        padding={10}
+        height={40}
         borderRadius={8}
         border="1 solid #ccc"
         onChange={event => this.search(event.text)}
