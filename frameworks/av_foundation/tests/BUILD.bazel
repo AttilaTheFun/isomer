@@ -1,0 +1,13 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# AVFoundation's audio input over a microphone the test installs: no
+# microphone, formats and buffers, the converter, the engine's taps, use off
+# the main thread, the session's focus and the permission.
+swift_test(
+    name = "av_foundation_test",
+    srcs = ["AVFoundationTests.swift"],
+    deps = [
+        "//frameworks/av_foundation",
+        "//shared/isomer_av_foundation",
+    ],
+)
