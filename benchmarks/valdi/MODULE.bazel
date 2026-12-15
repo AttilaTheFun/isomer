@@ -243,3 +243,5 @@ register_toolchains("@rust_toolchains//:all")
 # The bench host's iOS half is Swift (host/ios/BenchHost.swift, copied in by
 # //tools/bench), built here with Valdi's rules_swift.
 bazel_dep(name = "rules_swift", version = "3.1.2", repo_name = "build_bazel_rules_swift")
+# The native module's iOS half is iOS only (@platforms//os:ios).
+bazel_dep(name = "platforms", version = "0.0.10")
