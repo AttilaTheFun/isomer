@@ -39,6 +39,7 @@ let places: [Place] = [
     // Their dependencies on each other, and the examples' on them.
     Place(file: "MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android", version = "([^"]+)""#),
     Place(file: "MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android_maven", version = "([^"]+)""#),
+    Place(file: "MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_frameworks", version = "([^"]+)""#),
     Place(file: "android/module/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),
     Place(file: "android/maven_module/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),
     Place(file: "apple/module/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),

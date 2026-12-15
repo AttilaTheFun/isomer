@@ -83,7 +83,10 @@ Every platform Isomer builds for carries the constraint
 `@isomer//platforms:isomer`. An app that builds the same libraries for its
 own platforms too (an existing Android app's NDK build beside its embedded
 Swift) tells the two apart with `select` on
-`@isomer//platforms:is_isomer`, rather than by a platform's label.
+`@isomer//platforms:is_isomer`, rather than by a platform's label. A module
+that doesn't depend on isomer selects on the same constraint through
+isomer_frameworks, which depends on nothing of isomer's:
+`@isomer_frameworks//platforms:is_isomer` (docs/platform_modules.md).
 
 
 ### Modules: `SwiftUI` and `Isomer`
@@ -1655,6 +1658,7 @@ isomer_android_aar(
     fonts = ["//fonts"],
     resources = glob(["Resources/**"]),
     extra_native_libs = ["@host//native:prebuilt"],  # optional: more of jni/
+    location = "fine",                # optional: CoreLocation's permissions
     tags = ["manual"],                # and testonly, target_compatible_with, …
 )
 ```
