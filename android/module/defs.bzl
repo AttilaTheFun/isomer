@@ -570,6 +570,10 @@ def _location_permissions(location, location_background):
         permissions.append("android.permission.ACCESS_BACKGROUND_LOCATION")
     return permissions
 
+def _microphone_permissions(microphone):
+    """AVFoundation's: the microphone where `microphone` asks for it."""
+    return ["android.permission.RECORD_AUDIO"] if microphone else []
+
 def _without(deps, own):
     """`deps` less the labels in `own`: an app that lists one of the
     macro's own (Isomer's AndroidX flag, say) would otherwise make Bazel
@@ -752,6 +756,7 @@ def isomer_android_app(
         permissions = [],
         location = None,
         location_background = False,
+        microphone = False,
         queries_packages = [],
         queries_intents = [],
         uses_cleartext_traffic = False,
@@ -800,7 +805,9 @@ def isomer_android_app(
     `desiredAccuracy` of a kilometer or more); without it location is
     restricted on the device. `location_background = True` adds
     ACCESS_BACKGROUND_LOCATION too, which nothing adds on its own (it needs
-    `location`). `uses_cleartext_traffic = True` opts the app into
+    `location`). `microphone = True` declares RECORD_AUDIO, what
+    AVFoundation's microphone (@isomer//:av_foundation) needs; without it
+    the microphone is denied. `uses_cleartext_traffic = True` opts the app into
     plain-HTTP and ws: peers (targetSdk 34 blocks cleartext by default; the
     runtime's WebSocket client keeps the same policy). `version_name` ("1.2")
     and `version_code` (an integer that only grows) are the manifest's
@@ -945,7 +952,8 @@ def isomer_android_app(
             "\n            </intent-filter>"
         )
     # CoreLocation's: only what `location` names; background never unless asked.
-    location_permissions = _location_permissions(location, location_background)
+    # AVFoundation's: the microphone where `microphone` asks for it.
+    location_permissions = _location_permissions(location, location_background) + _microphone_permissions(microphone)
     permissions = permissions + [p for p in location_permissions if p not in permissions]
 
     # The template declares the network's two (manifest.xml.tpl).
@@ -1254,6 +1262,7 @@ def isomer_android_aar(
         shared_platform = None,
         location = None,
         location_background = False,
+        microphone = False,
         tags = [],
         testonly = False,
         target_compatible_with = None,
@@ -1317,9 +1326,10 @@ def isomer_android_aar(
     in jni/<abi>/ and links the app's library against it, for a prebuilt
     library linked against the platform in `extra_native_libs`.
 
-    `location` and `location_background` are `isomer_android_app`'s: the
-    permissions CoreLocation (@isomer//:core_location) needs go into the
-    library's manifest, which the host's build merges into its own (a
+    `location`, `location_background` and `microphone` are
+    `isomer_android_app`'s: the permissions CoreLocation
+    (@isomer//:core_location) and AVFoundation (@isomer//:av_foundation) need
+    go into the library's manifest, which the host's build merges into its own (a
     Gradle host's does; a Bazel android_binary's own manifest declares
     them, as `isomer_android_library`'s says).
 
@@ -1363,9 +1373,9 @@ def isomer_android_aar(
             "{MIN_SDK}": str(min_sdk_version),
             "{PROCESS_ATTR}": ('\n            android:process="%s"' % process) if process else "",
             "{PROCESS_NOTE}": (" It runs in its own process, %s." % process) if process else "",
-            "{LOCATION_PERMISSIONS}": "".join([
+            "{FRAMEWORK_PERMISSIONS}": "".join([
                 '\n    <uses-permission android:name="%s" />' % permission
-                for permission in _location_permissions(location, location_background)
+                for permission in _location_permissions(location, location_background) + _microphone_permissions(microphone)
             ]),
         },
         tags = ["manual"],
