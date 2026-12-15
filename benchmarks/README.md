@@ -16,12 +16,17 @@ This is a Bazel module of its own (as `examples/` is), taking isomer by
 
     cd benchmarks
     bazel run //tools/bench -- --platform android --app contacts --framework all
-    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer
+    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer --iphone <name> --team <team id>
 
 The runner builds each app optimized (each framework's own release build),
-installs it on the phone Nimbus lends (`--device` names a lease; without
-one it leases), measures, and writes `results/<platform>.json` and the
-table below.
+installs it on the phone Nimbus lends, measures, and writes
+`results/<platform>.json` and the table below. Android goes through adb
+(`--serial`, the phone attached by default). The iPhone goes through
+Nimbus' CLI, `sw`, where one is configured: the phone leased by its name
+in Device Utility, each app's .ipa and its own zip of the XCUITest bundle
+uploaded, the tests run there, the .xcresult read back. Without `sw` (an
+agent's container) the runner prints those steps for Nimbus' MCP tools,
+and `--ios-results <directory>` reads the results they downloaded.
 
 ## Results
 
