@@ -1,0 +1,4 @@
+# The canned database, copied in from ../../contacts/data by //tools/bench
+# before a build (this workspace can't take it by label from the benchmarks
+# module).
+exports_files(["contacts.sqlite"])

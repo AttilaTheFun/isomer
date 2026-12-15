@@ -4,4 +4,4 @@ node_modules
 # every framework's app, outside this workspace) and the canned database.
 /modules/bench_native/android/BenchHost.kt
 /modules/bench_native/ios/BenchHost.swift
-/data/
+/data/contacts.sqlite

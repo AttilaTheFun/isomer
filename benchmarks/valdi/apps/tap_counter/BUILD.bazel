@@ -1,0 +1,14 @@
+load("@valdi//bzl/valdi:valdi_application.bzl", "valdi_application")
+
+# The tap counter in Valdi (benchmarks/README.md), with the ids the other
+# frameworks' apps follow.
+valdi_application(
+    name = "tap_counter",
+    android_package = "dev.isomer.bench.tapcounter.valdi",
+    ios_bundle_id = "dev.isomer.bench.tapcounter.valdi",
+    ios_families = ["iphone"],
+    root_component_path = "TapCounterApp@tap_counter/src/App",
+    title = "Tap Counter",
+    version = "1.0.0",
+    deps = ["//modules/tap_counter"],
+)

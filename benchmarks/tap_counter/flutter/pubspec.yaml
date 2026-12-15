@@ -52,6 +52,10 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # The iOS app links the bench host as a CocoaPods pod (ios/Podfile), so
+  # its plugins come through CocoaPods too, not Swift Package Manager.
+  config:
+    enable-swift-package-manager: false
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
