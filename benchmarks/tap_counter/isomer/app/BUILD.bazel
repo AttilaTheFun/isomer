@@ -1,0 +1,82 @@
+load("@build_bazel_rules_apple//apple:apple.bzl", "local_provisioning_profile")
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@rules_xcodeproj//xcodeproj:defs.bzl", "xcode_provisioning_profile")
+load("@isomer_android//:defs.bzl", "isomer_android_app")
+load("@isomer_signing//:signing.bzl", "TEAM_ID")
+
+# The tap counter, Isomer's (TapCounter.swift), for the cross-framework
+# benchmark (benchmarks/README.md): on Android its Swift compiled under the
+# Jetpack Compose renderer, on the iPhone against Apple's SwiftUI. Both tell
+# the bench host (//host) what they do.
+
+swift_library(
+    name = "android_swift",
+    srcs = [
+        "TapCounter.swift",
+        "//host/isomer:android_signals_srcs",
+        "//host/isomer:signals_srcs",
+    ],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "TapCounterBench",
+    tags = ["manual"],
+    deps = [
+        "@isomer//android/libraries/swift_ui",
+        "@isomer//android/libraries/swift_ui:isomer",
+        "@isomer//swift_ffi/swift_ffi",
+    ],
+)
+
+isomer_android_app(
+    name = "tap_counter_android",
+    default_renderer = "jetpackCompose",
+    label = "Tap Counter (Isomer)",
+    package = "dev.isomer.bench.tapcounter.isomer",
+    services_installer = "dev.isomer.bench.BenchSignalsInstaller.install(this)",
+    services_kt = "//host/isomer:android_kotlin",
+    swift_library = ":android_swift",
+    visibility = ["//visibility:public"],
+)
+
+swift_library(
+    name = "ios_swift",
+    srcs = [
+        "TapCounter.swift",
+        "//host/isomer:apple_signals_srcs",
+        "//host/isomer:signals_srcs",
+    ],
+    module_name = "TapCounterBench",
+    tags = ["manual"],
+    deps = [
+        "//host/ios:bench_host",
+        "@isomer//apple/libraries/swift_ui",
+        "@isomer//apple/libraries/swift_ui:isomer",
+        "@isomer//swift_ffi/swift_ffi",
+    ],
+)
+
+local_provisioning_profile(
+    name = "_xcode_managed_profile",
+    profile_name = "iOS Team Provisioning Profile: *",
+    tags = ["manual"],
+    team_id = TEAM_ID,
+)
+
+xcode_provisioning_profile(
+    name = "_development_profile",
+    managed_by_xcode = True,
+    provisioning_profile = ":_xcode_managed_profile",
+    tags = ["manual"],
+)
+
+ios_application(
+    name = "tap_counter_ios",
+    bundle_id = "dev.isomer.bench.tapcounter.isomer",
+    families = ["iphone"],
+    infoplists = ["//host/ios:Info.plist"],
+    minimum_os_version = "17.0",
+    provisioning_profile = ":_development_profile",
+    visibility = ["//visibility:public"],
+    deps = [":ios_swift"],
+)

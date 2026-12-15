@@ -1,0 +1,9 @@
+# The Android bench host (BenchHost.kt), for the Bazel-built apps' Kotlin;
+# the other frameworks' Gradle projects take the same file by path.
+exports_files(["BenchHost.kt"])
+
+filegroup(
+    name = "srcs",
+    srcs = ["BenchHost.kt"],
+    visibility = ["//visibility:public"],
+)

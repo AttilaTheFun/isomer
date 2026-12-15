@@ -1,0 +1,8 @@
+# The contacts app's canned database: 1000 contacts, written by
+# //tools/contacts_db from a fixed seed (the same bytes at every run) and
+# checked in, which every framework's contacts app bundles and opens
+# read-only.
+exports_files(
+    ["contacts.sqlite"],
+    visibility = ["//visibility:public"],
+)
