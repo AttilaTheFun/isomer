@@ -36,6 +36,14 @@ final class BenchUITests: XCTestCase {
         return found
     }
 
+    /// The search field: a text field where the framework exposes one, else
+    /// whatever carries its "search" identifier (Compose's own text input).
+    /// Typing goes to the app, which hands it to the field the tap focused.
+    private func searchField(_ app: XCUIApplication) -> XCUIElement {
+        let field = app.textFields.firstMatch
+        return field.waitForExistence(timeout: 5) ? field : app.descendants(matching: .any)["search"].firstMatch
+    }
+
     private func launched() -> XCUIApplication {
         let app = application()
         app.terminate()
@@ -80,7 +88,7 @@ final class BenchUITests: XCTestCase {
     /// A contact opened and closed, 10 times.
     func testNavigation() {
         let app = launched()
-        let search = app.textFields.firstMatch
+        let search = searchField(app)
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         // The first row: just below the search field, whatever each
         // framework's row height.
@@ -107,7 +115,7 @@ final class BenchUITests: XCTestCase {
     /// Queries typed a key at a time.
     func testSearch() {
         let app = launched()
-        let search = app.textFields.firstMatch
+        let search = searchField(app)
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         // The field takes focus as the framework handles the tap.
@@ -115,12 +123,12 @@ final class BenchUITests: XCTestCase {
         var typed = 0
         for query in ["ma", "lee", "sar"] {
             for character in query {
-                search.typeText(String(character))
+                app.typeText(String(character))
                 typed += 1
                 Thread.sleep(forTimeInterval: 0.6)
             }
             for _ in query {
-                search.typeText(XCUIKeyboardKey.delete.rawValue)
+                app.typeText(XCUIKeyboardKey.delete.rawValue)
                 Thread.sleep(forTimeInterval: 0.6)
             }
         }
