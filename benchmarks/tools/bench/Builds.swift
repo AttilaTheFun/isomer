@@ -109,8 +109,8 @@ struct Builder {
     /// A Bazel target's output with `suffix`, built with `flags` in `workspace` (this module's by default).
     func bazelOutput(_ target: String, flags: [String], suffix: String, in workspace: String? = nil) throws -> String {
         let workspace = workspace ?? root
-        // Its own Bazel (its .bazelversion): under `bazel run`, bazelisk would
-        // otherwise take this module's (Valdi's workspace pins an 8.x).
+        // Its own Bazel (its .bazelversion; Valdi's workspace pins an 8.x),
+        // through bazelisk (useBazeliskForBazel).
         let version = (try? String(contentsOfFile: "\(workspace)/.bazelversion", encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let environment = version.map { ["USE_BAZEL_VERSION": $0] } ?? [:]

@@ -45,3 +45,14 @@ func log(_ line: String) {
 func sleep(seconds: Double) {
     Thread.sleep(forTimeInterval: seconds)
 }
+
+/// `bazel` as bazelisk again for the commands the runner runs: under `bazel
+/// run`, bazelisk puts the Bazel it chose for this module first on PATH (its
+/// downloads/…/bin), so another workspace (Valdi's, which pins an 8.x)
+/// would be built by this module's Bazel, not its own.
+func useBazeliskForBazel() {
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    let kept = path.split(separator: ":").filter { !$0.contains("/bazelisk/downloads/") }
+    setenv("PATH", kept.joined(separator: ":"), 1)
+    unsetenv("BAZELISK_SKIP_WRAPPER")
+}

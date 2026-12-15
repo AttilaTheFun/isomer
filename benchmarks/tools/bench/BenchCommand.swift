@@ -26,6 +26,7 @@ struct BenchCommand: ParsableCommand {
     @Flag(help: "Only write the README's table from results/.") var report = false
 
     func run() throws {
+        useBazeliskForBazel()
         let root = ProcessInfo.processInfo.environment["BUILD_WORKSPACE_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
         if report {
             try Report(root: root).write()
