@@ -1,0 +1,3 @@
+# The benchmark's two Valdi apps are apps/tap_counter and apps/contacts (one
+# valdi_application a package: each writes its own main_ios.m and
+# Info.plist).

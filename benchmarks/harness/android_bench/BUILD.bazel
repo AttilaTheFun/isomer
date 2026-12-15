@@ -1,0 +1,29 @@
+load("@rules_android//rules:rules.bzl", "android_binary")
+load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
+
+# The cross-framework benchmark's Android harness (BenchScenarios.kt): an
+# instrumentation APK that runs one app's scenarios on the phone itself, so a
+# leased phone (one adb call at a time) or one on the desk run the same. See
+# AndroidManifest.xml for the adb lines; //tools/bench drives it.
+
+kt_android_library(
+    name = "scenarios",
+    srcs = glob(["kotlin/**/*.kt"]),
+    custom_package = "dev.isomer.bench.harness",
+    manifest = "AndroidManifest.xml",
+    tags = ["manual"],
+    deps = [
+        "@benchmarks_maven//:androidx_test_ext_junit",
+        "@benchmarks_maven//:androidx_test_runner",
+        "@benchmarks_maven//:androidx_test_uiautomator_uiautomator",
+        "@benchmarks_maven//:junit_junit",
+    ],
+)
+
+android_binary(
+    name = "android_bench",
+    manifest = "AndroidManifest.xml",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":scenarios"],
+)

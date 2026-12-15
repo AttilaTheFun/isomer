@@ -1,0 +1,71 @@
+load("@isomer_signing//:signing.bzl", "TEAM_ID")
+
+package(default_visibility = ["//visibility:public"])
+
+# The benchmark's device builds for CI to sign (--config=ci_device,
+# .bazelrc), as examples' tools/ci_device: built ad hoc
+# (--ios_signing_cert_name=-) with this placeholder profile, which CI's
+# `bench-sign` job (build_tools' `sign apple --ipa-kind development`)
+# replaces, with the signature, by the team's development profile for the
+# lab's iPhone. Nothing of the team's is needed to build.
+config_setting(
+    name = "ci_device",
+    constraint_values = ["@apple_support//constraints:device"],
+    values = {"ios_signing_cert_name": "-"},
+)
+
+genrule(
+    name = "ci_placeholder_profile",
+    outs = ["ci_placeholder.mobileprovision"],
+    cmd = """cat > $@ <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AppIDName</key>
+	<string>Benchmarks (CI placeholder)</string>
+	<key>ApplicationIdentifierPrefix</key>
+	<array>
+		<string>{team}</string>
+	</array>
+	<key>CreationDate</key>
+	<date>2026-01-01T00:00:00Z</date>
+	<key>DeveloperCertificates</key>
+	<array>
+	</array>
+	<key>Entitlements</key>
+	<dict>
+		<key>application-identifier</key>
+		<string>{team}.*</string>
+		<key>com.apple.developer.team-identifier</key>
+		<string>{team}</string>
+		<key>get-task-allow</key>
+		<true/>
+	</dict>
+	<key>ExpirationDate</key>
+	<date>2036-01-01T00:00:00Z</date>
+	<key>Name</key>
+	<string>Benchmarks CI placeholder</string>
+	<key>Platform</key>
+	<array>
+		<string>iOS</string>
+	</array>
+	<key>ProvisionedDevices</key>
+	<array>
+	</array>
+	<key>TeamIdentifier</key>
+	<array>
+		<string>{team}</string>
+	</array>
+	<key>TeamName</key>
+	<string>CI placeholder</string>
+	<key>TimeToLive</key>
+	<integer>3652</integer>
+	<key>UUID</key>
+	<string>00000000-0000-4000-8000-0000000000b3</string>
+	<key>Version</key>
+	<integer>1</integer>
+</dict>
+</plist>
+EOF""".format(team = TEAM_ID),
+)

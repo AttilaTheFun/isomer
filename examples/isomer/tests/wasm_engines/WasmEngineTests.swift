@@ -4,7 +4,7 @@
 // what "pluggable" means operationally; a new engine passes this suite or it
 // isn't an engine. Timing is printed (startup / tap medians) for a rough
 // cross-engine comparison; treat it as a smell test, not a benchmark (see
-// docs/benchmarks.md for methodology-grade numbers). And every engine's
+// benchmarks/README.md for methodology-grade numbers). And every engine's
 // patches are the same, byte for byte: the headless side doesn't depend on
 // the engine running it.
 

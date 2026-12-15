@@ -11,7 +11,7 @@ Android has **two pluggable renderers** — the Jetpack **Compose** interpreter
 runtimes** (compiled Swift `.so`, or a wasm reactor under WasmKit); the GPU
 renderer draws compiled Swift (its wasm cell, `WasmGpuView` over WAMR, went
 with WAMR in 0.38). See
-[docs/benchmarks.md](../docs/benchmarks.md) for the measured matrix.
+[benchmarks/README.md](../benchmarks/README.md) for the measured matrix.
 
 ## Example apps (the full 7-tab catalog)
 
@@ -34,7 +34,7 @@ adb shell am start -S -n com.LoganShire.Storybook/.MainActivity --es renderer op
 ## Benchmark cells (the minimal "Tap me" counter)
 
 The behavior-identical counter cells behind the numbers in
-[docs/benchmarks.md](../docs/benchmarks.md) (the RN/Valdi twins live in their
+[benchmarks/README.md](../benchmarks/README.md) (the RN/Valdi twins live in their
 own repos — see that doc). Build these with `--config=release`.
 
 | Cell | `bazel run` target | Launch variants (`adb shell am start …`) |
@@ -45,7 +45,7 @@ own repos — see that doc). Build these with `--config=release`.
 
 Benchmark protocol (uniform ART state, realistic presses, the frame-accurate
 `[content-frame]` startup signal) is documented in
-[docs/benchmarks.md](../docs/benchmarks.md#android) — in particular, force
+[benchmarks/README.md](../benchmarks/README.md#android) — in particular, force
 `cmd package compile -m speed -f <pkg>` on every app before measuring.
 
 ## Configs
