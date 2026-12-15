@@ -698,6 +698,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDragPrediction()
     checkBackButtonHidden(mock)
     checkToolbarVisibility(mock)
+    checkGeometryReaderPlacement(mock)
     checkNavigationLevelKeys(mock)
     checkPathInFrame(mock)
     checkGesturePriorities(mock)
@@ -935,6 +936,26 @@ func checkNavigationLevelKeys(_ previous: MockRenderer) {
     expect(keys([1]) == one, "the same path, the same keys")
     let deeper = keys([1, 3])
     expect(deeper.count == 3 && Array(deeper.prefix(2)) == one, "a deeper level keeps the keys above it (got \(deeper))")
+}
+
+// MARK: A GeometryReader's content at its top leading corner
+
+struct GeometryPlacementScreen: View {
+    var body: some View {
+        GeometryReader { proxy in
+            Text("Empty").frame(height: proxy.size.height * 0.8)
+        }
+    }
+}
+
+@MainActor
+func checkGeometryReaderPlacement(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { GeometryPlacementScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let readers = flatNodes(lastFlatTree(mock)) { param($0, "geo") != nil }
+    expect(readers.count == 1, "one reader (got \(readers.count))")
+    expect(readers.first.map { $0.alignH == .start && $0.alignV == .start } == true,
+           "a host places the reader's content at its top leading corner, as SwiftUI does")
 }
 
 // MARK: toolbarVisibility
