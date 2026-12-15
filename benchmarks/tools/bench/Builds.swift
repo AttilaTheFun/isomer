@@ -52,8 +52,11 @@ struct Builder {
             try run(["xcodegen", "generate", "--spec", "\(directory)/iosApp/project.yml"], in: "\(directory)/iosApp", quiet: false)
             return try xcodeArchive(project: try only(in: "\(directory)/iosApp", suffix: ".xcodeproj"), in: directory)
         case (.valdi, .android):
+            // Valdi's CLI's flags for an arm64 phone (its constants.ts).
             return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_android",
-                                   flags: ["-c", "opt", "--android_platforms=@snap_platforms//os:android_arm64"], suffix: ".apk", in: directory)
+                                   flags: ["-c", "opt", "--copt=-DANDROID_WITH_JNI", "--repo_env=VALDI_PLATFORM_DEPENDENCIES=android",
+                                           "--define", "client_repo_arm64=true", "--android_platforms=@snap_platforms//os:android_arm64"],
+                                   suffix: ".apk", in: directory)
         case (.valdi, .ios):
             return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_ios", flags: ["-c", "opt", "--ios_multi_cpus=arm64"],
                                    suffix: ".ipa", in: directory)
