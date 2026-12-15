@@ -211,6 +211,14 @@ git_override(
     patches = ["//third_party/isomer:isomer.patch"],
     patch_strip = 1,
 )
+# Since 0.69 isomer depends on isomer_frameworks (its platform constraint):
+# the same commit, from its directory (docs/upgrading.md, 0.68 to 0.69).
+git_override(
+    module_name = "isomer_frameworks",
+    remote = "…",
+    commit = "…",
+    strip_prefix = "frameworks/module",
+)
 ```
 
 The package's patches apply before Isomer's own `patch_cmds` (which take its
