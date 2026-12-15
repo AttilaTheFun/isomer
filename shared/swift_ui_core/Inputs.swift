@@ -47,6 +47,7 @@ extension TextField: _PrimitiveView {
         let node = RenderNode(kind: .textField(placeholder: placeholder))
         node.identityPath = ctx.path
         node.font = ctx.env.font
+        node.fontAuto = !ctx.env.fontSet
         node.opacity = ctx.env.opacity
         // SwiftUI text fields expand to the width their container offers
         // (the classic composer `HStack { TextField; Button }` gives the
@@ -143,6 +144,7 @@ extension TextEditor: _PrimitiveView {
         let node = RenderNode(kind: .textField(placeholder: ""))
         node.identityPath = ctx.path
         node.font = ctx.env.font
+        node.fontAuto = !ctx.env.fontSet
         node.opacity = ctx.env.opacity
         node.expandsWidth = true
         node.expandsHeight = true
