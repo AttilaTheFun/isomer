@@ -30,7 +30,12 @@ local_provisioning_profile(
 ios_ui_test(
     name = "bench_ui_tests",
     minimum_os_version = "17.0",
-    provisioning_profile = ":_xcode_managed_profile",
+    # A phone's build is signed with the team's profile; the simulator's
+    # needs none.
+    provisioning_profile = select({
+        "@apple_support//constraints:device": ":_xcode_managed_profile",
+        "//conditions:default": None,
+    }),
     runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_xctestrun_ordered_runner",
     tags = ["manual"],
     test_host = "//tap_counter/isomer:tap_counter_ios",

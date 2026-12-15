@@ -121,12 +121,21 @@ final class BenchUITests: XCTestCase {
         report("search", values(app, "search", count: typed * 2, timeout: 15))
     }
 
-    /// The list flung 10 times, under XCTHitchMetric.
+    /// The list flung 10 times, under XCTHitchMetric (iOS 26 and later).
+    /// Before iOS 26 (the iPhone XS's iOS 18) the nearest is UIKit's
+    /// scrolling signposts, which only a UIScrollView sends: Flutter, which
+    /// scrolls in its own view, reports nothing there.
     func testScroll() {
         let app = launched()
         let options = XCTMeasureOptions()
         options.iterationCount = 5
-        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
+        let metric: XCTMetric
+        if #available(iOS 26.0, *) {
+            metric = XCTHitchMetric(application: app)
+        } else {
+            metric = XCTOSSignpostMetric.scrollingAndDecelerationMetric
+        }
+        measure(metrics: [metric], options: options) {
             for index in 0..<10 {
                 if index % 2 == 0 { app.swipeUp(velocity: .fast) } else { app.swipeDown(velocity: .fast) }
             }

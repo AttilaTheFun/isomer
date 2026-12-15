@@ -18,6 +18,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
+import java.util.regex.Pattern
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
@@ -48,9 +49,7 @@ class BenchScenarios {
             results.put("scrollJank", jank)
             results.put("scrollFrames", frames)
         }
-        val folder = instrumentation.targetContext.externalMediaDirs.first()
-        folder.mkdirs()
-        File(folder, "$pkg.json").writeText(results.toString(2))
+        File(folder(), "$pkg.json").writeText(results.toString(2))
     }
 
     // MARK: The scenarios
@@ -79,7 +78,7 @@ class BenchScenarios {
 
     private fun taps(count: Int): List<Double> {
         launch()
-        val button = find(By.text("Tap me"))
+        val button = findLabeled("Tap me")
         val x = button.visibleCenter.x
         val y = button.visibleCenter.y
         shell("logcat -c")
@@ -92,12 +91,15 @@ class BenchScenarios {
 
     private fun navigation(count: Int): Pair<List<Double>, List<Double>> {
         launch()
-        // The first row: just below the search field (no suggestions while
-        // it is empty), whatever each framework's row height.
+        // The first row's name, the topmost label below the search field (no
+        // suggestions while it is empty): a tap on the label itself, so a
+        // framework whose row takes taps only on its content is measured too.
         val field = find(By.clazz("android.widget.EditText")).visibleBounds
-        val density = instrumentation.targetContext.resources.displayMetrics.density
-        val x = field.centerX()
-        val y = field.bottom + (40 * density).toInt()
+        val labels = device.findObjects(By.text(Pattern.compile("(?s).+"))) + device.findObjects(By.desc(Pattern.compile("(?s).+")))
+        val name = labels.map { it.visibleBounds }.filter { it.top >= field.bottom }.minByOrNull { it.top }
+            ?: error("no row below the search field")
+        val x = name.centerX()
+        val y = name.centerY()
         shell("logcat -c")
         repeat(count) {
             device.click(x, y)
@@ -131,25 +133,30 @@ class BenchScenarios {
     }
 
     /** The list flung [count] times: the share of the frames SurfaceFlinger
-     *  presented for the app's layer that took longer than 1.5 refreshes. */
+     *  presented for the app that took longer than 1.5 refreshes. Which of
+     *  the app's layers holds its buffers depends on the Android version and
+     *  the framework (the window's BLAST layer, Flutter's SurfaceView), so
+     *  every candidate is read and the one that presented frames is kept. */
     private fun scrolling(count: Int): Pair<Double, Int> {
         launch()
-        val layer = appLayer() ?: error("no SurfaceFlinger layer for $pkg")
+        val layers = appLayers().ifEmpty { error("no SurfaceFlinger layer for $pkg") }
         val width = device.displayWidth
         val height = device.displayHeight
         val intervals = mutableListOf<Double>()
         var refresh = 1000.0 / 60
         repeat(count) { index ->
-            shell("dumpsys SurfaceFlinger --latency-clear $layer")
+            script(layers.joinToString("\n") { "dumpsys SurfaceFlinger --latency-clear '$it'" })
             val (from, to) = if (index % 2 == 0) height * 4 / 5 to height / 5 else height / 5 to height * 4 / 5
             device.swipe(width / 2, from, width / 2, to, 8)
             Thread.sleep(2000)
-            val lines = shell("dumpsys SurfaceFlinger --latency $layer").lines()
-            lines.firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { refresh = it / 1_000_000 }
-            val presents = lines.drop(1).mapNotNull { line ->
-                val columns = line.trim().split(Regex("\\s+"))
-                columns.getOrNull(1)?.toDoubleOrNull()?.takeIf { columns.size == 3 && it > 0 && it < 9e18 }?.div(1_000_000)
-            }
+            val presents = layers.map { layer ->
+                val lines = script("dumpsys SurfaceFlinger --latency '$layer'").lines()
+                lines.firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { refresh = it / 1_000_000 }
+                lines.drop(1).mapNotNull { line ->
+                    val columns = line.trim().split(Regex("\\s+"))
+                    columns.getOrNull(1)?.toDoubleOrNull()?.takeIf { columns.size == 3 && it > 0 && it < 9e18 }?.div(1_000_000)
+                }
+            }.maxByOrNull { it.size }.orEmpty()
             intervals += presents.zipWithNext { a, b -> b - a }.filter { it in 0.0..500.0 }
         }
         val janky = intervals.count { it > refresh * 1.5 }
@@ -159,6 +166,19 @@ class BenchScenarios {
     // MARK: The phone
 
     private fun shell(command: String): String = device.executeShellCommand(command)
+
+    /** A command line run by the shell as written: executeShellCommand
+     *  splits on spaces and passes quotes through, and a layer's name has
+     *  spaces, so the line goes into a file the shell can read. */
+    private fun script(line: String): String {
+        val file = File(folder(), "command.sh")
+        file.writeText(line + "\n")
+        return shell("sh ${file.absolutePath}")
+    }
+
+    /** This app's media folder, which the shell reads (and adb pulls from). */
+    private fun folder(): File =
+        instrumentation.targetContext.externalMediaDirs.first().also { it.mkdirs() }
 
     private fun launcher(): String =
         shell("cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg")
@@ -174,6 +194,18 @@ class BenchScenarios {
 
     private fun find(selector: androidx.test.uiautomator.BySelector): UiObject2 =
         device.wait(Until.findObject(selector), 10_000) ?: error("not on screen: $selector")
+
+    /** An element by what it says: its text, or its content description
+     *  (Flutter's semantics give a label as the description). */
+    private fun findLabeled(label: String): UiObject2 {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            device.findObject(By.text(label))?.let { return it }
+            device.findObject(By.desc(label))?.let { return it }
+            Thread.sleep(200)
+        }
+        error("not on screen: $label")
+    }
 
     /** The bench host's lines of [kind] since the last clear, in ms. */
     private fun benchValues(kind: String): List<Double> =
@@ -194,12 +226,12 @@ class BenchScenarios {
         return found
     }
 
-    private fun appLayer(): String? {
-        val layers = shell("dumpsys SurfaceFlinger --list").lines().filter { pkg in it }
-        // The app's own surface: a SurfaceView (Flutter's) over the window's.
-        return (layers.firstOrNull { "SurfaceView" in it && "Background" !in it } ?: layers.firstOrNull { "Background" !in it })
-            ?.trim()?.let { "'$it'" }
-    }
+    /** The app's layers that can hold buffers (not its input sink, its
+     *  activity record or a SurfaceView's background). */
+    private fun appLayers(): List<String> =
+        shell("dumpsys SurfaceFlinger --list").lines().map { it.trim() }.filter {
+            pkg in it && "InputSink" !in it && !it.startsWith("ActivityRecord") && "Background" !in it && "'" !in it
+        }
 
     /** "1s234ms", "456ms" (ActivityTaskManager's) in milliseconds. */
     private fun parseDuration(text: String): Double? {

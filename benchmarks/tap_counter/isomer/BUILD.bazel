@@ -76,7 +76,10 @@ ios_application(
     families = ["iphone"],
     infoplists = ["//host/ios:Info.plist"],
     minimum_os_version = "17.0",
-    provisioning_profile = ":_development_profile",
+    provisioning_profile = select({
+        "@apple_support//constraints:device": ":_development_profile",
+        "//conditions:default": None,
+    }),
     visibility = ["//visibility:public"],
     deps = [":ios_swift"],
 )
