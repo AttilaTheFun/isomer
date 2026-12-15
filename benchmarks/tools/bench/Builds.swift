@@ -1,0 +1,91 @@
+// Each framework's optimized release build of each app, made the way the
+// framework's own docs say to ship one (benchmarks/README.md): Isomer's with
+// Bazel in this module, the others with their own tools in their projects
+// (<app>/<framework>/). Answers the APK or the .ipa.
+
+import Foundation
+
+struct Builder {
+    /// This module's directory (BUILD_WORKSPACE_DIRECTORY under `bazel run`).
+    let root: String
+
+    func project(_ subject: Subject) -> String { "\(root)/\(subject.app.rawValue)/\(subject.framework.rawValue)" }
+
+    func build(_ subject: Subject, for platform: Platform) throws -> String {
+        log("building \(subject.label) for \(platform.rawValue)")
+        let directory = project(subject)
+        switch (subject.framework, platform) {
+        case (.isomer, .android):
+            return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android",
+                                   flags: ["--config=android_release", "-c", "opt"], suffix: ".apk")
+        case (.isomer, .ios):
+            return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_ios",
+                                   flags: ["-c", "opt", "--ios_multi_cpus=arm64"], suffix: ".ipa")
+        case (.flutter, .android):
+            try run(["flutter", "build", "apk", "--release", "--split-per-abi", "--target-platform", "android-arm64"], in: directory, quiet: false)
+            return "\(directory)/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+        case (.flutter, .ios):
+            try run(["flutter", "build", "ipa", "--release", "--export-method", "development"], in: directory, quiet: false)
+            return try only(in: "\(directory)/build/ios/ipa", suffix: ".ipa")
+        case (.reactNative, .android):
+            try run(["npm", "ci"], in: directory, quiet: false)
+            try run(["./gradlew", "assembleRelease", "-PreactNativeArchitectures=arm64-v8a"], in: "\(directory)/android", quiet: false)
+            return "\(directory)/android/app/build/outputs/apk/release/app-release.apk"
+        case (.reactNative, .ios):
+            try run(["npm", "ci"], in: directory, quiet: false)
+            try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
+            return try xcodeArchive(workspace: try only(in: "\(directory)/ios", suffix: ".xcworkspace"), in: directory)
+        case (.valdi, .android):
+            try run(["valdi", "package", "android", "--release"], in: directory, quiet: false)
+            return try only(in: "\(directory)/bazel-bin", suffix: ".apk", recursive: true)
+        case (.valdi, .ios):
+            try run(["valdi", "package", "ios", "--release"], in: directory, quiet: false)
+            return try only(in: "\(directory)/bazel-bin", suffix: ".ipa", recursive: true)
+        }
+    }
+
+    /// A Bazel target's output with `suffix`, built with `flags`.
+    private func bazelOutput(_ target: String, flags: [String], suffix: String) throws -> String {
+        try run(["bazel", "build"] + flags + [target], in: root, quiet: false)
+        let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: root)
+        guard let file = files.split(separator: "\n").map(String.init).first(where: { $0.hasSuffix(suffix) }) else {
+            throw CommandFailed(command: "cquery \(target)", status: 1, output: files)
+        }
+        return file.hasPrefix("/") ? file : "\(root)/\(file)"
+    }
+
+    /// An Xcode workspace's app archived for Release and exported for
+    /// development (the phone's own team), as an .ipa.
+    private func xcodeArchive(workspace: String, in directory: String) throws -> String {
+        let scheme = URL(fileURLWithPath: workspace).deletingPathExtension().lastPathComponent
+        let archive = "\(directory)/build/\(scheme).xcarchive"
+        try run(["xcodebuild", "-workspace", workspace, "-scheme", scheme, "-configuration", "Release",
+                 "-sdk", "iphoneos", "-destination", "generic/platform=iOS", "-archivePath", archive,
+                 "-allowProvisioningUpdates", "archive"], in: directory, quiet: false)
+        let options = "\(directory)/build/ExportOptions.plist"
+        try Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0"><dict><key>method</key><string>debugging</string></dict></plist>
+            """.utf8).write(to: URL(fileURLWithPath: options))
+        try run(["xcodebuild", "-exportArchive", "-archivePath", archive, "-exportPath", "\(directory)/build/ipa",
+                 "-exportOptionsPlist", options, "-allowProvisioningUpdates"], in: directory, quiet: false)
+        return try only(in: "\(directory)/build/ipa", suffix: ".ipa")
+    }
+
+    private func only(in directory: String, suffix: String, recursive: Bool = false) throws -> String {
+        let manager = FileManager.default
+        let names = recursive
+            ? (manager.enumerator(atPath: directory)?.compactMap { $0 as? String } ?? [])
+            : ((try? manager.contentsOfDirectory(atPath: directory)) ?? [])
+        guard let name = names.filter({ $0.hasSuffix(suffix) }).sorted().first else {
+            throw CommandFailed(command: "find \(suffix) in \(directory)", status: 1, output: names.joined(separator: "\n"))
+        }
+        return "\(directory)/\(name)"
+    }
+}
+
+/// A file's size in bytes.
+func fileSize(_ path: String) -> Int? {
+    (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue
+}

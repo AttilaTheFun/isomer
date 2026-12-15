@@ -1,0 +1,135 @@
+// The cross-framework benchmark on the iPhone (benchmarks/README.md): the
+// same scenarios as Android's, driven by XCUITest against whichever app
+// BENCH_BUNDLE_ID names, every number read from the bench host's results
+// (its "bench-results" label) except scrolling's, which is XCTHitchMetric's.
+// Each test prints `BENCH <name> <json>` for the runner (//tools/bench).
+
+import XCTest
+
+final class BenchUITests: XCTestCase {
+    private var bundle: String { ProcessInfo.processInfo.environment["BENCH_BUNDLE_ID"] ?? "" }
+
+    private func application() -> XCUIApplication { XCUIApplication(bundleIdentifier: bundle) }
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    // MARK: The bench host's results
+
+    private func results(_ app: XCUIApplication) -> [String: Any] {
+        let label = app.staticTexts["bench-results"]
+        guard label.waitForExistence(timeout: 15), let value = label.value as? String,
+              let object = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any]
+        else { return [:] }
+        return object
+    }
+
+    private func values(_ app: XCUIApplication, _ kind: String, count: Int, timeout: TimeInterval = 10) -> [Double] {
+        let deadline = Date().addingTimeInterval(timeout)
+        var found: [Double] = []
+        repeat {
+            found = results(app)[kind] as? [Double] ?? []
+            if found.count >= count { break }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+        return found
+    }
+
+    private func launched() -> XCUIApplication {
+        let app = application()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(results(app)["ready"] as? Bool ?? false, "the app's first content came up")
+        return app
+    }
+
+    private func report(_ name: String, _ value: Any) {
+        let data = (try? JSONSerialization.data(withJSONObject: value)) ?? Data("null".utf8)
+        print("BENCH \(name) \(String(decoding: data, as: UTF8.self))")
+    }
+
+    // MARK: The scenarios
+
+    /// Cold starts: process start → the first frame after the app's content.
+    func testStartup() {
+        var times: [Double] = []
+        for _ in 0..<10 {
+            let app = launched()
+            times += values(app, "startup", count: 1)
+            app.terminate()
+            Thread.sleep(forTimeInterval: 1)
+        }
+        report("startup", times)
+    }
+
+    /// The counter's button, 20 times.
+    func testTap() {
+        let app = launched()
+        let button = app.buttons["Tap me"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        for _ in 0..<20 {
+            button.tap()
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        report("tap", values(app, "tap", count: 20))
+    }
+
+    /// A contact opened and closed, 10 times.
+    func testNavigation() {
+        let app = launched()
+        let search = app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        // The first row: just below the search field, whatever each
+        // framework's row height.
+        let field = search.frame
+        let row = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: field.midX, dy: field.maxY + 40))
+        for _ in 0..<10 {
+            row.tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            // Back: the navigation bar's back button, or the edge swipe.
+            let back = app.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            }
+            Thread.sleep(forTimeInterval: 1.2)
+        }
+        report("open", values(app, "open", count: 10))
+        report("back", values(app, "back", count: 10))
+    }
+
+    /// Queries typed a key at a time.
+    func testSearch() {
+        let app = launched()
+        let search = app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        var typed = 0
+        for query in ["ma", "lee", "sar"] {
+            for character in query {
+                search.typeText(String(character))
+                typed += 1
+                Thread.sleep(forTimeInterval: 0.6)
+            }
+            for _ in query {
+                search.typeText(XCUIKeyboardKey.delete.rawValue)
+                Thread.sleep(forTimeInterval: 0.6)
+            }
+        }
+        report("search", values(app, "search", count: typed * 2, timeout: 15))
+    }
+
+    /// The list flung 10 times, under XCTHitchMetric.
+    func testScroll() {
+        let app = launched()
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
+            for index in 0..<10 {
+                if index % 2 == 0 { app.swipeUp(velocity: .fast) } else { app.swipeDown(velocity: .fast) }
+            }
+        }
+    }
+}

@@ -27,7 +27,9 @@ table below.
 Measured on the phones attached to the Studio and lent by Nimbus. Medians;
 each metric's method is below.
 
+<!-- results -->
 _Being measured: the table is filled in as each framework's apps land._
+<!-- /results -->
 
 ## What is measured, and how
 

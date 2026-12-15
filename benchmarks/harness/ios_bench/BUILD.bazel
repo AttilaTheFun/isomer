@@ -1,0 +1,39 @@
+load("@build_bazel_rules_apple//apple:apple.bzl", "local_provisioning_profile")
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_ui_test")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer_signing//:signing.bzl", "TEAM_ID")
+
+# The cross-framework benchmark's XCUITest bundle (BenchUITests.swift),
+# against whichever app BENCH_BUNDLE_ID names; //tools/bench runs it on the
+# phone. Its test host is nominal (any app of the module): the tests drive
+# the app by bundle id.
+#
+#   bazel test //harness/ios_bench:bench_ui_tests \
+#       --test_env=BENCH_BUNDLE_ID=dev.isomer.bench.contacts.flutter \
+#       --test_arg=--destination=platform=iOS,id=<udid> --test_filter=BenchUITests/testSearch
+
+swift_library(
+    name = "bench_ui_tests_lib",
+    testonly = True,
+    srcs = ["BenchUITests.swift"],
+    module_name = "BenchUITests",
+    tags = ["manual"],
+)
+
+local_provisioning_profile(
+    name = "_xcode_managed_profile",
+    profile_name = "iOS Team Provisioning Profile: *",
+    tags = ["manual"],
+    team_id = TEAM_ID,
+)
+
+ios_ui_test(
+    name = "bench_ui_tests",
+    minimum_os_version = "17.0",
+    provisioning_profile = ":_xcode_managed_profile",
+    runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_xctestrun_ordered_runner",
+    tags = ["manual"],
+    test_host = "//tap_counter/isomer/app:tap_counter_ios",
+    visibility = ["//visibility:public"],
+    deps = [":bench_ui_tests_lib"],
+)

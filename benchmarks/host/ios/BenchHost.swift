@@ -39,12 +39,33 @@ public final class BenchHost: NSObject {
         publish()
     }
 
-    /// The app's first content is up.
+    /// The app's first content is up: startup is timed from the process's
+    /// start to the next display frame.
     @objc public func contentReady() {
+        guard !ready else { return }
+        let link = CADisplayLink(target: self, selector: #selector(firstFrame(_:)))
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func firstFrame(_ link: CADisplayLink) {
+        link.invalidate()
         ready = true
+        if let started = Self.processStart() {
+            results["startup", default: []].append((Date().timeIntervalSince1970 - started) * 1000)
+        }
         attachLabel()
         publish()
         log.info("ready")
+    }
+
+    /// When this process started, in seconds since 1970 (the kernel's record).
+    private static func processStart() -> TimeInterval? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        return TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000
     }
 
     /// A span that starts in the app's own code (search: the query reached it).
