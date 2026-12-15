@@ -35,10 +35,10 @@ installs); the host owns the screen around it.
 
 | Host | Embed with | Example |
 | --- | --- | --- |
-| Jetpack Compose (compiled Swift) | `Isomer(modifier)` composable | `//examples/android/example_partial_compiled_android_application` |
-| Jetpack Compose (wasm bundle) | `WasmView(provider)` composable | `//examples/android/example_partial_wasm_android_application` |
-| React | `<Isomer wasmURL renderer />` (`runtime/react_embed.js`) | `//examples/web/example_partial_react_web_application` |
-| Any web page | `mountIsomer(container, { renderer })` | `//examples/web/example_partial_webgpu_web_application` |
+| Jetpack Compose (compiled Swift) | `Isomer(modifier)` composable | `//isomer/android/example_partial_compiled_android_application` |
+| Jetpack Compose (wasm bundle) | `WasmView(provider)` composable | `//isomer/android/example_partial_wasm_android_application` |
+| React | `<Isomer wasmURL renderer />` (`runtime/react_embed.js`) | `//isomer/web/example_partial_react_web_application` |
+| Any web page | `mountIsomer(container, { renderer })` | `//isomer/web/example_partial_webgpu_web_application` |
 
 ```kotlin
 // Android (Compose host) — the card's contents are SwiftUI:
@@ -77,7 +77,7 @@ hosting activity finishes for good, and it joins the host's
 | The activity finishes (back at the root) and is opened again | kept | started afresh | made again |
 | The process ends (Android reclaims it) | lost: the app starts afresh | restored from the host's saved instance state, where it saved one (not measured) | made again |
 
-Measured with `//examples/android/scene_keep_probe_android_application`,
+Measured with `//isomer/android/scene_keep_probe_android_application`,
 whose host switches a SwiftUI tab with Fragment `replace`; its activity count
 after ten recreations is the baseline's. A host built as in "Tabs or pages with
 Fragments" (below) gets the table's behaviour. A pop keeps a level's scroll
@@ -127,7 +127,7 @@ iOS until the system suspends the app. Pause what shouldn't run unseen
 ### On Android: tabs or pages with Fragments, the recommended pattern
 
 An app whose own navigation (a bottom bar, tabs, a pager) shows SwiftUI on
-one of its pages, as `//examples/android/scene_keep_probe_android_application`
+one of its pages, as `//isomer/android/scene_keep_probe_android_application`
 does:
 
 ```kotlin

@@ -31,7 +31,7 @@ removed. An engine is ~200 lines: conform `WasmRuntime`, bind WASI + the
 SwiftWasm `@_extern(wasm)` import carries — and pass the conformance suite:
 
 ```
-bazel test //tests/wasm_engines:wasm_engine_tests
+bazel test //isomer/tests/wasm_engines:wasm_engine_tests
 ```
 
 which drives the real tap-counter reactor through launch → first frame →

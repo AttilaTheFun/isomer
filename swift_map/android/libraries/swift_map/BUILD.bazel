@@ -5,7 +5,7 @@ package(default_visibility = ["//visibility:public"])
 
 # The SwiftMap module for Android: the shared core engine plus the swift_ffi
 # host bridge. Built for Android through kt_swift_library's platform
-# transition (see //swift_map/android/applications/example_opengl_android_application).
+# transition (see //swift_map/example_opengl_android_application).
 swift_library(
     name = "swift_map",
     srcs = [

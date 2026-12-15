@@ -20,7 +20,7 @@ toolchain. Neither makes a library that keeps working across Isomer
 versions: that needs Isomer's own modules built with library evolution,
 which they are not (below).
 
-The examples' `//tests/prebuilt_swift_library` builds a library both ways
+The examples' `//isomer/tests/prebuilt_swift_library` builds a library both ways
 and an app taking each, and checks the APKs (CI's container build runs it).
 
 ## What pins a prebuilt library to an Isomer version
@@ -295,7 +295,7 @@ warning, and no interface to read.
 
 ## What the test checks
 
-examples/tests/prebuilt_swift_library: two modules, PrebuiltGreeter
+examples/isomer/tests/prebuilt_swift_library: two modules, PrebuiltGreeter
 (Foundation behind an `internal import`) and PrebuiltGreeterView (a SwiftUI
 `View` in its interface, a `public import`: it warns, as above), built with
 library evolution; their archives, modules and interfaces taken as files
@@ -316,5 +316,5 @@ llvm-objdump:
   among them; the app's library needs both and takes the module from the
   prebuilt library; neither defines any Swift symbol the platform exports.
 
-`bazel test //tests/prebuilt_swift_library:prebuilt_swift_library_test` in
+`bazel test //isomer/tests/prebuilt_swift_library:prebuilt_swift_library_test` in
 the examples' module (a `build_test`: nothing runs or draws).

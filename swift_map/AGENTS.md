@@ -23,8 +23,8 @@ swift_ffi + Kotlin JNI), Direct3D 11 (Windows) and desktop GL 3.3 (Linux)
 via swift_gpu's native backends — `{windows,linux}/libraries/swift_map`
 build the platform `SwiftMap` modules; their example apps (pure-Swift
 WinSDK window / SDL2 C host, URLSession fetch, stb decode) run natively:
-`bazel run //swift_map/windows/applications/example_directx_windows_application`
-(Windows host) / `//swift_map/linux/applications/example_opengl_linux_application`
+`bazel run //swift_map/example_directx_windows_application`
+(Windows host) / `//swift_map/example_opengl_linux_application`
 (Linux host; the sh wrapper sets the Swift runtime path).
 docs/architecture.md is the design document; the README covers running
 the examples.
@@ -63,8 +63,8 @@ bazel build //...                                # full wildcard build works
 bazel run //swift_map/apple/tools/map_snapshot -- /tmp/map.png   # offscreen Metal + real tiles
 (cd examples && bazel run //swift_map/example_metal_macos_application)   # the Apple apps are the examples' (0.58)
 (cd examples && bazel build //swift_map/example_metal_ios_application --ios_multi_cpus=sim_arm64)
-bazel run //swift_map/web/applications/example_webgpu_web_application    # append `-- --no-open` args AFTER the built-ins; port is fixed at 8080
-bazel run //swift_map/android/applications/example_opengl_android_application  # tails logcat; doesn't exit
+bazel run //swift_map/example_webgpu_web_application    # append `-- --no-open` args AFTER the built-ins; port is fixed at 8080
+bazel run //swift_map/example_opengl_android_application  # tails logcat; doesn't exit
 ```
 
 Headless web verification: `tools/testing/cdp.py <url> <png> wait=8

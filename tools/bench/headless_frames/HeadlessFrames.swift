@@ -18,9 +18,9 @@ struct HeadlessFrames: ParsableCommand {
             binary's.
 
               cd examples
-              bazel build -c opt --@isomer//headless //headless/storybook_headless_application
+              bazel build -c opt --@isomer//headless //isomer/headless/storybook_headless_application
               cp "$(bazel cquery -c opt --@isomer//headless --output=files \\
-                  //headless/storybook_headless_application)" /tmp/storybook_base
+                  //isomer/headless/storybook_headless_application)" /tmp/storybook_base
               # ... the change, built again, copied to /tmp/storybook_new ...
               cd .. && bazel run //tools/bench/headless_frames -- \\
                   base=/tmp/storybook_base new=/tmp/storybook_new

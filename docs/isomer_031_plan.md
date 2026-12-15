@@ -340,7 +340,7 @@ How it landed, the web's files (branch `web-persistent-files`):
   list of runtime files (an app's web build, the Playground's iOS site) must
   add runtime/file_system.js; isomer_web_app's list has it.
 - **Checks.** //tests/web_files:file_system_test (the WASI layer in the
-  hermetic Node); examples/web/files_probe_web_application with
+  hermetic Node); examples/isomer/web/files_probe_web_application with
   tools/testing/run_files_check.js in headless Chrome: directories where
   iOS has them, launches counted across reloads, Application Support and
   Caches kept, /tmp fresh, listing, rename, removal of a tree, a

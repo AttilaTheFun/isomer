@@ -126,7 +126,7 @@ Isomer's `isomer_android_shared_library` is one over Isomer's platform
 (docs/prebuilt_swift_libraries.md).
 
 The [example matrix](../docs/swift_ffi/examples.md) is a full working reference for every
-platform — `examples/shared/greeter` is one annotated library, and each
+platform — `examples/isomer/shared/greeter` is one annotated library, and each
 `//swift_ffi/examples/<platform>/...` application delivers it unchanged, either
 **compiled** (natively linked over the C ABI) or as **wasm** (a reactor the
 browser runs, on the web; the C-host wasm cells for Linux and Windows ran it

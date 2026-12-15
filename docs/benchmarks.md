@@ -301,7 +301,7 @@ stock `com.apple.test.*` runner id cannot be provisioned by a free team):
 ## macOS
 
 Same stack as iOS (compiled SwiftUI + `WasmView`/WAMR); not separately
-benchmarked. Microbench proxy (`//examples/shared/greeter_aot_bench`):
+benchmarked. Microbench proxy (`//isomer/shared/greeter_aot_bench`):
 ~266 ms interp → ~30 ms AOT load+instantiate+exercise.
 
 | config | app code runs in | renderer | startup | tap → present (med / mean) | app size |

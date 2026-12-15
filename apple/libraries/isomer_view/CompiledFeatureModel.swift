@@ -1,5 +1,5 @@
 // The compiled engine behind `IsomerView`: the exact in-process analogue
-// of a `iso_hot` wasm reactor's glue (examples/wasm/*/HotReloadBridge.swift),
+// of a `iso_hot` wasm reactor's glue (examples/isomer/wasm/*/HotReloadBridge.swift),
 // with the wasm boundary deleted.
 //
 //   reactor                          | compiled engine (this file)

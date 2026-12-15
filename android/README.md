@@ -17,11 +17,11 @@ with WAMR in 0.38). See
 
 | App | `bazel run` target | Runtime | Renderer |
 | --- | --- | --- | --- |
-| full · compiled | `//examples/android/storybook_android_application` | Swift `.so` | Compose (default) · GPU — switchable, see below |
-| full · wasm | `//examples/android/example_full_wasm_android_application` | WasmKit | Compose interpreter (`WasmView`) |
-| full · native reference | `//examples/android/example_full_native_android_application` | Kotlin | hand-written Compose (parity reference) |
-| partial · compiled | `//examples/android/example_partial_compiled_android_application` | Swift `.so` | one SwiftUI feature embedded in a native app |
-| partial · wasm | `//examples/android/example_partial_wasm_android_application` | WasmKit | one wasm feature embedded in a native app (`WasmView`) |
+| full · compiled | `//isomer/android/storybook_android_application` | Swift `.so` | Compose (default) · GPU — switchable, see below |
+| full · wasm | `//isomer/android/example_full_wasm_android_application` | WasmKit | Compose interpreter (`WasmView`) |
+| full · native reference | `//isomer/android/example_full_native_android_application` | Kotlin | hand-written Compose (parity reference) |
+| partial · compiled | `//isomer/android/example_partial_compiled_android_application` | Swift `.so` | one SwiftUI feature embedded in a native app |
+| partial · wasm | `//isomer/android/example_partial_wasm_android_application` | WasmKit | one wasm feature embedded in a native app (`WasmView`) |
 
 The compiled app's renderer is chosen **at launch** (the APK carries all three);
 after `bazel run` once, relaunch with:
@@ -39,9 +39,9 @@ own repos — see that doc). Build these with `--config=release`.
 
 | Cell | `bazel run` target | Launch variants (`adb shell am start …`) |
 | --- | --- | --- |
-| native Compose (baseline) | `//examples/android/tap_counter_native_android_application` | — |
-| compiled × {Compose, GPU} | `//examples/android/tap_counter_compiled_android_application` | `--es renderer jetpackCompose\|openGL` |
-| wasm × Compose | `//examples/android/tap_counter_wasm_android_application` | `--ez offMainInit true` (init-threading A/B) |
+| native Compose (baseline) | `//isomer/android/tap_counter_native_android_application` | — |
+| compiled × {Compose, GPU} | `//isomer/android/tap_counter_compiled_android_application` | `--es renderer jetpackCompose\|openGL` |
+| wasm × Compose | `//isomer/android/tap_counter_wasm_android_application` | `--ez offMainInit true` (init-threading A/B) |
 
 Benchmark protocol (uniform ART state, realistic presses, the frame-accurate
 `[content-frame]` startup signal) is documented in

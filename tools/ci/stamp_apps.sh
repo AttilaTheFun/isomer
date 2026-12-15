@@ -27,8 +27,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 examples="$ROOT/examples"
 # version_from_tags.sh takes the line from the first Info.plist.
 plists=(
-    "$examples/apple/storybook_ios_application/Info.plist"
-    "$examples/apple/storybook_macos_application/Info.plist"
+    "$examples/isomer/apple/storybook_ios_application/Info.plist"
+    "$examples/isomer/apple/storybook_macos_application/Info.plist"
 )
 if [ $# -eq 0 ]; then
     "$ROOT/tools/ci/version_from_tags.sh" "${plists[@]}"

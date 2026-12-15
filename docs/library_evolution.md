@@ -86,7 +86,7 @@ named `one_configuration` wrappers and `swift_library_group`s, which compile
 nothing, so Foundation, SwiftUI, PhotosUI and ImageIO stayed fragile under
 it (and IsomerAndroidHost and IsomerGPURenderer weren't listed).
 
-examples' `//tests/library_evolution:library_evolution_test` builds a library
+examples' `//isomer/tests/library_evolution:library_evolution_test` builds a library
 for distribution (library evolution, warnings as errors, InternalImportsByDefault,
 `-library-level api`) that publicly imports Combine, CoreGraphics,
 CoreTransferable, Foundation, FoundationNetworking, Isomer, Observation, os,
@@ -110,7 +110,7 @@ library evolution (WasmParser initializes `let` properties of its structs
 from extensions, which a resilient struct forbids), turns it off in the
 BUILD file Isomer gives it (tools/wasmkit), so no REPO.bazel needs patching
 into either. Checked on 0.67 (2026-12-08) with the tap counter and the wasm
-page app for Android (`//android/wasm_page_android_application`: an Android
+page app for Android (`//isomer/android/wasm_page_android_application`: an Android
 app whose page is a wasm reactor over WasmKit), both of which build; in
 the wasm page app the app's own Swift, the page's (its SwiftUI included),
 Isomer's SwiftUI family, the Android host, Metal, SwiftGPU and SwiftMap
@@ -118,7 +118,7 @@ come out resilient, and no import in the app's or the page's code warns.
 Tools built for the build machine (swift-syntax for the macros, swift_ffi's
 generator) are in the exec configuration, which `--features` doesn't reach.
 
-examples' `//tests/library_evolution:library_evolution_test` builds that
+examples' `//isomer/tests/library_evolution:library_evolution_test` builds that
 way (its transition sets both): the library for distribution above, a wasm
 page's (against the page's SwiftUI), one using SwiftMap, for Android and
 the web, and the Android wasm runtime with WasmKit beneath it.
@@ -146,7 +146,7 @@ and its interface is drafted, for when a consumer needs it.)
 
 ## Measurements (2026-11-15)
 
-The Android Storybook (`//android/storybook_android_application:storybook_android_application_apk`,
+The Android Storybook (`//isomer/android/storybook_android_application:storybook_android_application_apk`,
 `-c opt --config=alpha --config=ci_device`, arm64), built twice in a
 Shireworks container (4 CPUs, 8 GB): as it is, and with every one of
 Isomer's 22 modules the app links resilient (12 of the package's, 10 of
