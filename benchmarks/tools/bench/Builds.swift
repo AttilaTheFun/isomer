@@ -109,15 +109,20 @@ struct Builder {
     /// A Bazel target's output with `suffix`, built with `flags` in `workspace` (this module's by default).
     func bazelOutput(_ target: String, flags: [String], suffix: String, in workspace: String? = nil) throws -> String {
         let workspace = workspace ?? root
-        try run(["bazel", "build"] + flags + [target], in: workspace, quiet: false)
-        let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: workspace)
+        // Its own Bazel (its .bazelversion): under `bazel run`, bazelisk would
+        // otherwise take this module's (Valdi's workspace pins an 8.x).
+        let version = (try? String(contentsOfFile: "\(workspace)/.bazelversion", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let environment = version.map { ["USE_BAZEL_VERSION": $0] } ?? [:]
+        try run(["bazel", "build"] + flags + [target], in: workspace, environment: environment, quiet: false)
+        let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: workspace, environment: environment)
         guard let file = files.split(separator: "\n").map(String.init)
             .first(where: { $0.hasSuffix(suffix) && !$0.contains("unsigned") }) else {
             throw CommandFailed(command: "cquery \(target)", status: 1, output: files)
         }
         // cquery's paths are the execution root's (bazel-out/…).
         // (`run` answers standard error too: Bazel's INFO lines around it.)
-        let info = try run(["bazel", "info", "execution_root"] + flags, in: workspace)
+        let info = try run(["bazel", "info", "execution_root"] + flags, in: workspace, environment: environment)
         guard let root = info.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).last(where: { $0.hasPrefix("/") }) else {
             throw CommandFailed(command: "bazel info execution_root", status: 1, output: info)
         }
