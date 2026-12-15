@@ -38,6 +38,9 @@ struct Builder {
             // The bench host is a pod (ios/Podfile): Flutter installs pods
             // only for an app with plugins, so they're installed first.
             try run(["flutter", "pub", "get"], in: directory, quiet: false)
+            // The Podfile's post-install hook needs the engine's iOS
+            // artifacts, which a fresh Flutter SDK hasn't downloaded yet.
+            try run(["flutter", "precache", "--ios"], in: directory, quiet: false)
             try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
             try run(["flutter", "build", "ios", "--release", "--no-codesign"], in: directory, quiet: false)
             return try ipa(of: "\(directory)/build/ios/iphoneos/Runner.app", named: subject)
