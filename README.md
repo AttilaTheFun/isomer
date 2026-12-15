@@ -822,6 +822,34 @@ swift_deps.from_package(
 inject_repo(swift_deps, "isomer")
 ```
 
+**A root's lines, in one place.** An app's root module that builds Isomer's
+Swift has, beyond its `bazel_dep`s:
+
+- isomer in the Package.swift its `swift_deps` reads, at the `bazel_dep`'s
+  release, and `inject_repo(swift_deps, "isomer")` (above);
+- the `override_repo`s and `configure_package`s of its own SwiftPM graph, which
+  apply only in the root (below);
+- with a `git_override` of isomer (a fork, a commit between releases), the
+  same override of `isomer_frameworks`, `isomer_android` and `isomer_apple`
+  where it takes them (docs/upgrading.md, 0.69): overrides apply only in the
+  root, so every root that builds an Isomer app repeats them;
+- to patch isomer, one patch file applied in both places isomer's source is
+  built from, the module and the Swift package (a `git_override`'s
+  `patches` don't reach the package's checkout):
+
+```starlark
+git_override(module_name = "isomer", remote = "…", commit = "…", patches = ["//patches:isomer.patch"])
+
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+new_local_repository(name = "my_isomer_patches", path = "patches", build_file_content = 'exports_files(["isomer.patch"])')
+isomer_patches = use_extension("@isomer//tools/patches:swift_package_patches.bzl", "isomer_swift_package_patches")
+override_repo(isomer_patches, isomer_swift_package_patches = "my_isomer_patches")
+```
+
+(docs/compatibility.md, "Patching Isomer", says more.) A fix that passes
+Isomer's own tests but doesn't change the app is usually a patch that reached
+only one of the two.
+
 **Only the root module's take effect.** `inject_repo` and `override_repo`
 are ignored in any module that is not the root (as dev dependencies are),
 and so are the `dev_dependency = True` extension tags and registrations the
