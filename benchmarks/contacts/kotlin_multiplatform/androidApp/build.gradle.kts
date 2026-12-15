@@ -8,7 +8,9 @@ plugins {
 
 android {
     namespace = "dev.isomer.bench.contacts.kotlinmultiplatform"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "dev.isomer.bench.contacts.kotlinmultiplatform"

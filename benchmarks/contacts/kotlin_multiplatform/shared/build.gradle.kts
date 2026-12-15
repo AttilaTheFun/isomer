@@ -11,7 +11,9 @@ plugins {
 kotlin {
     android {
         namespace = "dev.isomer.bench.contacts.shared"
-        compileSdk = 36
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         minSdk = 24
     }
 
