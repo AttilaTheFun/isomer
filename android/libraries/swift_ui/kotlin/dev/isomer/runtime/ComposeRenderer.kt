@@ -1913,24 +1913,22 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
     }
     val bar: (@Composable () -> Unit)? = if (!showBar) null else ({
+        // The stack's params pass through to its bar (the items, their
+        // symbols, labels, fonts and menus, the principal), so none is lost
+        // on the way as an icon font's and the menus once were. The bar's
+        // own keys that only other chrome sets go; the title and the back
+        // are the stack's to say.
+        val barParams = JSONObject(p.toString())
+        for (key in listOf("large", "inlineAlpha", "prompt", "trailing")) barParams.remove(key)
+        barParams
+            .put("title", if (inline) title else "")
+            // `.navigationBarBackButtonHidden` takes the Back away (the
+            // system's back still pops, as Android's always does).
+            .put("back", if (p.optString("backHidden") != "1" && (depth > 0 || splitBack != null)) "1" else "0")
         val bar = JSONObject()
             .put("view", "navbar")
             .put("edit", edit)
-            .put("params", JSONObject()
-                .put("title", if (inline) title else "")
-                // `.navigationBarBackButtonHidden` takes the Back away (the
-                // system's back still pops, as Android's always does).
-                .put("back", if (p.optString("backHidden") != "1" && (depth > 0 || splitBack != null)) "1" else "0")
-                .put("leading", p.optString("leading"))
-                .put("trailingItems", p.optString("trailingItems"))
-                .put("leadingSymbols", p.optString("leadingSymbols"))
-                .put("trailingSymbols", p.optString("trailingSymbols"))
-                .put("leadingLabels", p.optString("leadingLabels"))
-                .put("trailingLabels", p.optString("trailingLabels"))
-                .put("prominent", p.optString("prominent"))
-                .put("leadingDisabled", p.optString("leadingDisabled"))
-                .put("trailingDisabled", p.optString("trailingDisabled"))
-                .put("principal", p.optString("principal")))
+            .put("params", barParams)
         CompositionLocalProvider(LocalPrincipalView provides principalView, LocalSplitBack provides splitBack) {
             IsoHostView(bar, Modifier)
         }
@@ -1953,6 +1951,9 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // the bar is then on an opaque band, in Material's scrolled colour
         // while the scroll has content under it (the scroll says: BarScroll).
         val underBar = target != null
+        // `.toolbarBackground(.hidden, for: .navigationBar)`: no band, so
+        // what is behind the stack (a full-screen background) shows through.
+        val barBackgroundHidden = p.optString("barBackground") == "hidden"
         val barScroll = remember { BarScroll() }
         // The bar is measured first and the content composed with its height
         // in the same pass (as in IsoInsetStack): its inset is right in the
@@ -1988,7 +1989,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // below.
             val barBottom = barPlaceables.maxOfOrNull { it.height } ?: 0
             val edgePlaceables = subcompose("edge") {
-                if (underBar) BarBand(ground, barScroll.under, hardEdge)
+                if (underBar && !barBackgroundHidden) BarBand(ground, barScroll.under, hardEdge)
             }.map { it.measure(Constraints.fixed(width, barBottom + if (hardEdge) with(density) { HardEdgeLine.roundToPx().coerceAtLeast(1) } else 0)) }
             layout(width, height) {
                 mainPlaceables.forEach { it.place(0, 0) }
@@ -2196,8 +2197,11 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                 val trailingTitles = p.optString("trailingItems").split("\n")
                 if (principalView != null) {
                     // Measured at its own size: a view taller than the bar (an
-                    // avatar with a name pill hanging below) overflows it.
-                    Box(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true), contentAlignment = Alignment.Center) {
+                    // avatar with a name pill hanging below) overflows it. Its
+                    // own width too, not the slot's: the centre-aligned bar
+                    // then centres it on the screen, as iOS does, rather than
+                    // in the room the back button leaves.
+                    Box(Modifier.wrapContentHeight(unbounded = true), contentAlignment = Alignment.Center) {
                         IsoNode(principalView, Modifier.wrapContentHeight(unbounded = true))
                     }
                 } else if (principalIndex >= 0 && principalIndex < trailingTitles.size) {
