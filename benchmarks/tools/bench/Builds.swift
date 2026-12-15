@@ -52,7 +52,8 @@ struct Builder {
             try run(["xcodegen", "generate", "--spec", "\(directory)/iosApp/project.yml"], in: "\(directory)/iosApp", quiet: false)
             return try xcodeArchive(project: try only(in: "\(directory)/iosApp", suffix: ".xcodeproj"), in: directory)
         case (.valdi, .android):
-            return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_android", flags: ["-c", "opt"], suffix: ".apk", in: directory)
+            return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_android",
+                                   flags: ["-c", "opt", "--android_platforms=@snap_platforms//os:android_arm64"], suffix: ".apk", in: directory)
         case (.valdi, .ios):
             return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_ios", flags: ["-c", "opt", "--ios_multi_cpus=arm64"],
                                    suffix: ".ipa", in: directory)
