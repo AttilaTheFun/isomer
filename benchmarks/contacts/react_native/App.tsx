@@ -65,8 +65,10 @@ function ContactsScreen({navigation}: NativeStackScreenProps<Screens, 'Contacts'
 
   useEffect(() => {
     contacts('').then(all => setResults(all));
-    return navigation.addListener('focus', () => {
-      if (loaded.current) Bench.changed('back');
+    // The list shown again as the details go: its transition's start (as
+    // the other apps' "back" is), not its end ('focus').
+    return navigation.addListener('transitionStart', event => {
+      if (loaded.current && !event.data.closing) Bench.changed('back');
     });
   }, [navigation]);
 
