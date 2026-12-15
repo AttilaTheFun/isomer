@@ -13,8 +13,11 @@ package class ComponentSystemRenderer: TreeRenderer {
     // start is a single full-tree op at "n", so cold start is unchanged).
     private let encoder = FlatTreeEncoder()
 
-    public init(send: @escaping ([UInt8]) -> Void) {
+    /// `handlePrefix`: what this renderer's handler ids start with, for a
+    /// root beside another (a scene by key; FlatTreeEncoder.handlePrefix).
+    public init(handlePrefix: String = "", send: @escaping ([UInt8]) -> Void) {
         self.send = send
+        encoder.handlePrefix = handlePrefix
     }
 
     // Colors resolve against the CURRENT scheme when the tree serializes, but
