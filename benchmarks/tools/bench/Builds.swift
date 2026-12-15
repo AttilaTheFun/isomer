@@ -31,6 +31,10 @@ struct Builder {
             try run(["flutter", "build", "apk", "--release", "--split-per-abi", "--target-platform", "android-arm64"], in: directory, quiet: false)
             return "\(directory)/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
         case (.flutter, .ios):
+            // The bench host is a pod (ios/Podfile): Flutter installs pods
+            // only for an app with plugins, so they're installed first.
+            try run(["flutter", "pub", "get"], in: directory, quiet: false)
+            try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
             try run(["flutter", "build", "ipa", "--release", "--export-method", "development"], in: directory, quiet: false)
             return try only(in: "\(directory)/build/ios/ipa", suffix: ".ipa")
         case (.reactNative, .android):
