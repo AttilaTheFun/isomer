@@ -5,8 +5,11 @@ import SwiftSyntax
 // interfaces. The concrete ABI stays flat (scalars native, strings/bytes as
 // (ptr, len) in / +1 box out, interfaces as dual-slot handles at function
 // boundaries); everything erased — struct/enum copies, Result values, generic
-// arguments, closure arguments, Lazy payloads, interface METHOD arguments —
-// crosses as a self-describing blob (see swift_abi.h).
+// arguments, closure arguments and results, interface METHOD arguments —
+// crosses as a self-describing blob (see swift_abi.h). A closure Swift hands
+// OUT (an export's returned closure, or Swift's argument to a consumer's
+// interface implementation) crosses as a `SwiftFFIClosureHandle` the consumer
+// calls through `swift_ffi_closure_call` and releases once.
 //
 // Two flavors where the shapes differ, split by `#if os(WASI)` inside the
 // expansion: on wasm, closures/foreign objects travel as foreign-registry ids
@@ -28,7 +31,37 @@ enum ABIEmitter {
         let params = closure.parameters.map { ABIModel.swiftSpelling($0.spelling) }
         let ret = closure.returnValue.kind == .void
             ? "Void" : ABIModel.swiftSpelling(closure.returnValue.spelling)
-        return "(\(params.joined(separator: ", "))) -> \(ret)"
+        return "(\(params.joined(separator: ", ")))\(closure.isThrowing ? " throws" : "") -> \(ret)"
+    }
+
+    /// Emits `let <name> = IsomerFFI.SwiftFFIClosureHandle { … }` wrapping the
+    /// Swift closure `closureExpr` for a consumer: the handle decodes the
+    /// argument-blob sequence, calls the closure, and answers with the
+    /// result blob (its throw, or a bad argument, becomes an ERROR blob).
+    static func closureHandle(_ name: String, calling closureExpr: String, closure: ABIClosure) -> [String] {
+        let count = closure.parameters.count
+        var lines: [String] = []
+        lines.append("let \(name) = IsomerFFI.SwiftFFIClosureHandle { argumentBytes in")
+        lines.append("    let arguments = try IsomerFFI.SwiftFFIBlob.decodeSequence(argumentBytes)")
+        lines.append("    guard arguments.count == \(count) else {")
+        lines.append(
+            "        throw IsomerFFI.BridgeDecodingError(\"closure expects \(count) arguments, got \\(arguments.count)\")")
+        lines.append("    }")
+        var values: [String] = []
+        for (index, element) in closure.parameters.enumerated() {
+            lines.append("    let a\(index) = try \(element.decodeValueExpr("arguments[\(index)]"))")
+            values.append("a\(index)")
+        }
+        let call = "\(closure.isThrowing ? "try " : "")\(closureExpr)(\(values.joined(separator: ", ")))"
+        if closure.returnValue.kind == .void {
+            lines.append("    \(call)")
+            lines.append("    return IsomerFFI.SwiftFFIBlob.encode(.void)")
+        } else {
+            lines.append("    let result = \(call)")
+            lines.append("    return \(closure.returnValue.encodeExpr("result"))")
+        }
+        lines.append("}")
+        return lines
     }
 
     /// Emits the typed Swift closure wrapping a dispatcher (`dispatcherName`
@@ -49,11 +82,14 @@ enum ABIEmitter {
                 lines.append("    args += IsomerFFI.SwiftFFIBlob.encode((\(element)).bridgeValue)")
             }
         }
+        // A throwing closure throws the consumer's failure; the others keep
+        // the force-try (a failing consumer callback is a bug).
+        let tryWord = closure.isThrowing ? "try" : "try!"
         if closure.returnValue.kind == .void {
-            lines.append("    _ = try! \(dispatcherName).invoke(args)")
+            lines.append("    _ = \(tryWord) \(dispatcherName).invoke(args)")
         } else {
-            lines.append("    let resultBytes = try! \(dispatcherName).invoke(args)")
-            lines.append("    return try! \(closure.returnValue.decodeBytesExpr("resultBytes"))")
+            lines.append("    let resultBytes = \(tryWord) \(dispatcherName).invoke(args)")
+            lines.append("    return \(tryWord) \(closure.returnValue.decodeBytesExpr("resultBytes"))")
         }
         lines.append("}")
         return lines
@@ -198,14 +234,14 @@ enum ABIEmitter {
         _ function: ABIFunction, callExpr: String
     ) -> (cReturn: String, marshalled: String, zero: String) {
         let optional = function.isThrowing ? "?" : ""
-        if function.returnsLazy {
-            let encode = function.returnValue.encodeExpr("lazyResult.value")
+        if let closure = function.returnClosure {
+            // The closure crosses as a +1 handle the consumer's wrapper owns.
+            let lines = ["let returnedClosure = \(callExpr)"]
+                + closureHandle("returnedHandle", calling: "returnedClosure", closure: closure)
+                + ["return returnedHandle.retained()"]
             return (
                 " -> UnsafeMutableRawPointer\(optional)",
-                """
-                let lazyResult = \(callExpr)
-                        return Unmanaged.passRetained(IsomerFFI.SwiftFFILazyBox { \(encode) }).toOpaque()
-                """,
+                lines.joined(separator: "\n        "),
                 "return nil"
             )
         }
@@ -286,11 +322,13 @@ enum ABIEmitter {
         if case .generic = function.returnValue.kind { returnsErased = true } else { returnsErased = false }
         let trampolineReturn: String
         var trampolineBody = insideDecodes
-        if function.returnsLazy {
-            trampolineReturn = " -> IsomerFFI.SwiftFFILazyBox"
-            trampolineBody.append("let lazyResult = \(call)")
+        if let closure = function.returnClosure {
+            // Wrapped here, where the type parameters are bound.
+            trampolineReturn = " -> IsomerFFI.SwiftFFIClosureHandle"
+            trampolineBody.append("let returnedClosure = \(call)")
             trampolineBody.append(
-                "return IsomerFFI.SwiftFFILazyBox { \(function.returnValue.encodeExpr("lazyResult.value")) }")
+                contentsOf: closureHandle("returnedHandle", calling: "returnedClosure", closure: closure))
+            trampolineBody.append("return returnedHandle")
         } else if returnsErased || function.returnValue.isBlobLike {
             trampolineReturn = " -> [UInt8]"
             trampolineBody.append("let result = \(call)")
@@ -368,9 +406,9 @@ enum ABIEmitter {
         let marshalled: String
         let zero: String
         let optional = function.isThrowing ? "?" : ""
-        if function.returnsLazy {
+        if function.returnClosure != nil {
             cReturn = " -> UnsafeMutableRawPointer\(optional)"
-            marshalled = "return Unmanaged.passRetained(\(trampolineCall)).toOpaque()"
+            marshalled = "return \(trampolineCall).retained()"
             zero = "return nil"
         } else if returnsErased || function.returnValue.isBlobLike {
             cReturn = " -> UnsafeMutableRawPointer\(optional)"

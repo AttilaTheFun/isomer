@@ -323,11 +323,32 @@ final class GeneratorTests: XCTestCase {
             ))
         extended.functions.append(
             FFIFunction(
-                name: "expensive",
-                parameters: [FFIParameter(label: "for", type: "String")],
-                returnType: "String",
-                returnsLazy: true
+                name: "makeGreeter",
+                parameters: [FFIParameter(label: "prefix", type: "String")],
+                returnType: "(String, Int) throws -> String",
+                isThrowing: true,
+                returnClosure: FFIClosureType(
+                    parameters: ["String", "Int"], returnType: "String", isThrowing: true)
             ))
+        extended.functions.append(
+            FFIFunction(
+                name: "run",
+                parameters: [FFIParameter(label: "ticker", type: "Ticker")],
+                returnType: "Void"
+            ))
+        extended.interfaces.append(
+            FFIInterface(
+                name: "Ticker",
+                methods: [
+                    FFIMethod(
+                        name: "subscribe",
+                        parameters: [
+                            FFIParameter(
+                                label: "_", type: "@escaping (Int) -> Void",
+                                closure: FFIClosureType(parameters: ["Int"], returnType: "Void"))
+                        ],
+                        returnType: "Void")
+                ]))
         extended.functions.append(
             FFIFunction(
                 name: "describeResult",
@@ -349,7 +370,13 @@ final class GeneratorTests: XCTestCase {
         XCTAssertTrue(cpp.contains("namespace greeter"))
         XCTAssertTrue(cpp.contains("template <typename T>"))
         XCTAssertTrue(cpp.contains("std::function<int64_t(int64_t)>"))
-        XCTAssertTrue(cpp.contains("swiftffi::Lazy<std::string>"))
+        // A returned closure: a std::function owning the handle.
+        XCTAssertTrue(cpp.contains("inline swiftffi::Result<std::function<std::string(std::string, int64_t)>> makeGreeter("), cpp)
+        XCTAssertTrue(cpp.contains("swiftffi::make_function<std::string, std::string, int64_t>(raw, swift_ffi_closure_call, swift_ffi_closure_release, detail::box_ops())"), cpp)
+        // Interface closure parameters: lent as FOREIGN, received as a function.
+        XCTAssertTrue(cpp.contains("virtual void subscribe(std::function<void(int64_t)> arg0) = 0;"), cpp)
+        XCTAssertTrue(cpp.contains("w.type_header(swiftffi::blob::kForeign, \"closure\");"), cpp)
+        XCTAssertTrue(cpp.contains("auto a0 = swiftffi::make_function<void, int64_t>((void *)(intptr_t)reader.i64()"), cpp)
         XCTAssertTrue(cpp.contains("struct traits<greeter::Stats>"))
         // Structs are identified on the wire by NAME.
         XCTAssertTrue(cpp.contains("w.type_header(blob::kStruct, \"Stats\")"))
@@ -358,7 +385,7 @@ final class GeneratorTests: XCTestCase {
         XCTAssertTrue(cpp.contains("swift_ffi_Counter_invoke"))
         // The fixed runtime entry points replace per-module boxes.
         XCTAssertTrue(cpp.contains("swift_ffi_string_len"))
-        XCTAssertTrue(cpp.contains("swift_ffi_lazy_get"))
+        XCTAssertFalse(cpp.contains("Lazy"))
     }
 
     func testKotlinEmitsV2Shapes() throws {
@@ -366,7 +393,18 @@ final class GeneratorTests: XCTestCase {
             kind: .kotlin, moduleName: "Greeter",
             javaPackage: "dev.example.greeter", javaClass: "Greeter", libraryName: "greeter")
         XCTAssertTrue(kotlin.contains("inline fun <reified T : Any> echo"))
-        XCTAssertTrue(kotlin.contains("swiftffi.SwiftLazy"))
+        // A returned closure: a Kotlin function owning the handle.
+        XCTAssertTrue(kotlin.contains("fun makeGreeter(prefix: String): Result<(String, Long) -> String> ="), kotlin)
+        XCTAssertTrue(kotlin.contains("Result.success(swiftClosure_makeGreeter(GreeterNative.makeGreeterRaw("), kotlin)
+        XCTAssertTrue(kotlin.contains("internal fun swiftClosure_makeGreeter(handle: Long): (String, Long) -> String {"), kotlin)
+        XCTAssertTrue(kotlin.contains("swiftffi.SwiftClosureHandle(handle, GreeterNative::closureCallRaw, GreeterNative::closureReleaseRaw)"), kotlin)
+        XCTAssertTrue(kotlin.contains("external fun closureCallRaw(handle: Long, args: ByteArray): ByteArray"), kotlin)
+        // Interface closure parameters both ways.
+        XCTAssertTrue(kotlin.contains("fun subscribe(arg0: (Long) -> Unit)"), kotlin)
+        XCTAssertTrue(kotlin.contains("val c0 = GreeterNative.closureWrapRaw(swiftffi.SwiftClosure {"), kotlin)
+        XCTAssertTrue(kotlin.contains("finally { GreeterNative.closureFreeRaw(c0) }"), kotlin)
+        XCTAssertTrue(kotlin.contains("val a0 = swiftClosure_Ticker_subscribe_0((swiftffi.BridgeBlob.decodeValue(r) as swiftffi.SwiftHandle).bits)"), kotlin)
+        XCTAssertFalse(kotlin.contains("Lazy"))
         XCTAssertTrue(kotlin.contains("swiftffi.SwiftClosure"))
         XCTAssertTrue(kotlin.contains("data class Stats"))
         XCTAssertTrue(kotlin.contains("StatsCodec"))
@@ -380,11 +418,60 @@ final class GeneratorTests: XCTestCase {
         XCTAssertTrue(js.contains("StatsType"))
         XCTAssertTrue(js.contains("typeHeader(Tags.struct, \"Stats\")"))
         XCTAssertTrue(js.contains("closure_invoke"))
-        // The lazy_get/lazy_release calls live in the shared runtime file.
-        XCTAssertTrue(js.contains("new Lazy("))
+        // A returned closure: a function over the handle (swiftFunction, in
+        // the shared runtime file).
+        XCTAssertTrue(js.contains("return { ok: true, value: swiftFunction(this.runtime, r, [Types.string, Types.int], Types.string) };"), js)
+        XCTAssertTrue(js.contains("  swiftFunction,"), js)
+        // Interface closure parameters both ways.
+        XCTAssertTrue(js.contains("writeForeign(w, \"closure\", registerForeign((args) =>"), js)
+        XCTAssertTrue(js.contains("const a0 = swiftFunction(runtime(), readHandleBits(r, \"closure\"), [Types.int], null);"), js)
+        XCTAssertTrue(js.contains("(provide, factory = true) =>"), js)
+        XCTAssertFalse(js.contains("Lazy"))
         let dts = try Generator(module: v2Module).artifact(kind: .dts, moduleName: "Greeter")
         XCTAssertTrue(dts.contains("echo<T>(T_type: BridgeType<T>"))
-        XCTAssertTrue(dts.contains("Lazy<string>"))
+        XCTAssertTrue(dts.contains("makeGreeter(prefix: string): Result<((a0: string, a1: number) => string)>;"), dts)
+        XCTAssertTrue(dts.contains("subscribe(arg0: (a0: number) => void): void;"), dts)
+        XCTAssertTrue(dts.contains("factory: boolean;"), dts)
+        XCTAssertFalse(dts.contains("Lazy"))
+    }
+
+    func testClosureHandlesInTheAdapterHeaderAndHosts() throws {
+        let generator = Generator(module: v2Module)
+        let adapter = try generator.artifact(
+            kind: .jniAdapter, moduleName: "Greeter", javaPackage: "dev.example.greeter", javaClass: "Greeter")
+        XCTAssertTrue(adapter.contains("Java_dev_example_greeter_GreeterNative_closureCallRaw"), adapter)
+        XCTAssertTrue(adapter.contains("swift_ffi_closure_call((void *)(intptr_t)handle, args_bytes, (int32_t)args_len)"), adapter)
+        XCTAssertTrue(adapter.contains("swift_ffi_closure_release((void *)(intptr_t)handle)"), adapter)
+        XCTAssertTrue(adapter.contains("Java_dev_example_greeter_GreeterNative_closureWrapRaw"), adapter)
+        XCTAssertTrue(adapter.contains("Java_dev_example_greeter_GreeterNative_closureFreeRaw"), adapter)
+        // The returned closure handle crosses JNI as a jlong.
+        XCTAssertTrue(adapter.contains("JNIEXPORT jlong JNICALL Java_dev_example_greeter_GreeterNative_makeGreeterRaw"), adapter)
+        let header = try generator.artifact(kind: .cHeader, moduleName: "Greeter")
+        XCTAssertTrue(header.contains("/* Returns a closure handle: (String, Int) -> String (throws: an ERROR blob). */"), header)
+        XCTAssertTrue(header.contains("void * swift_ffi_makeGreeter(const void *p0, int32_t p0_len, void **error_out);"), header)
+        // The wasm hosts leave closures out, saying so.
+        let swiftHost = try generator.artifact(kind: .swiftHostWasm, moduleName: "Greeter")
+        XCTAssertTrue(swiftHost.contains("// subscribe: takes a closure; not bridged to the Swift host yet."), swiftHost)
+        XCTAssertTrue(swiftHost.contains("factory: Bool = true, _ provide:"), swiftHost)
+        let cHost = try generator.artifact(kind: .cHostWasm, moduleName: "Greeter")
+        XCTAssertTrue(cHost.contains("makeGreeter(): returns a closure"), cHost)
+        XCTAssertTrue(cHost.contains("int factory;"), cHost)
+    }
+
+    func testValidateRejectsInterfaceClosureOfInterface() {
+        var module = v2Module
+        module.interfaces.append(
+            FFIInterface(name: "Bad", methods: [
+                FFIMethod(
+                    name: "take",
+                    parameters: [
+                        FFIParameter(
+                            label: "_", type: "@escaping (Counter) -> Void",
+                            closure: FFIClosureType(parameters: ["Counter"], returnType: "Void"))
+                    ],
+                    returnType: "Void")
+            ]))
+        XCTAssertThrowsError(try Generator(module: module).validate())
     }
 
     func testRustEmitsConsumerBindings() throws {

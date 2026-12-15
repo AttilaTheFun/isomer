@@ -15,8 +15,10 @@ extension Generator {
     func jniFunctionName(_ name: String) -> String { "\(name)Raw" }
     func jniReleaseName(_ interface: String) -> String { "\(lowerFirst(interface))ReleaseRaw" }
     func jniInvokeName(_ interface: String) -> String { "\(lowerFirst(interface))InvokeRaw" }
-    func jniLazyGetName() -> String { "lazyGetRaw" }
-    func jniLazyReleaseName() -> String { "lazyReleaseRaw" }
+    func jniClosureCallName() -> String { "closureCallRaw" }
+    func jniClosureReleaseName() -> String { "closureReleaseRaw" }
+    func jniClosureWrapName() -> String { "closureWrapRaw" }
+    func jniClosureFreeName() -> String { "closureFreeRaw" }
 
     /// Escapes one identifier segment for a JNI symbol (`_` → `_1`).
     func jniEscape(_ segment: String) -> String {
@@ -176,7 +178,7 @@ extension Generator {
             symbolFunction: String,
             parameters: [FFIParameter],
             returnType: String,
-            returnsLazy: Bool,
+            returnsHandle: Bool,
             generics: Set<String>,
             isThrowing: Bool,
             isAsync: Bool,
@@ -249,12 +251,12 @@ extension Generator {
             let callStatement: String
             var returnStatement = ""
             let call = "\(cSymbol)(\(args.joined(separator: ", ")))"
-            let erasedReturn = returnsLazy
+            let erasedReturn = returnsHandle
                 ? false : (isBlob(returnType, generics: generics))
-            if isAsync || isVoid(returnType) && !returnsLazy {
+            if isAsync || isVoid(returnType) && !returnsHandle {
                 jniReturn = "void"
                 callStatement = "\(call);"
-            } else if returnsLazy || interfaces.contains(returnType) {
+            } else if returnsHandle || interfaces.contains(returnType) {
                 jniReturn = "jlong"
                 callStatement = "void *result = \(call);"
                 returnStatement = "return (jlong)(intptr_t)result;"
@@ -320,7 +322,7 @@ extension Generator {
                 symbolFunction: jniFunctionName(function.name),
                 parameters: function.parameters,
                 returnType: function.isAsync ? "Void" : function.returnType,
-                returnsLazy: function.returnsLazy && !function.isAsync,
+                returnsHandle: function.returnClosure != nil && !function.isAsync,
                 generics: Set(function.genericParameters),
                 isThrowing: function.isThrowing && !function.isAsync,
                 isAsync: function.isAsync,
@@ -366,18 +368,47 @@ extension Generator {
                 """
         }
 
-        if module.functions.contains(where: \.returnsLazy) {
+        if usesClosureHandles(module) {
+            // Swift closures held by Kotlin functions (swiftffi.SwiftClosureHandle).
             out += """
 
-                JNIEXPORT jbyteArray JNICALL \(jniSymbol(package: package, className: className, function: jniLazyGetName()))(JNIEnv *env, jclass clazz, jlong handle) {
+                JNIEXPORT jbyteArray JNICALL \(jniSymbol(package: package, className: className, function: jniClosureCallName()))(JNIEnv *env, jclass clazz, jlong handle, jbyteArray args) {
                     (void)clazz;
-                    return swift_ffi_jni_take_box(env, swift_ffi_lazy_get((void *)(intptr_t)handle));
+                    jsize args_len = args ? (*env)->GetArrayLength(env, args) : 0;
+                    jbyte *args_bytes = args ? (*env)->GetByteArrayElements(env, args, NULL) : NULL;
+                    void *box = swift_ffi_closure_call((void *)(intptr_t)handle, args_bytes, (int32_t)args_len);
+                    if (args) (*env)->ReleaseByteArrayElements(env, args, args_bytes, JNI_ABORT);
+                    return swift_ffi_jni_take_box(env, box);
                 }
 
-                JNIEXPORT void JNICALL \(jniSymbol(package: package, className: className, function: jniLazyReleaseName()))(JNIEnv *env, jclass clazz, jlong handle) {
+                JNIEXPORT void JNICALL \(jniSymbol(package: package, className: className, function: jniClosureReleaseName()))(JNIEnv *env, jclass clazz, jlong handle) {
                     (void)env;
                     (void)clazz;
-                    swift_ffi_lazy_release((void *)(intptr_t)handle);
+                    swift_ffi_closure_release((void *)(intptr_t)handle);
+                }
+
+                """
+        }
+
+        if module.interfaces.contains(where: { $0.methods.contains(where: takesClosure) }) {
+            // A Kotlin closure passed to a Swift-owned instance's method: a
+            // bridge_closure for the call (Swift copies and retains it), its
+            // address in the FOREIGN argument; freed after the call.
+            out += """
+
+                JNIEXPORT jlong JNICALL \(jniSymbol(package: package, className: className, function: jniClosureWrapName()))(JNIEnv *env, jclass clazz, jobject closure) {
+                    (void)clazz;
+                    bridge_closure *boxed = (bridge_closure *)malloc(sizeof *boxed);
+                    *boxed = swift_ffi_jni_wrap(env, closure);
+                    return (jlong)(intptr_t)boxed;
+                }
+
+                JNIEXPORT void JNICALL \(jniSymbol(package: package, className: className, function: jniClosureFreeName()))(JNIEnv *env, jclass clazz, jlong pointer) {
+                    (void)env;
+                    (void)clazz;
+                    bridge_closure *boxed = (bridge_closure *)(intptr_t)pointer;
+                    swift_ffi_jni_release(boxed->ctx);
+                    free(boxed);
                 }
 
                 """

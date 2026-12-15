@@ -190,6 +190,15 @@ final class ExportedFunctionMacroTests: XCTestCase {
         XCTAssertTrue(peers.contains("onTick(v0)"), peers)
     }
 
+    func testThrowingClosureParameterPropagates() throws {
+        let peers = try peers("""
+            @ExportedFunction
+            public func apply(_ f: (Int) throws -> Int) -> Int { (try? f(1)) ?? 0 }
+            """)
+        XCTAssertTrue(peers.contains("let v0: (Int) throws -> Int = { a0 in"), peers)
+        XCTAssertTrue(peers.contains("let resultBytes = try dispatcher0.invoke(args)"), peers)
+    }
+
     func testClosureWithUnbridgeableElementDiagnoses() {
         assertMacroExpansion(
             """
@@ -212,35 +221,80 @@ final class ExportedFunctionMacroTests: XCTestCase {
         )
     }
 
-    func testLazyReturnExpands() throws {
+    func testClosureReturnExpands() throws {
         let peers = try peers("""
             @ExportedFunction
-            public func expensive(for name: String) -> Lazy<String> { Lazy { name } }
+            public func makeGreeter(prefix: String) -> (String, Int) -> String { { name, _ in prefix + name } }
             """)
-        XCTAssertTrue(peers.contains("let lazyResult = expensive(for: IsomerFFI.SwiftFFIBridge.string(p0, p0_len))"), peers)
-        XCTAssertTrue(peers.contains("IsomerFFI.SwiftFFILazyBox {"), peers)
-        XCTAssertTrue(peers.contains("IsomerFFI.SwiftFFIBlob.encode((lazyResult.value).bridgeValue)"), peers)
+        XCTAssertTrue(peers.contains("-> UnsafeMutableRawPointer {"), peers)
+        XCTAssertTrue(peers.contains("let returnedClosure = makeGreeter(prefix: IsomerFFI.SwiftFFIBridge.string(p0, p0_len))"), peers)
+        XCTAssertTrue(peers.contains("let returnedHandle = IsomerFFI.SwiftFFIClosureHandle { argumentBytes in"), peers)
+        XCTAssertTrue(peers.contains("guard arguments.count == 2 else {"), peers)
+        XCTAssertTrue(peers.contains("let a0 = try String(bridgeValue: arguments[0])"), peers)
+        XCTAssertTrue(peers.contains("let a1 = try Int(bridgeValue: arguments[1])"), peers)
+        XCTAssertTrue(peers.contains("let result = returnedClosure(a0, a1)"), peers)
+        XCTAssertTrue(peers.contains("return IsomerFFI.SwiftFFIBlob.encode((result).bridgeValue)"), peers)
+        XCTAssertTrue(peers.contains("return returnedHandle.retained()"), peers)
     }
 
-    func testLazyParameterDiagnoses() {
-        assertMacroExpansion(
-            """
+    func testThrowingClosureReturnExpands() throws {
+        let peers = try peers("""
             @ExportedFunction
-            public func bad(value: Lazy<String>) {}
-            """,
-            expandedSource: """
-                public func bad(value: Lazy<String>) {}
-                """,
-            diagnostics: [
-                DiagnosticSpec(
-                    message: "@ExportedFunction bad parameter 'value': Lazy<T> is only supported "
-                        + "as a return type.",
-                    line: 1,
-                    column: 1
-                )
-            ],
-            macros: macros
-        )
+            public func makeParser() throws -> (String) throws -> Int { { _ in 0 } }
+            """)
+        // The export throws (an error box), and so does the closure (an ERROR blob).
+        XCTAssertTrue(peers.contains("-> UnsafeMutableRawPointer? {"), peers)
+        XCTAssertTrue(peers.contains("let returnedClosure = try makeParser()"), peers)
+        XCTAssertTrue(peers.contains("let result = try returnedClosure(a0)"), peers)
+    }
+
+    func testVoidClosureReturnExpands() throws {
+        let peers = try peers("""
+            @ExportedFunction
+            public func makeTick() -> () -> Void { {} }
+            """)
+        XCTAssertTrue(peers.contains("guard arguments.count == 0 else {"), peers)
+        XCTAssertTrue(peers.contains("    returnedClosure()"), peers)
+        XCTAssertTrue(peers.contains("return IsomerFFI.SwiftFFIBlob.encode(.void)"), peers)
+    }
+
+    func testGenericClosureReturnWrapsInTheTrampoline() throws {
+        let peers = try peers("""
+            @ExportedFunction
+            public func constant<T: Bridgeable>(_ value: T) -> () -> T { { value } }
+            """)
+        XCTAssertTrue(peers.contains("throws -> IsomerFFI.SwiftFFIClosureHandle {"), peers)
+        XCTAssertTrue(peers.contains("return try swiftFFIThunk_constant(opened0).retained()"), peers)
+    }
+
+    func testClosureReturnWithInterfaceElementDiagnoses() {
+        XCTAssertThrowsError(try peers("""
+            @ExportedFunction
+            public func make() -> (any Counter) -> Int { { _ in 0 } }
+            """))
+    }
+
+    func testAsyncClosureReturnDiagnoses() {
+        XCTAssertThrowsError(try peers("""
+            @ExportedFunction
+            public func make() async -> () -> Int { { 0 } }
+            """))
+    }
+
+    func testNestedClosureDiagnoses() {
+        XCTAssertThrowsError(try peers("""
+            @ExportedFunction
+            public func make() -> () -> () -> Int { { { 0 } } }
+            """))
+    }
+
+    func testLazyIsNoLongerBridgeable() {
+        // swift_ffi has no Lazy of its own (0.69): a `Lazy<T>` is any other
+        // generic type, which doesn't cross.
+        XCTAssertThrowsError(try peers("""
+            @ExportedFunction
+            public func expensive(for name: String) -> Lazy<String> { Lazy { name } }
+            """))
     }
 
     func testResultParameterExpands() throws {

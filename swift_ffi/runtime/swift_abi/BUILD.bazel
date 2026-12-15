@@ -1,6 +1,6 @@
 # The common C ABI vocabulary shared by every swift_ffi bridge: the erased
 # bridge_value representation (generic positions, Result-as-value, closure
-# arguments, Lazy payloads) and the native closure vtable. Generated C headers
+# arguments and results) and the native closure vtable. Generated C headers
 # include swift_abi.h; generated Swift glue imports it as the clang module
 # `SwiftABI` (via the interop hint below). See docs/bridge_v2.md.
 

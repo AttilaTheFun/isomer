@@ -22,8 +22,9 @@
 /// `@ExportedEnum` values, any `@ExportedInterface` protocol (crossing as an
 /// owned handle), and `Void` returns. Also supported: generic functions whose
 /// type parameters are constrained to `Bridgeable` (and inferable from a
-/// parameter), closure parameters over bridgeable types, `Result` as a
-/// first-class value, `Lazy<T>` returns, `async`, and `throws`.
+/// parameter), closures over bridgeable value types as parameters and as
+/// returns (the consumer gets a native function that keeps the Swift closure
+/// alive), `Result` as a first-class value, `async`, and `throws`.
 ///
 ///     @ExportedFunction
 ///     public func greeting(for name: String) -> String {

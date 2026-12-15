@@ -8,7 +8,7 @@ import SwiftFFIIRLibrary
 // wrote TypeScript, compiled with tsc to the JavaScript this writes).
 //
 // Erased values (structs, enums, Result values, generic arguments, closure
-// arguments, interface method arguments, Lazy payloads) cross as blobs
+// arguments and results, interface method arguments) cross as blobs
 // staged into wasm memory; JavaScript has no generics to carry a type, so
 // generic bridge calls take one runtime type token per type parameter
 // (`Types.int`, a generated `<Struct>Type`, `Types.result(...)`).
@@ -17,7 +17,9 @@ import SwiftFFIIRLibrary
 // `swift_ffi_[<ns>_]<P>_invoke` entry as ordinal-led blob calls; consumer
 // implementations cross the other way as ordinal DISPATCHERS through the
 // fixed `swift_ffi.closure_invoke` import (closures, foreign objects, and
-// injected dependencies share the one channel).
+// injected dependencies share the one channel). Swift's closures cross out as
+// JavaScript functions over a closure handle (the runtime's `swiftFunction`),
+// released by the FinalizationRegistry when the function is collected.
 extension Generator {
     // MARK: - The declarations' types
 
@@ -63,10 +65,8 @@ extension Generator {
 
     /// The full declared facade return type.
     func tsFacadeReturnType(_ function: FFIFunction, generics: Set<String> = []) -> String {
-        if function.returnsLazy {
-            return "Lazy<\(tsType(function.returnType, generics: generics))>"
-        }
-        let base = tsReturnType(function.returnType, generics: generics)
+        let base = function.returnClosure.map { "(\(tsClosureDecl($0, generics: generics)))" }
+            ?? tsReturnType(function.returnType, generics: generics)
         let resolved = function.isThrowing ? "Result<\(base)>" : base
         return function.isAsync ? "Promise<\(resolved)>" : resolved
     }
@@ -142,6 +142,15 @@ extension Generator {
                 "return encodeWith(\(jsToken(closure.returnType, generics: generics)), \(call));")
         }
         return "(args) => { \(body.joined(separator: " ")) }"
+    }
+
+    /// A Swift closure handle (`raw`, +1) as the JavaScript function owning it.
+    func jsSwiftFunction(
+        _ closure: FFIClosureType, _ raw: String, runtime: String, generics: Set<String> = []
+    ) -> String {
+        let tokens = closure.parameters.map { jsToken($0, generics: generics) }.joined(separator: ", ")
+        let result = isVoid(closure.returnType) ? "null" : jsToken(closure.returnType, generics: generics)
+        return "swiftFunction(\(runtime), \(raw), [\(tokens)], \(result))"
     }
 
     /// Stages one call's parameters: setup lines, C-ABI argument expressions, and
@@ -223,7 +232,7 @@ extension Generator {
         export: String,
         parameters: [FFIParameter],
         returnType: String,
-        returnsLazy: Bool = false,
+        returnClosure: FFIClosureType? = nil,
         generics: Set<String> = [],
         isThrowing: Bool = false,
         indent: String
@@ -236,7 +245,7 @@ extension Generator {
         }
 
         let call = "this.runtime.call(\"\(export)\", \(args.isEmpty ? "" : args.joined(separator: ", ")))"
-        if isVoid(returnType) && !returnsLazy && !isBlob(returnType, generics: generics) {
+        if isVoid(returnType) && returnClosure == nil && !isBlob(returnType, generics: generics) {
             lines.append("\(call);")
         } else {
             lines.append("const r = \(call);")
@@ -244,8 +253,8 @@ extension Generator {
         lines.append(contentsOf: cleanup)
 
         let unmarshalled: String
-        if returnsLazy {
-            unmarshalled = "new Lazy(this.runtime, r, \(jsToken(returnType, generics: generics)))"
+        if let returnClosure {
+            unmarshalled = jsSwiftFunction(returnClosure, "r", runtime: "this.runtime", generics: generics)
         } else {
             unmarshalled = jsUnmarshal(returnType, "r", runtime: "this.runtime", generics: generics)
         }
@@ -257,7 +266,7 @@ extension Generator {
             lines.append("  return { ok: false, error: new SwiftError(takeString(this.runtime, eHandle)) };")
             lines.append("}")
             lines.append("return { ok: true, value: \(unmarshalled) };")
-        } else if returnsLazy || !isVoid(returnType) {
+        } else if returnClosure != nil || !isVoid(returnType) {
             lines.append("return \(unmarshalled);")
         }
 
@@ -267,6 +276,12 @@ extension Generator {
     /// The blob-encode statements for one interface-method argument into a
     /// `BlobWriter` bound as `w`.
     func jsMethodArgumentEncode(_ parameter: FFIParameter, _ name: String) -> [String] {
+        if let closure = parameter.closure {
+            // A consumer closure: a dispatcher id Swift releases when done.
+            return [
+                "writeForeign(w, \"closure\", registerForeign(\(jsClosureWrapper(name, closure, generics: []))));",
+            ]
+        }
         if module.interfaceNames.contains(parameter.type) {
             // Borrowed for the call: a Swift wrapper crosses by handle, any
             // other implementation as a dispatcher id.
@@ -387,7 +402,7 @@ extension Generator {
     }
 
     /// The `dependency_get` import body: answers a guest key with a packed
-    /// blob of (lazy, registry key, dispatcher id) — or 0n when the host
+    /// blob of (factory, registry key, dispatcher id) — or 0n when the host
     /// injected nothing (including modules with no interfaces at all).
     func dependencyGetBody(hasDI: Bool) -> String {
         guard hasDI else {
@@ -403,7 +418,7 @@ extension Generator {
                   const w = new BlobWriter();
                   w.header(Tags.list, 0);
                   w.i64(3n);
-                  Types.bool.encode(w, dep.lazy);
+                  Types.bool.encode(w, dep.factory);
                   Types.string.encode(w, dep.key);
                   Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => runtime)));
                   return packForeignBytes(w.data());
@@ -431,7 +446,7 @@ extension Generator {
     struct JSModuleFeatures {
         var hasThrowing: Bool
         var hasAsync: Bool
-        var hasLazy: Bool
+        var hasClosureHandles: Bool
         var needsBlobs: Bool
         var hasDI: Bool
     }
@@ -442,7 +457,7 @@ extension Generator {
                 || module.functions.contains { $0.isAsync && $0.isThrowing },
             hasAsync: module.functions.contains(where: \.isAsync)
                 || module.interfaces.contains { $0.methods.contains(where: \.isAsync) },
-            hasLazy: module.functions.contains(where: \.returnsLazy),
+            hasClosureHandles: usesClosureHandles(module),
             needsBlobs: usesBlobs(module),
             hasDI: !module.interfaces.isEmpty)
     }
@@ -504,12 +519,11 @@ extension Generator {
         if features.hasDI {
             runtimeImports += ["readHandleBits", "writeHandle", "writeForeign"]
         }
-        if features.hasLazy {
-            runtimeImports += ["Lazy"]
+        if features.hasClosureHandles {
+            runtimeImports += ["swiftFunction"]
         }
         var reexportNames: [String] = []
         if features.hasThrowing { reexportNames += ["SwiftError"] }
-        if features.hasLazy { reexportNames += ["Lazy"] }
         if features.needsBlobs { reexportNames += ["Types"] }
         let reexports = reexportNames.isEmpty
             ? ""
@@ -632,6 +646,15 @@ extension Generator {
                 var body: [String] = []
                 var callArgs: [String] = []
                 for (index, parameter) in method.parameters.enumerated() {
+                    if let closure = parameter.closure {
+                        // Swift's closure: a +1 handle the function owns.
+                        body.append(
+                            "if (!runtime) throw new SwiftError(\"\(interface.name).\(method.name) needs a runtime-bound dispatcher\");")
+                        body.append(
+                            "const a\(index) = \(jsSwiftFunction(closure, "readHandleBits(r, \"closure\")", runtime: "runtime()"));")
+                        callArgs.append("a\(index)")
+                        continue
+                    }
                     if interfaces.contains(parameter.type) {
                         // A +1 box handle; the wrapper takes ownership. Needs a
                         // runtime-bound dispatcher (facade marshaling provides
@@ -706,15 +729,16 @@ extension Generator {
         }
 
         // Dependency injection (docs/wasm_di.md): builders pairing an
-        // implementation (or lazy factory) with the interface's registry key.
+        // implementation's provider with the interface's registry key
+        // (`factory`, the default: the guest sees a factory closure).
         if features.hasDI {
             let entries = module.interfaces.map { interface in
                 """
-                  \(lowerFirst(interface.name)): (provide, lazy = true) => {
+                  \(lowerFirst(interface.name)): (provide, factory = true) => {
                     let impl;
                     return {
                       key: "\(registryKey(interface))",
-                      lazy,
+                      factory,
                       dispatcher: (args, runtime) => {
                         if (!impl) impl = provide();
                         return makeDispatcher_\(interface.name)(impl, runtime)(args);
@@ -762,7 +786,7 @@ extension Generator {
                     export: symbol(function),
                     parameters: function.parameters,
                     returnType: function.returnType,
-                    returnsLazy: function.returnsLazy,
+                    returnClosure: function.returnClosure,
                     generics: generics,
                     isThrowing: function.isThrowing,
                     indent: "    ")
@@ -888,10 +912,8 @@ extension Generator {
         var typeImports = ["Runtime", "WasiOverrides", "WasiOverridesFactory"]
         if features.hasThrowing { typeImports += ["Result", "SwiftError"] }
         if features.needsBlobs { typeImports += ["BridgeType", "Types"] }
-        if features.hasLazy { typeImports += ["Lazy"] }
         var reexportNames: [String] = []
         if features.hasThrowing { reexportNames += ["SwiftError", "type Result"] }
-        if features.hasLazy { reexportNames += ["Lazy"] }
         if features.needsBlobs { reexportNames += ["Types", "type BridgeType"] }
         let reexports = reexportNames.isEmpty
             ? ""
@@ -983,15 +1005,17 @@ extension Generator {
 
         if features.hasDI {
             let entries = module.interfaces.map { interface in
-                "  \(lowerFirst(interface.name)): (provide: () => \(interface.name), lazy?: boolean) => \(moduleName)Dependency;"
+                "  \(lowerFirst(interface.name)): (provide: () => \(interface.name), factory?: boolean) => \(moduleName)Dependency;"
             }
             out += """
 
                 /** A host-injected dependency (docs/wasm_di.md): `key` is the
-                 * interface's registry key (matched to the guest's proxy factory). */
+                 * interface's registry key (matched to the guest's proxy factory);
+                 * `factory` set, the guest sees a factory closure (`() -> any P`),
+                 * else the instance. */
                 export type \(moduleName)Dependency = {
                   key: string;
-                  lazy: boolean;
+                  factory: boolean;
                   dispatcher: (args: Uint8Array, runtime: () => Runtime) => Uint8Array;
                 };
 

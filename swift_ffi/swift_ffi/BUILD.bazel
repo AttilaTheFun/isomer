@@ -42,7 +42,6 @@ swift_library(
         "BridgeValue.swift",
         "Dependencies.swift",
         "Dictionary+Bridgeable.swift",
-        "Lazy.swift",
         "Lock.swift",
         "Result+Bridgeable.swift",
         "Runtime.swift",

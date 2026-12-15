@@ -3,8 +3,9 @@
 /// `returnType` is the *success* type: a `Result<T, E>`-returning function is
 /// recorded as returning `T` with `isThrowing` set (the analyzer unwraps it),
 /// so throwing functions and Result-returning functions bridge identically.
-/// A `Lazy<T>`-returning function is recorded as returning `T` with
-/// `returnsLazy` set (the value crosses as a deferred handle).
+/// A closure-returning function keeps the closure's spelling in `returnType`
+/// and its shape in `returnClosure` (the closure crosses as a handle the
+/// consumer calls and releases).
 public struct FFIFunction: Codable, Equatable {
     public var name: String
     public var parameters: [FFIParameter]
@@ -18,8 +19,8 @@ public struct FFIFunction: Codable, Equatable {
     /// The declared generic type-parameter names (each `Bridgeable`-
     /// constrained; validated by the macro). Empty for concrete functions.
     public var genericParameters: [String]
-    /// The declaration returns `Lazy<returnType>`.
-    public var returnsLazy: Bool
+    /// Set when the declaration returns a closure: its shape.
+    public var returnClosure: FFIClosureType?
     /// The C symbol namespace segment (`@ExportedFunction(namespace:)`):
     /// the export is `swift_ffi_[<namespace>_]<name>`.
     public var namespace: String?
@@ -32,7 +33,7 @@ public struct FFIFunction: Codable, Equatable {
         isThrowing: Bool = false,
         wrapsResult: Bool = false,
         genericParameters: [String] = [],
-        returnsLazy: Bool = false,
+        returnClosure: FFIClosureType? = nil,
         namespace: String? = nil
     ) {
         self.name = name
@@ -42,7 +43,7 @@ public struct FFIFunction: Codable, Equatable {
         self.isThrowing = isThrowing
         self.wrapsResult = wrapsResult
         self.genericParameters = genericParameters
-        self.returnsLazy = returnsLazy
+        self.returnClosure = returnClosure
         self.namespace = namespace
     }
 
@@ -58,7 +59,7 @@ public struct FFIFunction: Codable, Equatable {
         wrapsResult = try container.decodeIfPresent(Bool.self, forKey: .wrapsResult) ?? false
         genericParameters =
             try container.decodeIfPresent([String].self, forKey: .genericParameters) ?? []
-        returnsLazy = try container.decodeIfPresent(Bool.self, forKey: .returnsLazy) ?? false
+        returnClosure = try container.decodeIfPresent(FFIClosureType.self, forKey: .returnClosure)
         namespace = try container.decodeIfPresent(String.self, forKey: .namespace)
     }
 }

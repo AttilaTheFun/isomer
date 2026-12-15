@@ -93,7 +93,7 @@ public func installIsomerLocationHost(host: any LocationHost) {
 /// host already installed where it injected none.
 public func installInjectedLocationHost() {
     let key = LocationHostKey.isomerLocation
-    if let host = (dependencies[key] as? Lazy<any LocationHost>)?.value ?? dependencies[key] as? any LocationHost {
+    if let host = (dependencies[key] as? () -> any LocationHost)?() ?? dependencies[key] as? any LocationHost {
         installIsomerLocationHost(host: host)
     }
 }

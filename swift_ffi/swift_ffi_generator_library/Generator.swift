@@ -115,7 +115,7 @@ extension Generator {
     func usesBlobs(_ module: FFIModule) -> Bool {
         !module.structs.isEmpty || !module.interfaces.isEmpty
             || module.functions.contains {
-                !$0.genericParameters.isEmpty || $0.returnsLazy
+                !$0.genericParameters.isEmpty || $0.returnClosure != nil
                     || $0.parameters.contains { $0.closure != nil || $0.resultSuccess != nil }
             }
     }
@@ -124,11 +124,26 @@ extension Generator {
         module.functions.contains { $0.parameters.contains { $0.closure != nil } }
     }
 
+    /// Whether Swift closures cross OUT as closure handles anywhere (an
+    /// export's returned closure, or a closure argument of an interface
+    /// method, which a consumer implementation receives): the bindings then
+    /// call `swift_ffi_closure_call` / `swift_ffi_closure_release`.
+    func usesClosureHandles(_ module: FFIModule) -> Bool {
+        module.functions.contains { $0.returnClosure != nil }
+            || module.interfaces.contains { interface in
+                interface.methods.contains { $0.parameters.contains { $0.closure != nil } }
+            }
+    }
+
+    /// Whether an interface method takes a closure.
+    func takesClosure(_ method: FFIMethod) -> Bool {
+        method.parameters.contains { $0.closure != nil }
+    }
+
     /// True when a function uses bridge-v2-only features (generics, closures,
-    /// Lazy returns, Result-value parameters) that the wasm host paths don't
-    /// carry yet.
+    /// Result-value parameters) that the wasm host paths don't carry yet.
     func usesV2Features(_ function: FFIFunction) -> Bool {
-        !function.genericParameters.isEmpty || function.returnsLazy
+        !function.genericParameters.isEmpty || function.returnClosure != nil
             || function.parameters.contains { $0.closure != nil || $0.resultSuccess != nil }
     }
 

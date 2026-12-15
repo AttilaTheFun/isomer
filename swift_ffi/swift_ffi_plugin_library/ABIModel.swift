@@ -5,7 +5,7 @@ import SwiftSyntaxMacros
 // expand one declaration at a time and cannot see the rest of the module, so
 // every classification here is SYNTACTIC:
 //
-//   * scalars / String / [UInt8] / Result<...> / Lazy<...> by spelling;
+//   * scalars / String / [UInt8] / Result<...> / closures by spelling;
 //   * `any P` existentials are interfaces (Swift 6 requires the `any`
 //     spelling for protocol-typed values, so this is compiler-enforced);
 //   * the function's own generic parameter names are generic;
@@ -53,6 +53,7 @@ struct ABIValue: Equatable {
 struct ABIClosure: Equatable {
     var parameters: [ABIValue]
     var returnValue: ABIValue
+    var isThrowing: Bool = false
 }
 
 struct ABIParameter {
@@ -71,13 +72,16 @@ struct ABIFunction {
     var name: String
     var parameters: [ABIParameter]
     /// The effective return value (`Result<T, E>` returns record `T` with
-    /// `isThrowing`; `Lazy<T>` returns record `T` with `returnsLazy`).
+    /// `isThrowing`; a closure return records its spelling, its shape in
+    /// `returnClosure`).
     var returnValue: ABIValue
     var isAsync: Bool
     var isThrowing: Bool
     /// `-> Result<T, E>`: unwrap via `.get()` instead of `try`.
     var wrapsResult: Bool
-    var returnsLazy: Bool
+    /// Set when the declaration returns a closure (crossing out as a
+    /// `SwiftFFIClosureHandle`).
+    var returnClosure: ABIClosure?
     var genericParameters: [String]
 
     /// The call into the original declaration, honoring argument labels and
@@ -137,9 +141,11 @@ enum ABIModel {
         if text.hasPrefix("some ") {
             throw MacroError("\(context): opaque `some` types cannot cross the bridge.")
         }
-        // (A `Lazy<T>` return is unwrapped before it gets here.)
-        if BridgeTypes.lazySuccessType(stripped) != nil {
-            throw MacroError("\(context): Lazy<T> is only supported as a return type.")
+        // (Closures are classified before they get here.)
+        if BridgeTypes.closureType(stripped) != nil {
+            throw MacroError(
+                "\(context): closures are only supported as parameters and returns "
+                    + "(not inside other closures or values).")
         }
         switch text {
         case "Int", "Int32", "Double", "Bool":
@@ -201,36 +207,12 @@ enum ABIModel {
             let label = parameter.firstName.text
             let parameterContext = "\(context) parameter '\(label)'"
             if let closureSyntax = BridgeTypes.closureType(parameter.type) {
-                var elements: [ABIValue] = []
-                for element in closureSyntax.parameters {
-                    let value = try value(
-                        of: element.type, generics: generics,
-                        context: "\(parameterContext) closure parameter")
-                    guard !value.isInterfaceOrClosureBanned else {
-                        throw MacroError(
-                            "\(parameterContext): closure parameters must be value types "
-                                + "(no interfaces or nested closures).")
-                    }
-                    elements.append(value)
-                }
-                let returnValue: ABIValue
-                if let returnType = closureSyntax.returnClause.type as TypeSyntax?,
-                    !BridgeTypes.isVoid(BridgeTypes.typeName(returnType)) {
-                    returnValue = try value(
-                        of: returnType, generics: generics,
-                        context: "\(parameterContext) closure return")
-                    guard !returnValue.isInterfaceOrClosureBanned else {
-                        throw MacroError(
-                            "\(parameterContext): closure returns must be value types.")
-                    }
-                } else {
-                    returnValue = ABIValue(kind: .void, spelling: "Void")
-                }
+                let shape = try closure(closureSyntax, generics: generics, context: parameterContext)
                 parameters.append(
                     ABIParameter(
                         label: label,
                         value: ABIValue(kind: .blob, spelling: parameter.type.trimmedDescription),
-                        closure: ABIClosure(parameters: elements, returnValue: returnValue)))
+                        closure: shape))
                 continue
             }
             let value = try value(of: parameter.type, generics: generics, context: parameterContext)
@@ -243,7 +225,7 @@ enum ABIModel {
         let isAsync = function.signature.effectSpecifiers?.asyncSpecifier != nil
         var isThrowing = function.signature.effectSpecifiers?.throwsClause != nil
         var wrapsResult = false
-        var returnsLazy = false
+        var returnClosure: ABIClosure?
         var returnValue = ABIValue(kind: .void, spelling: "Void")
         if let returnType = function.signature.returnClause?.type {
             if let success = BridgeTypes.resultSuccessType(returnType) {
@@ -251,10 +233,10 @@ enum ABIModel {
                 isThrowing = true
                 returnValue = try value(
                     of: success, generics: generics, context: "\(context) Result success")
-            } else if let payload = BridgeTypes.lazySuccessType(returnType) {
-                returnsLazy = true
-                returnValue = try value(
-                    of: payload, generics: generics, context: "\(context) Lazy payload")
+            } else if let closureSyntax = BridgeTypes.closureType(returnType) {
+                returnClosure = try closure(
+                    closureSyntax, generics: generics, context: "\(context) returned closure")
+                returnValue = ABIValue(kind: .blob, spelling: returnType.trimmedDescription)
             } else if !BridgeTypes.isVoid(BridgeTypes.typeName(returnType)) {
                 returnValue = try value(of: returnType, generics: generics, context: "\(context) return")
             }
@@ -272,13 +254,51 @@ enum ABIModel {
             isAsync: isAsync,
             isThrowing: isThrowing,
             wrapsResult: wrapsResult,
-            returnsLazy: returnsLazy,
+            returnClosure: returnClosure,
             genericParameters: genericNames)
+    }
+
+    /// The shape of one closure type: value-typed elements and return (no
+    /// interfaces, no nested closures), and whether it throws. Async closures
+    /// don't cross.
+    static func closure(
+        _ closureSyntax: FunctionTypeSyntax, generics: Set<String>, context: String
+    ) throws -> ABIClosure {
+        if closureSyntax.effectSpecifiers?.asyncSpecifier != nil {
+            throw MacroError("\(context): async closures cannot cross the bridge.")
+        }
+        var elements: [ABIValue] = []
+        for element in closureSyntax.parameters {
+            let value = try value(
+                of: element.type, generics: generics,
+                context: "\(context) closure parameter")
+            guard !value.isInterfaceOrClosureBanned else {
+                throw MacroError(
+                    "\(context): closure parameters must be value types "
+                        + "(no interfaces or nested closures).")
+            }
+            elements.append(value)
+        }
+        let returnValue: ABIValue
+        if !BridgeTypes.isVoid(BridgeTypes.typeName(closureSyntax.returnClause.type)) {
+            returnValue = try value(
+                of: closureSyntax.returnClause.type, generics: generics,
+                context: "\(context) closure return")
+            guard !returnValue.isInterfaceOrClosureBanned else {
+                throw MacroError("\(context): closure returns must be value types.")
+            }
+        } else {
+            returnValue = ABIValue(kind: .void, spelling: "Void")
+        }
+        return ABIClosure(
+            parameters: elements, returnValue: returnValue,
+            isThrowing: closureSyntax.effectSpecifiers?.throwsClause != nil)
     }
 }
 
 extension ABIValue {
-    /// Interfaces and closures are banned inside closures / Lazy payloads.
+    /// Interfaces are banned inside closures (closures are rejected by
+    /// `value(of:)` itself).
     var isInterfaceOrClosureBanned: Bool {
         if case .interface = kind { return true }
         return false

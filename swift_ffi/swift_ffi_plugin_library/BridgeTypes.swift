@@ -3,7 +3,7 @@ import SwiftSyntax
 /// Namespace for the bridged-type vocabulary the macro validations share:
 /// canonical type spelling, the bridgeability rules for parameters, returns,
 /// and struct fields, and the bridge-v2 syntax classifiers (closures,
-/// `Result`-as-value, `Lazy` returns, generic parameters).
+/// `Result`-as-value, generic parameters).
 public enum BridgeTypes {
     /// Normalizes a `TypeSyntax` to its trimmed source text (e.g. `Int`,
     /// `String`). Interface existentials canonicalize to the bare protocol
@@ -81,11 +81,6 @@ public enum BridgeTypes {
         genericArgument(type, of: "Result")
     }
 
-    /// The `T` of a `Lazy<T>` spelling, if the type is one.
-    public static func lazySuccessType(_ type: TypeSyntax) -> TypeSyntax? {
-        genericArgument(type, of: "Lazy")
-    }
-
     /// The declared generic type-parameter names of a function, with their
     /// `Bridgeable` constraint validated: every parameter must be constrained
     /// to `Bridgeable` (or `IsomerFFI.Bridgeable`), either inline or in the
@@ -131,13 +126,11 @@ public enum BridgeTypes {
     /// - `allowClosure`: closures are only accepted where the caller says so
     ///   (direct parameters of exported functions — not inside closures or
     ///   `Result`).
-    /// - `allowLazy`: `Lazy<T>` is only accepted in return position.
     public static func validateBridgeable(
         _ type: TypeSyntax,
         genericParameters: Set<String>,
         context: String,
-        allowClosure: Bool = false,
-        allowLazy: Bool = false
+        allowClosure: Bool = false
     ) throws {
         if let closure = closureType(type) {
             guard allowClosure else {
@@ -153,15 +146,6 @@ public enum BridgeTypes {
                     closure.returnClause.type, genericParameters: genericParameters,
                     context: "\(context) closure return")
             }
-            return
-        }
-        if let lazyInner = lazySuccessType(type) {
-            guard allowLazy else {
-                throw MacroError("\(context): Lazy<T> is only supported as a return type.")
-            }
-            try validateBridgeable(
-                lazyInner, genericParameters: genericParameters,
-                context: "\(context) Lazy payload")
             return
         }
         if let success = resultSuccessType(type) {

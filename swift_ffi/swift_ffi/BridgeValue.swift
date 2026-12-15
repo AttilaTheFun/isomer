@@ -73,7 +73,7 @@ public struct BridgeError: Error, CustomStringConvertible {
 }
 
 /// A value type that can cross the bridge in erased positions — generic
-/// arguments, `Result` payloads, closure arguments, `Lazy` payloads.
+/// arguments, `Result` payloads, closure arguments and results.
 ///
 /// Conformances ship for the bridgeable scalars (`Int`, `Int32`, `Double`,
 /// `Bool`, `String`, `[UInt8]`) and — via `.list` — the generic containers
