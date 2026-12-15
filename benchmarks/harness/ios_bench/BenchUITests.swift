@@ -66,7 +66,9 @@ final class BenchUITests: XCTestCase {
     /// The counter's button, 20 times.
     func testTap() {
         let app = launched()
-        let button = app.buttons["Tap me"]
+        // Whatever each framework exposes it as (a button, or the label of a
+        // view that takes taps), found by what it says.
+        let button = app.descendants(matching: .any)["Tap me"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         for _ in 0..<20 {
             button.tap()
