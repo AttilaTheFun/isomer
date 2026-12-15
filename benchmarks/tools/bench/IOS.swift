@@ -12,24 +12,67 @@ struct IOSBench {
     let subject: Subject
 
     /// The XCUITest bundle for a phone, as Nimbus runs it on its leased
-    /// iPhone: harness/ios_bench/project.yml made into an Xcode project
-    /// (XcodeGen), built for testing and signed for the phone, and its
-    /// products with their one .xctestrun zipped (no links out of the zip).
-    /// Answers the zip's path.
-    static func testsArchive(root: String, team: String) throws -> String {
+    /// iPhone (one zip an app: its products and their one .xctestrun, no
+    /// links out of the zip). harness/ios_bench/project.yml is made into an
+    /// Xcode project (XcodeGen) and built for testing, signed for the phone,
+    /// once; each app's zip then has the app's bundle id in the
+    /// .xctestrun's environment, where xcodebuild gives it to the tests (a
+    /// run takes no environment of its own). Answers the zip's path.
+    static func testsArchive(root: String, team: String, for subject: Subject) throws -> String {
         let work = "\(root)/harness/ios_bench/build"
-        try? FileManager.default.removeItem(atPath: work)
-        try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
-        try run(["xcodegen", "generate", "--spec", "\(root)/harness/ios_bench/project.yml",
-                 "--project", work, "--project-root", "\(root)/harness/ios_bench"], quiet: false)
-        try run(["xcodebuild", "build-for-testing", "-project", "\(work)/BenchUITests.xcodeproj",
-                 "-scheme", "BenchUITests", "-destination", "generic/platform=iOS",
-                 "-derivedDataPath", "\(work)/DD", "-allowProvisioningUpdates",
-                 "DEVELOPMENT_TEAM=\(team)", "CODE_SIGN_STYLE=Automatic"], quiet: false)
-        let zip = "\(work)/tests.zip"
+        let products = "\(work)/DD/Build/Products"
+        if !FileManager.default.fileExists(atPath: products) {
+            try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
+            try run(["xcodegen", "generate", "--spec", "\(root)/harness/ios_bench/project.yml",
+                     "--project", work, "--project-root", "\(root)/harness/ios_bench"], quiet: false)
+            try run(["xcodebuild", "build-for-testing", "-project", "\(work)/BenchUITests.xcodeproj",
+                     "-scheme", "BenchUITests", "-destination", "generic/platform=iOS",
+                     "-derivedDataPath", "\(work)/DD", "-allowProvisioningUpdates",
+                     "DEVELOPMENT_TEAM=\(team)", "CODE_SIGN_STYLE=Automatic"], quiet: false)
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix(".xctestrun") }
+        guard names.count == 1, let name = names.first else {
+            throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: names.joined(separator: "\n"))
+        }
+        try setEnvironment(["BENCH_BUNDLE_ID": subject.identifier], in: "\(products)/\(name)")
+        let zip = "\(work)/bench-\(subject.framework.idPart)-\(subject.app.idPart).zip"
+        try? FileManager.default.removeItem(atPath: zip)
         // -y keeps a bundle's own links (a framework's Versions) as links.
-        try run(["zip", "-qry", zip, "."], in: "\(work)/DD/Build/Products", quiet: false)
+        try run(["zip", "-qry", zip, "."], in: products, quiet: false)
         return zip
+    }
+
+    /// `variables` added to every test target's EnvironmentVariables and
+    /// TestingEnvironmentVariables in an .xctestrun (format 1's targets at
+    /// the top level, format 2's under TestConfigurations).
+    private static func setEnvironment(_ variables: [String: String], in path: String) throws {
+        let url = URL(fileURLWithPath: path)
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard var plist = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: url), options: [], format: &format) as? [String: Any] else {
+            throw CommandFailed(command: "read \(path)", status: 1, output: "not a dictionary")
+        }
+        func stamped(_ target: [String: Any]) -> [String: Any] {
+            var target = target
+            for key in ["EnvironmentVariables", "TestingEnvironmentVariables"] {
+                var environment = target[key] as? [String: String] ?? [:]
+                environment.merge(variables) { _, new in new }
+                target[key] = environment
+            }
+            return target
+        }
+        if var configurations = plist["TestConfigurations"] as? [[String: Any]] {
+            for index in configurations.indices {
+                let targets = configurations[index]["TestTargets"] as? [[String: Any]] ?? []
+                configurations[index]["TestTargets"] = targets.map(stamped)
+            }
+            plist["TestConfigurations"] = configurations
+        } else {
+            for (key, value) in plist where key != "__xctestrun_metadata__" {
+                if let target = value as? [String: Any] { plist[key] = stamped(target) }
+            }
+        }
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0).write(to: url)
     }
 
     func install(_ ipa: String) throws {
