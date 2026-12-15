@@ -3,7 +3,44 @@
 @MainActor @preconcurrency
 public protocol Scene {
     associatedtype Body: Scene
-    var body: Body { get }
+    @SceneBuilder var body: Body { get }
+}
+
+/// Apple's: an app's or a scene's scenes, one after another
+/// (`WindowGroup { Main() }` and `WindowGroup(id: "detail") { Detail() }`).
+@resultBuilder
+public struct SceneBuilder {
+    public static func buildExpression<Content: Scene>(_ content: Content) -> Content { content }
+
+    public static func buildBlock<Content: Scene>(_ content: Content) -> Content { content }
+
+    public static func buildBlock<each Content: Scene>(_ content: repeat each Content) -> some Scene {
+        _TupleScene(repeat each content)
+    }
+}
+
+/// Several scenes (SceneBuilder's block): the runtime shows the first
+/// window group, and each other by its id (`sceneRootView(id:)`).
+struct _TupleScene<each Content: Scene>: Scene, _SceneList {
+    let content: (repeat each Content)
+
+    init(_ content: repeat each Content) {
+        self.content = (repeat each content)
+    }
+
+    nonisolated var sceneList: [any Scene] {
+        var list: [any Scene] = []
+        for scene in repeat each content { list.append(scene) }
+        return list
+    }
+
+    typealias Body = Never
+    var body: Never { fatalError("a scene list is no scene of its own") }
+}
+
+/// A scene that is a list of scenes (`_TupleScene`).
+protocol _SceneList {
+    var sceneList: [any Scene] { get }
 }
 
 extension Never: Scene {}
@@ -24,16 +61,28 @@ extension Scene {
 protocol _PrimitiveScene {
     func makeRootView() -> any View
     var windowTitle: String { get }
+    /// The scene's id (`WindowGroup(id:)`), nil for none.
+    var sceneID: String? { get }
 }
 
-/// The primitive scene an app's scene comes down to; each scene on the way
-/// with its properties connected (a scene of the app's own may keep state,
-/// as a view does), by its place under `path`.
+extension _PrimitiveScene {
+    var sceneID: String? { nil }
+}
+
+/// The primitive scenes an app's scene comes down to, in order; each scene
+/// on the way with its properties connected (a scene of the app's own may
+/// keep state, as a view does), by its place under `path`. A list of scenes
+/// (SceneBuilder's block) gives each of its scenes', each by its index.
 @MainActor
-func primitiveScene(_ scene: any Scene, path: String) -> any _PrimitiveScene {
-    if let primitive = scene as? any _PrimitiveScene { return primitive }
+func primitiveScenes(_ scene: any Scene, path: String) -> [any _PrimitiveScene] {
+    if let list = scene as? any _SceneList {
+        return list.sceneList.enumerated().flatMap { index, scene in
+            primitiveScenes(scene, path: path + "/\(index)")
+        }
+    }
+    if let primitive = scene as? any _PrimitiveScene { return [primitive] }
     let path = path + "/scene"
-    return primitiveScene(_connectedSceneBody(opening: scene, path: path), path: path)
+    return primitiveScenes(_connectedSceneBody(opening: scene, path: path), path: path)
 }
 
 @MainActor
@@ -45,16 +94,33 @@ private func _connectedSceneBody<S: Scene>(opening scene: S, path: String) -> an
 
 public struct WindowGroup<Content: View> {
     let title: String
+    let id: String?
     let content: () -> Content
 
     public init(@ViewBuilder content: @escaping () -> Content) {
         title = ""
+        id = nil
         self.content = content
     }
 
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping () -> Content) {
         let title = String(title)
         self.title = title
+        id = nil
+        self.content = content
+    }
+
+    /// A window group a host shows by its id: a scene of its own, with its
+    /// own state (Android's `rememberIsomerScene(id)`).
+    public init(id: String, @ViewBuilder content: @escaping () -> Content) {
+        title = ""
+        self.id = id
+        self.content = content
+    }
+
+    public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = String(title)
+        self.id = id
         self.content = content
     }
 
@@ -63,13 +129,15 @@ public struct WindowGroup<Content: View> {
     }
 
     var windowTitle: String { title }
+
+    var sceneID: String? { id }
 }
 
 @MainActor @preconcurrency
 public protocol App {
     associatedtype Body: Scene
 
-    var body: Body { get }
+    @SceneBuilder var body: Body { get }
 
     init()
 }

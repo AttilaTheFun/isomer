@@ -132,3 +132,61 @@ func checkTwoRoots(_ mock: MockRenderer) {
     lone.value = 1
     expect(host.scheduledRenders == asked, "a change seen only by a root that is gone asks root 0 for no frame")
 }
+
+// MARK: Scenes by id
+
+/// An app of two window groups: the main one, and one a host shows by its id.
+struct TwoScenesApp: App {
+    var body: some Scene {
+        WindowGroup { Text("Main scene") }
+        WindowGroup("Detail", id: "detail") { Text("Detail scene") }
+    }
+}
+
+/// An app of one scene, as every app before SceneBuilder.
+struct OneSceneApp: App {
+    var body: some Scene {
+        WindowGroup("One") { Text("Only scene") }
+    }
+}
+
+/// What a root of its own draws for `make`.
+@MainActor
+func drawnByOwnRoot(_ make: @escaping () -> any View) -> RenderNode? {
+    let root = Runtime()
+    let mock = MockRenderer()
+    Runtime.run(in: root) {
+        Renderer.bind(mock)
+        root.installRootView(make)
+        root.start(host: StubHost(), width: 320, height: 480)
+        root.setNeedsRender()
+        root.renderFrame()
+    }
+    return mock.lastTree
+}
+
+@MainActor
+func checkScenesByID(_ mock: MockRenderer) {
+    let app = Runtime()
+    Runtime.run(in: app) { app.installApp(TwoScenesApp()) }
+    let detail = app.sceneRootView(id: "detail")
+    let unknown = app.sceneRootView(id: "elsewhere")
+    expect(detail?.title == "Detail", "a window group by its id (got \(detail?.title ?? "none"))")
+    expect(unknown?.title == "", "an id no window group has: the app's first (got \(unknown?.title ?? "none"))")
+    if let detail, let tree = drawnByOwnRoot(detail.make) {
+        expect(findTextInTree(tree, "Detail scene") && !findTextInTree(tree, "Main scene"), "the detail scene's root draws its view")
+    } else {
+        expect(false, "the detail scene drew a frame")
+    }
+    if let unknown, let tree = drawnByOwnRoot(unknown.make) {
+        expect(findTextInTree(tree, "Main scene"), "another id's root draws the app's first scene")
+    } else {
+        expect(false, "the first scene drew a frame")
+    }
+
+    // One scene: as before SceneBuilder, the app's root and its title.
+    let single = Runtime()
+    Runtime.run(in: single) { single.installApp(OneSceneApp()) }
+    expect(single.windowTitle == "One", "one window group's title (got \(single.windowTitle))")
+    expect(single.sceneRootView(id: "any")?.title == "One", "any id shows the one scene")
+}
