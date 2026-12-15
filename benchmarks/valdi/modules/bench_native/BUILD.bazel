@@ -25,16 +25,20 @@ swift_library(
     srcs = ["ios/BenchHost.swift"],
     generates_header = True,
     module_name = "BenchHost",
+    target_compatible_with = ["@platforms//os:ios"],
 )
 
+# (iOS only, as Valdi's own polyglot modules' are: valdi_module builds its
+# deps for the host's tools too.)
 objc_library(
     name = "bench_native_ios_impl",
     srcs = ["ios/BenchNativeModule.m"],
+    copts = ["-I."],
     sdk_dylibs = ["libsqlite3"],
+    target_compatible_with = ["@platforms//os:ios"],
     deps = [
         ":bench_host_ios",
         ":bench_native_api_objc",
-        "@valdi//valdi",
     ],
 )
 

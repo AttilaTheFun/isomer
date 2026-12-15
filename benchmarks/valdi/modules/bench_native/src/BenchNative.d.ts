@@ -6,12 +6,22 @@
  * @ExportModule
  */
 
+/**
+ * A row of the list.
+ *
+ * @ExportModel
+ */
 export interface ContactRow {
   id: number;
   name: string;
   company: string;
 }
 
+/**
+ * A contact's details.
+ *
+ * @ExportModel
+ */
 export interface ContactCard {
   name: string;
   phone: string;
