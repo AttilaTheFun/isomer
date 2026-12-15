@@ -119,12 +119,35 @@ while read -r key value; do
 done < <(sed -n -e 's/^ *"modulemap": "\\([^"]*\\)".*/modulemap \\1/p' -e 's/^ *"include": "\\([^"]*\\)".*/include \\1/p' "$bundle/manifest.json")
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# The resource directory the program compiles against: the SDK's with only
+# the Swift standard library's modules, as a compiler carrying resources of
+# its own (the Playground's) has. Everything the SDK adds (Foundation and
+# what it's built against, Dispatch among them; Combine, CoreGraphics, the
+# collections; their C modules) must come from the bundle, so a module the
+# bundle lacks fails the compile here as it would on the device.
+stock=" Swift SwiftOnoneSupport _Concurrency _StringProcessing _RegexParser Synchronization Observation Distributed Cxx CxxStdlib RegexBuilder _Differentiation _Builtin_float _Volatile WASILibc Testing _TestDiscovery _TestingInterop "
+pruned="$work/resources"
+mkdir -p "$pruned/wasi"
+for entry in "$static"/*; do
+  name="${entry##*/}"
+  case "$name" in
+    wasi|_FoundationCShims|_foundation_unicode) ;;
+    *) ln -s "$entry" "$pruned/$name" ;;
+  esac
+done
+for entry in "$static/wasi"/*; do
+  name="${entry##*/}"
+  case "$name" in
+    *.swiftmodule) case "$stock" in *" ${name%.swiftmodule} "*) ln -s "$entry" "$pruned/wasi/$name" ;; esac ;;
+    *) ln -s "$entry" "$pruned/wasi/$name" ;;
+  esac
+done
 # CompilerArguments.frontend's, as the Playground's compilers run it.
 "$frontend" -frontend -c "${sources[@]}" \\
   -target "$triple" -disable-objc-interop \\
   -sdk "$wasi" -I "$bundle/modules" "${clang[@]}" \\
   -static -swift-version 5 -Onone -empty-abi-descriptor \\
-  -resource-dir "$static" -use-static-resource-dir \\
+  -resource-dir "$pruned" -use-static-resource-dir \\
   -Xcc "--target=$triple" -module-cache-path "$work/cache" \\
   -module-name SDKBundleProgram -parse-as-library -o "$work/program.o"
 # CompilerArguments.link's, a command's start file in place of the reactor's.
