@@ -42,9 +42,9 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), experiment on any but a release branch"
+        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), experiment on any but a release branch, bench-sign (the benchmark's iPhone builds, signed for the lab's iPhone)"
         type: choice
-        options: [verify, proof, sdk-smoke, prerelease, release, experiment]
+        options: [verify, proof, sdk-smoke, prerelease, release, experiment, bench-sign]
         default: verify
       kind:
         description: The proof's kind
@@ -272,11 +272,84 @@ jobs:
           gigabytes: 1
           repository-hit: ${{ steps.cache.outputs.repository-hit }}
 
+  # --- the benchmark's iPhone builds, signed (by hand) ----------------------
+
+  # benchmarks/README.md: every framework's iPhone apps and the XCUITest
+  # bundle, built unsigned in a macOS VM (no key goes in; the runner,
+  # `--ios-unsigned-out`, readies the VM's tools), signed here with the
+  # team's development profile for the lab's iPhone (build_tools' `sign
+  # apple`), and kept a day as the bench-ios-signed artifact, which
+  # `bazel run //tools/bench -- --platform ios --ios-signed <it>` measures.
+  bench-sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.run == 'bench-sign'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      # Nimbus' cache, and the signing keys (secrets-fetch).
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+      - name: The benchmark's iPhone builds, unsigned, in a macOS VM
+        uses: ./.github/actions/mac_vm
+        with:
+          out: benchmarks/.ci/ios-unsigned
+          run: cd benchmarks && bazel run //tools/bench -- --platform ios --ios-unsigned-out "$PWD/.ci/ios-unsigned"
+      - name: The signing tools
+        working-directory: examples
+        run: |
+          bazel build //tools/ci_tools:all
+          base="$(bazel info output_base)" root="$(bazel info execution_root)"
+          for tool in sign rcodesign; do
+            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
+            [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
+            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
+            echo "BUILD_TOOLS_${tool^^}=$path" >> "$GITHUB_ENV"
+          done
+      # The development identity and the profiles (apple-profiles, and -2 …
+      # -10 each where granted; -10 is the benchmarks' wildcard), as the release job fetches them.
+      - name: The signing keys
+        run: |
+          nimbus=/opt/nimbus/bin/nimbus
+          keys="$("$nimbus" job secrets-fetch apple-development-p12 apple-profiles)"
+          echo "NIMBUS_KEYS=$keys" >> "$GITHUB_ENV"
+          for n in 2 3 4 5 6 7 8 9 10; do
+            folder="$(mktemp -d -p /dev/shm profiles-XXXXXX)"
+            if "$nimbus" job secrets-fetch "apple-profiles-$n" --to="$folder" > /dev/null 2> "$RUNNER_TEMP/profiles.log"; then
+              mv "$folder/apple-profiles-$n" "$keys/apple-profiles-$n"
+            elif grep -q "no CI grant gives apple-profiles-$n to " "$RUNNER_TEMP/profiles.log"; then
+              echo "apple-profiles-$n: not granted to this job, skipped"
+            else
+              cat "$RUNNER_TEMP/profiles.log" >&2; rm -rf "$folder"; exit 1
+            fi
+            rm -rf "$folder"
+          done
+          rm -f "$RUNNER_TEMP/profiles.log"
+      - name: Signed for the lab's iPhone
+        run: |
+          mkdir -p "$RUNNER_TEMP/signed"
+          "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" --ipa-kind development \
+            --builds "$RUNNER_TEMP/signed/builds.json" --out "$RUNNER_TEMP/signed" benchmarks/.ci/ios-unsigned/*.ipa
+          cp -R benchmarks/.ci/ios-unsigned/tests-products "$RUNNER_TEMP/signed/"
+      - name: The signing keys, removed
+        if: always()
+        run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-ios-signed
+          path: ${{ runner.temp }}/signed
+          retention-days: 1
+
   # --- release (by hand) ---------------------------------------------------
 
   release:
     if: >-
-      github.event_name == 'workflow_dispatch' &&
+      github.event_name == 'workflow_dispatch' && inputs.run != 'bench-sign' &&
       ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
       (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
@@ -562,7 +635,7 @@ jobs:
           # empty secret).
           mv "$keys/android-isomer-keystore" "$keys/android-$ANDROID_KEY-keystore"
           (umask 077; : > "$keys/android-$ANDROID_KEY-password")
-          for n in 2 3 4 5 6 7 8 9; do
+          for n in 2 3 4 5 6 7 8 9 10; do
             folder="$(mktemp -d -p /dev/shm profiles-XXXXXX)"
             if "$nimbus" job secrets-fetch "apple-profiles-$n" --to="$folder" > /dev/null 2> "$RUNNER_TEMP/profiles.log"; then
               mv "$folder/apple-profiles-$n" "$keys/apple-profiles-$n"
