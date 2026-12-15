@@ -64,12 +64,14 @@ struct IOSBench {
     /// an iPhone into `out`/tests-products, its runner app also wrapped as
     /// `out`/bench-uitests-runner.ipa for `sign apple`.
     static func unsignedTests(root: String, out: String) throws {
-        let work = "\(root)/harness/ios_bench/build"
+        // XcodeGen writes the project beside project.yml (gitignored): its
+        // sources' paths are relative to the project's own folder.
+        let harness = "\(root)/harness/ios_bench"
+        let work = "\(harness)/build"
         try? FileManager.default.removeItem(atPath: work)
         try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
-        try run(["xcodegen", "generate", "--spec", "\(root)/harness/ios_bench/project.yml",
-                 "--project", work, "--project-root", "\(root)/harness/ios_bench"], quiet: false)
-        try run(["xcodebuild", "build-for-testing", "-project", "\(work)/BenchUITests.xcodeproj",
+        try run(["xcodegen", "generate", "--spec", "project.yml"], in: harness, quiet: false)
+        try run(["xcodebuild", "build-for-testing", "-project", "\(harness)/BenchUITests.xcodeproj",
                  "-scheme", "BenchUITests", "-destination", "generic/platform=iOS", "-derivedDataPath", "\(work)/DD",
                  "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY="], quiet: false)
         let products = "\(out)/tests-products"

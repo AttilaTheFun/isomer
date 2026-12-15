@@ -23,6 +23,9 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
 schemes:
   BenchUITests:
+    build:
+      targets:
+        BenchUITests: [test]
     test:
       targets:
         - BenchUITests
