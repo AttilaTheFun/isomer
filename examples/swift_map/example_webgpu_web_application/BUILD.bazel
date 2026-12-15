@@ -1,0 +1,37 @@
+load("@isomer//swift_ffi/rules:js_swift_wasm_library.bzl", "js_swift_wasm_library")
+load("@isomer//swift_map/tools/wasm:defs.bzl", "static_site", "web_server")
+
+# The wasm reactor + JavaScript bindings for the SwiftMap web module. The
+# bridge's .js outputs land at the site root, where boot.js's
+# `../map_bridge.js` import resolves.
+js_swift_wasm_library(
+    name = "map_bridge",
+    linkopts = [
+        # wasm-ld defaults the linear stack to ~1 MiB, which Swift's generic-
+        # metadata instantiation can overflow; give it room.
+        "-Xlinker",
+        "-z",
+        "-Xlinker",
+        "stack-size=16777216",
+    ],
+    module_name = "SwiftMap",
+    swift = "@isomer//swift_map/wasm/libraries/swift_map",
+)
+
+static_site(
+    name = "example_webgpu_web_application_site",
+    index = "index.html",
+    root_js = [":map_bridge"],
+    runtime_js = [
+        "@isomer//swift_map/wasm/libraries/swift_map:runtime_js",
+        "@isomer//metal/runtime:runtime_js",
+    ],
+    visibility = ["//visibility:public"],
+    wasm = ":map_bridge.wasm",
+)
+
+# `bazel run //swift_map/example_webgpu_web_application` serves + opens it.
+web_server(
+    name = "example_webgpu_web_application",
+    site = ":example_webgpu_web_application_site",
+)

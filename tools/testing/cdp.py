@@ -135,7 +135,9 @@ def main():
         # No keychain or keyring: Chrome's cookie store waits for Linux's
         # GNOME keyring, locked or out of reach from a shell, and every
         # http(s) page then hangs (the JS drivers pass the same).
-        [CHROME, "--headless=new", "--enable-unsafe-webgpu", "--enable-features=Vulkan",
+        [CHROME, "--headless=new",
+         # Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+         "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--enable-unsafe-webgpu", "--enable-features=Vulkan",
          "--use-mock-keychain", "--password-store=basic",
          "--remote-debugging-port=0",
          f"--window-size={width},{height}",

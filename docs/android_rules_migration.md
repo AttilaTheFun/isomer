@@ -10,7 +10,7 @@ We want a **proper, real-world** Android example for the rules_swift Android PR
 with), instead of the bespoke `android_apk` pipeline isomer uses today.
 
 1. **Phase 1 — prove it on isomer's real app.** Migrate
-   `//examples/android/example_application` from the hand-rolled `android_apk`
+   `//isomer/android/example_application` from the hand-rolled `android_apk`
    to `rules_android` (`android_binary`) + `rules_kotlin` (`kt_android_library`).
    Verify the APK builds **and runs on the emulator** (the full UI renders).
    Do this on a **branch**; `main` stays on the working bespoke pipeline.
@@ -94,7 +94,7 @@ and possibly adb; only the APK-assembly rule is superseded. The emulator run
 flow is what we'll use to verify e2e.
 
 ### The app being migrated
-`examples/android/example_application/`:
+`examples/isomer/android/example_application/`:
 - `BUILD.bazel` (captured below), `AndroidManifest.xml`, `jni_exports.lds`.
 - `kotlin/dev/isomer/example/*.kt` — 9 files: `MainActivity`, `NativeBridge`,
   `CellCanvasRenderer`, `HostViewManager`, `NativeListManager`,
@@ -103,13 +103,13 @@ flow is what we'll use to verify e2e.
   kotlin stdlib/coroutines-free threads.
 - `NativeBridge` does `System.loadLibrary("exampleapp")`, declares ~15 `external`
   downcalls and ~15 `@JvmStatic` upcalls (called from Swift via cached method IDs).
-- Assets: `//examples/shared/example_application:assets`.
+- Assets: `//isomer/shared/example_application:assets`.
 
 Current app BUILD (the `swift_binary`/`transition_binary`/`select_android_runtime_lib`
 targets STAY; the `android_apk` + `apk_install_run` get replaced):
 
 ```python
-swift_binary(name = "exampleapp", srcs = ["//examples/shared/example_application:srcs"],
+swift_binary(name = "exampleapp", srcs = ["//isomer/shared/example_application:srcs"],
     copts = ["-enable-experimental-feature", "Extern", "-parse-as-library"],
     linkopts = ["-Xlinker", "--version-script=$(location jni_exports.lds)"],
     additional_linker_inputs = ["jni_exports.lds"], linkshared = True,
@@ -119,7 +119,7 @@ transition_binary(name = "app_so", binary = ":exampleapp", platform = "//tools/p
 select_android_runtime_lib(name = "libcxx_shared_lib", tags = ["manual"], triple = "aarch64-linux-android")
 transition_binary(name = "libcxx_shared", binary = ":libcxx_shared_lib", platform = "//tools/platforms:android_arm64")
 # REPLACE the two below:
-android_apk(name = "example_application_apk", assets = ["//examples/shared/example_application:assets"],
+android_apk(name = "example_application_apk", assets = ["//isomer/shared/example_application:assets"],
     kotlin_srcs = glob(["kotlin/**/*.kt"]), manifest = "AndroidManifest.xml",
     native_libs = {":app_so": "arm64-v8a", ":libcxx_shared": "arm64-v8a"})
 apk_install_run(name = "example_application", activity = "dev.isomer.example/.MainActivity", apk = ":example_application_apk")
@@ -201,7 +201,7 @@ kt_android_library(
     srcs = glob(["kotlin/**/*.kt"]),
     custom_package = "dev.isomer.example",
     manifest = "AndroidManifest.xml",
-    assets = ["//examples/shared/example_application:assets"],
+    assets = ["//isomer/shared/example_application:assets"],
     assets_dir = "...",          # confirm against the assets layout
     deps = [":exampleapp_so", ":libcxx_so"],
 )
@@ -236,7 +236,7 @@ thin custom `sh_binary` adb wrapper (isomer's `apk_install_run` uses
 
 ### Step 7 — Validate e2e
 ```sh
-bazel build //examples/android/example_application:app          # APK builds
+bazel build //isomer/android/example_application:app          # APK builds
 bazel run //tools/android/emulator                                 # boot emulator (existing)
 # install + launch, confirm the UI renders (the Pokédex/Apps list etc.)
 ```
@@ -376,7 +376,7 @@ APK** instead of a documented recipe, and it runs on the emulator showing
 The delta is self-contained and reviewable as a single commit to show keith.
 
 ## Validation checklist
-- [x] Phase 1: `bazel build //examples/android/example_application:example_application_apk`
+- [x] Phase 1: `bazel build //isomer/android/example_application:example_application_apk`
 - [x] Phase 1: APK installs + the full UI renders on the emulator (parity with `main`)
 - [x] Phase 1: commit on `android-rules-migration`, leave `main` untouched
 - [x] Phase 2: rules_swift example `android_binary` builds + `build_test` passes

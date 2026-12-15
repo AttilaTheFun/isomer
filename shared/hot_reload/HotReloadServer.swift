@@ -73,8 +73,8 @@ struct HotReloadServerMain {
         }
         let port = UInt16(arguments["port"] ?? env["ISO_HOT_RELOAD_PORT"] ?? "") ?? 8787
         let host = arguments["host"] ?? env["ISO_HOT_RELOAD_HOST"] ?? "127.0.0.1"
-        let target = arguments["target"] ?? env["ISO_HOT_RELOAD_TARGET"] ?? "//examples/wasm/example_full_feature:example_full.wasm"
-        let watch = arguments["watch"] ?? env["ISO_HOT_RELOAD_WATCH"] ?? "examples/shared/example_application"
+        let target = arguments["target"] ?? env["ISO_HOT_RELOAD_TARGET"] ?? "//isomer/wasm/example_full_feature:example_full.wasm"
+        let watch = arguments["watch"] ?? env["ISO_HOT_RELOAD_WATCH"] ?? "examples/isomer/shared/example_application"
         let server = Server(workspace: workspace, host: host, port: port, target: target, watchDir: watch, flags: flags)
         server.run()
         dispatchMain()

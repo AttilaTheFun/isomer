@@ -1,4 +1,5 @@
 examples
+benchmarks
 android/maven_module
 apple/module
 .claude

@@ -1,0 +1,17 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# The iOS bench host (BenchHost.swift), for the Bazel-built apps; the other
+# frameworks' Xcode projects take the same file by path.
+exports_files([
+    "BenchHost.swift",
+    # The Bazel-built iPhone apps' Info.plist (each app's names by rules_apple's substitutions).
+    "Info.plist",
+])
+
+swift_library(
+    name = "bench_host",
+    srcs = ["BenchHost.swift"],
+    module_name = "BenchHost",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

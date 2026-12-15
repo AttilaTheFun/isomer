@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The cross-framework benchmark on an Android phone (benchmarks/README.md):
+     an instrumentation APK (self-instrumenting) that drives the app under
+     test on the phone itself, so one adb call runs a whole app's scenarios:
+
+       adb shell am instrument -w -e package dev.isomer.bench.contacts.flutter -e app contacts \
+         -e class dev.isomer.bench.harness.BenchScenarios \
+         dev.isomer.bench.harness/androidx.test.runner.AndroidJUnitRunner
+       adb exec-out cat /sdcard/Android/media/dev.isomer.bench.harness/dev.isomer.bench.contacts.flutter.json
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.isomer.bench.harness">
+
+    <uses-sdk
+        android:minSdkVersion="28"
+        android:targetSdkVersion="34" />
+
+    <!-- Package visibility for the apps under test (API 30+). -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application>
+        <!-- The scenarios run shell commands (am, input, dumpsys, logcat). -->
+        <property
+            android:name="android.security.ALLOW_SHELL_INSTRUMENTATION"
+            android:value="true" />
+    </application>
+
+    <instrumentation
+        android:name="androidx.test.runner.AndroidJUnitRunner"
+        android:targetPackage="dev.isomer.bench.harness" />
+</manifest>

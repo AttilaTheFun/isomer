@@ -25,7 +25,9 @@ func androidLog(_ message: String) {
 // MARK: - HostBridge implementation
 
 struct AndroidHostBridge: HostBridge {
-    var state: AndroidHostState { .shared }
+    /// Where its root's render requests go: the process's root's, or a
+    /// scene's own (AndroidScene).
+    var state: AndroidHostState = .shared
     var host: any AndroidHost { androidHost! }
 
     // Drawing is SwiftGPURenderer's job — it wraps this bridge, draws every

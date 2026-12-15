@@ -1,0 +1,19 @@
+load("@valdi//bzl/valdi:valdi_application.bzl", "valdi_application")
+
+# The contacts app in Valdi (benchmarks/README.md), with the ids the other
+# frameworks' apps follow; the canned database (//data) is an Android asset
+# and a resource in the iOS app's bundle.
+valdi_application(
+    name = "contacts",
+    android_assets = ["//data:contacts.sqlite"],
+    android_package = "dev.isomer.bench.contacts.valdi",
+    ios_bundle_id = "com.LoganShire.Isomer.Benchmarks.contacts.valdi",
+    ios_families = ["iphone"],
+    # Built ad hoc, signed again by CI for the lab's iPhone (//tools).
+    ios_provisioning_profile = "//tools:ci_placeholder.mobileprovision",
+    resources = ["//data:contacts.sqlite"],
+    root_component_path = "ContactsApp@contacts/src/App",
+    title = "Contacts",
+    version = "1.0.0",
+    deps = ["//modules/contacts"],
+)

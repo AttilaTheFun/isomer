@@ -20,3 +20,7 @@ build:linux --repo_env=CC=clang
 build:linux --repo_env=CXX=clang++
 build --enable_platform_specific_config
 try-import %workspace%/.bazelrc.user
+
+# Aspect's rules report usage (aspect_tools_telemetry) unless told not to:
+# CI's runners reach only the hosts a job needs, and this isn't one.
+common --repo_env=DO_NOT_TRACK=1

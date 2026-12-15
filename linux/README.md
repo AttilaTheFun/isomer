@@ -1,18 +1,18 @@
 # Linux targets
 
 The native Linux build of the Isomer example app. Both cells run the same
-shared `examples/shared/example_application/ExampleApp.swift`, hosted in an **SDL2**
+shared `examples/isomer/shared/example_application/ExampleApp.swift`, hosted in an **SDL2**
 window and drawn on the GPU through **SwiftGPU → OpenGL**. They differ only in
 how the SwiftUI is *delivered*:
 
 | Cell | Target | SwiftUI delivery |
 | --- | --- | --- |
-| **compiled** | `//examples/linux/storybook_linux_application` | linked into the ELF as native Swift |
-| **wasm** | `//examples/linux/example_full_opengl_wasm_linux_application` | an `example_full.wasm` reactor run under WasmKit (the bundled one; an explicit reactor path as `argv[1]` wins) |
+| **compiled** | `//isomer/linux/storybook_linux_application` | linked into the ELF as native Swift |
+| **wasm** | `//isomer/linux/example_full_opengl_wasm_linux_application` | an `example_full.wasm` reactor run under WasmKit (the bundled one; an explicit reactor path as `argv[1]` wins) |
 
-Benchmark cells (docs/benchmarks.md#linux): the shared tap-counter as
-`//examples/linux/tap_counter_compiled_linux_application` (compiled Swift)
-and `//examples/linux/tap_counter_native_linux_application` (the
+Benchmark cells (benchmarks/README.md#linux): the shared tap-counter as
+`//isomer/linux/tap_counter_compiled_linux_application` (compiled Swift)
+and `//isomer/linux/tap_counter_native_linux_application` (the
 hand-written GTK3 baseline, no Swift; tagged `manual`, links the system GTK);
 the wasm rows reuse the example wasm loader with a tap-counter reactor path.
 All three self-drive under `ISO_BENCH=1` (see `DesktopBench`).
@@ -54,7 +54,7 @@ Arch/SteamOS also symlink the ncurses soname `swiftc` links against:
 ## Running the compiled cell
 
 ```sh
-bazel run //examples/linux/storybook_linux_application
+bazel run //isomer/linux/storybook_linux_application
 ```
 
 An SDL2 window comes up with the responsive shell (three-pane split when wide,
@@ -65,7 +65,7 @@ Windows desktop (see [Under WSL](#under-wsl) below for the display-env caveat
 when running as root):
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -lc "cd ~/src/isomer && bazelisk run //examples/linux/storybook_linux_application"
+wsl -d Ubuntu-24.04 -- bash -lc "cd ~/src/isomer && bazelisk run //isomer/linux/storybook_linux_application"
 ```
 
 ## Running the wasm cell
@@ -75,7 +75,7 @@ bundled** — the wasm cell builds `example_full.wasm` as a data dependency and
 runs standalone:
 
 ```sh
-bazel run //examples/linux/example_full_opengl_wasm_linux_application
+bazel run //isomer/linux/example_full_opengl_wasm_linux_application
 ```
 
 The `run_linux_wasm.sh` wrapper points `LD_LIBRARY_PATH` at the swift.org runtime
@@ -91,7 +91,7 @@ the default WSL user this works out of the box; as `-u root` you must set the
 display env, which root's shell doesn't inherit:
 
 ```bash
-wsl -d Ubuntu-24.04 -u root -- bash -lc "cd ~/src/isomer && DISPLAY=:0 XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir bazelisk run //examples/linux/example_full_opengl_wasm_linux_application"
+wsl -d Ubuntu-24.04 -u root -- bash -lc "cd ~/src/isomer && DISPLAY=:0 XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir bazelisk run //isomer/linux/example_full_opengl_wasm_linux_application"
 ```
 
 ## Hot reload
@@ -105,18 +105,18 @@ to recompile the reactor on each edit):
 bazel run //shared/hot_reload:hot_reload_server
 ```
 
-It watches `examples/shared/example_application/*.swift`, rebuilds `example_full.wasm` on
+It watches `examples/isomer/shared/example_application/*.swift`, rebuilds `example_full.wasm` on
 every edit, and serves it on `http://0.0.0.0:8787` (`GET /version`, `GET /wasm`).
 Launch the wasm cell wired to it and edit any source file in
-`examples/shared/example_application/` — the running window re-renders without restarting:
+`examples/isomer/shared/example_application/` — the running window re-renders without restarting:
 
 ```sh
 ISO_HOT_RELOAD_SERVER=http://localhost:8787 \
-  bazel run //examples/linux/example_full_opengl_wasm_linux_application
+  bazel run //isomer/linux/example_full_opengl_wasm_linux_application
 ```
 
 With the server set, the cell loads the initial reactor from it (falling back to
 the bundled one if unreachable) and polls for rebuilds. Config env vars (server
 side): `ISO_HOT_RELOAD_PORT` (default `8787`), `ISO_HOT_RELOAD_TARGET` (default
 the full example reactor), `ISO_HOT_RELOAD_WATCH` (default
-`examples/shared/example_application`).
+`examples/isomer/shared/example_application`).

@@ -63,9 +63,9 @@ holding that `.id`). Self-drawing hosts build every row.
 
 ## Measuring
 
-`examples/shared/list_stress_application` is a chat-shaped List streaming 25
-updates a second (Android: `//android/list_stress_android_application`, web:
-`//web/list_stress_web_application`). On the Android emulator, 400 rows went
+`examples/isomer/shared/list_stress_application` is a chat-shaped List streaming 25
+updates a second (Android: `//isomer/android/list_stress_android_application`, web:
+`//isomer/web/list_stress_web_application`). On the Android emulator, 400 rows went
 from 98% of a core at 14 frames/s to 20% at 32; 2000 rows from a saturated
 main thread with no frames to 34% at 32 frames/s, and launch from 4.4 s to
 0.66 s. On the web, 400 rows went from 40% main-thread time to 6%, and 2000

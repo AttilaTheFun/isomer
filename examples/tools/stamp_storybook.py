@@ -29,12 +29,12 @@ def main():
     version = sys.argv[1]
     major, minor, build = (int(part) for part in version.split("."))
     code = major * 1_000_000 + minor * 1_000 + build
-    android = "android/storybook_android_application/BUILD.bazel"
+    android = "isomer/android/storybook_android_application/BUILD.bazel"
     stamp(android, r'version_name = "[^"]*"', f'version_name = "{version}"')
     stamp(android, r"version_code = \d+", f"version_code = {code}")
-    for plist in ("apple/storybook_ios_application/Info.plist", "apple/storybook_macos_application/Info.plist"):
+    for plist in ("isomer/apple/storybook_ios_application/Info.plist", "isomer/apple/storybook_macos_application/Info.plist"):
         stamp(plist, r"(<key>CFBundleShortVersionString</key>\s*<string>)[^<]*(</string>)", rf"\g<1>{version}\g<2>")
-    stamp("web/storybook_web_application/index.html",
+    stamp("isomer/web/storybook_web_application/index.html",
           r'(<meta name="isomer-version" content=")[^"]*(")', rf"\g<1>{version}\g<2>")
     print(f"stamped {version} (Android versionCode {code})")
 

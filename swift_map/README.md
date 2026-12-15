@@ -44,8 +44,8 @@ One example app per platform/renderer pair, named
 | -------- | --------- | ------------------------------------------------------------ |
 | macOS    | Metal     | `//swift_map/example_metal_macos_application` (isomer's examples)      |
 | iOS      | Metal     | `//swift_map/example_metal_ios_application` (isomer's examples)        |
-| Web      | WebGPU    | `//swift_map/web/applications/example_webgpu_web_application`          |
-| Android  | OpenGL ES | `//swift_map/android/applications/example_opengl_android_application`  |
+| Web      | WebGPU    | `//swift_map/example_webgpu_web_application`          |
+| Android  | OpenGL ES | `//swift_map/example_opengl_android_application`  |
 
 Everything except the Apple builds is hermetic (no ANDROID_HOME, no host
 JDK, no npm; Apple builds use the local Xcode, as all Bazel Apple builds do).
@@ -65,11 +65,11 @@ xcrun simctl install booted /tmp/swiftmap_ios/Payload/example_metal_ios_applicat
 xcrun simctl launch booted dev.swiftmap.example.ios
 
 # Web — serves on localhost:8080 and opens the browser (WebGPU required).
-bazel run //swift_map/web/applications/example_webgpu_web_application
+bazel run //swift_map/example_webgpu_web_application
 
 # Android — boots the hermetic emulator if no device is connected,
 # installs, launches, and tails logcat.
-bazel run //swift_map/android/applications/example_opengl_android_application
+bazel run //swift_map/example_opengl_android_application
 
 # Engine unit tests + an offscreen Metal render of real OSM tiles to a PNG:
 bazel test //swift_map/tests:core_tests

@@ -105,7 +105,9 @@ def main():
     width, height = width or 1220, height or 880
 
     chrome = subprocess.Popen(
-        [CHROME, "--headless=new", "--enable-unsafe-webgpu", "--enable-features=Vulkan",
+        [CHROME, "--headless=new",
+         # Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+         "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--enable-unsafe-webgpu", "--enable-features=Vulkan",
          f"--remote-debugging-port={PORT}",
          f"--window-size={width},{height}", "--user-data-dir=/tmp/iso-cdp-profile",
          "about:blank"],

@@ -123,9 +123,9 @@ Goal (2026-07-04): two convergence targets —
   loading like the web host), so AsyncImage always emits its image node.
 
 ### F. Verification matrix (each slice)
-- web: `bazel run //examples/wasm/example_web_application` (React) and
+- web: `bazel run //isomer/wasm/example_web_application` (React) and
   `:example_web_gpu_application`; Electron variants for screenshots.
-- android: `bazel run //examples/android/example_application` (Compose)
+- android: `bazel run //isomer/android/example_application` (Compose)
   and `:example_opengl_application` on the hermetic emulator.
 - Screenshot side-by-sides per app page (Apps root, Pokédex, Controls
   gallery, To-Do w/ text input, presentation sheet).

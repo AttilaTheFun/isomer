@@ -612,6 +612,13 @@ _SDK_I18N_MODULES = [
     "IsomerFoundationInternationalization",
 ]
 
+# Dispatch on wasm (Isomer's Swift SDKs since 6.4.2.6): Foundation is built
+# against it, so a compile that imports Foundation needs its module, and the
+# link its archive (Foundation's own archive doesn't carry it). An SDK from
+# before it has neither.
+_SDK_DISPATCH_MODULES = ["Dispatch"]
+_SDK_DISPATCH_ARCHIVES = ["libDispatch.a"]
+
 # C modules: the SDK's directory (its headers and module map) → the
 # module's name. ICU's headers include each other as
 # <_foundation_unicode/…>, so the directory keeps its name in the bundle.
@@ -669,6 +676,9 @@ def _sdk_foundation(files):
         module_names += _SDK_I18N_MODULES
         clang_names.update(_SDK_I18N_CLANG_MODULES)
         archive_names += _SDK_I18N_ARCHIVES
+    if "Dispatch" in swiftmodules:
+        module_names += _SDK_DISPATCH_MODULES
+        archive_names += _SDK_DISPATCH_ARCHIVES
     missing = [name for name in module_names if name not in swiftmodules]
     missing += [name for name in clang_names if name not in clang_files]
     missing += [name for name in archive_names if name not in archives]

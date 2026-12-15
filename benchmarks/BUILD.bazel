@@ -1,0 +1,3 @@
+# The benchmarks module's root package: the Maven lock its MODULE.bazel
+# install reads (the Android harness's Jetpack Macrobenchmark).
+exports_files(["benchmarks_maven_install.json"])

@@ -119,7 +119,7 @@ build:isomer_library_evolution --@isomer//:library_evolution
 build --show_progress_rate_limit=5
 build --verbose_failures
 
-# convenience: `bazel run //web/...` etc. inherit these.
+# convenience: `bazel run //isomer/web/...` etc. inherit these.
 test --test_output=errors
 
 # Run Swift compiles unsandboxed. The swift_ffi macro plugin is built (exec
@@ -273,11 +273,15 @@ build:android_release --@isomer//swift_ffi/rules:jni_exports_only
 # an Android emulator's 10.0.2.2), under its platform's name. `bazel run`
 # launches each where it runs (a simulator, the emulator, a browser):
 #
-#   bazel run //apple/storybook_ios_application --config=cli
-#   bazel run //android/storybook_android_application --config=cli
-#   bazel run //web/storybook_web_application --config=cli
-#   bazel run //xplat/iso -- tap Tap     (in another shell: all three at once)
+#   bazel run //isomer/apple/storybook_ios_application --config=cli
+#   bazel run //isomer/android/storybook_android_application --config=cli
+#   bazel run //isomer/web/storybook_web_application --config=cli
+#   bazel run //isomer/xplat/iso -- tap Tap     (in another shell: all three at once)
 build:cli --@isomer//drive:headful
 # The same, under the name apps use for their debug and test builds
 # (docs/driver_in_apps.md): never with a release's config.
 build:drive --@isomer//drive:headful
+
+# Aspect's rules report usage (aspect_tools_telemetry) unless told not to:
+# CI's runners reach only the hosts a job needs, and this isn't one.
+common --repo_env=DO_NOT_TRACK=1
