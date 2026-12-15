@@ -62,12 +62,16 @@ def _sdk_bundle_program_impl(ctx):
     tools = _find(ctx.files._toolchain_files, triple)
     bundle = ctx.file.bundle
     out = ctx.actions.declare_file(ctx.label.name + ".wasm")
-    # And FoundationInternationalization when the SDK is the -i18n one.
+    # And FoundationInternationalization when the SDK is the -i18n one, and
+    # Dispatch when the SDK has it (Foundation is built against it: the
+    # Playground's compiler, whose resources are not the SDK's, finds it in
+    # the bundle or nowhere).
     expected = list(ctx.attr.expected_modules)
-    for f in ctx.files._toolchain_files:
-        if f.path.endswith("/wasi/FoundationInternationalization.swiftmodule/%s.swiftmodule" % triple):
-            expected.append("FoundationInternationalization")
-            break
+    for module in ["FoundationInternationalization", "Dispatch"]:
+        for f in ctx.files._toolchain_files:
+            if f.path.endswith("/wasi/%s.swiftmodule/%s.swiftmodule" % (module, triple)):
+                expected.append(module)
+                break
     ctx.actions.run_shell(
         inputs = depset(
             [bundle] + ctx.files.srcs,
@@ -154,7 +158,7 @@ sdk_bundle_program = rule(
     attrs = {
         "bundle": attr.label(allow_single_file = True, mandatory = True, doc = "A wasm_sdk_bundle."),
         "srcs": attr.label_list(allow_files = [".swift"], mandatory = True),
-        "expected_modules": attr.string_list(doc = "Modules the bundle's manifest must list (and FoundationInternationalization, when the SDK has it)."),
+        "expected_modules": attr.string_list(doc = "Modules the bundle's manifest must list (and FoundationInternationalization and Dispatch, when the SDK has them)."),
         "platform": attr.label(mandatory = True, doc = "The bundle's platform: the wasm toolchains are resolved for it."),
         "_toolchain_files": attr.label(
             default = Label("//tools/wasm:wasm_toolchain_files"),
