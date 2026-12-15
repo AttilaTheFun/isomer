@@ -78,9 +78,9 @@ Declarations Isomer has, behaving otherwise than Apple's (from tools/parity/reas
 
 ## What Isomer adds beside Apple's modules
 
-The intended superset: `import Isomer` brings the Isomer module and the Isomer* modules beneath it (shared/isomer/Exports.swift), with Isomer's own API under its own names. Code that uses it builds with Isomer only, on Apple platforms too (where `import Isomer` is the Apple build of the Isomer module). Public declarations as wasm builds them, by type (or the type they extend):
+The intended superset: `import Isomer` brings the Isomer module and the Isomer* modules beneath it (shared/isomer/Exports.swift), with Isomer's own API under its own names; IsomerMapKit, Isomer's map, is imported on its own (`import IsomerMapKit`). Code that uses it builds with Isomer only, on Apple platforms too (where `import Isomer` is the Apple build of the Isomer module). Public declarations as wasm builds them, by type (or the type they extend):
 
-### Isomer (194)
+### Isomer (156)
 
 - `Bridge` (enumeration): `epochMilliseconds()`, `log(_:)`, `openURL(_:)`, `platformName`, `rendererName`
 - `BridgedView` (structure): `id`, `init(_:parameters:value:onChange:)`, `kind`, `onValueChanged(_:)`, `parameters`, `value`
@@ -96,12 +96,6 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `IsomerUserDefaults` (enumeration): `store`
 - `JSONValue` (enumeration): `array`, `array(_:)`, `bool`, `bool(_:)`, `double`, `encoded()`, `int`, `isNull`, `null`, `number(_:)`, `object`, `object(_:)`, `string`, `string(_:)`, `subscript(_:)`
 - `makeDate(year:month:day:hour:minute:)` (function)
-- `Map` (structure): `body`, `init(camera:annotations:polygons:polylines:onAnnotationTap:)`
-- `MapAnnotation` (structure): `color`, `id`, `init(id:latitude:longitude:color:radius:title:)`, `latitude`, `longitude`, `radius`, `title`
-- `MapCamera` (structure): `bearing`, `init(latitude:longitude:zoom:bearing:tilt:)`, `latitude`, `longitude`, `pan(deltaX:deltaY:)`, `tilt`, `zoom`
-- `MapColor` (structure): `alpha`, `blue`, `green`, `init(red:green:blue:alpha:)`, `red`
-- `MapPolygon` (structure): `coordinates`, `fillColor`, `id`, `init(id:coordinates:fillColor:strokeColor:strokeWidth:)`, `strokeColor`, `strokeWidth`
-- `MapPolyline` (structure): `color`, `coordinates`, `id`, `init(id:coordinates:color:width:)`, `width`
 - `MetalView` (structure): `body`, `init(device:colorPixelFormat:clearColor:draw:)`
 - `MetalViewFrame` (structure): `commandQueue`, `currentDrawable`, `currentRenderPassDescriptor`, `device`, `drawableSize`, `texture`
 - `NetworkTransportError` (structure): `init(_:message:)`, `message`, `Reason`, `reason`, `Reason.badServerResponse`, `Reason.cancelled`, `Reason.cannotConnectToHost`, `Reason.cannotFindHost`, `Reason.init(rawValue:)`, `Reason.networkConnectionLost`, `Reason.notConnectedToInternet`, `Reason.secureConnectionFailed`, `Reason.timedOut`, `Reason.unknown`
@@ -120,6 +114,15 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `WebSocketTransportEvent` (enumeration): `closed(code:reason:)`, `data(_:)`, `text(_:)`
 - `WebSocketTransportRequest` (structure): `headerFields`, `init(url:protocols:headerFields:timeoutInterval:)`, `protocols`, `timeoutInterval`, `url`
 - `WebView` (structure): `init(url:)`, `init(urlString:)`, `kind`, `onValueChanged(_:)`, `value`
+
+### IsomerMapKit (38)
+
+- `Map` (structure): `body`, `init(camera:annotations:polygons:polylines:onAnnotationTap:)`
+- `MapAnnotation` (structure): `color`, `id`, `init(id:latitude:longitude:color:radius:title:)`, `latitude`, `longitude`, `radius`, `title`
+- `MapCamera` (structure): `bearing`, `init(latitude:longitude:zoom:bearing:tilt:)`, `latitude`, `longitude`, `pan(deltaX:deltaY:)`, `tilt`, `zoom`
+- `MapColor` (structure): `alpha`, `blue`, `green`, `init(red:green:blue:alpha:)`, `red`
+- `MapPolygon` (structure): `coordinates`, `fillColor`, `id`, `init(id:coordinates:fillColor:strokeColor:strokeWidth:)`, `strokeColor`, `strokeWidth`
+- `MapPolyline` (structure): `color`, `coordinates`, `id`, `init(id:coordinates:color:width:)`, `width`
 
 ### IsomerSwiftUI (358)
 

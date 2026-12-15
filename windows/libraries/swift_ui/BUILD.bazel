@@ -139,6 +139,21 @@ swift_library(
     ],
 )
 
+# IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
+# (shared/isomer_map_kit), a module of its own that the Isomer module
+# doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["//shared/isomer_map_kit:srcs"],
+    module_name = "IsomerMapKit",
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":isomer",
+        ":swift_ui",
+    ],
+)
+
 # PhotosUI's SwiftUI photo picker, over this SwiftUI (//frameworks), as on
 # the web and Android. Its picker is a request to the host, which this
 # self-drawing renderer doesn't run yet: here it picks nothing, as

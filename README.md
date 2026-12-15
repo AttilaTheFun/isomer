@@ -89,15 +89,22 @@ isomer_frameworks, which depends on nothing of isomer's:
 `@isomer_frameworks//platforms:is_isomer` (docs/platform_modules.md).
 
 
-### Modules: `SwiftUI` and `Isomer`
+### Modules: `SwiftUI`, `Isomer` and `IsomerMapKit`
 
 The reimplementation's `SwiftUI` module carries **only Apple's SwiftUI API
 surface**, so a SwiftPM package written for Apple compiles unchanged on
 wasm, Android, Linux and Windows. What Isomer adds beyond it lives in the
 `Isomer` module (`Platform.current`, the platform-command modifiers,
-`WebView`, `Map`, the JSON helpers): `import Isomer`, on every platform.
+`WebView`, the JSON helpers): `import Isomer`, on every platform.
 (Its names before 0.31, `SwiftUIExtensions` and `IsomerBridge`, were
 re-exports of it until 0.40.)
+Isomer's map view (`Map`, `MapCamera`, `MapAnnotation`, `MapPolygon`,
+`MapPolyline`, `MapColor`: SwiftMap's OpenStreetMap) is a module of its own,
+which `import Isomer` doesn't bring, so an app's own types of those names
+don't clash with it: depend on `@isomer//:isomer_map_kit` (the SwiftPM
+product `IsomerMapKit` on Apple platforms) and `import IsomerMapKit`, on
+every platform. It isn't MapKit's API; Isomer's own `MapKit`, a strict
+subset of Apple's, is to come, and this map is to become it (TODO.md).
 `@isomer//:swift_ui` is one label that resolves to the platform's
 `SwiftUI` library (nothing on Apple, where the system SwiftUI is implicit)
 for a package's generated target (rules_swift_package_manager `target_deps`).
@@ -1845,7 +1852,7 @@ metal/                Isomer's Metal: the API, the MSL→WGSL translator, the
                       WebGPU backend and its JS executor
 swift_gpu/            the GPU abstraction: Metal (Apple's and Isomer's),
                       OpenGL (ES), Direct3D
-swift_map/            the OpenStreetMap renderer behind `Map`
+swift_map/            the OpenStreetMap renderer behind IsomerMapKit's `Map`
 examples/             the example applications: a Bazel module of their own,
                       consuming this one as an outside application does
 apple/module/         isomer_apple, the module of the iPhone's and the Mac's

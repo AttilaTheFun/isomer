@@ -11,6 +11,7 @@ swift_test(
     data = [
         "//frameworks/photos_ui:srcs",
         "//frameworks/quick_look:srcs",
+        "//shared/isomer_map_kit:srcs",
         "//shared/swift_ui_core:srcs",
         "//shared/swift_ui_extensions:srcs",
         "//wasm/libraries/swift_ui:swift_srcs",

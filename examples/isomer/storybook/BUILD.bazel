@@ -32,6 +32,7 @@ swift_library(
     deps = [
         "@isomer//:foundation",
         "@isomer//:isomer",
+        "@isomer//:isomer_map_kit",
         "@isomer//:swift_ui",
     ],
 )

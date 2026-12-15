@@ -38,6 +38,7 @@ swift_module_mapping(
         "Isomer": "IsomerCompiledIsomer",
         "IsomerFFI": "IsomerCompiledFFI",
         "IsomerFoundation": "IsomerCompiledFoundationHost",
+        "IsomerMapKit": "IsomerCompiledIsomerMapKit",
         "IsomerNetworkHost": "IsomerCompiledNetworkHost",
         "IsomerSwiftUI": "IsomerCompiledIsomerSwiftUI",
         "IsomerTreeMessages": "IsomerCompiledTreeMessages",

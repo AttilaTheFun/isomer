@@ -142,6 +142,21 @@ swift_library(
     ],
 )
 
+# IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
+# (shared/isomer_map_kit), a module of its own that the Isomer module
+# doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["//shared/isomer_map_kit:srcs"],
+    copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMapKit",
+    deps = [
+        ":isomer",
+        ":swift_ui",
+    ],
+)
+
 # The framework-owned `iso_hot` reactor ABI over this SwiftUI: a reactor links
 # it (`deps`) next to its app library rather than copying the glue, which
 # drifts and silently loses exports. A library of Isomer's package, so it

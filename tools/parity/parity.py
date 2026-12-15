@@ -1234,9 +1234,10 @@ SOURCE_ONLY_HOSTS = [
     ("Windows", ["windows/libraries/swift_ui/WindowsHost.swift", "windows/libraries/swift_ui/WindowsWasmHost.swift"]),
 ]
 
-# The modules an app gets from `import Isomer` beside Apple's: the intended
-# superset.
-ISOMER_MODULES = ["Isomer", "IsomerSwiftUI", "IsomerFoundation", "IsomerMetal", "IsomerFFI", "IsomerNetworkHost"]
+# The modules an app gets from `import Isomer` beside Apple's, and
+# IsomerMapKit, imported on its own: the intended superset.
+ISOMER_MODULES = ["Isomer", "IsomerMapKit", "IsomerSwiftUI", "IsomerFoundation", "IsomerMetal", "IsomerFFI",
+                  "IsomerNetworkHost"]
 
 PUBLIC_LINE = re.compile(r"^\s*(?:@[A-Za-z_]+(?:\([^)]*\))?\s+)*(?:(?:final|static|class|nonisolated|mutating|override)\s+)*"
                          r"(?:public|open)\s")
@@ -1382,7 +1383,8 @@ def write_superset(superset, builds, sdk_version, commit):
     lines.append("## What Isomer adds beside Apple's modules")
     lines.append("")
     lines.append("The intended superset: `import Isomer` brings the Isomer module and the Isomer* modules beneath "
-                 "it (shared/isomer/Exports.swift), with Isomer's own API under its own names. Code that uses it "
+                 "it (shared/isomer/Exports.swift), with Isomer's own API under its own names; IsomerMapKit, "
+                 "Isomer's map, is imported on its own (`import IsomerMapKit`). Code that uses it "
                  "builds with Isomer only, on Apple platforms too (where `import Isomer` is the Apple build of "
                  "the Isomer module). Public declarations as wasm builds them, by type (or the type they extend):")
     lines.append("")
