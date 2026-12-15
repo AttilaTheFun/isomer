@@ -1,10 +1,10 @@
 #!/bin/bash
 # The Storybook in web-view mode on a phone reached by adb (docs/modes.md;
-# //android/webview_android_application: its Swift as wasm in a WebView the
+# //isomer/android/webview_android_application: its Swift as wasm in a WebView the
 # app keeps out of sight, drawn by the Compose renderer over the session).
 # Opened on state.observableobject, the story's "Taps: 0" must be drawn, a
 # tap on its Tap button must make it "Taps: 1" (the event through the page,
-# the app's next frame back), as //tests/webview_session does in Chrome. The
+# the app's next frame back), as //isomer/tests/webview_session does in Chrome. The
 # page sent off its site must be refused with the session going on, and the
 # page's renderer crashed must bring a new web view and session that draw
 # and take a tap (the app's debug hooks, IsomerWebViewHost.debugCommand).

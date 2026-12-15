@@ -8,14 +8,14 @@ iOS apps boot the simulator themselves.
 
 | App | `bazel run` target | SwiftUI delivery |
 | --- | --- | --- |
-| full · compiled · macOS | `//examples/apple/storybook_macos_application` | native (real SwiftUI) |
-| full · compiled · iOS | `//examples/apple/storybook_ios_application` | native (real SwiftUI) |
-| full · wasm · macOS | `//examples/apple/example_full_wasm_macos_application` | wasm reactor → `IsomerTreeView` |
-| full · wasm · iOS | `//examples/apple/example_full_wasm_ios_application` | wasm reactor → `IsomerTreeView` |
-| partial · compiled · macOS | `//examples/apple/example_partial_compiled_macos_application` | one SwiftUI feature in a native app |
-| partial · compiled · iOS | `//examples/apple/example_partial_compiled_ios_application` | one SwiftUI feature in a native app |
-| partial · wasm · macOS | `//examples/apple/example_partial_wasm_macos_application` | one wasm feature in a native app (`WasmView`) |
-| partial · wasm · iOS | `//examples/apple/example_partial_wasm_ios_application` | one wasm feature in a native app (`WasmView`) |
+| full · compiled · macOS | `//isomer/apple/storybook_macos_application` | native (real SwiftUI) |
+| full · compiled · iOS | `//isomer/apple/storybook_ios_application` | native (real SwiftUI) |
+| full · wasm · macOS | `//isomer/apple/example_full_wasm_macos_application` | wasm reactor → `IsomerTreeView` |
+| full · wasm · iOS | `//isomer/apple/example_full_wasm_ios_application` | wasm reactor → `IsomerTreeView` |
+| partial · compiled · macOS | `//isomer/apple/example_partial_compiled_macos_application` | one SwiftUI feature in a native app |
+| partial · compiled · iOS | `//isomer/apple/example_partial_compiled_ios_application` | one SwiftUI feature in a native app |
+| partial · wasm · macOS | `//isomer/apple/example_partial_wasm_macos_application` | one wasm feature in a native app (`WasmView`) |
+| partial · wasm · iOS | `//isomer/apple/example_partial_wasm_ios_application` | one wasm feature in a native app (`WasmView`) |
 
 Each application also declares a `<name>_project` target that generates an
 Xcode project for IDE work.
@@ -37,11 +37,11 @@ frame-timing anchors. See docs/benchmarks.md#ios.
 
 | Cell | target |
 | --- | --- |
-| native SwiftUI (baseline) | `//examples/apple/tap_counter_native_ios_application` |
-| UUI compiled + SwiftUI | `//examples/apple/tap_counter_compiled_ios_application` |
-| UUI compiled + Metal (SwiftGPU, self-drawing) | `//examples/apple/tap_counter_metal_compiled_ios_application` |
-| UUI wasm + SwiftUI (WasmKit) | `//examples/apple/tap_counter_wasm_ios_application` |
-| UUI wasm + Metal (SwiftGPU; WasmKit) | `//examples/apple/tap_counter_metal_wasm_ios_application` |
+| native SwiftUI (baseline) | `//isomer/apple/tap_counter_native_ios_application` |
+| UUI compiled + SwiftUI | `//isomer/apple/tap_counter_compiled_ios_application` |
+| UUI compiled + Metal (SwiftGPU, self-drawing) | `//isomer/apple/tap_counter_metal_compiled_ios_application` |
+| UUI wasm + SwiftUI (WasmKit) | `//isomer/apple/tap_counter_wasm_ios_application` |
+| UUI wasm + Metal (SwiftGPU; WasmKit) | `//isomer/apple/tap_counter_metal_wasm_ios_application` |
 
 Provisioning bootstrap (once per 7 days on a free team): build any Xcode
 project with the shared bundle id against the device (`xcodebuild

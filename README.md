@@ -39,7 +39,7 @@ each — no external setup: the browser opens itself, the simulators and
 emulator boot themselves. Or launch everything at once:
 
 ```sh
-bazel run //examples/shared/example_application:run_all
+bazel run //isomer/shared/example_application:run_all
 ```
 
 opens five windows side by side: the macOS app, the iOS simulator, the
@@ -68,7 +68,7 @@ SwiftGPU under the self-drawing `SwiftGPURenderer`. See
 Windows has two ways to run: the **native** target (built on a Windows
 host, drawn with Direct2D — see [Native Windows target](#native-windows-target)),
 or the **wasm** build packaged from any host: `bazel build
-//examples/electron/example_full_react_electron_application:example_windows_package` zips it
+//isomer/electron/example_full_react_electron_application:example_windows_package` zips it
 with the Windows x64 Electron runtime — copy the zip to a 64-bit Windows machine,
 unzip, and run `Isomer.exe`.
 
@@ -145,7 +145,7 @@ on the browser's WebGPU by `metal/runtime/isomer_metal_webgpu.js`. The
 self-drawing renderer and SwiftMap draw through it there, from the same
 SwiftGPU source that runs on Apple's Metal. `MetalView` (the Isomer module)
 is a view to draw into with Metal: an MTKView on Apple platforms, a canvas
-on the web (`examples/web/metal_triangle_web_application` and its iOS twin
+on the web (`examples/isomer/web/metal_triangle_web_application` and its iOS twin
 draw the same triangle from one source).
 
 ## Running the example app
@@ -154,7 +154,7 @@ The examples live in [`examples/`](examples/), a STANDALONE Bazel module that
 consumes isomer the way any application does (`bazel_dep` + an override
 — see [Consuming isomer](#consuming-isomer)). The one application
 source
-([`examples/shared/example_application/ExampleApp.swift`](examples/shared/example_application/ExampleApp.swift))
+([`examples/isomer/shared/example_application/ExampleApp.swift`](examples/isomer/shared/example_application/ExampleApp.swift))
 ships as a `bazel run` target on every platform. Each command builds what it
 needs and brings up the runtime end-to-end — no device wrangling, no
 `ANDROID_HOME`, no manual server: the browser opens itself, and the
@@ -163,7 +163,7 @@ simulators and emulator boot themselves.
 ```sh
 cd examples
 # All targets at once (four windows side by side):
-bazel run //shared/example_application:run_all
+bazel run //isomer/shared/example_application:run_all
 ```
 
 ### Full SwiftUI applications
@@ -176,22 +176,25 @@ drawn at the GPU layer — identical across backends). See
 [docs/renderer_layers.md](docs/renderer_layers.md) and
 [docs/adoption_levels.md](docs/adoption_levels.md).
 
-Every app follows one naming scheme —
-`//<platform>/applications/example_{full|partial}_{renderer}_{platform}_application`.
+Every example is in the examples module (`examples/`, `@examples`), by its
+library: Isomer's at `//isomer/<platform>/<app>_<platform>_application`
+(the Storybook, `example_{full|partial}_{renderer}_…`, the probes),
+swift_ffi's at `//swift_ffi/<host language>`, swift_map's at `//swift_map/…`.
+`cd examples` to build them.
 Web and Electron are separate platforms (they share the wasm build under
 `wasm/libraries`).
 | Platform | Renderer | Target |
 | --- | --- | --- |
-| macos | native | `//examples/apple/storybook_macos_application` |
-| ios | native | `//examples/apple/storybook_ios_application` |
-| android | compiled | `//examples/android/storybook_android_application` |
-| android | wasm | `//examples/android/example_full_wasm_android_application` \*\* |
-| web | dom | `//examples/web/storybook_web_application` |
-| web | webgpu | `//examples/web/example_full_webgpu_web_application` |
-| electron | dom | `//examples/electron/example_full_react_electron_application` |
-| electron | webgpu | `//examples/electron/example_full_webgpu_electron_application` |
-| windows | directx | `//examples/windows/storybook_windows_application` \* |
-| linux | opengl | `//examples/linux/storybook_linux_application` \* |
+| macos | native | `//isomer/apple/storybook_macos_application` |
+| ios | native | `//isomer/apple/storybook_ios_application` |
+| android | compiled | `//isomer/android/storybook_android_application` |
+| android | wasm | `//isomer/android/example_full_wasm_android_application` \*\* |
+| web | dom | `//isomer/web/storybook_web_application` |
+| web | webgpu | `//isomer/web/example_full_webgpu_web_application` |
+| electron | dom | `//isomer/electron/example_full_react_electron_application` |
+| electron | webgpu | `//isomer/electron/example_full_webgpu_electron_application` |
+| windows | directx | `//isomer/windows/storybook_windows_application` \* |
+| linux | opengl | `//isomer/linux/storybook_linux_application` \* |
 
 \* Built natively **on** that OS with its own Swift toolchain — no
 cross-compile from macOS exists for these targets (see
@@ -226,15 +229,15 @@ connected to the server). Run the server in one shell and `:run` in another:
 
 ```sh
 # macOS
-bazel run //examples/apple/example_partial_wasm_macos_application:hot_reload_server  # shell 1
-bazel run //examples/apple/example_partial_wasm_macos_application:run                # shell 2
+bazel run //isomer/apple/example_partial_wasm_macos_application:hot_reload_server  # shell 1
+bazel run //isomer/apple/example_partial_wasm_macos_application:run                # shell 2
 
 # iOS Simulator (:run boots a sim, installs, and launches wired to the server)
-bazel run //examples/apple/example_partial_wasm_ios_application:hot_reload_server    # shell 1
-bazel run //examples/apple/example_partial_wasm_ios_application:run                  # shell 2
+bazel run //isomer/apple/example_partial_wasm_ios_application:hot_reload_server    # shell 1
+bazel run //isomer/apple/example_partial_wasm_ios_application:run                  # shell 2
 ```
 
-Now edit `…///examples/wasm/hot_demo_feature/HotDemo.swift`: the server recompiles just the wasm (≈1s)
+Now edit `…///isomer/wasm/hot_demo_feature/HotDemo.swift`: the server recompiles just the wasm (≈1s)
 and every connected app re-renders. Because it's plain localhost HTTP, the app
 never runs a compiler itself — the same server drives a real device too (point
 `ISO_HOT_RELOAD_SERVER` at your Mac's LAN address). Run an app without a server
@@ -258,18 +261,18 @@ adb shell input keyevent KEYCODE_HOME                                   # -> sce
 ### Partial SwiftUI applications
 
 A **partial** application embeds one SwiftUI feature
-([`examples/shared/embedded_example`](examples/shared/embedded_example/OrderStatusCard.swift))
+([`examples/isomer/shared/embedded_example`](examples/isomer/shared/embedded_example/OrderStatusCard.swift))
 inside an app that is otherwise plain Kotlin/Compose or HTML/React — the
 `UIHostingController` analogue, for adopting SwiftUI incrementally:
 
 | Platform | Renderer | Target |
 | --- | --- | --- |
-| android | compiled | `//examples/android/example_partial_compiled_android_application` |
-| android | wasm | `//examples/android/example_partial_wasm_android_application` |
-| web | react | `//examples/web/example_partial_react_web_application` |
-| web | webgpu | `//examples/web/example_partial_webgpu_web_application` |
-| electron | react | `//examples/electron/example_partial_react_electron_application` |
-| electron | webgpu | `//examples/electron/example_partial_webgpu_electron_application` |
+| android | compiled | `//isomer/android/example_partial_compiled_android_application` |
+| android | wasm | `//isomer/android/example_partial_wasm_android_application` |
+| web | react | `//isomer/web/example_partial_react_web_application` |
+| web | webgpu | `//isomer/web/example_partial_webgpu_web_application` |
+| electron | react | `//isomer/electron/example_partial_react_electron_application` |
+| electron | webgpu | `//isomer/electron/example_partial_webgpu_electron_application` |
 
 The embed surfaces per host: the `Isomer()` composable (Compose),
 `IsomerFragment` in a classic Views app (GL-drawn), the
@@ -288,11 +291,11 @@ and 2) have no example apps here:
 [rules_swift](https://github.com/bazelbuild/rules_swift) (raw Swift on the
 platform) is exercised by every target above, and
 [swift_ffi](swift_ffi/) (idiomatic bindings)
-carries this repo's entire host boundary — `swift_ffi/examples` has
-standalone greeter apps per platform.
+carries this repo's entire host boundary — the examples module's
+`//swift_ffi/...` has standalone greeter apps per host language.
 
 What to expect once a window is up: the **Storybook**
-([examples/storybook/](examples/storybook/)), every SwiftUI API Isomer implements, a story
+([examples/isomer/storybook/](examples/isomer/storybook/)), every SwiftUI API Isomer implements, a story
 each, in fifteen areas (text, images, buttons, controls, text input, lists
 and forms, layout, scrolling, navigation, presentation, shapes and color,
 animation, gestures, state and data, and the Isomer module's own views). A
@@ -318,7 +321,7 @@ Everything is interactive on every target.
 * **iOS / macOS** — needs Xcode (its simulator runtimes drive the iOS
   target). The macOS app opens directly; iOS installs into a booted
   simulator. To work in Xcode instead, generate a project with
-  `bazel run //examples/apple/storybook_macos_application:storybook_macos_application_project`
+  `bazel run //isomer/apple/storybook_macos_application:storybook_macos_application_project`
   (or `…/storybook_ios_application:storybook_ios_application_project`), which writes
   a gitignored `.xcodeproj` next to the app's `BUILD.bazel`.
 * **Android** — if no device/emulator is attached, the runner boots the
@@ -331,19 +334,19 @@ Everything is interactive on every target.
   (Chrome, Safari 18+). To run the same build on Windows, `bazel build
   …:example_windows_package`, copy the zip to a 64-bit Windows machine,
   unzip, and run `Isomer.exe`.
-* **Windows (native)** — `bazel run //examples/windows/storybook_windows_application`
+* **Windows (native)** — `bazel run //isomer/windows/storybook_windows_application`
   on a Windows host (needs the Swift Windows toolchain + Visual Studio Build
   Tools / Windows SDK). Builds a native Direct2D `.exe`; a per-monitor-DPI-aware
   Win32 window comes up with the same three-pane shell as macOS/web. See
   [Native Windows target](#native-windows-target).
-* **Linux (native)** — `bazel run //examples/linux/storybook_linux_application`
+* **Linux (native)** — `bazel run //isomer/linux/storybook_linux_application`
   on a Linux host (needs the system C toolchain + SDL2 / SDL2_ttf / Mesa GL /
   libcurl dev packages; the swift.org toolchain is fetched by Bazel). Builds a
   native x86_64 ELF; an SDL2 window comes up, drawn on the GPU with OpenGL, with
   the same shell as macOS/web. See [Native Linux target](#native-linux-target).
 
 The application code itself —
-[`examples/shared/example_application/ExampleApp.swift`](examples/shared/example_application/ExampleApp.swift) —
+[`examples/isomer/shared/example_application/ExampleApp.swift`](examples/isomer/shared/example_application/ExampleApp.swift) —
 is the modern `@main struct ... : App` kind and is compiled **unchanged** for
 every target, including:
 
@@ -532,7 +535,7 @@ through the fixed `swift_ffi_async_resume` entry (Apple `URLSession`, Kotlin
 `suspend` functions, JS `Promise`s, C vtables with an out-writer — see the
 swift_ffi docs). The **same** Swift runs compiled (Apple, Android, Linux,
 Windows) and as a wasm reactor under every engine; only the host-side
-implementation differs (`examples/apple/platform_services_host`, the Android
+implementation differs (`examples/isomer/apple/platform_services_host`, the Android
 `AppServices.kt` / `PlatformServicesWasm.kt`, the web `index.html`
 `Dependencies` builders, the desktop hosts' blob dispatchers).
 
@@ -645,15 +648,15 @@ swift_ffi → partial → full):
   (`runtime/react_embed.js`) for React host apps, or
   `mountIsomer(container, { renderer })` for any DOM element ("dom"
   builds real components inside it; "webGPU" draws into a canvas). See
-  `examples/web/example_partial_react_web_application` for a plain host page with
-  one SwiftUI card, and `examples/web/example_partial_webgpu_web_application` for the canvas mount.
+  `examples/isomer/web/example_partial_react_web_application` for a plain host page with
+  one SwiftUI card, and `examples/isomer/web/example_partial_webgpu_web_application` for the canvas mount.
 * **Android** — the `Isomer(modifier)` composable for Compose host apps,
   `IsomerFragment`/`IsomerView` for classic Views; package your
   Swift with `isomer_android_library`. Your own host views (the composables
   you register in `AppHostViews` for a `PlatformViewRepresentable`'s kind)
   show under both; under `IsomerView` each sits over its GL surface, and a
   `SurfaceView` among them (a map's, a video's) is ordered above it. See
-  `examples/android/example_partial_compiled_android_application` for a normal Compose
+  `examples/isomer/android/example_partial_compiled_android_application` for a normal Compose
   app embedding one SwiftUI card.
 
 The Swift side chooses the hosted root via its `@main` `App` or a
@@ -1547,7 +1550,7 @@ isomer_android_app(
 
 The JNI exports and `--config=android_release` are as above: the library
 still exports only its JNI entry points. The examples'
-//tests/android_libcxx_shared checks an app built so (an APK holding
+//isomer/tests/android_libcxx_shared checks an app built so (an APK holding
 `libc++_shared.so`, the app's library needing it and defining none of the
 symbols it exports), with the NDK's llvm-objdump and llvm-nm.
 
@@ -1630,7 +1633,7 @@ and the Isomer build settings it was built with, which the app must share:
 Isomer's modules, and Swift's own ABI off Apple's platforms, have no
 binary compatibility across versions, and a mismatch fails the link or
 the load at best, and corrupts memory at worst. The examples'
-//tests/prebuilt_swift_library builds a library both ways and checks the
+//isomer/tests/prebuilt_swift_library builds a library both ways and checks the
 apps that take it.
 
 ### Embedding an Isomer app in an Android app
@@ -1638,7 +1641,7 @@ apps that take it.
 `isomer_android_aar` (android/module/defs.bzl) builds the app
 `isomer_android_app` would make an APK of as an Android library,
 `<name>.aar`, for an app with its own Gradle or Bazel build to embed
-(examples' `//android/storybook_android_application:storybook_android_aar`):
+(examples' `//isomer/android/storybook_android_application:storybook_android_aar`):
 
 ```starlark
 isomer_android_aar(
@@ -2074,7 +2077,7 @@ Implementations live in each `…/libraries/swift_ui/IsomerBridge.swift`.
 
 ### Native Windows target
 
-`//examples/windows/storybook_windows_application` is a **native** Windows app: the
+`//isomer/windows/storybook_windows_application` is a **native** Windows app: the
 same `shared/swift_ui_core` SwiftUI reimplementation compiled to a real x64
 `.exe` with the Swift Windows toolchain, hosted in a Win32 window and drawn with
 **Direct2D / DirectWrite / WIC** (see `windows/libraries/swift_ui/renderer.cpp`).
@@ -2095,7 +2098,7 @@ bundle for the Windows target (the toolchain ships as a Windows installer), and
 the MSVC / Windows SDK link libraries it needs aren't hermetically
 redistributable.
 
-If you'd rather build from any host, `//examples/electron/example_full_react_electron_application:example_windows_package`
+If you'd rather build from any host, `//isomer/electron/example_full_react_electron_application:example_windows_package`
 is the macOS/Linux-built alternative: the identical wasm application bundled with
 the Windows x64 Electron runtime — unzip on any 64-bit Windows machine and run
 `Isomer.exe`.
@@ -2107,7 +2110,7 @@ interpreter instead of compiled-in Swift — plus cross-platform hot reload. See
 
 ### Native Linux target
 
-`//examples/linux/storybook_linux_application` is a **native** Linux app: the same
+`//isomer/linux/storybook_linux_application` is a **native** Linux app: the same
 `shared/swift_ui_core` SwiftUI reimplementation compiled to a real x86_64 ELF
 with the swift.org toolchain, hosted in an **SDL2** window and drawn on the GPU
 with **OpenGL** (see `linux/libraries/swift_ui/renderer.c`). Like the Windows

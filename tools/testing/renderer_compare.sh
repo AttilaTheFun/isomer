@@ -12,7 +12,7 @@
 # <base> and <candidate> are renderer names (react and react by default:
 # with BASELINE, the change against the pictures before it; without, the
 # noise of a story that moves on its own). The
-# stories are the Storybook's (examples/storybook), all of them unless
+# stories are the Storybook's (examples/isomer/storybook), all of them unless
 # named. CHROME names Chrome; BROWSER_CHECK the browser_check binary (else
 # bazel builds it). Writes <out>/<width>/<renderer>/<story>.png, its
 # .dom.txt and (the candidate) .diff.txt, and <out>/summary.txt: a line a

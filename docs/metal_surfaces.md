@@ -243,7 +243,7 @@ with the bundle and the reactor):
 - a handler removed from inside itself, a link destroyed in its own frame,
   and a handler released with its surface.
 
-`examples/android/metal_surface_probe_android_application` on Android
+`examples/isomer/android/metal_surface_probe_android_application` on Android
 (Waydroid): a surface view's frames, its taps in points, a rotation's
 size in the next frame, an IsomerView and a surface view drawing every
 frame with the current surface put back after each present, two IsomerViews

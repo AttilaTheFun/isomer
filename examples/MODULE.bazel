@@ -1,5 +1,5 @@
 """Isomer's applications — a STANDALONE Bazel module: the Storybook
-(//storybook, its apps //<platform>/storybook_<platform>_application) and
+(//isomer/storybook, its apps //<platform>/storybook_<platform>_application) and
 the example applications and probes. (The Playground was //playground here
 until 0.47; it is AttilaTheFun/playground's.)
 
@@ -21,7 +21,7 @@ lines are what YOUR .bazelrc needs (the forks isomer pins come from there).
 """
 
 module(
-    name = "isomer_examples",
+    name = "examples",
     version = "0.1.0",
 )
 
@@ -282,12 +282,32 @@ bazel_dep(name = "rules_cc", version = "0.2.17")
 bazel_dep(name = "rules_shell", version = "0.8.0")
 
 # js_test, for the tests that run the web's runtime in the hermetic Node
-# (//tests/side_modules: the web's side-module linker in V8). Isomer's own
+# (//isomer/tests/side_modules: the web's side-module linker in V8). Isomer's own
 # version (its MODULE.bazel).
 bazel_dep(name = "aspect_rules_js", version = "3.2.2", dev_dependency = True)
 
+# swift_ffi's examples (//swift_ffi/...): the web one's TypeScript checks the
+# generated declarations (ts_project, a pinned tsc) and esbuild bundles its
+# page; the Rust one consumes the bridged greeter (rs_swift_library takes
+# this module's rust_library).
+bazel_dep(name = "aspect_rules_ts", version = "3.8.11", dev_dependency = True)
+bazel_dep(name = "aspect_rules_esbuild", version = "0.26.0", dev_dependency = True)
+bazel_dep(name = "rules_nodejs", version = "6.7.5", dev_dependency = True)
+
+rules_ts_ext = use_extension("@aspect_rules_ts//ts:extensions.bzl", "ext", dev_dependency = True)
+rules_ts_ext.deps(ts_version = "5.8.3")
+use_repo(rules_ts_ext, "npm_typescript")
+
+bazel_dep(name = "rules_rust", version = "0.71.3", dev_dependency = True)
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
+rust.toolchain(edition = "2021")
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all", dev_dependency = True)
+
 # Xcode project generation for the Apple example apps
-# (`bazel run //apple/<app>:<app>_project`).
+# (`bazel run //isomer/apple/<app>:<app>_project`).
 bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 
 # SwiftPM packages via rules_swift_package_manager (the graph in
@@ -433,7 +453,7 @@ maven.install(
     use_starlark_android_rules = True,
 )
 # isomer_maven too, for the test of an app's own AndroidX set
-# (//tests/android_maven).
+# (//isomer/tests/android_maven).
 use_repo(maven, "examples_maven", "isomer_maven")
 
 # Hermetic Go >= 1.24 for gazelle's repo tooling (rules_android's `ak` Go
@@ -456,7 +476,7 @@ go_sdk.download(
 
 
 # Chrome for Testing, the browser the web apps' tests load their sites in on
-# Linux (//tests/platforms, in CI's container): Google's own build for each
+# Linux (//isomer/tests/platforms, in CI's container): Google's own build for each
 # Linux architecture, pinned by version. A Mac's tests use the Mac's Chrome.
 # It needs the system libraries a desktop Chrome does (NSS, ATK, GBM, …):
 # tools/ci/container_build.sh installs them in the container.
@@ -500,7 +520,7 @@ swift_windows_sdk(
 )
 
 # React 18 (its UMD builds) for the React host page of
-# //web/example_partial_react_web_application: a page of the host's own
+# //isomer/web/example_partial_react_web_application: a page of the host's own
 # React embedding SwiftUI with <Isomer/> (runtime/react_embed.js). Isomer's
 # renderer draws without React (runtime/dom_core.js, since 0.49); only a
 # page that is a React app of its own brings it.

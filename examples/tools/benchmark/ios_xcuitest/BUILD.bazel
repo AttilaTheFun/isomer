@@ -38,7 +38,7 @@ ios_ui_test(
     runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_xctestrun_ordered_runner",
     provisioning_profile = ":_xcode_managed_profile",
     tags = ["manual"],
-    test_host = "//apple/tap_counter_wasm_ios_application:tap_counter_wasm_ios_application",
+    test_host = "//isomer/apple/tap_counter_wasm_ios_application:tap_counter_wasm_ios_application",
     visibility = ["//visibility:public"],
     deps = [":perf_tests_lib"],
 )

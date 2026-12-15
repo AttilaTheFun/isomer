@@ -1,0 +1,121 @@
+# The shared example Swift module, annotated with the swift_ffi macros. Every
+# per-host application under //swift_ffi/ (kotlin, swift, c, typescript, rust) depends on this one
+# library, unchanged, and delivers it in one of two modes — compiled (linked
+# natively over the C ABI) or wasm (a reactor run under an engine).
+
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_swift//swift:swift_library.bzl", "swift_library")
+load("@isomer//swift_ffi/rules:c_host_library.bzl", "c_host_library")
+load("@isomer//swift_ffi/rules:cc_swift_library.bzl", "cc_swift_library")
+load("@isomer//swift_ffi/rules:swift_wasm_reactor.bzl", "swift_wasm_reactor")
+
+package(
+    default_visibility = ["//swift_ffi:__subpackages__"],
+    features = [
+        # swift_ffi's own code is Swift 6, strict, and warning-free (this was
+        # the repository-wide REPO.bazel setting when it was a repo of its own).
+        "swift.enable_v6",
+        "treat_warnings_as_errors",
+        "swift.treat_warnings_as_errors",
+        "swift.upcoming.ExistentialAny",
+        "swift.upcoming.StrictConcurrency",
+    ],
+)
+
+swift_library(
+    name = "greeter",
+    srcs = [
+        "Greeter.swift",
+        "Lazy+Bridgeable.swift",
+    ],
+    module_name = "Greeter",
+    deps = ["@isomer//swift_ffi/swift_ffi"],
+)
+
+# The idiomatic C++ bindings (Linux/Windows compiled cells): RAII wrappers,
+# std::function closures, swiftffi::Result / swiftffi::Lazy, real templates
+# for the generic exports. Takes the annotated library directly — the C ABI
+# layer is internal.
+cc_swift_library(
+    name = "greeter_cpp",
+    swift = ":greeter",
+)
+
+# Wasm mode, C host (no compiled Swift): the generated `c-host-wasm` header a
+# C host includes to drive a greeter reactor on a C engine of its own. (The
+# Linux/Windows wasm example applications that did, over WAMR, went with it
+# in 0.38.) The generator emits the c-host-representable subset of the greeter
+# (scalars, String, [UInt8], the foreign Counter) and lists the rest in a header
+# comment.
+c_host_library(
+    name = "greeter_c_host",
+    swift = ":greeter",
+)
+
+# The greeter compiled to a standalone wasm reactor — the artifact a wasm host
+# loads and drives. Built once here and shared, since it is platform-neutral.
+swift_wasm_reactor(
+    name = "greeter_reactor",
+    swift = ":greeter",
+)
+
+# The PRODUCTION reactor shape: a curated export list + --gc-sections (the
+# fixed runtime entries are appended by the rule). Pins the dead-stripped
+# mode; compare its size with :greeter_reactor.wasm to see what export-all
+# retains.
+swift_wasm_reactor(
+    name = "greeter_reactor_min",
+    exports = [
+        "swift_ffi_greeting",
+        "swift_ffi_add",
+        "swift_ffi_makeCounter",
+        "swift_ffi_describe",
+        "swift_ffi_Counter_invoke",
+        "swift_ffi_Counter_release",
+        "swift_ffi_register_Counter",
+        "swift_ffi_dependentCount",
+    ],
+    swift = ":greeter",
+)
+
+# Long names: the analyzer aspect's per-source outputs live in a directory of
+# the target's own (`<target>_swift_ffi/<source path>.json`), so neither a
+# 150-character target name nor a source in a directory named after it
+# reaches the 255-byte limit on one file name. (The outputs were once
+# `<target>_<source path, flattened>_ffi.json`: these two together were
+# over 300 bytes, "File name too long".) Its sources are the greeter's, in a
+# directory named after the target, as generated code often is.
+_LONG_NAME = "greeter_with_a_target_name_long_enough_that_it_and_a_source_named_after_it_would_overflow_a_file_name_if_the_analysis_output_put_both_in_one_component"
+
+genrule(
+    name = "long_name_srcs",
+    srcs = [
+        "Greeter.swift",
+        "Lazy+Bridgeable.swift",
+    ],
+    outs = [
+        _LONG_NAME + "/Greeter.swift",
+        _LONG_NAME + "/Lazy+Bridgeable.swift",
+    ],
+    cmd = "cp $(location Greeter.swift) $(location %s/Greeter.swift) && cp $(location Lazy+Bridgeable.swift) $(location %s/Lazy+Bridgeable.swift)" % (_LONG_NAME, _LONG_NAME),
+)
+
+swift_library(
+    name = _LONG_NAME,
+    srcs = [":long_name_srcs"],
+    module_name = "GreeterLongName",
+    tags = ["manual"],
+    deps = ["@isomer//swift_ffi/swift_ffi"],
+)
+
+# Generating bindings runs the aspect over it (no Swift compile needed).
+c_host_library(
+    name = "greeter_long_name_c_host",
+    swift = ":" + _LONG_NAME,
+    tags = ["manual"],
+)
+
+build_test(
+    name = "long_name_analysis_test",
+    targets = [":greeter_long_name_c_host_src"],
+)

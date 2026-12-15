@@ -17,7 +17,7 @@ the headless platform module (headless/libraries/swift_ui), whose
 
 ```sh
 cd examples
-bazel run --@isomer//headless //headless/storybook_headless_application
+bazel run --@isomer//headless //isomer/headless/storybook_headless_application
 {"cmd": "ls"}
 ```
 
@@ -98,7 +98,7 @@ let tap = try #require(layout.frame(of: "Tap", kind: "button"))
 
 A headful app has no layout server (its layout is its platform's).
 
-The Storybook's are examples/headless/storybook_headless_application
+The Storybook's are examples/isomer/headless/storybook_headless_application
 (`bazel test --@isomer//headless //headless/...`). CI runs them in every
 build, pull requests' and main's alike (tools/ci/container_build.sh): they
 take seconds.

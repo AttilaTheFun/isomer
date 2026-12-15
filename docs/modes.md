@@ -96,14 +96,14 @@ hot-reload as wasm and ship compiled):
   app's files every time, to compare. Each start's
   times go to the head as a log line (`[session] the app's first frame …`:
   logcat on Android, standard error on Apple).
-- **The examples**: examples/apple/webview_ios_application, the web
+- **The examples**: examples/isomer/apple/webview_ios_application, the web
   Storybook's site bundled into an iPhone app (simulator, no profile) that
   compiles none of the Storybook's Swift, and
-  examples/android/webview_android_application, the same site in an APK
+  examples/isomer/android/webview_android_application, the same site in an APK
   with no Swift and no native library of its own
   (`isomer_android_webview_app` in android/module/defs.bzl); CI's container
   builds both on every pull request.
-- **Tests**: the examples' //tests/webview_session:session_test runs the page
+- **Tests**: the examples' //isomer/tests/webview_session:session_test runs the page
   in headless Chrome with the Storybook's guest, as a head drives it: the
   first patch is the whole tree, a tap changes it. It draws nothing (a pull
   request's test). On the iPhone, verify's Apple pictures

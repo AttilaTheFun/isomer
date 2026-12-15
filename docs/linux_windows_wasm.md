@@ -53,7 +53,7 @@ this repo, so on a macOS host these targets are cleanly *skipped*. Everything in
 - **The 2×1 matrix cells exist.** Added `example_partial_opengl_linux_application`
   and `example_partial_directx_windows_application`, so each OS now has both
   `full` and `partial`. Each `partial` cell runs one shared feature
-  (`//examples/shared/embedded_example`, whose `EmbeddedExampleApp` is the `@main`) as a
+  (`//isomer/shared/embedded_example`, whose `EmbeddedExampleApp` is the `@main`) as a
   native ELF/PE — the desktop analogue of Apple's `example_partial_compiled`.
   It clones the verified `full` target's BUILD with only the source archive
   swapped, so it is correct by mirroring, but like the `full` cell it is a
@@ -77,7 +77,7 @@ this repo, so on a macOS host these targets are cleanly *skipped*. Everything in
    and like Apple's `compiled` column). To also run these apps as a *wasm*
    bundle under the now-enabled Linux WAMR engine — the "same interpreter as
    Android" story — drive `WasmFeatureRuntime` (`//shared/wasm_host:wasm_host`)
-   with e.g. `//examples/wasm/example_full_feature:example_full.wasm`, feed
+   with e.g. `//isomer/wasm/example_full_feature:example_full.wasm`, feed
    each emitted `tree.fbs` frame into the existing `SwiftGPURenderer` +
    SDL2/Win32 loop (see `linux/libraries/swift_ui/LinuxHost.swift`), and route
    input back through `iso_hot_event`. This is the desktop analogue of Apple's

@@ -26,7 +26,7 @@ Linux wasm app can hot-reload from one server simultaneously.
 ## Target architecture (desktop wasm cell)
 
 1. The example app compiles to a **wasm reactor** (`example_full.wasm`, already
-   built by `//examples/wasm/example_full_feature`). It binds
+   built by `//isomer/wasm/example_full_feature`). It binds
    `SwiftUIRenderer`, so on each `iso_hot_render` it serializes its `RenderNode`
    tree to `tree.fbs` and ships the bytes out the `iso_hot.render_tree` import.
 2. The desktop host drives the reactor through the **C WAMR host**
@@ -49,7 +49,7 @@ app: native Swift → `Runtime.renderFrame` → `SwiftGPURenderer`).
 ## Blockers (in priority order)
 
 ### 1. swift_ffi `analyzer` fails on a Linux build host — GATES ALL LINUX WASM
-`//shared/platform_services` runs swift_ffi's `analyzer` (and c-host
+`//isomer/shared/platform_services` runs swift_ffi's `analyzer` (and c-host
 generator) via an aspect. On a Linux host that tool dies at load:
 `analyzer: error while loading shared libraries: libswiftCore.so: cannot open
 shared object file`. It's a `swift_binary` (swift_ffi/analyzer/BUILD.bazel) run
@@ -89,7 +89,7 @@ trampolines are GAS `.s`). Then add `@platforms//os:windows` to
 that list may not even be the relevant gate.
 
 ### 4. Cross-platform hot-reload server — currently macOS-only
-`hot_reload_server` (examples/apple/example_partial_wasm_macos_application/
+`hot_reload_server` (examples/isomer/apple/example_partial_wasm_macos_application/
 HotReloadServer.swift) is `target_compatible_with` macos. It's plain Foundation
 + a socket server and is already multi-client by design (concurrent serve queue,
 serial build queue, immutable byte snapshots, per-client TTL). Porting: make it
@@ -126,7 +126,7 @@ same `BundleProvider` contract Apple uses, but feeding `FlatTreeDecoder` +
   `SwiftGPURenderer`, drives `iso_wamr` with `example_full.wasm`, decodes each
   `on_tree` push and draws it, and routes SDL input through the runtime's
   hit-test → `iso_wamr_event`. Target
-  `//examples/linux/example_full_opengl_wasm_linux_application`. To keep the
+  `//isomer/linux/example_full_opengl_wasm_linux_application`. To keep the
   WAMR interpreter out of the compiled app, it links a separate module
   `//linux/libraries/swift_ui:swift_ui_wasm` (base srcs + the wasm host file +
   the `CIsoWamr` dep). Verified on WSL via `ISO_SHOT`: WAMR loads the 17.5 MB
@@ -135,7 +135,7 @@ same `BundleProvider` contract Apple uses, but feeding `FlatTreeDecoder` +
   highlight, and the search-field chrome (so `ChromeExpansion` runs on the
   decoded semantic host-view node). Network-backed content (Pokédex, Wikipedia,
   Hacker News) now loads live: the app awaits the injected
-  `NetworkService.request(url:method:)` (`//shared/platform_services`);
+  `NetworkService.request(url:method:)` (`//isomer/shared/platform_services`);
   the desktop host's blob dispatcher issues the fetch on its native pool
   (libcurl on Linux, WinHTTP on Windows) and answers the call id through
   `swift_ffi_host_async_resume` → the reactor's `swift_ffi_async_resume` export
@@ -240,7 +240,7 @@ same `BundleProvider` contract Apple uses, but feeding `FlatTreeDecoder` +
     first dangles that attachment → UAF the moment the reactor calls a
     `swift_ffi` import. See `LinuxWasmApp.run`'s reload block.
   - **Cross-platform verified:** one `hot_reload_server` in WSL (serving the
-    FULL `example_full.wasm`, watching `examples/shared/example_application`) drove a
+    FULL `example_full.wasm`, watching `examples/isomer/shared/example_application`) drove a
     Linux wasm cell (OpenGL/llvmpipe, `ISO_SHOT` capture) AND a Windows wasm
     cell (D3D11, PrintWindow capture) at the SAME time. Windows reached the WSL
     server over `http://localhost:8787` (WSL2 NAT localhost-forwarding; the WSL
@@ -266,7 +266,7 @@ same `BundleProvider` contract Apple uses, but feeding `FlatTreeDecoder` +
 - Desktop hosts to extend: `linux/libraries/swift_ui/LinuxHost.swift`
   (`LinuxApp.run`, on-demand loop via `linuxRenderScheduled`),
   `windows/libraries/swift_ui/WindowsHost.swift` (`WindowsApp.run`).
-- Reactor: `examples/wasm/example_full_feature/` (`example_full.wasm`).
+- Reactor: `examples/isomer/wasm/example_full_feature/` (`example_full.wasm`).
 - Hot-reload server + client: `.../example_partial_wasm_macos_application/
   HotReloadServer.swift`, `apple/libraries/wasm_view/BundleProvider.swift`.
 - IntegrationMode: `shared/swift_ui_core/Renderer.swift` (`.app`/`.embedded`;

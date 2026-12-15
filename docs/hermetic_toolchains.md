@@ -324,7 +324,7 @@ swift_binary(
     linkopts = [
         # Wasi-threads' memory: shared, imported and exported, with a
         # maximum. Then the reactor's exports (the single-threaded
-        # reactor's: examples/wasm/tap_counter_feature/BUILD.bazel lists
+        # reactor's: examples/isomer/wasm/tap_counter_feature/BUILD.bazel lists
         # them all) and a stack for each thread.
         "-Xlinker", "--import-memory", "-Xlinker", "--export-memory",
         "-Xlinker", "--shared-memory", "-Xlinker", "--max-memory=268435456",

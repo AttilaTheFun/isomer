@@ -1,0 +1,15 @@
+# The shared Electron shell (main.js + package.json), used by every
+# electron application package below and by //isomer/shared/example_application:run_all.
+exports_files(
+    [
+        "main.js",
+        "package.json",
+    ],
+    visibility = [
+        "//isomer/electron/example_full_react_electron_application:__pkg__",
+        "//isomer/electron/example_full_webgpu_electron_application:__pkg__",
+        "//isomer/electron/example_partial_react_electron_application:__pkg__",
+        "//isomer/electron/example_partial_webgpu_electron_application:__pkg__",
+        "//isomer/shared/example_application:__pkg__",
+    ],
+)

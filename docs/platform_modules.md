@@ -339,5 +339,5 @@ build --@isomer_frameworks//:isomer=@isomer//:swift_ui
 
 Each of the module's names is then Isomer's frameworks for the platform
 (`@isomer//:swift_ui`, its SDK group). Without the line such a build stops
-at analysis, naming it. examples/tests/frameworks_module builds a library
+at analysis, naming it. examples/isomer/tests/frameworks_module builds a library
 this way for Android and the web.

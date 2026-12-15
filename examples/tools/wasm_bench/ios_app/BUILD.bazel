@@ -16,7 +16,7 @@ BUNDLE_ID = "com.LoganShire.IsomerExamples"
 swift_library(
     name = "bench_app_lib",
     srcs = ["BenchApp.swift"],
-    data = ["//wasm/tap_counter_feature:tap_counter_release.wasm"],
+    data = ["//isomer/wasm/tap_counter_feature:tap_counter_release.wasm"],
     tags = ["manual"],
     deps = [
         "@isomer//shared/wasm_host:jsc_runtime",

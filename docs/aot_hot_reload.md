@@ -27,7 +27,7 @@ wamr_aot=1` (Android, desktop) and an embedded XIP `.aot` in the signed
 ## The pieces
 
 - **Server** (`HotReloadServer.swift`: the macOS one in
-  `examples/apple/example_partial_wasm_macos_application`, the Linux peer in
+  `examples/isomer/apple/example_partial_wasm_macos_application`, the Linux peer in
   `shared/hot_reload`): watches the feature's sources, rebuilds the reactor,
   and serves `/version` (a build counter), `/wasm` (the bytes) and
   `/clients` (who polled recently).

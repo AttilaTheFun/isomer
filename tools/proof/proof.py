@@ -7,7 +7,7 @@ on the web, OpenGL on Linux, DirectX on Windows).
     and every story's page (ISO_STORYBOOK_STORY=<id>), the code, what it
     does, and the code running.
   * On the iPhone, the Storybook compiled against Isomer's frameworks too
-    (examples/apple/storybook_isomer_ios_application, a test, not released):
+    (examples/isomer/apple/storybook_isomer_ios_application, a test, not released):
     each story beside its Apple-SwiftUI shot, with a diff, which should be
     empty (review-ios-storybook-isomer). A difference is Isomer's.
   (The Playground, pictured here too until 0.47, is AttilaTheFun/playground's,
@@ -127,7 +127,7 @@ def bazel_output(cwd, target, *flags, suffix=""):
 def stories(only=None):
     """The Storybook's stories, (id, title), in its sidebar's order: the
     areas as Story.swift lists them, each area's stories as its file does."""
-    root = os.path.join(EXAMPLES, "storybook")
+    root = os.path.join(EXAMPLES, "isomer", "storybook")
     order = re.search(r"areas: \[StoryArea\] = \[(.*?)\]", open(os.path.join(root, "Story.swift")).read(), re.S).group(1)
     order = [name.strip() for name in order.split(",") if name.strip()]
     areas = {}
@@ -151,7 +151,7 @@ def changed_stories(base):
     """Every story in a story file this checkout changes from `base` (its
     commits since they parted, and what isn't committed)."""
     merge_base = sh(["git", "merge-base", base, "HEAD"], cwd=ISOMER).stdout.strip()
-    names = sh(["git", "diff", "--name-only", merge_base, "--", "examples/storybook/stories/"], cwd=ISOMER).stdout.split()
+    names = sh(["git", "diff", "--name-only", merge_base, "--", "examples/isomer/storybook/stories/"], cwd=ISOMER).stdout.split()
     found = set()
     for name in names:
         path = os.path.join(ISOMER, name)
@@ -505,9 +505,9 @@ def shoot_apps(review, platform, device, orientation, launcher, story_list, wait
 
 def build_ios():
     return {
-        "storybook": bazel_output(EXAMPLES, "//apple/storybook_ios_application:storybook_ios_sim_application",
+        "storybook": bazel_output(EXAMPLES, "//isomer/apple/storybook_ios_application:storybook_ios_sim_application",
                                   "-c", "opt", "--ios_multi_cpus=sim_arm64", suffix=".ipa"),
-        "storybook-isomer": bazel_output(EXAMPLES, "//apple/storybook_isomer_ios_application", "-c", "opt",
+        "storybook-isomer": bazel_output(EXAMPLES, "//isomer/apple/storybook_isomer_ios_application", "-c", "opt",
                                          "--ios_multi_cpus=sim_arm64", suffix=".ipa"),
     }
 
@@ -739,7 +739,7 @@ def ios(review, story_list, builds):
 
 def build_macos():
     return {
-        "storybook": bazel_output(EXAMPLES, "//apple/storybook_macos_application", "-c", "opt", suffix=".zip"),
+        "storybook": bazel_output(EXAMPLES, "//isomer/apple/storybook_macos_application", "-c", "opt", suffix=".zip"),
     }
 
 
@@ -1062,7 +1062,7 @@ def build_android(abi=None):
     runner's emulator)."""
     flags = ["-c", "opt"] + ([f"--android_platforms=@rules_android//:{abi}"] if abi else [])
     targets = {
-        "storybook": "//android/storybook_android_application:storybook_android_application_apk",
+        "storybook": "//isomer/android/storybook_android_application:storybook_android_application_apk",
     }
     return {app: bazel_output(EXAMPLES, target, *flags, suffix="_apk.apk") for app, target in targets.items() if app in CHOSEN}
 
@@ -1163,7 +1163,7 @@ def android(review, story_list, builds):
 
 def build_web():
     """The Storybook's site."""
-    return {"storybook": bazel_output(EXAMPLES, "//web/storybook_web_application:storybook_web_application_site", "-c", "opt")}
+    return {"storybook": bazel_output(EXAMPLES, "//isomer/web/storybook_web_application:storybook_web_application_site", "-c", "opt")}
 
 
 def web(review, story_list, builds):
@@ -1220,9 +1220,9 @@ def build_linux(packaged=None):
     work = tempfile.mkdtemp(prefix="proof-linux-")
     script = os.path.join(ISOMER, "tools", "linux", "build.sh")
     sh([script, "--module", "examples",
-        "--after", "linux/storybook_linux_application/package.sh /root/storybook-linux -c opt",
+        "--after", "isomer/linux/storybook_linux_application/package.sh /root/storybook-linux -c opt",
         "--out", "storybook-linux", os.path.join(work, "storybook-linux"),
-        "-c", "opt", "//linux/storybook_linux_application:storybook_linux_application_bin"])
+        "-c", "opt", "//isomer/linux/storybook_linux_application:storybook_linux_application_bin"])
     packages = {}
     for app in APPS:
         package = os.path.join(work, f"{app}-linux.tgz")
@@ -1348,7 +1348,7 @@ def windows(review, story_list, builds):
         ]) + "\r\n")
         scp(env, build, "C:/Users/runner/build.cmd")
         for module, app, targets in (
-                ("examples", "storybook", "//windows/storybook_windows_application:storybook_windows_application"),):
+                ("examples", "storybook", "//isomer/windows/storybook_windows_application:storybook_windows_application"),):
             ps(f"cmd /c C:\\Users\\runner\\build.cmd {module} build -c opt {targets}")
             ps(f"$bin = (cmd /c C:\\Users\\runner\\build.cmd {module} info -c opt bazel-bin 2>$null | Select-Object -Last 1); "
                + windows_package(app, review.version))
@@ -1494,7 +1494,7 @@ def main():
     HERE = args.here
     held.update(item.split("=", 1) for item in args.held)
     version = args.version or re.search(r'version_name = "([^"]+)"', open(os.path.join(
-        EXAMPLES, "android/storybook_android_application/BUILD.bazel")).read()).group(1)
+        EXAMPLES, "isomer/android/storybook_android_application/BUILD.bazel")).read()).group(1)
     chosen = set(args.stories.split(",")) if args.stories else None
     if args.quick:
         chosen = (chosen or set()) | set(QUICK_STORIES) | changed_stories(args.base)

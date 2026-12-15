@@ -125,7 +125,7 @@ if has ios; then
         done
     }
     ios_stories ios "$BUNDLE" 0
-    # The web-view app (examples/apple/webview_ios_application, docs/modes.md),
+    # The web-view app (examples/isomer/apple/webview_ios_application, docs/modes.md),
     # when given: the Storybook as wasm in a web view out of sight, drawn by the
     # tree renderer over the session; each story opened as the Storybook's are,
     # its picture checked for having drawn (not the spinner of a session that

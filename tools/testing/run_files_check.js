@@ -1,6 +1,6 @@
 // run_files_check.js <site directory> — the web's app files end to end
 // (wasm/libraries/swift_ui/runtime/file_system.js), through the files probe
-// (examples/web/files_probe_web_application). Serves the probe's site on a
+// (examples/isomer/web/files_probe_web_application). Serves the probe's site on a
 // loopback port of its own, loads it in headless Chrome with a fresh
 // profile, and checks across reloads that what the app wrote under its home
 // is there again and /tmp is not, that a write made just before a reload

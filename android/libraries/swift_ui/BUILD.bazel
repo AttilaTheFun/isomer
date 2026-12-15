@@ -7,7 +7,7 @@ load("@rules_swift//swift:swift_library_group.bzl", "swift_library_group")
 package(default_visibility = ["//visibility:public"])
 
 # Built for Android through the app binary's platform transition (see
-# //examples/android/example_application). `jni_bridge.h` is imported so the
+# //isomer/android/example_application). `jni_bridge.h` is imported so the
 # host bridge can name the JNI C types.
 _ANDROID_COPTS = [
     "-enable-experimental-feature",
