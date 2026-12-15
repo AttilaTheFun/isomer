@@ -150,3 +150,8 @@ own changes, and this page gathers them.
   ignores a consumer's library evolution, treat-warnings-as-errors and
   interface features, as Isomer's own packages do: a REPO.bazel patched into
   WasmKit's repository for them can go.
+- **`rs_swift_library` takes the caller's `rust_library`** (the rule from
+  your own rules_rust): `rs_swift_library(name = …, swift = …,
+  rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
+  "rust_library")`. It used to load rules_rust itself, which isomer has only
+  as a dev dependency, so it couldn't be loaded from another module at all.

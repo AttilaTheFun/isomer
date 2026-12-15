@@ -1,15 +1,15 @@
 """`rs_swift_library`: Rust consuming a bridged module across its C ABI — the
-Rust peer of `cc_swift_library`. Lives in its own file so only Rust consumers
-need rules_rust (swift_ffi declares it as a dev dependency for the example
-cells)."""
+Rust peer of `cc_swift_library`. isomer doesn't depend on rules_rust: the
+caller passes its own `rust_library` rule (from its rules_rust), so a module
+that never uses Rust doesn't take it."""
 
-load("@rules_rust//rust:defs.bzl", "rust_library")
 load(":bridge_cc_library.bzl", "bridge_cc_library")
 load(":utils.bzl", "ffi_generate")
 
 def rs_swift_library(
         name,
         swift,
+        rust_library,
         module_name = None,
         deps = [],
         visibility = None,
@@ -19,7 +19,13 @@ def rs_swift_library(
     structs, throwing functions).
 
     Takes the annotated `swift_library` directly; the C ABI layer is created
-    internally (no consumer-written bridge target).
+    internally (no consumer-written bridge target). `rust_library` is
+    rules_rust's rule, loaded by the caller:
+
+        load("@rules_rust//rust:defs.bzl", "rust_library")
+        load("@isomer//swift_ffi/rules:rs_swift_library.bzl", "rs_swift_library")
+
+        rs_swift_library(name = "greeter_rust", swift = ":greeter", rust_library = rust_library)
     """
     bridge_cc_library(
         name = name + "_bridge",
