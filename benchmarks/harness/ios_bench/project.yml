@@ -1,0 +1,28 @@
+# The benchmark's XCUITest bundle (BenchUITests.swift) as an Xcode project
+# for a phone: XcodeGen writes it, `xcodebuild build-for-testing` builds and
+# signs the bundle and its runner app for the phone, and Nimbus runs the
+# zipped products and .xctestrun on its leased iPhone (//tools/bench's
+# IOS.swift). The tests drive each framework's app by its bundle id
+# (BENCH_BUNDLE_ID), so the bundle has no target app of its own.
+# (On the simulator, BUILD.bazel's ios_ui_test runs the same file.)
+name: BenchUITests
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  BenchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - BenchUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.isomer.bench.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  BenchUITests:
+    test:
+      targets:
+        - BenchUITests

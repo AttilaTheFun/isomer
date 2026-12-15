@@ -4,3 +4,5 @@
 !*/flutter/ios/Runner.xcodeproj/
 !*/react_native/ios/*.xcodeproj/
 xcuserdata/
+# The phone's XCUITest bundle, built by //tools/bench (harness/ios_bench/project.yml).
+/harness/ios_bench/build/

@@ -4,13 +4,14 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@isomer_signing//:signing.bzl", "TEAM_ID")
 
 # The cross-framework benchmark's XCUITest bundle (BenchUITests.swift),
-# against whichever app BENCH_BUNDLE_ID names; //tools/bench runs it on the
-# phone. Its test host is nominal (any app of the module): the tests drive
-# the app by bundle id.
+# against whichever app BENCH_BUNDLE_ID names, on the simulator. Its test
+# host is nominal (any app of the module): the tests drive the app by bundle
+# id, so another app runs in the same simulator once installed there. On a
+# phone the same file goes through project.yml (xcodebuild build-for-testing,
+# run by Nimbus on its leased iPhone; //tools/bench's IOS.swift).
 #
-#   bazel test //harness/ios_bench:bench_ui_tests \
-#       --test_env=BENCH_BUNDLE_ID=dev.isomer.bench.contacts.flutter \
-#       --test_arg=--destination=platform=iOS,id=<udid> --test_filter=BenchUITests/testSearch
+#   bazel test -c opt --ios_multi_cpus=sim_arm64 //harness/ios_bench:bench_ui_tests \
+#       --test_env=BENCH_BUNDLE_ID=dev.isomer.bench.contacts.isomer --test_filter=BenchUITests/testSearch
 
 swift_library(
     name = "bench_ui_tests_lib",
