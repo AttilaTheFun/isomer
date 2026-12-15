@@ -449,9 +449,9 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         // SecureStore: what an app injected over the runtime's own (handed
         // to installIsomerSecureStore already).
         installInjectedSecureStore()
-        // CoreLocation's provider: what an app injected over the runtime's
-        // own (handed to installIsomerLocationHost already).
-        installInjectedLocationHost()
+        // CoreLocation's provider: what an app injected, its own, over the
+        // runtime's (handed to installIsomerLocationHost already).
+        installInjectedLocationHost(appsOwn: true)
         installMainExecutorHook()
         Runtime.shared.displayScale = host.displayScale()
         // ImageIO decodes on whatever thread asks (the host's JNI attaches it).
