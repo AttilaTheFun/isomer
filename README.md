@@ -1655,6 +1655,7 @@ isomer_android_aar(
     fonts = ["//fonts"],
     resources = glob(["Resources/**"]),
     extra_native_libs = ["@host//native:prebuilt"],  # optional: more of jni/
+    location = "fine",                # optional: CoreLocation's permissions
     tags = ["manual"],                # and testonly, target_compatible_with, …
 )
 ```
