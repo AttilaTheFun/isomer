@@ -2896,6 +2896,7 @@ struct Main {
         checkValueNavigation(mock)
         checkObservableObject(mock)
         checkTwoRoots(mock)
+        checkScenesByID(mock)
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)
