@@ -150,3 +150,40 @@ own changes, and this page gathers them.
   ignores a consumer's library evolution, treat-warnings-as-errors and
   interface features, as Isomer's own packages do: a REPO.bazel patched into
   WasmKit's repository for them can go.
+- **rules_swift is 4.4.0.isomer.1** (upstream 4.4.0 with #1860, #1990 and
+  #1995 still patched in), in place of 4.3.0.isomer.2. A root that mirrors
+  Isomer's patched modules mirrors the new one; a root that patched
+  rules_swift 4.3.0 itself rebases its patches on 4.4.0.
+- **bazel_features 1.55.0 at least.** apple_support 2.13.0 brings rules_cc
+  0.2.29, which asks for it: a root that holds bazel_features lower (a
+  `single_version_override`) raises it to 1.55.0 (docs/compatibility.md).
+- **rules_android 0.7 is isomer_android's floor** (0.7.3 its default). An
+  app on rules_android 0.6 moves to 0.7 with it.
+- **A `.plain` button on Android takes no ripple** (#448): its label dims
+  while pressed, as Apple's plain button highlights. An app that drew its
+  own pressed state on a plain button keeps it; one that counted on the
+  ripple gives the button a style of its own.
+- **SwiftUI's `colorScheme` follows the system under the `Isomer()`
+  composable with no host code** (#447), an activity that handles `uiMode`
+  itself included: an app that called `IsomerRuntime.setColorScheme` from
+  such an activity's `onConfigurationChanged` for `Isomer()` can stop.
+  `IsomerFragment` and `IsomerView` don't follow it themselves yet: under
+  them, an activity that handles `uiMode` still calls
+  `IsomerRuntime.setColorScheme(newConfig)` from `onConfigurationChanged`.
+- **An app's own representable fills the height it's proposed** (#462), as a
+  `UIViewRepresentable` does: a host view of a kind Isomer doesn't know (an
+  app's `PlatformViewRepresentable`, a bridged view) took a 34 pt height
+  whatever its frame said. A representable that relied on that height gives
+  itself a `.frame(height:)`; in a stack that proposes no height it still
+  takes its intrinsic one.
+- **Android keeps a navigation level's saved state by the path to it, not
+  its depth** (#471): a screen that replaces another at the same depth (a
+  path set anew, a pop and a push in one update) starts at its own top, not
+  the last one's scroll position and fields.
+- **`toolbarVisibility(_:for:)` and `toolbar(_:for:)` with a `Visibility`
+  do what they say for every placement** (#453, #473): `.navigationBar`
+  hidden takes the bar and its title away; `.bottomBar` hidden leaves the
+  screen's bottom-bar items out, a search field placed there included;
+  `.tabBar` hidden takes the enclosing `TabView`'s bar away while that tab
+  is shown. They were no-ops before, so a screen that said `.hidden` and
+  showed its bar anyway now hides it.

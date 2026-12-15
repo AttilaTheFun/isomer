@@ -1,6 +1,7 @@
-# Open items (2026-10-13, 0.31 pre-release)
+# Open items
 
-What is left after 0.31's work, to choose the next work from. Where Isomer
+What is left, to choose the next work from (kept with each release; this
+reads as of 0.68). Where Isomer
 is a subset of Apple's interfaces, declaration by declaration (with the
 conformances, Sendable and overloads its types lack), is
 [parity/missing/](parity/missing/) (SwiftUI's is
@@ -188,10 +189,8 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
     `User-Agent` must be reached through a server of the app's own (a page
     gives `boot()` its own `fetch`, or injects its own `isomerHTTP`);
   - a cross-origin request needs the server's CORS headers;
-  - bodies are whole: a request's body is sent, and a response's read, in
-    one piece, through Isomer's `HTTPTransport`, so there is no
-    `URLSession.bytes(for:)` progress, and a large download is held in
-    memory;
+  - a request's body is sent in one piece, so an upload reports no
+    progress (a response is read as it arrives: below);
   - no bidirectional streaming: WebSocket (`URLSessionWebSocketTask`) or
     gRPC-Web through a proxy instead.
 

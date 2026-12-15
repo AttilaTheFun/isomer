@@ -800,7 +800,8 @@ are built from, as `@swiftpkg_isomer`, so without it the build stops ("does
 not generate repository swiftpkg_isomer"). Its package graph (the packages
 isomer's Package.swift asks for) joins your Package.resolved for that
 reason. Its revision is the `bazel_dep`'s release; one patch can serve both
-(`@isomer_swift_package_patches`, docs/upgrading.md).
+(`@isomer_swift_package_patches`, docs/compatibility.md, "Patching
+Isomer").
 
 use rules_swift_package_manager's own `swift_deps` extension (not a
 re-export of your own: isomer adds its wire protos' modules to it), and let
@@ -870,6 +871,12 @@ load("@isomer_android//:ndk_toolchains.bzl", "isomer_ndk_toolchains")
 
 isomer_ndk_toolchains(name = "isomer_ndk", hosts = ["darwin", "linux"])
 ```
+
+An app that names its toolchains with `--extra_toolchains` (a .bazelrc)
+rather than `register_toolchains` orders them the other way: among those
+flags the later one wins. Give the app's own NDK first and
+`--extra_toolchains=//toolchains:all` after it, or leave its own NDK to
+`register_toolchains`, which ranks below every `--extra_toolchains`.
 
 The embedded Swift and the C++ built for it link with r30, and the app's own
 Android targets resolve to its NDK. A library built for both selects its
@@ -1280,9 +1287,10 @@ easy to miss:
   whatever version isomer asks for: bumping isomer alone silently keeps the
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
-  release names (4.3.0.isomer.1 at 0.56). The same goes for an override of
-  one of rules_swift's own dependencies: an override below what rules_swift
-  asks for (bazel_features 1.54.0 for 4.3.0) wins too, and fails in
+  release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 since 0.68). The
+  same goes for an override of one of rules_swift's own dependencies: an
+  override below what the build asks for (bazel_features 1.54.0 for
+  rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in
   rules_swift's files.
 
 ### Swift features, Java and library evolution
