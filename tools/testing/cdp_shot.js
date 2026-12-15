@@ -14,7 +14,9 @@ const port = 9333 + Math.floor(Math.random() * 500);
 // CDP_CHROME_FLAGS="--enable-unsafe-webgpu --use-angle=metal": extra flags
 // (and no --disable-gpu) for pages that need WebGPU.
 const gpuFlags = process.env.CDP_CHROME_FLAGS ? process.env.CDP_CHROME_FLAGS.split(/\s+/).filter(Boolean) : ["--disable-gpu"];
-const proc = spawn(chrome, ["--headless=new", ...gpuFlags, "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", `--remote-debugging-port=${port}`,
+const proc = spawn(chrome, ["--headless=new",
+    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", ...gpuFlags, "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", `--remote-debugging-port=${port}`,
   `--window-size=${width},${height}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
