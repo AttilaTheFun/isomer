@@ -28,6 +28,16 @@ arm64() {
 }
 
 has aar/AndroidManifest.xml "the library's manifest"
+# location = "coarse": the coarse permission alone, never background.
+manifest_has() {
+  if grep -q "$1" "$work/aar/AndroidManifest.xml" 2> /dev/null; then echo "ok: the manifest has $1"; else echo "FAIL: the manifest lacks $1 ($2)"; failures=$((failures + 1)); fi
+}
+manifest_lacks() {
+  if grep -q "$1" "$work/aar/AndroidManifest.xml" 2> /dev/null; then echo "FAIL: the manifest has $1 ($2)"; failures=$((failures + 1)); else echo "ok: the manifest has no $1"; fi
+}
+manifest_has ACCESS_COARSE_LOCATION "location = coarse"
+manifest_lacks ACCESS_FINE_LOCATION "coarse asks for no more"
+manifest_lacks ACCESS_BACKGROUND_LOCATION "background only when asked"
 has aar/proguard.txt "the consumer rules"
 # The app's Swift, and the further libraries (extra_native_libs), built for
 # the AAR's ABI.

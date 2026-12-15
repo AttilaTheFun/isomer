@@ -554,6 +554,22 @@ _AAR_CXX_RUNTIME = select({
     "//conditions:default": [],
 })
 
+def _location_permissions(location, location_background):
+    """CoreLocation's permissions: only what `location` names ("fine" or
+    "coarse"); background never unless asked."""
+    if location not in [None, "fine", "coarse"]:
+        fail("location = %r: \"fine\" or \"coarse\"" % location)
+    if location_background and not location:
+        fail("location_background = True needs location = \"fine\" or \"coarse\"")
+    permissions = []
+    if location == "fine":
+        permissions.append("android.permission.ACCESS_FINE_LOCATION")
+    if location:
+        permissions.append("android.permission.ACCESS_COARSE_LOCATION")
+    if location_background:
+        permissions.append("android.permission.ACCESS_BACKGROUND_LOCATION")
+    return permissions
+
 def _without(deps, own):
     """`deps` less the labels in `own`: an app that lists one of the
     macro's own (Isomer's AndroidX flag, say) would otherwise make Bazel
@@ -929,17 +945,7 @@ def isomer_android_app(
             "\n            </intent-filter>"
         )
     # CoreLocation's: only what `location` names; background never unless asked.
-    if location not in [None, "fine", "coarse"]:
-        fail("location = %r: \"fine\" or \"coarse\"" % location)
-    if location_background and not location:
-        fail("location_background = True needs location = \"fine\" or \"coarse\"")
-    location_permissions = []
-    if location == "fine":
-        location_permissions.append("android.permission.ACCESS_FINE_LOCATION")
-    if location:
-        location_permissions.append("android.permission.ACCESS_COARSE_LOCATION")
-    if location_background:
-        location_permissions.append("android.permission.ACCESS_BACKGROUND_LOCATION")
+    location_permissions = _location_permissions(location, location_background)
     permissions = permissions + [p for p in location_permissions if p not in permissions]
 
     # The template declares the network's two (manifest.xml.tpl).
@@ -1246,6 +1252,8 @@ def isomer_android_aar(
         extra_native_libs = [],
         libcxx = None,
         shared_platform = None,
+        location = None,
+        location_background = False,
         tags = [],
         testonly = False,
         target_compatible_with = None,
@@ -1309,6 +1317,12 @@ def isomer_android_aar(
     in jni/<abi>/ and links the app's library against it, for a prebuilt
     library linked against the platform in `extra_native_libs`.
 
+    `location` and `location_background` are `isomer_android_app`'s: the
+    permissions CoreLocation (@isomer//:core_location) needs go into the
+    library's manifest, which the host's build merges into its own (a
+    Gradle host's does; a Bazel android_binary's own manifest declares
+    them, as `isomer_android_library`'s says).
+
     `tags`, `target_compatible_with` and `exec_compatible_with` go to the
     AAR (`tags = ["manual"]` keeps a wildcard build from building it; the
     targets beneath it are manual already), `testonly` to every target the
@@ -1349,6 +1363,10 @@ def isomer_android_aar(
             "{MIN_SDK}": str(min_sdk_version),
             "{PROCESS_ATTR}": ('\n            android:process="%s"' % process) if process else "",
             "{PROCESS_NOTE}": (" It runs in its own process, %s." % process) if process else "",
+            "{LOCATION_PERMISSIONS}": "".join([
+                '\n    <uses-permission android:name="%s" />' % permission
+                for permission in _location_permissions(location, location_background)
+            ]),
         },
         tags = ["manual"],
         template = Label("@isomer//tools/android:aar_manifest.xml.tpl"),
