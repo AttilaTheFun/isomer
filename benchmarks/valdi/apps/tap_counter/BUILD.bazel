@@ -7,6 +7,8 @@ valdi_application(
     android_package = "dev.isomer.bench.tapcounter.valdi",
     ios_bundle_id = "dev.isomer.bench.tapcounter.valdi",
     ios_families = ["iphone"],
+    # Built ad hoc, signed again by CI for the lab's iPhone (//tools).
+    ios_provisioning_profile = "//tools:ci_placeholder.mobileprovision",
     root_component_path = "TapCounterApp@tap_counter/src/App",
     title = "Tap Counter",
     version = "1.0.0",

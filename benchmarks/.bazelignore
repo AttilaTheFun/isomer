@@ -14,3 +14,4 @@ tap_counter/kotlin_multiplatform
 contacts/kotlin_multiplatform
 # Valdi's two apps: a Bazel workspace of their own (valdi/README.md).
 valdi
+.ci

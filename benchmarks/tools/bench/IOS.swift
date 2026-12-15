@@ -40,8 +40,9 @@ final class LeasedIPhone {
 struct IOSBench {
     let root: String
     let subject: Subject
-    /// The team that signs the tests' bundle for the phone.
-    let team: String
+    /// CI's signed builds (`bench-sign`'s artifact): the apps' .ipa files,
+    /// the tests' runner, its builds.json and tests-products/.
+    let signed: String
 
     /// One subject's files on the phone and back: its name without suffix.
     private var stem: String { "bench-\(subject.framework.idPart)-\(subject.app.idPart)" }
@@ -54,31 +55,79 @@ struct IOSBench {
         return names.map { "BenchUITests/BenchUITests/\($0)" }
     }
 
-    /// The XCUITest bundle for a phone, as Nimbus runs it on its leased
-    /// iPhone (one zip an app: its products and their one .xctestrun, no
-    /// links out of the zip). harness/ios_bench/project.yml is made into an
-    /// Xcode project (XcodeGen) and built for testing, signed for the phone,
-    /// once; each app's zip then has the app's bundle id in the
-    /// .xctestrun's environment, where xcodebuild gives it to the tests (a
-    /// run takes no environment of its own). Answers the zip's path.
-    static func testsArchive(root: String, team: String, for subject: Subject) throws -> String {
+    /// The tests' runner app's bundle id (XcodeGen's UI test target's, with
+    /// Xcode's .xctrunner).
+    static let runnerBundleID = "dev.isomer.bench.uitests.xctrunner"
+
+    /// The XCUITest bundle for a phone, not signed (CI signs it): XcodeGen
+    /// makes harness/ios_bench/project.yml a project, built for testing for
+    /// an iPhone into `out`/tests-products, its runner app also wrapped as
+    /// `out`/bench-uitests-runner.ipa for `sign apple`.
+    static func unsignedTests(root: String, out: String) throws {
         let work = "\(root)/harness/ios_bench/build"
-        let products = "\(work)/DD/Build/Products"
-        if !FileManager.default.fileExists(atPath: products) {
-            try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
-            try run(["xcodegen", "generate", "--spec", "\(root)/harness/ios_bench/project.yml",
-                     "--project", work, "--project-root", "\(root)/harness/ios_bench"], quiet: false)
-            try run(["xcodebuild", "build-for-testing", "-project", "\(work)/BenchUITests.xcodeproj",
-                     "-scheme", "BenchUITests", "-destination", "generic/platform=iOS",
-                     "-derivedDataPath", "\(work)/DD", "-allowProvisioningUpdates",
-                     "DEVELOPMENT_TEAM=\(team)", "CODE_SIGN_STYLE=Automatic"], quiet: false)
+        try? FileManager.default.removeItem(atPath: work)
+        try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
+        try run(["xcodegen", "generate", "--spec", "\(root)/harness/ios_bench/project.yml",
+                 "--project", work, "--project-root", "\(root)/harness/ios_bench"], quiet: false)
+        try run(["xcodebuild", "build-for-testing", "-project", "\(work)/BenchUITests.xcodeproj",
+                 "-scheme", "BenchUITests", "-destination", "generic/platform=iOS", "-derivedDataPath", "\(work)/DD",
+                 "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY="], quiet: false)
+        let products = "\(out)/tests-products"
+        try? FileManager.default.removeItem(atPath: products)
+        try run(["cp", "-R", "\(work)/DD/Build/Products", products])
+        let runner = try runnerApp(in: products)
+        let wrap = "\(work)/runner"
+        try FileManager.default.createDirectory(atPath: "\(wrap)/Payload", withIntermediateDirectories: true)
+        try run(["cp", "-R", runner, "\(wrap)/Payload/"])
+        try run(["zip", "-qry", "\(out)/bench-uitests-runner.ipa", "Payload"], in: wrap)
+    }
+
+    /// The runner app among the products (Debug-iphoneos/*-Runner.app).
+    private static func runnerApp(in products: String) throws -> String {
+        let folders = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix("-iphoneos") }
+        for folder in folders {
+            if let app = try FileManager.default.contentsOfDirectory(atPath: "\(products)/\(folder)").first(where: { $0.hasSuffix("-Runner.app") }) {
+                return "\(products)/\(folder)/\(app)"
+            }
         }
+        throw CommandFailed(command: "find the tests' runner app in \(products)", status: 1, output: folders.joined(separator: "\n"))
+    }
+
+    /// A signed build by its bundle id, from the builds.json `sign apple`
+    /// wrote beside them.
+    static func signedBuild(in signed: String, bundleID: String) throws -> String {
+        let data = try Data(contentsOf: URL(fileURLWithPath: "\(signed)/builds.json"))
+        let lines = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+        guard let file = lines.first(where: { $0["bundleID"] as? String == bundleID })?["file"] as? String else {
+            throw CommandFailed(command: "find \(bundleID) in \(signed)/builds.json", status: 1, output: "")
+        }
+        return "\(signed)/\(file)"
+    }
+
+    /// This app's zip of the XCUITest bundle, as Nimbus runs it on its leased
+    /// iPhone (its products and their one .xctestrun, no links out of the
+    /// zip): CI's products with its signed runner, and this app's bundle id
+    /// in the .xctestrun's environment, where xcodebuild gives it to the
+    /// tests (a run takes no environment of its own).
+    func testsArchive() throws -> String {
+        let products = "\(work)/products-\(stem)"
+        try? FileManager.default.removeItem(atPath: products)
+        try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
+        try run(["cp", "-R", "\(signed)/tests-products", products])
+        let runner = try Self.runnerApp(in: products)
+        let unpacked = "\(work)/runner-\(stem)"
+        try? FileManager.default.removeItem(atPath: unpacked)
+        try run(["unzip", "-q", try Self.signedBuild(in: signed, bundleID: Self.runnerBundleID), "-d", unpacked])
+        let signedRunner = try FileManager.default.contentsOfDirectory(atPath: "\(unpacked)/Payload").first { $0.hasSuffix(".app") }
+        guard let signedRunner else { throw CommandFailed(command: "unpack the signed runner", status: 1, output: "") }
+        try FileManager.default.removeItem(atPath: runner)
+        try run(["cp", "-R", "\(unpacked)/Payload/\(signedRunner)", runner])
         let names = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix(".xctestrun") }
         guard names.count == 1, let name = names.first else {
             throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: names.joined(separator: "\n"))
         }
-        try setEnvironment(["BENCH_BUNDLE_ID": subject.identifier], in: "\(products)/\(name)")
-        let zip = "\(work)/bench-\(subject.framework.idPart)-\(subject.app.idPart).zip"
+        try Self.setEnvironment(["BENCH_BUNDLE_ID": subject.identifier], in: "\(products)/\(name)")
+        let zip = "\(work)/\(stem).zip"
         try? FileManager.default.removeItem(atPath: zip)
         // -y keeps a bundle's own links (a framework's Versions) as links.
         try run(["zip", "-qry", zip, "."], in: products, quiet: false)
@@ -122,7 +171,7 @@ struct IOSBench {
     /// results; without a phone, prints the steps and reads the results
     /// from `resultsDirectory` when they are there.
     func measure(ipa: String, on phone: LeasedIPhone?, resultsDirectory: String?, _ measurement: inout Measurement) throws {
-        let zip = try Self.testsArchive(root: root, team: team, for: subject)
+        let zip = try testsArchive()
         let results = "\(stem)-results.xcresult.zip"
         if let phone {
             try phone.sw(["upload", phone.id, ipa, "\(stem).ipa"])

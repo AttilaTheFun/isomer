@@ -80,6 +80,9 @@ ios_application(
     infoplists = ["//host/ios:Info.plist"],
     minimum_os_version = "17.0",
     provisioning_profile = select({
+        # CI's build for its `bench-sign` job (--config=ci_device), signed
+        # there with the team's profile for the lab's iPhone.
+        "//tools/ci_device": "//tools/ci_device:ci_placeholder_profile",
         "@apple_support//constraints:device": ":_development_profile",
         "//conditions:default": None,
     }),

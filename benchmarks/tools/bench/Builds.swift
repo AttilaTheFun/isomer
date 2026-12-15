@@ -1,7 +1,10 @@
 // Each framework's optimized release build of each app, made the way the
 // framework's own docs say to ship one (benchmarks/README.md): Isomer's with
 // Bazel in this module, the others with their own tools in their projects
-// (<app>/<framework>/). Answers the APK or the .ipa.
+// (<app>/<framework>/). Answers the APK, or the iPhone's .ipa unsigned:
+// CI's `bench-sign` job signs the iPhone's builds with the team's
+// development profile (build_tools' `sign apple`), as no build machine of
+// an agent's holds the team's keys.
 
 import Foundation
 
@@ -25,8 +28,9 @@ struct Builder {
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android_apk",
                                    flags: ["--config=android_release", "-c", "opt"], suffix: ".apk")
         case (.isomer, .ios):
+            // Ad hoc with a placeholder profile (tools/ci_device), for CI to sign.
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_ios",
-                                   flags: ["-c", "opt", "--ios_multi_cpus=arm64"], suffix: ".ipa")
+                                   flags: ["-c", "opt", "--config=ci_device"], suffix: ".ipa")
         case (.flutter, .android):
             try run(["flutter", "build", "apk", "--release", "--split-per-abi", "--target-platform", "android-arm64"], in: directory, quiet: false)
             return "\(directory)/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
@@ -35,8 +39,8 @@ struct Builder {
             // only for an app with plugins, so they're installed first.
             try run(["flutter", "pub", "get"], in: directory, quiet: false)
             try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
-            try run(["flutter", "build", "ipa", "--release", "--export-method", "development"], in: directory, quiet: false)
-            return try only(in: "\(directory)/build/ios/ipa", suffix: ".ipa")
+            try run(["flutter", "build", "ios", "--release", "--no-codesign"], in: directory, quiet: false)
+            return try ipa(of: "\(directory)/build/ios/iphoneos/Runner.app", named: subject)
         case (.reactNative, .android):
             try run(["npm", "ci"], in: directory, quiet: false)
             try run(["./gradlew", "assembleRelease", "-PreactNativeArchitectures=arm64-v8a"], in: "\(directory)/android", quiet: false)
@@ -44,13 +48,13 @@ struct Builder {
         case (.reactNative, .ios):
             try run(["npm", "ci"], in: directory, quiet: false)
             try run(["pod", "install"], in: "\(directory)/ios", quiet: false)
-            return try xcodeArchive(workspace: try only(in: "\(directory)/ios", suffix: ".xcworkspace"), in: directory)
+            return try ipa(of: try xcodeBuild(workspace: try only(in: "\(directory)/ios", suffix: ".xcworkspace"), in: directory), named: subject)
         case (.kotlinMultiplatform, .android):
             try run(["./gradlew", ":androidApp:assembleRelease"], in: directory, quiet: false)
             return "\(directory)/androidApp/build/outputs/apk/release/androidApp-release.apk"
         case (.kotlinMultiplatform, .ios):
             try run(["xcodegen", "generate", "--spec", "\(directory)/iosApp/project.yml"], in: "\(directory)/iosApp", quiet: false)
-            return try xcodeArchive(project: try only(in: "\(directory)/iosApp", suffix: ".xcodeproj"), in: directory)
+            return try ipa(of: try xcodeBuild(project: try only(in: "\(directory)/iosApp", suffix: ".xcodeproj"), in: directory), named: subject)
         case (.valdi, .android):
             // Valdi's CLI's flags for an arm64 phone (its constants.ts).
             return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_android",
@@ -58,7 +62,9 @@ struct Builder {
                                            "--define", "client_repo_arm64=true", "--android_platforms=@snap_platforms//os:android_arm64"],
                                    suffix: ".apk", in: directory)
         case (.valdi, .ios):
-            return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_ios", flags: ["-c", "opt", "--ios_multi_cpus=arm64"],
+            // Ad hoc with a placeholder profile (valdi/tools), for CI to sign.
+            return try bazelOutput("//apps/\(subject.app.rawValue):\(subject.app.rawValue)_ios",
+                                   flags: ["-c", "opt", "--ios_multi_cpus=arm64", "--ios_signing_cert_name=-"],
                                    suffix: ".ipa", in: directory)
         }
     }
@@ -112,24 +118,29 @@ struct Builder {
         return file.hasPrefix("/") ? file : "\(root)/\(file)"
     }
 
-    /// An Xcode workspace's (or project's) app archived for Release and
-    /// exported for development (the phone's own team), as an .ipa.
-    private func xcodeArchive(workspace: String? = nil, project: String? = nil, in directory: String) throws -> String {
-        guard let container = workspace ?? project else { throw CommandFailed(command: "xcodeArchive", status: 1, output: "no project") }
+    /// An Xcode workspace's (or project's) app built for Release for an
+    /// iPhone, not signed. Answers the .app.
+    private func xcodeBuild(workspace: String? = nil, project: String? = nil, in directory: String) throws -> String {
+        guard let container = workspace ?? project else { throw CommandFailed(command: "xcodeBuild", status: 1, output: "no project") }
         let scheme = URL(fileURLWithPath: container).deletingPathExtension().lastPathComponent
-        let archive = "\(directory)/build/\(scheme).xcarchive"
-        try run(["xcodebuild", workspace != nil ? "-workspace" : "-project", container, "-scheme", scheme, "-configuration", "Release",
-                 "-sdk", "iphoneos", "-destination", "generic/platform=iOS", "-archivePath", archive,
-                 "-allowProvisioningUpdates", "archive"], in: directory, quiet: false)
-        let options = "\(directory)/build/ExportOptions.plist"
-        try Data("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0"><dict><key>method</key><string>debugging</string></dict></plist>
-            """.utf8).write(to: URL(fileURLWithPath: options))
-        try run(["xcodebuild", "-exportArchive", "-archivePath", archive, "-exportPath", "\(directory)/build/ipa",
-                 "-exportOptionsPlist", options, "-allowProvisioningUpdates"], in: directory, quiet: false)
-        return try only(in: "\(directory)/build/ipa", suffix: ".ipa")
+        let derived = "\(directory)/build/device"
+        try run(["xcodebuild", "build", workspace != nil ? "-workspace" : "-project", container, "-scheme", scheme,
+                 "-configuration", "Release", "-sdk", "iphoneos", "-destination", "generic/platform=iOS",
+                 "-derivedDataPath", derived, "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY="],
+                in: directory, quiet: false)
+        return try only(in: "\(derived)/Build/Products/Release-iphoneos", suffix: ".app")
+    }
+
+    /// An .app as an .ipa (Payload/<app>), as `sign apple` takes it.
+    func ipa(of app: String, named subject: Subject) throws -> String {
+        let work = "\(root)/.ci/ipa/\(subject.framework.idPart)-\(subject.app.idPart)"
+        try? FileManager.default.removeItem(atPath: work)
+        try FileManager.default.createDirectory(atPath: "\(work)/Payload", withIntermediateDirectories: true)
+        try run(["cp", "-R", app, "\(work)/Payload/"])
+        let out = "\(work).ipa"
+        try? FileManager.default.removeItem(atPath: out)
+        try run(["zip", "-qry", out, "Payload"], in: work)
+        return out
     }
 
     private func only(in directory: String, suffix: String, recursive: Bool = false) throws -> String {
