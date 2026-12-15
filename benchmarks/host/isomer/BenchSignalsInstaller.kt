@@ -6,6 +6,7 @@
 package dev.isomer.bench
 
 import android.app.Activity
+import dev.isomer.runtime.BenchSignals
 import dev.isomer.runtime.SwiftUIBridge
 
 object BenchSignalsInstaller {
