@@ -31,7 +31,8 @@ android {
         }
     }
 
-    sourceSets["main"].java.srcDir("../../../host/android")
+    // AGP 9 compiles Kotlin itself: the bench host goes in as a Kotlin source.
+    sourceSets["main"].kotlin.srcDir("../../../host/android")
 }
 
 dependencies {
