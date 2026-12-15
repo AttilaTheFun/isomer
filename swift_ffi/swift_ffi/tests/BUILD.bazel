@@ -43,3 +43,12 @@ swift_test(
         "//swift_ffi/swift_ffi",
     ],
 )
+
+# Foundation's Data through the expanded C ABI (a parameter, a return, a
+# struct field, a Result payload, closures, an interface method): empty,
+# small and a megabyte.
+swift_test(
+    name = "data_tests",
+    srcs = ["DataTests.swift"],
+    deps = ["//swift_ffi/swift_ffi"],
+)

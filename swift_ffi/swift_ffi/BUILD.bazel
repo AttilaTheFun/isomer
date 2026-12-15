@@ -40,6 +40,7 @@ swift_library(
         "Array+Bridgeable.swift",
         "Blob.swift",
         "BridgeValue.swift",
+        "Data+Bridgeable.swift",
         "Dependencies.swift",
         "Dictionary+Bridgeable.swift",
         "Lock.swift",

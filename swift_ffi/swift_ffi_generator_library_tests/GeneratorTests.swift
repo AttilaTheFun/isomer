@@ -474,6 +474,45 @@ final class GeneratorTests: XCTestCase {
         XCTAssertThrowsError(try Generator(module: module).validate())
     }
 
+    /// `Data` crosses as `[UInt8]` does: every backend sees the same types.
+    func testDataIsBytesInEveryBackend() throws {
+        let module = FFIModule(
+            functions: [
+                FFIFunction(
+                    name: "reversed", parameters: [FFIParameter(label: "_", type: "Data")], returnType: "Data"),
+                FFIFunction(
+                    name: "load", parameters: [], returnType: "Data", isThrowing: true, wrapsResult: true),
+                FFIFunction(
+                    name: "makeEcho", parameters: [], returnType: "(Data) -> Data",
+                    returnClosure: FFIClosureType(parameters: ["Data"], returnType: "Data")),
+                FFIFunction(
+                    name: "use", parameters: [FFIParameter(label: "store", type: "Store")], returnType: "Void"),
+            ],
+            interfaces: [
+                FFIInterface(name: "Store", methods: [
+                    FFIMethod(name: "put", parameters: [FFIParameter(label: "blob", type: "Foundation.Data")], returnType: "Data")
+                ])
+            ],
+            structs: [FFIStruct(name: "Packet", fields: [FFIField(name: "payload", type: "Data")])],
+            sourceModules: ["Bytes"])
+        let generator = Generator(module: module)
+        try generator.validate()
+        let kotlin = try generator.artifact(kind: .kotlin, moduleName: "Bytes", javaPackage: "dev.example", javaClass: "Bytes")
+        XCTAssertTrue(kotlin.contains("fun reversed(arg0: ByteArray): ByteArray"), kotlin)
+        XCTAssertTrue(kotlin.contains("fun put(blob: ByteArray): ByteArray"), kotlin)
+        XCTAssertTrue(kotlin.contains("data class Packet(val payload: ByteArray)"), kotlin)
+        XCTAssertTrue(kotlin.contains("fun makeEcho(): (ByteArray) -> ByteArray"), kotlin)
+        let dts = try generator.artifact(kind: .dts, moduleName: "Bytes")
+        XCTAssertTrue(dts.contains("reversed(arg0: Uint8Array): Uint8Array;"), dts)
+        XCTAssertTrue(dts.contains("payload: Uint8Array;"), dts)
+        let cpp = try generator.artifact(kind: .cpp, moduleName: "Bytes")
+        XCTAssertTrue(cpp.contains("inline std::vector<uint8_t> reversed(const std::vector<uint8_t> &arg0)"), cpp)
+        let header = try generator.artifact(kind: .cHeader, moduleName: "Bytes")
+        XCTAssertTrue(header.contains("swift_ffi_reversed(const void *p0, int32_t p0_len);"), header)
+        let rust = try generator.artifact(kind: .rust, moduleName: "Bytes")
+        XCTAssertTrue(rust.contains("Vec<u8>"), rust)
+    }
+
     func testRustEmitsConsumerBindings() throws {
         let rust = try Generator(module: v2Module).artifact(kind: .rust, moduleName: "Greeter")
         XCTAssertTrue(rust.contains("fn swift_ffi_greet("))

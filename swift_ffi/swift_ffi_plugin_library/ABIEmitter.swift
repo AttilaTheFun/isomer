@@ -123,9 +123,10 @@ enum ABIEmitter {
                 cParams: ["_ \(p): UnsafeRawPointer?", "_ \(p)_len: Int32"],
                 value: "IsomerFFI.SwiftFFIBridge.string(\(p), \(p)_len)")
         case .bytes:
+            let copy = parameter.value.spelling == "[UInt8]" ? "bytes" : "data"
             return MarshaledParameter(
                 cParams: ["_ \(p): UnsafeRawPointer?", "_ \(p)_len: Int32"],
-                value: "IsomerFFI.SwiftFFIBridge.bytes(\(p), \(p)_len)")
+                value: "IsomerFFI.SwiftFFIBridge.\(copy)(\(p), \(p)_len)")
         case .interface(let name):
             let foreignParam = wasm ? "_ \(p)_foreign: Int32" : "_ \(p)_foreign: UnsafeRawPointer?"
             return MarshaledParameter(
@@ -260,7 +261,7 @@ enum ABIEmitter {
         case .bytes:
             return (
                 " -> UnsafeMutableRawPointer\(optional)",
-                "return Unmanaged.passRetained(IsomerFFI.SwiftFFIStringBox(bytes: \(callExpr))).toOpaque()",
+                "return Unmanaged.passRetained(IsomerFFI.SwiftFFIStringBox(bytes: \(function.returnValue.boxBytesExpr(callExpr)))).toOpaque()",
                 "return nil")
         case .interface(let name):
             return (
@@ -430,7 +431,7 @@ enum ABIEmitter {
                 zero = "return nil"
             case .bytes:
                 cReturn = " -> UnsafeMutableRawPointer\(optional)"
-                marshalled = "return Unmanaged.passRetained(IsomerFFI.SwiftFFIStringBox(bytes: \(trampolineCall))).toOpaque()"
+                marshalled = "return Unmanaged.passRetained(IsomerFFI.SwiftFFIStringBox(bytes: \(function.returnValue.boxBytesExpr(trampolineCall)))).toOpaque()"
                 zero = "return nil"
             case .interface(let name):
                 cReturn = " -> UnsafeMutableRawPointer\(optional)"

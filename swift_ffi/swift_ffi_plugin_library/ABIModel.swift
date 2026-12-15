@@ -21,7 +21,8 @@ enum ABIValueKind: Equatable {
     case scalar(String)
     /// String: UTF-8 (ptr, len) in; +1 box out.
     case string
-    /// [UInt8]: raw (ptr, len) in; +1 box out.
+    /// [UInt8] or Data: raw (ptr, len) in; +1 box out (the spelling tells
+    /// them apart).
     case bytes
     /// `any P`: an interface — dual slot in, +1 box handle out.
     case interface(String)
@@ -152,7 +153,7 @@ enum ABIModel {
             return ABIValue(kind: .scalar(text), spelling: text)
         case "String":
             return ABIValue(kind: .string, spelling: text)
-        case "[UInt8]":
+        case "[UInt8]", "Data", "Foundation.Data":
             return ABIValue(kind: .bytes, spelling: text)
         case "Void", "()":
             return ABIValue(kind: .void, spelling: "Void")
@@ -297,6 +298,11 @@ enum ABIModel {
 }
 
 extension ABIValue {
+    /// A `.bytes` value's `[UInt8]` for a byte box: `Data` copied out in bulk.
+    func boxBytesExpr(_ expr: String) -> String {
+        spelling == "[UInt8]" ? expr : "IsomerFFI.SwiftFFIBridge.bytes(\(expr))"
+    }
+
     /// Interfaces are banned inside closures (closures are rejected by
     /// `value(of:)` itself).
     var isInterfaceOrClosureBanned: Bool {

@@ -70,7 +70,7 @@ final class ExportedFunctionMacroTests: XCTestCase {
             diagnostics: [
                 DiagnosticSpec(
                     message: "@ExportedFunction bad parameter 'values' has unbridgeable type "
-                        + "'[Float]'. Supported: Int, Int32, Double, Bool, String, [UInt8], "
+                        + "'[Float]'. Supported: Int, Int32, Double, Bool, String, [UInt8], Data, "
                         + "or an @ExportedInterface protocol.",
                     line: 1,
                     column: 1
@@ -212,13 +212,46 @@ final class ExportedFunctionMacroTests: XCTestCase {
                 DiagnosticSpec(
                     message: "@ExportedFunction bad parameter 'f' closure parameter has "
                         + "unbridgeable type '[Float]'. Supported: Int, Int32, Double, "
-                        + "Bool, String, [UInt8], or an @ExportedInterface protocol.",
+                        + "Bool, String, [UInt8], Data, or an @ExportedInterface protocol.",
                     line: 1,
                     column: 1
                 )
             ],
             macros: macros
         )
+    }
+
+    func testDataCrossesAsBytes() throws {
+        let peers = try peers("""
+            @ExportedFunction
+            public func reversed(_ data: Data) -> Data { Data(data.reversed()) }
+            """)
+        // (ptr, len) in, copied once into Data; a byte box out.
+        XCTAssertTrue(peers.contains(
+            "public func swift_ffi_reversed(_ p0: UnsafeRawPointer?, _ p0_len: Int32) -> UnsafeMutableRawPointer"), peers)
+        XCTAssertTrue(peers.contains("reversed(IsomerFFI.SwiftFFIBridge.data(p0, p0_len))"), peers)
+        XCTAssertTrue(peers.contains(
+            "IsomerFFI.SwiftFFIStringBox(bytes: IsomerFFI.SwiftFFIBridge.bytes(reversed("), peers)
+    }
+
+    func testDataInErasedPositions() throws {
+        // Result payloads, async results and closures: Data's Bridgeable
+        // conformance (.bytes).
+        let result = try peers("""
+            @ExportedFunction
+            public func load() -> Result<Data, Error> { .success(Data()) }
+            """)
+        XCTAssertTrue(result.contains("IsomerFFI.SwiftFFIStringBox(bytes: IsomerFFI.SwiftFFIBridge.bytes("), result)
+        let async = try peers("""
+            @ExportedFunction
+            public func fetch(_ data: Data) async -> Data { data }
+            """)
+        XCTAssertTrue(async.contains("IsomerFFI.SwiftFFIBlob.encode((result).bridgeValue)"), async)
+        let closure = try peers("""
+            @ExportedFunction
+            public func makeEcho() -> (Data) -> Data { { $0 } }
+            """)
+        XCTAssertTrue(closure.contains("let a0 = try Data(bridgeValue: arguments[0])"), closure)
     }
 
     func testClosureReturnExpands() throws {
