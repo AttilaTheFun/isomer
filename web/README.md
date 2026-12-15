@@ -7,14 +7,14 @@ opens itself (append `-- --no-open` to suppress).
 
 | App | `bazel run` target | Renderer |
 | --- | --- | --- |
-| full · DOM | `//examples/web/storybook_web_application` | DOM |
-| full · WebGPU | `//examples/web/example_full_webgpu_web_application` | SwiftGPU (WebGPU) |
-| partial · React | `//examples/web/example_partial_react_web_application` | one feature embedded in a React page |
-| partial · WebGPU | `//examples/web/example_partial_webgpu_web_application` | one feature drawn by SwiftGPU |
+| full · DOM | `//isomer/web/storybook_web_application` | DOM |
+| full · WebGPU | `//isomer/web/example_full_webgpu_web_application` | SwiftGPU (WebGPU) |
+| partial · React | `//isomer/web/example_partial_react_web_application` | one feature embedded in a React page |
+| partial · WebGPU | `//isomer/web/example_partial_webgpu_web_application` | one feature drawn by SwiftGPU |
 
 Each app also declares a `<name>_site` target (the static site directory) used
 by the Electron wrappers — see
-`//examples/electron/...` for the desktop shells, including
+`//isomer/electron/...` for the desktop shells, including
 `:example_windows_package`, which zips the site with the Windows x64 Electron
 runtime for machines without a toolchain.
 

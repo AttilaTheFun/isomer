@@ -39,6 +39,7 @@ let places: [Place] = [
     // Their dependencies on each other, and the examples' on them.
     Place(file: "MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android", version = "([^"]+)""#),
     Place(file: "MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android_maven", version = "([^"]+)""#),
+    Place(file: "MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_frameworks", version = "([^"]+)""#),
     Place(file: "android/module/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),
     Place(file: "android/maven_module/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),
     Place(file: "apple/module/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),
@@ -47,11 +48,16 @@ let places: [Place] = [
     Place(file: "examples/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android_maven", version = "([^"]+)"\)"#),
     Place(file: "examples/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_apple", version = "([^"]+)"\)"#),
     Place(file: "examples/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_frameworks", version = "([^"]+)"\)"#),
+    Place(file: "benchmarks/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer", version = "([^"]+)"\)"#),
+    Place(file: "benchmarks/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android", version = "([^"]+)"\)"#),
+    Place(file: "benchmarks/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_android_maven", version = "([^"]+)"\)"#),
+    Place(file: "benchmarks/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_apple", version = "([^"]+)"\)"#),
+    Place(file: "benchmarks/MODULE.bazel", pattern: #"bazel_dep\(name = "isomer_frameworks", version = "([^"]+)"\)"#),
     // The Storybook's.
-    Place(file: "examples/apple/storybook_ios_application/Info.plist", pattern: #"^    <string>([0-9][^<]*)</string>$"#),
-    Place(file: "examples/apple/storybook_macos_application/Info.plist", pattern: #"^    <string>([0-9][^<]*)</string>$"#),
-    Place(file: "examples/android/storybook_android_application/BUILD.bazel", pattern: #"version_name = "([^"]+)""#),
-    Place(file: "examples/web/storybook_web_application/index.html", pattern: #"<meta name="isomer-version" content="([^"]+)">"#),
+    Place(file: "examples/isomer/apple/storybook_ios_application/Info.plist", pattern: #"^    <string>([0-9][^<]*)</string>$"#),
+    Place(file: "examples/isomer/apple/storybook_macos_application/Info.plist", pattern: #"^    <string>([0-9][^<]*)</string>$"#),
+    Place(file: "examples/isomer/android/storybook_android_application/BUILD.bazel", pattern: #"version_name = "([^"]+)""#),
+    Place(file: "examples/isomer/web/storybook_web_application/index.html", pattern: #"<meta name="isomer-version" content="([^"]+)">"#),
 ]
 
 func fail(_ message: String) -> Never {

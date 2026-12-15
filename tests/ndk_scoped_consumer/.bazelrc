@@ -3,3 +3,7 @@ common --registry=https://bcr.bazel.build
 common --lockfile_mode=off
 common --repo_env=ACCEPTED_ANDROID_NDK_LICENSE_VERSION=r30
 common --repo_env=ACCEPTED_ANDROID_SDK_LICENSE_VERSION=35
+
+# Aspect's rules report usage (aspect_tools_telemetry) unless told not to:
+# CI's runners reach only the hosts a job needs, and this isn't one.
+common --repo_env=DO_NOT_TRACK=1

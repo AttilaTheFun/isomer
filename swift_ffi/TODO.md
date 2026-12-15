@@ -42,7 +42,7 @@ release, then the deeper technical roadmap.
 ## Toolchain & build
 
 - **A proper hermetic Electron app rule.** The current web example driver
-  (`examples/web/example_web_wasm_application` — a `sh_binary` + `main.js` +
+  (`examples/isomer/web/example_web_wasm_application` — a `sh_binary` + `main.js` +
   `//tools:electron.bzl`) is a bring-up hack that only exists to run the example.
   Replace it with a real, reusable rule that packages a bundled web app into a
   hermetic Electron shell — something a consumer could use for their own app, not
@@ -65,7 +65,7 @@ Fill the remaining `example_<platform>_<mode>_application` cells (see the matrix
 in README.md):
 
 - **Native wasm cells** — a native-Swift host over the swift-host bindings
-  (`//swift_ffi/examples/shared/greeter_host`) and WasmKit, on macOS, Linux,
+  (`//swift_ffi/swift/host`) and WasmKit, on macOS, Linux,
   Windows, Android and iOS. The C-host Linux/Windows wasm cells ran the
   reactor under WAMR (`//swift_ffi/runtime/c_host_wamr`) and were removed
   with it in 0.38 (WasmKit has no C API).

@@ -55,7 +55,7 @@ relocations and constructors (Swift's `swiftrt.o` registers its metadata).
   calls and what those side modules import instead: 1,001 for the
   Storybook's (tools/wasm/side_module_imports). A feature binds to its
   runtime's build either way.
-- **Checked by rendering.** examples' //tests/side_modules: the Storybook's
+- **Checked by rendering.** examples' //isomer/tests/side_modules: the Storybook's
   app as a side module over its runtime module renders what its
   self-contained reactor renders, byte for byte (the first frame and a tap on
   every first-frame tap target: each story's page), under WasmKit and in V8
@@ -130,7 +130,7 @@ engine made for each launch.
   part; reactors in memory still go to `WasmView`'s `engineFactory`, and the
   rest to `WasmKitRuntime`.
 
-Checked: examples' //tests/side_modules: the Storybook's app as a
+Checked: examples' //isomer/tests/side_modules: the Storybook's app as a
 side-module bundle through `WasmFeatureRuntime`, interpreted
 (:side_module_render_test, runtime and side module read from their files)
 and mixed (:mixed_render_test, natively and interpreted), renders what its
@@ -228,7 +228,7 @@ from a corpus no app is in: tools/wasm_mixed_corpus writes a SwiftUI app of
 88 screens made methodically from a catalog (43 pieces, 30 modifiers, 11
 containers, 8 screen patterns; every pair of kinds meets; each screen's root
 a NavigationStack, a NavigationSplitView or a TabView in turn, its state
-changed by a timer), examples' //tests/side_modules:corpus_profile drives it
+changed by a timer), examples' //isomer/tests/side_modules:corpus_profile drives it
 under the interpreter (taps, drags, text, sliders, toggles and pickers, long
 presses, context menus: whatever each screen shows) with
 `WasmKitFunctionProfile`, and `wasm_mixed profile-set` keeps every runtime
@@ -266,7 +266,7 @@ guest interpreted there (`isNative` false; on that iPhone, 2048's drag
 events 5.29 ms on average so, against 1.19 ms with native code), as
 `ISO_MIXED_NATIVE=0` does anywhere; `bounds_checks = True` builds the slower checked code instead.
 
-Checked: examples' //tests/side_modules:mixed_render_test and
+Checked: examples' //isomer/tests/side_modules:mixed_render_test and
 :mixed_interpreted_render_test, the Storybook's app in mixed mode, natively
 and interpreted, render byte for byte what its reactor renders.
 

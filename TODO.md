@@ -262,7 +262,7 @@ JavaScript engine, and WasmKit goes:
   custom element, `<isomer-view src=… dependencies=…>`, over `mountIsomer`,
   the dependencies module building the table from the generated bindings.
 - The headless side is identical on every engine: the same build and the
-  same inputs give byte-identical patches. examples' //tests/wasm_engines
+  same inputs give byte-identical patches. examples' //isomer/tests/wasm_engines
   compares every engine's patches; the Playground's e2e runs one script
   under both iPhone engines and compares their trees.
 - Benchmarks: first frame and event to frame on each engine. On Apple also
@@ -378,8 +378,8 @@ Back in 0.63: Isomer's Swift SDKs isomer-6.4.2.4 have a threads bundle
 (`swift-6.4.2-RELEASE_wasm-threads`: Swift 6.4.2 with swiftlang/swift#92018
 patched in, libc++ with threads and WebAssembly exceptions), registered
 beside the wasm SDK; the threaded reactors build and their tests run again
-(the examples' //tests/sqlite_wasi:sqlite_file_threads_test and
-//tests/wasm_engines:wasmkit_threads_test in CI's container, the threaded
+(the examples' //isomer/tests/sqlite_wasi:sqlite_file_threads_test and
+//isomer/tests/wasm_engines:wasmkit_threads_test in CI's container, the threaded
 cases of wasm_engine_tests on the Mac). Left:
 
 - serve a web view's page cross-origin isolated (`Cross-Origin-Opener-Policy`
@@ -418,7 +418,7 @@ Swift library beside the app, both routes documented
 platform, `isomer_android_shared_library` and `shared_platform = True`;
 a static archive and `.swiftinterface` through `swift_import`), what pins
 each to an Isomer version and a Swift toolchain, and the examples'
-//tests/prebuilt_swift_library checking an app built each way. Open:
+//isomer/tests/prebuilt_swift_library checking an app built each way. Open:
 
 - **A prebuilt module's `.swiftinterface` through Bazel off Apple**:
   rules_swift 4.2.2's `swift_import(swiftinterface = ...)` compiles the
@@ -427,7 +427,7 @@ each to an Isomer version and a Swift toolchain, and the examples'
   Android SDK's resource directory is): "no such module 'Swift'". An app on
   Android imports a prebuilt library's `.swiftmodule` until rules_swift
   gives that action the SDK (an upstream change; then a patched version in
-  the registry's rules_swift), when //tests/prebuilt_swift_library's
+  the registry's rules_swift), when //isomer/tests/prebuilt_swift_library's
   imports can take the interfaces.
 - **Library evolution off Apple**: `--@isomer//:library_evolution` builds
   Isomer's modules resilient (docs/library_evolution.md, with the

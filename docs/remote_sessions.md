@@ -54,7 +54,7 @@ head at a time; a driver keeps working while it draws, on the same screen.
 
 ```sh
 cd examples
-bazel build --@isomer//headless //headless/storybook_headless_application @isomer//web/remote_client
+bazel build --@isomer//headless //isomer/headless/storybook_headless_application @isomer//web/remote_client
 ISO_DRIVE_LISTEN=ws://127.0.0.1:8090 ISO_HEADLESS_PROTOCOL=serve \
 ISO_DRIVE_SITE=bazel-bin/external/isomer+/web/remote_client/remote_client \
 ISO_STORYBOOK_STORY=state.observableobject \
@@ -70,7 +70,7 @@ ISO_STORYBOOK_STORY=state.observableobject \
   the app beside its session (`ISO_DRIVE_SITE`), or `?session=ws://…`.
 - **Android**: `IsomerRemote(url)` (dev.isomer.runtime, with the
   interpreter: android/libraries/swift_ui/kotlin/…/RemoteIsomer.kt): the
-  Compose renderer, FlatTree and IsomerWebSockets. examples/android/
+  Compose renderer, FlatTree and IsomerWebSockets. examples/isomer/android/
   remote_android_application is an app of it: Kotlin and Compose only.
   `IsomerRemote(channel)` takes any `IsomerSessionChannel` instead of a URL
   (a WebSocket's, `IsomerWebSocketChannel`, or a web view's page's).
@@ -78,7 +78,7 @@ ISO_STORYBOOK_STORY=state.observableobject \
   (apple/libraries/remote_head): Apple's tree renderer (IsomerTreeView, the
   real SwiftUI) over the session, starting it as a `swiftui` head, which the
   app answers with its SwiftUI renderer's patches.
-  examples/apple/remote_ios_application is an app of it.
+  examples/isomer/apple/remote_ios_application is an app of it.
 - **Swift**: `IsomerConnection.connect()` over any transport (drive/serving),
   for a head of its own. `IsomerRemoteView(connection:)` (and
   `IsomerRemoteSession(connection:)`) take one instead of a URL.
@@ -96,11 +96,11 @@ can carry it. On the iPhone and the Mac, `IsomerWebViewAppView(site:)`
 (apple/libraries/webview_head) is the head and the channel: a hidden
 WKWebView, `callAsyncJavaScript` one way and a script message handler the
 other, the site served from the bundle (`isomer-app://app/`).
-examples/apple/webview_ios_application is the Storybook so. On Android,
+examples/isomer/apple/webview_ios_application is the Storybook so. On Android,
 `IsomerWebViewApp(site:)` (IsomerWebViewHost.kt): a hidden WebView, a
 WebMessagePort both ways, the site served from the APK's assets
 (`https://appassets.androidplatform.net/site/`), drawn by the Compose
-renderer; examples/android/webview_android_application is the Storybook
+renderer; examples/isomer/android/webview_android_application is the Storybook
 so.
 
 What differs from a server: text is measured by the page's own canvas (a
@@ -139,7 +139,7 @@ In the examples, with the app's flag (`bazel test --@isomer//headless
 - `//remote:cli_test`: the `isomer` CLI.
 
 And without it, beside the other tests that draw nothing:
-`//tests/webview_session:session_test`, the web Storybook's page serving its
+`//isomer/tests/webview_session:session_test`, the web Storybook's page serving its
 session (session_host.js) in headless Chrome, driven as a head drives it: the
 whole tree first, a tap, the change.
 

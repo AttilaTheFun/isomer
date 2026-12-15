@@ -174,3 +174,7 @@ build:cli --//drive:headful
 # The same, under the name apps use for their debug and test builds
 # (docs/driver_in_apps.md): never with a release's config.
 build:drive --//drive:headful
+
+# Aspect's rules report usage (aspect_tools_telemetry) unless told not to:
+# CI's runners reach only the hosts a job needs, and this isn't one.
+common --repo_env=DO_NOT_TRACK=1

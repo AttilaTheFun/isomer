@@ -296,7 +296,7 @@ open class IsoTreeState(val events: IsoEvents = IsoEvents()) {
      *  stamped IsoEventRouter.lastEventAt), log tap->tree latency. Uniform for the
      *  compiled cell (full trees) and the wasm cell (diff Patches) since both
      *  route tap -> sendEvent -> sink -> (in-process Swift | WasmKit reactor) ->
-     *  applyPatch. See docs/benchmarks.md. */
+     *  applyPatch. See benchmarks/README.md. */
     private fun logTapLatency() {
         val at = IsoEventRouter.lastEventAt
         if (at > 0L) {
@@ -1212,6 +1212,11 @@ fun IsoNode(
             selectionRequest = j.optJSONObject("params")?.optString("sel") ?: "",
             submitID = j.optJSONObject("params")?.optString("submit") ?: "",
             editor = j.optJSONObject("params")?.optString("editor") == "1",
+            // The app's `.font` (a code editor's monospaced one), else
+            // the field's own.
+            appFont = j.optJSONObject("params")?.takeIf { it.optString("appFont") == "1" }?.let { params ->
+                FieldFont(j.optDouble("size", 16.0).toFloat(), textFontFamily(params))
+            },
         )
         "slider" -> Slider(
             value = j.optDouble("v", 0.0).toFloat(),
@@ -1625,8 +1630,11 @@ private fun IsoTextField(
     selectionRequest: String = "",
     submitID: String = "",
     editor: Boolean = false,
+    appFont: FieldFont? = null,
 ) {
     val events = LocalIsoEvents.current
+    val fontSize = (appFont?.size ?: 16f).sp
+    val fontFamily = appFont?.family
     // A `TextEditor` has as many lines as it is given room for; a TextField
     // has one unless its axis is vertical.
     val multiline = editor || maxLines > 1
@@ -1757,10 +1765,10 @@ private fun IsoTextField(
             visualTransformation = masking,
             keyboardOptions = keys,
             keyboardActions = actions,
-            textStyle = TextStyle(fontSize = 16.sp, color = LocalContentColor.current),
+            textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily, color = LocalContentColor.current),
             decorationBox = { inner ->
                 Box {
-                    if (local.text.isEmpty()) Text(placeholder, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (local.text.isEmpty()) Text(placeholder, fontSize = fontSize, fontFamily = fontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     inner()
                 }
             },
@@ -1783,9 +1791,13 @@ private fun IsoTextField(
         keyboardOptions = keys,
         keyboardActions = actions,
         shape = RoundedCornerShape(12.dp),
-        textStyle = TextStyle(fontSize = 16.sp),
+        textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily),
     )
 }
+
+/** A field's font when the app chose one (param "appFont"): its size, and
+ *  its family (`.monospaced`, `.serif`, `Font.custom`), else the system's. */
+private class FieldFont(val size: Float, val family: FontFamily?)
 
 /** Semantic tabs: the selected tab's content over the Material bottom
  *  navigation bar (the existing tabbar rendering, fed the same params). */

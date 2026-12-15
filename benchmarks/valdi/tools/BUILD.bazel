@@ -1,0 +1,6 @@
+# The placeholder profile Valdi's iPhone apps are built with
+# (ci_placeholder.mobileprovision): signed ad hoc on a build machine, and
+# signed again by CI's `bench-sign` job (build_tools' `sign apple`) with
+# the team's development profile for the lab's iPhone. Its team is a
+# placeholder too; `sign apple` makes the entitlements the real profile's.
+exports_files(["ci_placeholder.mobileprovision"])

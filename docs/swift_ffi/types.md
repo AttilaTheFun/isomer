@@ -66,7 +66,7 @@ Effects bridge on free functions and on interface methods alike.
   on it meanwhile stops with a message saying so. A `@MainActor` protocol's
   calls are serialised on the main actor already, and aren't checked.
 
-`swift_ffi/examples/shared/greeter`'s `NameSource` exercises each, implemented in
+`examples/swift_ffi/shared`'s `NameSource` exercises each, implemented in
 Kotlin by the Android example.
 
 - **`throws` / `Result<T, E>`** both bridge the same way: the C ABI grows a

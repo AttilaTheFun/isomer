@@ -1,0 +1,223 @@
+load("@build_bazel_rules_apple//apple:apple.bzl", "local_provisioning_profile")
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@rules_xcodeproj//xcodeproj:defs.bzl", "top_level_target", "xcode_provisioning_profile", "xcodeproj")
+load("@isomer_signing//:signing.bzl", "TEAM_ID")
+load("//tools/signing:defs.bzl", "app_entitlements", "stamped_infoplist")
+load("//tools/variant:defs.bzl", "variant_infoplist")
+
+# What the apps tell UpdateKit (the distributor's app group and, on a Mac,
+# its bundle ids) and the builder's other keys (ShakeKit's, the shared GitHub
+# sign-in's), from the builder's environment (tools/signing).
+stamped_infoplist(name = "stamped_plist")
+
+# CI's device build's entitlements, with the builder's app groups and the
+# shared GitHub sign-in's keychain group where it sets them (tools/signing).
+DEVICE_ENTITLEMENTS = app_entitlements(
+    name = "device_entitlements",
+    src = "Storybook.entitlements",
+)
+
+# The Storybook on iOS: the Storybook's own app, which releases hand out.
+# One bundle id for every build, Alpha, Beta, Production and AdHoc, and for
+# the Mac's (the private AttilaTheFun/applications' docs/VARIANTS.md).
+BUNDLE_ID = "com.LoganShire.Storybook"
+
+# What this build of the Storybook is, BuildVariant (Alpha, Beta, Production
+# or AdHoc, by --config=alpha|beta|prod|adhoc), and its name under its icon,
+# "Storybook" for all of them (Info.plist leaves those keys out).
+variant_infoplist(
+    name = "variant_plist",
+    display_name = "Storybook",
+    # Its link scheme: how Applications opens it, and links into it.
+    url_scheme = "storybook",
+)
+
+# The Storybook (//isomer/shared/example_application), compiled against Apple's
+# SwiftUI for iOS.
+swift_library(
+    name = "storybook_ios_application_lib",
+    srcs = ["//isomer/shared/example_application:srcs"],
+    data = ["//isomer/shared/example_application:xcassets"],
+    deps = [
+        "//isomer/storybook",
+        "//isomer/shared/platform_services",
+        "@isomer//apple/libraries/swift_ui",
+        "@isomer//apple/libraries/swift_ui:isomer",
+        # The build it is, its updates, crash reports and shake to report
+        # (ExampleApp.swift).
+        "@swiftpkg_shireworks_kit//:ShireworksKit",
+    ],
+)
+
+# The version is the Info.plist's (CFBundleShortVersionString MAJOR.MINOR.0,
+# stamped per build by tools/stamp_storybook.py; CFBundleVersion 1).
+
+# The Xcode-managed development profile for the bundle id, found in the local
+# Xcode provisioning profile store.
+local_provisioning_profile(
+    name = "_xcode_managed_profile",
+    profile_name = "iOS Team Provisioning Profile: *",
+    tags = ["manual"],
+    team_id = TEAM_ID,
+)
+
+xcode_provisioning_profile(
+    name = "_development_profile",
+    managed_by_xcode = True,
+    provisioning_profile = ":_xcode_managed_profile",
+    tags = ["manual"],
+)
+
+# `bazel run //isomer/apple/storybook_ios_application` installs and
+# launches the app in the iOS simulator; add `--ios_multi_cpus=arm64` to
+# install and launch on an attached device instead. With --config=cli it
+# dials the iso CLI's hub: `bazel run //isomer/xplat/iso -- ls` (docs/drive.md).
+ios_application(
+    name = "storybook_ios_application",
+    app_icons = ["//isomer/storybook/artwork/storybook_icon:app_icon"],
+    bundle_id = BUNDLE_ID,
+    bundle_name = "Storybook",
+    # Its own app ID and keychain group: a wildcard profile's entitlements
+    # would otherwise be copied as-is (application-identifier TEAM.*). CI's
+    # also carries the builder's app groups and the shared GitHub sign-in's
+    # keychain group (tools/signing), which the bundle id's own profile
+    # grants; a local device build under the wildcard profile, which can
+    # grant no app group, goes without.
+    entitlements = select({
+        "//tools/ci_device": DEVICE_ENTITLEMENTS,
+        "@apple_support//constraints:device": "Storybook.wildcard.entitlements",
+        "@apple_support//constraints:simulator": "Storybook.simulator.entitlements",
+        "//conditions:default": DEVICE_ENTITLEMENTS,
+    }),
+    families = [
+        "ipad",
+        "iphone",
+    ],
+    infoplists = [
+        "Info.plist",
+        ":stamped_plist",
+        ":variant_plist",
+    ],
+    minimum_os_version = "17.0",
+    # CI's device build (--config=ci_device) signs ad hoc with a placeholder
+    # profile, which CI's signing replaces with the bundle id's own; the
+    # simulator's (`bazel run`'s default) takes none, so it builds anywhere.
+    provisioning_profile = select({
+        "//tools/ci_device": "//tools/ci_device:ci_placeholder_profile",
+        "@apple_support//constraints:simulator": None,
+        "//conditions:default": ":_development_profile",
+    }),
+    # Font.custom's fonts (the text.custom story), named in UIAppFonts.
+    resources = ["//isomer/storybook:fonts"],
+    visibility = ["//visibility:public"],
+    deps = [":storybook_ios_application_lib"],
+)
+
+# The Storybook as an experiment (Applications' Ad hoc section, the private
+# AttilaTheFun/applications' docs/EXPERIMENTS.md): its own bundle id under
+# com.LoganShire.Experiments., meant to be signed with the experiments'
+# wildcard profile, which grants no app group, push or iCloud (a branch's
+# experiment is drafted unsigned: no environment's keys reach it);
+# a name of its own and no link scheme, so it installs beside the Storybook
+# and never answers its links. Built by the Build workflow's `experiment`
+# job (--config=ci_device --config=adhoc). The experiments of whole wasm
+# apps (the WebKit runtime) are built as this is.
+variant_infoplist(
+    name = "experiment_variant_plist",
+    display_name = "Storybook Lab",
+)
+
+ios_application(
+    name = "storybook_experiment_ios_application",
+    app_icons = ["//isomer/storybook/artwork/storybook_icon:app_icon"],
+    bundle_id = "com.LoganShire.Experiments.Storybook",
+    bundle_name = "Storybook Lab",
+    entitlements = "Storybook.wildcard.entitlements",
+    families = [
+        "ipad",
+        "iphone",
+    ],
+    infoplists = [
+        "Info.plist",
+        ":stamped_plist",
+        ":experiment_variant_plist",
+    ],
+    minimum_os_version = "17.0",
+    provisioning_profile = select({
+        "//tools/ci_device": "//tools/ci_device:ci_placeholder_profile",
+        "@apple_support//constraints:simulator": None,
+        "//conditions:default": ":_development_profile",
+    }),
+    resources = ["//isomer/storybook:fonts"],
+    tags = ["manual"],
+    deps = [":storybook_ios_application_lib"],
+)
+
+# Simulator-only variant: no provisioning profile, so it builds on machines
+# without the Xcode-managed profile above. Build with
+# --ios_multi_cpus=sim_arm64, then `xcrun simctl install` the Payload .app.
+ios_application(
+    name = "storybook_ios_sim_application",
+    app_icons = ["//isomer/storybook/artwork/storybook_icon:app_icon"],
+    bundle_id = BUNDLE_ID,
+    bundle_name = "Storybook",
+    # The bundle id's keychain group, no team.
+    entitlements = "Storybook.simulator.entitlements",
+    families = [
+        "ipad",
+        "iphone",
+    ],
+    infoplists = [
+        "Info.plist",
+        ":stamped_plist",
+        ":variant_plist",
+    ],
+    minimum_os_version = "17.0",
+    resources = ["//isomer/storybook:fonts"],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":storybook_ios_application_lib"],
+)
+
+# `bazel run //isomer/apple/storybook_ios_application:storybook_ios_application_project`
+# generates StorybookIos.xcodeproj in this directory (gitignored).
+xcodeproj(
+    name = "storybook_ios_application_project",
+    project_name = "StorybookIos",
+    tags = ["manual"],
+    top_level_targets = [
+        top_level_target(
+            ":storybook_ios_application",
+            target_environments = [
+                "device",
+                "simulator",
+            ],
+        ),
+    ],
+)
+
+# The hosted tests' host (examples/isomer/headless:storybook_hosted_ios_test): the
+# simulator variant again, its bundle named as the target is, because rules_apple's
+# test runner looks for Payload/<the host target's name>.app.
+ios_application(
+    name = "storybook_test_host",
+    app_icons = ["//isomer/storybook/artwork/storybook_icon:app_icon"],
+    bundle_id = BUNDLE_ID,
+    bundle_name = "storybook_test_host",
+    entitlements = "Storybook.simulator.entitlements",
+    families = [
+        "ipad",
+        "iphone",
+    ],
+    infoplists = [
+        "Info.plist",
+        ":stamped_plist",
+        ":variant_plist",
+    ],
+    minimum_os_version = "17.0",
+    resources = ["//isomer/storybook:fonts"],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":storybook_ios_application_lib"],
+)

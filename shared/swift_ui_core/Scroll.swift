@@ -366,6 +366,14 @@ extension List: _PrimitiveView {
             }
             cell.expandsWidth = true
             cell.alignment = .leading
+            // A row that is a NavigationLink opens from anywhere in the row
+            // (its insets too), as SwiftUI's does: its tap is the cell's.
+            if onSelect == nil, let link = rowLink(row.node), let open = link.tapAction {
+                link.tapAction = nil
+                link.pressFeedback = .none
+                cell.tapAction = open
+                cell.pressFeedback = .ripple
+            }
             // Selection: tap sets the binding; the current row is highlighted.
             if let onSelect, let tag = row.tag {
                 cell.tapAction = { onSelect(tag) }
@@ -683,4 +691,16 @@ extension RenderNode {
             listRowBackgroundNode = nil
         }
     }
+}
+
+/// The NavigationLink a list row is, under any boxes its modifiers wrapped
+/// it in (`.padding`, `.frame`) that take no tap of their own; nil for a row
+/// that is something else, or holds a link beside other views.
+private func rowLink(_ node: RenderNode) -> RenderNode? {
+    var node = node
+    while !node.isRowLink {
+        guard case .box = node.kind, node.tapAction == nil, node.children.count == 1 else { return nil }
+        node = node.children[0]
+    }
+    return node
 }

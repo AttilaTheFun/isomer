@@ -105,11 +105,11 @@ Component-system renderers are the default run targets; each has a
 SwiftGPU-drawn twin:
 
 ```sh
-bazel run //examples/web/storybook_web_application            # DOM (browser)
-bazel run //examples/web/example_full_webgpu_web_application           # SwiftGPU/WebGPU (browser)
-bazel run //examples/electron/example_full_react_electron_application  # DOM (Electron)
-bazel run //examples/electron/example_full_webgpu_electron_application # SwiftGPU/WebGPU (Electron)
-bazel run //examples/android/storybook_android_application # Jetpack Compose (emulator)
+bazel run //isomer/web/storybook_web_application            # DOM (browser)
+bazel run //isomer/web/example_full_webgpu_web_application           # SwiftGPU/WebGPU (browser)
+bazel run //isomer/electron/example_full_react_electron_application  # DOM (Electron)
+bazel run //isomer/electron/example_full_webgpu_electron_application # SwiftGPU/WebGPU (Electron)
+bazel run //isomer/android/storybook_android_application # Jetpack Compose (emulator)
 ```
 
 On Android, Compose is the only supported app renderer. The self-drawing
@@ -131,18 +131,18 @@ an example run target — see [adoption_levels.md](adoption_levels.md).
 
 ### Wasm hot-reload example (SwiftUIRenderer)
 
-`//examples/apple/example_partial_wasm_macos_application` is a macOS host,
+`//isomer/apple/example_partial_wasm_macos_application` is a macOS host,
 built once, that runs a demo app compiled to a wasm reactor under WasmKit
 (vendored, macOS-only). The wasm binds `SwiftUIRenderer`, which serializes the
 built tree to the tree.fbs FlatBuffer and ships the bytes to the host through a
 slim `iso_hot` import ABI; the host decodes them with `IsomerTreeView` and
 renders REAL SwiftUI. A file watcher rebuilds *only* the wasm when you edit
-`//examples/wasm/hot_demo_feature/HotDemo.swift` and re-instantiates it live — the host process is
+`//isomer/wasm/hot_demo_feature/HotDemo.swift` and re-instantiates it live — the host process is
 never rebuilt or relaunched.
 
 ```
-bazel run //examples/apple/example_partial_wasm_macos_application
-# then edit //examples/wasm/hot_demo_feature/HotDemo.swift and save — the window re-renders
+bazel run //isomer/apple/example_partial_wasm_macos_application
+# then edit //isomer/wasm/hot_demo_feature/HotDemo.swift and save — the window re-renders
 ```
 
 An `example_partial_wasm_ios_application` runs the identical demo in the iOS

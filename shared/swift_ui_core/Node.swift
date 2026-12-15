@@ -234,6 +234,9 @@ package final class RenderNode {
     var boldTraitBase: Int?
     /// The list row is the list's current selection (semantic hosts draw it).
     var listSelected = false
+    /// A NavigationLink that is a List's row: the list moves its tap onto
+    /// the row's cell, so the whole row opens it, as in SwiftUI.
+    var isRowLink = false
     /// `.controlSize` on a progress view ("small"/"large"/"mini"), regular when nil.
     var controlSize: String?
     /// `.contextMenu`: the items a long press (or secondary click) offers.
@@ -476,7 +479,8 @@ package final class RenderNode {
     /// colours it (param "autoColor").
     var colorAuto = false
     /// Text whose font nobody set: the host's container chooses it (param
-    /// "autoFont").
+    /// "autoFont"). On a text field or editor, a font nobody set: the
+    /// host's field font, unless the app chose one (param "appFont").
     var fontAuto = false
     /// `.navigationSplitViewColumnWidth` where the app put it: ideal, min,
     /// max (params colWidth, colWidthMin, colWidthMax).

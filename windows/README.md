@@ -1,18 +1,18 @@
 # Windows targets
 
 The native Windows build of the Isomer example app. Both cells run the
-same shared `examples/shared/example_application/ExampleApp.swift`, hosted in a Win32
+same shared `examples/isomer/shared/example_application/ExampleApp.swift`, hosted in a Win32
 window and drawn on the GPU through **SwiftGPU → Direct3D 11 / Direct2D**. They
 differ only in how the SwiftUI is *delivered*:
 
 | Cell | Target | SwiftUI delivery |
 | --- | --- | --- |
-| **compiled** | `//examples/windows/storybook_windows_application` | linked into the `.exe` as native Swift |
-| **wasm** | `//examples/windows/example_full_directx_wasm_windows_application` | an `example_full.wasm` reactor run under WasmKit (its path passed as `argv[1]`) |
+| **compiled** | `//isomer/windows/storybook_windows_application` | linked into the `.exe` as native Swift |
+| **wasm** | `//isomer/windows/example_full_directx_wasm_windows_application` | an `example_full.wasm` reactor run under WasmKit (its path passed as `argv[1]`) |
 
-Benchmark cells (docs/benchmarks.md#windows): the shared tap-counter as
-`//examples/windows/tap_counter_compiled_windows_application` (compiled
-Swift) and `//examples/windows/tap_counter_native_windows_application`
+Benchmark cells (benchmarks/README.md#windows): the shared tap-counter as
+`//isomer/windows/tap_counter_compiled_windows_application` (compiled
+Swift) and `//isomer/windows/tap_counter_native_windows_application`
 (the hand-written Win32 baseline, no Swift); the wasm rows reuse the example
 wasm loader with a tap-counter reactor path. All three self-drive under
 `ISO_BENCH=1` (see `DesktopBench`).
@@ -45,7 +45,7 @@ Windows — see the [main README](../README.md#native-windows-target)):
 ## Running the compiled cell
 
 ```powershell
-bazelisk run //examples/windows/storybook_windows_application
+bazelisk run //isomer/windows/storybook_windows_application
 ```
 
 A per-monitor-DPI-aware Win32 window comes up with the responsive shell
@@ -59,7 +59,7 @@ toolchain that compiles `.wasm` doesn't run on a Windows host, so **build the
 reactor where it does** (WSL/Linux/macOS):
 
 ```bash
-bazel build -c opt //examples/wasm/example_full_feature:example_full.wasm
+bazel build -c opt //isomer/wasm/example_full_feature:example_full.wasm
 ```
 
 (the bytes are host-agnostic — the same reactor runs on every platform), then
@@ -67,14 +67,14 @@ pass its path as an argument (note the `--`, so Bazel forwards it to the app
 instead of parsing it as a flag) …
 
 ```powershell
-bazelisk run //examples/windows/example_full_directx_wasm_windows_application -- C:\path\to\example_full.wasm
+bazelisk run //isomer/windows/example_full_directx_wasm_windows_application -- C:\path\to\example_full.wasm
 ```
 
 … or point it at a hot-reload server (see [Hot reload](#hot-reload)):
 
 ```powershell
 $env:ISO_HOT_RELOAD_SERVER = "http://localhost:8787"
-bazelisk run //examples/windows/example_full_directx_wasm_windows_application
+bazelisk run //isomer/windows/example_full_directx_wasm_windows_application
 ```
 
 The app resolves its bytes in this order: a hot-reload server if
@@ -95,17 +95,17 @@ to `bazel build`, which only cross-compiles `.wasm` there):
 bazel run //shared/hot_reload:hot_reload_server
 ```
 
-It watches `examples/shared/example_application/*.swift`, rebuilds `example_full.wasm` on
+It watches `examples/isomer/shared/example_application/*.swift`, rebuilds `example_full.wasm` on
 every edit, and serves it on `http://0.0.0.0:8787` (`GET /version`, `GET /wasm`).
 From Windows, reach it at `http://localhost:8787` — WSL2 forwards localhost to
 the WSL server (a peer on another machine uses that host's LAN IP). Then launch
 the wasm cell with `ISO_HOT_RELOAD_SERVER` set (above) and edit any source file
-in `examples/shared/example_application/` — the running window re-renders without
+in `examples/isomer/shared/example_application/` — the running window re-renders without
 restarting.
 
 Config env vars (server side): `ISO_HOT_RELOAD_PORT` (default `8787`),
 `ISO_HOT_RELOAD_TARGET` (default the full example reactor),
-`ISO_HOT_RELOAD_WATCH` (default `examples/shared/example_application`).
+`ISO_HOT_RELOAD_WATCH` (default `examples/isomer/shared/example_application`).
 
 ## Limitations
 
@@ -146,13 +146,13 @@ the Linux prerequisites from [linux/README.md](../linux/README.md), then:
 
 ```powershell
 # Linux compiled cell (WSLg shows the SDL2 window on your Windows desktop)
-wsl -d Ubuntu-24.04 -- bash -lc "cd ~/src/isomer && bazelisk run //examples/linux/storybook_linux_application"
+wsl -d Ubuntu-24.04 -- bash -lc "cd ~/src/isomer && bazelisk run //isomer/linux/storybook_linux_application"
 
 # Linux wasm cell (as -u root, set the WSLg display env — root's shell doesn't inherit it)
-wsl -d Ubuntu-24.04 -u root -- bash -lc "cd ~/src/isomer && DISPLAY=:0 XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir bazelisk run //examples/linux/example_full_opengl_wasm_linux_application"
+wsl -d Ubuntu-24.04 -u root -- bash -lc "cd ~/src/isomer && DISPLAY=:0 XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir bazelisk run //isomer/linux/example_full_opengl_wasm_linux_application"
 
 # Build a fresh reactor for the Windows wasm cell / hot-reload server
-wsl -d Ubuntu-24.04 -- bash -lc "cd ~/src/isomer && bazelisk build //examples/wasm/example_full_feature:example_full.wasm"
+wsl -d Ubuntu-24.04 -- bash -lc "cd ~/src/isomer && bazelisk build //isomer/wasm/example_full_feature:example_full.wasm"
 ```
 
 To hot-reload the Windows wasm cell from a reactor built in WSL, run the
