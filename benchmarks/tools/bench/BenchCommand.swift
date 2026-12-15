@@ -71,9 +71,11 @@ struct BenchCommand: ParsableCommand {
         try Report(root: root).write()
     }
 
-    /// The Android harness, built once.
+    /// The Android harness, built once. Not desugared: it runs on Android 9
+    /// and later (its minSdk), which run Java 8's bytecode themselves, and
+    /// rules_android's desugaring asks for an 8 GB heap.
     private func harnessAPK(_ builder: Builder) throws -> String {
-        try builder.bazelOutput("//harness/android_bench:android_bench", flags: [], suffix: ".apk")
+        try builder.bazelOutput("//harness/android_bench:android_bench", flags: ["--nodesugar_for_android"], suffix: ".apk")
     }
 
     private func parse<T: RawRepresentable>(_ type: T.Type, _ value: String, _ option: String) throws -> T where T.RawValue == String {
