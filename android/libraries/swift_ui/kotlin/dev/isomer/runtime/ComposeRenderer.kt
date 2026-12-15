@@ -235,6 +235,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Popup
@@ -1151,6 +1152,14 @@ fun IsoNode(
                     // `.tracking` / `.kerning`: points between characters (sp,
                     // as the font's size).
                     letterSpacing = params?.optString("tracking")?.toFloatOrNull()?.sp ?: TextUnit.Unspecified,
+                    // `.multilineTextAlignment`: how a paragraph's lines sit
+                    // against each other (where the text sits is its frame's).
+                    textAlign = when (params?.optString("textAlign")) {
+                        "leading" -> TextAlign.Start
+                        "center" -> TextAlign.Center
+                        "trailing" -> TextAlign.End
+                        else -> TextAlign.Unspecified
+                    },
                 )
                 val shrink: (TextLayoutResult) -> Unit = { layout ->
                     val width = layout.layoutInput.constraints.maxWidth
@@ -1591,8 +1600,14 @@ private fun IsoImage(source: String, remote: Boolean, fit: Boolean, m: Modifier,
         // `.resizable()` with `.aspectRatio(contentMode: .fit)`: the picture
         // takes the room it is offered at its own proportions, as SwiftUI's
         // does, rather than its pixel size.
+        // `.resizable()` that fills (`.scaledToFill()`, or `.resizable()`
+        // alone): the picture takes its whole frame and is cropped to it,
+        // where it was measured at its pixel size and drawn small in the
+        // middle.
         val sized = if (resizable && fit && bitmap.height > 0) {
             m.aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat())
+        } else if (resizable && !fit) {
+            m.fillMaxSize()
         } else {
             m
         }
