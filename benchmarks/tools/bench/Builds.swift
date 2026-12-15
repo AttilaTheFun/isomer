@@ -17,7 +17,7 @@ struct Builder {
         try copyDatabase(subject)
         switch (subject.framework, platform) {
         case (.isomer, .android):
-            return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android",
+            return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android_apk",
                                    flags: ["--config=android_release", "-c", "opt"], suffix: ".apk")
         case (.isomer, .ios):
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_ios",
@@ -69,9 +69,13 @@ struct Builder {
     func bazelOutput(_ target: String, flags: [String], suffix: String) throws -> String {
         try run(["bazel", "build"] + flags + [target], in: root, quiet: false)
         let files = try run(["bazel", "cquery", "--output=files"] + flags + [target], in: root)
-        guard let file = files.split(separator: "\n").map(String.init).first(where: { $0.hasSuffix(suffix) }) else {
+        guard let file = files.split(separator: "\n").map(String.init)
+            .first(where: { $0.hasSuffix(suffix) && !$0.contains("unsigned") }) else {
             throw CommandFailed(command: "cquery \(target)", status: 1, output: files)
         }
+        // cquery's paths are the execution root's (bazel-out/…).
+        let root = try run(["bazel", "info", "execution_root"] + flags, in: self.root)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return file.hasPrefix("/") ? file : "\(root)/\(file)"
     }
 

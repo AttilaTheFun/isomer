@@ -7,6 +7,11 @@ apply plugin: "com.facebook.react"
  * By default you don't need to apply any configuration, just uncomment the lines you need.
  */
 react {
+    // Linux on arm64 (Nimbus' containers), which React Native's plugin doesn't
+    // recognize: Hermes's x86_64 compiler, which runs there under Rosetta.
+    if (System.getProperty("os.name").toLowerCase().contains("linux") && System.getProperty("os.arch") == "aarch64") {
+        hermesCommand = "$rootDir/../node_modules/hermes-compiler/hermesc/linux64-bin/hermesc"
+    }
     /* Folders */
     //   The root of your project, i.e. where "package.json" lives. Default is '../..'
     // root = file("../../")
@@ -57,7 +62,7 @@ react {
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true  // an optimized release (benchmarks/README.md)
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
