@@ -61,12 +61,12 @@ permissions:
 env:
   PUBLISHED_APPLE: >-
     --config=ci_device --compilation_mode=opt
-    //apple/storybook_ios_application:storybook_ios_application
-    //apple/storybook_macos_application:storybook_macos_application
+    //isomer/apple/storybook_ios_application:storybook_ios_application
+    //isomer/apple/storybook_macos_application:storybook_macos_application
   PUBLISHED_LINUX: >-
     --compilation_mode=opt
-    //android/storybook_android_application:storybook_android_application_apk
-    //web/storybook_web_application:isomer_site
+    //isomer/android/storybook_android_application:storybook_android_application_apk
+    //isomer/web/storybook_web_application:isomer_site
   ANDROID_KEY: storybook
   ANDROID_PIN: 15B0FF4BA3BDD9EEE725C8A2E06D11513055B064DE899A09243BFA5370500959
 
@@ -134,9 +134,9 @@ jobs:
       - name: The Windows Storybook and its headful tests, built
         shell: pwsh
         run: |
-          tools/ci/windows_build.ps1 build '--keep_going' '//windows/storybook_windows_application'
+          tools/ci/windows_build.ps1 build '--keep_going' '//isomer/windows/storybook_windows_application'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//windows/storybook_windows_application' '//headless/storybook_headless_application:storybook_headful_windows_test'
+          tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//isomer/windows/storybook_windows_application' '//isomer/headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
 
   # --- main ----------------------------------------------------------------
@@ -199,9 +199,9 @@ jobs:
           ISOMER_PLATFORMS: web linux android
         run: >-
           tools/ci/container_build.sh
-          //web/storybook_web_application:storybook_web_application
-          //linux/storybook_linux_application:storybook_linux_application
-          //android/storybook_android_application:storybook_android_application_apk
+          //isomer/web/storybook_web_application:storybook_web_application
+          //isomer/linux/storybook_linux_application:storybook_linux_application
+          //isomer/android/storybook_android_application:storybook_android_application_apk
       - name: The Apple Storybooks with Bazel 8.5.0
         if: ${{ !cancelled() }}
         env:
@@ -209,9 +209,9 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: >-
           tools/ci/container_build.sh --ios_multi_cpus=sim_arm64
-          //apple/storybook_ios_application:storybook_ios_sim_application
-          //apple/storybook_isomer_ios_application
-          //apple/storybook_macos_application:storybook_macos_application
+          //isomer/apple/storybook_ios_application:storybook_ios_sim_application
+          //isomer/apple/storybook_isomer_ios_application
+          //isomer/apple/storybook_macos_application:storybook_macos_application
       # A mended main: the issue a broken one opened, closed by this job's
       # token (the one that opened it), with the passing run named.
       - name: A mended main, its issue closed
@@ -261,9 +261,9 @@ jobs:
       - name: The Windows Storybook and its headful tests, built
         shell: pwsh
         run: |
-          tools/ci/windows_build.ps1 build '--keep_going' '//windows/storybook_windows_application'
+          tools/ci/windows_build.ps1 build '--keep_going' '//isomer/windows/storybook_windows_application'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//windows/storybook_windows_application' '//headless/storybook_headless_application:storybook_headful_windows_test'
+          tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//isomer/windows/storybook_windows_application' '//isomer/headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
       - uses: ./.github/actions/bazel_cache_save
         if: ${{ !cancelled() }}
@@ -449,7 +449,7 @@ jobs:
           ISOMER_PLATFORMS: android
         run: >-
           tools/ci/container_build.sh package .ci/production --config=prod --compilation_mode=opt
-          //android/storybook_android_application:storybook_android_application_apk
+          //isomer/android/storybook_android_application:storybook_android_application_apk
 
       # Everything that needs macOS, in one VM with Xcode 27.2 leased from
       # Nimbus (no key goes in): the iPhone's and the Mac's tests (the test
@@ -477,8 +477,8 @@ jobs:
                 "$(ls .ci/platforms/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple "$(ls .ci/platforms/*webview_ios*.ipa 2>/dev/null | head -1)" || failed=1
               HEADFUL_APPLE_PARTS="ios macos hosted" tools/ci/hosted_headful_test.sh apple "$(ls .ci/platforms/headful/*storybook_ios*.ipa | head -1)" \
                 "$(ls .ci/platforms/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || failed=1
-              (cd examples && bazel test --test_output=errors //tests/side_modules:mixed_render_test \
-                //tests/side_modules:mixed_interpreted_render_test) || failed=1
+              (cd examples && bazel test --test_output=errors //isomer/tests/side_modules:mixed_render_test \
+                //isomer/tests/side_modules:mixed_interpreted_render_test) || failed=1
             fi
             if [ "$PROOF" = true ]; then
               tools/ci/proof.sh --stage shoot --platform ios --kind "$PROOF_KIND" \
@@ -491,7 +491,7 @@ jobs:
             fi
             if [ "$PRODUCTION" = true ]; then
               ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
-                //apple/storybook_ios_application:storybook_ios_sim_application || failed=1
+                //isomer/apple/storybook_ios_application:storybook_ios_sim_application || failed=1
             fi
             exit $failed
       - uses: actions/upload-artifact@v4
@@ -666,7 +666,7 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: >-
           tools/ci/container_build.sh package .ci/packages --config=adhoc --config=ci_device
-          --compilation_mode=opt //apple/storybook_ios_application:storybook_experiment_ios_application
+          --compilation_mode=opt //isomer/apple/storybook_ios_application:storybook_experiment_ios_application
       - name: The experiment's draft
         if: env.RUN == 'experiment'
         env:
@@ -704,9 +704,9 @@ jobs:
       - name: The Windows Storybook and its headful tests, built
         shell: pwsh
         run: |
-          tools/ci/windows_build.ps1 build '--keep_going' '//windows/storybook_windows_application'
+          tools/ci/windows_build.ps1 build '--keep_going' '//isomer/windows/storybook_windows_application'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//windows/storybook_windows_application' '//headless/storybook_headless_application:storybook_headful_windows_test'
+          tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//isomer/windows/storybook_windows_application' '//isomer/headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
 
   # The SDK smoke test's x86_64 APKs at their cells' own API (Android 6 and
