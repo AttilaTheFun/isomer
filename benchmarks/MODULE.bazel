@@ -1,0 +1,434 @@
+"""Isomer's benchmarks: a STANDALONE Bazel module, as the examples are,
+taking isomer by local_path_override on the parent checkout. It holds the
+apps each benchmark runs, in every framework compared (Isomer, React
+Native, Valdi, Flutter), the harnesses that drive them on a phone (Jetpack
+Macrobenchmark on Android, XCUITest on iOS) and the runner that builds,
+installs, measures and writes the results table (README.md).
+
+    cd benchmarks && bazel run //tools/bench -- --help
+"""
+
+module(
+    name = "benchmarks",
+    version = "0.1.0",
+)
+
+# --- isomer itself ------------------------------------------------------
+# A real consumer replaces local_path_override with:
+#   git_override(module_name = "isomer",
+#                remote = "https://github.com/AttilaTheFun/isomer.git",
+#                commit = "<commit>")
+bazel_dep(name = "isomer", version = "0.68.1")
+local_path_override(
+    module_name = "isomer",
+    path = "..",
+)
+
+# Isomer's AndroidX (docs/android_maven.md): the isomer_android_maven
+# module, at isomer's version, which @isomer//android/maven:androidx and
+# :compose_compiler default to. An app with AndroidX of its own leaves it
+# out and points those flags at its own. A real consumer takes it from the
+# registry by version (each isomer release has it), or, beside a
+# git_override of isomer, overrides it from the same commit with
+# `strip_prefix = "android/maven_module"`.
+bazel_dep(name = "isomer_android_maven", version = "0.68.1")
+local_path_override(
+    module_name = "isomer_android_maven",
+    path = "../android/maven_module",
+)
+
+# Isomer's iPhone and Mac apps (docs/platform_modules.md): the isomer_apple
+# module, at isomer's version, with rules_apple, rules_applecross and
+# apple_support for them, and isomer_application's Apple platforms
+# (`load("@isomer_apple//:defs.bzl", "IOS", "MACOS")`). An app on
+# Android and the web alone leaves it out, and resolves none of that. A real
+# consumer takes it from the registry by version (each isomer release from
+# 0.58 has it), or, beside a git_override of isomer, overrides it from the
+# same commit with `strip_prefix = "apple/module"`.
+bazel_dep(name = "isomer_apple", version = "0.68.1")
+local_path_override(
+    module_name = "isomer_apple",
+    path = "../apple/module",
+)
+
+# Apple's frameworks by one name for libraries shared with Apple-only graphs
+# (docs/platform_modules.md, "Libraries shared with Apple-only graphs"):
+# @isomer_frameworks//:swift_ui is nothing on Apple's platforms and, off
+# them, Isomer's SwiftUI, which examples/.bazelrc points it at.
+bazel_dep(name = "isomer_frameworks", version = "0.68.1")
+local_path_override(
+    module_name = "isomer_frameworks",
+    path = "../frameworks/module",
+)
+
+# Isomer's Android apps (docs/platform_modules.md): the isomer_android
+# module, at isomer's version, with rules_android, rules_kotlin, rules_java
+# and hermetic_android_toolchains for them, its macros
+# (`load("@isomer_android//:defs.bzl", "isomer_android_app", ...)`),
+# kt_swift_library and isomer_application's Android platform (ANDROID). An
+# app on the web, the iPhone and the Mac alone leaves it out. A real
+# consumer takes it from the registry by version (each isomer release from
+# 0.59 has it), or overrides it from the same checkout as isomer.
+bazel_dep(name = "isomer_android", version = "0.68.1")
+local_path_override(
+    module_name = "isomer_android",
+    path = "../android/module",
+)
+
+# --- What isomer needs from its consumer -------------------------------
+
+# rules_swift: isomer's patched version comes from the project's registry
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.1, which
+# sorts above the 4.2.2 rules_applecross asks for, so it needs no override
+# (and takes `swift.android_sdk(url = …)`, below).
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.1")
+
+# swift_ffi, swift_gpu and swift_map are part of the isomer module
+# (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
+# nothing to pin for them beyond isomer itself. .bazelrc points isomer's
+# map-engine label flags at `@isomer//swift_map/...` so `Map` draws real
+# OpenStreetMap tiles.
+
+# --- SQLite -----------------------------------------------------------------
+# swift_sql (public): SQLite for every platform, the C API as CSwiftSQL and
+# the Swift layer SwiftSQL (the files probe and the WASI check): a Swift
+# package, in the graph below (third_party/swift_packages). It was isomer's
+# until 0.34.
+
+# --- Toolchains (tags are read from the root module) --------------------------
+
+# The swift.org host toolchain + wasm/Android Swift SDK cross toolchains.
+swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
+swift.toolchain(
+    name = "swift_toolchain",
+    swift_version = "6.4.2",
+)
+# Isomer's Swift SDKs, whose Foundation is Isomer's (README, "Upgrading
+# isomer"): one line a platform an app builds for, each standing alone. The
+# plain SDKs, as the Storybook formats nothing with Foundation; an app that
+# formats dates or numbers takes the -i18n ones
+# (swift-6.4.2-RELEASE_<platform>-i18n.artifactbundle.tar.gz, with their
+# sha256 from the release's notes).
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "73a5efe69b757996dfe38cbd25ede39cd56756aadbe91f2d7b750535177bb5a5",
+)
+# The wasi-threads SDK beside it (wasm32-unknown-wasip1-threads): what a
+# reactor built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` compiles
+# with (rules_swift#1990: its toolchains `*_wasm32_threads_*`, chosen by
+# `@rules_swift//swift/toolchains/wasm:threaded`). Isomer's Swift SDKs' third
+# wasm bundle (isomer-6.4.2.5): Swift 6.4.2 with swiftlang/swift#92018
+# (Concurrency safe across guest threads; a release has it from 6.5), libc++,
+# libc++abi and libunwind with threads and WebAssembly exceptions, and its
+# toolset's shared, imported and exported memory; from isomer-6.4.2.5,
+# emulated signals and CxxStdlib, the C++ standard library's Swift overlay.
+# Every bundle is isomer-6.4.2.7's (README, "Isomer's Swift SDKs isomer-6.4.2.7").
+# Plain: no ICU. Its programs run on WasmKit's WASI Threads (0.33's
+# threaded reactors, set aside from 0.41 until this SDK).
+swift.wasm_sdk(
+    threads = True,
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "37fc3ce8a551e5fc18aac5dc0c29056bbfa6eb317937105bb339b6cb7669f0b8",
+)
+swift.android_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "20bdadfe6a6c9c888126ce03e82a60dfe1ec6acce88585c6285fc38a12dca074",
+)
+use_repo(
+    swift,
+    "swift_toolchain",
+    "swift_toolchain_ubuntu24.04-aarch64",
+    "swift_toolchain_xcode",
+)
+
+register_toolchains(
+    "@swift_toolchain//:cc_toolchain_wasm32_xcode",
+    "@swift_toolchain//:swift_toolchain_wasm32_xcode",
+    "@swift_toolchain//:cc_toolchain_wasm32_threads_xcode",
+    "@swift_toolchain//:swift_toolchain_wasm32_threads_xcode",
+    "@swift_toolchain//:swift_toolchain_android_aarch64_xcode",
+    "@swift_toolchain//:swift_toolchain_android_x86_64_xcode",
+)
+
+register_toolchains(
+    "@swift_toolchain//:swift_toolchain_exec_ubuntu24.04",
+    "@swift_toolchain//:cc_toolchain_wasm32_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_wasm32_ubuntu24.04",
+    "@swift_toolchain//:cc_toolchain_wasm32_threads_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_wasm32_threads_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_android_aarch64_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_android_x86_64_ubuntu24.04",
+    # arm64 Linux (and the Shireworks containers tools/linux/build.sh and CI build in).
+    "@swift_toolchain//:swift_toolchain_exec_ubuntu24.04-aarch64",
+    "@swift_toolchain//:cc_toolchain_wasm32_ubuntu24.04-aarch64",
+    "@swift_toolchain//:swift_toolchain_wasm32_ubuntu24.04-aarch64",
+    "@swift_toolchain//:cc_toolchain_wasm32_threads_ubuntu24.04-aarch64",
+    "@swift_toolchain//:swift_toolchain_wasm32_threads_ubuntu24.04-aarch64",
+    "@swift_toolchain//:swift_toolchain_android_aarch64_ubuntu24.04-aarch64",
+    "@swift_toolchain//:swift_toolchain_android_x86_64_ubuntu24.04-aarch64",
+)
+
+# The Apple apps built on Linux (a container, a VM): rules_applecross, as in
+# isomer's MODULE.bazel (which says why each piece): the Swift that built
+# Xcode 27.2's SDKs (6.4.2, as the other targets'), the SDK archive by a
+# placeholder each builder's .bazelrc.user resolves (`--distdir`, or a
+# `--downloader_config` to a Shireworks server's /files/sha256/<hex>), and its
+# toolchains turned on by .bazelrc's apple_on_linux. A Mac builds as before.
+# The project registry's 0.0.3.1f03f48: rules_applecross's main at 1f03f48
+# (#289: an imported dynamic framework's lipo on Linux), with the preset
+# rules_apple above.
+bazel_dep(name = "rules_applecross", version = "0.0.3.1f03f48")
+apple_cross_toolchain = use_extension("@rules_applecross//toolchain:extensions.bzl", "apple_cross_toolchain")
+apple_cross_toolchain.swift(
+    name = "applecross_swift",
+    platform_sha256 = {
+        "ubuntu24.04": "2e9ebec040ad459dd89a6d093a02d8314939135104850fae4d5c0f174fb3ba8c",
+        "ubuntu24.04-aarch64": "307772afcc0b9501faa4797eb4197076facf5768593a0d8d2b83615c95b0040e",
+        "xcode": "0a7d8489900d21dbf5f0187cb570e646a4c0226d0ddef2cbde8c7f54dfe79736",
+    },
+    swift_version = "6.4.2",
+)
+apple_cross_toolchain.configure(
+    name = "apple_cross_toolchain",
+    apple_sdk_urls = ["https://apple-sdks.invalid/apple-sdks-27.2.tar.gz"],
+    local_xcode = True,
+    # Its ported tools from its main, ahead of a release (tools/applecross).
+    ported_tools_manifest = "//tools/applecross:ported_tools.sha256",
+    ported_tools_urls = ["https://ported-tools.invalid/sha256/{sha256}"],
+    swift_tools = {
+        "aarch64": "@applecross_swift_ubuntu24.04-aarch64//:tools",
+        "x86_64": "@applecross_swift_ubuntu24.04//:tools",
+    },
+    swift_tools_macos = "@applecross_swift_xcode//:tools",
+    xcode_version = "27.2",
+)
+use_repo(apple_cross_toolchain, "apple_cross_toolchain")
+register_toolchains(
+    "@rules_applecross//toolchain:apple_bundling_on_linux",
+    "@rules_applecross//toolchain:apple_bundling_on_macos",
+)
+
+# The hermetic Android NDK/SDK (the extension requires root-module tags even
+# for Apple-only builds; accept the licenses in .bazelrc).
+# The project registry's 0.5.0.isomer.3 (isomer's, with Linux hosts of any
+# CPU, an SDK repository that loads on any rules_android, and the SDK's
+# files fetched only for an Android target), which isomer
+# asks for: no override (before 0.42 each consumer carried the patch in its
+# own).
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
+# A dev dependency (hermetic_android_toolchains 0.5.0 reports its repositories
+# so; it reads the root module's tags alone): each root declares its own.
+android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
+android.sdk(
+    build_tools_version = "35.0.0",
+    version = "35",
+)
+android.ndk(
+    api_level = 28,
+    version = "r30",
+)
+use_repo(android, "androidndk", "androidsdk")
+
+bazel_dep(name = "rules_android", version = "0.7.3")
+
+# Point rules_android at the hermetic @androidsdk (instead of $ANDROID_HOME).
+rules_android_sdk = use_extension(
+    "@rules_android//rules/android_sdk_repository:rule.bzl",
+    "android_sdk_repository_extension",
+    dev_dependency = True,
+)
+override_repo(rules_android_sdk, "androidsdk")
+
+register_toolchains(
+    "@androidndk//:all",
+    "@androidsdk//:all",
+    dev_dependency = True,
+)
+
+# --- Signing -------------------------------------------------------------------
+# The builder's own Apple team for the examples' device builds, from
+# ISOMER_TEAM_ID in an untracked .bazelrc.user
+# (`common --repo_env=ISOMER_TEAM_ID=<team>`, tools/signing); simulator and
+# Mac builds need nothing.
+signing = use_extension("//tools/signing:extension.bzl", "signing")
+use_repo(signing, "isomer_signing")
+
+# --- Example-only dependencies ------------------------------------------------
+
+bazel_dep(name = "bazel_skylib", version = "1.9.0")
+bazel_dep(name = "platforms", version = "1.1.0")
+# rules_apple and apple_support at rules_applecross's versions: the
+# registry's preset rules_apple 5.3.1.applecross.7 (rules_applecross's
+# patches) and the BCR's apple_support 2.11.0, as isomer_apple asks for
+# (the examples' own Apple apps load rules_apple directly).
+bazel_dep(name = "rules_apple", version = "5.3.1.applecross.7", repo_name = "build_bazel_rules_apple")
+bazel_dep(name = "apple_support", version = "2.11.0")
+
+# Declared after apple_support so apple_support's apple cc toolchain keeps
+# resolution priority over rules_cc's local_config_cc darwin toolchain.
+bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "rules_shell", version = "0.8.0")
+
+# Xcode project generation for the benchmark's iPhone apps.
+bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
+
+# SwiftPM packages via rules_swift_package_manager (the graph in
+# //third_party/swift_packages): SwiftProtobuf/gRPC for the proto greeter
+# (swift_proto_library with a custom swift_proto_compiler whose plugin +
+# runtime come from the package — cross-compiled to iOS, wasm32, Android).
+bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
+
+# The examples take isomer's package by path, a local package that is a Bazel
+# module too: cgrindel/rules_swift_package_manager#2638 copies it without its
+# Bazel files (isomer's MODULE.bazel says more).
+single_version_override(
+    module_name = "rules_swift_package_manager",
+    patch_strip = 1,
+    patches = [
+        "//tools/patches:rules_swift_package_manager_local_bazel_package.patch",
+    ],
+)
+
+bazel_dep(name = "protobuf", version = "34.0.bcr.1")
+bazel_dep(name = "rules_proto", version = "7.1.0")
+
+
+# Forward-pin: the transitively-resolved rules_go is too old for Bazel 9 /
+# builds gazelle's repo tools against the host Go (same fix as swift_interop).
+bazel_dep(name = "rules_go", version = "0.61.1")
+
+# rules_swift_package_manager's own extension, which isomer uses too: one
+# graph for this module's packages and Isomer's (Package.swift lists isomer,
+# by path here, by revision in an application elsewhere).
+swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swift_deps")
+swift_deps.from_package(
+    resolved = "//third_party/swift_packages:Package.resolved",
+    swift = "//third_party/swift_packages:Package.swift",
+)
+
+# No package here needs a Foundation dependency declared (since 0.56): on wasm
+# and Android `import Foundation` is the Swift SDK's, Isomer's (above).
+use_repo(
+    swift_deps,
+    "swift_package",
+    "swiftpkg_build_tools",
+    "swiftpkg_grpc_swift_2",
+    "swiftpkg_grpc_swift_nio_transport",
+    "swiftpkg_grpc_swift_protobuf",
+    "swiftpkg_swift_collections",
+    "swiftpkg_swift_nio",
+    "swiftpkg_swift_protobuf",
+    "swiftpkg_swift_sql",
+    "swiftpkg_shireworks_kit",
+)
+
+# The generated package repositories see rules_swift_package_manager's
+# repositories; isomer's own target_deps (its wire protos) name @isomer.
+inject_repo(swift_deps, "isomer")
+
+bazel_dep(name = "rules_java", version = "9.3.0")
+
+# The runner (//tools/bench) and headless_frames take their arguments so.
+bazel_dep(name = "swift_argument_parser", version = "1.7.0")
+bazel_dep(name = "rules_kotlin", version = "2.2.2")
+bazel_dep(name = "rules_python", version = "2.0.2")
+
+android_tools = use_extension("@isomer//tools/android:extensions.bzl", "android_tools")
+use_repo(
+    android_tools,
+    "android_build_tools",
+    "android_emulator",
+    "android_platform_jar",
+    "android_platform_tools",
+    "android_system_image",
+    "hermetic_jdk",
+    "kotlin_compiler",
+)
+
+# Maven: Isomer's AndroidX comes from isomer_android_maven (above), pinned
+# by its lock file. rules_android declares its own tools' repository
+# (rules_android_maven) without one; the examples pin it with isomer's lock
+# file, as an app on rules_jvm_external 7 may (or leave it to rules_android,
+# resolved afresh). The examples' own are the Android benchmark's harness
+# and its tests, in a repository of their own (they go into the benchmark's
+# instrumentation APK, not an app's).
+#   REPIN=1 bazel run @benchmarks_maven//:pin
+bazel_dep(name = "rules_jvm_external", version = "7.1")
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    name = "rules_android_maven",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["rules_android"],
+    lock_file = "@isomer//:rules_android_maven_install.json",
+    repositories = [
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
+# rules_android's android_ide_common and bazel_worker_java's Maven, pinned
+# by isomer's lock files too: they are unpinned there, resolved by coursier
+# from Maven Central at every fetch (isomer's MODULE.bazel).
+maven.install(
+    name = "android_ide_common_30_1_3",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["rules_android"],
+    lock_file = "@isomer//:android_ide_common_30_1_3_install.json",
+    repositories = [
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
+maven.install(
+    name = "bazel_worker_maven",
+    known_contributing_modules = ["bazel_worker_java"],
+    lock_file = "@isomer//:bazel_worker_maven_install.json",
+)
+maven.install(
+    name = "benchmarks_maven",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    artifacts = [
+        # Jetpack Macrobenchmark: the platform-native perf harness
+        # (//tools/benchmark/android_macrobenchmark) - StartupTimingMetric +
+        # TraceSectionMetric instrumentation APK driven over adb.
+        "androidx.benchmark:benchmark-macro-junit4:1.3.4",
+        "androidx.test.uiautomator:uiautomator:2.3.0",
+        "androidx.test:runner:1.6.2",
+        "androidx.test.ext:junit:1.2.1",
+        "androidx.tracing:tracing:1.2.0",
+        # benchmark-common's perfetto proto classes extend wire's runtime;
+        # coursier resolves the KMP root (metadata-only jar) - pin the -jvm
+        # artifact that actually carries the classes.
+        "com.squareup.wire:wire-runtime-jvm:4.9.7",
+        "junit:junit:4.13.2",
+    ],
+    lock_file = "//:benchmarks_maven_install.json",
+    version_conflict_policy = "pinned",
+    repositories = [
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
+# isomer_maven too, for the test of an app's own AndroidX set
+# (//isomer/tests/android_maven).
+use_repo(maven, "benchmarks_maven")
+
+# Hermetic Go >= 1.24 for gazelle's repo tooling (rules_android's `ak` Go
+# tools request it; the host Go is not consulted).
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.download(
+    version = "1.24.12",
+    # Each host's archive by its sha256 (go.dev's), so rules_go fetches it
+    # without asking go.dev/dl for the list: CI's network-locked jobs can't
+    # reach go.dev (or its golang.google.cn mirror).
+    sdks = {
+        "darwin_amd64": ("go1.24.12.darwin-amd64.tar.gz", "4b9cc6771b56645da35a83a5424ae507f3250829b0d227e75f57b73e72da1f76"),
+        "darwin_arm64": ("go1.24.12.darwin-arm64.tar.gz", "098d0c039357c3652ec6c97d5451bc4dc24f7cf30ed902373ed9a8134aab2d29"),
+        "linux_amd64": ("go1.24.12.linux-amd64.tar.gz", "bddf8e653c82429aea7aec2520774e79925d4bb929fe20e67ecc00dd5af44c50"),
+        "linux_arm64": ("go1.24.12.linux-arm64.tar.gz", "4e02e2979e53b40f3666bba9f7e5ea0b99ea5156e0824b343fd054742c25498d"),
+        "windows_amd64": ("go1.24.12.windows-amd64.zip", "20e4bb6417117150d486181b16eaea4f1a9e7d8a2407a77da65d2b4e28dca53d"),
+        "windows_arm64": ("go1.24.12.windows-arm64.zip", "752e862a4479c7f5b231c2cdc7b5d33d2e7ac71fbe5d9eab3121b2f991090cbc"),
+    },
+)

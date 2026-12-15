@@ -1,0 +1,14 @@
+third_party/swift_packages/.build
+# The other frameworks' own build outputs and packages (each app's README).
+tap_counter/react_native/node_modules
+tap_counter/react_native/android/build
+tap_counter/react_native/ios/Pods
+tap_counter/flutter/build
+tap_counter/flutter/.dart_tool
+tap_counter/valdi/node_modules
+contacts/react_native/node_modules
+contacts/react_native/android/build
+contacts/react_native/ios/Pods
+contacts/flutter/build
+contacts/flutter/.dart_tool
+contacts/valdi/node_modules

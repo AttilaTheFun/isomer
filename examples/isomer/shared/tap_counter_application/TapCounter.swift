@@ -3,7 +3,7 @@
 // and React Native counter apps, so the cross-framework benchmark measures each
 // framework's delivery/runtime overhead — not app content. Delivered three ways
 // off this one source: compiled to an Android .so, and as a wasm reactor run
-// interpreted or AOT. See docs/benchmarks.md.
+// interpreted or AOT. See benchmarks/README.md.
 import SwiftUI
 
 @main

@@ -1,0 +1,69 @@
+# Benchmarks
+
+Isomer beside React Native, Valdi and Flutter, on a phone of each platform:
+two apps, each written the same way in every framework, measured the same
+way whatever draws them.
+
+- **Tap counter**: a "Tap me" button and a label counting taps.
+- **Contacts**: 1000 contacts from a canned SQLite database
+  (`contacts/data/contacts.sqlite`, written by `//tools/contacts_db`), in a
+  list with a search field that filters it and suggests up to five names as
+  you type; a row opens the contact's details.
+
+This is a Bazel module of its own (as `examples/` is), taking isomer by
+`local_path_override` on the parent checkout:
+
+    cd benchmarks
+    bazel run //tools/bench -- --platform android --app contacts --framework all
+    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer
+
+The runner builds each app optimized (each framework's own release build),
+installs it on the phone Nimbus lends (`--device` names a lease; without
+one it leases), measures, and writes `results/<platform>.json` and the
+table below.
+
+## Results
+
+Measured on the phones attached to the Studio and lent by Nimbus. Medians;
+each metric's method is below.
+
+_Being measured: the table is filled in as each framework's apps land._
+
+## What is measured, and how
+
+Every app links the same small native **bench host** (`host/android`,
+`host/ios`), which records when an input arrives and when the app says the
+change it asked for is ready. The framework's code only reports
+`changed(kind)` (Isomer directly; React Native through a native module;
+Flutter through a method channel; Valdi through a native module); the host
+times it to the start of the first frame after the report, so each
+framework's own way of getting a change to the screen is inside the number.
+
+| Metric | Android (adb, from the host machine) | iOS (XCUITest) |
+| --- | --- | --- |
+| **App size** | the release APK for arm64-v8a | the release .ipa for arm64, and its .app |
+| **Startup** | cold start (`am force-stop`, `am start -W`): to the first content (the host's `reportFullyDrawn`), 10 runs | `XCTApplicationLaunchMetric` to the first content, 10 runs |
+| **Tap** | the counter's button tapped 20 times: touch-up → first frame after the new count | the same, from the host's touch-up |
+| **Scroll** | the contacts list flung 10 times: frames presented for the app's layer (`dumpsys SurfaceFlinger --latency`), share over one refresh interval | `XCTHitchMetric` over the same flings |
+| **Navigation** | a contact opened and closed 10 times: touch-up → first frame of the details (and of the list, back) | the same |
+| **Search** | "ma", "lee", "sar" typed a key at a time: the query reaching the app's code → first frame with the results and suggestions | the same |
+
+Builds: Isomer's apps with `--config=android_release` / `-c opt`; React
+Native with Hermes, its release variant and R8; Flutter `--release`
+(`--split-per-abi` on Android); Valdi's release build. ART compiles every
+app `speed` before it is measured, as the earlier matrix did.
+
+The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
+Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `valdi`, `flutter` (each non-Bazel app's README says how it builds) |
+| `tap_counter/isomer/<platform>/…` | Isomer's earlier counter cells: compiled, wasm, JavaScriptCore, Metal, native, desktop |
+| `contacts/data/` | the canned database |
+| `host/` | the native bench host every app links |
+| `harness/` | the earlier harnesses (Jetpack Macrobenchmark, XCUITest) and the iOS in-app signposts |
+| `isomer/` | Isomer-only benchmarks: the wasm engines' iOS app, headless frames |
+| `tools/` | the runner, the database's writer, and the module's own tools |

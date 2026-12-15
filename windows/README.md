@@ -10,7 +10,7 @@ differ only in how the SwiftUI is *delivered*:
 | **compiled** | `//isomer/windows/storybook_windows_application` | linked into the `.exe` as native Swift |
 | **wasm** | `//isomer/windows/example_full_directx_wasm_windows_application` | an `example_full.wasm` reactor run under WasmKit (its path passed as `argv[1]`) |
 
-Benchmark cells (docs/benchmarks.md#windows): the shared tap-counter as
+Benchmark cells (benchmarks/README.md#windows): the shared tap-counter as
 `//isomer/windows/tap_counter_compiled_windows_application` (compiled
 Swift) and `//isomer/windows/tap_counter_native_windows_application`
 (the hand-written Win32 baseline, no Swift); the wasm rows reuse the example

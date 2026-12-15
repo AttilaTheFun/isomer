@@ -1,3 +1,1 @@
-# The examples module's root package: the Maven lock its MODULE.bazel
-# install reads (the benchmark's harness; Isomer's AndroidX is isomer's).
-exports_files(["examples_maven_install.json"])
+# The examples module's root package.

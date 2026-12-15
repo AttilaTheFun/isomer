@@ -10,7 +10,7 @@ how the SwiftUI is *delivered*:
 | **compiled** | `//isomer/linux/storybook_linux_application` | linked into the ELF as native Swift |
 | **wasm** | `//isomer/linux/example_full_opengl_wasm_linux_application` | an `example_full.wasm` reactor run under WasmKit (the bundled one; an explicit reactor path as `argv[1]` wins) |
 
-Benchmark cells (docs/benchmarks.md#linux): the shared tap-counter as
+Benchmark cells (benchmarks/README.md#linux): the shared tap-counter as
 `//isomer/linux/tap_counter_compiled_linux_application` (compiled Swift)
 and `//isomer/linux/tap_counter_native_linux_application` (the
 hand-written GTK3 baseline, no Swift; tagged `manual`, links the system GTK);

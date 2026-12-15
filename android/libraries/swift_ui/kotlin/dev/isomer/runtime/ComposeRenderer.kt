@@ -296,7 +296,7 @@ open class IsoTreeState(val events: IsoEvents = IsoEvents()) {
      *  stamped IsoEventRouter.lastEventAt), log tap->tree latency. Uniform for the
      *  compiled cell (full trees) and the wasm cell (diff Patches) since both
      *  route tap -> sendEvent -> sink -> (in-process Swift | WasmKit reactor) ->
-     *  applyPatch. See docs/benchmarks.md. */
+     *  applyPatch. See benchmarks/README.md. */
     private fun logTapLatency() {
         val at = IsoEventRouter.lastEventAt
         if (at > 0L) {

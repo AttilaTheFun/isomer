@@ -22,7 +22,7 @@ Xcode project for IDE work.
 
 ## Benchmark cells (the minimal "Tap me" counter, iOS on-device)
 
-The cells behind [docs/benchmarks.md#ios](../docs/benchmarks.md#ios). All share
+The cells behind [benchmarks/README.md#ios](../benchmarks/README.md#ios). All share
 ONE bundle id (`com.LoganShire.IsomerExamples` — free personal teams allow few app
 ids), so install one at a time; build with `--ios_multi_cpus=arm64 -c opt`.
 The wasm cells interpret the bundled `.wasm` under WasmKit (WAMR's embedded
@@ -33,7 +33,7 @@ Anchors (uniform across all cells + RN/Valdi, stamps by native in-process
 code): startup = process init → the first content frame laid out and handed
 off for rendering; tap = trigger receipt → the update laid out and submitted
 (post-CA-commit runloop observer / manual Metal draw-commit) — no
-frame-timing anchors. See docs/benchmarks.md#ios.
+frame-timing anchors. See benchmarks/README.md#ios.
 
 | Cell | target |
 | --- | --- |
@@ -58,5 +58,5 @@ targets pick up. First install requires trusting the developer on-device.
 
 Builds need the local Xcode (everything else is hermetic). On-device iOS runs
 are gated by code signing — the benchmark numbers in
-[docs/benchmarks.md](../docs/benchmarks.md#ios) await a provisioned device;
+[benchmarks/README.md](../benchmarks/README.md#ios) await a provisioned device;
 simulator observations are noted there.
