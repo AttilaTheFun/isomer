@@ -14,6 +14,11 @@ swift_binary(
         "ObservableObjectTests.swift",
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
+        "WebPageTests.swift",
+        # The Isomer module's WebView and WebPage, with what they stand on.
+        "//shared/swift_ui_extensions:JSON.swift",
+        "//shared/swift_ui_extensions:PlatformViews.swift",
+        "//shared/swift_ui_extensions:WebView.swift",
     ],
     # SwiftUI's macros expand to `SwiftUI.State` and the like: the core is
     # IsomerCore here, so the name is aliased to it, as in the core itself.

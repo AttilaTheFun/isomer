@@ -18,7 +18,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 apk="${1:?usage: hosted_android_test.sh <storybook .apk> <out>}"
 mkdir -p "${2:?<out>}"
 out="$(cd "$2" && pwd)"
-stories=($(sed -n 's/^ *"\([a-z]*\.[a-z]*\)",$/\1/p' "$ROOT/examples/tests/platforms/stories.bzl"))
+stories=($(sed -n 's/^ *"\([a-z]*\.[a-z]*\)",$/\1/p' "$ROOT/examples/isomer/tests/platforms/stories.bzl"))
 [ ${#stories[@]} -gt 0 ] || { echo "hosted_android_test.sh: no stories" >&2; exit 1; }
 # The SDK's adb on GitHub's runner; the image's own on a Nimbus Android
 # runner (Waydroid as the runner itself), which has no SDK.

@@ -286,10 +286,8 @@ class HostViewManager(
                 override fun onNothingSelected(p: AdapterView<*>?) {}
             }
         }
-        "webview" -> android.webkit.WebView(activity).also { web ->
-            web.settings.javaScriptEnabled = true
-            web.settings.domStorageEnabled = true
-            web.webViewClient = android.webkit.WebViewClient()
+        "webview" -> IsomerPageWebView(activity) { sendEvent(id, it) }.let { page ->
+            page.webView.also { it.tag = page }
         }
         "video" -> android.widget.VideoView(activity).also { video ->
             val controller = android.widget.MediaController(activity)
@@ -386,11 +384,7 @@ class HostViewManager(
                 }
                 if (spinner.selectedItemPosition != 0) spinner.setSelection(0)
             }
-            "webview" -> {
-                val web = view as android.webkit.WebView
-                val url = spec.getString("value")
-                if (web.url != url && url.isNotEmpty()) web.loadUrl(url)
-            }
+            "webview" -> (view.tag as? IsomerPageWebView)?.update(spec.getString("value"), spec.optJSONObject("params"))
             "video" -> {
                 val video = view as android.widget.VideoView
                 val url = spec.getString("value")
