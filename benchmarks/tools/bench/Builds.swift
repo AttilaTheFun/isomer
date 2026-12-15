@@ -14,6 +14,7 @@ struct Builder {
     func build(_ subject: Subject, for platform: Platform) throws -> String {
         log("building \(subject.label) for \(platform.rawValue)")
         let directory = project(subject)
+        try copyDatabase(subject)
         switch (subject.framework, platform) {
         case (.isomer, .android):
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android",
@@ -41,6 +42,26 @@ struct Builder {
         case (.valdi, .ios):
             try run(["valdi", "package", "ios", "--release"], in: directory, quiet: false)
             return try only(in: "\(directory)/bazel-bin", suffix: ".ipa", recursive: true)
+        }
+    }
+
+    /// The canned database where each framework's project bundles it from
+    /// (copies, gitignored: Gradle and Flutter take assets from inside the
+    /// project). Isomer's apps take it by its label.
+    private func copyDatabase(_ subject: Subject) throws {
+        guard subject.app == .contacts else { return }
+        let database = "\(root)/contacts/data/contacts.sqlite"
+        let directory = project(subject)
+        let places: [String] = switch subject.framework {
+        case .flutter: ["\(directory)/assets/contacts.sqlite"]
+        case .reactNative: ["\(directory)/android/app/src/main/assets/custom/contacts.sqlite", "\(directory)/ios/contacts.sqlite"]
+        case .valdi, .isomer: []
+        }
+        for place in places {
+            try? FileManager.default.createDirectory(
+                atPath: (place as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(atPath: place)
+            try FileManager.default.copyItem(atPath: database, toPath: place)
         }
     }
 
