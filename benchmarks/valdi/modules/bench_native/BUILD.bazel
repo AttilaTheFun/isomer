@@ -23,6 +23,7 @@ valdi_android_library(
 swift_library(
     name = "bench_host_ios",
     srcs = ["ios/BenchHost.swift"],
+    generated_header_name = "BenchHost-Swift.h",
     generates_header = True,
     module_name = "BenchHost",
     target_compatible_with = ["@platforms//os:ios"],
