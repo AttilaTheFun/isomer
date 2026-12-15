@@ -215,3 +215,62 @@ func checkHandlePrefix(_ mock: MockRenderer) {
     expect(!prefixedTaps.isEmpty && prefixedTaps.allSatisfy { $0.hasPrefix("s1_n") }, "a scene's ids carry its prefix (got \(prefixedTaps))")
     expect(Set(plainTaps).isDisjoint(with: prefixedTaps), "the same view's handlers in two roots never meet")
 }
+
+// MARK: A forgotten scene keeps nothing
+
+/// A model a scene's view makes, remembered weakly where it was made last.
+final class ForgetProbeModel: ObservableObject {
+    @Published var value = 0
+    nonisolated(unsafe) static weak var last: ForgetProbeModel?
+
+    init() { Self.last = self }
+}
+
+struct ForgetProbeScreen: View {
+    @StateObject private var model = ForgetProbeModel()
+    @State private var count = 0
+
+    var body: some View {
+        VStack {
+            Text("forget \(count) \(model.value)")
+            Button("Add") {
+                count += 1
+                model.value += 1
+            }
+        }
+    }
+}
+
+/// A scene by key, forgotten (KeyedScenes.forget): nothing keeps its root,
+/// nor what its views made, so a host making and forgetting scenes (a tab
+/// each) doesn't grow.
+@MainActor
+func checkForgottenSceneIsReleased(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { ForgetProbeScreen() }
+    weak var root: Runtime?
+    weak var model: ForgetProbeModel?
+    do {
+        let sceneMock = MockRenderer()
+        ForgetProbeModel.last = nil
+        guard let scene = KeyedScenes.make("forget-probe", start: { scene, rootView in
+            Renderer.bind(sceneMock)
+            scene.root.installRootView(rootView)
+            scene.root.start(host: StubHost(), width: 320, height: 480)
+            scene.root.setNeedsRender()
+            scene.root.renderFrame()
+        }) else {
+            expect(false, "a scene by key is made once the process's root has a view")
+            return
+        }
+        root = scene.root
+        model = ForgetProbeModel.last
+        expect(model != nil, "the scene's view made its model")
+        expect(sceneMock.lastTree.map { findTextInTree($0, "forget 0 0") } ?? false, "the scene drew its own view")
+        expect(KeyedScenes.scene(forHandle: scene.prefix + "nabc")?.key == "forget-probe", "its handler ids find it")
+        expect(KeyedScenes.scene(forHandle: "nabc") == nil, "the process's root's ids find no scene")
+        KeyedScenes.forget("forget-probe")
+    }
+    expect(KeyedScenes.scene("forget-probe") == nil, "a forgotten scene is gone from the scenes")
+    expect(root == nil, "nothing keeps a forgotten scene's root")
+    expect(model == nil, "nor a model its view made")
+}

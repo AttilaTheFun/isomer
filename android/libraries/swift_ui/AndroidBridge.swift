@@ -505,15 +505,16 @@ package func nativeRender() -> [UInt8] {
         // The process's root: when it asked for a frame, or when no scene
         // did (the host's own reasons: a resize, an event of its own), as
         // always; not for a frame only a scene asked for.
-        let scenesAsked = androidScenes.values.contains { $0.state.renderScheduled }
+        let scenesAsked = androidSceneStates.values.contains { $0.renderScheduled }
         if AndroidHostState.shared.renderScheduled || !scenesAsked {
             AndroidHostState.shared.renderScheduled = false
             Runtime.shared.renderFrame()
         }
         // And each scene by key that asked for a frame: the host's one
         // frame loop drives them all.
-        for scene in androidScenes.values where scene.state.renderScheduled {
-            scene.state.renderScheduled = false
+        for (key, state) in androidSceneStates where state.renderScheduled {
+            state.renderScheduled = false
+            guard let scene = KeyedScenes.scene(key) else { continue }
             Runtime.run(in: scene.root) { scene.root.renderFrame() }
         }
         return []
@@ -524,7 +525,7 @@ package func nativeRender() -> [UInt8] {
 /// fling, animation, sheet transition, or spinner), in any root.
 @ExportedFunction
 package func nativeWantsRender() -> Bool {
-    AndroidHostState.shared.renderScheduled || androidScenes.values.contains { $0.state.renderScheduled }
+    AndroidHostState.shared.renderScheduled || androidSceneStates.values.contains { $0.renderScheduled }
 }
 
 @ExportedFunction
@@ -564,7 +565,7 @@ package func nativeTextSubmitted() -> Bool {
 @ExportedFunction
 package func nativeHostEvent(id: String, value: String) -> Bool {
     // A scene's handlers carry its prefix: the event goes to its root.
-    if let scene = androidScene(forHandle: id) {
+    if let scene = KeyedScenes.scene(forHandle: id) {
         Runtime.run(in: scene.root) { scene.root.hostViewEvent(id: id, value: value) }
         return nativeWantsRender()
     }
@@ -576,7 +577,7 @@ package func nativeHostEvent(id: String, value: String) -> Bool {
 /// renderer keeps it from the field.
 @ExportedFunction
 package func nativeKeyEvent(id: String, value: String) -> Bool {
-    if let scene = androidScene(forHandle: id) {
+    if let scene = KeyedScenes.scene(forHandle: id) {
         return Runtime.run(in: scene.root) { scene.root.keyPressEvent(id: id, value: value) }
     }
     return Runtime.shared.keyPressEvent(id: id, value: value)
@@ -594,7 +595,7 @@ package func nativeBack() -> Bool {
 @ExportedFunction
 package func nativeSetColorScheme(dark: Bool) {
     Runtime.shared.setSystemColorScheme(dark: dark)
-    for scene in androidScenes.values {
+    for scene in KeyedScenes.all.values {
         Runtime.run(in: scene.root) { scene.root.setSystemColorScheme(dark: dark) }
     }
 }
@@ -620,72 +621,43 @@ package func nativeOpenURL(url: String) {
 @ExportedFunction
 package func nativeShake() {
     Runtime.shared.deviceShaken()
-    for scene in androidScenes.values {
+    for scene in KeyedScenes.all.values {
         Runtime.run(in: scene.root) { scene.root.deviceShaken() }
     }
 }
 
 // MARK: - Scenes by key
 
-/// A scene a host shows by its key (Kotlin's `rememberIsomerScene(key)`,
-/// N18): a root of its own beside the process's, showing the app's window
-/// group with that id (else its first), with its own state, navigation and
-/// handlers. Its handler ids start with `prefix`, so events find it; its
-/// frames go to its own tree (the host Kotlin made for it). It lives until
-/// the host forgets it.
-final class AndroidScene {
-    let key: String
-    let root: Runtime
-    let prefix: String
-    let state = AndroidHostState()
+/// Each scene by key's render flag (KeyedScenes in the core keeps the
+/// scenes): where its root's render requests go. Main thread only.
+nonisolated(unsafe) var androidSceneStates: [String: AndroidHostState] = [:]
 
-    init(key: String, root: Runtime, prefix: String) {
-        self.key = key
-        self.root = root
-        self.prefix = prefix
-    }
-}
-
-/// The scenes alive, by key. Main thread only, as the host's calls are.
-nonisolated(unsafe) var androidScenes: [String: AndroidScene] = [:]
-nonisolated(unsafe) private var androidScenesMade = 0
-
-/// The scene whose handler `id` is ("s<n>_…"), nil for the process's root.
-func androidScene(forHandle id: String) -> AndroidScene? {
-    guard id.hasPrefix("s") else { return nil }
-    return androidScenes.values.first { id.hasPrefix($0.prefix) }
-}
-
-/// Shows the scene `key` at `width` by `height` points, its frames sent to
-/// `host`'s renderTree; a scene already shown is resized. After
-/// `nativeStart`: the app is installed, and the process's services are.
+/// Shows the scene `key` (Kotlin's `rememberIsomerScene(key)`, N18) at
+/// `width` by `height` points, its frames sent to `host`'s renderTree; a
+/// scene already shown is resized. After `nativeStart`: the app is
+/// installed, and the process's services are.
 @ExportedFunction
 package func nativeSceneStart(key: String, host: any AndroidHost, width: Double, height: Double) {
     MainActor.assumeIsolated {
-        if let scene = androidScenes[key] {
+        if let scene = KeyedScenes.scene(key) {
             Runtime.run(in: scene.root) { scene.root.resize(width: width, height: height) }
             return
         }
-        guard let shown = Runtime.primary.sceneRootView(id: key) else {
+        let state = AndroidHostState()
+        let made = KeyedScenes.make(key) { scene, rootView in
+            Renderer.bind(JetpackComposeRenderer(handlePrefix: scene.prefix) { host.renderTree(tree: $0) })
+            scene.root.installRootView(rootView)
+            scene.root.start(host: AndroidHostBridge(state: state), width: width, height: height)
+        }
+        guard made != nil else {
             androidLog("scene \(key): no app installed yet (nativeStart first)")
             return
         }
-        androidScenesMade += 1
-        let scene = AndroidScene(key: key, root: Runtime(), prefix: "s\(androidScenesMade)_")
-        androidScenes[key] = scene
+        androidSceneStates[key] = state
         // Each lives until forgotten: many at once is a host that never
         // forgets them.
-        if androidScenes.count > 8 {
-            androidLog("\(androidScenes.count) scenes by key are alive; each lives until IsomerScenes.forget(key)")
-        }
-        let dark = Runtime.primary.systemColorScheme == .dark
-        Runtime.run(in: scene.root) {
-            let root = scene.root
-            root.displayScale = Runtime.primary.displayScale
-            root.setSystemColorScheme(dark: dark)
-            Renderer.bind(JetpackComposeRenderer(handlePrefix: scene.prefix) { host.renderTree(tree: $0) })
-            root.installRootView(shown.make)
-            root.start(host: AndroidHostBridge(state: scene.state), width: width, height: height)
+        if KeyedScenes.all.count > 8 {
+            androidLog("\(KeyedScenes.all.count) scenes by key are alive; each lives until IsomerScenes.forget(key)")
         }
         androidLog("scene \(key) \(width)x\(height)")
     }
@@ -694,7 +666,7 @@ package func nativeSceneStart(key: String, host: any AndroidHost, width: Double,
 /// The system's back in the scene `key`: true when its navigation took it.
 @ExportedFunction
 package func nativeSceneBack(key: String) -> Bool {
-    guard let scene = androidScenes[key] else { return false }
+    guard let scene = KeyedScenes.scene(key) else { return false }
     return Runtime.run(in: scene.root) { scene.root.handleBackButton() }
 }
 
@@ -703,7 +675,7 @@ package func nativeSceneBack(key: String) -> Bool {
 /// tasks keep running in the background, as an app's do.
 @ExportedFunction
 package func nativeSceneSetScenePhase(key: String, phase: String) {
-    guard let scene = androidScenes[key] else { return }
+    guard let scene = KeyedScenes.scene(key) else { return }
     Runtime.run(in: scene.root) {
         switch phase {
         case "background": scene.root.setScenePhase(.background)
@@ -713,12 +685,12 @@ package func nativeSceneSetScenePhase(key: String, phase: String) {
     }
 }
 
-/// Ends the scene `key`: its root goes, with its state. Shown again, it
-/// starts anew.
+/// Ends the scene `key`: its root goes, with its state (nothing keeps it:
+/// KeyedScenes.forget). Shown again, it starts anew.
 @ExportedFunction
 package func nativeSceneForget(key: String) {
-    guard let scene = androidScenes.removeValue(forKey: key) else { return }
-    Runtime.run(in: scene.root) { scene.root.setScenePhase(.background) }
+    guard KeyedScenes.forget(key) != nil else { return }
+    androidSceneStates.removeValue(forKey: key)
     androidLog("scene \(key) forgotten")
 }
 
