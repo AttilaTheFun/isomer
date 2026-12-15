@@ -54,7 +54,8 @@ struct Builder {
         let directory = project(subject)
         let places: [String] = switch subject.framework {
         case .flutter: ["\(directory)/assets/contacts.sqlite"]
-        case .reactNative: ["\(directory)/android/app/src/main/assets/custom/contacts.sqlite", "\(directory)/ios/contacts.sqlite"]
+        // (On iOS the BenchHost pod's ContactsData subspec bundles it.)
+        case .reactNative: ["\(directory)/android/app/src/main/assets/custom/contacts.sqlite"]
         case .valdi, .isomer: []
         }
         for place in places {

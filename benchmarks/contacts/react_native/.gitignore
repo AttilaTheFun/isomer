@@ -76,4 +76,3 @@ yarn-error.log
 
 # The canned database, copied in by //tools/bench before a build (contacts/data).
 /android/app/src/main/assets/custom/contacts.sqlite
-/ios/contacts.sqlite
