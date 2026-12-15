@@ -276,6 +276,13 @@ package func isoOpenURL(url: String) {
     Runtime.shared.openURL(external: url)
 }
 
+/// The device was shaken (shake.js, listening while a view has the Isomer
+/// module's `.onShake`).
+@ExportedFunction
+package func isoShake() {
+    Runtime.shared.deviceShaken()
+}
+
 /// The system's back, from a head elsewhere (a session's `back`: Android's
 /// gesture): the app's navigation pops, if it can.
 @ExportedFunction
