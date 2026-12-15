@@ -150,6 +150,7 @@ own changes, and this page gathers them.
   ignores a consumer's library evolution, treat-warnings-as-errors and
   interface features, as Isomer's own packages do: a REPO.bazel patched into
   WasmKit's repository for them can go.
+
 ## From 0.68 to 0.69
 
 - **`rs_swift_library` takes the caller's `rust_library`** (the rule from
