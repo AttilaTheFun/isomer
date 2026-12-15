@@ -1051,6 +1051,10 @@ package final class FlatTreeEncoder {
             out.tap = id
             out.feedback = Int32(node.pressFeedback.rawValue)
             if node.tapCount > 1 { out.params = (out.params ?? []) + [("tapCount", String(node.tapCount))] }
+            // `.contentShape`: on the tap's node, or on its label below it.
+            if let shape = node.contentShape ?? contentShape(under: node) {
+                out.params = (out.params ?? []) + [("contentShape", shape)]
+            }
         }
         // `.dropDestination`: the host takes the drop, stores the files and
         // sends their paths ("over:1" / "over:0" while a drag hovers).
@@ -2051,4 +2055,16 @@ private func _visitNode<S: _WireSink & ~Copyable>(_ node: borrowing FlatNode, ch
     if let scale = node.scale { sink.fixed64(48, scale.bitPattern) }
     if let drag = node.drag { sink.string(49, drag) }
     if let key = node.key { sink.string(50, key) }
+}
+
+/// `.contentShape` set on a tap's label (`Button { } label: { … .contentShape(Circle()) }`):
+/// the first one down the tap node's single-child wrappers, stopping at
+/// another tap, whose shape is its own.
+func contentShape(under node: RenderNode) -> String? {
+    var current = node.children.count == 1 ? node.children.first : nil
+    while let n = current, n.tapAction == nil {
+        if let shape = n.contentShape { return shape }
+        current = n.children.count == 1 ? n.children.first : nil
+    }
+    return nil
 }
