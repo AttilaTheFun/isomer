@@ -95,6 +95,9 @@ export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
   onRender(): void {
     const card = detail(this.viewModel.id);
     <view backgroundColor="white" width="100%" height="100%" padding={20} flexDirection="column">
+      <view accessibilityId="back" paddingTop={8} paddingBottom={8} marginBottom={8} onTap={() => this.navigationController.pop()}>
+        <label value="Back" font={systemFont(17)} color="#5957D6" />
+      </view>
       <label accessibilityId="detail-name" value={card.name} font={systemBoldFont(28)} marginBottom={12} />
       <label value={card.phone} />
       <label value={card.email} />

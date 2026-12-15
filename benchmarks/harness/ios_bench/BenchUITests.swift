@@ -90,9 +90,11 @@ final class BenchUITests: XCTestCase {
         for _ in 0..<10 {
             row.tap()
             Thread.sleep(forTimeInterval: 1.2)
-            // Back: the navigation bar's back button, or the edge swipe.
+            // Back: the navigation bar's back button, else the page's own
+            // Back (a framework that draws its own bar), else the edge swipe.
             let back = app.navigationBars.buttons.firstMatch
-            if back.exists { back.tap() } else {
+            let ownBack = app.descendants(matching: .any)["Back"].firstMatch
+            if back.exists { back.tap() } else if ownBack.exists { ownBack.tap() } else {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
                     .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
             }
@@ -108,6 +110,8 @@ final class BenchUITests: XCTestCase {
         let search = app.textFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
+        // The field takes focus as the framework handles the tap.
+        Thread.sleep(forTimeInterval: 1)
         var typed = 0
         for query in ["ma", "lee", "sar"] {
             for character in query {
