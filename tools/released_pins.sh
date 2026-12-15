@@ -99,5 +99,11 @@ if [ "$frameworks_version" != "$isomer_version" ]; then
   echo "frameworks/module/MODULE.bazel: its version must be isomer's ($isomer_version), not $frameworks_version" >&2
   status=1
 fi
+# isomer depends on it (its platform constraint) at that same version.
+frameworks_pin=$(sed -n 's/^bazel_dep(name = "isomer_frameworks", version = "\([^"]*\)".*/\1/p' MODULE.bazel)
+if [ "$frameworks_pin" != "$isomer_version" ]; then
+  echo "MODULE.bazel: its isomer_frameworks dependency must be isomer's version ($isomer_version), not $frameworks_pin" >&2
+  status=1
+fi
 [ "$status" = 0 ] && echo "Every dependency is pinned to a released version."
 exit "$status"
