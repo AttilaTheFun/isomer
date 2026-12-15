@@ -25,8 +25,8 @@ struct Report {
         for platform in Platform.allCases {
             guard let results = try? load(platform) else { continue }
             table += "### \(platform == .android ? "Android" : "iOS") (\(results.device), \(results.date.prefix(10)))\n\n"
-            table += "| App | Framework | Size | Startup | Tap | Scroll | Open | Back | Search |\n"
-            table += "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n"
+            table += "| App | Framework | Size | Download | Startup | Tap | Scroll | Open | Back | Search |\n"
+            table += "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n"
             for app in AppName.allCases {
                 for framework in Framework.allCases {
                     let subject = Subject(app: app, framework: framework)
@@ -34,7 +34,7 @@ struct Report {
                     let scroll = m.scrollJank.map {
                         platform == .android ? String(format: "%.1f%% janky", $0 * 100) : String(format: "%.1f ms/s", $0)
                     } ?? ""
-                    table += "| \(app.rawValue) | \(framework.title) | \(megabytes(m.sizeBytes)) | \(ms(m.startupMs)) | \(ms(m.tapMs)) | \(scroll) | \(ms(m.openMs)) | \(ms(m.backMs)) | \(ms(m.searchMs)) |\n"
+                    table += "| \(app.rawValue) | \(framework.title) | \(megabytes(m.sizeBytes)) | \(megabytes(m.downloadBytes)) | \(ms(m.startupMs)) | \(ms(m.tapMs)) | \(scroll) | \(ms(m.openMs)) | \(ms(m.backMs)) | \(ms(m.searchMs)) |\n"
                 }
             }
             table += "\n"

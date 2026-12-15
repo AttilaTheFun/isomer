@@ -56,7 +56,8 @@ struct BenchCommand: ParsableCommand {
                         ? try IOSBench.signedBuild(in: try signedFolder(), bundleID: subject.identifier)
                         : try builder.build(subject, for: platform)
                     measurement.sizeBytes = fileSize(artifact)
-                    log("\(subject.label): \(measurement.sizeBytes ?? 0) bytes")
+                    measurement.downloadBytes = compressedSize(artifact)
+                    log("\(subject.label): \(measurement.sizeBytes ?? 0) bytes, \(measurement.downloadBytes ?? 0) gzipped")
                     if !sizeOnly {
                         switch platform {
                         case .android:

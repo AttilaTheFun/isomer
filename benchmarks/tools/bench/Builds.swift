@@ -206,3 +206,9 @@ struct Builder {
 func fileSize(_ path: String) -> Int? {
     (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue
 }
+
+/// A file's size gzip -9'd.
+func compressedSize(_ path: String) -> Int? {
+    let output = try? run(["sh", "-c", "gzip -9 -c \"$0\" | wc -c", path])
+    return output.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+}

@@ -46,6 +46,10 @@ struct Subject: Hashable {
 /// Medians and the spread of what one subject measured on one platform.
 struct Measurement: Codable {
     var sizeBytes: Int?
+    /// The same file gzip -9'd: what a download carries, whether or not the
+    /// package stores its native libraries compressed (Android's
+    /// uncompressed .so files make APKs differ more on disk than on the wire).
+    var downloadBytes: Int?
     var startupMs: [Double] = []
     var tapMs: [Double] = []
     var openMs: [Double] = []

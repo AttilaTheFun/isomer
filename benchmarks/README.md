@@ -50,7 +50,7 @@ framework's own way of getting a change to the screen is inside the number.
 
 | Metric | Android (an instrumentation on the phone, `harness/android_bench`) | iOS (XCUITest, `harness/ios_bench`) |
 | --- | --- | --- |
-| **App size** | the release APK for arm64-v8a | the release .ipa for arm64, and its .app |
+| **App size** | the release APK for arm64-v8a, and gzip -9'd (Download: frameworks differ in whether the APK stores native libraries compressed) | the release .ipa for arm64, and gzip -9'd |
 | **Startup** | cold start (`am force-stop`, `am start -W`): to the first content (the host's `reportFullyDrawn`), 10 runs | `XCTApplicationLaunchMetric` to the first content, 10 runs |
 | **Tap** | the counter's button tapped 20 times: touch-up → first frame after the new count | the same, from the host's touch-up |
 | **Scroll** | the contacts list flung 10 times: frames presented for the app's buffer layer (`dumpsys SurfaceFlinger --latency`), the share over 1.5 refresh intervals | `XCTHitchMetric` over the same flings (iOS 26 and later; before, UIKit's scrolling signposts, which a framework without a UIScrollView doesn't send) |
