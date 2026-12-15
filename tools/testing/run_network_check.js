@@ -1,7 +1,7 @@
 // run_network_check.js <site directory> — Foundation's networking on the web
 // end to end: URLSession in a page, over the page's fetch and WebSocket
 // (wasm/libraries/swift_ui/runtime/network.js), through the network probe
-// (examples/web/network_probe_web_application). Serves the probe's site from
+// (examples/isomer/web/network_probe_web_application). Serves the probe's site from
 // network_server.js, whose HTTP and WebSocket endpoints the probe checks
 // against at the page's own origin, loads it in headless Chrome with a fresh
 // profile, waits for the probe's "done" line, and prints what it reported;

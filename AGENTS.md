@@ -7,7 +7,7 @@ update this file.
 ## The name
 
 The repository's icon is the Storybook's (the owner, 2026-11-18): `.github/Storybook.icon`, a copy of
-examples/storybook/artwork/storybook_icon/Storybook.icon (Icon Composer), rendered to
+examples/isomer/storybook/artwork/storybook_icon/Storybook.icon (Icon Composer), rendered to
 `.github/icon.png`, which Reviews shows beside each release (`ictool .github/Storybook.icon --export-image --output-file
 .github/icon.png --platform iOS --rendition Default --width 512 --height 512
 --scale 1`; `ictool` is in Xcode's Icon Composer.app): repositories' icons
@@ -39,15 +39,15 @@ management. The repo is ONE Bazel module, `isomer`, plus the examples:
 | Directory | Module | What |
 | --- | --- | --- |
 | `.` | `isomer` | everything below |
-| `swift_ffi/` | (isomer) | the Swift <-> Kotlin/JavaScript/C bridge generator: macros, analyzer, generator, rules, runtimes. Labels `//swift_ffi/...` (`@isomer//swift_ffi/...` from outside). Its own examples are `swift_ffi/examples`; docs in `docs/swift_ffi/`. Every BUILD file under it carries `package(features = [swift.enable_v6, treat_warnings_as_errors, ...])` — what its REPO.bazel said when it was a repo; keep that on new packages there |
+| `swift_ffi/` | (isomer) | the Swift <-> Kotlin/JavaScript/C bridge generator: macros, analyzer, generator, rules, runtimes. Labels `//swift_ffi/...` (`@isomer//swift_ffi/...` from outside). Its examples are the examples module's `//swift_ffi/...` (examples/swift_ffi, by host language); docs in `docs/swift_ffi/`. Every BUILD file under it carries `package(features = [swift.enable_v6, treat_warnings_as_errors, ...])` — what its REPO.bazel said when it was a repo; keep that on new packages there |
 | `core_graphics/`, `foundation/` | (isomer) | Isomer's `CoreGraphics` for Linux and Windows, and Foundation's build settings and tests: Isomer's `Foundation`, and Android's and the web's CoreGraphics and Combine, are in Isomer's Swift SDKs since 0.56 (AttilaTheFun/isomer_hermetic_toolchains; see "Apple's frameworks off Apple") |
 | `frameworks/` | (isomer) | the other Apple frameworks SwiftUI's interface names, off Apple: `CoreTransferable`, `UniformTypeIdentifiers`, `PhotosUI`, `OSLog` (`Logger`: logcat on Android, standard error elsewhere; `@isomer//:os_log`, and in each platform's SDK group), `Combine` (since 0.42: Isomer's own, beneath Foundation). Not UIKit or Dispatch (see "Apple's frameworks off Apple") |
 | `metal/` | (isomer) | Isomer's `Metal` (`//metal/metal`), IsomerMetal (`//metal/isomer_metal`: the MSL→WGSL translator, the backend interface), the web backend (`//metal/web`, `//metal/runtime`) |
 | `swift_gpu/` | (isomer) | the GPU abstraction (`//swift_gpu/{core,metal,apple,android,wasm,linux,windows}`) |
-| `swift_map/` | (isomer) | the OpenStreetMap renderer (`//swift_map/swift_map/{core,renderer}`, platform libraries under `//swift_map/<platform>/libraries/...`, its example apps and their small tools) |
+| `swift_map/` | (isomer) | the OpenStreetMap renderer (`//swift_map/swift_map/{core,renderer}`, platform libraries under `//swift_map/<platform>/libraries/...` and their small tools; its example apps are the examples module's `//swift_map/...`) |
 | `apple/module/` | `isomer_apple` | the iPhone's and the Mac's apps, a module of its own since 0.58 (docs/platform_modules.md): rules_apple 5.3.1.applecross.7, rules_applecross, apple_support 2.11.0, and isomer_application's `IOS` and `MACOS` (`@isomer_apple//:defs.bzl`; isomer_application is isomer's `@isomer//tools/application:defs.bzl`, taking platforms as values since 0.59). Released with isomer at its version, as isomer_android_maven is; the examples take it by `local_path_override` |
 | `android/module/` | `isomer_android` | Android's macros and rules, a module of its own since 0.59 (docs/platform_modules.md): rules_android, rules_kotlin, rules_java, hermetic_android_toolchains; `@isomer_android//:defs.bzl` (`isomer_android_app` and its family, `apk_install_run`, isomer_application's `ANDROID`), `//swift_ffi:kt_swift_library.bzl` and swift_ffi's Kotlin runtime, and the Kotlin targets of android/libraries (`//swift_ui:compose_compiler_plugin`, `:isomer_platform`, `//wasm_view:wasm_engine_bindings`, `:engine_native`). Android's Swift libraries stay isomer's. Released with isomer at its version; isomer's own builds and the examples take it by `local_path_override` |
-| `examples/` | `isomer_examples` | Isomer's applications: the Storybook (`examples/storybook`, its apps `examples/<platform>/storybook_<platform>_application`), and the example apps and probes. A module of its own: it consumes isomer the way an outside application does. |
+| `examples/` | `examples` | Every example, as `@examples//<library>/…`: Isomer's (`//isomer/<platform>/…`: the Storybook, `examples/isomer/storybook`, its apps `//isomer/<platform>/storybook_<platform>_application`, and the example apps and probes), swift_ffi's (`//swift_ffi/{shared,kotlin,swift,c,typescript,rust}`) and swift_map's (`//swift_map/…`). A module of its own: it consumes isomer the way an outside application does (`local_path_override` on the root). |
 
 Layering still points one way: CoreGraphics < Foundation < swift_ffi <
 Metal < swift_gpu < swift_map < the SwiftUI libraries < the Isomer module;
@@ -127,7 +127,7 @@ Things the fold taught:
   package only: Bazel takes it through rules_swift_package_manager as
   `@swiftpkg_swift_sql//:SwiftSQL`. Isomer's root has no SQLite
   dependency; the examples list swift_sql in their Package.swift and
-  check SQLite's WASI builds under WasmKit (examples' //tests/sqlite_wasi);
+  check SQLite's WASI builds under WasmKit (examples' //isomer/tests/sqlite_wasi);
   `@isomer//:sqlite` is gone.
 - swift_ffi's gazelle setup (`//:update_build_files`) was dropped in the fold.
 - **isomer's `swift` extension use is dev-only.** rules_swift takes that
@@ -335,7 +335,7 @@ its own asset.
   swift_gpu), so every GPU backend looks and feels the same. The only native bridges there are
   app-authored representables and the invisible IME-capture text input.
 
-**The Storybook** (examples/storybook/, the examples' `//storybook`, since
+**The Storybook** (examples/isomer/storybook/, the examples' `//storybook`, since
 0.38; in isomer's root until 0.39): every
 SwiftUI API Isomer implements, a story each (stories/<Area>.swift), its
 page the story's code, what the API does and the code running. A story's
@@ -356,7 +356,7 @@ these, to save its time, and builds Linux and Windows without running them;
 proof.py still pictures Linux with OpenGL and Windows with DirectX when
 tools/ci/proof.sh's PROOF_PLATFORMS names them): every story. On the iPhone the
 Storybook is also compiled against Isomer's frameworks
-(examples/apple/storybook_isomer_ios_application: a test, not released)
+(examples/isomer/apple/storybook_isomer_ios_application: a test, not released)
 and every story is held to Apple's SwiftUI's same screen
 (review-ios-storybook-isomer: a reference, a diff and changed pixels each,
 and Reviews' parity): they should match, and a difference is Isomer's (it
@@ -504,7 +504,7 @@ Alphas of the same names; the Mac's disk image too), then
 (tools/ci/release_extras.sh) the iPhone app for the simulator (built on a
 Mac, `release-apple`), beside the proposal's proof.zip and
 isomer-site.tar.gz (the web Storybook,
-//web/storybook_web_application:isomer_site), attached to the draft for
+//isomer/web/storybook_web_application:isomer_site), attached to the draft for
 pages.yml. A proposal's draft carries its Alphas the same way (alpha's
 attach_release.sh). The Mac icon's dark appearance is read on Linux
 (tools/ci/check_mac_icons.sh), and pages.yml, pins.yml and the proof-diff
@@ -737,21 +737,21 @@ examples' other apps share com.LoganShire.IsomerExamples.
 
 ```sh
 # Apple
-bazel build //examples/apple/storybook_macos_application/...
-bazel run //examples/apple/storybook_ios_application:storybook_ios_application_project  # Xcode proj
+bazel build //isomer/apple/storybook_macos_application/...
+bazel run //isomer/apple/storybook_ios_application:storybook_ios_application_project  # Xcode proj
 
 # Android — builds APK, boots the hermetic emulator, installs, launches.
 # Compose is the ONLY supported Android renderer. The Android axis is delivery,
 # not renderer: [full|partial] x [compiled|wasm] (SwiftUI linked as native
 # Swift, vs shipped as an in-process wasm bundle). SwiftGPU still works as a
 # library (--es renderer openGL) but is not an endorsed Android app path.
-bazel run //examples/android/storybook_android_application
+bazel run //isomer/android/storybook_android_application
 
 # Web (wasm) — serves via hermetic Python; DOMRenderer,
 # …example_full_webgpu_web_application is the SwiftGPU-drawn twin.
-bazel run //examples/web/storybook_web_application
+bazel run //isomer/web/storybook_web_application
 # Electron desktop wrapper (…webgpu_electron… = SwiftGPU-drawn twin)
-bazel run //examples/electron/example_full_react_electron_application
+bazel run //isomer/electron/example_full_react_electron_application
 
 # Partial (Level 3 embed) variants exist for android/web/electron:
 # android: example_partial_{compiled,wasm}_…; web/electron:
@@ -781,7 +781,7 @@ acceptable.
 - **Every platform's tests on GitHub's runners (2026-11-15).** Each
   platform is built where its tools run (tools/ci/container_build.sh with
   ISOMER_PLATFORMS) and its Storybook tested there or on a runner of its
-  own, on its test stories (examples/tests/platforms/stories.bzl), each
+  own, on its test stories (examples/isomer/tests/platforms/stories.bzl), each
   picture checked for having drawn and kept as the run's `platform-tests-*`
   artifacts:
   - the web and Linux, in the project's image (ghcr.io/attilathefun/visor-agent,
@@ -789,7 +789,7 @@ acceptable.
     for Testing for linux-arm64, MODULE.bazel;
     //tools/testing/browser_check), Linux under Xvfb with Mesa's llvmpipe
     (the host's ISO_SHOT frame dumps; built, run by hand), the GL backend's
-    checks on Mesa's EGL, and the core's tests (`//tests/platforms:all` in
+    checks on Mesa's EGL, and the core's tests (`//isomer/tests/platforms:all` in
     the examples);
   - Android, built in Swift's image on GitHub's x86_64 Ubuntu (Google's SDK
     and NDK tools and the hermetic JDK for Linux are x86_64, and GitHub's
@@ -890,11 +890,11 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   macOS 15 (WasmKit's Synchronization): so, since WAMR went, WasmView and
   every app that hosts reactors (the examples' wasm cells raised with it). `ISO_WASMKIT_TRACE=1` prints each guest
   thread's instance and each swift_ffi import with the thread it came on.
-  The engine tests (examples //tests/wasm_engines) run it beside JSC and
+  The engine tests (examples //isomer/tests/wasm_engines) run it beside JSC and
   WasmEdge.
 - **WASI commands**: the checks built for wasm (//foundation/tests,
   //frameworks/*/tests, the Metal translator's, the examples'
-  //tests/sqlite_wasi) run in headless Chrome (0.51):
+  //isomer/tests/sqlite_wasi) run in headless Chrome (0.51):
   //tools/wasm/wasi_run_browser runs a command module in a page's worker,
   by the browser's own engine, over the web's own WASI files
   (runtime/file_system.js: /tmp in memory, so `--map-dir=/tmp::<dir>` is
@@ -936,8 +936,8 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   A threaded reactor still names its
   memory flags itself; examples' tap_counter_threads_release.wasm,
   network_probe_threads.wasm and example_full_threads.wasm are the test
-  cells, the examples' //tests/sqlite_wasi:sqlite_file_threads_test and
-  //tests/wasm_engines:wasmkit_threads_test (the Mac and Linux, in CI's
+  cells, the examples' //isomer/tests/sqlite_wasi:sqlite_file_threads_test and
+  //isomer/tests/wasm_engines:wasmkit_threads_test (the Mac and Linux, in CI's
   container) their tests, with wasm_engine_tests' threaded cases on the Mac.
 - **The guest's threads.** In a threaded reactor swift_ffi's executor is
   the main actor's only: the platform's default executor, the SDK's pool of
@@ -984,7 +984,7 @@ compiled natively (its imports are the host's callbacks,
 apple/libraries/native_runtime/iso_hot_native.h); the host app registers
 `NativeFeatureRuntime` (the wasm engine seam over the C exports) and shows
 `WasmView(provider: CompiledFeatureProvider())`, so WasmView runs it as it
-runs a reactor. examples/apple/tap_counter_compiled_isomer_ios_application is
+runs a reactor. examples/isomer/apple/tap_counter_compiled_isomer_ios_application is
 the example (simulator: `--ios_multi_cpus=sim_arm64`); Visor's whole
 client was built so until 2026-11-04 (visor_isomer_compiled_ios). The
 features are iOS 16: SwiftUI, Observation and Synchronization are Isomer's
@@ -1138,7 +1138,7 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
     one URLSession. Before, the Android Swift SDK's own FoundationNetworking
     (corelibs') was found, and once Isomer's Foundation had NSObject
     (0.39.3) its URLSession loaded beside Isomer's: ambiguous (the examples'
-    //tests/foundation_networking checks it). The SDK's
+    //isomer/tests/foundation_networking checks it). The SDK's
     FoundationInternationalization is still importable on Android.
     rules_swift_package_manager keeps the LAST configure_package per
     package and visits the root module first: a dependency's tag beats the
@@ -1205,12 +1205,12 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
     no WAL or mmap, and is thread-safe in a threaded reactor. A database in
     Application Support persists on every host: the web's files above, the
     app container under WasmKit, the files directory on Android.
-    The examples' //tests/sqlite_wasi:sqlite_file_test runs it in
+    The examples' //isomer/tests/sqlite_wasi:sqlite_file_test runs it in
     headless Chrome (//tools/wasm/wasi_run_browser), and
     :sqlite_file_threads_test under WasmKit (//tools/wasm/wasi_run) the
     threaded build with WASI Threads (it compiles SQLite with THREADSAFE=1,
     the single-threaded one with 0);
-    examples/web/files_probe_web_application checks it in Chrome across
+    examples/isomer/web/files_probe_web_application checks it in Chrome across
     reloads (tools/testing/run_files_check.js, whose window is tall enough
     for the probe's whole report: its list draws only the rows on screen).
   - **PlatformServices** (shared/platform_services) keeps the keychain,
@@ -1261,7 +1261,7 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
     pings, closes); its WasmView injects the same into a reactor
     (WasmNetworkHosts.kt). isomer_android_app's manifest asks for INTERNET
     (`uses_cleartext_traffic` for plain http). The probes:
-    `bazel run //android/network_probe_android_application:network_check
+    `bazel run //isomer/android/network_probe_android_application:network_check
     -- --serial emulator-5554` (and `:network_check_wasm`) in the examples,
     two launches each (files and `@AppStorage` kept between them). //foundation/tests:
     foundation_test runs URLSession over fake transports under WasmKit;
@@ -1569,7 +1569,7 @@ an app built with `--config=cli` dials when launched without ISO_DRIVER (an
 Android emulator's as 10.0.2.2), retrying until it's there, under its
 platform's name: several at once with `--app ios,android,web` or `--all`
 (drive/serving/IsomerDriving.swift). In the examples: `bazel run
-//apple/storybook_ios_application --config=cli` (and the Android and web
+//isomer/apple/storybook_ios_application --config=cli` (and the Android and web
 Storybooks the same way), then `bazel run //xplat/iso -- tap Tap`. Isomer's
 driver scrolls what it uses into sight first (Runtime.reveal), as the Apple
 one does. The same SwiftUI
@@ -1597,31 +1597,31 @@ emulator or desktop browser.
     or `--virtual-time-budget` harnesses, which are unreliable against React 18.
     The DOM renderer exposes committed smoke hooks: `data-tap` ids on tappables,
     `window.__isoSendEvent`, `window.__isoLastTree`. Serve the site first
-    (`bazel run //examples/web/<app> -- --no-open`, defaults to :8080), then
+    (`bazel run //isomer/web/<app> -- --no-open`, defaults to :8080), then
     point cdp.py at `http://localhost:8080/`.
   - **App files** (FileManager on the web, kept in IndexedDB):
     `bazel test //tests/web_files:file_system_test` drives the WASI layer in
     the hermetic Node; `node tools/testing/run_files_check.js <site dir>`
-    runs examples/web/files_probe_web_application across reloads in
+    runs examples/isomer/web/files_probe_web_application across reloads in
     headless Chrome (its own server and profile, both stopped at the end;
     see the probe's BUILD.bazel).
   - **Networking** (URLSession over fetch and WebSocket):
     `bazel test //tests/web_network:network_test` drives runtime/network.js
     in the hermetic Node; `node tools/testing/run_network_check.js <site
-    dir>` serves examples/web/network_probe_web_application from
+    dir>` serves examples/isomer/web/network_probe_web_application from
     tools/testing/network_server.js (HTTP and WebSocket endpoints, Node's
     standard library only) and runs the probe's URLSession checks in
     headless Chrome, then one offline.
   - **Electron** — the same wasm build in Electron's Chromium, screenshotted
-    headlessly via a `ISO_SCREENSHOT` hook in `examples/electron/main.js`:
+    headlessly via a `ISO_SCREENSHOT` hook in `examples/isomer/electron/main.js`:
     `ISO_SCREENSHOT=/abs/out.png [ISO_SCREENSHOT_DELAY=7000] [ISO_RENDERER=dom]
-    bazel run //examples/electron/<app>` loads the site in a hidden window,
+    bazel run //isomer/electron/<app>` loads the site in a hidden window,
     waits for the wasm to render, writes the PNG, and quits. Good for a true
     end-to-end visual check of the packaged site (main.js serves it from the
     `isomer://app/` scheme, a stable origin, so IndexedDB and localStorage
     last across launches, exactly like the shipped desktop app).
   - **iOS Safari** (safe areas, the soft keyboard, Home Screen web apps):
-    `examples/tests/safari_probe` is an XCUITest that drives Safari in the
+    `examples/isomer/tests/safari_probe` is an XCUITest that drives Safari in the
     booted simulator from a command file (open/tap/type/shot; see
     SafariDriver.swift). Serve the site with no-store caching — a Home
     Screen web app holds on to old modules otherwise. Stop it with `quit`:

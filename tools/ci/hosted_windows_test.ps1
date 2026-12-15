@@ -18,7 +18,7 @@ $root = Resolve-Path (Join-Path $PSScriptRoot "../..")
 $App = (Resolve-Path $App).Path
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
-$stories = Select-String -Path (Join-Path $root "examples/tests/platforms/stories.bzl") -Pattern '^\s*"([a-z]+\.[a-z]+)",$' |
+$stories = Select-String -Path (Join-Path $root "examples/isomer/tests/platforms/stories.bzl") -Pattern '^\s*"([a-z]+\.[a-z]+)",$' |
     ForEach-Object { $_.Matches[0].Groups[1].Value }
 if (-not $stories) { throw "hosted_windows_test: no stories" }
 

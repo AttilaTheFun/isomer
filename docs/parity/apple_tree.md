@@ -1,7 +1,7 @@
 # The iPhone Storybook on Isomer against Apple's SwiftUI
 
 The proof's `tests/parity-ios` item builds the iPhone Storybook twice: against
-Apple's SwiftUI, and against Isomer's (`examples/apple/storybook_isomer_ios_application`,
+Apple's SwiftUI, and against Isomer's (`examples/isomer/apple/storybook_isomer_ios_application`,
 the guest's tree drawn by apple/libraries/swift_ui_tree with Apple's views). Every story's
 two pictures should be the same, pixel for pixel (the owner, 2026-11-13). A story that
 differs is Isomer's: a param the encoder drops, or the tree renderer ignores, or a

@@ -353,37 +353,23 @@ chrome_archive(
 # Isomer's choosing (pinned from here, it collided with a host's own:
 # "Multiple non-root modules specify different versions for
 # 'npm_typescript'"). What uses them is isomer's own: the web runtime's
-# tests in the hermetic Node (tests/web_files, tests/web_network), and
-# swift_ffi's web example, whose TypeScript checks the generated
-# declarations.
+# tests in the hermetic Node (tests/web_files, tests/web_network) and
+# Metal's web checks. No TypeScript: swift_ffi's web example, whose
+# TypeScript checks the generated declarations, is the examples module's
+# //swift_ffi/typescript, and brings its own.
 bazel_dep(name = "aspect_rules_js", version = "3.2.2", dev_dependency = True)
-bazel_dep(name = "aspect_rules_ts", version = "3.8.11", dev_dependency = True)
 bazel_dep(name = "rules_nodejs", version = "6.7.5", dev_dependency = True)
 
-# The tsc that ts_project runs (@npm_typescript), for that example. The
-# version is given here rather than read from a package.json: nothing in the
-# module uses npm packages.
-rules_ts_ext = use_extension("@aspect_rules_ts//ts:extensions.bzl", "ext", dev_dependency = True)
-rules_ts_ext.deps(ts_version = "5.8.3")
-use_repo(rules_ts_ext, "npm_typescript")
-
-# Rust (dev-only: swift_ffi's rs_dependent_library example cells; consumers
-# who want Rust bindings add rules_rust themselves and load
-# //swift_ffi/rules:rs.bzl).
-bazel_dep(name = "rules_rust", version = "0.71.3", dev_dependency = True)
-
-rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
-rust.toolchain(edition = "2021")
-use_repo(rust, "rust_toolchains")
-
-register_toolchains("@rust_toolchains//:all", dev_dependency = True)
+# Rust: none here. swift_ffi's rs_swift_library takes the caller's
+# rules_rust `rust_library` (its example is the examples module's
+# //swift_ffi/rust).
 
 # --- SQLite (swift_sql) ------------------------------------------------------
 # An app's SQLite is swift_sql's (AttilaTheFun/swift_sql, public: the C
 # API as CSwiftSQL, the Swift layer SwiftSQL), a Swift package an app takes
 # through rules_swift_package_manager; it left isomer at 0.34. The
 # examples consume it, and check SQLite's WebAssembly builds in headless
-# Chrome (examples' //tests/sqlite_wasi, through //tools/wasm/wasi_run_browser;
+# Chrome (examples' //isomer/tests/sqlite_wasi, through //tools/wasm/wasi_run_browser;
 # the threaded one under WasmKit's //tools/wasm/wasi_run). C compiled for wasm
 # needs the rules_swift patch above (the SDK's clang resource directory).
 
@@ -745,7 +731,7 @@ use_repo(
 # The prebuilt macOS arm64 C-API SDK for the pluggable-engine experiment
 # (//shared/wasm_host:wasmedge_runtime). It conforms to the same WasmRuntime
 # seam as WasmKit and JSC; the engine conformance suite
-# (examples' //tests/wasm_engines) drives all of them through the real reactor. A static
+# (examples' //isomer/tests/wasm_engines) drives all of them through the real reactor. A static
 # lib, so tests link hermetically. Never referenced by shipping targets.
 engine_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 engine_archive(

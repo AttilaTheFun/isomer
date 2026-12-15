@@ -2,7 +2,7 @@
 
 The examples are the repo's living integration tests *and* the template for
 how a consumer should lay out their own project. One annotated
-`swift_library` — [`//swift_ffi/examples/shared/greeter`](../../swift_ffi/examples/shared/greeter) —
+`swift_library` — [`@examples//swift_ffi/shared`](../../examples/swift_ffi/shared) —
 exercises the full bridge surface (functions, structs, interfaces in both
 directions, `throws`, `async`, bytes) and is delivered **unchanged** by every
 cell in a platform × mode matrix.
@@ -21,7 +21,12 @@ cell in a platform × mode matrix.
 
 ## The matrix
 
-Cells are named `//swift_ffi/examples/<platform>/example_<platform>_<mode>_application`.
+The cells are in the examples module (examples/, `@examples`), by their
+host's language: `//swift_ffi/kotlin` (Android), `//swift_ffi/swift/ios`,
+`//swift_ffi/c/linux` and `//swift_ffi/c/windows` (with the C host they
+share, `//swift_ffi/c/host`), `//swift_ffi/typescript` (the web) and
+`//swift_ffi/rust`; `//swift_ffi/swift/host` is the Swift host of the wasm
+reactor. `cd examples` to build them.
 
 | Platform | `compiled` | `wasm` | wasm engine |
 | --- | :---: | :---: | --- |
@@ -40,17 +45,17 @@ linux on Linux, android/ios on a Mac — while web runs from any host:
 
 ```sh
 # Linux (from a Linux host / WSL):
-bazel run //swift_ffi/examples/linux/example_linux_compiled_application
+bazel run //swift_ffi/c/linux
 
 # Windows (from a Windows host):
-bazel run //swift_ffi/examples/windows/example_windows_compiled_application
+bazel run //swift_ffi/c/windows
 
 # Web (from any host):
-bazel run //swift_ffi/examples/web/example_web_wasm_application
+bazel run //swift_ffi/typescript
 
 # Android (macOS/arm64, hermetic emulator) and iOS (Mac, simulator):
-bazel run //swift_ffi/examples/android/example_android_compiled_application
-bazel run //swift_ffi/examples/ios/example_ios_compiled_application
+bazel run //swift_ffi/kotlin
+bazel run //swift_ffi/swift/ios
 ```
 
 ## What each verified cell demonstrates
@@ -73,7 +78,7 @@ bazel run //swift_ffi/examples/ios/example_ios_compiled_application
   library. (Until 0.38 a wasm cell printed the same from a reactor under
   WAMR, with no Swift on the host.)
 
-## Shared building blocks (`examples/shared/`)
+## Shared building blocks (`examples/isomer/shared/`)
 
 - `greeter` — the one annotated `swift_library`, plus its generated C-mode
   glue (`greeter_c`), C header, c-host bindings (for a C host that brings its
@@ -94,5 +99,5 @@ bazel run //swift_ffi/examples/ios/example_ios_compiled_application
   scripting.
 - A change to the generator or a runtime isn't done until the affected cells
   still build — and run, where your host OS allows. On macOS,
-  `bazel build //swift_ffi/examples/...` covers the web, Android, iOS, and shared
-  targets.
+  `cd examples && bazel build //swift_ffi/...` covers the web, Android, iOS,
+  and shared targets.

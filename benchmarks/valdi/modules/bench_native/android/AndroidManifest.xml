@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The native module's provider: it starts before the app's activity and
+     installs the bench host on it (BenchInit.kt). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.isomer.bench.valdi">
+    <application>
+        <provider
+            android:name="dev.isomer.bench.valdi.BenchInit"
+            android:authorities="${applicationId}.benchinit"
+            android:exported="false" />
+    </application>
+</manifest>

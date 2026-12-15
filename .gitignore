@@ -7,6 +7,6 @@ bazel-*
 __pycache__/
 *.pyc
 *.xcodeproj/
-examples/proto_greeter/.build/
+examples/isomer/proto_greeter/.build/
 .bazelrc.user
 /.ci/

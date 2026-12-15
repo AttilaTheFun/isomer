@@ -4,7 +4,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_test")
 # network.js): the HTTP and WebSocket hosts in the hermetic Node, whose fetch
 # and WebSocket are the browser's APIs, against tools/testing's server on a
 # loopback port. The guest's side, URLSession over them in a page, is
-# examples/web/network_probe_web_application with
+# examples/isomer/web/network_probe_web_application with
 # tools/testing/run_network_check.js (headless Chrome, by hand).
 
 # The modules under test beside the test, which imports them as "./…".

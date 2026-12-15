@@ -1,0 +1,11 @@
+# The root ignores every *.xcodeproj/ (rules_xcodeproj's, generated); React
+# Native's and Flutter's iOS apps keep theirs in the tree, as each framework's
+# own build needs them.
+!*/flutter/ios/Runner.xcodeproj/
+!*/react_native/ios/*.xcodeproj/
+xcuserdata/
+# The phone's XCUITest bundle, built by //tools/bench from harness/ios_bench/project.yml
+# (its generated BenchUITests.xcodeproj is ignored as every *.xcodeproj/ is).
+/harness/ios_bench/build/
+# The runner's work: unsigned .ipa files and their wrappings.
+/.ci/

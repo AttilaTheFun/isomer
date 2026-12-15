@@ -1,0 +1,37 @@
+# What Isomer's benchmark apps tell the bench host: BenchSignals.swift (the
+# interface, and `Bench`), compiled into each app's Swift; on iOS with
+# :apple_signals_srcs over BenchHost, on Android with the Kotlin installer
+# (BenchSignalsInstaller.kt, beside host/android's BenchHost.kt).
+exports_files([
+    "BenchSignals.swift",
+    "BenchSignalsInstaller.kt",
+])
+
+filegroup(
+    name = "signals_srcs",
+    srcs = ["BenchSignals.swift"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "android_signals_srcs",
+    srcs = ["BenchSignalsAndroid.swift"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "android_kotlin",
+    srcs = [
+        "BenchSignalsInstaller.kt",
+        "//host/android:BenchHost.kt",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Compiled into the iPhone app's Swift beside BenchSignals.swift (its
+# conformance is to the app module's protocol), with //host/ios:bench_host.
+filegroup(
+    name = "apple_signals_srcs",
+    srcs = ["BenchSignalsApple.swift"],
+    visibility = ["//visibility:public"],
+)

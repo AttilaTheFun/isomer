@@ -96,7 +96,7 @@ build_in_lease() {
     elif [ $# -gt 0 ]; then
         command="cd /work/isomer && bazel build $flags $targets"
     else
-        command="cd /work/isomer && bazel build $flags //linux/... && cd examples && bazel build $flags //linux/..."
+        command="cd /work/isomer && bazel build $flags //linux/... && cd examples && bazel build $flags //isomer/linux/... //swift_map/example_opengl_linux_application //swift_ffi/c/linux"
     fi
     # A fresh copy of the checkout each run (files deleted here go there
     # too), in the container's own /work; every bazel there (a packaging

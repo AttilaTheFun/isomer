@@ -119,6 +119,24 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# AVFoundation: Apple's on Apple platforms, Isomer's audio input elsewhere
+# (frameworks/av_foundation), over the microphone the platform's runtime
+# installs. Not in the SDK groups: an application that records depends on
+# it, and on Android declares the microphone with `microphone = True`
+# (docs/av_foundation.md).
+alias(
+    name = "av_foundation",
+    actual = select({
+        "@platforms//os:macos": ":system_framework",
+        "@platforms//os:ios": ":system_framework",
+        "@platforms//os:tvos": ":system_framework",
+        "@platforms//os:watchos": ":system_framework",
+        "@platforms//os:visionos": ":system_framework",
+        "//conditions:default": "//frameworks/av_foundation",
+    }),
+    visibility = ["//visibility:public"],
+)
+
 alias(
     name = "core_graphics",
     actual = select({

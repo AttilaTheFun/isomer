@@ -1,0 +1,47 @@
+load("@build_bazel_rules_apple//apple:apple.bzl", "local_provisioning_profile")
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_ui_test")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer_signing//:signing.bzl", "TEAM_ID")
+
+# The cross-framework benchmark's XCUITest bundle (BenchUITests.swift),
+# against whichever app BENCH_BUNDLE_ID names, on the simulator. Its test
+# host is nominal (any app of the module): the tests drive the app by bundle
+# id, so another app runs in the same simulator once installed there. On a
+# phone the same file goes through project.yml (xcodebuild build-for-testing,
+# run by Nimbus on its leased iPhone; //tools/bench's IOS.swift).
+#
+#   bazel test -c opt --ios_multi_cpus=sim_arm64 //harness/ios_bench:bench_ui_tests \
+#       --test_env=BENCH_BUNDLE_ID=com.LoganShire.Isomer.Benchmarks.contacts.isomer --test_filter=BenchUITests/testSearch
+
+swift_library(
+    name = "bench_ui_tests_lib",
+    testonly = True,
+    srcs = ["BenchUITests.swift"],
+    module_name = "BenchUITests",
+    tags = ["manual"],
+)
+
+local_provisioning_profile(
+    name = "_xcode_managed_profile",
+    profile_name = "iOS Team Provisioning Profile: *",
+    tags = ["manual"],
+    team_id = TEAM_ID,
+)
+
+ios_ui_test(
+    name = "bench_ui_tests",
+    minimum_os_version = "17.0",
+    # A phone's build is signed with the team's profile; the simulator's
+    # needs none.
+    provisioning_profile = select({
+        "@apple_support//constraints:device": ":_xcode_managed_profile",
+        "//conditions:default": None,
+    }),
+    runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_xctestrun_ordered_runner",
+    tags = ["manual"],
+    test_host = "//tap_counter/isomer:tap_counter_ios",
+    # The contacts app's four tests take five minutes or more on a simulator.
+    timeout = "long",
+    visibility = ["//visibility:public"],
+    deps = [":bench_ui_tests_lib"],
+)

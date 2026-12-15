@@ -28,7 +28,7 @@ The four levels (docs/adoption_levels.md is the user-facing writeup, §G):
   low-level only; no React-component embed; react path skips input wiring by
   design). Bundled per-app via `web_site`/esbuild.
 - Android: ALL Kotlin host code lives in the example app
-  (`examples/android/example_application/kotlin/...`): NativeBridge,
+  (`examples/isomer/android/example_application/kotlin/...`): NativeBridge,
   IsomerView (GL), ComposeRenderer, HostViewManager, UIRenderer,
   MainActivity. Bindings (`SwiftUIBridge`) are generated per-app by
   swift_ffi's `kotlin_swift_library` from the app's Swift deps.
@@ -85,12 +85,12 @@ The four levels (docs/adoption_levels.md is the user-facing writeup, §G):
   platform knobs don't require FFI-surface changes.
 
 ### F. Example apps (separate targets)
-- [x] `examples/shared/embedded_example`: one small shared SwiftUI view (order-status
+- [x] `examples/isomer/shared/embedded_example`: one small shared SwiftUI view (order-status
   card w/ interactions) used by both embed demos.
-- [x] `examples/android/embedded_example_application`: a *normal* Kotlin
+- [x] `examples/isomer/android/embedded_example_application`: a *normal* Kotlin
   Compose app (native chrome/screens) that embeds the SwiftUI card via
   `Isomer()` composable — Level 3 demo, `bazel run` target.
-- [x] `examples/wasm/embedded_example_application`: a static marketing-y
+- [x] `examples/isomer/wasm/embedded_example_application`: a static marketing-y
   page with the SwiftUI card mounted inline via the React component + a
   second canvas (low-level) embed — Level 3 demo, `bazel run` target.
 - [x] Existing `example_application`s become the Level 4 demos (generated
