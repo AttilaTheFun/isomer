@@ -476,7 +476,8 @@ package final class RenderNode {
     /// colours it (param "autoColor").
     var colorAuto = false
     /// Text whose font nobody set: the host's container chooses it (param
-    /// "autoFont").
+    /// "autoFont"). On a text field or editor, a font nobody set: the
+    /// host's field font, unless the app chose one (param "appFont").
     var fontAuto = false
     /// `.navigationSplitViewColumnWidth` where the app put it: ideal, min,
     /// max (params colWidth, colWidthMin, colWidthMax).
