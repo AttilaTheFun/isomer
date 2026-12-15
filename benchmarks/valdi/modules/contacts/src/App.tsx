@@ -102,12 +102,18 @@ export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
     this.stopObservingBack = this.navigationController.registerBackButtonObserver(this.back);
   }
 
+  private reportedBack = false;
+
   onDestroy(): void {
     this.stopObservingBack?.();
+    // Popped where back() wasn't called (Android's back button, which the
+    // platform's navigation takes before the observer): reported now.
+    if (!this.reportedBack) changed('back');
   }
 
   /** Back to the list: reported as its transition starts, as the other apps' back is. */
   private back = (): void => {
+    this.reportedBack = true;
     this.navigationController.pop();
     changed('back');
   };
