@@ -275,7 +275,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "dev.isomer.bench.tapcounter.reactnative";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.LoganShire.Isomer.Benchmarks.tapcounter.reactnative";
 				PRODUCT_NAME = BenchTapCounter;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -304,7 +304,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "dev.isomer.bench.tapcounter.reactnative";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.LoganShire.Isomer.Benchmarks.tapcounter.reactnative";
 				PRODUCT_NAME = BenchTapCounter;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;

@@ -57,7 +57,7 @@ struct IOSBench {
 
     /// The tests' runner app's bundle id (XcodeGen's UI test target's, with
     /// Xcode's .xctrunner).
-    static let runnerBundleID = "dev.isomer.bench.uitests.xctrunner"
+    static let runnerBundleID = "com.LoganShire.Isomer.Benchmarks.uitests.xctrunner"
 
     /// The XCUITest bundle for a phone, not signed (CI signs it): XcodeGen
     /// makes harness/ios_bench/project.yml a project, built for testing for
@@ -128,7 +128,7 @@ struct IOSBench {
         guard names.count == 1, let name = names.first else {
             throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: names.joined(separator: "\n"))
         }
-        try Self.setEnvironment(["BENCH_BUNDLE_ID": subject.identifier], in: "\(products)/\(name)")
+        try Self.setEnvironment(["BENCH_BUNDLE_ID": subject.bundleID], in: "\(products)/\(name)")
         let zip = "\(work)/\(stem).zip"
         try? FileManager.default.removeItem(atPath: zip)
         // -y keeps a bundle's own links (a framework's Versions) as links.

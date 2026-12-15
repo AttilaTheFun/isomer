@@ -39,7 +39,11 @@ struct Subject: Hashable {
     let app: AppName
     let framework: Framework
 
+    /// Android's package name.
     var identifier: String { "dev.isomer.bench.\(app.idPart).\(framework.idPart)" }
+    /// iOS's bundle id, under the team's com.LoganShire.Isomer.Benchmarks.*
+    /// development profile.
+    var bundleID: String { "com.LoganShire.Isomer.Benchmarks.\(app.idPart).\(framework.idPart)" }
     var label: String { "\(framework.title) \(app.rawValue)" }
 }
 

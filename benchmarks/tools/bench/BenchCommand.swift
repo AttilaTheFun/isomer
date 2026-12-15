@@ -53,7 +53,7 @@ struct BenchCommand: ParsableCommand {
                 do {
                     // The iPhone's builds are CI's, signed (bench-sign).
                     let artifact = platform == .ios
-                        ? try IOSBench.signedBuild(in: try signedFolder(), bundleID: subject.identifier)
+                        ? try IOSBench.signedBuild(in: try signedFolder(), bundleID: subject.bundleID)
                         : try builder.build(subject, for: platform)
                     measurement.sizeBytes = fileSize(artifact)
                     measurement.downloadBytes = compressedSize(artifact)

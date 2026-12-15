@@ -75,7 +75,7 @@ xcode_provisioning_profile(
 
 ios_application(
     name = "contacts_ios",
-    bundle_id = "dev.isomer.bench.contacts.isomer",
+    bundle_id = "com.LoganShire.Isomer.Benchmarks.contacts.isomer",
     families = ["iphone"],
     infoplists = ["//host/ios:Info.plist"],
     minimum_os_version = "17.0",

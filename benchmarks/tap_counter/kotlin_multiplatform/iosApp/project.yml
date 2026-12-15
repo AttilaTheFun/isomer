@@ -35,7 +35,7 @@ targets:
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.isomer.bench.tapcounter.kotlinmultiplatform
+        PRODUCT_BUNDLE_IDENTIFIER: com.LoganShire.Isomer.Benchmarks.tapcounter.kotlinmultiplatform
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: "Tap Counter"

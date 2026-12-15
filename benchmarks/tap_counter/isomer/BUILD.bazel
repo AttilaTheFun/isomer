@@ -72,7 +72,7 @@ xcode_provisioning_profile(
 
 ios_application(
     name = "tap_counter_ios",
-    bundle_id = "dev.isomer.bench.tapcounter.isomer",
+    bundle_id = "com.LoganShire.Isomer.Benchmarks.tapcounter.isomer",
     families = ["iphone"],
     infoplists = ["//host/ios:Info.plist"],
     minimum_os_version = "17.0",

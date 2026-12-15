@@ -11,7 +11,7 @@ load("@isomer_signing//:signing.bzl", "TEAM_ID")
 # run by Nimbus on its leased iPhone; //tools/bench's IOS.swift).
 #
 #   bazel test -c opt --ios_multi_cpus=sim_arm64 //harness/ios_bench:bench_ui_tests \
-#       --test_env=BENCH_BUNDLE_ID=dev.isomer.bench.contacts.isomer --test_filter=BenchUITests/testSearch
+#       --test_env=BENCH_BUNDLE_ID=com.LoganShire.Isomer.Benchmarks.contacts.isomer --test_filter=BenchUITests/testSearch
 
 swift_library(
     name = "bench_ui_tests_lib",

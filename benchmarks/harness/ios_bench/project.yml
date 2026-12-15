@@ -17,7 +17,7 @@ targets:
       - BenchUITests.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.isomer.bench.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.LoganShire.Isomer.Benchmarks.uitests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1"
