@@ -3,7 +3,9 @@ package dev.isomer.scenekeepprobe
 // The host of N18's step 0: two tabs, a native one and one whose Fragment
 // shows the SwiftUI scene with Isomer(), switched with Fragment replace (the
 // SwiftUI tab's view, and its composition, destroyed and made again). The
-// host view "probeHost" counts how many times it has been made.
+// host view "probeHost" counts how many times it has been made. Tabs A and
+// B show scenes by key (N18, step 2: rememberIsomerScene), "detail" and
+// "other"; "Forget A" ends A's, which starts anew when shown again.
 
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -20,6 +22,8 @@ import dev.isomer.runtime.AppHostViews
 import dev.isomer.runtime.KeptAndroidView
 import dev.isomer.runtime.Isomer
 import dev.isomer.runtime.IsomerRuntime
+import dev.isomer.runtime.IsomerScenes
+import dev.isomer.runtime.rememberIsomerScene
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +48,18 @@ class MainActivity : FragmentActivity() {
             addView(Button(this@MainActivity).apply {
                 text = "SwiftUI tab"
                 setOnClickListener { show(content.id, SwiftUITab()) }
+            })
+            addView(Button(this@MainActivity).apply {
+                text = "A"
+                setOnClickListener { show(content.id, KeyedTab.of("detail")) }
+            })
+            addView(Button(this@MainActivity).apply {
+                text = "B"
+                setOnClickListener { show(content.id, KeyedTab.of("other")) }
+            })
+            addView(Button(this@MainActivity).apply {
+                text = "Forget A"
+                setOnClickListener { IsomerScenes.forget("detail") }
             })
         }
         setContentView(LinearLayout(this).apply {
@@ -72,4 +88,18 @@ class NativeTab : Fragment() {
 class SwiftUITab : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
         ComposeView(requireContext()).apply { setContent { Isomer() } }
+}
+
+/** A tab showing the scene by its key (its argument, kept across a rotation). */
+class KeyedTab : Fragment() {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        val key = requireArguments().getString(KEY) ?: "detail"
+        return ComposeView(requireContext()).apply { setContent { Isomer(scene = rememberIsomerScene(key)) } }
+    }
+
+    companion object {
+        private const val KEY = "key"
+
+        fun of(key: String) = KeyedTab().apply { arguments = Bundle().apply { putString(KEY, key) } }
+    }
 }
