@@ -7,6 +7,11 @@
 // `begin(_:)` where the span starts in its own code, as search's does), and
 // `contentReady()` once its first content is up.
 //
+// Drags (`installForDrags`, the drag repro's apps): each touch from down to
+// up is a drag, recorded as its display frames' intervals (a CADisplayLink
+// on the main run loop, which a busy main thread delays) and the CPU time
+// the main thread and the whole process spent over it, per frame.
+//
 // Results are kept per kind, in milliseconds, in an invisible label on the
 // key window (accessibility identifier "bench-results", its value JSON:
 // `{"ready":true,"tap":[12.1,…],…}`), which the XCUITest harness reads, and
@@ -29,6 +34,20 @@ public final class BenchHost: NSObject {
     private let label = UILabel(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     private let log = Logger(subsystem: "dev.isomer.bench", category: "bench")
     private var links: [CADisplayLink: (CFTimeInterval, String)] = [:]
+    private var recordingDrags = false
+    private var drag: Drag?
+    /// Counters of the app's own, read at each drag's start and end and
+    /// recorded per frame as `drag.<name>` (Isomer's tree head: the node
+    /// views it evaluated, its ops by kind).
+    public var counters: (() -> [String: Double])?
+
+    private struct Drag {
+        let link: CADisplayLink
+        var timestamps: [CFTimeInterval] = []
+        let mainCPU: Double
+        let processCPU: Double
+        let counters: [String: Double]
+    }
 
     /// Watches every window's touches; call once, as the app starts.
     @objc public func install() {
@@ -37,6 +56,68 @@ public final class BenchHost: NSObject {
         label.isAccessibilityElement = true
         label.alpha = 0.011
         publish()
+    }
+
+    /// The drag repro's apps: installed, recording drags, and the results
+    /// label up at the first frame (no call from the app's own code needed).
+    @objc public func installForDrags() {
+        install()
+        recordingDrags = true
+        contentReady()
+    }
+
+    fileprivate func touchesBegan() {
+        guard recordingDrags, drag == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(dragFrame(_:)))
+        drag = Drag(link: link, mainCPU: Self.threadCPU(), processCPU: Self.processCPU(), counters: counters?() ?? [:])
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func dragFrame(_ link: CADisplayLink) {
+        drag?.timestamps.append(link.timestamp)
+    }
+
+    fileprivate func touchesEnded() {
+        guard let drag else { return }
+        self.drag = nil
+        drag.link.invalidate()
+        let intervals = zip(drag.timestamps.dropFirst(), drag.timestamps).map { ($0 - $1) * 1000 }
+        guard !intervals.isEmpty else { return }
+        let frames = Double(intervals.count)
+        results["dragFrame", default: []] += intervals
+        results["dragFrameNominal", default: []].append(drag.link.duration * 1000)
+        results["dragMainCPU", default: []].append((Self.threadCPU() - drag.mainCPU) * 1000 / frames)
+        results["dragProcessCPU", default: []].append((Self.processCPU() - drag.processCPU) * 1000 / frames)
+        for (name, value) in counters?() ?? [:] {
+            results["drag.\(name)", default: []].append((value - (drag.counters[name] ?? 0)) / frames)
+        }
+        publish()
+    }
+
+    /// The CPU time of the thread this runs on (the main thread, from
+    /// `sendEvent`), in seconds.
+    private static func threadCPU() -> Double {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<integer_t>.size)
+        // The thread's port without a new reference to it (mach_thread_self
+        // would add one).
+        let thread = pthread_mach_thread_np(pthread_self())
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS else { return 0 }
+        return Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1_000_000
+            + Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1_000_000
+    }
+
+    /// The CPU time of the whole process, every thread, in seconds.
+    private static func processCPU() -> Double {
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+        return Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000
+            + Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000
     }
 
     /// The app's first content is up: startup is timed from the process's
@@ -129,9 +210,16 @@ public final class BenchHost: NSObject {
 
 extension UIWindow {
     @objc fileprivate func bench_sendEvent(_ event: UIEvent) {
-        if event.type == .touches,
-           event.allTouches?.contains(where: { $0.phase == .ended }) == true {
-            MainActor.assumeIsolated { BenchHost.lastInput = CACurrentMediaTime() }
+        if event.type == .touches, let touches = event.allTouches {
+            if touches.contains(where: { $0.phase == .ended }) {
+                MainActor.assumeIsolated { BenchHost.lastInput = CACurrentMediaTime() }
+            }
+            if touches.contains(where: { $0.phase == .began }) {
+                MainActor.assumeIsolated { BenchHost.shared.touchesBegan() }
+            }
+            if touches.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) {
+                MainActor.assumeIsolated { BenchHost.shared.touchesEnded() }
+            }
         }
         bench_sendEvent(event)  // swapped: Apple's sendEvent
     }

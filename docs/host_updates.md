@@ -124,6 +124,171 @@ descendant's colours) the same drag composed 74 `IsoNode`s a frame, at
 2.4 / 7.4 ms UI thread p50 / p90.
 <!-- /results -->
 
+## Apple today (before this change)
+
+What the Apple tree head is: apple/libraries/swift_ui_tree draws the tree
+with Apple's own SwiftUI, not with UIKit or AppKit views of its own.
+`IsomerTreeView` turns each node into SwiftUI views (`NodeView`: a stack
+into an `HStack`, `VStack` or `ZStack`, a list into a `List`, a navigation
+stack into a `NavigationStack`, a node's attributes into SwiftUI's
+modifiers), and SwiftUI turns those into its display list and Core
+Animation layers, on iOS and the Mac alike. It draws wasm pages in Apple
+apps (`WasmView`, `WasmPageView`), the compiled Isomer path (`IsomerView`,
+`WasmView` with a compiled feature), the remote head and the drivers.
+
+**How a frame reaches SwiftUI.** The core's renderer (`SwiftUIRenderer`,
+compiled in or in a wasm reactor) hands each patch's bytes to the host's
+model (`WasmViewModel`, `CompiledFeatureModel`, `WasmPageModel`,
+`RemoteHeadSession`), which applies them with `FlatPatchTree.apply` and
+assigns the result to its published `tree`. Every patch republished the
+model, so the host view's body ran again (`WasmView`: its geometry reader,
+its stack and modifiers), then `IsomerTreeView`'s (the presentations split
+off the root again, the popover table rebuilt, `NativePresentations`
+evaluated again), then the root's `NodeView`.
+
+**A patch op to retained nodes.** The retained tree was immutable
+`PatchedNode`s, copy-on-write: an op made a new `PatchedNode` for its
+target and one for every node above it to the root, each copying its
+children array, so the root was a new object every frame. The path was
+split into substrings and parsed. The op's node was decoded into an
+`IsoFlat_Node` (a Swift struct: a `String` for every string field and
+every param's key and value) and kept whole on the retained node, its
+decoded subtree (`ch`) included, so each node also held a second copy of
+everything below it, and the patch's bytes.
+
+**What a one-attribute change deep in the tree touched.** `NodeView` is
+`Equatable` by its node's identity, so a subtree off the op's path kept its
+objects and SwiftUI skipped its bodies. But every node on the path was a new
+object, so every ancestor's `NodeView` body ran again in full:
+
+- its kind's body: a handful of param lookups (each a linear scan of the
+  node's params, comparing strings), `keyedNodes` over all of its children
+  (each child's key copied, a dictionary of occurrences, an array of
+  `KeyedNode`s), and SwiftUI's diff of the `ForEach` (every id compared,
+  every child's `NodeView` compared);
+- `Decorations`: some 45 param lookups and from 5 to 15 `AnyView`s (every
+  modifier type-erased, so SwiftUI compared the erased views dynamically);
+- above a list row, `ListBody`: the sections and identities of every row.
+
+The changed node's own body ran the same way. A drag frame of the cards
+repro (ten ops: the row's offset, the cards' scales and opacities) ran the
+bodies of the nodes changed and of every node above them, every frame
+(measured below). There are no Auto Layout constraints to churn (SwiftUI
+lays out itself): the ancestors' bodies produced the same frames and
+paddings as before, which SwiftUI compares and keeps, and `.offset`,
+`.scaleEffect` and `.opacity` change no layout. The waste was the bodies,
+their allocations and the decoding, not layout.
+
+**What a node cost.** Applying: a `PatchedNode`, its children array, an
+`IsoFlat_Node` with its strings and its decoded subtree, for the op's node
+and each ancestor. Drawing: per body evaluated, the `KeyedNode` array and
+occurrence dictionary, the `AnyView` boxes, the tap and gesture closures.
+
+## Apple now
+
+- **Nodes that live as long as the node.** `FlatPatchTree.apply` changes
+  the node an op names in place and returns the same root: an attributes op
+  its attributes, a full op its attributes and a new subtree, a reorder its
+  children (the kept ones the same objects). Nothing above the node is
+  touched, and the models publish their tree again only when a patch puts
+  in a new root. A node's key, kind and decoration role (`layer`) are fixed
+  for its object's life; an op that changes them puts a new object in the
+  parent, which draws it in the old one's place by its key. A node keeps
+  only its own attributes (`ch` emptied: no second copy of its subtree).
+- **An op touches its own view.** `PatchedNode` is `Observable`
+  (Observation, a registrar per node), its attributes and its children
+  observed apart. A `NodeView`'s body reads its own node's, so SwiftUI
+  evaluates that view again, and no other: a parent's `ForEach` reads its
+  children's keys, which are fixed and observe nothing. Children are keyed
+  by identity (the guest's key, else the position) as before.
+- **Geometry and opacity as layer properties.** `.offset`, `.scaleEffect`,
+  `.rotationEffect` and `.opacity` are each node's `NodeLayer`, read only in
+  two modifiers of their own (`LayerOpacity`, `LayerTransform`) at the
+  places the old chain had them. An op whose node differs only in those
+  values (with the same transforms present: `fx`, or values the node had)
+  writes the layer and nothing else: no `NodeView` body runs, the two
+  modifiers' bodies do. These are SwiftUI's own render effects: applied after
+  layout, to the view's Core Animation layer (its transform and opacity,
+  with the anchor at the view's centre as SwiftUI's default), so a drag frame
+  lays nothing out. SwiftUI animates a change only in a transaction that
+  carries an animation, and a patch's writes carry none (the core sends
+  each frame of its own animations), so nothing animates implicitly; the
+  tree head never touches layers itself, so there is no `CATransaction` of
+  its own to disable. The opacity applies to each view as SwiftUI's
+  `.opacity` does.
+- **No more views per node than it uses.** A move or a fade marks every
+  view below the moved one for SwiftUI's next update (the transform reaches
+  their geometry), so its cost follows how many views a node is drawn
+  with. A node's decorations come in four parts around its layer (its own
+  modifiers, the opacity, the shadow and tap, the transforms, the rest);
+  the parts it has none of are left out rather than applied empty, and a
+  layer change is announced once however many of its values changed.
+- **Why SwiftUI and not UIKit views.** The tree head draws through Apple's
+  SwiftUI on purpose: the system's `List`, `NavigationStack`, sheets,
+  fields and controls are the app's own, as on Apple's SwiftUI. Drawing the
+  tree with UIKit views would be a second renderer of everything; SwiftUI's
+  render effects already set the layer's transform and opacity.
+
+Debugging: `ISO_TREE_STATS=1` in the app's environment logs, for each
+patch, its ops by how they applied (`layer`, `attributes`, `unchanged`,
+`structure`) and the node views evaluated since the patch before
+(`IsomerTreeStats`, which the drag bench reads too).
+
+What is left:
+
+- `ListBody`, `FormBody` and the navigation bodies read their rows' and
+  items' attributes in their own bodies, so a row's own change runs the
+  list's body too (its sections and identities over every row): a row
+  view of its own reading its cell would end that.
+- The decorations are still `AnyView` chains, built again whenever a
+  node's attributes change (not for a move or a fade).
+- Decoding a patch makes a `String` for every param of every node it
+  carries.
+
+## Measured on Apple
+
+The same drag repro on the iPhone (benchmarks/README.md, "Drag"): the same
+source on Apple's own SwiftUI and on Isomer's frameworks drawn by the tree
+head, dragged by XCUITest, the bench host recording each drag's display
+frames and the main thread's CPU time.
+
+<!-- apple-results -->
+On an iOS 27.2 simulator (an iPhone 17) in a macOS VM, `-c opt`, twenty
+drags a run (about 860 display frames), the apps' runs interleaved; the
+median of the runs' medians, and the range of the runs' medians. "Before"
+is the tree head as it was (the core's changes of step 1 and 2 in both).
+Simulator numbers are not a phone's, but the three ran on the same
+simulator, one after another.
+
+| App | frames over 1.5 refresh intervals | main thread per drag frame | node bodies a drag frame | the tree's ops a drag frame |
+| --- | --- | --- | --- | --- |
+| Apple's SwiftUI | 0% | 0.80 ms (0.72–0.95, 7 runs) | (none of Isomer's) | |
+| Isomer's tree head, before | 0% | 1.51 ms (1.42–1.80, 6 runs) | 8 | a new path to the root each op |
+| Isomer's tree head, now | 0% | 1.21 ms (1.08–1.59, 3 runs; 1.01–1.84 in 5 more with the first version of this change) | 0 | 4 layer writes |
+
+The simulator kept every app at its 60 Hz with no frame late, so the
+comparison is the main thread's work. A drag frame now evaluates no node
+view (it evaluated 8, the changed nodes and those above them), and its ops
+are layer writes alone (about 4 a frame: the row's offset, the scale and
+opacity of the cards whose values changed).
+
+Time Profiler on the same drags (the main thread, without XCTest's own
+accessibility snapshots, per frame of the core's encoder, which is the
+same code in both): SwiftUI's graph updates (`AG::Subgraph::update`) fell
+by 57% and the main thread's whole work by 41%. What is left beside
+Apple's SwiftUI, of the tree head's main thread now:
+
+- the core's frame (`Runtime.renderFrame`: the build, the encoder, the
+  patch applied), about 27%: a third of a millisecond a frame here;
+- SwiftUI updating the larger view graph the tree head builds (each node
+  several of SwiftUI's views), most of it the views below a moved node
+  marked for the update (`ObservationGraphMutation`, `propagate_dirty`,
+  16%), about as much as the transaction of a new tree marked before;
+- applying the patch (`FlatPatchTree.apply`), 4%.
+
+`XCTHitchMetric` (harness/ios_bench's `testDragHitches`) runs on this
+simulator but records nothing.
+<!-- /apple-results -->
 ## Web today (before this change)
 
 How a frame reaches the DOM: the runtime's render (`isoRender`, in an

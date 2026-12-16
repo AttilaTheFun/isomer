@@ -250,7 +250,10 @@ public final class WasmViewModel: ObservableObject {
             if let onPatch = self.onPatch { onPatch(bytes) } else { self.patchBacklog.append(bytes) }
             self.patchesApplied += 1
             let signpost = IsomerTypingSignposts.begin("patch-apply", "frame", self.patchesApplied)
-            self.tree = FlatPatchTree.apply(patch: bytes, to: self.tree)
+            // The retained tree changes in place: the root is published again
+            // only when the patch put in a new one.
+            let root = FlatPatchTree.apply(patch: bytes, to: self.tree)
+            if root !== self.tree { self.tree = root }
             IsomerTypingSignposts.end("patch-apply", signpost)
             TypingCommits.shared.tree(self.patchesApplied)
             // Headless-verification hook: ISO_DUMP_TREE=<path> keeps a

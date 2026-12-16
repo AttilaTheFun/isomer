@@ -16,3 +16,17 @@ swift_test(
     ],
     deps = ["//apple/libraries/swift_ui_tree"],
 )
+
+# The applier (FlatPatchTree): ops changed in place, layer-only changes
+# reaching the node's layer alone, kept nodes keeping their objects.
+swift_test(
+    name = "flat_patch_tree_tests",
+    package_name = "isomer",
+    srcs = ["FlatPatchTreeTests.swift"],
+    linkopts = [
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
+    ],
+    deps = ["//apple/libraries/swift_ui_tree"],
+)

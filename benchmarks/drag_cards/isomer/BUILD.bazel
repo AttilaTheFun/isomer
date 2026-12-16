@@ -1,4 +1,6 @@
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
 load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer//apple/compiled:defs.bzl", "isomer_compiled_feature")
 load("@isomer_android//:defs.bzl", "isomer_android_app")
 load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
 
@@ -50,4 +52,93 @@ isomer_android_app(
     package = "dev.isomer.bench.dragcards.isomer",
     swift_library = ":android_swift",
     visibility = ["//visibility:public"],
+)
+
+# On the iPhone (the simulator; benchmarks/README.md, "Drag"), the same
+# source twice: on Apple's own SwiftUI (drag_cards_native_ios), and
+# compiled against Isomer's frameworks with its tree drawn by Apple's tree
+# head, IsomerTreeView (drag_cards_tree_ios). Both link the bench host,
+# which records each drag.
+#   bazel build -c opt --ios_multi_cpus=sim_arm64 //drag_cards/isomer:drag_cards_native_ios //drag_cards/isomer:drag_cards_tree_ios
+
+swift_library(
+    name = "native_ios_swift",
+    srcs = ["DragCards.swift"],
+    # Its @main renamed: apple/NativeMain.swift starts the bench host, then it.
+    copts = [
+        "-parse-as-library",
+        "-Xfrontend",
+        "-entry-point-function-name",
+        "-Xfrontend",
+        "drag_cards_main",
+    ],
+    module_name = "DragCards",
+    tags = ["manual"],
+)
+
+swift_library(
+    name = "native_ios_main",
+    srcs = ["apple/NativeMain.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "DragCardsNativeMain",
+    tags = ["manual"],
+    deps = [
+        ":native_ios_swift",
+        "//host/ios:bench_host",
+    ],
+)
+
+ios_application(
+    name = "drag_cards_native_ios",
+    bundle_id = "dev.isomer.bench.dragcards.native",
+    families = ["iphone"],
+    infoplists = ["//host/ios:Info.plist"],
+    minimum_os_version = "18.0",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":native_ios_main"],
+)
+
+swift_library(
+    name = "tree_feature_swift",
+    srcs = ["DragCards.swift"],
+    module_name = "DragCards",
+    tags = ["manual"],
+    deps = [
+        "@isomer//:swift_ui",
+        "@isomer//apple/libraries/compiled_swift_ui:hot_bridge",
+    ],
+)
+
+isomer_compiled_feature(
+    name = "tree_feature",
+    tags = ["manual"],
+    deps = [":tree_feature_swift"],
+)
+
+swift_library(
+    name = "tree_ios_app",
+    srcs = ["apple/TreeHeadApp.swift"],
+    module_name = "DragCardsTreeHeadApp",
+    tags = ["manual"],
+    deps = [
+        "//host/ios:bench_host",
+        "@isomer//apple/libraries/native_runtime",
+        "@isomer//apple/libraries/swift_ui_tree",
+        "@isomer//apple/libraries/wasm_view",
+    ],
+)
+
+ios_application(
+    name = "drag_cards_tree_ios",
+    bundle_id = "dev.isomer.bench.dragcards.tree",
+    families = ["iphone"],
+    infoplists = ["//host/ios:Info.plist"],
+    minimum_os_version = "18.0",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tree_feature",
+        ":tree_ios_app",
+    ],
 )

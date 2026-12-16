@@ -47,9 +47,9 @@ public struct IsomerTreeView: View {
     /// When the root is the presentation wrapper (a depth stack whose extra
     /// layers are `presentation` nodes), returns (base content, layers).
     static func splitPresentations(_ root: PatchedNode) -> (PatchedNode, [PatchedNode]) {
-        guard root.flat.kind == .stack, root.flat.axis == .depth,
+        guard root.kind == .stack, root.flat.axis == .depth,
               root.children.count > 1,
-              root.children.dropFirst().allSatisfy({ $0.flat.kind == .presentation }),
+              root.children.dropFirst().allSatisfy({ $0.kind == .presentation }),
               let base = root.children.first
         else { return (root, []) }
         return (base, Array(root.children.dropFirst()))
@@ -71,7 +71,9 @@ struct KeyedNode: Identifiable {
 }
 
 func keyedNodes(_ nodes: [PatchedNode]) -> [KeyedNode] {
-    zip(siblingIDs(nodes.map(\.flat.key)), nodes).map { KeyedNode(id: $0, node: $1) }
+    // A node's key is fixed for its object's life: reading it observes
+    // nothing of the child, so a child's change draws the child alone.
+    zip(siblingIDs(nodes.map(\.key)), nodes).map { KeyedNode(id: $0, node: $1) }
 }
 
 /// A child's identity among its siblings. The two cases never equal each
@@ -97,12 +99,15 @@ package func siblingIDs(_ keys: [String?]) -> [SiblingID] {
     }
 }
 
-/// A node of the tree. Equal while its `PatchedNode` is the same object:
-/// patches are copy-on-write (FlatPatchTree), so an unchanged subtree keeps
-/// its node objects from frame to frame and SwiftUI, comparing a view with
-/// its last by `==` where it is Equatable, skips its body; only the nodes
-/// on a patch's path are drawn again. (`send` is the model's, the same for
-/// a tree's life.)
+/// A node of the tree. Equal while its `PatchedNode` is the same object,
+/// which it is for the node's life (FlatPatchTree changes nodes in place):
+/// a parent drawn again skips its children's bodies. A node's own changes
+/// reach this view alone, by Observation: its body reads the node's
+/// attributes and children, so an op on them draws this view again and
+/// none above it; its transforms and opacity are read only by the
+/// `LayerOpacity` and `LayerTransform` modifiers, so an op that only moves
+/// or fades it does not run this body at all. (`send` is the model's, the
+/// same for a tree's life.)
 struct NodeView: View, Equatable {
     let pnode: PatchedNode
     let send: (String, String) -> Void
@@ -117,8 +122,9 @@ struct NodeView: View, Equatable {
     var node: IsoFlat_Node { pnode.flat }
 
     var body: some View {
+        let _ = IsomerTreeStats.nodeBodies += 1
         content
-            .modifier(Decorations(node: node, send: send))
+            .modifier(Decorations(node: node, layer: pnode.layer, send: send))
     }
 
     @ViewBuilder private var content: some View {
@@ -241,8 +247,7 @@ struct NodeView: View, Equatable {
 
     /// A child's decoration layer ("background" / "overlay"), if it is one.
     private func layer(of child: PatchedNode) -> String? {
-        for kv in child.flat.params where kv.key == "layer" { return kv.value }
-        return nil
+        child.layerRole
     }
 
     /// `.overlay(alignment:)` / `.background(alignment:)` from the layer's
@@ -1566,7 +1571,7 @@ struct ListBody: View {
         var out: [ListSection] = []
         for (index, cell) in cells.enumerated() {
             if param(cell, "cell") == "header" {
-                out.append(ListSection(id: cell.flat.key ?? "header\(out.count)", header: cell, rows: []))
+                out.append(ListSection(id: cell.key ?? "header\(out.count)", header: cell, rows: []))
             } else if param(cell, "cell") == "footer" {
                 if out.isEmpty { out.append(ListSection(id: "first", header: nil, rows: [])) }
                 out[out.count - 1].footer = cell
@@ -1580,7 +1585,7 @@ struct ListBody: View {
 
     /// A cell's identity: its key (the row's place in the app's content).
     static func identity(_ cell: PatchedNode) -> String {
-        cell.flat.key ?? ""
+        cell.key ?? ""
     }
 
     struct RowRef: Identifiable {
@@ -1594,7 +1599,7 @@ struct ListBody: View {
     /// `scrollTo` uses are mapped to keys (`scrollKey`): the ForEach id in a
     /// key, an `.id` the row had when last built.
     private func rowKey(_ cell: PatchedNode) -> String {
-        let key = cell.flat.key ?? ""
+        let key = cell.key ?? ""
         if let target = Self.explicitID(cell) { window.targets[target] = key }
         return key
     }
@@ -2694,7 +2699,60 @@ struct PresentationBody: View {
 
 // MARK: - Shared decorations
 
+/// A node's modifiers, in this order: its own (padding, frames, fills,
+/// clips), its opacity, its shadow and tap and row actions, its transforms,
+/// then the rest (gestures, identity, accessibility). The opacity and the
+/// transforms are its layer's (`NodeLayer`), each read in a modifier of its
+/// own, so an op that only moves, scales, turns or fades the node
+/// re-evaluates those modifiers alone: not the node's body, not this.
 struct Decorations: ViewModifier {
+    let node: IsoFlat_Node
+    let layer: NodeLayer
+    let send: (String, String) -> Void
+
+    func body(content: Content) -> some View {
+        let shape = NodeLayer.Shape(node)
+        // The parts a node has none of are left out, not applied empty: each
+        // is views of SwiftUI's own (an `AnyView` and what is in it), and a
+        // move or a fade marks every view below the moved one. Which parts
+        // a node has changes only with its attributes, as the modifiers in
+        // them did.
+        content
+            .modifier(OwnDecorations(node: node, send: send))
+            // Always applied, at 1 when the guest sent none: a value that comes
+            // and goes (a fade in, a row revealed) must not change what wraps
+            // the view, or SwiftUI takes it for another view and builds it anew
+            // — a list losing its scroll, a field its focus.
+            .modifier(LayerOpacity(layer: layer))
+            .modifier(IfApplies(TapDecorations(node: node, send: send), TapDecorations.applies(to: node)))
+            // Visual transforms (`.rotationEffect`, `.scaleEffect`, `.offset`):
+            // the guest ships the animator's per-frame values, so these are
+            // plain modifiers here, on the views whose app code has them ("fx",
+            // whatever their values now: one view while they animate) and on no
+            // other. Identity ones everywhere moved views half a pixel's rounding
+            // the other way from the app's own (a centred text 1 px lower).
+            .modifier(IfApplies(LayerTransform(layer: layer, shape: shape), shape.rotation || shape.scale || shape.offset))
+            .modifier(IfApplies(OuterDecorations(node: node, send: send), OuterDecorations.applies(to: node)))
+    }
+}
+
+/// A modifier where it applies, else the content as it is.
+struct IfApplies<Modifier: ViewModifier>: ViewModifier {
+    let modifier: Modifier
+    let applies: Bool
+
+    init(_ modifier: Modifier, _ applies: Bool) {
+        self.modifier = modifier
+        self.applies = applies
+    }
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if applies { content.modifier(modifier) } else { content }
+    }
+}
+
+/// A node's own modifiers, inside its opacity.
+struct OwnDecorations: ViewModifier, NodeDecorating {
     let node: IsoFlat_Node
     let send: (String, String) -> Void
 
@@ -2786,11 +2844,25 @@ struct Decorations: ViewModifier {
         if let radius = paramValue("blur").flatMap(Double.init) {
             view = AnyView(view.blur(radius: CGFloat(radius)))
         }
-        // Always applied, at 1 when the guest sent none: a value that comes
-        // and goes (a fade in, a row revealed) must not change what wraps
-        // the view, or SwiftUI takes it for another view and builds it anew
-        // — a list losing its scroll, a field its focus.
-        view = AnyView(view.opacity(node.opacity ?? 1))
+        return view
+    }
+}
+
+/// Between the opacity and the transforms: the shadow, the tap, the row
+/// actions.
+struct TapDecorations: ViewModifier, NodeDecorating {
+    let node: IsoFlat_Node
+    let send: (String, String) -> Void
+
+    /// Whether the node has any of these.
+    static func applies(to node: IsoFlat_Node) -> Bool {
+        node.shadow != nil || node.tap != nil
+            || node.params.contains { $0.key == "swipe" || $0.key == "ctxmenu" }
+    }
+
+    func body(content: Content) -> some View {
+        var view = AnyView(content)
+        let isButton = paramValue("button") != nil || paramValue("share") != nil
         if let shadow = node.shadow {
             view = AnyView(view.shadow(
                 color: swiftColor(shadow.color),
@@ -2821,22 +2893,28 @@ struct Decorations: ViewModifier {
                 }
             })
         }
-        // Visual transforms (`.rotationEffect`, `.scaleEffect`, `.offset`):
-        // the guest ships the animator's per-frame values, so these are
-        // plain modifiers here, on the views whose app code has them ("fx",
-        // whatever their values now: one view while they animate) and on no
-        // other. Identity ones everywhere moved views half a pixel's rounding
-        // the other way from the app's own (a centred text 1 px lower).
-        let transforms = paramValue("fx") ?? ""
-        if transforms.contains("r") || paramValue("rotation") != nil {
-            view = AnyView(view.rotationEffect(.radians(paramValue("rotation").flatMap(Double.init) ?? 0)))
-        }
-        if transforms.contains("s") || node.scale != nil {
-            view = AnyView(view.scaleEffect(CGFloat(node.scale ?? 1)))
-        }
-        if transforms.contains("o") || node.offsetX != nil || node.offsetY != nil {
-            view = AnyView(view.offset(x: CGFloat(node.offsetX ?? 0), y: CGFloat(node.offsetY ?? 0)))
-        }
+        return view
+    }
+}
+
+/// Outside the transforms: the gestures, identity, accessibility, safe
+/// area, popover, scheme and layout priority.
+struct OuterDecorations: ViewModifier, NodeDecorating {
+    let node: IsoFlat_Node
+    let send: (String, String) -> Void
+
+    private static let keys: Set<String> = [
+        "magnify", "colWidth", "vid", "a11yLabel", "a11yHint", "a11yValue", "a11yId", "a11yHidden", "a11yChildren",
+        "safeArea", "popover", "scheme", "layoutPriority",
+    ]
+
+    /// Whether the node has any of these.
+    static func applies(to node: IsoFlat_Node) -> Bool {
+        node.drag != nil || node.params.contains { keys.contains($0.key) }
+    }
+
+    func body(content: Content) -> some View {
+        var view = AnyView(content)
         // A guest DragGesture: report the running translation and the release
         // on the node's drag id; the guest's onChanged/onEnded run from them.
         if let drag = node.drag {
@@ -2894,13 +2972,68 @@ struct Decorations: ViewModifier {
         }
         return view
     }
+}
 
-    private func paramValue(_ key: String) -> String? {
+/// The node's opacity, from its layer: always applied, so a fade that
+/// comes and goes changes no structure.
+struct LayerOpacity: ViewModifier {
+    let layer: NodeLayer
+
+    func body(content: Content) -> some View {
+        content.opacity(layer.opacity)
+    }
+}
+
+/// The node's `.rotationEffect`, `.scaleEffect` and `.offset` (in that
+/// order), from its layer, each where its shape has it.
+struct LayerTransform: ViewModifier {
+    let layer: NodeLayer
+    let shape: NodeLayer.Shape
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(RotationIf(angle: shape.rotation ? .radians(layer.rotation) : nil))
+            .modifier(ScaleIf(scale: shape.scale ? CGFloat(layer.scale) : nil))
+            .modifier(OffsetIf(offset: shape.offset ? CGSize(width: layer.offsetX, height: layer.offsetY) : nil))
+    }
+}
+
+private struct RotationIf: ViewModifier {
+    let angle: Angle?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let angle { content.rotationEffect(angle) } else { content }
+    }
+}
+
+private struct ScaleIf: ViewModifier {
+    let scale: CGFloat?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let scale { content.scaleEffect(scale) } else { content }
+    }
+}
+
+private struct OffsetIf: ViewModifier {
+    let offset: CGSize?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let offset { content.offset(offset) } else { content }
+    }
+}
+
+/// What the decorations read of their node.
+protocol NodeDecorating {
+    var node: IsoFlat_Node { get }
+}
+
+extension NodeDecorating {
+    fileprivate func paramValue(_ key: String) -> String? {
         for kv in node.params where kv.key == key { return kv.value }
         return nil
     }
 
-    private var frameAlignment: Alignment {
+    fileprivate var frameAlignment: Alignment {
         let horizontal: HorizontalAlignment
         switch node.alignH {
         case .start: horizontal = .leading
@@ -2916,7 +3049,7 @@ struct Decorations: ViewModifier {
         return Alignment(horizontal: horizontal, vertical: vertical)
     }
 
-    private var paddingInsets: EdgeInsets? {
+    fileprivate var paddingInsets: EdgeInsets? {
         guard node.padding.count == 4 else { return nil }
         return EdgeInsets(
             top: CGFloat(node.padding[0]),

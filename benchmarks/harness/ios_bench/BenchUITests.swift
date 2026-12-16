@@ -155,4 +155,50 @@ final class BenchUITests: XCTestCase {
             }
         }
     }
+
+    // MARK: The drag repro (drag_cards)
+
+    /// The cards dragged across the middle of the screen 20 times, back and
+    /// forth (a page each way): the app's bench host records each drag's
+    /// frames and CPU time (dragFrame, dragMainCPU, dragProcessCPU, and
+    /// the app's own counters as drag.<name>); all of its results are
+    /// reported.
+    func testDrag() {
+        let app = application()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["bench-results"].waitForExistence(timeout: 30), "the bench host's results")
+        Thread.sleep(forTimeInterval: 1)
+        dragCards(app, count: 20)
+        Thread.sleep(forTimeInterval: 1)
+        report("drag", results(app))
+    }
+
+    /// The same drags under XCTHitchMetric (iOS 26 and later), where the
+    /// platform measures them.
+    func testDragHitches() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("XCTHitchMetric is iOS 26's") }
+        let app = application()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["bench-results"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
+            dragCards(app, count: 6)
+        }
+    }
+
+    /// Drags from one side of the screen to the other at 400 points a
+    /// second, alternating, with time for the page to settle between them.
+    private func dragCards(_ app: XCUIApplication, count: Int) {
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        for index in 0..<count {
+            let (from, to) = index % 2 == 0 ? (right, left) : (left, right)
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.05)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+    }
 }
