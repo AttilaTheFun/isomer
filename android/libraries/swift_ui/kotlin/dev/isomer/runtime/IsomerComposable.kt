@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.activity.compose.BackHandler
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -53,9 +56,16 @@ internal fun installNativeEventSink() {
 
 /** The native compiled-Swift Compose entry: renders the shared tree and wires
  * system back into the runtime. (The wasm path renders `IsoNode` directly with
- * its own theming; see //android/libraries/wasm_view WasmView.) */
+ * its own theming; see //android/libraries/wasm_view WasmView.)
+ *
+ * A back SwiftUI doesn't take (nothing to pop or dismiss) runs
+ * [onBackUnhandled] when there is one, and otherwise goes on to the host's own
+ * back handling (its `OnBackPressedDispatcher`'s other callbacks: a fragment's
+ * pop, and with none, the activity's finish). [background] is drawn behind the
+ * tree, the theme's background when null; `Color.Transparent` shows what the
+ * host draws behind it. */
 @Composable
-fun IsoTree() {
+fun IsoTree(onBackUnhandled: (() -> Unit)? = null, background: Color? = null) {
     val activity = LocalContext.current as? Activity
     // The window's size, told to the runtime whenever it changes. The runtime
     // starts once, with the size it had then; turned, the phone makes the
@@ -81,23 +91,50 @@ fun IsoTree() {
     val scheme = isoColorScheme(dark)
     MaterialGrounds.scheme = scheme
     MaterialGrounds.dark = dark
+    IsoBackHandler(activity, onBackUnhandled) { NativeBridge.nativeBack() }
     MaterialTheme(colorScheme = scheme) {
-        BackHandler {
-            if (NativeBridge.nativeBack()) {
-                NativeBridge.render()
-                NativeBridge.pumpFramesIfNeeded()
-            } else {
-                activity?.finish()
-            }
-        }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize(), color = background ?: MaterialTheme.colorScheme.background) {
             IsoRoot(root)
         }
     }
 }
 
+/** System back: SwiftUI's first ([back] pops or dismisses, answering whether
+ * it did), then [onBackUnhandled], or the host's own callbacks after this one
+ * (the activity's finish when it has none). */
 @Composable
-fun Isomer(modifier: Modifier = Modifier) {
+internal fun IsoBackHandler(activity: Activity?, onBackUnhandled: (() -> Unit)?, back: () -> Boolean) {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val unhandled = rememberUpdatedState(onBackUnhandled)
+    val swiftUI = rememberUpdatedState(back)
+    val callback = remember(dispatcher) {
+        object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (swiftUI.value()) {
+                    NativeBridge.render()
+                    NativeBridge.pumpFramesIfNeeded()
+                    return
+                }
+                val own = unhandled.value
+                if (own != null) return own()
+                // On to the callbacks registered before this one.
+                isEnabled = false
+                if (dispatcher != null) dispatcher.onBackPressed() else activity?.finish()
+                isEnabled = true
+            }
+        }
+    }
+    DisposableEffect(callback, dispatcher) {
+        dispatcher?.addCallback(callback)
+        onDispose { callback.remove() }
+    }
+}
+
+/** The app's SwiftUI here. [onBackUnhandled] and [background] as [IsoTree]'s:
+ * an app that shows Isomer in one of its own screens pops that screen on a
+ * back SwiftUI doesn't take, and can show its own background through it. */
+@Composable
+fun Isomer(modifier: Modifier = Modifier, onBackUnhandled: (() -> Unit)? = null, background: Color? = null) {
     val context = LocalContext.current
     remember {
         (context as? Activity)?.let { IsomerRuntime.startCompose(it) }
@@ -119,5 +156,5 @@ fun Isomer(modifier: Modifier = Modifier) {
     }
     // The scene's Compose state (scroll positions, fields) kept across this
     // composition being made again (IsomerScene.kt).
-    Box(modifier.fillMaxSize()) { IsomerSceneState { IsoTree() } }
+    Box(modifier.fillMaxSize()) { IsomerSceneState { IsoTree(onBackUnhandled, background) } }
 }

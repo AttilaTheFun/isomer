@@ -1302,9 +1302,13 @@ struct HostViewBody: View {
     var body: some View {
         switch node.view {
         case "webview":
-            // `WebView(url:)`: Apple's own, as an app built against Apple's
-            // SwiftUI shows it.
-            TreeWebView(url: node.v.flatMap { URL(string: $0) })
+            // `WebView(url:)` and `WebView(_ page:)`: a WKWebView, as an app
+            // built against Apple's SwiftUI shows it.
+            TreeWebView(
+                request: TreeWebViewRequest(
+                    url: node.v ?? "", page: param("page") == "1", load: param("load"), html: param("html"),
+                    command: param("command")),
+                report: { value in if let edit = node.edit { send(edit, value) } })
         case "video":
             // `VideoPlayer(url:)`: AVKit's, as the Isomer module's on Apple.
             TreeVideoPlayer(url: node.v.flatMap { URL(string: $0) })

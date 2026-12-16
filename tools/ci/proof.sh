@@ -297,7 +297,7 @@ fi
 
 # What the proof is of: the version (the Storybook's committed line's, or
 # PROOF_VERSION, a proposal's own).
-version="${PROOF_VERSION:-$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$ROOT/examples/apple/storybook_ios_application/Info.plist")}"
+version="${PROOF_VERSION:-$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$ROOT/examples/isomer/apple/storybook_ios_application/Info.plist")}"
 
 if stages compare; then
     status=0

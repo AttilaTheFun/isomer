@@ -426,6 +426,7 @@ if has linux; then
         //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi_generator_library_tests \
         //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
         //frameworks/core_location/tests:core_location_test \
+        //shared/isomer_location_host/tests:location_host_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)
     cd "$root/examples"
@@ -590,7 +591,7 @@ if has windows; then
     cp "$windows_plain"/*.exe "$platforms_out/windows/" 2> /dev/null || echo "no plain Windows app"
     sdk="$(bazel info output_base)/external/+swift_windows_sdk_repository+swift_windows_sdk/swift-windows-sdk"
     cp "$sdk"/runtime/aarch64/*.dll "$platforms_out/windows/" 2>/dev/null
-    cp -R "$root/examples/storybook/assets" "$platforms_out/windows/assets"
+    cp -R "$root/examples/isomer/storybook/assets" "$platforms_out/windows/assets"
     # The headful Windows Storybook and its tests, for the windows job on a
     # GitHub VM: both executables, the Swift runtime and XCTest DLLs, the
     # assets and the launcher.
@@ -611,7 +612,7 @@ if has windows; then
     # is x64, bin32 x86).
     find -L "$sdk/Windows.platform" -path "*/bin64a/*" \( -iname "XCTest.dll" -o -iname "Testing.dll" \) 2>/dev/null |
         while read -r dll; do cp "$(dirname "$dll")"/*.dll "$platforms_out/windows-headful/"; done
-    cp -R "$root/examples/storybook/assets" "$platforms_out/windows-headful/assets"
+    cp -R "$root/examples/isomer/storybook/assets" "$platforms_out/windows-headful/assets"
     cp "$root/drive/launchers/windows_launcher.sh" "$platforms_out/windows-headful/"
 fi
 chmod -R a+rwX "$platforms_out"
