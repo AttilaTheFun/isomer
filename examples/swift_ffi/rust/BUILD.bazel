@@ -20,7 +20,7 @@ package(
 rs_swift_library(
     name = "greeter_rust_client",
     module_name = "Greeter",
-    swift = "//swift_ffi/shared",
+    swift = "//swift_ffi/shared:greeter",
     rust_library = rust_library,
 )
 

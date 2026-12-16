@@ -88,7 +88,7 @@ extension Generator {
         // throwing bridge identically here (both carry `isThrowing`).
         func functionSkip(_ function: FFIFunction) -> String? {
             if function.isAsync { return "async" }
-            if function.returnsLazy { return "returns Lazy" }
+            if function.returnClosure != nil { return "returns a closure" }
             if !function.genericParameters.isEmpty { return "generic" }
             if function.isThrowing { return function.wrapsResult ? "returns Result" : "throwing" }
             if !["Void", "()", "Bool", "Int", "Int32", "Double", "String"].contains(function.returnType) {
@@ -211,7 +211,7 @@ extension Generator {
                 const char *key;             /* the guest's dictionary key */
                 const char *registry_key;    /* \(cid.uppercased())KEY_<Interface> */
                 const char *register_symbol; /* \(cid.uppercased())REGISTER_<Interface> */
-                int lazy;
+                int factory;                 /* the guest sees a factory closure when nonzero */
                 const void *vtable;
             } \(cid)dependency;
 
@@ -342,7 +342,7 @@ extension Generator {
                         generic[i].key = deps[i].key;
                         generic[i].registry_key = deps[i].registry_key;
                         generic[i].register_symbol = deps[i].register_symbol;
-                        generic[i].lazy = deps[i].lazy;
+                        generic[i].factory = deps[i].factory;
                         generic[i].ctx = (void *)deps[i].vtable;
                         generic[i].dispatch = NULL;
                 \(adapterCases.joined(separator: "\n"))

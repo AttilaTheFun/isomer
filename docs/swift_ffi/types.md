@@ -18,6 +18,9 @@ Values are copied at the boundary; exported interfaces cross as owned handles.
 | `Bool`               | `int8` (0/1)               | `Boolean`     | `boolean`     |
 | `String`             | `(ptr, len)` UTF-8 / box²  | `String`      | `string`      |
 | `[UInt8]`            | `(ptr, len)`               | `ByteArray`   | `Uint8Array`  |
+| `Data` (Foundation)  | `(ptr, len)`³              | `ByteArray`   | `Uint8Array`  |
+| closure, as a parameter⁴ | `bridge_closure *` / foreign id | function type | function |
+| closure, as a return⁴ | +1 closure handle         | function type | function      |
 | `@ExportedStruct`    | packed field buffer        | data class    | object        |
 | exported interface   | opaque handle              | wrapper class | wrapper class |
 | `Void` return        | —                          | `Unit`        | `void`        |
@@ -31,6 +34,32 @@ them in sync when changing either.
 into a `Swift.String`. A `String` *return* is a +1 box handle the consumer
 drains and then releases (`string_len` / `string_copy` / `string_release`).
 JNI uses `jbyteArray` in both directions.
+
+³ `Data` crosses exactly as `[UInt8]` does: the same `.bytes` wire form, the
+same consumer types (C++ `std::vector<uint8_t>`, Rust `Vec<u8>`), copied in
+one bulk copy each way. It works wherever `[UInt8]` does: parameters and
+returns, interface methods, struct fields, `Result` and async payloads, and
+closures. Foundation is the SDK's on every platform swift_ffi builds for, so
+`IsomerFFI` needs no dependency for it (FoundationEssentials where the
+toolchain has it).
+
+⁴ **Closures** over bridgeable value types (scalars, strings, bytes,
+structs, enums, `Result`, the lists; generic parameters in generic exports),
+throwing or not. *Into* Swift, a consumer's function (a Kotlin lambda, a C++
+`std::function`, a JavaScript function) crosses as a dispatcher, as a direct
+parameter of an `@ExportedFunction` or an `@escaping` parameter of an
+`@ExportedInterface` method. *Out of* Swift, an exported function's returned
+closure (`func makeCounter() -> (Int) -> Int`), or Swift's closure argument
+to a consumer's implementation of an interface method, crosses as a +1
+closure handle behind a native function that keeps the Swift closure alive
+until the consumer's value goes: Kotlin a function type (its
+`swiftffi.SwiftClosureHandle` released by the finalizer), C++ a
+`std::function` (released with its last copy), JavaScript a function
+(released by the FinalizationRegistry), C the handle with
+`swift_ffi_closure_call` / `swift_ffi_closure_release`. Each call runs the
+closure again: a consumer that wants a deferred, cached value wraps one in its
+own lazy (Kotlin's `lazy { f() }`). A Swift throw surfaces as the consumer's
+error (`SwiftError`).
 
 The allow-list lives in two places, deliberately: per-declaration checks at
 macro time (`swift_ffi_plugin_library/BridgeTypes.swift`, over the scalars in
@@ -118,8 +147,22 @@ Two platform notes behind `async`:
 
 ## What is rejected today
 
-Generics and closures (function-typed parameters) are not yet bridgeable —
-[generics.md](generics.md) is the design for adding them. Interface-typed
-*returns* from consumer-implemented (foreign) interface implementations are
-rejected by the generator; every other interface direction works (see
-[ownership.md](ownership.md)).
+- **Closures returned from interface methods** (`func make() -> () -> Int` in
+  an `@ExportedInterface`): a consumer's implementation would have to hand back
+  a dispatcher that outlives the call it came from. The macro says so; return
+  a closure from an `@ExportedFunction`, or take a closure parameter instead.
+- **Non-`@escaping` closure parameters of interface methods**: a consumer's
+  implementation receives Swift's closure as a handle it may keep, so the
+  protocol must say `@escaping`.
+- **Closures on async functions and methods** (parameters, and returns of
+  async exports), **async closures**, **closures over interfaces** (an
+  `any P` element) and **nested closures** (a closure taking or returning
+  one).
+- **Closures on the wasm hosts** (`swift_wasm_library`, `c_host_library`) and
+  in Rust: their generators leave out functions and interface methods with
+  closures and say so in a comment, as they do for generics.
+- Interface-typed *returns* from consumer-implemented (foreign) interface
+  implementations are rejected by the generator; every other interface
+  direction works (see [ownership.md](ownership.md)).
+
+[generics.md](generics.md) has the design history of generics and closures.

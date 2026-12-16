@@ -49,14 +49,17 @@ extension Generator {
                 }
                 try validate(type, in: context)
             }
+            func validateClosure(_ closure: FFIClosureType) throws {
+                for element in closure.parameters {
+                    try validateValue(element, in: "@ExportedFunction \(function.name) closure parameter")
+                }
+                if !isVoid(closure.returnType) {
+                    try validateValue(closure.returnType, in: "@ExportedFunction \(function.name) closure return")
+                }
+            }
             for parameter in function.parameters {
                 if let closure = parameter.closure {
-                    for element in closure.parameters {
-                        try validateValue(element, in: "@ExportedFunction \(function.name) closure parameter")
-                    }
-                    if !isVoid(closure.returnType) {
-                        try validateValue(closure.returnType, in: "@ExportedFunction \(function.name) closure return")
-                    }
+                    try validateClosure(closure)
                     continue
                 }
                 if let success = parameter.resultSuccess {
@@ -65,12 +68,27 @@ extension Generator {
                 }
                 try validateValue(parameter.type, in: "@ExportedFunction \(function.name)")
             }
-            try validateValue(function.returnType, in: "@ExportedFunction \(function.name)")
+            if let closure = function.returnClosure {
+                try validateClosure(closure)
+            } else {
+                try validateValue(function.returnType, in: "@ExportedFunction \(function.name)")
+            }
         }
         for interface in module.interfaces {
             for method in interface.methods {
                 for parameter in method.parameters {
-                    try validate(parameter.type, in: "@ExportedInterface \(interface.name).\(method.name)")
+                    let context = "@ExportedInterface \(interface.name).\(method.name)"
+                    if let closure = parameter.closure {
+                        for element in closure.parameters + [closure.returnType] where !isVoid(element) {
+                            guard !known.contains(element) else {
+                                throw GeneratorError("\(context) closure elements must be value types, not '\(element)'.")
+                            }
+                            if element.hasPrefix("Result<") { continue }
+                            try validate(element, in: "\(context) closure")
+                        }
+                        continue
+                    }
+                    try validate(parameter.type, in: context)
                 }
                 try validate(method.returnType, in: "@ExportedInterface \(interface.name).\(method.name)")
             }

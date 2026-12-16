@@ -5,7 +5,8 @@ import SwiftFFIIRLibrary
 // (docs/bridge_v2.md). Swift Int → int64_t, String → std::string, [UInt8] →
 // std::vector<uint8_t>, @ExportedStruct → a plain C++ struct with a
 // swiftffi::traits specialization, Result<T, Error> → swiftffi::Result<T>,
-// Lazy<T> → swiftffi::Lazy<T>, closures → std::function, interfaces → an
+// closures → std::function (both ways: a returned Swift closure is a
+// std::function owning its handle), interfaces → an
 // abstract class (Swift-owned instances as RAII wrappers, consumer
 // implementations passed as std::shared_ptr), generics → real templates.
 extension Generator {
@@ -51,13 +52,25 @@ extension Generator {
         return inner.trimmingCharacters(in: .whitespaces)
     }
 
+    /// The std::function type of a closure.
+    func cppFunctionType(_ closure: FFIClosureType, generics: Set<String>) -> String {
+        let elements = closure.parameters.map { cppType($0, generics: generics) }
+        let ret = cppType(closure.returnType, generics: generics)
+        return "std::function<\(ret)(\(elements.joined(separator: ", ")))>"
+    }
+
+    /// A Swift closure handle (+1, `handle`) as the std::function owning it.
+    func cppMakeFunction(_ closure: FFIClosureType, handle: String, generics: Set<String>) -> String {
+        let types = [cppType(closure.returnType, generics: generics)]
+            + closure.parameters.map { cppType($0, generics: generics) }
+        return "swiftffi::make_function<\(types.joined(separator: ", "))>(\(handle), swift_ffi_closure_call, swift_ffi_closure_release, detail::box_ops())"
+    }
+
     /// The C++ parameter declaration for a bridged parameter.
     func cppParamDecl(_ parameter: FFIParameter, index: Int, generics: Set<String>) -> String {
         let name = cppParamName(parameter, index)
         if let closure = parameter.closure {
-            let elements = closure.parameters.map { cppType($0, generics: generics) }
-            let ret = cppType(closure.returnType, generics: generics)
-            return "std::function<\(ret)(\(elements.joined(separator: ", ")))> \(name)"
+            return "\(cppFunctionType(closure, generics: generics)) \(name)"
         }
         switch parameter.type {
         case "Int", "Int32", "Double", "Bool":
@@ -186,6 +199,15 @@ extension Generator {
         body.append("swiftffi::blob::Writer w;")
         for (index, parameter) in method.parameters.enumerated() {
             let name = cppParamName(parameter, index)
+            if parameter.closure != nil {
+                // A consumer closure: a bridge_closure borrowed for the call
+                // (Swift copies and retains it), as a FOREIGN value.
+                let marshal = cppMarshal(parameter, index: index, generics: [])
+                body.append(contentsOf: marshal.prelude)
+                body.append("w.type_header(swiftffi::blob::kForeign, \"closure\");")
+                body.append("w.i64((int64_t)(intptr_t)\(marshal.args[0]));")
+                continue
+            }
             if module.interfaceNames.contains(parameter.type) {
                 // Borrowed for the call: a Swift wrapper crosses by handle, any
                 // other implementation as a bridge_closure kept alive below.
@@ -411,6 +433,15 @@ extension Generator {
                     var caseBody: [String] = []
                     var callArgs: [String] = []
                     for (index, parameter) in method.parameters.enumerated() {
+                        if let closure = parameter.closure {
+                            // Swift's closure: a +1 handle this function owns.
+                            caseBody.append("auto header\(index) = swiftffi::blob::skip_header(reader);")
+                            caseBody.append("(void)header\(index);")
+                            caseBody.append(
+                                "auto a\(index) = \(cppMakeFunction(closure, handle: "(void *)(intptr_t)reader.i64()", generics: []));")
+                            callArgs.append("a\(index)")
+                            continue
+                        }
                         if interfaces.contains(parameter.type) {
                             caseBody.append("auto header\(index) = swiftffi::blob::skip_header(reader);")
                             caseBody.append("(void)header\(index);")
@@ -510,15 +541,15 @@ extension Generator {
             }
 
             // Return type.
+            let valueType = function.returnClosure.map { cppFunctionType($0, generics: generics) }
+                ?? cppType(function.returnType, generics: generics)
             let returnCpp: String
-            if function.returnsLazy {
-                returnCpp = "swiftffi::Lazy<\(cppType(function.returnType, generics: generics))>"
-            } else if function.isThrowing {
+            if function.isThrowing {
                 returnCpp = isVoid(function.returnType)
                     ? "swiftffi::Result<void>"
-                    : "swiftffi::Result<\(cppType(function.returnType, generics: generics))>"
+                    : "swiftffi::Result<\(valueType)>"
             } else {
-                returnCpp = cppType(function.returnType, generics: generics)
+                returnCpp = valueType
             }
 
             var body = prelude
@@ -527,12 +558,14 @@ extension Generator {
                 args.append("&error_box")
             }
             let call = "\(symbol(function))(\(args.joined(separator: ", ")))"
-            let valueType = cppType(function.returnType, generics: generics)
-            if function.returnsLazy {
-                body.append("void *lazy_handle = \(call);")
-                body.append(
-                    "return swiftffi::Lazy<\(valueType)>(lazy_handle, [](void *h) { return detail::take(swift_ffi_lazy_get(h)); }, swift_ffi_lazy_release);")
-            } else if function.isThrowing {
+            // A returned closure: the std::function owning its +1 handle.
+            let unmarshal: (String) -> String = { raw in
+                if let closure = function.returnClosure {
+                    return self.cppMakeFunction(closure, handle: raw, generics: generics)
+                }
+                return self.cppUnmarshalReturn(function.returnType, raw, generics: generics)
+            }
+            if function.isThrowing {
                 if isVoid(function.returnType) {
                     body.append("\(call);")
                     body.append("if (error_box) return swiftffi::Result<void>::failure(detail::take_string(error_box));")
@@ -540,14 +573,13 @@ extension Generator {
                 } else {
                     body.append("auto raw = \(call);")
                     body.append("if (error_box) return swiftffi::Result<\(valueType)>::failure(detail::take_string(error_box));")
-                    body.append(
-                        "return swiftffi::Result<\(valueType)>::success(\(cppUnmarshalReturn(function.returnType, "raw", generics: generics)));")
+                    body.append("return swiftffi::Result<\(valueType)>::success(\(unmarshal("raw")));")
                 }
             } else if isVoid(function.returnType) {
                 body.append("\(call);")
             } else {
                 body.append("auto raw = \(call);")
-                body.append("return \(cppUnmarshalReturn(function.returnType, "raw", generics: generics));")
+                body.append("return \(unmarshal("raw"));")
             }
 
             let inlinePrefix = function.genericParameters.isEmpty ? "inline " : ""

@@ -76,6 +76,35 @@ class MainActivity : Activity() {
     })
     lines += "checksum(1,2,3) = ${GreeterBridge.checksum(byteArrayOf(1, 2, 3))}"
 
+    // Foundation's Data crosses as ByteArray, both ways.
+    val big = ByteArray(1 shl 20) { (it * 13 + 1).toByte() }
+    lines += "reversedData(1 MB) ok: ${GreeterBridge.reversedData(big).contentEquals(big.reversedArray())}"
+    lines += "makeData(0).size = ${GreeterBridge.makeData(0L).size}"
+    lines += "packetSize = ${GreeterBridge.packetSize(Packet(big, "p"))}"
+    lines += "makeDataReverser: ${GreeterBridge.makeDataReverser()(byteArrayOf(1, 2)).toList()}"
+    lines += "roundTripData: " + GreeterBridge.roundTripData(object : DataSink {
+      override fun store(arg0: ByteArray) = arg0.reversedArray()
+    }, 1L shl 20)
+
+    // Returned Swift closures are Kotlin functions (each call runs the Swift
+    // closure); Kotlin's own `lazy` gives a deferred, cached value.
+    val expensive = GreeterBridge.expensiveGreeting("Kotlin")
+    val cached by lazy { expensive() }
+    lines += cached
+    val accumulate = GreeterBridge.makeAccumulator(10L)
+    accumulate(5L)
+    lines += "accumulate: ${accumulate(5L)}"
+    val halve = GreeterBridge.makeHalver()
+    lines += runCatching { halve(7L) }.fold({ "halve(7) = $it" }, { "halve(7) failed: ${it.message}" })
+    lines += GreeterBridge.makeMeasurer(10.0)("hi").label
+    lines += GreeterBridge.makeToner()("Kotlin", GreetingTone.formal)
+
+    // A closure as an interface method's parameter, both ways.
+    GreeterBridge.makeTicker().use { ticker -> lines += ticker.tick(3L) { "kt$it" } }
+    lines += GreeterBridge.driveTicker(object : Ticker {
+      override fun tick(times: Long, arg1: (Long) -> String) = (1..times).joinToString(" ") { arg1(it) }
+    }, 2L)
+
     // Swift `throws` and `Result` returns both bridge as kotlin.Result.
     lines += GreeterBridge.requireEven(42).fold(
       { "requireEven(42) = $it" },

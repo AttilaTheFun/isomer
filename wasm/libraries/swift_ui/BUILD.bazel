@@ -208,6 +208,7 @@ exports_files([
     "runtime/network.js",
     "runtime/location.js",
     "runtime/haptics.js",
+    "runtime/shake.js",
     "runtime/fonts.js",
 ])
 

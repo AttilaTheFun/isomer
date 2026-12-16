@@ -697,6 +697,10 @@ extension Generator {
         for interface in module.interfaces {
             out += "\npublic protocol \(interface.name) {\n"
             for method in interface.methods {
+                if takesClosure(method) {
+                    out += "    // \(method.name): takes a closure; not bridged to the Swift host yet.\n"
+                    continue
+                }
                 out += "    func \(method.name)(\(hostDeclParams(method.parameters, interfaces: interfaces)))\(hostEffects(method)) -> \(hostType(method.returnType, interfaces: interfaces))\n"
             }
             out += "}\n"
@@ -729,7 +733,7 @@ extension Generator {
                     deinit { close() }
 
                 """
-            for (ordinal, method) in interface.methods.enumerated() {
+            for (ordinal, method) in interface.methods.enumerated() where !takesClosure(method) {
                 out += hostInvokeMethod(interface, method, ordinal: ordinal, interfaces: interfaces)
                 out += "\n"
             }
@@ -739,7 +743,7 @@ extension Generator {
             // shape serving foreign parameters and injected dependencies (the
             // latter pass a nil runtime; their method surface never needs one).
             var cases: [String] = []
-            for (ordinal, method) in interface.methods.enumerated() {
+            for (ordinal, method) in interface.methods.enumerated() where !takesClosure(method) {
                 cases.append(hostDispatchCase(method, ordinal: ordinal))
             }
             out += """
@@ -762,8 +766,8 @@ extension Generator {
                 """
         }
 
-        // Dependency injection: builders pairing an implementation (or lazy
-        // factory) with the interface's registry key — the Swift peer of the
+        // Dependency injection: builders pairing an implementation's provider
+        // with the interface's registry key — the Swift peer of the
         // TS `Dependencies` builders and the C host's dependency table.
         if !diInterfaces.isEmpty {
             out += """
@@ -771,20 +775,22 @@ extension Generator {
                 /// Builders wrapping host implementations for injection into the guest's
                 /// `dependencies` dictionary (docs/wasm_di.md), as the runtime-generic
                 /// `SwiftFFIDependency`. `provide` runs on the first dispatched call,
-                /// deferring host-side construction to the guest's first use.
+                /// deferring host-side construction to the guest's first use;
+                /// `factory` (the default) has the guest see a factory closure
+                /// (`() -> any P`), else the instance (`any P`).
                 public enum Dependencies {
 
                 """
             for interface in diInterfaces {
                 out += """
                         public static func \(lowerFirst(interface.name))(
-                            lazy: Bool = true, _ provide: @escaping () -> any \(interface.name)
+                            factory: Bool = true, _ provide: @escaping () -> any \(interface.name)
                         ) -> SwiftFFIDependency {
                             var impl: (any \(interface.name))?
                             return SwiftFFIDependency(
                                 key: "\(registryKey(interface))",
                                 registerSymbol: "\(registerSymbol(interface))",
-                                lazy: lazy
+                                factory: factory
                             ) { runtime, blob in
                                 if impl == nil { impl = provide() }
                                 return swiftFFIHostDispatcher_\(interface.name)(runtime, impl!)(blob)
@@ -809,7 +815,7 @@ extension Generator {
             """
         for function in module.functions {
             if usesV2Features(function) {
-                out += "    // \(function.name): generics/closures/Lazy/Result-params are not bridged to the Swift host yet.\n\n"
+                out += "    // \(function.name): generics/closures/Result-params are not bridged to the Swift host yet.\n\n"
                 continue
             }
             let asyncKeyword = function.isAsync ? "async " : ""

@@ -26,7 +26,7 @@ package(
 swift_library(
     name = "example_ios_compiled_application_lib",
     srcs = ["GreeterApplication.swift"],
-    deps = ["//swift_ffi/shared"],
+    deps = ["//swift_ffi/shared:greeter"],
 )
 
 apple_bundle_version(

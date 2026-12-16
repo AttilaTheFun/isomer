@@ -28,20 +28,36 @@ let bridge = try Greeter.load(
   ```
 
 - The **values** wrap an `@ExportedInterface` implementation as an ordinal
-  blob DISPATCHER (the same channel closures and foreign objects use), plus
-  a `lazy` flag deferring host-side construction to the guest's first use.
+  blob DISPATCHER (the same channel closures and foreign objects use). The
+  host constructs it on the guest's first call (`provide` runs then), and a
+  `factory` flag (on by default) says how the guest sees it: as a factory
+  closure `() -> any Counter`, or (off) as the instance `any Counter`.
 
-Guest (wasm Swift):
+Guest (wasm Swift), reading both shapes:
 
 ```swift
-if let counter = dependencies[GreeterDependencyKey.counter] as? Lazy<any Counter> {
-    counter.value.increment()
+let key = GreeterDependencyKey.counter
+if let counter = (dependencies[key] as? () -> any Counter)?() ?? dependencies[key] as? any Counter {
+    counter.increment()
 }
 ```
 
-In-process compiled embeddings skip all of this: the host calls
-`installDependencies([Key.counter: Lazy { CounterImpl() }])` and the guest
-resolves real instances.
+A factory is called on every lookup, so code that wants one instance keeps
+what it resolved (a `static let`, or a property set once), as
+`PlatformDependencies` and the hosts' `installInjected…` functions do.
+
+In-process compiled embeddings skip all of this: the host installs an
+instance or a factory closure of one,
+
+```swift
+let makeCounter: () -> any Counter = { CounterImpl() }
+installDependencies([GreeterDependencyKey.counter: makeCounter])
+```
+
+and the guest resolves them with the same two casts. The closure's type must
+be exactly `() -> any Counter` (`{ CounterImpl() }` alone is a
+`() -> CounterImpl`, which the cast doesn't match): give it with `as` or a
+typed `let`.
 
 ## Mechanics (docs/abi.md has the full contract)
 
@@ -52,10 +68,10 @@ resolves real instances.
   export at setup.
 - A guest lookup calls the fixed `dependency_get(key_ptr, key_len)` import.
   The host answers 0 (absent) or a packed +1 blob of
-  `.list([.bool(lazy), .string(registry key), .int32(dispatcher id)])`.
+  `.list([.bool(factory), .string(registry key), .int32(dispatcher id)])`.
 - The guest matches the registry key to a factory and constructs a typed
-  dispatcher-backed proxy — `any Proto`, or `Lazy<any Proto>` when the host
-  injected lazily — so the consumer-side casts are exact.
+  dispatcher-backed proxy — `any Proto`, or a `() -> any Proto` answering
+  it when `factory` is set — so the consumer-side casts are exact.
 - Method calls dispatch through the fixed `closure_invoke` import as
   ordinal-led blobs; the host releases its registry entry when the guest
   proxy deinits (`foreign_release`).
