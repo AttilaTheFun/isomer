@@ -177,7 +177,7 @@ How it maps onto what exists:
   and draw the retained tree themselves, with their chrome expanded into
   it; their frames are built whole by design today (see "What is left").
 
-## What this change does
+## Step 1 (isomer#519): reuse, and the encoder from the frame's changes
 
 1. **Reuse holds under a drag.**
    - `.opacity(_:)` is a render effect on its node (`_AnimatableBoxModifier`
@@ -265,30 +265,18 @@ the environment each still rebuild exactly what they reach (one card; one
 card; every card; every card). A keystroke frame
 (`checkTextEditFrames`) is now encoded from its changes too.
 
-### What scales with the tree still
+### What scaled with the tree still (after step 1)
 
-- **Whole frames.** A change the core can't place (state read by the root
-  view's own body, a change of the root's environment, a navigation
-  transition, a presentation opened or closed, the size class) builds the
-  frame from the root, and the encoder flattens and diffs from the root:
-  reused subtrees are replayed, but a long list's rows are each still
-  visited. Next: the root as a site of its own (built alone like any other
-  composite), and a whole frame recording its changes as the sites it
-  rebuilt rather than "everything".
-- **A kept flattening dropped above a change.** When a subtree is
-  flattened again, the kept flattenings of the views above it no longer
-  hold (their registrations list the old subtree's), so they are dropped;
-  the next change whose nearest kept view is one of them encodes the tree
-  whole once (after tapping inside a card, the next drag frame). Next:
-  registrations kept as a tree of records (each kept subtree's own, plus its
-  inner subtrees by reference) instead of copied up into every ancestor, so
-  replacing one inner record updates every view above it for free.
-- **Self-drawing renderers** build every frame whole (their chrome is
-  expanded into the tree) and lay out and draw the whole tree each frame.
-  Next: layout results kept per node and invalidated by the same changes,
-  and the drawn chrome expanded once per node.
-- **The hosts.** Compose and the DOM renderer apply the patch and
-  recompose what it touches; their side is another piece of work.
+- **Whole frames** (state read by the root view's own body, a root
+  environment change, a presentation opened or closed): encoded by
+  flattening and diffing from the root, every kept subtree replayed.
+- **A kept flattening dropped above a change**: the next change whose
+  nearest kept view was one of them encoded the tree whole once.
+- **Self-drawing renderers** built every frame whole and laid out and drew
+  the whole tree each frame.
+- **The hosts** (Compose, the DOM renderer): another piece of work.
+
+The first three are what step 2 does (below).
 
 ### Opacity on the hosts
 
@@ -303,6 +291,130 @@ as one layer, which differs where views inside it overlap. On Compose,
 `Modifier.graphicsLayer(alpha = …, compositingStrategy =
 CompositingStrategy.ModulateAlpha)` applies the alpha to each drawing
 instead, as SwiftUI does, and skips the offscreen layer.
+
+## Step 2: every frame from its changes, the arena, the self-drawing heads
+
+### 1. Every frame from its changes (component renderers)
+
+- **Registrations as a tree of records.** Each kept subtree's entry holds
+  what its own nodes registered (handlers, appearances and disappearances,
+  handler ids, live values) and the kept subtrees directly inside it. The
+  tree's registrations are those of the entries held from the top, counted
+  (`retain`, `release`): a subtree flattened again takes its old entry's
+  place under the entry holding it, what came with it is registered, what
+  left with the old one dropped, the rest untouched. Nothing above a change
+  is dropped any more, and a kept subtree met again is not replayed.
+- **Three kinds of pass** (`FlatTreeEncoder.lastPassKind`, and the render
+  log's line):
+  - *from the changes*: a frame built in place, its sites and moved nodes
+    flattened where they stand. A node moved where it stands that no view
+    keeps (an animated offset in the root view's own body) is flattened
+    alone; the root is a unit like any view's.
+  - *from the top*: a frame built whole (state read by the root view's own
+    body, a scene phase, a presentation opened or closed, a resize): the
+    root's own nodes flattened again, its kept subtrees taken as they are
+    (by id, below), the registrations of those that came and went made and
+    dropped. Also where a pass from changes gives up (a change under a
+    decoration or a geometry reader, a size behaviour the nodes above read,
+    a handler id collision): what it put in place is taken back first.
+  - *whole*: everything flattened and registered again. Only for a tree new
+    to the encoder, a driver's reveal and the drive's semantic encoder, and
+    as the oracle: the renderer suite checks every other pass against a
+    whole pass of the same tree (bytes, handlers, appearances,
+    disappearances).
+- What is inherent stays: a root body evaluated again that holds a
+  thousand-row `List` rebuilds the list's node, whose rows the core reuses
+  and the encoder takes by id, one by one. SwiftUI compares a re-evaluated
+  `ForEach`'s identities too. A colour scheme flip re-sends the tree
+  (colours are resolved as they are encoded), and a size class change
+  rebuilds every view (they read it).
+
+### 2. The encoder's retained tree as an arena
+
+`FlatStore` (a `~Copyable` struct) owns every node of the retained tree in
+contiguous storage, each addressed by a stable `Int32` id, children by
+their ids. A kept subtree met again is its root's id: not copied, walked
+or replayed. The diff skips an unchanged subtree by its id and reads both
+trees in place (`FlatNode.sameOwnAttributes(_:_:)` on pointers into the
+store: a node passed by value is a copy of each of its strings and arrays,
+each retained, which made the diff 40 retains a node). A pass from changes
+puts the new subtree's id in its parent's children; the subtrees replaced
+are freed once the patch is written, down to the kept subtrees still held,
+and their slots reused. The wire writer borrows the store. Patch ops carry
+ids until they are written; the wire is unchanged. The drag bench checks
+that the store holds the tree and no more after hundreds of frames.
+
+Optimised build, encoder per drag frame (31 nodes flattened):
+
+| | step 1 | step 2 |
+|---|---|---|
+| retains | 3,336 (107 a node) | 2,405 (77 a node) |
+| object allocations | 279 (9 a node) | 166 (5 a node) |
+| diff's retains | 228 | 203 |
+| a frame of the root view's state beside a 1,000-row list: encoder retains | 28,969 | 10,535 |
+| the same frame's time | 1,332 µs | 929 µs |
+
+What remains is building the nodes (about 64 retains each: their strings,
+parameter arrays, handler ids and closures), and the build's own work.
+
+### 3. The self-drawing renderers
+
+Measured with the same drag under a self-drawing renderer (as the SwiftGPU
+heads, Android GL, the web's WebGPU, Linux and Windows, draw: the runtime
+lays the tree out and draws it through its host), counting what is built,
+measured, placed and drawn (debug build, a frame's median):
+
+| per drag frame | before: cards alone | after: cards alone | before: beside 1,000 rows | after: beside 1,000 rows |
+|---|---|---|---|---|
+| frame | whole | in place | whole | in place |
+| composites built | 2 | 1 | 2 | 1 |
+| nodes measured | 489 | 56 | 12,488 | 56 |
+| nodes placed | 225 | 32 | 7,225 | 33 |
+| draws | 86 | 86 | 3,086 | 143 |
+| Swift time, debug | 862 µs | 352 µs | 28,694 µs | 3,524 µs |
+| Swift time, optimised | 135 µs | 130 µs | 7,391 µs | 1,133 µs |
+
+A frame of the animation: the same counts (20 nodes placed), 146 µs to 90
+µs alone and 7,650 µs to 1,082 µs beside the rows, optimised. What is left
+beside the rows is the draw pass's walk (it registers every tap region and
+appearance each frame, on screen or not) and the drawing itself; for the
+cards alone, the drawing.
+
+- **Built in place.** A self-drawing renderer's frames are built in place
+  like a component renderer's. Their chrome is expanded into the tree as it
+  is laid out, which a site built alone gets as any new subtree does (a
+  site whose node an expansion replaced is no longer in the tree, and that
+  frame is built whole). A drawn `NavigationStack` (or split view) builds
+  purely while no transition is in flight, so the views holding it are no
+  longer built every frame; a transition's frames are built whole.
+- **Laid out where it changed.** `measure` and `place` keep their results
+  on the nodes from frame to frame: a node whose subtree is as it was (its
+  `contentEpoch` and in-place changes the same, the layout's inputs, the
+  window and the scheme, the same) answers the same question as it did, and
+  is placed by moving it with its subtree to its new place (or not at all)
+  rather than placing it again. A subtree whose layout reads more than the
+  tree (an image still loading, a geometry reader, a scroll's offset) is
+  laid out again each frame, and so are the nodes above a scroll. The drawn
+  chrome's expansion and the geometry reports' collection skip subtrees as
+  they were.
+- **Drawn where it can be seen.** The draw pass drops a draw wholly
+  outside the window, or the scroll viewport clipping it (`_CullingHost`):
+  a long list's rows off screen are no longer drawn each frame.
+- **Not yet: damage.** Every backend clears and redraws the window each
+  frame, so a frame still draws everything on screen. Drawing only what
+  changed needs a backend that keeps its last frame (an offscreen texture
+  drawn to and presented, or a preserved swap chain) and a damage region
+  from the core: the union of the old and new frames of the nodes a frame
+  changed, which the core knows (its sites and moved nodes, with their
+  frames before and after layout). Next: the core computes that region
+  (`Runtime.frameDamage`), the SwiftGPU backends that can keep their frame
+  (Metal, Vulkan and D3D through an offscreen target; WebGPU by drawing to
+  a texture it keeps and copying it to the canvas; GL with a preserved
+  buffer) scissor to it and skip draws outside it, and the others go on
+  drawing everything.
+- The Apple tree head is a component renderer (it maps the patch onto
+  SwiftUI views): it gets the encoder's work above, and SwiftUI's own
+  invalidation does the rest.
 
 ## Non-copyable types and a node arena
 
@@ -362,14 +474,14 @@ arena pays.
   ids), and `RenderNode` would become a thin handle (store, id) for the
   code that reads it. Public API (views, `@Observable` models, the
   environment) is untouched.
-- **The encoder's retained tree first.** The `FlatNode` tree is internal to
-  the encoder, already value-typed, and the most copied: the first step
-  is to store it as an arena (attributes in a `[FlatRecord]` indexed by
-  `NodeID`, children as id ranges), so `place`, `diff` and the in-place
-  write of a unit take borrowed spans instead of copying `FlatNode`s and
-  their children arrays along the path. The wire writer already walks
-  with `~Copyable` sinks and `borrowing FlatNode`.
-- **The patch buffer.** `encodePatch` returns the bytes in one owned array
+- **The encoder's retained tree first: done in step 2** (`FlatStore`,
+  above). Nodes are `FlatNode` records in one array, children as arrays of
+  ids per node rather than id ranges in one pool (a unit's new children are
+  written in place; a pool would need compacting), read in place through
+  the store. Next on it: children in one pool read as `Span<Int32>`, and the
+  node's strings interned (its handler id and key are most of what a new
+  node retains).
+- **The patch buffer (not done).** `encodePatch` returns the bytes in one owned array
   written in place (`_TreeWire` measures, then writes into storage it
   keeps from frame to frame); the copy that remains is the transport's
   (the FFI call into Kotlin or JavaScript copies into the host's heap).
@@ -377,12 +489,32 @@ arena pays.
   `RawSpan` of it rather than a fresh `[UInt8]`, saves that copy where the
   transport can borrow (a JNI direct buffer, a wasm memory view).
 
-### Next: ops addressed by id
+### Next: ops addressed by id (a proposal)
 
-The wire addresses a node by its position ("n.0.3.1"), which the encoder
-has to work out from the trail above a change, and which a host resolves
-by walking from its root. With stable ids, an op could name its node
-(`id: 4711`), the host keeping a map from id to its retained node: no
-positional path, no walk, and a moved subtree (a reorder) addressed the
-same as before it moved. It is a wire change, so it is left for a version
-both sides move to together; nothing in this change depends on it.
+The wire addresses a node by its position ("n.0.3.1"). The encoder works
+the position out from the trail above each change (`place`), and a host
+resolves it by walking down from its root. Since step 2 every node the
+encoder retains has a stable id (its `FlatStore` slot), so ops could name
+their node instead:
+
+- **Wire** (tree.proto, a version both sides move to together): `Node`
+  gains `uint32 id = 51` (written for every node a patch inserts);
+  `PatchOp` gains `uint32 target = 7`, set instead of `path`. An `order`
+  op's kept children stay indices into the target's old children. The
+  first patch after a reset carries every node's id.
+- **Ids on the wire are never reused while the host may hold them**: a slot
+  freed and reused gets a new wire id (a generation per slot, or a counter
+  the store keeps per node), and a patch lists the ids it removed
+  (`repeated uint32 removed = 8`) so the host can drop them from its map.
+- **Hosts** keep a map from id to their retained node (Compose's `UNode`,
+  the DOM core's node): an op is one lookup, no walk; a subtree moved by a
+  reorder keeps its id; and a host can apply ops to nodes deep in a long
+  list without touching the path above them.
+- **The encoder** stops computing positions for units (the trail is still
+  needed to find the entry holding a unit), and the diff's paths (string
+  building, about 5 retains a node diffed) go.
+
+What it buys: a pass from changes over a deep tree no longer pays for the
+path above each change, on either side; the cost of a frame becomes the
+nodes it changed, plus a map lookup each. It is the clear next step on the
+wire once the hosts' side (the other half of this work) is ready for it.

@@ -15,6 +15,10 @@
 
 @MainActor
 func expandDrawnChrome(_ node: RenderNode) {
+    // Expanded already, and nothing below it put in since: not walked again
+    // (a frame built in place walks the views it built, not the tree).
+    if node.chromeExpandedAt == node.contentEpoch { return }
+    defer { node.chromeExpandedAt = node.contentEpoch }
     for (index, child) in node.children.enumerated() {
         if case .hostView(let spec) = child.kind {
             switch spec.kind {
@@ -31,6 +35,8 @@ func expandDrawnChrome(_ node: RenderNode) {
             default:
                 if let view = drawnChromeView(for: spec) {
                     node.children[index] = drawnSubtree(view, spec: spec, replacing: child)
+                    // (Its layout kept from before is not its layout now.)
+                    node.layoutMutations &+= 1
                     continue
                 }
             }

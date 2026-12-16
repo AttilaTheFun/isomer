@@ -77,7 +77,7 @@ final class RenderPass {
     /// The host drawn to: the platform's, or it through a `_FadingHost`
     /// while a faded subtree (`.opacity`) is drawn.
     private(set) var host: HostBridge
-    private let baseHost: HostBridge
+    private var baseHost: HostBridge
     /// The opacity the subtree being drawn is under (the `.opacity`s above
     /// it multiplied): each primitive in it is drawn faded by it, as
     /// SwiftUI's opacity applies to each view it reaches.
@@ -130,10 +130,113 @@ final class RenderPass {
         if !clipStack.isEmpty { clipStack.removeLast() }
     }
 
-    init(host: HostBridge) {
+    init(host: HostBridge, screen: CGRect? = nil) {
         self.host = host
         self.baseHost = host
+        if let screen {
+            let culling = _CullingHost(base: host, screen: screen)
+            culling.pass = self
+            self.host = culling
+            self.baseHost = culling
+        }
     }
+}
+
+/// A host that draws only what can be seen: a draw wholly outside the
+/// window, or the scroll viewport clipping it, is dropped (a long list's
+/// rows off screen). Under a rotation or scale (whose drawing is moved
+/// where the rect doesn't say) everything is drawn.
+final class _CullingHost: HostBridge {
+    let base: HostBridge
+    let screen: CGRect
+    weak var pass: RenderPass?
+    private var transforms = 0
+    /// Draws dropped (tests' and benchmarks').
+    nonisolated(unsafe) static var culled = 0
+
+    init(base: HostBridge, screen: CGRect) {
+        self.base = base
+        self.screen = screen
+    }
+
+    private func visible(_ rect: CGRect, margin: CGFloat = 0) -> Bool {
+        guard transforms == 0 else { return true }
+        let area = pass?.currentClip.map { $0.clipped(to: screen) } ?? screen
+        let shown = rect.maxX + margin >= area.minX && rect.minX - margin <= area.maxX
+            && rect.maxY + margin >= area.minY && rect.minY - margin <= area.maxY
+        if !shown { _CullingHost.culled &+= 1 }
+        return shown
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
+    }
+    func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { base.imageInfo(source, isRemote: isRemote) }
+    func beginFrame(width: Double, height: Double) { base.beginFrame(width: width, height: height) }
+    func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        if visible(rect) { base.fillRect(rect, cornerRadius: cornerRadius, color: color) }
+    }
+    func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {
+        if visible(rect, margin: CGFloat(lineWidth)) { base.strokeRect(rect, cornerRadius: cornerRadius, lineWidth: lineWidth, color: color) }
+    }
+    func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {
+        if visible(rect) { base.fillGradient(rect, cornerRadius: cornerRadius, gradientJSON: gradientJSON) }
+    }
+    func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) {
+        if visible(rect, margin: CGFloat(radius * 2 + abs(x) + abs(y))) {
+            base.drawShadow(rect, cornerRadius: cornerRadius, color: color, radius: radius, x: x, y: y)
+        }
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color) }
+    }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
+        if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity) }
+    }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double, tint: HostColor) {
+        if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity, tint: tint) }
+    }
+    func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        base.drawPath(subpaths, closed: closed, fill: fill, stroke: stroke, lineWidth: lineWidth)
+    }
+    func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
+    func popClip() { base.popClip() }
+    func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
+        transforms += 1
+        base.pushTransform(a, b, c, d, e, f)
+    }
+    func popTransform() {
+        transforms -= 1
+        base.popTransform()
+    }
+    func syncHostViews(_ viewsJSON: String) { base.syncHostViews(viewsJSON) }
+    func beginHostViewSync() { base.beginHostViewSync() }
+    func syncWebView(id: String, url: String, frame: CGRect) { base.syncWebView(id: id, url: url, frame: frame) }
+    func syncNativeControl(id: String, kind: String, value: String, options: [String], frame: CGRect) {
+        base.syncNativeControl(id: id, kind: kind, value: value, options: options, frame: frame)
+    }
+    func registerImage(_ source: String, bytes: [UInt8]) { base.registerImage(source, bytes: bytes) }
+    func endHostViewSync() { base.endHostViewSync() }
+    func endFrame() { base.endFrame() }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) { base.beginTextInput(text, in: rect, fontSize: fontSize) }
+    func endTextInput() { base.endTextInput() }
+    func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
+    func drawHostView(id: String, kind: String, value: String, params: [String: String], in rect: CGRect) -> Bool {
+        base.drawHostView(id: id, kind: kind, value: value, params: params, in: rect)
+    }
+    func scheduleRender() { base.scheduleRender() }
+    func now() -> Double { base.now() }
+    func wallClock() -> Double { base.wallClock() }
+    func setColorScheme(dark: Bool) { base.setColorScheme(dark: dark) }
+    func log(_ message: String) { base.log(message) }
+    func openURL(_ url: String) { base.openURL(url) }
+    func platformCommand(_ key: String, _ value: String) { base.platformCommand(key, value) }
+    func hostValue(_ key: String) -> String? { base.hostValue(key) }
+    func captureScreenshot() async -> [UInt8]? { await base.captureScreenshot() }
+    func hostRequest(_ key: String, _ value: String) async -> String? { await base.hostRequest(key, value) }
 }
 
 /// A host whose drawing is faded by `alpha`: every colour and image drawn
@@ -423,6 +526,7 @@ package final class Runtime {
         let scheme: ColorScheme = dark ? .dark : .light
         guard systemColorScheme != scheme else { return }
         systemColorScheme = scheme
+        layoutInputsChanged()
         setNeedsRender()
     }
 
@@ -731,6 +835,7 @@ package final class Runtime {
 
     @MainActor
     public func start(host: HostBridge, width: Double, height: Double) {
+        layoutInputsChanged()
         // A self-drawing renderer (SwiftGPU) owns the whole surface, so it
         // cannot be embedded in a host's view hierarchy; component-system
         // renderers support either mode. Fail loudly on a misconfiguration.
@@ -759,6 +864,7 @@ package final class Runtime {
 
     @MainActor
     public func resize(width: Double, height: Double) {
+        layoutInputsChanged()
         forgetTreeIfRendererChanged()
         // The size classes come from the size: a resize across them (a host
         // that starts the app before it knows its size, an iPad window made
@@ -955,7 +1061,7 @@ package final class Runtime {
     }
 
     func layoutContext() -> LayoutContext {
-        LayoutContext(
+        var ctx = LayoutContext(
             measureText: { [weak self] text, font, wrapWidth in
                 self?.cachedMeasure(text: text, font: font, wrapWidth: wrapWidth) ?? .zero
             },
@@ -963,6 +1069,15 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.inputs = layoutInputsEpoch
+        return ctx
+    }
+
+    /// Moved on whenever what layout reads besides the tree may have changed
+    /// (the window's size, the scheme, a new host): the layout kept on the
+    /// nodes from earlier frames is not reused across it (Layout.swift).
+    func layoutInputsChanged() {
+        layoutInputsEpoch &+= 1
     }
 
     /// An image's status as the host has it, asked once a layout: layout
@@ -1004,6 +1119,8 @@ package final class Runtime {
     /// encoder that encoded the frame before this one can work from its
     /// changes (`frameChanges`) instead of the whole tree.
     package internal(set) var frameSerial = 0
+    /// What layout reads besides the tree, by epoch (`layoutInputsChanged`).
+    var layoutInputsEpoch = 0
     /// What this frame changed in last frame's tree, when it was built in
     /// place (InPlace.swift): the nodes put in for others, and the nodes
     /// changed where they stand (an animated value moved). Nil when the
@@ -1261,14 +1378,22 @@ package final class Runtime {
         let frame = alignedRect(size: size, container: screen, alignment: .center)
         place(root, in: frame, ctx: layoutCtx)
         var reports: [() -> Void] = []
-        func collect(_ node: RenderNode) {
+        // (A subtree as it was, which had none, isn't walked again.)
+        func collect(_ node: RenderNode) -> Bool {
+            if node.reportsCheckedAt == node.contentEpoch, !node.hasReports { return false }
+            var found = false
             if let report = node.layoutReport {
                 let laid = node.frame
                 reports.append { report(laid) }
+                found = true
             }
-            for child in node.children { collect(child) }
+            if case .geometryReader = node.kind { found = true }
+            for child in node.children where collect(child) { found = true }
+            node.hasReports = found
+            node.reportsCheckedAt = node.contentEpoch
+            return found
         }
-        collect(root)
+        _ = collect(root)
         return reports
     }
 
@@ -1305,7 +1430,7 @@ package final class Runtime {
         let layoutCtx = layoutContext()
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
 
-        let pass = RenderPass(host: host)
+        let pass = RenderPass(host: host, screen: CGRect(x: 0, y: 0, width: width, height: height))
         host.beginFrame(width: width, height: height)
         // Scheme-aware window background behind everything.
         host.fillRect(

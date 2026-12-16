@@ -3006,6 +3006,7 @@ struct Main {
         checkFieldOnPathScreen(mock)
         checkTextEditFrames()
         checkDragFrames(mock)
+        checkDrawnDragFrames(mock)
         checkEquatableViews(mock)
         checkPresentFromPartialFrame()
         checkVolatileSites()
@@ -4266,12 +4267,11 @@ struct RefusalScreen: View {
 }
 
 /// A frame built whole says why. Under a renderer that draws its chrome (the
-/// headless head's, the GPU renderer's) a tap's frame is built whole for
-/// that reason, by design: the renderer expands chrome into the tree, and
-/// drawn navigation animates in the core. It is not the root's environment,
-/// which is the same frame to frame there (the label these frames had
-/// before). The same tap under a component-system renderer is built in
-/// place.
+/// headless head's, the GPU renderer's) a tap's frame is built in place, as
+/// under a component-system renderer (until 0.69 it was built whole, by
+/// design: the drawn navigation stack built every frame); it is not the
+/// root's environment either, which is the same frame to frame there (the
+/// label these frames had before that).
 @MainActor
 func checkWholeFrameReasons(_ previous: MockRenderer) {
     let logChecked = Runtime.shared.renderLogChecked, logEnabled = Runtime.shared.renderLogEnabled
@@ -4293,8 +4293,8 @@ func checkWholeFrameReasons(_ previous: MockRenderer) {
         refusalTap?()
         settle()
         let stats = Runtime.shared.frameStats
-        expect(stats.kind == .whole && stats.detail == "drawn chrome",
-               "a tap's frame under drawn chrome is built whole for that reason, \(step) (\(stats.kind.rawValue): \(stats.detail))")
+        expect(stats.kind == .partial,
+               "a tap's frame under drawn chrome is built in place too, \(step) (\(stats.kind.rawValue): \(stats.detail))")
         expect(findTextInTree(headless.lastTree!, "Count \(step)"), "and shows the count, \(step)")
     }
 

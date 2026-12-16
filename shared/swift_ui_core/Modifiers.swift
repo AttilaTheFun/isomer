@@ -154,8 +154,9 @@ extension _ModifiedView: _PrimitiveView {
         let node = configure(inner, &outer)
         // Changed in place: made again on the node a view built alone builds
         // (InPlace.swift).
-        if node === inner, let site = inner.rebuildSite {
-            site.mutators.append(_NodeMutator(configure: configure, ctx: ctx))
+        if node === inner {
+            inner.layoutMutations &+= 1
+            if let site = inner.rebuildSite { site.mutators.append(_NodeMutator(configure: configure, ctx: ctx)) }
         }
         return node
     }
