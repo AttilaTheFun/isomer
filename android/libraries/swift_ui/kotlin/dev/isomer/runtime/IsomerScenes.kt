@@ -32,8 +32,6 @@ package dev.isomer.runtime
 //   to the host's own back handling.
 
 import android.app.Activity
-import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -98,9 +96,15 @@ object IsomerScenes {
 @Composable
 fun rememberIsomerScene(key: String): IsomerSceneHandle = remember(key) { IsomerScenes.scene(key) }
 
-/** Shows [scene] here, at this composable's size. */
+/** Shows [scene] here, at this composable's size. [onBackUnhandled] and
+ * [background] as [IsoTree]'s. */
 @Composable
-fun Isomer(scene: IsomerSceneHandle, modifier: Modifier = Modifier) {
+fun Isomer(
+    scene: IsomerSceneHandle,
+    modifier: Modifier = Modifier,
+    onBackUnhandled: (() -> Unit)? = null,
+    background: androidx.compose.ui.graphics.Color? = null,
+) {
     val context = LocalContext.current
     val activity = context.findActivity()
     remember {
@@ -149,33 +153,20 @@ fun Isomer(scene: IsomerSceneHandle, modifier: Modifier = Modifier) {
             }
         },
     ) {
-        IsomerSceneState(scene = key) { SceneTree(scene, activity) }
+        IsomerSceneState(scene = key) { SceneTree(scene, activity, onBackUnhandled, background) }
     }
 }
 
 /** A scene's tree, with its back handling. */
 @Composable
-private fun SceneTree(scene: IsomerSceneHandle, activity: Activity?) {
+private fun SceneTree(
+    scene: IsomerSceneHandle,
+    activity: Activity?,
+    onBackUnhandled: (() -> Unit)?,
+    background: androidx.compose.ui.graphics.Color?,
+) {
     // Back: the scene's navigation first, else on to the host's own.
-    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    val callback = remember(scene.key, dispatcher) {
-        object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (SwiftUIBridge.nativeSceneBack(scene.key)) {
-                    NativeBridge.render()
-                    NativeBridge.pumpFramesIfNeeded()
-                } else {
-                    isEnabled = false
-                    if (dispatcher != null) dispatcher.onBackPressed() else activity?.finish()
-                    isEnabled = true
-                }
-            }
-        }
-    }
-    DisposableEffect(callback, dispatcher) {
-        dispatcher?.addCallback(callback)
-        onDispose { callback.remove() }
-    }
+    IsoBackHandler(activity, onBackUnhandled) { SwiftUIBridge.nativeSceneBack(scene.key) }
     // Depend on imageTick so async image loads recompose.
     @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
     val root = scene.tree.tree.value ?: return
@@ -185,7 +176,7 @@ private fun SceneTree(scene: IsomerSceneHandle, activity: Activity?) {
     MaterialGrounds.scheme = colors
     MaterialGrounds.dark = dark
     MaterialTheme(colorScheme = colors) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize(), color = background ?: MaterialTheme.colorScheme.background) {
             IsoRoot(root, scene.tree.events)
         }
     }

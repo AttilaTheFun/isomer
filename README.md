@@ -459,7 +459,7 @@ in portable shared code.
 | `Menu` | ✅ | ✅ | ✅ | ✅ | ✅ | Native pop-up: `Spinner` (Android), `<select>` (Web), a Win32 `COMBOBOX` (**Windows**); **Linux** opens a host-drawn drop-down list |
 | `ProgressView` | ✅ | ✅ | ✅ | ✅ | ✅ | Determinate bar + indeterminate spinner |
 | `GeometryReader` | ✅ | ✅ | ✅ | ✅ | ✅ | Container-relative everywhere: component-system renderers (DOM, Compose, SwiftUI) measure the reader's box and report it back, so `proxy.size` is the CONTAINER's size, not the canvas. Until the first measurement lands the content builds against the canvas size |
-| `WebView` | ✅ | ✅ | ✅ | ✅ | ✅¹ | `WKWebView` (Apple), `android.webkit.WebView` (Android), `<iframe>` (Web), embedded WebBrowser (Trident) control via OLE (**Windows**); **Linux** embeds a real **WebKitGTK** browser as an X11 child window over the GL surface — ¹**X11 only**: on Wayland (or if `webkit2gtk` isn't installed) it falls back to an inline card that opens the page in the system browser (`xdg-open`) |
+| `WebView`, `WebPage` | ✅ | ✅ | ✅ | ✅ | ✅¹ | `WebView(url:)` and `WebView(_ page:)` with WebKit's `WebPage` (`isLoading`, `title`, `url`, `estimatedProgress`, `backForwardList`, `load`, `reload`, `stopLoading`; what each platform reports: [docs/web_view.md](docs/web_view.md)). `WKWebView` (Apple), `android.webkit.WebView` (Android), `<iframe>` (Web), embedded WebBrowser (Trident) control via OLE (**Windows**); **Linux** embeds a real **WebKitGTK** browser as an X11 child window over the GL surface — ¹**X11 only**: on Wayland (or if `webkit2gtk` isn't installed) it falls back to an inline card that opens the page in the system browser (`xdg-open`) |
 | `PlatformViewRepresentable` (bridge a native widget) | ✅¹ | ✅ | ✅ | ✅ | ✅ | Reimplementation's portable analogue of `UIViewRepresentable`; on **Windows** each built-in kind maps to a native child window (`COMBOBOX`/`SysDateTimePick32`/WebBrowser); on **Linux** the built-in kinds are host-drawn (drop-down / calendar) and `LinuxViewRepresentable` kinds are drawn over the GL surface |
 | `WasmViewRepresentable` / `AndroidViewRepresentable` / `WindowsViewRepresentable` / `LinuxViewRepresentable` | n/a² | ✅ | ✅ | ✅ | ✅ | Conditionally compiled (each its own platform); refine `PlatformViewRepresentable`. `WindowsViewRepresentable` maps to a native Win32 control (`NativeSlider` → `msctls_trackbar32`); `LinuxViewRepresentable` maps to a host-drawn control (`NativeSlider` → a drawn `linux:trackbar` slider) |
 | Presentations: `sheet` / `alert` / `popover` | ✅ | ✅ | ✅ | ✅ | ✅ | Drawn screen overlays; the sheet animates in (eased) |
@@ -822,6 +822,34 @@ swift_deps.from_package(
 )
 inject_repo(swift_deps, "isomer")
 ```
+
+**A root's lines, in one place.** An app's root module that builds Isomer's
+Swift has, beyond its `bazel_dep`s:
+
+- isomer in the Package.swift its `swift_deps` reads, at the `bazel_dep`'s
+  release, and `inject_repo(swift_deps, "isomer")` (above);
+- the `override_repo`s and `configure_package`s of its own SwiftPM graph, which
+  apply only in the root (below);
+- with a `git_override` of isomer (a fork, a commit between releases), the
+  same override of `isomer_frameworks`, `isomer_android` and `isomer_apple`
+  where it takes them (docs/upgrading.md, 0.69): overrides apply only in the
+  root, so every root that builds an Isomer app repeats them;
+- to patch isomer, one patch file applied in both places isomer's source is
+  built from, the module and the Swift package (a `git_override`'s
+  `patches` don't reach the package's checkout):
+
+```starlark
+git_override(module_name = "isomer", remote = "…", commit = "…", patches = ["//patches:isomer.patch"])
+
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+new_local_repository(name = "my_isomer_patches", path = "patches", build_file_content = 'exports_files(["isomer.patch"])')
+isomer_patches = use_extension("@isomer//tools/patches:swift_package_patches.bzl", "isomer_swift_package_patches")
+override_repo(isomer_patches, isomer_swift_package_patches = "my_isomer_patches")
+```
+
+(docs/compatibility.md, "Patching Isomer", says more.) A fix that passes
+Isomer's own tests but doesn't change the app is usually a patch that reached
+only one of the two.
 
 **Only the root module's take effect.** `inject_repo` and `override_repo`
 are ignored in any module that is not the root (as dev dependencies are),
@@ -1684,7 +1712,9 @@ isomer_android_aar(
   `extra_binary_deps` put them in its APK: .so files, `cc_binary(linkshared
   = True)` targets or `cc_library` targets over prebuilt .so files, built
   for arm64.
-- **assets/**: `assets`, `fonts` (in assets/fonts/, for `Font.custom`) and
+- **assets/**: `assets`, `fonts` (in assets/fonts/, for `Font.custom`; a
+  host that ships its faces in `res/font/` needn't package them again:
+  docs/adoption_levels.md, "The host's fonts") and
   `resources` (in assets/bundle/, Bundle.main's), laid out as
   `isomer_android_app`'s APK has them. The host's build merges them into
   its own assets/, so two embedded Isomer apps share one fonts/ and one

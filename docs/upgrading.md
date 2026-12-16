@@ -221,8 +221,22 @@ own changes, and this page gathers them.
     ```
     ERROR: no such package '@@isomer_frameworks+//platforms': BUILD file not found in directory 'platforms' of external repository @@isomer_frameworks+
     ```
+- **`WebPage` is the Isomer module's too** (0.69; docs/web_view.md): an
+  app that imports WebKit beside Isomer on Apple's platforms, and uses
+  WebKit's `WebPage`, names it `WebKit.WebPage` (as it names `WebView`
+  already). On Android `WebView(url:)` now loads a new URL when it changes,
+  where the Compose renderer kept the first one; and neither Android host
+  loads the URL again after a redirect took the view elsewhere.
 - **`rs_swift_library` takes the caller's `rust_library`** (the rule from
   your own rules_rust): `rs_swift_library(name = …, swift = …,
   rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
   "rust_library")`. It used to load rules_rust itself, which isomer has only
   as a dev dependency, so it couldn't be loaded from another module at all.
+- **Android: a back SwiftUI doesn't take goes on to the host's own back
+  handling** under `Isomer()` and the generated activity's Compose path,
+  as it already did under `Isomer(scene)`. It used to finish the activity.
+  An app that shows Isomer in one of its own screens now has that screen
+  popped (a fragment's back stack), and a whole-app activity gets Android's
+  own back: from Android 12 the task's root activity goes to the background
+  rather than finishing. `Isomer(onBackUnhandled = …)` runs instead, for an
+  app that wants something else (docs/adoption_levels.md).

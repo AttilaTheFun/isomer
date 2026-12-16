@@ -305,6 +305,8 @@ _ISO_RUNTIME_JS = [
     Label("//wasm/libraries/swift_ui:runtime/location.js"),
     # `.sensoryFeedback`'s vibrations (boot.js and hot_host.js import it).
     Label("//wasm/libraries/swift_ui:runtime/haptics.js"),
+    # `.onShake`'s accelerometer (boot.js imports it).
+    Label("//wasm/libraries/swift_ui:runtime/shake.js"),
     # `Font.custom`'s bundled fonts, loaded before the first frame (boot.js
     # imports it).
     Label("//wasm/libraries/swift_ui:runtime/fonts.js"),
