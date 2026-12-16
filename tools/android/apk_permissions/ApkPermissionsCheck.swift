@@ -70,13 +70,22 @@ struct ApkPermissionsCheck: ParsableCommand {
         process.executableURL = URL(fileURLWithPath: aapt2)
         process.arguments = ["dump", "permissions", apk]
         let output = Pipe()
-        let errors = Pipe()
+        // Its errors go to a file, read once it has exited: a second pipe
+        // read after the first could fill while aapt2 waits on it.
+        let errorsURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apk_permissions-\(UUID().uuidString).err")
+        guard FileManager.default.createFile(atPath: errorsURL.path, contents: nil) else {
+            throw CheckError("couldn't create \(errorsURL.path)")
+        }
+        defer { try? FileManager.default.removeItem(at: errorsURL) }
+        let errors = try FileHandle(forWritingTo: errorsURL)
         process.standardOutput = output
         process.standardError = errors
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        try errors.close()
+        let errorData = (try? Data(contentsOf: errorsURL)) ?? Data()
         guard process.terminationStatus == 0 else {
             let message = String(decoding: errorData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw CheckError("aapt2 couldn't read \(apk)'s manifest (exit \(process.terminationStatus)): \(message)")
