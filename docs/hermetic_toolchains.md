@@ -108,7 +108,9 @@ SDK; the other bundles stay at .4), and every bundle of isomer-6.4.2.7 from
 0.65 (emulated signals on every wasm target, `Dispatch` on wasm,
 `URLSession`'s bodies as they arrive and its delegates, `os` and `OSLog`; and
 the wasm-exceptions bundles, wasm32-unknown-wasip1's runtime built with C++
-exceptions and the CxxStdlib overlay, for code that needs them). .3: Swift's C++ interop on
+exceptions and the CxxStdlib overlay, for code that needs them), and every
+bundle of isomer-6.4.2.8 from 0.69 (`DateFormatter`, `NumberFormatter` and a
+`Formatter` base class in Foundation). .3: Swift's C++ interop on
 wasm (the wasi-libc module map's cycle with libc++'s broken, libswiftCxx.a
 beside the static stdlib) and `NSLog` on Android (logcat) and wasm (standard
 error). .4: a third wasm bundle,
@@ -271,12 +273,12 @@ has them with their checksums):
 ```starlark
 # If you build for Android:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "…",
 )
 # If you build for the web:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
 )
 ```
@@ -295,12 +297,12 @@ MODULE.bazel does:
 ```starlark
 swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
 )
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "…",
 )
 use_repo(swift, "swift_toolchain")
