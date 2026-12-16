@@ -383,8 +383,9 @@ rewrites each host to the mirror's.
   a git repository). Mirror it whole and list the copy in `--registry`, or
   take each module below by `archive_override`/`single_version_override`
   with its patches copied. It holds isomer, isomer_android,
-  isomer_android_maven and isomer_apple at each release, and two patched
-  modules:
+  isomer_android_maven, isomer_apple and isomer_frameworks at each release
+  (isomer depends on isomer_frameworks from 0.69, so a mirror needs it too),
+  and two patched modules:
   - **rules_swift 4.4.0.isomer.1:** rules_swift 4.4.0 and three patches,
     tracked upstream:
     - bazelbuild/rules_swift#1860, a wasm32-unknown-wasip1-threads SDK, and
