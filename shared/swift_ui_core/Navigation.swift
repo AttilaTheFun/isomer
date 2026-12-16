@@ -95,6 +95,11 @@ final class NavigationState {
     /// `.toolbarVisibility(_:for: .bottomBar)` on the visible screen (reset
     /// every build): `.hidden` leaves its `.bottomBar` items out.
     var bottomBarVisibility: Visibility = .automatic
+    /// `.toolbarBackground(_:for: .navigationBar)` (or
+    /// `.toolbarBackgroundVisibility`) on the visible screen (reset every
+    /// build): `.hidden` draws the bar on nothing, so what is behind the stack
+    /// shows through it (params "barBackground" "hidden").
+    var barBackground: Visibility = .automatic
     /// Push/pop transition animation state.
     var lastDepth = 0
     var transitionStart: Double = -1
@@ -431,6 +436,7 @@ extension NavigationStack: _PrimitiveView {
         nav.backButtonHidden = false
         nav.barVisibility = .automatic
         nav.bottomBarVisibility = .automatic
+        nav.barBackground = .automatic
         nav.resetRootTitle()
         var sub = ctx.descend("level\(nav.stack.count)")
         sub.navigation = nav
@@ -644,6 +650,7 @@ extension NavigationStack: _PrimitiveView {
         // component systems, DrawnNavBar via chrome expansion on the
         // self-drawing path — the same bar on every GPU backend.
         let barHasContent = !leadingItems.isEmpty || !trailingItems.isEmpty
+            || nav.principalContent != nil
             || (inlineTitle && !nav.currentTitle.isEmpty)
             || (!hasLargeTitle && !nav.currentTitle.isEmpty)
             || splitBack != nil
@@ -701,6 +708,7 @@ extension NavigationStack {
             nav.backButtonHidden = false
             nav.barVisibility = .automatic
             nav.bottomBarVisibility = .automatic
+            nav.barBackground = .automatic
             nav.resetRootTitle()
         }
         var sub = ctx.descend("level\(nav.stack.count)")
@@ -730,6 +738,9 @@ extension NavigationStack {
             // no title), "visible" (a bar even at a bare root), "" (the
             // host decides, as before).
             "barVisibility": nav.barVisibility == .hidden ? "hidden" : nav.barVisibility == .visible ? "visible" : "",
+            // `.toolbarBackground(.hidden, for: .navigationBar)`: the bar
+            // sits on no band of its own (the host's default otherwise).
+            "barBackground": nav.barBackground == .hidden ? "hidden" : "",
             // The title of the page Back goes to (UIKit's back button's
             // label; empty: "Back"), for drivers reading the stack.
             "backTitle": nav.backTitle,
@@ -2196,6 +2207,13 @@ extension ToolbarItem: _PrimitiveView {
                             disabled: firstButtonDisabled(node))
             if words != nil { item?.font = firstTextFont(node) }
         }
+        // A `.principal` item with nothing to tap (a styled title, a logo,
+        // an avatar) is the bar's principal view, shown in place of the
+        // title, as on Apple's platforms.
+        if item == nil, placement.slot == .principal, let nav = ctx.navigation, !isEmptyBox(node) {
+            Runtime.shared.registerFrameEffect { nav.principalContent = node }
+            return RenderNode(kind: .box)
+        }
         if item == nil { _reportDroppedBarItem(node, path: ctx.path) }
         if let menuItem = item, menuItem.menuItems != nil { _presentBarMenu(menuItem, path: ctx.path, ctx: &ctx) }
         if let nav = ctx.navigation, var item {
@@ -2385,6 +2403,45 @@ extension View {
     nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
         _ToolbarVisibilityView(child: self, visibility: visibility, bars: bars)
     }
+
+    /// Whether the navigation bar (`.navigationBar`, `.automatic`) draws a
+    /// background of its own while this screen is shown: `.hidden` leaves it
+    /// on nothing, so a background behind the stack shows through it. Other
+    /// bars' backgrounds are the host's.
+    @available(iOS 18.0, macOS 15.0, tvOS 18.0, watchOS 11.0, *)
+    nonisolated public func toolbarBackgroundVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        _ToolbarBackgroundView(child: self, visibility: visibility, bars: bars)
+    }
+
+    /// As `toolbarBackgroundVisibility(_:for:)`, its older name.
+    @available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
+    nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        _ToolbarBackgroundView(child: self, visibility: visibility, bars: bars)
+    }
+}
+
+struct _ToolbarBackgroundView {
+    let child: any View
+    let visibility: Visibility
+    let bars: [ToolbarPlacement]
+
+    typealias Body = Never
+    var body: Never { fatalError("primitive view") }
+}
+
+extension _ToolbarBackgroundView: _InternalPrimitiveView {
+    @MainActor
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        let nav = ctx.navigation, visibility = visibility
+        if bars.contains(.navigationBar) || bars.contains(.automatic) {
+            let navID = nav.map(ObjectIdentifier.init)
+            Runtime.shared.registerFrameEffect(same: _sameEffect("barbackground", navID, visibility)) {
+                nav?.barBackground = visibility
+            }
+        }
+        var sub = ctx.descend("barbackground")
+        return buildNode(view: child, ctx: &sub)
+    }
 }
 
 struct _ToolbarVisibilityView {
@@ -2571,12 +2628,18 @@ struct _BarMenuActions: View {
     }
 }
 
+/// An empty box: no content.
+func isEmptyBox(_ node: RenderNode) -> Bool {
+    if case .box = node.kind { return node.children.isEmpty }
+    return false
+}
+
 /// A toolbar item that makes no bar item (no button, picker or menu in it),
 /// said once: hosts show nothing for it.
 @MainActor
 func _reportDroppedBarItem(_ node: RenderNode, path: String) {
     // An empty box is no content: nothing was dropped.
-    if case .box = node.kind, node.children.isEmpty { return }
+    if isEmptyBox(node) { return }
     guard Runtime.shared.droppedBarItemsReported.insert(path).inserted else { return }
     Runtime.shared.host?.log("[toolbar] an item at \(path) has no button, picker or menu: it isn't shown")
 }
@@ -2739,3 +2802,4 @@ extension _ToolbarView: View {}
 extension _ToolbarTitleDisplayModeView: View {}
 extension _BackButtonHiddenView: View {}
 extension _ToolbarVisibilityView: View {}
+extension _ToolbarBackgroundView: View {}
