@@ -40,6 +40,9 @@ class IsomerView(context: Context) : FrameLayout(context) {
     /** Isomer's controls and the app's host views over the GL surface. */
     private val hostViews: HostViewManager
 
+    /** The bridge's text input, over [textInput]. */
+    private val textBridge: NativeBridge.TextInput by lazy { textInputBridge() }
+
     init {
         IsomerRuntime.prepare(context)
         NativeBridge.appContext = context.applicationContext
@@ -48,7 +51,9 @@ class IsomerView(context: Context) : FrameLayout(context) {
         NativeBridge.surface = surface
         // Async image loads live in HostServices now; refresh the GL surface
         // when one lands (the pre-split loadBitmap did this via surface.requestRender).
-        NativeBridge.onImageLoaded = { surface.requestRender() }
+        // Process-wide: it reaches the view through NativeBridge.surface,
+        // which only an attached IsomerView holds (onDetachedFromWindow).
+        NativeBridge.onImageLoaded = { NativeBridge.surface?.requestRender() }
         surface.setOnTouchListener { _, event ->
             val kind = when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> 0
@@ -73,9 +78,26 @@ class IsomerView(context: Context) : FrameLayout(context) {
         configureTextInput()
         addView(textInput, LayoutParams(dp(200), dp(40)))
 
-        NativeBridge.textInput = textInputBridge()
+        NativeBridge.textInput = textBridge
         hostViews = HostViewManager(context as Activity, this, surface)
         NativeBridge.hostViews = hostViews
+    }
+
+    // NativeBridge's surface, text input and host views are process-wide: they
+    // point at this view only while it is in a window, so a view (and its
+    // activity) gone from the screen isn't kept by them.
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        NativeBridge.surface = surface
+        NativeBridge.textInput = textBridge
+        NativeBridge.hostViews = hostViews
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (NativeBridge.surface === surface) NativeBridge.surface = null
+        if (NativeBridge.textInput === textBridge) NativeBridge.textInput = null
+        if (NativeBridge.hostViews === hostViews) NativeBridge.hostViews = null
     }
 
     fun onResume() {
