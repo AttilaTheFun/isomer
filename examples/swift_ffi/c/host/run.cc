@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -51,6 +52,26 @@ extern "C" int run_greeter_compiled(void) {
 
     std::vector<uint8_t> data{1, 2, 3, 4, 250};
     check(greeter::checksum(data) == 9, "checksum");
+
+    // Foundation's Data crosses as std::vector<uint8_t>, both ways: empty,
+    // small and about a megabyte.
+    struct ReversingSink final : greeter::DataSink {
+        std::vector<uint8_t> store(const std::vector<uint8_t> &bytes) override {
+            return std::vector<uint8_t>(bytes.rbegin(), bytes.rend());
+        }
+    };
+    for (size_t count : {size_t(0), size_t(5), size_t(1) << 20}) {
+        std::vector<uint8_t> bytes(count);
+        for (size_t i = 0; i < count; ++i) bytes[i] = uint8_t(i * 13 + 1);
+        std::vector<uint8_t> reversed(bytes.rbegin(), bytes.rend());
+        check(greeter::reversedData(bytes) == reversed, "reversedData");
+        auto made = greeter::makeData((int64_t)count);
+        check(made.size() == count && (count == 0 || made[count - 1] == uint8_t((count - 1) * 7)), "makeData");
+        check(greeter::packetSize(greeter::Packet{bytes, "p"}) == (int64_t)count, "Data struct field in");
+        check(greeter::makePacket((int64_t)count).payload.size() == count, "Data struct field out");
+        check(greeter::makeDataReverser()(bytes) == reversed, "Data through a closure");
+        check(greeter::roundTripData(std::make_shared<ReversingSink>(), (int64_t)count), "Data through a C++ interface");
+    }
 
     // Structs cross as field-wise copies.
     greeter::TextMetrics metrics = greeter::measure("hi", 10.0);
@@ -108,13 +129,49 @@ extern "C" int run_greeter_compiled(void) {
     std::printf("renderList(3)               = %s\n", listed.c_str());
     check(listed == "item1, item2, item3", "renderList closure");
 
-    // Lazy<T> (want c): the Swift-side computation is deferred to the first
-    // unwrap and runs exactly once.
-    auto lazy = greeter::expensiveGreeting("cpp");
-    const std::string &computed = lazy.value();
-    std::printf("expensiveGreeting.value()   = %s\n", computed.c_str());
-    check(computed.find("Expensively greeting cpp") == 0, "lazy value");
-    check(computed == lazy.value(), "lazy caches");
+    // Returned Swift closures: std::functions owning the closure handle
+    // (released with the last copy).
+    std::function<std::string()> greet = greeter::expensiveGreeting("cpp");
+    std::string computed = greet();
+    std::printf("expensiveGreeting()()       = %s\n", computed.c_str());
+    check(computed.find("Expensively greeting cpp") == 0, "returned closure");
+    check(greet() != computed, "each call runs the Swift closure again");
+    {
+        auto accumulate = greeter::makeAccumulator(10);
+        auto copy = accumulate;  // copies share the one Swift closure
+        check(accumulate(5) == 15 && copy(5) == 20, "closure state shared by copies");
+    }
+    auto halve = greeter::makeHalver();
+    check(halve(42) == 21, "throwing closure ok");
+    bool threw = false;
+    try {
+        halve(7);
+    } catch (const swiftffi::SwiftError &error) {
+        threw = std::string(error.what()) == "7 is odd";
+    }
+    check(threw, "throwing closure surfaces SwiftError");
+    check(greeter::makeMeasurer(10.0)("hi").label == "HI", "closure returning a struct");
+    check(greeter::makeToner()("cpp", "formal") == "Good day, cpp.", "closure taking an enum");
+
+    // Closures as interface method parameters, both ways.
+    auto ticker = greeter::makeTicker();
+    std::string ticked = ticker->tick(3, [](int64_t i) { return "cpp" + std::to_string(i); });
+    std::printf("ticker->tick(3)             = %s\n", ticked.c_str());
+    check(ticked == "cpp1 cpp2 cpp3", "C++ closure into a Swift-owned method");
+    struct LocalTicker final : greeter::Ticker {
+        std::function<std::string(int64_t)> kept;
+        std::string tick(int64_t times, std::function<std::string(int64_t)> onTick) override {
+            kept = onTick;
+            std::string out;
+            for (int64_t i = 1; i <= times; ++i) out += (i > 1 ? " " : "") + onTick(i);
+            return out;
+        }
+    };
+    auto localTicker = std::make_shared<LocalTicker>();
+    std::string driven = greeter::driveTicker(localTicker, 2);
+    std::printf("driveTicker(local, 2)       = %s\n", driven.c_str());
+    check(driven == "swift tick 1 swift tick 2 (2 calls)", "Swift closure into a C++ method");
+    check(localTicker->kept && localTicker->kept(9) == "swift tick 9", "a kept Swift closure still works");
 
     // Enums cross by raw value (string-raw -> std::string in C++).
     std::string toned = greeter::tonedGreeting("cpp", "cheerful");

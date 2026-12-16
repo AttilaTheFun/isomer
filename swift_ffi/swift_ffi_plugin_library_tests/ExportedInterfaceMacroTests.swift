@@ -33,6 +33,82 @@ final class ExportedInterfaceMacroTests: XCTestCase {
         XCTAssertTrue(peers.contains("@c(swift_ffi_register_Counter)"), peers)
     }
 
+    private func interfacePeers(_ text: String) throws -> String {
+        let source = Parser.parse(source: text)
+        let proto = try XCTUnwrap(source.statements.first?.item.as(ProtocolDeclSyntax.self))
+        let attribute = try XCTUnwrap(proto.attributes.compactMap { $0.as(AttributeSyntax.self) }
+            .first { $0.attributeName.trimmedDescription == "ExportedInterface" })
+        return try ExportedInterfaceMacro.expansion(
+            of: attribute, providingPeersOf: proto, in: BasicMacroExpansionContext())
+            .map(\.description).joined(separator: "\n")
+    }
+
+    /// A closure parameter crosses both ways: a consumer's into a Swift-owned
+    /// instance as a FOREIGN dispatcher, Swift's into a consumer's
+    /// implementation as a +1 closure handle.
+    func testClosureParameterExpandsBothWays() throws {
+        let peers = try interfacePeers("""
+            @ExportedInterface
+            public protocol Ticker {
+                func subscribe(every interval: Int, _ onTick: @escaping (Int) throws -> String)
+            }
+            """)
+        // Swift-owned: the consumer's closure, wrapped as the typed closure.
+        XCTAssertTrue(peers.contains("let dispatcher1 = try IsomerFFI.swiftFFIForeignDispatcher(arguments[1])"), peers)
+        XCTAssertTrue(peers.contains("let closure1: (Int) throws -> String = { a0 in"), peers)
+        XCTAssertTrue(peers.contains("value.subscribe(every: a0, closure1)"), peers)
+        // Consumer-implemented: Swift's closure, as a handle the consumer owns.
+        XCTAssertTrue(peers.contains("func subscribe(every arg0: Int, _ arg1: @escaping (Int) throws -> String)"), peers)
+        XCTAssertTrue(peers.contains("let closureHandle1 = IsomerFFI.SwiftFFIClosureHandle { argumentBytes in"), peers)
+        XCTAssertTrue(peers.contains("let result = try arg1(a0)"), peers)
+        XCTAssertTrue(peers.contains("args += IsomerFFI.SwiftFFIBlob.encode(closureHandle1.retainedValue())"), peers)
+    }
+
+    func testNonEscapingClosureParameterDiagnoses() {
+        XCTAssertThrowsError(try interfacePeers("""
+            @ExportedInterface
+            public protocol Ticker {
+                func subscribe(_ onTick: (Int) -> Void)
+            }
+            """)) { error in
+            XCTAssertTrue("\(error)".contains("must be @escaping"), "\(error)")
+        }
+    }
+
+    func testClosureReturnFromMethodDiagnoses() {
+        XCTAssertThrowsError(try interfacePeers("""
+            @ExportedInterface
+            public protocol Factory {
+                func make() -> () -> Int
+            }
+            """)) { error in
+            XCTAssertTrue("\(error)".contains("may not return closures"), "\(error)")
+        }
+    }
+
+    func testAsyncMethodWithClosureDiagnoses() {
+        XCTAssertThrowsError(try interfacePeers("""
+            @ExportedInterface
+            public protocol Ticker {
+                func subscribe(_ onTick: @escaping (Int) -> Void) async
+            }
+            """))
+    }
+
+    /// The dependency factory answers both injected shapes: the proxy, and a
+    /// factory closure of it.
+    func testRegisterOffersInstanceAndFactory() throws {
+        let peers = try interfacePeers("""
+            @ExportedInterface
+            public protocol Counter {
+                func increment() -> Int
+            }
+            """)
+        XCTAssertTrue(peers.contains("instance: { dispatcher in"), peers)
+        XCTAssertTrue(peers.contains("let make: () -> any Counter = { proxy }"), peers)
+        XCTAssertFalse(peers.contains("Lazy"), peers)
+    }
+
     /// A Swift-owned instance's invoke entry checks (debug builds) that no
     /// async call it was handed to still runs; a main-actor protocol's calls
     /// are serialised on the main actor, so its entry doesn't.

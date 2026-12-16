@@ -235,8 +235,10 @@ Don't:
   as the app starts.
 - **Use `IsomerView` (or `IsomerFragment`) for a page that comes and goes.**
   It draws through a GL surface of its own, which the table above wasn't
-  measured with, and it showed surface host views differently in 0.66
-  (N22). Use a `ComposeView` with `Isomer()`.
+  measured with, and its scheme doesn't follow the system by itself (an
+  activity handling `uiMode` calls `IsomerRuntime.setColorScheme`). Use a
+  `ComposeView` with `Isomer()`. (Surface host views under it, N22, show
+  as under `Isomer()` since 0.68, #461.)
 - **Give the container a new id each time the activity is made**
   (`View.generateViewId()` in `onCreate`). After a rotation Android restores
   the Fragment into the container it had, and finds nothing.

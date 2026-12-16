@@ -32,7 +32,7 @@ package(
 # Swift module is `Greeter`).
 kt_swift_library(
     name = "greeter_android",
-    swift = "//swift_ffi/shared",
+    swift = "//swift_ffi/shared:greeter",
     java_package = "com.example.greeter",
 )
 

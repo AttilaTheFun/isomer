@@ -4,9 +4,10 @@
 // Type mapping: Swift Int → int64_t, Int32 → int32_t, Double → double,
 // Bool → bool, String → std::string, [UInt8] → std::vector<uint8_t>,
 // @ExportedStruct → a generated C++ struct, Result<T, Error> →
-// swiftffi::Result<T>, Lazy<T> → swiftffi::Lazy<T>, closures →
-// std::function, @ExportedInterface → a generated abstract class (Swift-owned
-// instances as RAII wrappers; consumer implementations via std::shared_ptr).
+// swiftffi::Result<T>, closures (in and out) → std::function (a returned Swift
+// closure's handle is released with the last copy), @ExportedInterface → a
+// generated abstract class (Swift-owned instances as RAII wrappers; consumer
+// implementations via std::shared_ptr).
 
 #ifndef SWIFT_FFI_SWIFTFFI_HPP
 #define SWIFT_FFI_SWIFTFFI_HPP
@@ -478,57 +479,70 @@ private:
     bridge_closure closure_;
 };
 
-// --- Lazy --------------------------------------------------------------------
+// --- Swift closures ----------------------------------------------------------
 
-/// A deferred Swift value: the Swift-side computation runs on first `value()`
-/// (then caches); the handle is released exactly once.
-template <typename T>
-class Lazy {
+namespace detail {
+
+/// Owns one +1 Swift closure handle: calls cross through `call` (the module's
+/// `swift_ffi_closure_call`), and the handle is released exactly once, with
+/// the last copy of the std::function holding it.
+class ClosureHandle {
 public:
-    using GetFn = std::vector<uint8_t> (*)(void *);
+    using CallFn = void *(*)(void *, const void *, int32_t);
     using ReleaseFn = void (*)(void *);
 
-    Lazy(void *handle, GetFn get, ReleaseFn release)
-        : handle_(handle), get_(get), release_(release) {}
-    ~Lazy() { reset(); }
-    Lazy(Lazy &&other) noexcept { *this = std::move(other); }
-    Lazy &operator=(Lazy &&other) noexcept {
-        reset();
-        handle_ = other.handle_;
-        get_ = other.get_;
-        release_ = other.release_;
-        cached_ = std::move(other.cached_);
-        has_value_ = other.has_value_;
-        other.handle_ = nullptr;
-        return *this;
+    ClosureHandle(void *handle, CallFn call, ReleaseFn release, const BoxOps &ops)
+        : handle_(handle), call_(call), release_(release), ops_(ops) {}
+    ~ClosureHandle() {
+        if (handle_) release_(handle_);
     }
-    Lazy(const Lazy &) = delete;
-    Lazy &operator=(const Lazy &) = delete;
+    ClosureHandle(const ClosureHandle &) = delete;
+    ClosureHandle &operator=(const ClosureHandle &) = delete;
 
-    /// The value, computed in Swift on first access.
-    const T &value() {
-        if (!has_value_) {
-            auto bytes = get_(handle_);
-            cached_ = swiftffi::decode<T>(bytes);
-            has_value_ = true;
-            reset();
-        }
-        return cached_;
+    /// Calls the closure with its arguments' blobs; the result blob (a Swift
+    /// throw surfaces as SwiftError).
+    std::vector<uint8_t> call(const std::vector<uint8_t> &args) const {
+        auto result = take_box(call_(handle_, args.data(), static_cast<int32_t>(args.size())), ops_);
+        std::string failure;
+        if (error_message(result, failure)) throw SwiftError(failure);
+        return result;
     }
 
 private:
-    void reset() {
-        if (handle_) {
-            release_(handle_);
-            handle_ = nullptr;
-        }
-    }
-    void *handle_ = nullptr;
-    GetFn get_ = nullptr;
-    ReleaseFn release_ = nullptr;
-    T cached_{};
-    bool has_value_ = false;
+    void *handle_;
+    CallFn call_;
+    ReleaseFn release_;
+    BoxOps ops_;
 };
+
+template <typename R>
+struct closure_result {
+    static R from(const std::vector<uint8_t> &bytes) { return decode<R>(bytes); }
+};
+
+template <>
+struct closure_result<void> {
+    static void from(const std::vector<uint8_t> &) {}
+};
+
+}  // namespace detail
+
+/// A Swift closure as a std::function: each call encodes the arguments,
+/// calls Swift, and decodes the result (a Swift throw is a SwiftError). The
+/// closure's +1 `handle` is owned by the function and its copies, and
+/// released with the last of them.
+template <typename R, typename... Args>
+std::function<R(Args...)> make_function(void *handle, detail::ClosureHandle::CallFn call,
+                                        detail::ClosureHandle::ReleaseFn release,
+                                        const BoxOps &ops) {
+    auto owner = std::make_shared<detail::ClosureHandle>(handle, call, release, ops);
+    return [owner](Args... args) -> R {
+        blob::Writer w;
+        (traits<Args>::encode(w, args), ...);
+        auto result = owner->call(w.take());
+        return detail::closure_result<R>::from(result);
+    };
+}
 
 }  // namespace swiftffi
 

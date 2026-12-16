@@ -70,7 +70,7 @@ object PlatformServicesWasm {
         key = "timer",
         registryKey = "swift_ffi_platform_services_TimerService",
         registerSymbol = "swift_ffi_platform_services_register_TimerService",
-        lazy = true,
+        factory = true,
     ) { engine, args ->
         val r = Reader(args)
         when (r.int32()) {
@@ -92,7 +92,7 @@ object PlatformServicesWasm {
         key = "imagePicker",
         registryKey = "swift_ffi_platform_services_ImagePickerService",
         registerSymbol = "swift_ffi_platform_services_register_ImagePickerService",
-        lazy = true,
+        factory = true,
     ) { engine, args ->
         val r = Reader(args)
         when (r.int32()) {
@@ -111,7 +111,7 @@ object PlatformServicesWasm {
         key = "keychain",
         registryKey = "swift_ffi_platform_services_KeychainService",
         registerSymbol = "swift_ffi_platform_services_register_KeychainService",
-        lazy = true,
+        factory = true,
     ) { engine, args ->
         val prefs = context?.getSharedPreferences("iso-keychain-$namespace", android.content.Context.MODE_PRIVATE)
         val r = Reader(args)
@@ -144,7 +144,7 @@ object PlatformServicesWasm {
         key = "analytics",
         registryKey = "swift_ffi_platform_services_AnalyticsService",
         registerSymbol = "swift_ffi_platform_services_register_AnalyticsService",
-        lazy = true,
+        factory = true,
     ) { _, args ->
         val r = Reader(args)
         if (r.int32() == 0) android.util.Log.i("Isomer", "[analytics] ${r.string()}")
@@ -155,7 +155,7 @@ object PlatformServicesWasm {
         key = "configuration",
         registryKey = "swift_ffi_platform_services_ConfigurationService",
         registerSymbol = "swift_ffi_platform_services_register_ConfigurationService",
-        lazy = true,
+        factory = true,
     ) { _, args ->
         val r = Reader(args)
         if (r.int32() == 0) Writer().bool(r.string() == "promo_banner").data() else Writer().error("unknown ConfigurationService method").data()

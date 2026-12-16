@@ -22,8 +22,9 @@
 /// `@ExportedEnum` values, any `@ExportedInterface` protocol (crossing as an
 /// owned handle), and `Void` returns. Also supported: generic functions whose
 /// type parameters are constrained to `Bridgeable` (and inferable from a
-/// parameter), closure parameters over bridgeable types, `Result` as a
-/// first-class value, `Lazy<T>` returns, `async`, and `throws`.
+/// parameter), closures over bridgeable value types as parameters and as
+/// returns (the consumer gets a native function that keeps the Swift closure
+/// alive), `Result` as a first-class value, `async`, and `throws`.
 ///
 ///     @ExportedFunction
 ///     public func greeting(for name: String) -> String {
@@ -53,7 +54,10 @@ public macro ExportedFunction(namespace: String) =
 /// are borrowed for the call. Consumer-side implementations cross the other
 /// way as dispatchers behind a generated foreign proxy, and the interface can
 /// be injected as a wasm dependency (docs/wasm_di.md) via the generated
-/// `register` export.
+/// `register` export. Methods may take `@escaping` closure parameters: a
+/// consumer's closure reaches a Swift-owned instance, and Swift's closure a
+/// consumer's implementation (which may keep it); they may not return
+/// closures.
 ///
 ///     @ExportedInterface
 ///     public protocol Counter {

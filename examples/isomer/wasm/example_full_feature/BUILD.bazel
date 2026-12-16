@@ -197,9 +197,9 @@ swift_binary(
         "-Xlinker",
         "--export-if-defined=swift_ffi_task_run",
         "-Xlinker",
-        "--export-if-defined=swift_ffi_lazy_get",
+        "--export-if-defined=swift_ffi_closure_call",
         "-Xlinker",
-        "--export-if-defined=swift_ffi_lazy_release",
+        "--export-if-defined=swift_ffi_closure_release",
         # The C host STAGES string arguments (the fetch body!) through the
         # FIXED guest allocator and drains +1 boxes through the string-box
         # entries — without these exports staging silently fails.

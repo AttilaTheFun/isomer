@@ -5,6 +5,7 @@
 // pointer/length or staging-buffer plumbing here.
 
 import { playHaptic } from "./haptics.js";
+import { createShakeListener } from "./shake.js";
 import { appFilesKey, openAppFiles } from "./file_system.js";
 import { Dependencies, load } from "../app_bridge.js";
 import { browserNetworkHosts } from "./network.js";
@@ -106,6 +107,8 @@ export async function boot({
   }
 
   let bridge = null;
+  // `.onShake`: the accelerometer, while a view has one.
+  const shakes = createShakeListener(() => bridge && bridge.isoShake());
   let reactTree = null;
   // The retained render tree; each renderTree() buffer is a Patch against it.
   let retainedTree = null;
@@ -581,6 +584,8 @@ export async function boot({
       if (key === "copy") { copyText(value); return; }
       // `.sensoryFeedback`: a vibration, where the browser has one.
       if (key === "haptic") { playHaptic(value); return; }
+      // `.onShake`: the accelerometer on while a view has one.
+      if (key === "shake") { shakes.listen(value === "1"); return; }
       // `ShareLink`: the system's share sheet where the browser has one
       // (a phone's), else the text to the clipboard.
       if (key === "share") {

@@ -34,9 +34,9 @@ final class PlatformServicesDITests: XCTestCase {
         super.setUp()
         installPlatformDependencies(keychain: keychain, analytics: analytics, configuration: Flags())
         // Re-resolve (the static defaults may have resolved before install).
-        PlatformDependencies.keychain = (dependencies[PlatformDependencyKey.keychain] as? Lazy<any KeychainService>)?.value
-        PlatformDependencies.analytics = (dependencies[PlatformDependencyKey.analytics] as? Lazy<any AnalyticsService>)?.value
-        PlatformDependencies.configuration = (dependencies[PlatformDependencyKey.configuration] as? Lazy<any ConfigurationService>)?.value
+        PlatformDependencies.keychain = (dependencies[PlatformDependencyKey.keychain] as? () -> any KeychainService)?()
+        PlatformDependencies.analytics = (dependencies[PlatformDependencyKey.analytics] as? () -> any AnalyticsService)?()
+        PlatformDependencies.configuration = (dependencies[PlatformDependencyKey.configuration] as? () -> any ConfigurationService)?()
     }
 
     override func tearDown() {
@@ -60,10 +60,10 @@ final class PlatformServicesDITests: XCTestCase {
         let timer = StubTimer()
         installPlatformTimer(timer: timer)
         installPlatformOAuth(oauth: StubOAuth())
-        let resolvedTimer = (dependencies[PlatformDependencyKey.timer] as? Lazy<any TimerService>)?.value
+        let resolvedTimer = (dependencies[PlatformDependencyKey.timer] as? () -> any TimerService)?()
         await resolvedTimer?.delay(milliseconds: 250)
         XCTAssertEqual(timer.waited, 250)
-        let oauth = (dependencies[PlatformDependencyKey.oauth] as? Lazy<any OAuthService>)?.value
+        let oauth = (dependencies[PlatformDependencyKey.oauth] as? () -> any OAuthService)?()
         let query = try await oauth?.authorize(url: "https://example.com/auth")
         XCTAssertEqual(query, "code=abc&state=xyz")
         XCTAssertEqual(value, [1, 2, 3])

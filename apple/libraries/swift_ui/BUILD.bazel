@@ -7,8 +7,9 @@ package(default_visibility = ["//visibility:public"])
 # `Platform` enum, the platform-command modifiers (no-ops here), WebView
 # (WKWebView) and the JSON helpers shared with the other platforms.
 # The Isomer module on Apple platforms: Isomer's additions over Apple's
-# frameworks (the web view, the platform shims, JSON, the SwiftMap-drawn
-# `Map`, the platform bridge), with IsomerFFI re-exported.
+# frameworks (the web view, the platform shims, JSON, the platform bridge),
+# with IsomerFFI re-exported. The SwiftMap-drawn `Map` is IsomerMapKit's
+# (//apple/libraries/isomer_map_kit), which this doesn't re-export.
 swift_library(
     name = "isomer",
     package_name = "isomer",
@@ -21,7 +22,6 @@ swift_library(
         "AppleShake.swift",
         "AppleWebView.swift",
         "IsomerBridge.swift",
-        "Map.swift",
         "SwiftUIShim.swift",
         "//shared/isomer:Exports.swift",
         "//shared/swift_ui_extensions:JSON.swift",
@@ -32,7 +32,6 @@ swift_library(
         # With --@isomer//drive:headful, the accessibility driver an app
         # dials out with (ISO_DRIVER); nothing otherwise.
         "//drive:headful_apple_driver",
-        "//shared:map_engine_apple",
         "//swift_ffi/swift_ffi",
     ],
 )

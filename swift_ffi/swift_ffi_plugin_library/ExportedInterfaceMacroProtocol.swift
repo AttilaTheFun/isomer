@@ -9,6 +9,15 @@ import SwiftSyntaxMacros
 /// export. See ABIEmitter+Interface.swift for the conventions.
 public protocol ExportedInterfaceMacroProtocol: PeerMacro {}
 
+/// Whether a parameter type carries `@escaping`.
+private func isEscaping(_ type: TypeSyntax) -> Bool {
+    guard let attributed = type.as(AttributedTypeSyntax.self) else { return false }
+    let escaping = attributed.attributes.contains { element in
+        element.as(AttributeSyntax.self)?.attributeName.trimmedDescription == "escaping"
+    }
+    return escaping || isEscaping(attributed.baseType)
+}
+
 extension ExportedInterfaceMacroProtocol {
     public static func expansion(
         of node: AttributeSyntax,
@@ -29,13 +38,28 @@ extension ExportedInterfaceMacroProtocol {
                 throw MacroError("\(context) may not be generic.")
             }
             let method = try ABIModel.function(function, context: context, allowEffects: true)
-            if method.parameters.contains(where: { $0.closure != nil }) {
-                throw MacroError("\(context): closures are only supported as parameters of "
-                    + "exported free functions.")
+            // A closure argument crosses as a dispatcher one way (a consumer's
+            // closure to a Swift-owned instance) and as a closure handle the
+            // other (Swift's closure to a consumer's implementation), which
+            // may keep it: so it must be @escaping, and not on async methods
+            // (their task outlives the call). A returned closure would need a
+            // consumer's dispatcher to outlive the call it came back from:
+            // not supported; return one from an exported function instead.
+            for parameter in function.signature.parameterClause.parameters
+            where BridgeTypes.closureType(parameter.type) != nil {
+                if method.isAsync {
+                    throw MacroError("\(context): async methods may not take closures.")
+                }
+                if !isEscaping(parameter.type) {
+                    throw MacroError(
+                        "\(context): closure parameter '\(parameter.firstName.text)' must be "
+                            + "@escaping (a consumer's implementation may keep it).")
+                }
             }
-            if method.returnsLazy {
-                throw MacroError("\(context): Lazy returns are only supported on exported "
-                    + "free functions.")
+            if method.returnClosure != nil {
+                throw MacroError(
+                    "\(context): interface methods may not return closures (return one from "
+                        + "an @ExportedFunction, or take a closure parameter instead).")
             }
             methods.append(method)
         }
