@@ -9,6 +9,7 @@ swift_binary(
     package_name = "isomer",
     srcs = [
         "APITests.swift",
+        "DragBench.swift",
         "MockHost.swift",
         "MockRendererTests.swift",
         "ObservableObjectTests.swift",

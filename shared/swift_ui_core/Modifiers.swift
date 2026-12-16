@@ -836,11 +836,14 @@ extension View {
         }
     }
 
+    /// A render effect on the view's node, as SwiftUI's is: the views inside
+    /// are not built again when it changes (a card faded as it is dragged
+    /// keeps its subtree), and an animation of it moves the node alone
+    /// (InPlace.swift). Hosts fade the node's subtree.
     nonisolated public func opacity(_ value: Double) -> some View {
-        _AnimatableEnvModifier(child: self, descend: "opacity") { env, path, now in
-            let resolved = Runtime.shared.animator.value(
+        _AnimatableBoxModifier(child: self, descend: "opacity") { box, env, path, now in
+            box.opacity = Runtime.shared.animator.value(
                 key: path + "#opacity", target: value, animation: env.animation, now: now)
-            env.opacity *= resolved
         }
     }
 

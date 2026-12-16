@@ -125,7 +125,9 @@ struct _GuideOffset<Content: View>: View {
                     if let new { size = new }
                 }
             })
-            .offset(x: horizontal != nil ? shift : 0, y: vertical != nil ? shift : 0)
+            // Hidden until measured (inside the offset: the moved node is
+            // the one floated, `_AlignmentGuide`).
             .opacity(size == nil ? 0 : 1)
+            .offset(x: horizontal != nil ? shift : 0, y: vertical != nil ? shift : 0)
     }
 }

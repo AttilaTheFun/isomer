@@ -124,6 +124,11 @@ extension HostViewPrimitive: _PrimitiveView {
     }
 }
 
+/// A host view's node is its inputs (its kind, parameters and value) and
+/// its change handler: a view holding one (a full-screen surface behind a
+/// screen) is reused like any other, and its build reads no runtime state.
+extension HostViewPrimitive: _ReusableBuild {}
+
 extension HostViewPrimitive: View {
     // A `package` type: the internal primitives' default can't answer for
     // it (View.swift), so it says what it is here.
