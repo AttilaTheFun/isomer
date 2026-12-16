@@ -2085,12 +2085,14 @@ func checkAnimationInReusedTree(_ mock: MockRenderer) {
     stubHostNow = 0
     Runtime.shared.installRootView { FadeScreen() }
     Runtime.shared.start(host: StubHost(), width: 320, height: 480)
-    // A text's opacity is its colour's alpha, relative to an unfaded one's.
+    // A text's opacity is its colour's alpha and the opacities of the nodes
+    // around it (`.opacity` is its node's), relative to an unfaded one's.
     func alpha(of text: String) -> Double? {
         var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
-        func find(_ n: IsoFlat_Node) -> Double?? {
-            if n.v == text { return .some(n.color.map { Double($0.a) } ?? n.opacity) }
-            for i in 0..<n.ch.count { if let found = find(n.ch[i]) { return found } }
+        func find(_ n: IsoFlat_Node, _ above: Double = 1) -> Double?? {
+            let faded = above * (n.v == text ? 1 : (n.opacity ?? 1))
+            if n.v == text { return .some((n.color.map { Double($0.a) } ?? n.opacity ?? 1) * faded) }
+            for i in 0..<n.ch.count { if let found = find(n.ch[i], faded) { return found } }
             return nil
         }
         return find(getRoot(byteBuffer: &buffer) as IsoFlat_Node) ?? nil
@@ -2892,6 +2894,9 @@ struct Main {
         // Every frame built in place is checked against the whole build of
         // the same changes, all through (InPlace.swift).
         Runtime.shared.verifyPartialFrames = true
+        // And every patch an encoder makes from a frame's changes alone,
+        // against a whole pass of the same tree (TreeEncoder.swift).
+        FlatTreeEncoder.verifyIncrementalByDefault = true
         // What kind of view each type is, read from its `Body`, checked
         // against the casts it replaced.
         _verifyViewKinds = true
@@ -3000,6 +3005,8 @@ struct Main {
         checkDrawnSplitDetailPath(mock)
         checkFieldOnPathScreen(mock)
         checkTextEditFrames()
+        checkDragFrames(mock)
+        checkEquatableViews(mock)
         checkPresentFromPartialFrame()
         checkVolatileSites()
         checkAnimatedTransforms(mock)
@@ -3031,6 +3038,10 @@ struct Main {
         expect(Runtime.shared.partialMismatches == 0,
                "frames built in place match the whole builds (\(Runtime.shared.partialMismatches) of \(Runtime.shared.partialFrameCount) differ)")
         print("frames built in place: \(Runtime.shared.partialFrameCount)")
+        expect(FlatTreeEncoder.totalIncrementalMismatches == 0,
+               "patches from frames' changes match whole passes (\(FlatTreeEncoder.totalIncrementalMismatches) of \(FlatTreeEncoder.totalIncrementalPasses) differ)")
+        expect(FlatTreeEncoder.totalIncrementalPasses > 20, "frames were encoded from their changes (\(FlatTreeEncoder.totalIncrementalPasses))")
+        print("frames encoded from their changes: \(FlatTreeEncoder.totalIncrementalPasses)")
         expect(_viewKindMismatches.isEmpty, "view kinds read from Body match the casts (\(_viewKindMismatches.prefix(5)))")
         expect(wireChecked.trees > 100 && wireChecked.patches > 10,
                "the encoder's trees and patches were checked against SwiftProtobuf's (\(wireChecked))")

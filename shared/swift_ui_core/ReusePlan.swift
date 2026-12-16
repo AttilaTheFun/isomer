@@ -79,6 +79,9 @@ private func _makeReusePlan(of type: Any.Type, id: ObjectIdentifier) -> _ReusePl
         // A binding compares by the state it projects (reuseEqual), not by
         // its closures.
         plan = nil
+    } else if let equatable = type as? _ComparedByEquality.Type {
+        // `.equatable()`'s view: its content's `==`, whatever its fields.
+        plan = _ReusePlan(steps: [.equatable(equatable._equalStep)])
     } else if let steps = _reuseSteps(for: type, offset: 0, depth: 0) {
         plan = _ReusePlan(steps: steps)
     } else {

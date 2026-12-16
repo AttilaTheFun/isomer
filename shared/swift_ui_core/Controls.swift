@@ -153,6 +153,10 @@ struct ButtonStyleOption: Equatable {
     /// runs (the button itself takes no tap).
     var customTriggers = false
     var customType: ObjectIdentifier? = nil
+    /// The app's style itself: its inputs (a tint it was given) are part of
+    /// what a button built under it is made from, so a view reused under
+    /// it must have been built under an equal one (Reuse.swift).
+    var customValue: Any? = nil
 
     static let automatic = ButtonStyleOption(name: "automatic")
     static let plain = ButtonStyleOption(name: "plain")
@@ -166,7 +170,14 @@ struct ButtonStyleOption: Equatable {
     var prominent: Bool { name == "borderedProminent" || name == "glassProminent" }
     var glassy: Bool { name == "glass" || name == "glassProminent" }
 
-    static func == (a: ButtonStyleOption, b: ButtonStyleOption) -> Bool { a.name == b.name && a.customType == b.customType }
+    static func == (a: ButtonStyleOption, b: ButtonStyleOption) -> Bool {
+        guard a.name == b.name, a.customType == b.customType else { return false }
+        switch (a.customValue, b.customValue) {
+        case (nil, nil): return true
+        case let (x?, y?): return reuseEqual(x, y)
+        default: return false
+        }
+    }
 }
 
 /// A button's look and its interaction: Apple's protocol. Isomer draws its
@@ -322,7 +333,8 @@ extension View {
                     label: .init(content: label), role: role, action: action)))
             },
             customTriggers: true,
-            customType: ObjectIdentifier(S.self))
+            customType: ObjectIdentifier(S.self),
+            customValue: style)
         return _StackScopedView(content: self, keyPath: \.buttonStyleStack, value: option)
     }
 
@@ -335,7 +347,8 @@ extension View {
                     label: .init(content: label), isPressed: false, role: role)))
             },
             customTriggers: false,
-            customType: ObjectIdentifier(S.self))
+            customType: ObjectIdentifier(S.self),
+            customValue: style)
         return _StackScopedView(content: self, keyPath: \.buttonStyleStack, value: option)
     }
 
