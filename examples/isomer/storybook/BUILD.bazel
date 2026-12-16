@@ -28,6 +28,9 @@ swift_library(
         "*.swift",
         "stories/*.swift",
     ]) + [":snippets"],
+    # The video story's clip, a bundle resource: an Apple app's bundle and
+    # an APK's assets/bundle/ (Bundle.main's) take it from here.
+    data = [":videos"],
     module_name = "Storybook",
     deps = [
         "@isomer//:foundation",
@@ -43,6 +46,16 @@ swift_library(
 filegroup(
     name = "assets",
     srcs = glob(["assets/**/*.png"]),
+)
+
+# The video story's clip: four seconds of ffmpeg's test pattern
+# (`ffmpeg -f lavfi -i testsrc2=size=480x270:rate=24:duration=4 -c:v libx264
+# -profile:v main -pix_fmt yuv420p -crf 30 -movflags +faststart -an`), made
+# for the Storybook, so no story reaches a server for its video. Bundled as
+# the library's data (above); the web site serves it from assets/.
+filegroup(
+    name = "videos",
+    srcs = ["videos/storybook_clip.mp4"],
 )
 
 filegroup(

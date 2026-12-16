@@ -81,6 +81,12 @@ ISOMER_STORYBOOK = {"name": "Storybook", "bundle": "com.LoganShire.IsomerStorybo
 # runners (UTC) and Shireworks' Macs (US Eastern), as ~/Developer's rule for
 # pictures asks (a fixed time zone). Android and the web set theirs below.
 HELD_ENVIRONMENT = {"TZ": "UTC"}
+# The apps' own launch hooks, in every launch on every platform (a
+# simulator's SIMCTL_CHILD_, an intent's extras, the page's query, the
+# desktops' environment): the Storybook's map draws no tiles (SwiftMap's
+# MapConfiguration.standard), so no picture waits on, or changes with, a
+# tile server.
+APP_ENVIRONMENT = {"ISO_MAP_TILES": "none"}
 
 failures = []
 lock = threading.Lock()
@@ -686,7 +692,7 @@ def ios(review, story_list, builds):
             # "◀ <that app>" link in the status bar.
             for other in everyone:
                 simulator.terminate(other["bundle"])
-            simulator.launch(bundle, {**HELD_ENVIRONMENT, **environment})
+            simulator.launch(bundle, {**HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment})
             time.sleep(wait)
             # Drawn first: an agent-sim phone can take longer than `wait`
             # to draw a fresh launch, and its black screen is as steady as
@@ -871,7 +877,7 @@ def macos_here(review, story_list, builds):
                          os.path.join(bundle, "Contents", "Info.plist")]).stdout.strip()
         binary = os.path.join(bundle, "Contents", "MacOS", executable)
         command = ["open", "-n", "-a", bundle]
-        for key, value in {"CFFIXED_USER_HOME": home, **HELD_ENVIRONMENT, **environment}.items():
+        for key, value in {"CFFIXED_USER_HOME": home, **HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment}.items():
             command += ["--env", f"{key}={value}"]
         sh(command + ["--args", *MAC_ARGUMENTS, "-AppleShowScrollBars", "WhenScrolling",
                       "-ApplePersistenceIgnoreState", "YES"])
@@ -966,7 +972,7 @@ def macos_slot(review, story_list, builds):
         def launcher(app, environment, wait, path):
             stop()
             name = APPS[app]["name"]
-            variables = {"CFFIXED_USER_HOME": home, **HELD_ENVIRONMENT, **environment}
+            variables = {"CFFIXED_USER_HOME": home, **HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment}
             command = [SHIREWORKS, "run", slot, "--gui", *(f"--env={k}={v}" for k, v in variables.items()), "--",
                        "/bin/sh", "-c", SLOT_LAUNCH, "launch", f"{apps}/{name}.app",
                        *MAC_ARGUMENTS, "-AppleShowScrollBars", "WhenScrolling", "-ApplePersistenceIgnoreState", "YES"]
@@ -1036,7 +1042,7 @@ def macos_vm(review, story_list, builds):
         def launcher(app, environment, wait, path):
             name = APPS[app]["name"]
             ssh(env, f"pkill -x {name}; sleep 1", check=False)
-            flags = " ".join(f"--env {k}={shlex.quote(v)}" for k, v in {**HELD_ENVIRONMENT, **environment}.items())
+            flags = " ".join(f"--env {k}={shlex.quote(v)}" for k, v in {**HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment}.items())
             ssh(env, f"sudo launchctl asuser $(id -u runner) open -n {flags} /tmp/{name}.app"
                 f" --args {shlex.join(MAC_ARGUMENTS)}")
             time.sleep(wait)
@@ -1087,7 +1093,7 @@ def android(review, story_list, builds):
             bundle = APPS[app]["bundle"]
             sh(adb + ["shell", "am", "force-stop", bundle], check=False)
             arguments = []
-            for key, value in environment.items(): arguments += ["--es", key, value]
+            for key, value in {**APP_ENVIRONMENT, **environment}.items(): arguments += ["--es", key, value]
             # adb shell joins its arguments into one line for the device's sh.
             sh(adb + ["shell", "am", "start", "-n", f"{bundle}/.MainActivity", *map(shlex.quote, arguments)])
             time.sleep(wait)
@@ -1185,7 +1191,7 @@ def web(review, story_list, builds):
         def launcher(app, environment, wait, path):
             app_port = servers[app][0]
             page = ""
-            query = "&".join(["renderer=dom"] + [f"{k}={urllib.parse.quote(v)}" for k, v in environment.items()])
+            query = "&".join(["renderer=dom"] + [f"{k}={urllib.parse.quote(v)}" for k, v in {**APP_ENVIRONMENT, **environment}.items()])
             url = f"http://127.0.0.1:{app_port}/{page}?{query}"
             # The page drawn (the renderer's first tree committed) before the
             # wait, which is then the settling: a fixed wait alone shot a blank
@@ -1254,7 +1260,7 @@ def linux(review, story_list, builds):
 
         def launcher(app, environment, wait, path):
             ssh(env, f"{kill}; sleep 1", check=False)
-            assignments = " ".join(f"{k}={shlex.quote(v)}" for k, v in environment.items())
+            assignments = " ".join(f"{k}={shlex.quote(v)}" for k, v in {**APP_ENVIRONMENT, **environment}.items())
             ssh(env, f"cd /tmp && ({session} {assignments} nohup /tmp/{app}-linux/run.sh >/tmp/{app}.log 2>&1 &)")
             time.sleep(wait)
             shoot(path)
@@ -1404,7 +1410,7 @@ def windows(review, story_list, builds):
             script = os.path.join(scripts, "run.ps1")
             open(script, "w").write("\r\n".join(
                 [f"Set-Location C:\\proof\\{app}"]
-                + [f"$env:{k} = {powershell_string(v)}" for k, v in environment.items()]
+                + [f"$env:{k} = {powershell_string(v)}" for k, v in {**APP_ENVIRONMENT, **environment}.items()]
                 + [f"Start-Process .\\{executables[app]}"]) + "\r\n")
             scp(env, script, "C:/proof/run.ps1")
             ps(f"{stop}; "

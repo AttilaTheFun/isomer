@@ -13,10 +13,16 @@ const profile = fs.mkdtempSync("/tmp/cdp-profile-");
 const port = 9333 + Math.floor(Math.random() * 500);
 // CDP_CHROME_FLAGS="--enable-unsafe-webgpu --use-angle=metal": extra flags
 // (and no --disable-gpu) for pages that need WebGPU.
-const gpuFlags = process.env.CDP_CHROME_FLAGS ? process.env.CDP_CHROME_FLAGS.split(/\s+/).filter(Boolean) : ["--disable-gpu"];
+const callerFlags = process.env.CDP_CHROME_FLAGS ? process.env.CDP_CHROME_FLAGS.split(/\s+/).filter(Boolean) : ["--disable-gpu"];
+// Chrome keeps only the last --disable-features: the caller's join its own
+// features that reach out on their own (BrowserDriving.swift's quietFeatures).
+const isDisable = (flag) => flag.startsWith("--disable-features=");
+const disabledFeatures = ["NetworkTimeServiceQuerying", "DnsOverHttpsUpgrade", "AimEnabled", "PreconnectToSearch", "AutofillServerCommunication",
+  ...callerFlags.filter(isDisable).flatMap((flag) => flag.slice("--disable-features=".length).split(",")).filter(Boolean)];
+const chromeFlags = [`--disable-features=${disabledFeatures.join(",")}`, ...callerFlags.filter((flag) => !isDisable(flag))];
 const proc = spawn(chrome, ["--headless=new",
     // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
-    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", ...gpuFlags, "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", `--remote-debugging-port=${port}`,
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", ...chromeFlags, "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", `--remote-debugging-port=${port}`,
   `--window-size=${width},${height}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {

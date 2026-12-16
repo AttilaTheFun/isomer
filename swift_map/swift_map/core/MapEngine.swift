@@ -26,7 +26,7 @@ public final class MapEngine {
     /// platforms and the host proxy must stay alive as long as it does.
     public var host: (any MapEngineHost)?
 
-    public init(configuration: MapConfiguration = .openStreetMap) {
+    public init(configuration: MapConfiguration = .standard) {
         self.configuration = configuration
         _camera = MapCamera(latitude: 0, longitude: 0, zoom: configuration.minZoom)
     }
@@ -513,6 +513,9 @@ public final class MapEngine {
             return TileQuad(textureKey: key.id, x: screenX, y: screenY, size: size, u: 0, v: 0, uvSize: 1)
         case .pending, .failed:
             break
+        case nil where !configuration.hasTiles:
+            // No tile source: nothing to fetch, the background shows.
+            tiles[key] = .failed
         case nil:
             tiles[key] = .pending
             host?.requestTile(key: key, url: configuration.url(for: key))

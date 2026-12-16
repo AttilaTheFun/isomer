@@ -160,6 +160,24 @@ public final class Chrome: @unchecked Sendable {
 
     public let logPath: String
 
+    /// The features of Chrome's that reach out on their own, past what
+    /// --disable-background-networking stops: the network time query
+    /// (http://clients2.google.com/time/1/current, at every start), the
+    /// secure DNS upgrade's probes (chrome.cloudflare-dns.com, where the
+    /// system's resolver is Cloudflare's), the AI Mode eligibility request
+    /// and the search engine's preconnect (www.google.com), and Autofill's
+    /// queries about a page's forms (content-autofill.googleapis.com).
+    public static let quietFeatures = ["NetworkTimeServiceQuerying", "DnsOverHttpsUpgrade", "AimEnabled", "PreconnectToSearch",
+                                       "AutofillServerCommunication"]
+
+    /// `flags` with Chrome's quiet features disabled in one --disable-features
+    /// (Chrome keeps only the last of several), a caller's own merged into it.
+    static func quieted(_ flags: [String]) -> [String] {
+        let prefix = "--disable-features="
+        let callers = flags.filter { $0.hasPrefix(prefix) }.flatMap { $0.dropFirst(prefix.count).split(separator: ",").map(String.init) }
+        return flags.filter { !$0.hasPrefix(prefix) } + [prefix + (quietFeatures + callers).joined(separator: ",")]
+    }
+
     public init(path: String, profile: String, width: Int, height: Int, flags: [String]) {
         logPath = profile + ".log"
         var commands: [Int32] = [0, 0]
@@ -172,7 +190,7 @@ public final class Chrome: @unchecked Sendable {
                          "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb",
                          "--window-size=\(width),\(height)"]
             // As root in a container Chrome's sandbox can't start.
-            + (getuid() == 0 ? ["--no-sandbox"] : []) + flags + ["about:blank"]
+            + (getuid() == 0 ? ["--no-sandbox"] : []) + Chrome.quieted(flags) + ["about:blank"]
         #if canImport(Glibc)
         var actions = posix_spawn_file_actions_t()
         #else

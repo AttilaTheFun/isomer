@@ -72,6 +72,22 @@ final class MapEngineTests: XCTestCase {
         XCTAssertEqual(host.requested.count, 9)
     }
 
+    func testNoTileSourceRequestsNothing() {
+        // ISO_MAP_TILES=none's configuration: the frame is the background
+        // (and overlays) alone, and the host is asked for no tile.
+        var configuration = MapConfiguration.openStreetMap
+        configuration.tileURLTemplate = ""
+        XCTAssertFalse(configuration.hasTiles)
+        let engine = MapEngine(configuration: configuration)
+        let host = RecordingHost()
+        engine.host = host
+        engine.resize(width: 800, height: 600)
+        engine.camera = MapCamera(latitude: 37.8, longitude: -122.43, zoom: 11.5)
+        let frame = engine.buildFrame()
+        XCTAssertTrue(host.requested.isEmpty)
+        XCTAssertTrue(frame.quads.isEmpty)
+    }
+
     func testLoadedTilesBecomeQuads() {
         let (engine, host) = makeEngine()
         engine.camera = MapCamera(latitude: 37.7749, longitude: -122.4194, zoom: 11)

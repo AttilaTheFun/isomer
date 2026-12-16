@@ -1,3 +1,15 @@
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(WASILibc)
+import WASILibc
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(CRT)
+import CRT
+#endif
+
 /// Static engine configuration: the tile source and cache policy.
 public struct MapConfiguration: Sendable {
     /// Raster tile URL template with `{z}`/`{x}`/`{y}` placeholders.
@@ -46,6 +58,23 @@ public struct MapConfiguration: Sendable {
         tileURLTemplate: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         attribution: "© OpenStreetMap contributors"
     )
+
+    /// What a map uses when it isn't given a configuration: OpenStreetMap's
+    /// tiles, unless the launch environment's `ISO_MAP_TILES` names another
+    /// source, a URL template of the same form, or `none` for no tiles at
+    /// all (the map's background and its overlays alone). Tests and
+    /// screenshot proofs set `ISO_MAP_TILES=none`, so that no picture waits
+    /// on, or changes with, a tile server.
+    public static var standard: MapConfiguration {
+        guard let value = getenv("ISO_MAP_TILES"), value.pointee != 0 else { return .openStreetMap }
+        let tiles = String(cString: value)
+        var configuration = MapConfiguration.openStreetMap
+        configuration.tileURLTemplate = tiles == "none" ? "" : tiles
+        return configuration
+    }
+
+    /// Whether there are tiles to fetch (an empty template: none).
+    public var hasTiles: Bool { !tileURLTemplate.isEmpty }
 
     public func url(for key: TileKey) -> String {
         var url = tileURLTemplate

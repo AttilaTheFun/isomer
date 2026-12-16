@@ -30,6 +30,15 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PORT = 9223
 
 
+# Chrome's features that reach out on their own, past what
+# --disable-background-networking stops: the network time query
+# (clients2.google.com, at every start), the secure DNS upgrade's probes, the
+# AI Mode eligibility request, the search engine's preconnect and Autofill's
+# queries about a page's forms (tools/testing/browser_driving/
+# BrowserDriving.swift's quietFeatures).
+QUIET_FEATURES = ["NetworkTimeServiceQuerying", "DnsOverHttpsUpgrade", "AimEnabled", "PreconnectToSearch", "AutofillServerCommunication"]
+
+
 class WS:
     def __init__(self, url):
         # ws://host:port/path
@@ -108,6 +117,7 @@ def main():
         [CHROME, "--headless=new",
          # Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
          "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--enable-unsafe-webgpu", "--enable-features=Vulkan",
+         "--disable-features=" + ",".join(QUIET_FEATURES),
          f"--remote-debugging-port={PORT}",
          f"--window-size={width},{height}", "--user-data-dir=/tmp/iso-cdp-profile",
          "about:blank"],

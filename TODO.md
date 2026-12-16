@@ -68,10 +68,10 @@ Playground's proof is AttilaTheFun/playground's.
   (tools/proof/masks.txt, proof.py's `mask`, since 0.50: CI compared with
   proof_ignore.txt's regions until 0.48 moved the comparison to Reviews,
   which compares every pixel); `isomer.webview` shows its own page (#80).
-  Still to hold still at the source, so that nothing is masked: the map's
-  tiles (tiles served to the story under the proof, so its markers count
-  again), `isomer.video` (a video of the Storybook's own) and
-  `images.async` (a remote image). After each release, compare its proof
+  Still to hold still at the source, so that nothing is masked:
+  `images.async` (a remote image). The map draws no tiles under the proof
+  (ISO_MAP_TILES=none) and `isomer.video` plays the Storybook's own clip:
+  their masks go once a proof shows them still from run to run. After each release, compare its proof
   with the release before AND a second run of the same commit: whatever
   moves without the app changing gets fixed before the next.
 - **Actions write for the Claude app**, so agents can start a full proof or

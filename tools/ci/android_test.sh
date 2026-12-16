@@ -20,7 +20,8 @@ a() { "$adb" -s "$serial" "$@"; }
 shot() { a exec-out screencap -p >"$1"; }
 a install -r "$apk" >/dev/null || { echo "android_test: the install failed" >&2; exit 1; }
 a shell cmd uimode night no >/dev/null 2>&1
-a shell am start -W -n "$BUNDLE/.MainActivity" >/dev/null
+# ISO_MAP_TILES=none: a map draws no tiles (no tile server reached).
+a shell am start -W -n "$BUNDLE/.MainActivity" --es ISO_MAP_TILES none >/dev/null
 sleep 10
 failures=0
 for story in "$@"; do

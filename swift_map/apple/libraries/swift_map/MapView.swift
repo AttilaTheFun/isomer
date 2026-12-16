@@ -91,7 +91,7 @@ public final class MapView: MapViewSuperclass {
 
     public init(
         frame frameRect: CGRect = .zero,
-        configuration: MapConfiguration = .openStreetMap,
+        configuration: MapConfiguration = .standard,
         fetcher: TileFetcher = FoundationTileFetcher()
     ) {
         guard let gpuDevice = MetalGPUDevice() else {

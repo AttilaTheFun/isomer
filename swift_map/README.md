@@ -108,7 +108,11 @@ The default configuration uses the openstreetmap.org raster tile server,
 which is fine for development and light use but **not for production**
 (see the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/));
 point `MapConfiguration.tileURLTemplate` at your own tile source for real
-deployments. Every renderer displays the required "© OpenStreetMap
+deployments. A map given no configuration (`MapConfiguration.standard`)
+takes its tiles from the launch environment's `ISO_MAP_TILES` when it is
+set: another URL template, or `none` for no tiles at all, the background and
+overlays alone, which Isomer's tests and screenshot proofs set so that they
+reach no tile server. Every renderer displays the required "© OpenStreetMap
 contributors" attribution (ODbL); keep it visible in your apps too.
 
 ## Architecture
