@@ -278,17 +278,43 @@ struct DragPager: View {
     }
 
     func card(_ model: DragCardModel) -> some View {
-        let x = CGFloat(model.id) * 300 + horizontalDrag
-        let distance = min(abs(x) / 300, 1)
-        return DragCard(model: model)
-            .buttonStyle(DragCardButtonStyle(tint: dragStyleTint))
-            .frame(width: 280, height: 400)
-            .scaleEffect(1 - 0.1 * distance)
-            .opacity(1 - 0.5 * distance)
-            .offset(x: x)
-            .highPriorityGesture(DragGesture(coordinateSpace: .global).onChanged { value in
-                horizontalDrag = value.translation.width
-            })
+        dragCardView(model, drag: horizontalDrag) { horizontalDrag = $0 }
+    }
+}
+
+/// A card placed by the drag (the row's, or the root's).
+@MainActor
+func dragCardView(_ model: DragCardModel, drag: CGFloat, onDrag: @escaping (CGFloat) -> Void) -> some View {
+    let x = CGFloat(model.id) * 300 + drag
+    let distance = min(abs(x) / 300, 1)
+    return DragCard(model: model)
+        .buttonStyle(DragCardButtonStyle(tint: dragStyleTint))
+        .frame(width: 280, height: 400)
+        .scaleEffect(1 - 0.1 * distance)
+        .opacity(1 - 0.5 * distance)
+        .offset(x: x)
+        .highPriorityGesture(DragGesture(coordinateSpace: .global).onChanged { value in
+            onDrag(value.translation.width)
+        })
+}
+
+/// The same row with its state in the root view's own body, beside a
+/// thousand-row list: the root's body is evaluated again each frame.
+struct DragRootScreen: View {
+    @State private var horizontalDrag: CGFloat = 0
+    var body: some View {
+        dragPagerBodies += 1
+        dragSet = { horizontalDrag = $0 }
+        dragAnimate = { value in withAnimation(.linear(duration: 1)) { horizontalDrag = value } }
+        return ZStack {
+            List(0..<1000, id: \.self) { index in
+                DragListRow(index: index)
+            }
+            DragSurface()
+            ForEach(dragModels, id: \.id) { model in
+                dragCardView(model, drag: horizontalDrag) { horizontalDrag = $0 }
+            }
+        }
     }
 }
 
@@ -398,7 +424,8 @@ private func measureDragFrame(_ mock: MockRenderer, _ encoder: FlatTreeEncoder, 
     cost.bytes = bytes.count
     cost.kind = stats.kind.rawValue + (stats.detail.isEmpty ? "" : " (\(stats.detail))")
     cost.micros = Int(elapsed.components.seconds * 1_000_000 + elapsed.components.attoseconds / 1_000_000_000_000)
-    cost.encoded = encoder.incrementalRefusal.map { "whole: " + $0 } ?? "from changes"
+    cost.encoded = encoder.lastPassKind == .changes ? "from changes"
+        : "\(encoder.lastPassKind.rawValue): \(encoder.incrementalRefusal ?? "")"
     cost.ops = applyPatch(bytes, into: &root)
     if check {
         expect(describeTree(root!) == fullDescribe(mock.lastTree!), "drag frame: applied patch == full encode")
@@ -442,9 +469,13 @@ func checkDragFrames(_ mock: MockRenderer) {
         stubHostNow = 0
     }
     Runtime.shared.verifyPartialFrames = false
-    for rows in [0, 1000] {
+    for rows in [0, 1000, -1] {
         stubHostNow = 0
-        Runtime.shared.installRootView { DragRoot(rows: rows) }
+        if rows < 0 {
+            Runtime.shared.installRootView { DragRootScreen() }
+        } else {
+            Runtime.shared.installRootView { DragRoot(rows: rows) }
+        }
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
         let encoder = FlatTreeEncoder()
         // Timed: not checked against a whole pass (the cards' changes are,
@@ -452,7 +483,7 @@ func checkDragFrames(_ mock: MockRenderer) {
         encoder.verifyIncremental = false
         var root: PatchNode?
         _ = applyPatch(encoder.encodePatch(root: mock.lastTree!), into: &root)
-        let label = rows == 0 ? "drag" : "drag beside \(rows) rows"
+        let label = rows == 0 ? "drag" : rows < 0 ? "drag, its state in the root view, beside 1000 rows" : "drag beside \(rows) rows"
         func count(_ node: PatchNode) -> Int { 1 + node.children.reduce(0) { $0 + count($1) } }
         let whole = count(root!)
         var costs: [DragFrameCost] = []
@@ -478,6 +509,7 @@ func checkDragFrames(_ mock: MockRenderer) {
         expect(cost.buttonBuilds == 0, "\(label): no button in a card is built (\(cost.buttonBuilds))")
         expect(cost.rowBodies == 0, "\(label): no list row is built (\(cost.rowBodies))")
         expect(cost.built <= 1, "\(label): only the pager is built (\(cost.built))")
+        expect(rows < 0 ? cost.encoded.hasPrefix("top") : cost.encoded == "from changes", "\(label): encoded \(cost.encoded)")
         // Each card's wrapping nodes (gesture, offset, opacity, scale), the
         // pager's stack and the path to it: not the cards' insides, nor the
         // list's rows.
@@ -504,6 +536,8 @@ func checkDragFrames(_ mock: MockRenderer) {
                "\(label), animated: no card, button or row is built (\(animation))")
         expect(animation.ops > 0, "\(label), animated: the cards move")
         expect(animation.diffed <= 6 * cards + 12, "\(label), animated: diffed O(cards) (\(animation.diffed) of \(whole))")
+        expect(animation.encoded == "from changes", "\(label), animated: encoded \(animation.encoded)")
+        expect(animation.replayed <= 2 * cards, "\(label), animated: the cards' insides as they are (\(animation.replayed))")
         // Let it end.
         for _ in 1...30 {
             stubHostNow += 0.05
@@ -552,13 +586,13 @@ private func checkDragCardChanges(_ mock: MockRenderer) {
         let tapped = dragTapsTexts(mock.lastTree!)
         expect(tapped != taps && tapped.filter { !taps.contains($0) }.count == 1,
                "a card's own state changes\(label): it shows (\(taps) to \(tapped))")
-        // Dragged again: the cards (the tapped one too) are reused. (The
-        // first frame is encoded whole: the pager's kept flattening went
-        // with the card changed inside it.)
+        // Dragged again: the cards (the tapped one too) are reused, and
+        // encoded from the changes (the pager's record holds the tapped
+        // card's new one).
         for step in 1...3 {
             cost = measureDragFrame(mock, encoder, &root) { dragSet?(CGFloat(-10 * step)) }
             if !verify {
-                expect(cost.cardBodies == 0 && (step == 1 || cost.encoded == "from changes"),
+                expect(cost.cardBodies == 0 && cost.encoded == "from changes",
                        "dragged after a tap\(label): no card is built (\(cost))")
             }
         }
