@@ -121,6 +121,20 @@ def sh(command, check=True, cwd=ISOMER, **kwargs):
     return result
 
 
+def sh_retrying(command, what, attempts=3, timeout=60, **kwargs):
+    """`sh(command, check=False)` that gives up on a call with no answer in
+    `timeout` seconds and tries again, at most `attempts` times, then fails:
+    `simctl launch` and `terminate` have been seen to stall when two
+    simulators run at once on one host, which would otherwise hold the job
+    until CI's own limit."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return sh(command, check=False, timeout=timeout, **kwargs)
+        except subprocess.TimeoutExpired:
+            log(f"{what}: no answer in {timeout} s (attempt {attempt} of {attempts})")
+    raise RuntimeError(f"{what}: no answer in {attempts} attempts of {timeout} s each")
+
+
 def bazel_output(cwd, target, *flags, suffix=""):
     sh(["bazel", "build", target, *flags], cwd=cwd)
     files = sh(["bazel", "cquery", "--output=files", target, *flags], cwd=cwd).stdout.split()
@@ -534,10 +548,12 @@ class LeasedSimulator:
     def __init__(self, lease_id):
         self.id = lease_id
 
-    def simctl(self, *arguments, environment=None, check=True):
+    def simctl(self, *arguments, environment=None, check=True, retrying=None):
         command = [SHIREWORKS, "simctl", self.id]
         if environment:
             command += [f"--env={key}={value}" for key, value in environment.items()]
+        if retrying:
+            return sh_retrying(command + list(arguments), retrying)
         return sh(command + list(arguments), check=check)
 
     def install(self, app):
@@ -556,10 +572,10 @@ class LeasedSimulator:
         self.simctl("ui", "booted", "appearance", "light", check=False)
 
     def terminate(self, bundle):
-        self.simctl("terminate", "booted", bundle, check=False)   # not running: fine
+        self.simctl("terminate", "booted", bundle, retrying=f"terminate {bundle}")   # not running: fine
 
     def launch(self, bundle, environment):
-        result = self.simctl("launch", "booted", bundle, environment=environment, check=False)
+        result = self.simctl("launch", "booted", bundle, environment=environment, retrying=f"launch {bundle}")
         if result.returncode != 0:
             log(f"launch {bundle}: {result.stdout[-500:]}{result.stderr[-500:]}")
 
@@ -610,13 +626,15 @@ class LocalSimulator:
         sh(["xcrun", "simctl", "ui", self.udid, "appearance", "light"], check=False)
 
     def terminate(self, bundle):
-        sh(["xcrun", "simctl", "terminate", self.udid, bundle], check=False)
+        sh_retrying(["xcrun", "simctl", "terminate", self.udid, bundle], f"terminate {bundle}")   # not running: fine
 
     def launch(self, bundle, environment):
         variables = dict(os.environ)
         for key, value in environment.items():
             variables["SIMCTL_CHILD_" + key] = value
-        subprocess.run(["xcrun", "simctl", "launch", self.udid, bundle], env=variables, capture_output=True)
+        result = sh_retrying(["xcrun", "simctl", "launch", self.udid, bundle], f"launch {bundle}", env=variables)
+        if result.returncode != 0:
+            log(f"launch {bundle}: {result.stdout[-500:]}{result.stderr[-500:]}")
 
     def screenshot(self, path):
         sh(["xcrun", "simctl", "io", self.udid, "screenshot", "--mask=black", path])
