@@ -1,7 +1,9 @@
 // Apple's half of the Isomer module's `WebView` and `WebPage`: a native
 // WKWebView, so app code writes `WebView(url:)` and `WebView(_ page:)` on
 // every platform. `WebPage` is the subset of WebKit's (iOS 26, macOS 26)
-// that the other platforms have, over a WKWebView here (iOS 17, macOS 14);
+// that the other platforms have, over a WKWebView here (iOS 17, macOS 14:
+// it's Observable, so it and `WebView(_ page:)` say so, while `WebView(url:)`
+// keeps the module's minimum, iOS 16 and macOS 13);
 // an app that imports WebKit too names Isomer's (`Isomer.WebPage`).
 
 import Observation
@@ -11,17 +13,25 @@ import WebKit
 #if os(iOS) || os(tvOS) || os(visionOS)
 public struct WebView: UIViewRepresentable {
     let url: URL?
-    let page: WebPage?
+    /// A `WebPage` (iOS 17, macOS 14): held untyped, so `WebView(url:)`
+    /// keeps the module's minimum (iOS 16, macOS 13).
+    let page: AnyObject?
     public init(url: URL?) {
         self.url = url
         self.page = nil
     }
     /// The page's contents, loaded and driven through `page`.
+    @available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
     public init(_ page: WebPage) {
         self.url = nil
         self.page = page
     }
-    public func makeUIView(context: Context) -> WKWebView { page?.webView ?? WKWebView() }
+    public func makeUIView(context: Context) -> WKWebView {
+        if #available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *), let page = page as? WebPage {
+            return page.webView
+        }
+        return WKWebView()
+    }
     public func updateUIView(_ webView: WKWebView, context: Context) {
         guard page == nil, let url, webView.url != url else { return }
         webView.load(URLRequest(url: url))
@@ -30,17 +40,25 @@ public struct WebView: UIViewRepresentable {
 #elseif os(macOS)
 public struct WebView: NSViewRepresentable {
     let url: URL?
-    let page: WebPage?
+    /// A `WebPage` (iOS 17, macOS 14): held untyped, so `WebView(url:)`
+    /// keeps the module's minimum (iOS 16, macOS 13).
+    let page: AnyObject?
     public init(url: URL?) {
         self.url = url
         self.page = nil
     }
     /// The page's contents, loaded and driven through `page`.
+    @available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
     public init(_ page: WebPage) {
         self.url = nil
         self.page = page
     }
-    public func makeNSView(context: Context) -> WKWebView { page?.webView ?? WKWebView() }
+    public func makeNSView(context: Context) -> WKWebView {
+        if #available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *), let page = page as? WebPage {
+            return page.webView
+        }
+        return WKWebView()
+    }
     public func updateNSView(_ webView: WKWebView, context: Context) {
         guard page == nil, let url, webView.url != url else { return }
         webView.load(URLRequest(url: url))
@@ -49,7 +67,9 @@ public struct WebView: NSViewRepresentable {
 #endif
 
 /// A web page's content and its navigation, shown by `WebView(_:)`: WebKit's
-/// `WebPage` (the subset Isomer has everywhere), over a WKWebView.
+/// `WebPage` (the subset Isomer has everywhere), over a WKWebView. Observable
+/// (Observation), so iOS 17 and macOS 14, where the module's minimum is lower.
+@available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
 @MainActor
 @Observable
 public final class WebPage {
@@ -245,6 +265,7 @@ public final class WebPage {
 }
 
 /// The WKWebView's navigation, told to its page.
+@available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
 @MainActor
 private final class NavigationDelegate: NSObject, WKNavigationDelegate {
     weak var page: WebPage?
