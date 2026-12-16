@@ -21,6 +21,12 @@ import android.view.WindowManager
  */
 object IsomerRuntime {
     private var started = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Runs `block` now on the main thread, or posts it there. */
+    private fun onMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
 
     /**
      * What the app's Swift needs before any of it runs: its directories in
@@ -55,8 +61,10 @@ object IsomerRuntime {
         installNativeEventSink()
         NativeBridge.appContext = activity.applicationContext
         NativeBridge.density = activity.resources.displayMetrics.density
+        // Process-wide, so it holds no activity: the first one to host
+        // Isomer would otherwise be kept for the life of the process.
         NativeBridge.onImageLoaded = {
-            activity.runOnUiThread { ComposeTreeState.imageTick.value++ }
+            mainHandler.post { ComposeTreeState.imageTick.value++ }
         }
         val metrics = activity.resources.displayMetrics
         NativeBridge.nativeStart(
@@ -70,10 +78,16 @@ object IsomerRuntime {
      * Embedded surfaces (`embedded = true`, the default for the composable /
      * fragment) don't reconfigure the host's window title. */
     fun attach(activity: Activity, embedded: Boolean = true) {
-        NativeBridge.activity = java.lang.ref.WeakReference(activity)
+        val weak = java.lang.ref.WeakReference(activity)
+        NativeBridge.activity = weak
+        // Process-wide: it reaches the activity through the weak reference,
+        // and drops a command once that activity is gone.
         NativeBridge.platformCommandHandler = { key, value ->
             if (!(embedded && key == "windowTitle")) {
-                activity.runOnUiThread { apply(activity, key, value) }
+                onMain {
+                    val current = weak.get()
+                    if (current != null && !current.isDestroyed) apply(current, key, value)
+                }
             }
         }
         // Initial system appearance. The Isomer() composable follows changes
