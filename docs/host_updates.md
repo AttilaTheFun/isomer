@@ -244,3 +244,48 @@ What is left:
   node's attributes change (not for a move or a fade).
 - Decoding a patch makes a `String` for every param of every node it
   carries.
+
+## Measured on Apple
+
+The same drag repro on the iPhone (benchmarks/README.md, "Drag"): the same
+source on Apple's own SwiftUI and on Isomer's frameworks drawn by the tree
+head, dragged by XCUITest, the bench host recording each drag's display
+frames and the main thread's CPU time.
+
+<!-- apple-results -->
+On an iOS 27.2 simulator (an iPhone 17) in a macOS VM, `-c opt`, twenty
+drags a run (about 860 display frames), the apps' runs interleaved; the
+median of the runs' medians, and the range of the runs' medians. "Before"
+is the tree head as it was (the core's changes of step 1 and 2 in both).
+Simulator numbers are not a phone's, but the three ran on the same
+simulator, one after another.
+
+| App | frames over 1.5 refresh intervals | main thread per drag frame | node bodies a drag frame | the tree's ops a drag frame |
+| --- | --- | --- | --- | --- |
+| Apple's SwiftUI | 0% | 0.80 ms (0.72–0.95, 7 runs) | (none of Isomer's) | |
+| Isomer's tree head, before | 0% | 1.51 ms (1.42–1.80, 6 runs) | 8 | a new path to the root each op |
+| Isomer's tree head, now | 0% | 1.21 ms (1.08–1.59, 3 runs; 1.01–1.84 in 5 more with the first version of this change) | 0 | 4 layer writes |
+
+The simulator kept every app at its 60 Hz with no frame late, so the
+comparison is the main thread's work. A drag frame now evaluates no node
+view (it evaluated 8, the changed nodes and those above them), and its ops
+are layer writes alone (about 4 a frame: the row's offset, the scale and
+opacity of the cards whose values changed).
+
+Time Profiler on the same drags (the main thread, without XCTest's own
+accessibility snapshots, per frame of the core's encoder, which is the
+same code in both): SwiftUI's graph updates (`AG::Subgraph::update`) fell
+by 57% and the main thread's whole work by 41%. What is left beside
+Apple's SwiftUI, of the tree head's main thread now:
+
+- the core's frame (`Runtime.renderFrame`: the build, the encoder, the
+  patch applied), about 27%: a third of a millisecond a frame here;
+- SwiftUI updating the larger view graph the tree head builds (each node
+  several of SwiftUI's views), most of it the views below a moved node
+  marked for the update (`ObservationGraphMutation`, `propagate_dirty`,
+  16%), about as much as the transaction of a new tree marked before;
+- applying the patch (`FlatPatchTree.apply`), 4%.
+
+`XCTHitchMetric` (harness/ios_bench's `testDragHitches`) runs on this
+simulator but records nothing.
+<!-- /apple-results -->
