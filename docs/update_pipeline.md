@@ -413,8 +413,9 @@ cards alone, the drawing.
   buffer) scissor to it and skip draws outside it, and the others go on
   drawing everything.
 - The Apple tree head is a component renderer (it maps the patch onto
-  SwiftUI views): it gets the encoder's work above, and SwiftUI's own
-  invalidation does the rest.
+  SwiftUI views): it gets the encoder's work above, and an op reaches the
+  one view of the node it names, its moves and fades that view's layer
+  alone (docs/host_updates.md, "Apple now").
 
 ## Non-copyable types and a node arena
 

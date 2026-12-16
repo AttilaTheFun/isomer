@@ -105,7 +105,7 @@ public struct IsoFlat_ShadowSpec: Equatable, Sendable {
     }
 }
 
-public struct IsoFlat_KV: Sendable {
+public struct IsoFlat_KV: Equatable, Sendable {
     public var key: String!
     public var value: String!
 
@@ -120,7 +120,9 @@ public struct IsoFlat_KV: Sendable {
     }
 }
 
-public struct IsoFlat_Node: Sendable {
+/// Equatable field by field, its children (`ch`) included: Apple's tree head
+/// compares an op's node with the one it holds to see what changed.
+public struct IsoFlat_Node: Equatable, Sendable {
     public var kind: IsoFlat_Kind
     public var v: String?
     public var num: Double?

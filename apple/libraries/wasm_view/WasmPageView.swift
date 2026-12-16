@@ -149,7 +149,9 @@ final class WasmPageModel: ObservableObject {
                     page: bytes, width: openedSize.width, height: openedSize.height, traits: openedTraits
                 ) { [weak self] frame in
                     guard let self else { return }
-                    self.tree = FlatPatchTree.apply(patch: frame, to: self.tree)
+                    // Changed in place: published again only for a new root.
+                    let root = FlatPatchTree.apply(patch: frame, to: self.tree)
+                    if root !== self.tree { self.tree = root }
                 }
                 opened.appScenePhase = appScenePhase
                 opened.isShown = isShown

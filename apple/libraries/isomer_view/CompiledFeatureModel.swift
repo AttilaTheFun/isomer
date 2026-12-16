@@ -58,7 +58,9 @@ final class CompiledFeatureModel: ObservableObject {
         IsomerCore.Runtime.shared.installRootView(root)  // .embedded integration
         IsomerCore.Renderer.bind(IsomerCore.SwiftUIRenderer { [weak self] bytes in
             guard let self else { return }
-            self.tree = FlatPatchTree.apply(patch: bytes, to: self.tree)
+            // Changed in place: published again only for a new root.
+            let root = FlatPatchTree.apply(patch: bytes, to: self.tree)
+            if root !== self.tree { self.tree = root }
         })
         IsomerCore.Runtime.shared.start(
             host: EmbeddedCoreHost(model: self), width: width, height: height)

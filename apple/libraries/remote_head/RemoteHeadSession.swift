@@ -104,7 +104,9 @@ public final class IsomerRemoteSession {
     private func handle(_ message: Wire_ServerMessage) {
         switch message.message {
         case .patch(let bytes):
-            tree = FlatPatchTree.apply(patch: [UInt8](bytes), to: tree)
+            // Changed in place: set again only for a new root.
+            let root = FlatPatchTree.apply(patch: [UInt8](bytes), to: tree)
+            if root !== tree { tree = root }
             status = ""
         case .image(let image):
             IsomerTreeImages.register(source: image.source, data: image.bytes)
