@@ -1,10 +1,8 @@
 package dev.isomer.runtime
 
-import org.json.JSONArray
-import org.json.JSONObject
 
-// UNode (the retained node this decoder emits) lives in its own file:
-// UNode.kt (@Immutable-annotated, skippable in Compose).
+// UNode and NodeAttrs (the retained node this decoder emits, and its typed
+// attributes) live in UNode.kt.
 
 /**
  * Decodes the render tree (shared/wire/tree.proto: protobuf) into a retained
@@ -85,75 +83,73 @@ object FlatTree {
         fun sub(span: IntRange) = Reader(bytes, span.first, span.last + 1)
     }
 
-    private fun color(r: Reader): JSONArray {
-        val out = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+    private fun color(r: Reader): FloatArray {
+        val out = FloatArray(4)
         while (!r.done()) {
             val (field, type) = r.tag()
-            if (type == 5 && field in 1..4) out[field - 1] = r.float().toDouble() else r.skip(type)
-        }
-        return JSONArray().apply { out.forEach { put(it) } }
-    }
-
-    private fun shadow(r: Reader): JSONObject {
-        val out = JSONObject().apply {
-            put("color", JSONArray().apply { repeat(4) { put(0.0) } })
-            put("radius", 0.0)
-            put("x", 0.0)
-            put("y", 0.0)
-        }
-        while (!r.done()) {
-            val (field, type) = r.tag()
-            when {
-                field == 1 && type == 2 -> out.put("color", color(r.sub(r.span())))
-                field == 2 && type == 5 -> out.put("radius", r.float().toDouble())
-                field == 3 && type == 5 -> out.put("x", r.float().toDouble())
-                field == 4 && type == 5 -> out.put("y", r.float().toDouble())
-                else -> r.skip(type)
-            }
+            if (type == 5 && field in 1..4) out[field - 1] = r.float() else r.skip(type)
         }
         return out
     }
 
+    private fun shadow(r: Reader, n: NodeAttrs) {
+        var color = FloatArray(4)
+        var radius = 0.0
+        var x = 0.0
+        var y = 0.0
+        while (!r.done()) {
+            val (field, type) = r.tag()
+            when {
+                field == 1 && type == 2 -> color = color(r.sub(r.span()))
+                field == 2 && type == 5 -> radius = r.float().toDouble()
+                field == 3 && type == 5 -> x = r.float().toDouble()
+                field == 4 && type == 5 -> y = r.float().toDouble()
+                else -> r.skip(type)
+            }
+        }
+        n.shadowColor = color
+        n.shadowRadius = radius
+        n.shadowX = x
+        n.shadowY = y
+    }
+
     /**
-     * Decodes one `Node` message into a [UNode]. Attributes go into the
-     * JSONObject; children (field 45) become retained [UNode]s.
+     * Decodes one `Node` message into a [UNode]: its attributes into typed
+     * fields ([NodeAttrs]), its children (field 45) into retained [UNode]s.
      */
     private fun node(r: Reader): UNode {
-        val n = JSONObject()
-
-        var kind = "box"
-        var numeric: Double? = null
+        val n = NodeAttrs()
         var hasAxis = false
-        var options: JSONArray? = null
-        var params: JSONObject? = null
-        var padding: JSONArray? = null
-        val children = ArrayList<UNode>()
+        var options: ArrayList<String>? = null
+        var params: Params.Builder? = null
+        var padding: ArrayList<Double>? = null
+        var children: ArrayList<UNode>? = null
         while (!r.done()) {
             val (field, type) = r.tag()
             when (field) {
-                1 -> kind = KINDS.getOrElse(r.int32()) { "box" }
-                2 -> { val s = r.string(); n.put("v", s) }
-                3 -> numeric = r.double()
-                4 -> { val s = r.string(); n.put("id", s) }
-                5 -> { val d = r.double(); n.put("size", d) }
-                6 -> { val i = r.int32(); n.put("weight", i) }
-                7 -> { val c = color(r.sub(r.span())); n.put("color", c) }
-                8 -> { val i = r.int32(); n.put("lines", i) }
-                9 -> { val s = SHAPES[r.int32()]; n.put("shape", s) }
-                10 -> { val c = color(r.sub(r.span())); n.put("fill", c) }
-                11 -> { val c = color(r.sub(r.span())); n.put("stroke", c) }
-                12 -> { val d = r.double(); n.put("strokeWidth", d) }
-                13 -> { val s = AXES[r.int32()]; n.put("axis", s); hasAxis = true }
-                14 -> { val d = r.double(); n.put("spacing", d) }
-                15 -> { val d = r.double(); n.put("min", d) }
-                16 -> { val s = r.string(); n.put("src", s) }
-                17 -> { val b = r.bool(); n.put("remote", b) }
-                18 -> { val b = r.bool(); n.put("resizable", b) }
-                19 -> { val b = r.bool(); n.put("fit", b) }
-                20 -> { val s = r.string(); n.put("placeholder", s) }
-                21 -> { val s = r.string(); n.put("edit", s) }
-                22 -> { val s = r.string(); n.put("view", s) }
-                23 -> (options ?: JSONArray().also { options = it }).put(r.string())
+                1 -> n.kind = KINDS.getOrElse(r.int32()) { "box" }
+                2 -> n.v = r.string()
+                3 -> n.num = r.double()
+                4 -> n.id = r.string()
+                5 -> n.size = r.double()
+                6 -> n.weight = r.int32()
+                7 -> n.color = color(r.sub(r.span()))
+                8 -> n.lines = r.int32()
+                9 -> n.shape = SHAPES[r.int32()]
+                10 -> n.fill = color(r.sub(r.span()))
+                11 -> n.stroke = color(r.sub(r.span()))
+                12 -> n.strokeWidth = r.double()
+                13 -> { n.axis = AXES[r.int32()]; hasAxis = true }
+                14 -> n.spacing = r.double()
+                15 -> n.min = r.double()
+                16 -> n.src = r.string()
+                17 -> n.remote = r.bool()
+                18 -> n.resizable = r.bool()
+                19 -> n.fit = r.bool()
+                20 -> n.placeholder = r.string()
+                21 -> n.edit = r.string()
+                22 -> n.view = r.string()
+                23 -> (options ?: ArrayList<String>().also { options = it }).add(r.string())
                 24 -> {
                     val kv = r.sub(r.span())
                     var key = ""
@@ -166,62 +162,68 @@ object FlatTree {
                             else -> kv.skip(t)
                         }
                     }
-                    (params ?: JSONObject().also { params = it }).put(key, value)
+                    // `.rotationEffect` travels as a param; it is a drawn
+                    // transform here, beside the offset and scale.
+                    if (key == "rotation") n.wireRotation = value.toDoubleOrNull()
+                    else (params ?: Params.Builder().also { params = it }).put(key, value)
                 }
-                25 -> { val b = r.bool(); n.put("growW", b) }
-                26 -> { val b = r.bool(); n.put("growH", b) }
-                27 -> { val s = ALIGN_H[r.int32()]; n.put("alignH", s) }
-                28 -> { val s = ALIGN_V[r.int32()]; n.put("alignV", s) }
-                29 -> { val s = shadow(r.sub(r.span())); n.put("shadow", s) }
+                25 -> n.growW = r.bool()
+                26 -> n.growH = r.bool()
+                27 -> n.alignH = ALIGN_H[r.int32()]
+                28 -> n.alignV = ALIGN_V[r.int32()]
+                29 -> shadow(r.sub(r.span()), n)
                 30 -> {
-                    val list = padding ?: JSONArray().also { padding = it }
+                    val list = padding ?: ArrayList<Double>(4).also { padding = it }
                     if (type == 2) {
                         val packed = r.sub(r.span())
-                        while (!packed.done()) list.put(packed.double())
+                        while (!packed.done()) list.add(packed.double())
                     } else {
-                        list.put(r.double())
+                        list.add(r.double())
                     }
                 }
-                31 -> { val d = r.double(); n.put("width", d) }
-                32 -> { val d = r.double(); n.put("height", d) }
-                33 -> { val b = r.bool(); n.put("expandW", b) }
-                34 -> { val b = r.bool(); n.put("expandH", b) }
-                35 -> { val d = r.double(); n.put("radius", d) }
-                36 -> { val d = r.double(); n.put("opacity", d) }
-                37 -> { val c = color(r.sub(r.span())); n.put("bg", c) }
-                38 -> { val s = r.string(); n.put("gradient", s) }
-                39 -> { val s = r.string(); n.put("tap", s) }
-                40 -> { val i = r.int32(); n.put("feedback", i) }
-                41 -> { val s = STYLES[r.int32()]; n.put("style", s) }
-                42 -> { val s = r.string(); n.put("title", s) }
-                43 -> { val s = r.string(); n.put("message", s) }
-                44 -> { val s = r.string(); n.put("dismiss", s) }
-                45 -> children.add(node(r.sub(r.span())))
-                46 -> { val d = r.double(); n.put("offsetX", d) }
-                47 -> { val d = r.double(); n.put("offsetY", d) }
-                48 -> { val d = r.double(); n.put("scale", d) }
-                49 -> { val s = r.string(); n.put("drag", s) }
+                31 -> n.width = r.double()
+                32 -> n.height = r.double()
+                33 -> n.expandW = r.bool()
+                34 -> n.expandH = r.bool()
+                35 -> n.radius = r.double()
+                36 -> n.wireOpacity = r.double()
+                37 -> n.bg = color(r.sub(r.span()))
+                38 -> n.gradient = r.string()
+                39 -> n.tap = r.string()
+                40 -> n.feedback = r.int32()
+                41 -> n.style = STYLES[r.int32()]
+                42 -> n.title = r.string()
+                43 -> n.message = r.string()
+                44 -> n.dismiss = r.string()
+                45 -> (children ?: ArrayList<UNode>().also { children = it }).add(node(r.sub(r.span())))
+                46 -> n.wireOffsetX = r.double()
+                47 -> n.wireOffsetY = r.double()
+                48 -> n.wireScale = r.double()
+                49 -> n.drag = r.string()
                 // Identity among its siblings: what composables key on.
-                50 -> n.put("key", r.string())
+                50 -> n.key = r.string()
                 else -> r.skip(type)
             }
         }
-        n.put("k", kind)
-        numeric?.let { n.put("v", it) } // numeric value
-        if (!hasAxis && (kind == "stack" || kind == "scroll")) n.put("axis", "h")
-        options?.let { n.put("options", it) }
-        params?.let { n.put("params", it) }
-        padding?.let { n.put("padding", it) }
-        return UNode(n, children)
+        if (!hasAxis && (n.kind == "stack" || n.kind == "scroll")) n.axis = "h"
+        n.options = options
+        params?.let { n.params = it.build() }
+        padding?.let { n.padding = it.toDoubleArray() }
+        return UNode(n, children ?: emptyList())
     }
 
     /**
      * Apply a `Patch` (shared/wire/tree.proto, emitted by
      * FlatTreeEncoder.encodePatch) to the retained tree, returning the new root.
-     * Copy-on-write: only the nodes on each op's path are rebuilt; every off-path
-     * sibling keeps its [UNode] identity, so the skippable [IsoNode] recomposes
-     * only the path to each change plus the changed subtree. The first patch
-     * after the reactor enables diffs is a single root op = the whole tree.
+     *
+     * A persistent tree: only the nodes on each op's path are rebuilt, and
+     * every off-path node keeps its [UNode] instance, so the skippable
+     * [IsoNode] composes only the path to each change and the changed
+     * subtree. An attributes op that changes nothing keeps the node (and so
+     * its path) as it was; one that changes only the drawn transform or
+     * opacity writes the node's [NodeLayer] and keeps it too, so the frame
+     * draws again without composing anything. The first patch after the
+     * reactor enables diffs is a single root op = the whole tree.
      */
     fun applyPatch(retained: UNode?, bytes: ByteArray): UNode {
         val r = Reader(bytes, 0, bytes.size)
@@ -254,63 +256,111 @@ object FlatTree {
             }
             val opPath = path ?: continue
             if (reorder || order.isNotEmpty()) {
-                root = root?.let { reorderAt(it, opPath, order.toIntArray(), inserts) }
+                root = root?.let { reorderAt(it, segments(opPath), order.toIntArray(), inserts) }
                 continue
             }
             val node = decoded ?: continue
-            root = applyOp(root, opPath, node, attrsOnly)
+            root = applyOp(root, segments(opPath), node, attrsOnly)
         }
         // Non-null after the first (root) op; the empty box guards a degenerate
         // empty-ops patch against a still-empty retained tree.
-        return root ?: UNode(JSONObject().apply { put("k", "box") }, emptyList())
+        return root ?: UNode(NodeAttrs(), emptyList())
     }
 
-    /** Splices [decoded] into [root] at positional [path] ("n", "n.0.1", ...).
-     *  attrs-only keeps the retained node's children; otherwise the decoded
-     *  subtree (with its own children) replaces it. */
-    private fun applyOp(root: UNode?, path: String, decoded: UNode, attrsOnly: Boolean): UNode {
-        val segments = path.split('.').drop(1).map { it.toInt() } // drop leading "n"
+    /** A positional path's child indices ("n.0.12" -> [0, 12]; "n" -> []). */
+    private fun segments(path: String): IntArray {
+        var count = 0
+        for (c in path) if (c == '.') count++
+        val out = IntArray(count)
+        var at = 0
+        var value = 0
+        var started = false
+        for (c in path) {
+            if (c == '.') {
+                if (started) out[at++] = value
+                value = 0
+                started = true
+            } else if (started) {
+                value = value * 10 + (c - '0')
+            }
+        }
+        if (started && at < count) out[at] = value
+        return out
+    }
+
+    /** Splices [decoded] into [root] at [segments]. attrs-only keeps the
+     *  retained node's children; otherwise the decoded subtree (with its own
+     *  children) replaces it. */
+    private fun applyOp(root: UNode?, segments: IntArray, decoded: UNode, attrsOnly: Boolean): UNode {
         if (segments.isEmpty()) {
-            return if (attrsOnly) UNode(decoded.json, root?.children ?: emptyList())
-            else decoded
+            return if (attrsOnly) withAttrs(root, decoded.attrs) else decoded
         }
         return replaceAt(root!!, segments, 0, decoded, attrsOnly)
     }
 
-    /** The node at [path] gets, for each [order] entry, its retained child at
-     *  that index (same [UNode], so Compose skips it) or for -1 the next of
-     *  [inserts]. Copy-on-write along the path. */
-    private fun reorderAt(root: UNode, path: String, order: IntArray, inserts: List<UNode>): UNode {
-        val segments = path.split('.').drop(1).map { it.toInt() }
+    /** [old] with the attributes an attrs-only op sent: [old] itself when
+     *  nothing changed, or when only the drawn transform or opacity did (its
+     *  layer written, the modifiers' shape the same); a new node otherwise. */
+    private fun withAttrs(old: UNode?, attrs: NodeAttrs): UNode {
+        if (old == null) return UNode(attrs, emptyList())
+        // (A view floated in a popup draws an offset-less copy of itself,
+        // which a layer written in place would leave behind.)
+        val same = old.attrs.sameExceptLayer(attrs) && old.attrs.layerMask == attrs.layerMask &&
+            (old.attrs.sameLayer(attrs) || old.attrs.params.str("float") != "1")
+        if (same) {
+            if (old.layer != null && !old.layer.matches(attrs)) {
+                old.layer.set(attrs)
+                if (IsoStats.enabled) IsoStats.layerOps++
+            } else if (IsoStats.enabled) {
+                IsoStats.unchangedOps++
+            }
+            return old
+        }
+        if (IsoStats.enabled) IsoStats.otherOps++
+        return UNode(attrs, old.children)
+    }
+
+    /** The node at [segments] gets, for each [order] entry, its retained
+     *  child at that index (same [UNode], so Compose skips it) or for -1 the
+     *  next of [inserts]. Copy-on-write along the path. */
+    private fun reorderAt(root: UNode, segments: IntArray, order: IntArray, inserts: List<UNode>): UNode {
+        if (IsoStats.enabled) IsoStats.otherOps++
         fun rebuild(cur: UNode, depth: Int): UNode {
             if (depth == segments.size) {
                 var next = 0
                 val kids = order.map { index ->
                     if (index >= 0 && index < cur.children.size) cur.children[index] else inserts[next++]
                 }
-                return UNode(cur.json, kids)
+                return cur.withChildren(kids)
             }
             val index = segments[depth]
+            val child = cur.children[index]
+            val rebuilt = rebuild(child, depth + 1)
+            if (rebuilt === child) return cur
             val kids = ArrayList(cur.children)
-            kids[index] = rebuild(cur.children[index], depth + 1)
-            return UNode(cur.json, kids)
+            kids[index] = rebuilt
+            return cur.withChildren(kids)
         }
         return rebuild(root, 0)
     }
 
     private fun replaceAt(
-        cur: UNode, segments: List<Int>, depth: Int, decoded: UNode, attrsOnly: Boolean,
+        cur: UNode, segments: IntArray, depth: Int, decoded: UNode, attrsOnly: Boolean,
     ): UNode {
         val index = segments[depth]
         val child = cur.children[index]
         val newChild = if (depth == segments.lastIndex) {
-            if (attrsOnly) UNode(decoded.json, child.children) else decoded
+            if (attrsOnly) withAttrs(child, decoded.attrs) else {
+                if (IsoStats.enabled) IsoStats.otherOps++
+                decoded
+            }
         } else {
             replaceAt(child, segments, depth + 1, decoded, attrsOnly)
         }
+        // Unchanged below: so is this node, and the path above it.
+        if (newChild === child) return cur
         val newChildren = ArrayList(cur.children)
         newChildren[index] = newChild
-        return UNode(cur.json, newChildren)
+        return cur.withChildren(newChildren)
     }
-
 }

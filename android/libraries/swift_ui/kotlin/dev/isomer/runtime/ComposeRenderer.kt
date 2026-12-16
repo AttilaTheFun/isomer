@@ -269,18 +269,35 @@ import org.json.JSONObject
  *  [IsoNode] only recomposes the views that actually changed. */
 open class IsoTreeState(val events: IsoEvents = IsoEvents()) {
     val tree = androidx.compose.runtime.mutableStateOf<UNode?>(null)
+    private var statsChecked = false
+    private var composedAt = 0L
 
     /** Apply a `Patch` buffer to the retained tree — the only wire format,
      *  compiled and wasm alike (the first patch is a full root op). Only the
      *  changed nodes' identities change. */
     fun applyPatch(bytes: ByteArray) {
+        statsChecked = statsChecked || run {
+            IsoStats.enabled = android.util.Log.isLoggable("IsoStats", android.util.Log.DEBUG)
+            true
+        }
+        val before = if (IsoStats.enabled) longArrayOf(IsoStats.layerOps, IsoStats.unchangedOps, IsoStats.otherOps) else null
         android.os.Trace.beginSection("iso:patch")
         try { tree.value = FlatTree.applyPatch(tree.value, bytes) } finally { android.os.Trace.endSection() }
+        // `adb shell setprop log.tag.IsoStats DEBUG` (before the app starts):
+        // what each patch did, and how many nodes the one before it composed.
+        if (before != null) {
+            android.util.Log.d(
+                "IsoStats",
+                "[iso-stats] ops layer=${IsoStats.layerOps - before[0]} unchanged=${IsoStats.unchangedOps - before[1]} " +
+                    "other=${IsoStats.otherOps - before[2]} | composed since the last patch=${IsoStats.compositions - composedAt}",
+            )
+            composedAt = IsoStats.compositions
+        }
         // `adb shell setprop log.tag.IsoTree DEBUG`: the retained tree, one
         // line per node, for verifying a layout on a device.
         if (android.util.Log.isLoggable("IsoTree", android.util.Log.DEBUG)) {
             fun dump(n: UNode, depth: Int) {
-                val j = n.json
+                val j = n.attrs.toJson()
                 val keys = j.keys().asSequence().filter { it != "ch" && it != "params" }.joinToString(" ") { k -> "$k=${j.opt(k).toString().take(if (k == "key") 400 else 40)}" }
                 val params = j.optJSONObject("params")?.let { pj -> pj.keys().asSequence().joinToString(" ") { k -> "$k=${pj.opt(k).toString().take(30)}" } } ?: ""
                 android.util.Log.d("IsoTree", "  ".repeat(depth) + keys + (if (params.isEmpty()) "" else " {$params}"))
@@ -398,15 +415,13 @@ private fun keyPress(events: IsoEvents, id: String, event: androidx.compose.ui.i
 }
 
 /** Parses the serialized gradient paint into a Brush (direction approximated). */
-private fun gradientBrush(n: JSONObject): androidx.compose.ui.graphics.Brush? {
-    val spec = try {
-        JSONObject(n.optString("gradient").ifEmpty { return null })
-    } catch (_: Exception) {
-        return null
-    }
+private fun gradientBrush(n: NodeAttrs): androidx.compose.ui.graphics.Brush? {
+    val spec = n.gradientSpec ?: return null
     val stops = spec.optJSONArray("stops") ?: return null
     val colors = (0 until stops.length()).mapNotNull { index ->
-        colorOf(stops.getJSONObject(index), "c")
+        stops.getJSONObject(index).optJSONArray("c")?.let { a ->
+            Color(a.optDouble(0, 0.0).toFloat(), a.optDouble(1, 0.0).toFloat(), a.optDouble(2, 0.0).toFloat(), a.optDouble(3, 1.0).toFloat())
+        }
     }
     if (colors.isEmpty()) return null
     return when (spec.optString("kind")) {
@@ -427,18 +442,23 @@ private fun hexColorOf(hex: String): Color? {
         blue = ((value shr 8) and 0xff) / 255f, alpha = (value and 0xff) / 255f)
 }
 
-private fun colorOf(n: JSONObject, key: String): Color? {
-    val a = n.optJSONArray(key) ?: return null
+/** One of a node's colours ("color", "fill", "stroke", "bg"). */
+private fun colorOf(n: NodeAttrs, key: String): Color? {
+    val a = when (key) {
+        "color" -> n.color
+        "fill" -> n.fill
+        "stroke" -> n.stroke
+        "bg" -> n.bg
+        else -> null
+    } ?: return null
     // A ground Swift names (a grouped list's, a cell's, a sheet's): the
     // Material role it is here.
-    MaterialGrounds.named(n.optJSONObject("params")?.optString(if (key == "bg") "bgName" else key + "Name"))?.let { return it }
-    return Color(
-        a.optDouble(0, 0.0).toFloat(),
-        a.optDouble(1, 0.0).toFloat(),
-        a.optDouble(2, 0.0).toFloat(),
-        a.optDouble(3, 1.0).toFloat(),
-    )
+    MaterialGrounds.named(n.params.str(if (key == "bg") "bgName" else key + "Name"))?.let { return it }
+    return Color(a[0], a[1], a[2], a[3])
 }
+
+private fun Double?.orElse(fallback: Double): Double = this ?: fallback
+private fun Int?.orElse(fallback: Int): Int = this ?: fallback
 
 /** Swift's named grounds in the Material roles they are on Android: a
  *  grouped list's ground is the container tone, a cell on it the lowest (the
@@ -468,15 +488,16 @@ object MaterialGrounds {
 
 /** Shared decorations: size, shadow, corner clip, background, tap, padding. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, overflow: Alignment = Alignment.Center): Modifier {
+private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overflow: Alignment = Alignment.Center): Modifier {
+    val n = node.attrs
     var m = extra
     // `.matchedGeometryEffect`: the node follows its key (matchedGeometry).
-    n.optJSONObject("params")?.let { p ->
-        p.optString("match").takeIf { it.isNotEmpty() }?.let { key -> m = m.matchedGeometry(key, p.optString("matchProps")) }
+    n.params.let { p ->
+        p.str("match").takeIf { it.isNotEmpty() }?.let { key -> m = m.matchedGeometry(key, p.str("matchProps")) }
     }
     // `.fixedSize`: the content at its ideal size on the fixed axes, however
     // little the parent offers.
-    n.optJSONObject("params")?.optString("fixed")?.let { fixed ->
+    n.params.str("fixed").let { fixed ->
         // Overflowing its parent's room, it is placed by the parent's alignment.
         val bias = overflow as? androidx.compose.ui.BiasAlignment
         if (fixed.contains("h")) m = m.wrapContentWidth(
@@ -486,50 +507,63 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
             align = bias?.let { androidx.compose.ui.BiasAlignment.Vertical(it.verticalBias) } ?: Alignment.CenterVertically,
             unbounded = true)
     }
-    // `.offset` / `.scaleEffect`: drawn moved or scaled, as SwiftUI's are,
-    // without changing the layout around them.
-    if (n.has("offsetX") || n.has("offsetY") || n.has("scale")) {
-        val dx = n.optDouble("offsetX", 0.0).toFloat()
-        val dy = n.optDouble("offsetY", 0.0).toFloat()
-        val scale = n.optDouble("scale", 1.0).toFloat()
+    // `.offset` / `.scaleEffect` / `.rotationEffect`: drawn moved, scaled or
+    // turned, as SwiftUI's are, without changing the layout around them.
+    // The values are read here, in the layer's block (the draw phase), from
+    // the node's layer: a frame that changes only them (a drag, an
+    // animation's) draws again without composing or laying anything out.
+    // `.opacity` the same way, over the whole node (its own background
+    // too), each drawing faded on its own (ModulateAlpha: no offscreen
+    // layer), as SwiftUI fades overlapping content.
+    val layer = node.layer
+    if (layer != null) {
+        val transform = n.hasTransform()
+        val opacity = n.hasOpacity()
         m = m.graphicsLayer {
-            translationX = dx * density
-            translationY = dy * density
-            scaleX = scale
-            scaleY = scale
+            if (transform) {
+                translationX = layer.offsetX * density
+                translationY = layer.offsetY * density
+                scaleX = layer.scale
+                scaleY = layer.scale
+                rotationZ = layer.rotation * RADIANS_TO_DEGREES
+            }
+            if (opacity) {
+                alpha = layer.opacity
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }
         }
         // A hit target where it is drawn: Compose hands a pointer outside an
         // ancestor's bounds to that ancestor's gestures only when it lands on
         // a pointer node below it, and SwiftUI's gestures around an offset or
         // zoomed view take touches wherever the view is drawn.
-        m = m.pointerInput(Unit) {}
+        if (transform) m = m.pointerInput(Unit) {}
     }
     // A drag and/or a pinch (`.gesture`), reported as SwiftUI's
     // simultaneous gesture sees them: the translation and the magnification
     // since the fingers went down.
-    val dragID = n.optString("drag")
-    val magnifyID = n.optJSONObject("params")?.optString("magnify") ?: ""
+    val dragID = n.drag
+    val magnifyID = n.params.str("magnify") ?: ""
     if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m = m.guestGestures(events, dragID, magnifyID)
     // A long press: "press:1", "fire" after lpMin seconds held within
     // lpDist, "press:0" when it lifts or strays.
-    n.optJSONObject("params")?.optString("longPress")?.takeIf { it.isNotEmpty() }?.let { id ->
-        val p = n.optJSONObject("params")!!
-        m = m.guestLongPress(events, id, p.optString("lpMin").toDoubleOrNull() ?: 0.5, p.optString("lpDist").toFloatOrNull() ?: 10f)
+    n.params.str("longPress")?.takeIf { it.isNotEmpty() }?.let { id ->
+        val p = n.params
+        m = m.guestLongPress(events, id, p.str("lpMin").toDoubleOrNull() ?: 0.5, p.str("lpDist").toFloatOrNull() ?: 10f)
     }
     // Accessibility: the label and value TalkBack reads, and
     // `.accessibilityElement(children:)` (merge the children into this node,
     // or replace them with its own description).
-    n.optJSONObject("params")?.let { p ->
-        val label = p.optString("a11yLabel").takeIf { p.has("a11yLabel") }
-        val value = p.optString("a11yValue").takeIf { p.has("a11yValue") }
+    n.params.let { p ->
+        val label = p.str("a11yLabel").takeIf { p.has("a11yLabel") }
+        val value = p.str("a11yValue").takeIf { p.has("a11yValue") }
         when {
-            p.optString("a11yHidden") == "1" -> m = m.clearAndSetSemantics { }
-            p.optString("a11yChildren") == "ignore" -> m = m.clearAndSetSemantics {
+            p.str("a11yHidden") == "1" -> m = m.clearAndSetSemantics { }
+            p.str("a11yChildren") == "ignore" -> m = m.clearAndSetSemantics {
                 label?.let { contentDescription = it }
                 value?.let { stateDescription = it }
             }
-            p.optString("a11yChildren") == "combine" || label != null || value != null ->
-                m = m.semantics(mergeDescendants = p.optString("a11yChildren") == "combine") {
+            p.str("a11yChildren") == "combine" || label != null || value != null ->
+                m = m.semantics(mergeDescendants = p.str("a11yChildren") == "combine") {
                     label?.let { contentDescription = it }
                     value?.let { stateDescription = it }
                 }
@@ -539,8 +573,8 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
         // and "Decrease" custom actions (Compose has no adjustable role);
         // a named action under its name, the default action as the node's
         // click, escape as its dismiss. Other kinds have no Android action.
-        val adjustID = p.optString("a11yAdjust")
-        val actions = p.optString("a11yActions").lines().filter { it.isNotEmpty() }.mapNotNull { line ->
+        val adjustID = p.str("a11yAdjust")
+        val actions = p.str("a11yActions").lines().filter { it.isNotEmpty() }.mapNotNull { line ->
             val tab = line.indexOf('\t')
             if (tab < 0) null else line.substring(0, tab) to line.substring(tab + 1)
         }
@@ -565,7 +599,7 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
         // `.accessibilityIdentifier`: a test tag, which UI Automator reads as
         // the node's resource-id (as XCUITest reads the identifier and the
         // web's tests data-testid).
-        p.optString("a11yId").takeIf { it.isNotEmpty() }?.let { id ->
+        p.str("a11yId").takeIf { it.isNotEmpty() }?.let { id ->
             m = m.semantics {
                 testTagsAsResourceId = true
                 testTag = id
@@ -573,37 +607,37 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
         }
     }
     // `.zIndex` (over its siblings) and `.blur(radius:)`.
-    n.optJSONObject("params")?.optString("z")?.toFloatOrNull()?.let { m = m.zIndex(it) }
-    n.optJSONObject("params")?.optString("blur")?.toFloatOrNull()?.let { if (it > 0) m = m.blur(it.dp) }
+    n.params.str("z")?.toFloatOrNull()?.let { m = m.zIndex(it) }
+    n.params.str("blur")?.toFloatOrNull()?.let { if (it > 0) m = m.blur(it.dp) }
     // A Form's parts in Material's metrics: its rows a list item's 56dp at
     // the least, its groups' corners the large shape's.
-    val formRole = n.optJSONObject("params")?.optString("form") ?: ""
+    val formRole = n.params.str("form") ?: ""
     if (formRole == "row") m = m.defaultMinSize(minHeight = 56.dp)
-    if (n.optBoolean("expandW")) m = m.fillMaxWidth()
-    if (n.optBoolean("expandH")) m = m.fillMaxHeight()
-    if (n.has("width")) m = m.width(n.optDouble("width").dp)
-    if (n.has("height")) m = m.height(n.optDouble("height").dp)
+    if (n.expandW) m = m.fillMaxWidth()
+    if (n.expandH) m = m.fillMaxHeight()
+    n.width?.let { m = m.width(it.dp) }
+    n.height?.let { m = m.height(it.dp) }
     // Finite frame bounds (`.frame(minWidth:maxWidth:minHeight:maxHeight:)`,
     // the minW/maxW/minH/maxH params): the flexible frame clamped to them, as
     // SwiftUI and the other hosts do. A vertical scroll so capped (a composer's
     // suggestions) is measured within its cap; unbounded, Compose refuses it.
-    n.optJSONObject("params")?.let { p ->
-        fun bound(key: String) = p.optString(key).toFloatOrNull()?.dp ?: Dp.Unspecified
+    n.params.let { p ->
+        fun bound(key: String) = p.str(key).toFloatOrNull()?.dp ?: Dp.Unspecified
         if (p.has("minW") || p.has("maxW")) m = m.widthIn(min = bound("minW"), max = bound("maxW"))
         if (p.has("minH") || p.has("maxH")) m = m.heightIn(min = bound("minH"), max = bound("maxH"))
     }
     // `.aspectRatio(_:contentMode:)`: width from height or the reverse.
-    n.optJSONObject("params")?.optString("aspect")?.toDoubleOrNull()?.let { ratio ->
-        if (ratio > 0) m = m.aspectRatio(ratio.toFloat(), matchHeightConstraintsFirst = n.optJSONObject("params")?.optString("aspectMode") == "fill")
+    n.params.str("aspect")?.toDoubleOrNull()?.let { ratio ->
+        if (ratio > 0) m = m.aspectRatio(ratio.toFloat(), matchHeightConstraintsFirst = n.params.str("aspectMode") == "fill")
     }
-    val radius = if (formRole == "card") 20.0 else n.optDouble("radius", 0.0)
+    val radius = if (formRole == "card") 20.0 else n.radius.orElse(0.0)
     val shape = if (radius > 0) RoundedCornerShape(radius.dp) else RoundedCornerShape(0.dp)
     // Compose draws the full shadow silhouette even for transparent content,
     // which reads as a gray panel — only elevate nodes that paint a fill.
-    if (n.has("bg") || n.has("gradient")) {
-        n.optJSONObject("shadow")?.let { s ->
+    if (n.bg != null || n.gradient.isNotEmpty()) {
+        n.shadowRadius?.let { shadowRadius ->
             m = m.shadow(
-                elevation = (s.optDouble("radius", 4.0) / 2).dp,
+                elevation = (shadowRadius / 2).dp,
                 shape = shape,
                 clip = false,
             )
@@ -611,12 +645,12 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
     }
     if (radius > 0) m = m.clip(shape)
     colorOf(n, "bg")?.let { m = m.background(it, shape) }
-    val kind = n.optString("k")
+    val kind = n.kind
     if (kind != "shape" && kind != "gradient") {
         // Gradient backgrounds (`.background(LinearGradient…)`); gradient
         // *nodes* paint themselves with their own shape in IsoNode.
         val brush = gradientBrush(n)
-        if (n.optString("gradient").contains("\"material\"")) {
+        if (n.gradient.contains("\"material\"")) {
             // A `Material` fill behind a view: opaque here (Material has no
             // blur, and the web's translucent tint would leave the content
             // under it legible), with a hairline. (A dark tint is the dark
@@ -630,15 +664,14 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
         }
     }
     // (A disabled button takes no press, and shows none.)
-    n.optString("tap").takeIf { it.isNotEmpty() && n.optJSONObject("params")?.optString("disabled") != "1" }?.let { id ->
-        m = if ((n.optJSONObject("params")?.optString("tapCount") ?: "") == "2") {
+    n.tap.takeIf { it.isNotEmpty() && n.params.str("disabled") != "1" }?.let { id ->
+        m = if ((n.params.str("tapCount") ?: "") == "2") {
             // `onTapGesture(count: 2)`: a double tap.
             m.doubleTap(id, events)
-        } else if (n.optJSONObject("params")?.optString("contentShape")?.isNotEmpty() == true) {
+        } else if (n.params.str("contentShape").isNotEmpty()) {
             // `.contentShape`: the press shows, and lands, only inside it.
-            val params = n.optJSONObject("params")!!
-            m.shapedPress(id, events, params.optString("contentShape"), plain = params.optString("button") == "plain")
-        } else if (n.optJSONObject("params")?.optString("button") == "plain") {
+            m.shapedPress(id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain")
+        } else if (n.params.str("button") == "plain") {
             // `.buttonStyle(.plain)`: no ripple, the label dimmed while
             // pressed, as Apple's plain button highlights.
             m.plainPress(id, events)
@@ -648,22 +681,23 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, over
             m.clickable { events.send(id, "") }
         }
     }
-    val p = n.optJSONArray("padding")
+    val p = n.padding
     if (p != null) {
         m = m.padding(
-            top = p.optDouble(0, 0.0).dp,
-            start = p.optDouble(1, 0.0).dp,
-            bottom = p.optDouble(2, 0.0).dp,
-            end = p.optDouble(3, 0.0).dp,
+            top = p.getOrElse(0) { 0.0 }.dp,
+            start = p.getOrElse(1) { 0.0 }.dp,
+            bottom = p.getOrElse(2) { 0.0 }.dp,
+            end = p.getOrElse(3) { 0.0 }.dp,
         )
     }
-    if (n.has("opacity")) m = m.alpha(n.optDouble("opacity", 1.0).toFloat())
     return m
 }
 
+private const val RADIANS_TO_DEGREES = (180.0 / Math.PI).toFloat()
+
 private fun children(n: UNode): List<UNode> = n.children
 
-private fun alignH(n: JSONObject): Alignment.Horizontal = when (n.optString("alignH")) {
+private fun alignH(n: NodeAttrs): Alignment.Horizontal = when (n.alignH) {
     "leading" -> Alignment.Start
     "trailing" -> Alignment.End
     else -> Alignment.CenterHorizontally
@@ -676,18 +710,18 @@ private fun alignH(n: JSONObject): Alignment.Horizontal = when (n.optString("ali
  *  flexible because a shape sits inside it. The encoder's grow flag marks
  *  the subtrees worth looking into. */
 private fun greedyChild(c: UNode, vertical: Boolean): Boolean {
-    val j = c.json
-    val kind = j.optString("k")
+    val j = c.attrs
+    val kind = j.kind
     if (kind == "spacer") return true
-    if (kind == "scroll") return j.optString("axis") == (if (vertical) "v" else "h") || j.optBoolean(if (vertical) "expandH" else "expandW")
-    if (j.optBoolean(if (vertical) "expandH" else "expandW")) return true
-    if (j.has("height") && vertical || j.has("width") && !vertical) return false
-    if (!j.optBoolean(if (vertical) "growH" else "growW")) return false
+    if (kind == "scroll") return j.axis == (if (vertical) "v" else "h") || j.let { if (vertical) it.expandH else it.expandW }
+    if (j.let { if (vertical) it.expandH else it.expandW }) return true
+    if (j.height != null && vertical || j.width != null && !vertical) return false
+    if (!j.let { if (vertical) it.growH else it.growW }) return false
     // A GeometryReader takes all it is offered, on both axes.
     if (c.holdsReader) return true
     if (kind != "box" && kind != "stack") return false
     return c.children.any { child ->
-        child.json.optJSONObject("params")?.has("layer") != true && greedyChild(child, vertical)
+        child.attrs.params.has("layer") != true && greedyChild(child, vertical)
     }
 }
 
@@ -755,9 +789,9 @@ private fun EllipsizedLine(text: String, m: Modifier, style: TextStyle, mode: St
 
 @Composable
 private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
-    val j = n.json
-    val spacingPx = with(LocalDensity.current) { j.optDouble("spacing", 8.0).dp.roundToPx() }
-    val vertical = j.optString("alignV")
+    val j = n.attrs
+    val spacingPx = with(LocalDensity.current) { j.spacing.orElse(8.0).dp.roundToPx() }
+    val vertical = j.alignV
     val children = n.children
     val greedy = children.map { c -> greedyChild(c, vertical = false) && bw }
     Layout(
@@ -777,13 +811,13 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // A spacer's minimum length is held back from everything else, as in
         // SwiftUI: a bubble after Spacer(minLength: 60) wraps 60 short of
         // the edge whether or not other greedy children share the row.
-        val spacers = (0 until count).filter { greedy[it] && children[it].json.optString("k") == "spacer" }
-        val held = if (bounded) spacers.sumOf { children[it].json.optDouble("min", 0.0).dp.roundToPx() }.coerceAtMost(remaining) else 0
+        val spacers = (0 until count).filter { greedy[it] && children[it].attrs.kind == "spacer" }
+        val held = if (bounded) spacers.sumOf { children[it].attrs.min.orElse(0.0).dp.roundToPx() }.coerceAtMost(remaining) else 0
         remaining -= held
         // Fixed and wrapping children: the higher `.layoutPriority` first
         // (offered what the lower ones' minimums leave), and within one
         // priority the least flexible first.
-        val priority = children.map { it.json.optJSONObject("params")?.optString("layoutPriority")?.toDoubleOrNull() ?: 0.0 }
+        val priority = children.map { it.attrs.params.str("layoutPriority")?.toDoubleOrNull() ?: 0.0 }
         val flexible = (0 until count).filter { !greedy[it] }.sortedWith(
             compareByDescending<Int> { priority[it] }.thenBy { i ->
                 val mm = measurables[i]
@@ -828,7 +862,7 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         share(others)
         remaining += held
         share(spacers)
-        val width = if (constraints.hasBoundedWidth && (greedyIndices.isNotEmpty() || j.optBoolean("growW"))) constraints.maxWidth
+        val width = if (constraints.hasBoundedWidth && (greedyIndices.isNotEmpty() || j.growW)) constraints.maxWidth
             else (placeables.sumOf { it?.width ?: 0 } + gaps).coerceIn(constraints.minWidth, constraints.maxWidth)
         val height = (placeables.maxOfOrNull { it?.height ?: 0 } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(width, height) {
@@ -853,14 +887,14 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
  */
 @Composable
 private fun IsoGrid(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
-    val j = n.json
-    val columns = j.optJSONObject("params")?.optString("grid")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    val j = n.attrs
+    val columns = j.params.str("grid")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     val lines = n.children
-    val isRow = lines.map { it.json.optJSONObject("params")?.optString("gridRow") == "1" }
+    val isRow = lines.map { it.attrs.params.str("gridRow") == "1" }
     val density = LocalDensity.current
     val firstRow = lines.indices.firstOrNull { isRow[it] }
-    val hSpacing = with(density) { (firstRow?.let { lines[it].json.optDouble("spacing", 8.0) } ?: 8.0).dp.roundToPx() }
-    val vSpacing = with(density) { j.optDouble("spacing", 8.0).dp.roundToPx() }
+    val hSpacing = with(density) { (firstRow?.let { lines[it].attrs.spacing.orElse(8.0) } ?: 8.0).dp.roundToPx() }
+    val vSpacing = with(density) { j.spacing.orElse(8.0).dp.roundToPx() }
     // (line, column) per composed child; column -1 for a line spanning them all.
     val slots = buildList {
         for ((index, line) in lines.withIndex()) {
@@ -916,11 +950,11 @@ private fun IsoGrid(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             for ((k, slot) in slots.withIndex()) {
                 val (index, column) = slot
                 val pl = placeables[k] ?: continue
-                val line = lines[index].json
+                val line = lines[index].attrs
                 val slotWidth = if (column < 0) gridWidth else widths.getOrElse(column) { 0 }
                 val left = if (column < 0) 0 else (0 until column).sumOf { widths[it] + hSpacing }
-                val alignH = if (column < 0) j.optString("alignH") else line.optString("alignH")
-                val alignV = line.optString("alignV")
+                val alignH = if (column < 0) j.alignH else line.alignH
+                val alignV = line.alignV
                 val x = left + when (alignH) { "leading" -> 0; "trailing" -> slotWidth - pl.width; else -> (slotWidth - pl.width) / 2 }
                 val dy = when (alignV) { "top" -> 0; "bottom" -> lineHeights[index] - pl.height; else -> (lineHeights[index] - pl.height) / 2 }
                 pl.placeRelative(x, tops[index] + dy)
@@ -997,7 +1031,7 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
             // words as a text button in that face.
             val (family, size) = font.split("\t").let { it[0] to (it.getOrNull(1)?.toFloatOrNull() ?: 17f) }
             val weight = if (prominent) 700 else 500
-            val face = textFontFamily(JSONObject().put("family", family), weight)
+            val face = textFontFamily(Params.of("family" to family), weight)
             val glyph = title.codePointCount(0, title.length) <= 2
             BarButton(onClick = press, icon = glyph, enabled = !disabled) {
                 // Words stay on one line, as a bar's title does ("Log Out"
@@ -1022,18 +1056,18 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
 
 /** The bar's menus param ("leadingMenus" / "trailingMenus"): per item, its
  *  actions' titles (U+001F-joined); empty for an item that isn't a menu. */
-private fun barMenus(p: JSONObject, key: String): List<List<String>> =
-    p.optString(key).split("\n").map { if (it.isEmpty()) emptyList() else it.split("\u001f") }
+private fun barMenus(p: Params, key: String): List<List<String>> =
+    p.str(key).split("\n").map { if (it.isEmpty()) emptyList() else it.split("\u001f") }
 
-private fun alignV(n: JSONObject): Alignment.Vertical = when (n.optString("alignV")) {
+private fun alignV(n: NodeAttrs): Alignment.Vertical = when (n.alignV) {
     "top" -> Alignment.Top
     "bottom" -> Alignment.Bottom
     else -> Alignment.CenterVertically
 }
 
-private fun boxAlign(n: JSONObject): Alignment {
-    val h = n.optString("alignH")
-    val v = n.optString("alignV")
+private fun boxAlign(n: NodeAttrs): Alignment {
+    val h = n.alignH
+    val v = n.alignV
     return when {
         v == "top" && h == "leading" -> Alignment.TopStart
         v == "top" && h == "trailing" -> Alignment.TopEnd
@@ -1062,14 +1096,15 @@ fun IsoNode(
     boundedW: Boolean = true,
     boundedH: Boolean = true,
 ) {
+    if (IsoStats.enabled) IsoStats.compositions++
     val events = LocalIsoEvents.current
-    val j = n.json
+    val j = n.attrs
     // `.textSelection`: the text inside is selectable (a SelectionContainer:
     // long press selects a range, with Copy) or not (DisableSelection), an
     // inner one overriding an outer one. The container takes the node's
     // place in its parent (its parent data, its weight); the node is drawn
     // inside it.
-    val select = j.optJSONObject("params")?.optString("select") ?: ""
+    val select = j.params.str("select") ?: ""
     if (select.isNotEmpty() && LocalSelectionApplied.current !== n) {
         CompositionLocalProvider(LocalSelectionApplied provides n) {
             if (select == "1") {
@@ -1084,7 +1119,7 @@ fun IsoNode(
     // extends under the bars there, and nothing inside it does again.
     val safeExtension = LocalSafeExtension.current
     if (!safeExtension.isNone) {
-        val ignores = j.optJSONObject("params")?.optString("safeArea") == "ignore"
+        val ignores = j.params.str("safeArea") == "ignore"
         if (ignores || !passesSafeExtension(j)) {
             CompositionLocalProvider(LocalSafeExtension provides SafeExtension.None) {
                 IsoNode(n, if (ignores) extra.extendedInto(safeExtension) else extra, boundedW, boundedH)
@@ -1092,29 +1127,29 @@ fun IsoNode(
             return
         }
     }
-    var m = baseModifier(j, extra, events, LocalOverflowAlignment.current)
+    var m = baseModifier(n, extra, events, LocalOverflowAlignment.current)
     // `.id(_:)` inside a scroll: where a ScrollViewProxy request finds it.
-    val vid = j.optJSONObject("params")?.optString("vid") ?: ""
+    val vid = j.params.str("vid") ?: ""
     val targets = LocalScrollTargets.current
     if (vid.isNotEmpty() && targets != null) m = m.onGloballyPositioned { targets[vid] = it }
     // A fixed dimension re-bounds the subtree even inside a scroller.
-    val bw = boundedW || j.has("width")
-    val bh = boundedH || j.has("height")
-    when (j.optString("k")) {
-        "stack" -> when (j.optString("axis")) {
+    val bw = boundedW || j.width != null
+    val bh = boundedH || j.height != null
+    when (j.kind) {
+        "stack" -> when (j.axis) {
             "h" -> IsoHStack(n, m, bw, bh)
             "z" -> Box(m, contentAlignment = boxAlign(j)) {
                 CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
                     for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
                 }
             }
-            else -> if ((j.optJSONObject("params")?.optString("grid") ?: "").isNotEmpty()) {
+            else -> if ((j.params.str("grid") ?: "").isNotEmpty()) {
                 IsoGrid(n, m, bw, bh)
-            } else if (n.children.size == 2 && (j.optJSONObject("params")?.optString("inset") ?: "").isNotEmpty()) {
+            } else if (n.children.size == 2 && (j.params.str("inset") ?: "").isNotEmpty()) {
                 IsoInsetStack(n, m, bw, bh)
             } else Column(
                 m,
-                verticalArrangement = Arrangement.spacedBy(j.optDouble("spacing", 8.0).dp),
+                verticalArrangement = Arrangement.spacedBy(j.spacing.orElse(8.0).dp),
                 horizontalAlignment = alignH(j),
             ) {
                 CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
@@ -1144,12 +1179,12 @@ fun IsoNode(
             // An `Image(systemName:)` is a text node carrying its symbol
             // name: drawn from the portable table (Symbols.kt) at the text's
             // size; unknown names keep the guest's fallback glyph.
-            val symbol = j.optJSONObject("params")?.optString("symbol") ?: ""
+            val symbol = j.params.str("symbol") ?: ""
             val entry = if (symbol.isNotEmpty()) Symbols.table[symbol] else null
             if (entry != null) {
-                val size = (j.optDouble("size", 17.0) * 1.15).dp
+                val size = (j.size.orElse(17.0) * 1.15).dp
                 val tint = onSelection(colorOf(j, "color") ?: Color.Black)
-                val secondary = hexColorOf(j.optJSONObject("params")?.optString("symbol2") ?: "")
+                val secondary = hexColorOf(j.params.str("symbol2") ?: "")
                 if (secondary != null && entry.inner.isNotEmpty()) {
                     // `.foregroundStyle(_:_:)`: the badge in the secondary
                     // style, its glyph in the primary (one tint can't do both).
@@ -1174,28 +1209,28 @@ fun IsoNode(
                     Icon(vector, contentDescription = null, tint = tint, modifier = m.size(size))
                 }
             } else {
-                val params = j.optJSONObject("params")
-                val runs = params?.optString("runs") ?: ""
+                val params = j.params
+                val runs = params?.str("runs") ?: ""
                 // `.minimumScaleFactor`: Compose 1.7 has no auto-size, so a
                 // text that overflows is drawn again smaller, down to it.
-                val minScale = params?.optString("minScale")?.toFloatOrNull()?.coerceIn(0.01f, 1f)
-                var scale by remember(j.optString("v"), minScale) { mutableStateOf(1f) }
+                val minScale = params?.str("minScale")?.toFloatOrNull()?.coerceIn(0.01f, 1f)
+                var scale by remember(j.vText, minScale) { mutableStateOf(1f) }
                 // The width it was last made smaller at: given more (a
                 // rotation), it starts again from its full size.
-                var shrunkAt by remember(j.optString("v"), minScale) { mutableStateOf(Int.MAX_VALUE) }
+                var shrunkAt by remember(j.vText, minScale) { mutableStateOf(Int.MAX_VALUE) }
                 val style = TextStyle(
-                    fontSize = (j.optDouble("size", 17.0) * scale).sp,
-                    fontWeight = FontWeight(j.optInt("weight", 400)),
+                    fontSize = (j.size.orElse(17.0) * scale).sp,
+                    fontWeight = FontWeight(j.weight.orElse(400)),
                     color = onSelection(colorOf(j, "color") ?: Color.Black),
-                    fontFamily = textFontFamily(params, j.optInt("weight", 400)),
+                    fontFamily = textFontFamily(params, j.weight.orElse(400)),
                     // `.monospacedDigit()`: tabular figures.
-                    fontFeatureSettings = if (params?.optString("tnum") == "1") "tnum" else null,
+                    fontFeatureSettings = if (params?.str("tnum") == "1") "tnum" else null,
                     // `.tracking` / `.kerning`: points between characters (sp,
                     // as the font's size).
-                    letterSpacing = params?.optString("tracking")?.toFloatOrNull()?.sp ?: TextUnit.Unspecified,
+                    letterSpacing = params.str("tracking").toFloatOrNull()?.sp ?: TextUnit.Unspecified,
                     // `.multilineTextAlignment`: how a paragraph's lines sit
                     // against each other (where the text sits is its frame's).
-                    textAlign = when (params?.optString("textAlign")) {
+                    textAlign = when (params.str("textAlign")) {
                         "leading" -> TextAlign.Start
                         "center" -> TextAlign.Center
                         "trailing" -> TextAlign.End
@@ -1212,24 +1247,24 @@ fun IsoNode(
                         shrunkAt = width
                     }
                 }
-                val maxLines = if (j.has("lines")) j.optInt("lines") else Int.MAX_VALUE
-                val truncation = params?.optString("truncation") ?: ""
+                val maxLines = j.lines ?: Int.MAX_VALUE
+                val truncation = params?.str("truncation") ?: ""
                 if (maxLines == 1 && runs.isEmpty() && (truncation == "head" || truncation == "middle")) {
-                    EllipsizedLine(j.optString("v"), m, style, truncation)
+                    EllipsizedLine(j.vText, m, style, truncation)
                 } else if (runs.isNotEmpty()) {
-                    Text(styledRuns(j.optString("v"), runs), m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
+                    Text(styledRuns(j.vText, runs), m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
                 } else {
-                    Text(j.optString("v"), m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
+                    Text(j.vText, m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
                 }
             }
         }
-        "spacer" -> Spacer(m.size(j.optDouble("min", 0.0).dp))
+        "spacer" -> Spacer(m.size(j.min.orElse(0.0).dp))
         "divider" -> HorizontalDivider(m.fillMaxWidth())
         "scroll" -> {
-            val horizontal = j.optString("axis") == "h"
+            val horizontal = j.axis == "h"
             if (horizontal) {
                 // `.scrollDisabled(true)`: laid out the same, not scrollable.
-                val scrollEnabled = j.optJSONObject("params")?.optString("scrollDisabled") != "1"
+                val scrollEnabled = j.params.str("scrollDisabled") != "1"
                 Row(m.horizontalScroll(rememberScrollState(), enabled = scrollEnabled), verticalAlignment = Alignment.CenterVertically) {
                     CompositionLocalProvider(LocalInScroll provides true) {
                         for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, boundedW = false, boundedH = bh) }
@@ -1239,65 +1274,65 @@ fun IsoNode(
                 IsoVerticalScroll(n, m, bw)
             }
         }
-        "image" -> IsoImage(j.optString("src"), j.optBoolean("remote"), j.optBoolean("fit"), m,
-            resizable = j.optBoolean("resizable") && !j.has("width") && !j.has("height"),
-            ownSize = j.optBoolean("remote") && !j.optBoolean("resizable") &&
-                !j.optString("src").startsWith("isomer-image:"),
-            tint = j.optJSONObject("params")?.optString("template")?.let(::hexColorOf))
+        "image" -> IsoImage(j.src, j.remote, j.fit, m,
+            resizable = j.resizable && j.width == null && j.height == null,
+            ownSize = j.remote && !j.resizable &&
+                !j.src.startsWith("isomer-image:"),
+            tint = j.params.str("template")?.let(::hexColorOf))
         "textField" -> IsoTextField(
-            id = j.optString("id"),
-            value = j.optString("v"),
-            placeholder = j.optString("placeholder"),
-            editID = j.optString("edit"),
+            id = j.id,
+            value = j.vText,
+            placeholder = j.placeholder,
+            editID = j.edit,
             search = false,
-            modifier = j.optJSONObject("params")?.optString("keys")?.takeIf { it.isNotEmpty() }
-                ?.let { keys -> m.onPreviewKeyEvent { keyPress(events, keys, it, j.optJSONObject("params")?.optString("keyUp") == "1") } }
+            modifier = j.params.str("keys")?.takeIf { it.isNotEmpty() }
+                ?.let { keys -> m.onPreviewKeyEvent { keyPress(events, keys, it, j.params.str("keyUp") == "1") } }
                 ?: m,
-            plain = j.optJSONObject("params")?.optString("fieldStyle") == "plain",
-            maxLines = j.optJSONObject("params")?.optString("maxLines")?.toIntOrNull() ?: 1,
-            focusID = j.optJSONObject("params")?.optString("focusId") ?: "",
-            focusWanted = j.optJSONObject("params")?.optString("focus") == "1",
-            secure = j.optJSONObject("params")?.optString("secure") == "1",
-            selectionID = j.optJSONObject("params")?.optString("selId") ?: "",
-            selectionRequest = j.optJSONObject("params")?.optString("sel") ?: "",
-            submitID = j.optJSONObject("params")?.optString("submit") ?: "",
-            editor = j.optJSONObject("params")?.optString("editor") == "1",
+            plain = j.params.str("fieldStyle") == "plain",
+            maxLines = j.params.str("maxLines")?.toIntOrNull() ?: 1,
+            focusID = j.params.str("focusId") ?: "",
+            focusWanted = j.params.str("focus") == "1",
+            secure = j.params.str("secure") == "1",
+            selectionID = j.params.str("selId") ?: "",
+            selectionRequest = j.params.str("sel") ?: "",
+            submitID = j.params.str("submit") ?: "",
+            editor = j.params.str("editor") == "1",
             // The app's `.font` (a code editor's monospaced one), else
             // the field's own.
-            appFont = j.optJSONObject("params")?.takeIf { it.optString("appFont") == "1" }?.let { params ->
-                FieldFont(j.optDouble("size", 16.0).toFloat(), textFontFamily(params))
+            appFont = j.params.takeIf { it.str("appFont") == "1" }?.let { params ->
+                FieldFont(j.size.orElse(16.0).toFloat(), textFontFamily(params))
             },
         )
         "slider" -> Slider(
-            value = j.optDouble("v", 0.0).toFloat(),
-            onValueChange = { events.send(j.optString("edit"), it.toString()) },
+            value = j.vNumber(0.0).toFloat(),
+            onValueChange = { events.send(j.edit, it.toString()) },
             modifier = m.fillMaxWidth(),
         )
-        "progress" -> if (j.has("v")) {
+        "progress" -> if (j.hasV()) {
             // `.tint`: the bar's fill (Material's track and shape otherwise).
-            val tint = hexColorOf(j.optJSONObject("params")?.optString("tint") ?: "")
+            val tint = hexColorOf(j.params.str("tint") ?: "")
             // `.progressViewStyle(.circular)` with a value: a ring filled to it.
-            if (j.optJSONObject("params")?.optString("pstyle") == "circular") {
+            if (j.params.str("pstyle") == "circular") {
                 CircularProgressIndicator(
-                    progress = { j.optDouble("v", 0.0).toFloat() },
+                    progress = { j.vNumber(0.0).toFloat() },
                     modifier = m.size(28.dp),
                     color = tint ?: ProgressIndicatorDefaults.circularColor,
                 )
             } else {
                 LinearProgressIndicator(
-                    progress = { j.optDouble("v", 0.0).toFloat() },
+                    progress = { j.vNumber(0.0).toFloat() },
                     modifier = m.fillMaxWidth(),
                     color = tint ?: ProgressIndicatorDefaults.linearColor,
                 )
             }
-        } else if (j.optJSONObject("params")?.optString("pstyle") == "linear") {
+        } else if (j.params.str("pstyle") == "linear") {
             // `.progressViewStyle(.linear)` without a value: an indeterminate bar.
             LinearProgressIndicator(m.fillMaxWidth().graphicsLayer())
         } else {
             // Its own layer: the spinner redraws every frame, and without
             // one each frame re-records everything that shares its layer (a
             // whole transcript around a status row's spinner).
-            if (j.optDouble("opacity", 1.0) <= 0.0) {
+            if ((n.layer?.opacity ?: 1f) <= 0f) {
                 // Hidden but holding its place: the same room, no animation
                 // (an invisible indicator still ticks every frame).
                 Box(m.size(28.dp))
@@ -1307,13 +1342,13 @@ fun IsoNode(
         }
         "shape", "gradient" -> {
             // `.trim` on a stroked circle: the arc of a ring.
-            val trim = j.optJSONObject("params")?.optString("trim") ?: ""
+            val trim = j.params.str("trim") ?: ""
             val strokeColor = colorOf(j, "stroke")
-            if (trim.isNotEmpty() && j.optString("shape") == "circle" && strokeColor != null) {
+            if (trim.isNotEmpty() && j.shape == "circle" && strokeColor != null) {
                 val parts = trim.split(",").mapNotNull { it.toFloatOrNull() }
                 val from = parts.getOrElse(0) { 0f }
                 val to = parts.getOrElse(1) { 1f }
-                val width = j.optDouble("strokeWidth", 1.0).toFloat()
+                val width = j.strokeWidth.orElse(1.0).toFloat()
                 Canvas(m) {
                     val inset = width / 2
                     drawArc(
@@ -1328,17 +1363,17 @@ fun IsoNode(
                 }
                 return
             }
-            val custom = j.optJSONObject("params")?.optString("path") ?: ""
+            val custom = j.params.str("path") ?: ""
             val shape = when {
                 // An app's own shape: its path in the unit square, scaled to the box.
                 custom.isNotEmpty() -> pathShape(custom)
-                j.optString("shape") == "circle" -> CircleShape
-                j.optString("shape") == "capsule" -> RoundedCornerShape(50)
-                else -> RoundedCornerShape(j.optDouble("radius", 0.0).dp)
+                j.shape == "circle" -> CircleShape
+                j.shape == "capsule" -> RoundedCornerShape(50)
+                else -> RoundedCornerShape(j.radius.orElse(0.0).dp)
             }
             // A material fill (`.thinMaterial`, `.glassEffect`): an opaque
             // tonal surface (MaterialChrome.kt).
-            val gradient = j.optString("gradient")
+            val gradient = j.gradient
             val tint = (gradientBrush(j) as? androidx.compose.ui.graphics.SolidColor)?.value
             if (gradient.contains("\"material\"") && tint != null) {
                 MaterialSurface(shape, tint, modifier = m) {
@@ -1354,9 +1389,9 @@ fun IsoNode(
             // circle's was drawn, above: `Circle().stroke(…)`, a stroked
             // rounded rectangle and an app's own stroked shape were blank.)
             colorOf(j, "stroke")?.let { color ->
-                val width = j.optDouble("strokeWidth", 1.0).toFloat()
+                val width = j.strokeWidth.orElse(1.0).toFloat()
                 box = box.drawBehind {
-                    val stroke = strokeOf(j.optJSONObject("params")?.optString("strokeStyle") ?: "", width.dp.toPx(), density)
+                    val stroke = strokeOf(j.params.str("strokeStyle") ?: "", width.dp.toPx(), density)
                     // An app's own path as it drew it, open or closed.
                     if (custom.isNotEmpty()) drawPath(customPath(custom, size.width, size.height), color, style = stroke)
                     else drawOutline(shape.createOutline(size, layoutDirection, this), color, style = stroke)
@@ -1366,7 +1401,7 @@ fun IsoNode(
                 for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, bw, bh) }
             }
         }
-        "hostView" -> when (j.optString("view")) {
+        "hostView" -> when (j.view) {
             "navstack" -> IsoNavStack(n, m, bw, bh)
             "navsplit" -> IsoNavSplit(n, m, bw, bh)
             "tabs" -> IsoTabs(n, m, bw, bh)
@@ -1377,8 +1412,8 @@ fun IsoNode(
         else -> {
             // Semantic list rows carry a `cell` role instead of baked-in
             // chrome — Material row metrics + a hairline separator.
-            val params = j.optJSONObject("params") ?: JSONObject()
-            val cell = params.optString("cell")
+            val params = j.params
+            val cell = params.str("cell")
             val place = LocalRowPlace.current
             if (cell == "row" && place != null) {
                 // A grouped list's row, as Material 3 draws a list in groups
@@ -1389,7 +1424,7 @@ fun IsoNode(
             } else if (cell == "header" && place != null) {
                 // A group's title, over its rows and in line with their
                 // text; a section without one is the space between groups.
-                val empty = n.children.all { it.json.optString("k") == "box" && it.children.isEmpty() }
+                val empty = n.children.all { it.attrs.kind == "box" && it.children.isEmpty() }
                 if (empty) Spacer(m.height(16.dp))
                 else Box(m.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (place.first) 0.dp else 8.dp)) {
                     for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
@@ -1403,7 +1438,7 @@ fun IsoNode(
                 SidebarListRow(n, m, params, bw, bh)
             } else if (cell == "row") {
                 // (A row with a view behind it draws its own selection.)
-                val selected = params.optString("selected") == "1" && params.optString("rowOwnBg") != "1"
+                val selected = params.str("selected") == "1" && params.str("rowOwnBg") != "1"
                 val tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                 val rowModifier = if (selected) m.fillMaxWidth().background(tint) else m.fillMaxWidth()
                 // The platform's row metrics, unless the app set its own:
@@ -1414,7 +1449,7 @@ fun IsoNode(
                 // (a sidebar's grey, the page's): it takes the padding. With
                 // Material's surface and inside the padding, its content stood
                 // in a lighter box on a sidebar's ground.
-                val swipes = n.children.singleOrNull()?.json?.optJSONObject("params")?.optString("swipe")?.isNotEmpty() == true
+                val swipes = n.children.singleOrNull()?.attrs?.params?.str("swipe")?.isNotEmpty() == true
                 val ground = pageGround()
                 CompositionLocalProvider(
                     LocalRowContainer provides (if (selected) tint.compositeOver(ground) else ground),
@@ -1431,16 +1466,16 @@ fun IsoNode(
                     }
                     // SwiftUI's separators: hidden for the row
                     // (`.listRowSeparator(.hidden)`) or the whole list.
-                    if (LocalListSeparators.current && params.optString("noSeparator") != "1") {
+                    if (LocalListSeparators.current && params.str("noSeparator") != "1") {
                         Box(
                             Modifier.fillMaxWidth().height(1.dp)
                                 .background(MaterialTheme.colorScheme.outlineVariant))
                     }
                 }
                 }
-            } else if (params.has("swipe") && params.optString("swipe").isNotEmpty()) {
+            } else if (params.has("swipe") && params.str("swipe").isNotEmpty()) {
                 IsoSwipeRow(n, m, bw, bh)
-            } else if (params.has("ctxmenu") && params.optString("ctxmenu").isNotEmpty()) {
+            } else if (params.has("ctxmenu") && params.str("ctxmenu").isNotEmpty()) {
                 IsoContextMenuBox(n, m, bw, bh)
             } else {
                 // A GeometryReader wrapper: report the size Compose lays out
@@ -1449,7 +1484,7 @@ fun IsoNode(
                 // Deduped per composition; a same-size re-report after a
                 // remount yields an identical tree (empty patch) and settles.
                 var mm = m
-                val geo = j.optJSONObject("params")?.optString("geo") ?: ""
+                val geo = j.params.str("geo") ?: ""
                 if (geo.isNotEmpty()) {
                     val density = LocalDensity.current.density
                     val lastSent = remember(geo) { arrayOf("") }
@@ -1473,20 +1508,20 @@ fun IsoNode(
                         }
                     }
                 }
-                val fits = j.optJSONObject("params")?.optString("fits") ?: ""
+                val fits = j.params.str("fits") ?: ""
                 // `.background(view)` / `.overlay(view)` layers ride alongside
                 // the content: behind or over it, sized to the box, placed by
                 // their own alignment.
-                val layered = n.children.any { it.json.optJSONObject("params")?.optString("layer")?.isNotEmpty() == true }
+                val layered = n.children.any { it.attrs.params.str("layer")?.isNotEmpty() == true }
                 if (fits.isNotEmpty()) {
                     IsoFitsBox(n, mm, fits, bw, bh)
                 } else if (layered) {
-                    val content = n.children.filter { it.json.optJSONObject("params")?.optString("layer").isNullOrEmpty() }
-                    val backgrounds = n.children.filter { it.json.optJSONObject("params")?.optString("layer") == "background" }
-                    val overlays = n.children.filter { it.json.optJSONObject("params")?.optString("layer") == "overlay" }
+                    val content = n.children.filter { it.attrs.params.str("layer").isNullOrEmpty() }
+                    val backgrounds = n.children.filter { it.attrs.params.str("layer") == "background" }
+                    val overlays = n.children.filter { it.attrs.params.str("layer") == "overlay" }
                     // `.mask(alignment:_:)`: the box drawn offscreen, then
                     // kept only where the mask's layer draws (DstIn).
-                    val masks = n.children.filter { it.json.optJSONObject("params")?.optString("layer") == "mask" }
+                    val masks = n.children.filter { it.attrs.params.str("layer") == "mask" }
                     val composited = if (masks.isEmpty()) mm
                         else mm.graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
                     Box(composited, contentAlignment = boxAlign(j)) {
@@ -1524,7 +1559,7 @@ fun IsoNode(
 private fun IsoFitsBox(n: UNode, m: Modifier, axes: String, bw: Boolean, bh: Boolean) {
     val horizontal = 'h' in axes
     val vertical = 'v' in axes
-    val alignment = boxAlign(n.json)
+    val alignment = boxAlign(n.attrs)
     Layout(
         modifier = m,
         content = { for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) } },
@@ -1555,7 +1590,7 @@ private fun IsoFitsBox(n: UNode, m: Modifier, axes: String, bw: Boolean, bh: Boo
  *  stroked border), else sits at its `layerAlign` ("h,v" of start/center/end). */
 @Composable
 private fun BoxScope.IsoLayer(c: UNode, bw: Boolean, bh: Boolean) {
-    val parts = (c.json.optJSONObject("params")?.optString("layerAlign") ?: "center,center").split(",")
+    val parts = (c.attrs.params.str("layerAlign") ?: "center,center").split(",")
     val h = parts.getOrNull(0) ?: "center"
     val v = parts.getOrNull(1) ?: "center"
     val alignment = when (v) {
@@ -1569,9 +1604,9 @@ private fun BoxScope.IsoLayer(c: UNode, bw: Boolean, bh: Boolean) {
     // there by its alignment; a filling layer measured as an ordinary
     // child would grow to the parent's whole offer and stretch the box.
     val m: Modifier = when {
-        c.json.optBoolean("growW") && c.json.optBoolean("growH") -> Modifier.fillMaxSize()
-        c.json.optBoolean("growW") -> Modifier.fillMaxWidth()
-        c.json.optBoolean("growH") -> Modifier.fillMaxHeight()
+        c.attrs.growW && c.attrs.growH -> Modifier.fillMaxSize()
+        c.attrs.growW -> Modifier.fillMaxWidth()
+        c.attrs.growH -> Modifier.fillMaxHeight()
         else -> Modifier
     }
     // A view its alignment guide moved out of the box floats above the
@@ -1580,17 +1615,18 @@ private fun BoxScope.IsoLayer(c: UNode, bw: Boolean, bh: Boolean) {
     // of its own above the app's, at the box's place by the layer's
     // alignment (its offset then moves it out). Not focusable, so the field
     // keeps the keyboard, and it takes the taps on it.
-    if (c.json.optJSONObject("params")?.optString("float") == "1") {
+    if (c.attrs.params.str("float") == "1") {
         // The popup is a window as large as the view: the view's offset (its
         // guide's) moves the window, not the drawing in it, which the window
         // would clip.
         val density = LocalDensity.current.density
         val moved = IntOffset(
-            (c.json.optDouble("offsetX", 0.0) * density).roundToInt(),
-            (c.json.optDouble("offsetY", 0.0) * density).roundToInt())
+            ((c.layer?.offsetX ?: 0f) * density).roundToInt(),
+            ((c.layer?.offsetY ?: 0f) * density).roundToInt())
+        // (A floating node's patches always make a new node: FlatTree keeps
+        // this copy's scale and opacity right.)
         val unmoved = remember(c) {
-            val names = c.json.keys().asSequence().filter { it != "offsetX" && it != "offsetY" }.toList().toTypedArray()
-            UNode(JSONObject(c.json, names), c.children)
+            UNode(c.attrs.copy { wireOffsetX = null; wireOffsetY = null }, c.children)
         }
         Box(Modifier.matchParentSize()) {
             Popup(alignment = alignment, offset = moved, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
@@ -1605,14 +1641,14 @@ private fun BoxScope.IsoLayer(c: UNode, bw: Boolean, bh: Boolean) {
 /** Greedy children of a Box stretch to fill it (no-ops when unbounded). */
 private fun boxChildModifier(c: UNode): Modifier {
     var m: Modifier = Modifier
-    val kind = c.json.optString("k")
+    val kind = c.attrs.kind
     // A shape, gradient, scroll or spacer fills its box, and so does what
     // holds a GeometryReader (it takes all it is offered); other children
     // fill it only when they ask to (an `.infinity` frame), not because a
     // shape sits somewhere inside them.
     val fills = kind == "shape" || kind == "gradient" || kind == "scroll" || kind == "spacer" || c.holdsReader
-    if (c.json.optBoolean("expandW") || (fills && c.json.optBoolean("growW"))) m = m.fillMaxWidth()
-    if (c.json.optBoolean("expandH") || (fills && c.json.optBoolean("growH"))) m = m.fillMaxHeight()
+    if (c.attrs.expandW || (fills && c.attrs.growW)) m = m.fillMaxWidth()
+    if (c.attrs.expandH || (fills && c.attrs.growH)) m = m.fillMaxHeight()
     return m
 }
 
@@ -1863,10 +1899,10 @@ private class FieldFont(val size: Float, val family: FontFamily?)
  *  navigation bar (the existing tabbar rendering, fed the same params). */
 @Composable
 private fun IsoTabs(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
-    val j = node.json
+    val j = node.attrs
     // `.toolbarVisibility(.hidden, for: .tabBar)` on the tab shown: its
     // content alone, to the bottom edge.
-    val barHidden = j.optJSONObject("params")?.optString("barHidden") == "1"
+    val barHidden = j.params.str("barHidden") == "1"
     Column(m.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The tab bar below takes the bottom safe area (Material's bar
@@ -1877,11 +1913,9 @@ private fun IsoTabs(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             }
         }
         if (barHidden) return@Column
-        val bar = JSONObject()
-            .put("view", "tabbar")
-            .put("edit", j.optString("edit"))
-            .put("v", j.optString("v"))
-            .put("params", j.optJSONObject("params") ?: JSONObject())
+        val bar = remember(j) {
+            NodeAttrs.of("hostView") { view = "tabbar"; edit = j.edit; v = j.vText; params = j.params }
+        }
         IsoHostView(bar, Modifier)
     }
 }
@@ -1892,10 +1926,10 @@ private fun IsoTabs(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
 @Composable
 private fun IsoMenu(n: UNode, m: Modifier) {
     val events = LocalIsoEvents.current
-    val j = n.json
-    val edit = j.optString("edit")
-    val options = j.optJSONArray("options") ?: JSONArray()
-    val items = (1 until options.length()).map { options.optString(it) }
+    val j = n.attrs
+    val edit = j.edit
+    val options = j.options ?: emptyList()
+    val items = (1 until options.size).map { options[it] }
     var open by remember { mutableStateOf(false) }
     Box(m) {
         val label = n.children.firstOrNull()
@@ -1904,9 +1938,9 @@ private fun IsoMenu(n: UNode, m: Modifier) {
                 IsoNode(label, Modifier)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(j.optJSONObject("params")?.optString("label") ?: "", color = MaterialTheme.colorScheme.primary)
+                    Text(j.params.str("label") ?: "", color = MaterialTheme.colorScheme.primary)
                     // `.menuIndicator(.hidden)`: the label alone.
-                    if (j.optJSONObject("params")?.optString("indicator") != "hidden") {
+                    if (j.params.str("indicator") != "hidden") {
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -1957,14 +1991,14 @@ private val LocalSafeExtension = compositionLocalOf { SafeExtension.None }
  *  (frames, backgrounds, overlays) and the navigation stack (whose page
  *  adds its bar's height), not a padded view, a list's cells or anything
  *  that draws or scrolls its own content. */
-private fun passesSafeExtension(j: JSONObject): Boolean {
-    if (j.optJSONArray("padding") != null) return false
-    val params = j.optJSONObject("params")
-    fun has(key: String) = (params?.optString(key) ?: "").isNotEmpty()
-    return when (j.optString("k")) {
+private fun passesSafeExtension(j: NodeAttrs): Boolean {
+    if (j.padding != null) return false
+    val params = j.params
+    fun has(key: String) = params.str(key).isNotEmpty()
+    return when (j.kind) {
         "stack" -> !has("grid") && !has("inset")
         "box" -> !has("cell") && !has("swipe") && !has("ctxmenu") && !has("fits")
-        "hostView" -> j.optString("view") == "navstack"
+        "hostView" -> j.view == "navstack"
         else -> false
     }
 }
@@ -1986,12 +2020,12 @@ private fun Modifier.extendedInto(extension: SafeExtension): Modifier = layout {
 
 @Composable
 private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
-    val j = node.json
-    val p = j.optJSONObject("params") ?: JSONObject()
-    val edit = j.optString("edit")
-    val depth = p.optString("depth").toIntOrNull() ?: 0
-    val inline = p.optString("displayMode") == "inline"
-    val title = p.optString("title")
+    val j = node.attrs
+    val p = j.params
+    val edit = j.edit
+    val depth = p.str("depth").toIntOrNull() ?: 0
+    val inline = p.str("displayMode") == "inline"
+    val title = p.str("title")
     val splitBack = if (depth == 0) LocalSplitBack.current else null
     // Each level's saved state (its scroll positions, its fields), kept while
     // a deeper screen shows, so a pop comes back to the root where it was,
@@ -1999,7 +2033,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     // first), not its depth: a screen that replaces another at the same
     // depth starts fresh. The state of every level the path no longer has
     // goes, so a later push there is a new screen.
-    val levelKeysParam = p.optString("levelKeys")
+    val levelKeysParam = p.str("levelKeys")
     val levelKeys = if (levelKeysParam.isEmpty()) listOf("level$depth") else levelKeysParam.split('\u001E')
     val levelKey = levelKeys.last()
     val levels = rememberSaveableStateHolder()
@@ -2010,16 +2044,16 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         kept.addAll(levelKeys)
     }
     // The content, then a `.principal` item's own view when it has one.
-    val principalView = if (p.optString("principalContent") == "1" && node.children.size > 1) node.children.last() else null
+    val principalView = if (p.str("principalContent") == "1" && node.children.size > 1) node.children.last() else null
     val content = if (principalView != null) node.children.dropLast(1) else node.children
     // `.toolbarVisibility(_:for: .navigationBar)`: hidden takes the bar and
     // the title away; visible shows the bar where it would have none.
-    val barVisibility = p.optString("barVisibility")
+    val barVisibility = p.str("barVisibility")
     val showBar = when (barVisibility) {
         "hidden" -> false
         "visible" -> true
-        else -> depth > 0 || p.optString("leading").isNotEmpty() ||
-            p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
+        else -> depth > 0 || p.str("leading").isNotEmpty() ||
+            p.str("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
     }
     val bar: (@Composable () -> Unit)? = if (!showBar) null else ({
         // The stack's params pass through to its bar (the items, their
@@ -2027,17 +2061,19 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // on the way as an icon font's and the menus once were. The bar's
         // own keys that only other chrome sets go; the title and the back
         // are the stack's to say.
-        val barParams = JSONObject(p.toString())
-        for (key in listOf("large", "inlineAlpha", "prompt", "trailing")) barParams.remove(key)
-        barParams
-            .put("title", if (inline) title else "")
-            // `.navigationBarBackButtonHidden` takes the Back away (the
-            // system's back still pops, as Android's always does).
-            .put("back", if (p.optString("backHidden") != "1" && (depth > 0 || splitBack != null)) "1" else "0")
-        val bar = JSONObject()
-            .put("view", "navbar")
-            .put("edit", edit)
-            .put("params", barParams)
+        val back = p.str("backHidden") != "1" && (depth > 0 || splitBack != null)
+        val bar = remember(p, edit, inline, title, back) {
+            val barParams = p.with(
+                put = mapOf(
+                    "title" to (if (inline) title else ""),
+                    // `.navigationBarBackButtonHidden` takes the Back away (the
+                    // system's back still pops, as Android's always does).
+                    "back" to (if (back) "1" else "0"),
+                ),
+                remove = listOf("large", "inlineAlpha", "prompt", "trailing"),
+            )
+            NodeAttrs.of("hostView") { view = "navbar"; this.edit = edit; params = barParams }
+        }
         CompositionLocalProvider(LocalPrincipalView provides principalView, LocalSplitBack provides splitBack) {
             IsoHostView(bar, Modifier)
         }
@@ -2049,7 +2085,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     // Bar-only chrome (no large title, no search field) pins over the
     // content, as on iOS: the content runs up under it to the top of the
     // screen, and the screen's scroll takes the bar's height as its inset.
-    val pinned = bar != null && (inline || title.isEmpty()) && p.optString("searchPrompt").isEmpty()
+    val pinned = bar != null && (inline || title.isEmpty()) && p.str("searchPrompt").isEmpty()
     if (pinned) {
         val target = edgeScroll(content.singleOrNull())
         val chrome = LocalChrome.current
@@ -2058,14 +2094,14 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // fill, when it paints one): what the scroll edge washes toward.
         val ground = backdropColor(content.singleOrNull()) ?: pageGround()
         // `.scrollEdgeEffectStyle(.hard, for: .top)` on the scroll: a band.
-        val hardEdge = target?.json?.optJSONObject("params")?.optString("edgeTop") == "hard"
+        val hardEdge = target?.attrs?.params?.str("edgeTop") == "hard"
         // Only a scroll passes under the bar (other content sits below it):
         // the bar is then on an opaque band, in Material's scrolled colour
         // while the scroll has content under it (the scroll says: BarScroll).
         val underBar = target != null
         // `.toolbarBackground(.hidden, for: .navigationBar)`: no band, so
         // what is behind the stack (a full-screen background) shows through.
-        val barBackgroundHidden = p.optString("barBackground") == "hidden"
+        val barBackgroundHidden = p.str("barBackground") == "hidden"
         val barScroll = remember { BarScroll() }
         // The bar is measured first and the content composed with its height
         // in the same pass (as in IsoInsetStack): its inset is right in the
@@ -2130,11 +2166,11 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        if (p.optString("searchPrompt").isNotEmpty()) {
+        if (p.str("searchPrompt").isNotEmpty()) {
             IsoTextField(
                 id = "$edit#search",
-                value = p.optString("searchValue"),
-                placeholder = p.optString("searchPrompt"),
+                value = p.str("searchValue"),
+                placeholder = p.str("searchPrompt"),
                 editID = edit,
                 search = true,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -2156,8 +2192,8 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
 private fun stackDepth(pane: UNode?): Int {
     var current = pane
     while (current != null) {
-        if (current.json.optString("view") == "navstack") {
-            return current.json.optJSONObject("params")?.optString("depth")?.toIntOrNull() ?: 0
+        if (current.attrs.view == "navstack") {
+            return current.attrs.params.str("depth")?.toIntOrNull() ?: 0
         }
         current = if (current.children.size == 1) current.children[0] else null
     }
@@ -2179,11 +2215,11 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // back: `compact` + `compactTick`), and every move is reported
             // ("compact:<column>", ":back" when it went back, which clears
             // the selections past it, as SwiftUI's compact split does).
-            val params = node.json.optJSONObject("params")
-            val edit = node.json.optString("edit")
+            val params = node.attrs.params
+            val edit = node.attrs.edit
             val names = if (node.children.size == 2) listOf("sidebar", "detail") else listOf("sidebar", "content", "detail")
-            val tick = params?.optString("compactTick") ?: ""
-            val target = names.indexOf(params?.optString("compact") ?: "")
+            val tick = params?.str("compactTick") ?: ""
+            val target = names.indexOf(params?.str("compact") ?: "")
             // Starts where the guest wants it: a selection made before the
             // split first composed (restored, or set at launch) arrives as
             // the tick already seen, so only this shows it.
@@ -2207,7 +2243,7 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // collapsed split does: this handler steps aside for the
             // runtime's back, which pops the innermost stack.
             BackHandler(enabled = pane > 0 && stackDepth(node.children.getOrNull(pane)) == 0) { go(pane - 1) }
-            val paneIsStack = node.children.getOrNull(pane)?.json?.optString("view") == "navstack"
+            val paneIsStack = node.children.getOrNull(pane)?.attrs?.view == "navstack"
             Column(Modifier.fillMaxSize()) {
                 if (pane > 0 && !paneIsStack) {
                     Text(
@@ -2236,7 +2272,7 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                             LocalGround provides ground,
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                IsoNode(it, if (it.json.optBoolean("expandH") || it.json.optString("k") == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
+                                IsoNode(it, if (it.attrs.expandH || it.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
                             }
                         }
                     }
@@ -2249,9 +2285,9 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                         Modifier.width(1.dp).fillMaxHeight()
                             .background(MaterialTheme.colorScheme.outlineVariant))
                 }
-                val p = node.json.optJSONObject("params")
-                val sidebarWidth = (p?.optString("sidebarWidth")?.toIntOrNull() ?: 240).dp
-                val contentWidth = (p?.optString("contentWidth")?.toIntOrNull() ?: 340).dp
+                val p = node.attrs.params
+                val sidebarWidth = (p?.str("sidebarWidth")?.toIntOrNull() ?: 240).dp
+                val contentWidth = (p?.str("contentWidth")?.toIntOrNull() ?: 340).dp
                 // The sidebar on Material's container tone, as a navigation
                 // pane is.
                 Box(
@@ -2268,7 +2304,7 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 // a detail view that is not greedy); greedy roots fill.
                 val columnRoot: @Composable (UNode) -> Unit = { c ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        IsoNode(c, if (c.json.optBoolean("expandH") || c.json.optString("k") == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
+                        IsoNode(c, if (c.attrs.expandH || c.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
                     }
                 }
                 if (node.children.size == 2) {
@@ -2292,26 +2328,26 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IsoHostView(n: JSONObject, m: Modifier) {
+private fun IsoHostView(n: NodeAttrs, m: Modifier) {
     val events = LocalIsoEvents.current
     // Tabbar icons load through the async bitmap cache; subscribe to imageTick so
     // they refresh on load even when the enclosing IsoNode skipped.
     @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
-    val p = n.optJSONObject("params") ?: JSONObject()
-    val edit = n.optString("edit")
-    when (val view = n.optString("view")) {
+    val p = n.params
+    val edit = n.edit
+    when (val view = n.view) {
         "navbar" -> {
             val barTitle: @Composable () -> Unit = {
                 // Large-title mode: the inline bar title fades in only as the
                 // big in-content title collapses under the bar.
-                val alpha = if (p.optString("large") == "1") {
-                    p.optString("inlineAlpha").toFloatOrNull() ?: 1f
+                val alpha = if (p.str("large") == "1") {
+                    p.str("inlineAlpha").toFloatOrNull() ?: 1f
                 } else {
                     1f
                 }
                 val principalView = LocalPrincipalView.current
-                val principalIndex = p.optString("principal").toIntOrNull() ?: -1
-                val trailingTitles = p.optString("trailingItems").split("\n")
+                val principalIndex = p.str("principal").toIntOrNull() ?: -1
+                val trailingTitles = p.str("trailingItems").split("\n")
                 if (principalView != null) {
                     // Measured at its own size: a view taller than the bar (an
                     // avatar with a name pill hanging below) overflows it. Its
@@ -2328,7 +2364,7 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                     }
                 } else {
                     Text(
-                        p.optString("title"),
+                        p.str("title"),
                         Modifier.alpha(alpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2338,20 +2374,20 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             val barNavigation: @Composable () -> Unit = {
                 Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val splitBack = LocalSplitBack.current
-                    if (p.optString("back") == "1") {
+                    if (p.str("back") == "1") {
                         BarButton(onClick = { if (splitBack != null) splitBack() else events.send(edit, "back") }, icon = true) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
                     // Leading toolbar items (ToolbarItem(placement: .navigation)):
                     // newline-joined titles, evented as "leading:<i>".
-                    val leading = p.optString("leading")
+                    val leading = p.str("leading")
                     if (leading.isNotEmpty()) {
-                        val symbols = p.optString("leadingSymbols").split("\n")
-                        val labels = p.optString("leadingLabels").split("\n")
-                        val disabled = p.optString("leadingDisabled").split("\n")
+                        val symbols = p.str("leadingSymbols").split("\n")
+                        val labels = p.str("leadingLabels").split("\n")
+                        val disabled = p.str("leadingDisabled").split("\n")
                         val menus = barMenus(p, "leadingMenus")
-                        val fonts = p.optString("leadingFonts").split("\n")
+                        val fonts = p.str("leadingFonts").split("\n")
                         leading.split("\n").forEachIndexed { i, title ->
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1",
                                 menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
@@ -2364,15 +2400,15 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                 // Trailing toolbar items ("trailingItems", evented as
                 // "trailingItem:<i>"); the legacy single "trailing" param is
                 // the fallback for older bundles.
-                val trailingItems = p.optString("trailingItems")
+                val trailingItems = p.str("trailingItems")
                 if (trailingItems.isNotEmpty()) {
-                    val symbols = p.optString("trailingSymbols").split("\n")
-                    val labels = p.optString("trailingLabels").split("\n")
-                    val prominent = p.optString("prominent").split("\n")
-                    val disabled = p.optString("trailingDisabled").split("\n")
-                    val principal = p.optString("principal").toIntOrNull() ?: -1
+                    val symbols = p.str("trailingSymbols").split("\n")
+                    val labels = p.str("trailingLabels").split("\n")
+                    val prominent = p.str("prominent").split("\n")
+                    val disabled = p.str("trailingDisabled").split("\n")
+                    val principal = p.str("principal").toIntOrNull() ?: -1
                     val menus = barMenus(p, "trailingMenus")
-                    val fonts = p.optString("trailingFonts").split("\n")
+                    val fonts = p.str("trailingFonts").split("\n")
                     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         trailingItems.split("\n").forEachIndexed { i, title ->
                             // The principal item sits in the title slot (its own view, or its words).
@@ -2383,7 +2419,7 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                         }
                     }
                 } else {
-                    val trailing = p.optString("trailing")
+                    val trailing = p.str("trailing")
                     if (trailing.isNotEmpty()) {
                         TextButton(onClick = { events.send(edit, "trailing") }) { Text(trailing) }
                     }
@@ -2393,7 +2429,7 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             // back, as Android's are; a principal item (the app's own view,
             // an avatar) keeps the middle. The navigation stack places it
             // (below the status bar) and draws the scroll edge behind it.
-            if (LocalPrincipalView.current != null || (p.optString("principal").toIntOrNull() ?: -1) >= 0) {
+            if (LocalPrincipalView.current != null || (p.str("principal").toIntOrNull() ?: -1) >= 0) {
                 CenterAlignedTopAppBar(
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
@@ -2408,66 +2444,65 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             }
         }
         "tabbar" -> NavigationBar {
-            val count = p.optInt("count")
-            val selected = p.optInt("selected")
+            val count = p.str("count").toIntOrNull() ?: 0
+            val selected = p.str("selected").toIntOrNull() ?: 0
             for (i in 0 until count) {
                 NavigationBarItem(
                     selected = i == selected,
                     onClick = { events.send(edit, "$i") },
                     icon = {
-                        val icon = p.optString("icon$i")
+                        val icon = p.str("icon$i")
                         val bitmap = if (icon.isEmpty()) null else HostServices.imageBitmap(icon, false)
                         // A tab's SF Symbol (`Tab(_:systemImage:)`, a `.tabItem`'s
                         // Label), drawn from the symbol table in the bar's colours.
-                        val symbol = p.optString("symbol$i")
+                        val symbol = p.str("symbol$i")
                         val entry = Symbols.table[symbol] ?: Symbols.table[symbol.removeSuffix(".fill")]
                         if (bitmap != null) {
                             Icon(
                                 bitmap.asImageBitmap(),
-                                contentDescription = p.optString("label$i"),
+                                contentDescription = p.str("label$i"),
                                 modifier = Modifier.size(24.dp),
                                 tint = Color.Unspecified,
                             )
                         } else if (entry != null) {
                             val vector = remember(symbol) { symbolVector(entry) }
-                            Icon(vector, contentDescription = p.optString("label$i"), modifier = Modifier.size(24.dp))
+                            Icon(vector, contentDescription = p.str("label$i"), modifier = Modifier.size(24.dp))
                         } else {
                             Spacer(Modifier.size(24.dp))
                         }
                     },
-                    label = { Text(p.optString("label$i")) },
+                    label = { Text(p.str("label$i")) },
                 )
             }
         }
         "search" -> IsoTextField(
             id = edit,
-            value = n.optString("v"),
-            placeholder = p.optString("prompt").ifEmpty { "Search" },
+            value = n.vText,
+            placeholder = p.str("prompt").ifEmpty { "Search" },
             editID = edit,
             search = true,
             modifier = m,
         )
         "toggle" -> Switch(
-            checked = n.optString("v") == "1",
+            checked = n.vText == "1",
             onCheckedChange = { events.send(edit, if (it) "1" else "0") },
-            enabled = n.optJSONObject("params")?.optString("disabled") != "1",
+            enabled = n.params.str("disabled") != "1",
             modifier = m,
         )
         "picker" -> {
             var open by remember { mutableStateOf(false) }
-            val options = n.optJSONArray("options") ?: JSONArray()
-            val labels = (0 until options.length()).map { options.optString(it) }
-            val selected = n.optString("v").toIntOrNull()
+            val labels = n.options ?: emptyList()
+            val selected = n.vText.toIntOrNull()
             val label = if (view == "picker") {
-                selected?.let { labels.getOrNull(it) } ?: n.optString("v")
+                selected?.let { labels.getOrNull(it) } ?: n.vText
             } else {
-                n.optString("v").ifEmpty { labels.firstOrNull() ?: "" }
+                n.vText.ifEmpty { labels.firstOrNull() ?: "" }
             }
             // A picker in a Form's or a List's row (`formRow`): its title
             // leading, the menu trailing, as SwiftUI draws it there; a
             // segmented one is Material's segmented buttons, across the row.
-            val inRow = view == "picker" && p.optString("formRow") == "1"
-            val pickerStyle = p.optString("style")
+            val inRow = view == "picker" && p.str("formRow") == "1"
+            val pickerStyle = p.str("style")
             if (view == "picker" && pickerStyle == "segmented") {
                 SingleChoiceSegmentedButtonRow(if (inRow) m.fillMaxWidth() else m) {
                     labels.forEachIndexed { index, option ->
@@ -2497,8 +2532,8 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                 }
                 return
             }
-            val title = if (inRow && (pickerStyle.isEmpty() || pickerStyle == "menu") && p.optString("labelsHidden") != "1") {
-                p.optString("title")
+            val title = if (inRow && (pickerStyle.isEmpty() || pickerStyle == "menu") && p.str("labelsHidden") != "1") {
+                p.str("title")
             } else {
                 ""
             }
@@ -2535,10 +2570,10 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             // each labelled in the locale's own format (java.text: java.time
             // is API 26) and opening Material's picker. A date goes back as
             // "yyyy-MM-dd", a time as "time:HH:mm"; the core keeps the rest.
-            val params = n.optJSONObject("params")
-            val parts = (params?.optString("components") ?: "").ifEmpty { "date" }.split(",")
-            val iso = n.optString("v")
-            val time = params?.optString("time") ?: ""
+            val params = n.params
+            val parts = (params?.str("components") ?: "").ifEmpty { "date" }.split(",")
+            val iso = n.vText
+            val time = params?.str("time") ?: ""
             val utc = java.util.TimeZone.getTimeZone("UTC")
             // The dialog's days are midnights UTC.
             val utcDay = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
@@ -2602,21 +2637,22 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                 )
             }
         }
-        "image" -> IsoImage(n.optString("v"), n.optString("v").startsWith("http"), true, m)
+        "image" -> IsoImage(n.vText, n.vText.startsWith("http"), true, m)
         "webview" -> {
             // A web view (IsomerPageWebView: a WebPage's loads and commands,
             // its state reported back as the view's value).
             val context = LocalContext.current
             val web = remember { IsomerPageWebView(context) }
+            val webParams = remember(n.params) { n.params.toJson() }
             web.report = { events.send(edit, it) }
             AndroidView(
                 factory = { web.webView },
-                update = { web.update(n.optString("v"), n.optJSONObject("params")) },
+                update = { web.update(n.vText, webParams) },
                 modifier = m.fillMaxWidth(),
             )
         }
         "video" -> Surface(
-            m.fillMaxWidth().clickable { HostServices.openUrl(n.optString("v")) },
+            m.fillMaxWidth().clickable { HostServices.openUrl(n.vText) },
             shape = RoundedCornerShape(12.dp),
             color = Color(0f, 0f, 0f, 0.06f),
         ) {
@@ -2634,13 +2670,14 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             // registered for the view's kind (AppHostViews).
             val factory = AppHostViews.factories[view]
             if (factory != null) {
-                factory(n, m, edit)
+                // (An app's factory takes the node as JSON, its API.)
+                factory(remember(n) { n.toJson() }, m, edit)
                 return
             }
             // Representables (`android:<hint>`): a plain platform text input,
             // matching the GL path's EditText representable example.
             if (view.startsWith("android:")) {
-                var local by remember(edit) { mutableStateOf(n.optString("v")) }
+                var local by remember(edit) { mutableStateOf(n.vText) }
                 BasicTextField(
                     value = local,
                     onValueChange = {
@@ -2663,7 +2700,7 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
 private fun alertActionRole(n: UNode): String {
     var node: UNode? = n
     while (node != null) {
-        node.json.optJSONObject("params")?.optString("role")?.takeIf { it.isNotEmpty() }?.let { return it }
+        node.attrs.params.str("role")?.takeIf { it.isNotEmpty() }?.let { return it }
         node = node.children.singleOrNull()
     }
     return ""
@@ -2676,21 +2713,21 @@ private fun IsoPresentation(n: UNode) {
     // A request: the system's own picker (MediaPickerHost), answered with
     // the copied files' paths (or, saving, where the file went); nothing is
     // drawn.
-    n.json.optJSONObject("params")?.takeIf { it.has("request") }?.let { p ->
-        val result = p.optString("result")
-        LaunchedEffect(n.json.optString("dismiss")) {
-            if (p.optString("request") == "export") {
-                MediaPickerHost.export(p.optString("name"), p.optString("type"), p.optString("data")) { events.send(result, it) }
+    n.attrs.params.takeIf { it.has("request") }?.let { p ->
+        val result = p.str("result")
+        LaunchedEffect(n.attrs.dismiss) {
+            if (p.str("request") == "export") {
+                MediaPickerHost.export(p.str("name"), p.str("type"), p.str("data")) { events.send(result, it) }
             } else {
-                MediaPickerHost.request(p.optString("request"), p.optString("accept"), p.optString("multiple") == "1") { events.send(result, it) }
+                MediaPickerHost.request(p.str("request"), p.str("accept"), p.str("multiple") == "1") { events.send(result, it) }
             }
         }
         return
     }
-    val dismiss = n.json.optString("dismiss")
-    if (n.json.optString("style") == "alert") {
-        val title = n.json.optString("title")
-        val message = n.json.optString("message")
+    val dismiss = n.attrs.dismiss
+    if (n.attrs.style == "alert") {
+        val title = n.attrs.title
+        val message = n.attrs.message
         // The actions in Material's order, by their roles (the guest's
         // `Button(role: .cancel)`): two, one of them dismissive, sit side by
         // side at the dialog's end, the dismissive one first ("Later",
@@ -2698,7 +2735,7 @@ private fun IsoPresentation(n: UNode) {
         // Android's own stacked dialogs put them.
         // The guest's actions arrive in one stack (its ViewBuilder's): look
         // through it to the buttons.
-        val wrapper = n.children.singleOrNull()?.takeIf { it.children.size > 1 && it.json.optJSONObject("params")?.has("button") != true }
+        val wrapper = n.children.singleOrNull()?.takeIf { it.children.size > 1 && it.attrs.params.has("button") != true }
         val actions = (wrapper?.children ?: n.children).withIndex().toList()
         val dismissive = actions.filter { alertActionRole(it.value) == "cancel" }
         val confirming = actions.filter { alertActionRole(it.value) != "cancel" }
@@ -2737,11 +2774,11 @@ private fun IsoPresentation(n: UNode) {
         // card whose content gets the whole height (Spacer()/minHeight
         // layouts depend on it) — and shows no drag indicator. The guest
         // declares no detents yet, so partial expansion never applies.
-        val params = n.json.optJSONObject("params") ?: JSONObject()
-        val cover = params.optString("cover") == "1"
-        val detents = params.optString("detents", "large").split(",")
-        val grabber = params.optString("grabber", "1") != "0" && !cover
-        val greedy = n.children.firstOrNull()?.json?.let { it.optBoolean("growH") || it.optBoolean("expandH") } ?: false
+        val params = n.attrs.params
+        val cover = params.str("cover") == "1"
+        val detents = params.str("detents", "large").split(",")
+        val grabber = params.str("grabber", "1") != "0" && !cover
+        val greedy = n.children.firstOrNull()?.attrs?.let { it.growH || it.expandH } ?: false
         if (cover) {
             // `.fullScreenCover`: the content IS the screen.
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -2760,7 +2797,7 @@ private fun IsoPresentation(n: UNode) {
             // `.interactiveDismissDisabled()`: no drag or scrim tap puts it
             // away (a zoomed image pans instead); Back still does, as
             // Android's way out of anything.
-            val noDismiss = params.optString("nodismiss") == "1"
+            val noDismiss = params.str("nodismiss") == "1"
             // A sheet holding a grouped list (a Form) is the list's grouped
             // ground all the way up, behind the drag handle too; any other
             // sheet the raised surface of an iPhone's sheet.
@@ -2881,9 +2918,9 @@ internal fun styledRuns(text: String, encoded: String): AnnotatedString = buildA
 @Composable
 private fun IsoContextMenuBox(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val events = LocalIsoEvents.current
-    val params = n.json.optJSONObject("params") ?: JSONObject()
-    val items = decodeRowActions(params.optString("ctxitems"))
-    val id = params.optString("ctxmenu")
+    val params = n.attrs.params
+    val items = decodeRowActions(params.str("ctxitems"))
+    val id = params.str("ctxmenu")
     var open by remember { mutableStateOf(false) }
     // Only a long press is the menu's: a tap goes through to what holds
     // the box (a list row's selection), which a click handler here stole.
@@ -2974,11 +3011,11 @@ private fun Modifier.onLongPressObserving(onLongPress: () -> Unit): Modifier = p
 @Composable
 private fun IsoSwipeRow(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val events = LocalIsoEvents.current
-    val params = n.json.optJSONObject("params") ?: JSONObject()
-    val leading = decodeRowActions(params.optString("swipeLeading"))
-    val trailing = decodeRowActions(params.optString("swipeTrailing"))
-    val full = params.optString("swipeFull") == "1"
-    val id = params.optString("swipe")
+    val params = n.attrs.params
+    val leading = decodeRowActions(params.str("swipeLeading"))
+    val trailing = decodeRowActions(params.str("swipeTrailing"))
+    val full = params.str("swipeFull") == "1"
+    val id = params.str("swipe")
     val density = LocalDensity.current.density
     val buttonWidth = 84f * density
     var offset by remember { mutableStateOf(0f) }
@@ -3051,15 +3088,15 @@ private val LocalInScroll = compositionLocalOf { false }
 @Composable
 private fun IsoVerticalScroll(n: UNode, m: Modifier, bw: Boolean) {
     val events = LocalIsoEvents.current
-    val params = n.json.optJSONObject("params")
+    val params = n.attrs.params
     val column = n.children.singleOrNull()
-    if (params?.optString("list") == "1" && column != null &&
-        column.json.optString("k") == "stack" && column.json.optString("axis") == "v") {
+    if (params?.str("list") == "1" && column != null &&
+        column.attrs.kind == "stack" && column.attrs.axis == "v") {
         IsoLazyList(n, column, m, bw)
         return
     }
-    val request = params?.optString("scrollTo") ?: ""
-    val bottomAnchored = params?.optString("anchor") == "bottom"
+    val request = params?.str("scrollTo") ?: ""
+    val bottomAnchored = params?.str("anchor") == "bottom"
     val state = rememberScrollState()
     val targets = remember { HashMap<String, LayoutCoordinates>() }
     val viewport = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -3113,7 +3150,7 @@ private fun IsoVerticalScroll(n: UNode, m: Modifier, bw: Boolean) {
     val insets = scrollInsets(n)
     // `onScrollGeometryChange`: exact here (the scroll state knows its
     // content), in points, reported as it changes.
-    val geometryId = params?.optString("geometry") ?: ""
+    val geometryId = params?.str("geometry") ?: ""
     var viewportSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     if (geometryId.isNotEmpty()) {
         val density = LocalDensity.current.density
@@ -3136,17 +3173,17 @@ private fun IsoVerticalScroll(n: UNode, m: Modifier, bw: Boolean) {
             }
         }
     }
-    ReportScrollPhase(params?.optString("phase") ?: "", state, state.interactionSource)
+    ReportScrollPhase(params?.str("phase") ?: "", state, state.interactionSource)
     ReportScrolledUnder(n, state, reversed = false)
     CompositionLocalProvider(LocalScrollTargets provides targets, LocalSafeArea provides EdgeInsets(), LocalChrome provides EdgeInsets(), LocalEdgeScroll provides null, LocalInScroll provides true) {
         Column(
             m.onGloballyPositioned { viewport[0] = it }.onSizeChanged { viewportSize = it }
-                .verticalScroll(state, enabled = n.json.optJSONObject("params")?.optString("scrollDisabled") != "1")
+                .verticalScroll(state, enabled = n.attrs.params.str("scrollDisabled") != "1")
                 .padding(top = insets.top, bottom = insets.bottom),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             for ((i, c) in n.children.withIndex()) key(childKey(c, i)) {
-                val stretch = c.json.optBoolean("growW") && bw
+                val stretch = c.attrs.growW && bw
                 IsoNode(
                     c, if (stretch) Modifier.fillMaxWidth() else Modifier,
                     boundedW = bw, boundedH = false)
@@ -3220,7 +3257,7 @@ private fun scrollInsets(n: UNode): EdgeInsets {
  *  view's, with `ForEach` ids in it), so its state and composition follow it
  *  when siblings come and go; the runtime's own unkeyed nodes by position. */
 internal fun childKey(c: UNode, index: Int): Any {
-    val key = c.json.optString("key")
+    val key = c.attrs.key
     return if (key.isEmpty()) index else key
 }
 
@@ -3233,9 +3270,9 @@ internal fun childKey(c: UNode, index: Int): Any {
 @Composable
 private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     val events = LocalIsoEvents.current
-    val params = n.json.optJSONObject("params")
-    val request = params?.optString("scrollTo") ?: ""
-    val bottomAnchored = params?.optString("anchor") == "bottom"
+    val params = n.attrs.params
+    val request = params?.str("scrollTo") ?: ""
+    val bottomAnchored = params?.str("anchor") == "bottom"
     val rows = column.children
     // `.defaultScrollAnchor(.bottom)` (a chat): the list is laid out from its
     // bottom (reversed), as chat apps' are. Its end is where it starts, and it
@@ -3257,9 +3294,9 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     // last had (by the row's identity), and the rows shown go back to the
     // guest ("first,last") so it builds around them.
     val heights = remember { HashMap<Any, Int>() }
-    val windowId = params?.optString("window") ?: ""
+    val windowId = params?.str("window") ?: ""
     // The guest's row count for this build (as the web host sends it).
-    val builtRows by rememberUpdatedState(params?.optString("rows") ?: "")
+    val builtRows by rememberUpdatedState(params?.str("rows") ?: "")
     if (windowId.isNotEmpty()) {
         LaunchedEffect(state, windowId, reversed) {
             var reported = ""
@@ -3286,7 +3323,7 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     // `onScrollGeometryChange`: where the list is scrolled to and how tall
     // its content is (rows not yet measured counted at the measured rows'
     // average), in points, reported as it changes.
-    val geometryId = params?.optString("geometry") ?: ""
+    val geometryId = params?.str("geometry") ?: ""
     val listInsets = scrollInsets(n)
     // The rows as of the latest composition: the effect below outlives the
     // composition it started in (a thread's loading rows, then its rows).
@@ -3391,7 +3428,7 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
         }
     }
     val insets = scrollInsets(n)
-    ReportScrollPhase(params?.optString("phase") ?: "", state, state.interactionSource)
+    ReportScrollPhase(params?.str("phase") ?: "", state, state.interactionSource)
     ReportScrolledUnder(n, state, reversed)
     // SwiftUI's grouped lists (inset grouped, the automatic style on a
     // phone) are Material's lists in groups: each row knows where it sits in
@@ -3399,33 +3436,36 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     val grouped = isGroupedList(params)
     val places = remember(rows) { if (grouped) groupPlaces(rows) else null }
     CompositionLocalProvider(
-        LocalListSeparators provides (params?.optString("separators") != "0"),
-        LocalSidebarList provides (params?.optString("listStyle") == "sidebar"),
-        LocalListMinRowHeight provides (params?.optString("minRowHeight")?.toFloatOrNull() ?: if (grouped) 56f else 44f),
+        LocalListSeparators provides (params?.str("separators") != "0"),
+        LocalSidebarList provides (params?.str("listStyle") == "sidebar"),
+        LocalListMinRowHeight provides (params?.str("minRowHeight")?.toFloatOrNull() ?: if (grouped) 56f else 44f),
         LocalSafeArea provides EdgeInsets(), LocalChrome provides EdgeInsets(), LocalEdgeScroll provides null,
         LocalInScroll provides true,
     ) {
     LazyColumn(if (grouped) m.background(groupedGround()) else m, state = state, horizontalAlignment = Alignment.Start,
         reverseLayout = reversed,
         // `.scrollDisabled(true)`: laid out the same, not scrollable.
-        userScrollEnabled = params?.optString("scrollDisabled") != "1",
+        userScrollEnabled = params?.str("scrollDisabled") != "1",
         // Rows fewer than fill it sit at its top, unless the anchor's
         // alignment role says the bottom (a chat thread's).
-        verticalArrangement = if (reversed && params?.optString("anchorAlign") == "bottom") Arrangement.Bottom else Arrangement.Top,
+        verticalArrangement = if (reversed && params?.str("anchorAlign") == "bottom") Arrangement.Bottom else Arrangement.Top,
         contentPadding = PaddingValues(top = insets.top, bottom = insets.bottom)) {
         items(rows.size, key = { childKey(rows[at(it)], at(it)) }) { slot ->
             val index = at(slot)
             val c = rows[index]
             val key = childKey(c, index)
-            if (c.json.optJSONObject("params")?.optString("placeholder") == "1") {
+            if (c.attrs.params.str("placeholder") == "1") {
                 val px = heights[key]
                 Box(Modifier.fillMaxWidth().then(if (px != null) Modifier.height(with(LocalDensity.current) { px.toDp() }) else Modifier.height(60.dp)))
             } else {
-                val stretch = c.json.optBoolean("growW") && bw
+                val stretch = c.attrs.growW && bw
+                // The same modifier while the row keeps its identity, so an
+                // unchanged row's IsoNode skips.
+                val measured = remember(key, stretch) {
+                    (if (stretch) Modifier.fillMaxWidth() else Modifier).onSizeChanged { heights[key] = it.height }
+                }
                 CompositionLocalProvider(LocalRowPlace provides places?.getOrNull(index)) {
-                    IsoNode(
-                        c, (if (stretch) Modifier.fillMaxWidth() else Modifier).onSizeChanged { heights[key] = it.height },
-                        boundedW = bw, boundedH = false)
+                    IsoNode(c, measured, boundedW = bw, boundedH = false)
                 }
             }
         }
@@ -3445,24 +3485,24 @@ private val namedFontFamilies = java.util.concurrent.ConcurrentHashMap<String, F
  *  family of one Typeface, so `.bold()` would draw it regular; the system
  *  makes a weight the face lacks, as HostServices.configurePaint's
  *  measurement does. */
-private fun textFontFamily(params: JSONObject?, weight: Int = 400): FontFamily? {
-    val family = params?.optString("family") ?: ""
+private fun textFontFamily(params: Params?, weight: Int = 400): FontFamily? {
+    val family = params?.str("family") ?: ""
     if (family.isNotEmpty()) return namedFontFamilies.getOrPut("$family|$weight") {
         val base = HostServices.bundledTypeface(family)
             ?: android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
         FontFamily(HostServices.weighted(base, weight))
     }
     return when {
-        params?.optString("mono") == "1" -> FontFamily.Monospace
-        params?.optString("design") == "serif" -> FontFamily.Serif
+        params?.str("mono") == "1" -> FontFamily.Monospace
+        params?.str("design") == "serif" -> FontFamily.Serif
         else -> null
     }
 }
 
 /** A list row's padding: `.listRowInsets` ("top,leading,bottom,trailing",
  *  "-" for a side left to the list), each side the list's otherwise. */
-private fun rowInsetsPadding(params: JSONObject, vertical: Float, horizontal: Float): PaddingValues {
-    val parts = params.optString("rowInsets").split(",")
+private fun rowInsetsPadding(params: Params, vertical: Float, horizontal: Float): PaddingValues {
+    val parts = params.str("rowInsets").split(",")
     fun side(i: Int, standard: Float) = if (parts.size == 4) parts[i].toFloatOrNull() ?: standard else standard
     return PaddingValues(start = side(1, horizontal).dp, top = side(0, vertical).dp, end = side(3, horizontal).dp, bottom = side(2, vertical).dp)
 }
@@ -3481,8 +3521,8 @@ private val LocalSidebarList = compositionLocalOf { false }
  *  no lines between rows; selected, a system-blue rounded fill 12dp in from
  *  the sides, its text white. */
 @Composable
-private fun SidebarListRow(n: UNode, m: Modifier, params: JSONObject, bw: Boolean, bh: Boolean) {
-    val selected = params.optString("selected") == "1" && params.optString("rowOwnBg") != "1"
+private fun SidebarListRow(n: UNode, m: Modifier, params: Params, bw: Boolean, bh: Boolean) {
+    val selected = params.str("selected") == "1" && params.str("rowOwnBg") != "1"
     val blue = if (isSystemInDarkTheme()) Color(0xFF0A84FF) else Color(0xFF007AFF)
     val padding = rowInsetsPadding(params, 10f, 16f)
     Box(
@@ -3527,15 +3567,15 @@ private val LocalSwipePadding = compositionLocalOf { PaddingValues(0.dp) }
 
 /** Whether a list's style is a grouped one: anything but plain and the
  *  sidebar's (SwiftUI's automatic style on a phone is inset grouped). */
-internal fun isGroupedList(params: JSONObject?): Boolean {
-    val style = params?.optString("listStyle") ?: ""
+internal fun isGroupedList(params: Params?): Boolean {
+    val style = params?.str("listStyle") ?: ""
     return style != "plain" && style != "sidebar"
 }
 
 /** Each row's place in its group: headers (a section's start) and footers
  *  (its end) end one. */
 private fun groupPlaces(rows: List<UNode>): List<RowPlace?> {
-    fun cell(c: UNode) = c.json.optJSONObject("params")?.optString("cell") ?: ""
+    fun cell(c: UNode) = c.attrs.params.str("cell") ?: ""
     fun bounds(c: UNode) = cell(c).let { it == "header" || it == "footer" }
     val out = ArrayList<RowPlace?>(rows.size)
     for (i in rows.indices) {
@@ -3555,10 +3595,10 @@ private fun groupPlaces(rows: List<UNode>): List<RowPlace?> {
 @Composable
 internal fun paneGround(node: UNode?): Color {
     backdropColor(node)?.let { return it }
-    val content = if (node?.json?.optString("k") == "hostView" && node.json.optString("view") == "navstack")
+    val content = if (node?.attrs?.kind == "hostView" && node.attrs.view == "navstack")
         contentChildren(node).firstOrNull() else node
-    val p = edgeScroll(content)?.json?.optJSONObject("params")
-    if (p?.optString("list") == "1" && isGroupedList(p)) return groupedGround()
+    val p = edgeScroll(content)?.attrs?.params
+    if (p?.str("list") == "1" && isGroupedList(p)) return groupedGround()
     return MaterialTheme.colorScheme.background
 }
 
@@ -3572,11 +3612,11 @@ internal fun groupedRowContainer(): Color =
     if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
 
 @Composable
-private fun GroupedRow(n: UNode, m: Modifier, params: JSONObject, place: RowPlace, bw: Boolean, bh: Boolean) {
+private fun GroupedRow(n: UNode, m: Modifier, params: Params, place: RowPlace, bw: Boolean, bh: Boolean) {
     // A row with a view behind it (`.listRowBackground(view)`) draws its
     // own ground and selection: the segment is its shape alone.
-    val ownBg = params.optString("rowOwnBg") == "1"
-    val selected = params.optString("selected") == "1" && !ownBg
+    val ownBg = params.str("rowOwnBg") == "1"
+    val selected = params.str("selected") == "1" && !ownBg
     val outer = 20.dp
     val inner = 4.dp
     val shape = RoundedCornerShape(
@@ -3584,7 +3624,7 @@ private fun GroupedRow(n: UNode, m: Modifier, params: JSONObject, place: RowPlac
         bottomStart = if (place.last) outer else inner, bottomEnd = if (place.last) outer else inner,
     )
     // `.listRowBackground`, or the selection, or the segment's tone.
-    val rowBg = params.optString("rowBg").takeIf { it.isNotEmpty() }?.let { hex ->
+    val rowBg = params.str("rowBg").takeIf { it.isNotEmpty() }?.let { hex ->
         runCatching { Color(android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")) }.getOrNull()
     }
     // Selected: the system blue, its text white (the selected row just
@@ -3599,7 +3639,7 @@ private fun GroupedRow(n: UNode, m: Modifier, params: JSONObject, place: RowPlac
     // (`.listRowInsets`).
     val rowPadding = rowInsetsPadding(params, 12f, 16f)
     // A swipe row slides the whole segment: it takes the padding.
-    val swipes = n.children.singleOrNull()?.json?.optJSONObject("params")?.optString("swipe")?.isNotEmpty() == true
+    val swipes = n.children.singleOrNull()?.attrs?.params?.str("swipe")?.isNotEmpty() == true
     Box(
         m.fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = if (place.last) 0.dp else 2.dp)
@@ -3614,7 +3654,7 @@ private fun GroupedRow(n: UNode, m: Modifier, params: JSONObject, place: RowPlac
         ) {
             // The row's own background (`.listRowBackground(view)`) fills the
             // segment, padding and all; the content sits in the padding.
-            fun layer(c: UNode) = c.json.optJSONObject("params")?.optString("layer") ?: ""
+            fun layer(c: UNode) = c.attrs.params.str("layer") ?: ""
             Box(Modifier.fillMaxWidth()) {
                 for (c in n.children) if (layer(c) == "background") IsoLayer(c, bw, bh)
                 Box(
@@ -3643,7 +3683,7 @@ private val LocalListMinRowHeight = compositionLocalOf { 44f }
 
 /** Whether the subtree holds the view `.id(target)` names. */
 private fun holdsScrollTarget(n: UNode, target: String): Boolean {
-    if (n.json.optJSONObject("params")?.optString("vid") == target) return true
+    if (n.attrs.params.str("vid") == target) return true
     return n.children.any { holdsScrollTarget(it, target) }
 }
 
@@ -3671,7 +3711,7 @@ internal val LocalChrome = compositionLocalOf { EdgeInsets() }
 internal val LocalEdgeScroll = compositionLocalOf<UNode?> { null }
 
 private fun contentChildren(n: UNode): List<UNode> =
-    n.children.filter { (it.json.optJSONObject("params")?.optString("layer") ?: "").isEmpty() }
+    n.children.filter { (it.attrs.params.str("layer") ?: "").isEmpty() }
 
 /** The fill of the backdrop the content paints behind itself (a Form's
  *  grouped ground: a full-bleed shape under the scroll in a ZStack), found
@@ -3680,16 +3720,16 @@ internal fun backdropColor(start: UNode?): Color? {
     var node = start
     repeat(32) {
         val n = node ?: return null
-        val j = n.json
+        val j = n.attrs
         val ch = contentChildren(n)
         when {
-            j.optString("k") == "hostView" && j.optString("view") == "navstack" -> node = ch.firstOrNull()
-            j.optString("k") == "stack" && j.optString("axis") == "z" -> {
+            j.kind == "hostView" && j.view == "navstack" -> node = ch.firstOrNull()
+            j.kind == "stack" && j.axis == "z" -> {
                 val first = ch.firstOrNull() ?: return null
-                if (first.json.optString("k") != "shape" || !first.json.optBoolean("expandH")) return null
-                return colorOf(first.json, "fill")
+                if (first.attrs.kind != "shape" || !first.attrs.expandH) return null
+                return colorOf(first.attrs, "fill")
             }
-            (j.optString("k") == "box" || (j.optString("k") == "stack" && j.optString("axis") == "v")) && ch.size == 1 -> node = ch[0]
+            (j.kind == "box" || (j.kind == "stack" && j.axis == "v")) && ch.size == 1 -> node = ch[0]
             else -> return null
         }
     }
@@ -3706,15 +3746,15 @@ internal fun edgeScroll(start: UNode?): UNode? {
     // it takes with content under it.
     repeat(32) {
         val n = node ?: return null
-        val j = n.json
-        val kind = j.optString("k")
-        if (kind == "scroll") return if (j.optString("axis") == "h") null else n
-        val inset = j.optJSONObject("params")?.optString("inset") ?: ""
+        val j = n.attrs
+        val kind = j.kind
+        if (kind == "scroll") return if (j.axis == "h") null else n
+        val inset = j.params.str("inset") ?: ""
         val ch = contentChildren(n)
         node = when {
             kind == "stack" && inset.isNotEmpty() && ch.size == 2 -> ch[if (inset == "top") 1 else 0]
-            kind == "stack" && j.optString("axis") == "z" -> ch.filter { it.json.optString("k") != "shape" && it.json.optString("k") != "gradient" }.singleOrNull() ?: return null
-            (kind == "box" || (kind == "stack" && j.optString("axis") == "v")) && ch.size == 1 -> ch[0]
+            kind == "stack" && j.axis == "z" -> ch.filter { it.attrs.kind != "shape" && it.attrs.kind != "gradient" }.singleOrNull() ?: return null
+            (kind == "box" || (kind == "stack" && j.axis == "v")) && ch.size == 1 -> ch[0]
             else -> return null
         }
     }
@@ -3725,22 +3765,22 @@ internal fun edgeScroll(start: UNode?): UNode? {
  *  area at the top or the bottom edge; the screen pads the edges it doesn't. */
 private fun takesEdge(n: UNode?, top: Boolean): Boolean {
     n ?: return false
-    val j = n.json
-    val kind = j.optString("k")
-    val view = j.optString("view")
-    val inset = j.optJSONObject("params")?.optString("inset") ?: ""
+    val j = n.attrs
+    val kind = j.kind
+    val view = j.view
+    val inset = j.params.str("inset") ?: ""
     val ch = contentChildren(n)
     return when {
         kind == "hostView" && view == "navstack" ->
-            top || takesEdge(if (j.optJSONObject("params")?.optString("principalContent") == "1") ch.firstOrNull() else ch.singleOrNull(), false)
+            top || takesEdge(if (j.params.str("principalContent") == "1") ch.firstOrNull() else ch.singleOrNull(), false)
         kind == "hostView" && view == "navsplit" -> ch.isNotEmpty() && ch.all { takesEdge(it, top) }
         kind == "hostView" && view == "tabs" -> !top || (ch.isNotEmpty() && ch.all { takesEdge(it, true) })
-        kind == "scroll" -> !top && j.optString("axis") != "h"
+        kind == "scroll" -> !top && j.axis != "h"
         kind == "stack" && inset.isNotEmpty() && ch.size == 2 ->
             if ((inset == "top") == top) true else takesEdge(ch[if (inset == "top") 1 else 0], top)
-        kind == "stack" && j.optString("axis") == "z" ->
-            takesEdge(ch.filter { it.json.optString("k") != "shape" && it.json.optString("k") != "gradient" }.singleOrNull(), top)
-        (kind == "box" || (kind == "stack" && j.optString("axis") == "v")) && ch.size == 1 -> takesEdge(ch[0], top)
+        kind == "stack" && j.axis == "z" ->
+            takesEdge(ch.filter { it.attrs.kind != "shape" && it.attrs.kind != "gradient" }.singleOrNull(), top)
+        (kind == "box" || (kind == "stack" && j.axis == "v")) && ch.size == 1 -> takesEdge(ch[0], top)
         else -> false
     }
 }
@@ -3783,7 +3823,7 @@ private fun IsoInsetStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     // A screen's `.bottomBar` toolbar (iOS 26's floating bar of a search
     // field and a button) in Material's shapes, when it is only those.
     if (MaterialBottomBar(n, m, bw, bh)) return
-    val atTop = n.json.optJSONObject("params")?.optString("inset") == "top"
+    val atTop = n.attrs.params.str("inset") == "top"
     val main = n.children[if (atTop) 1 else 0]
     val bar = n.children[if (atTop) 0 else 1]
     val safe = LocalSafeArea.current
@@ -3846,9 +3886,9 @@ private fun IsoInsetStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
 @Composable
 private fun MaterialBottomBar(n: UNode, m: Modifier, bw: Boolean, bh: Boolean): Boolean {
     val events = LocalIsoEvents.current
-    val params = n.json.optJSONObject("params") ?: return false
-    val kinds = params.optString("bottomBar").takeIf { it.isNotEmpty() }?.split("\n") ?: return false
-    if (params.optString("inset") != "bottom" || n.children.size != 2) return false
+    val params = n.attrs.params
+    val kinds = params.str("bottomBar").takeIf { it.isNotEmpty() }?.split("\n") ?: return false
+    if (params.str("inset") != "bottom" || n.children.size != 2) return false
     if (kinds.any { it !in setOf("search", "button", "fixed", "flex") }) return false
     if (kinds.count { it == "search" } > 1 || kinds.count { it == "button" } > 1) return false
     // The row's views, in the kinds' order (a fixed spacer has none).
@@ -3910,8 +3950,8 @@ private fun MaterialBottomBar(n: UNode, m: Modifier, bw: Boolean, bh: Boolean): 
 @Composable
 private fun MaterialSearchBar(field: UNode, modifier: Modifier) {
     val events = LocalIsoEvents.current
-    val j = field.json
-    val value = j.optString("v")
+    val j = field.attrs
+    val value = j.vText
     Row(
         modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -3923,16 +3963,16 @@ private fun MaterialSearchBar(field: UNode, modifier: Modifier) {
         Box(Modifier.weight(1f)) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 IsoTextField(
-                    id = j.optString("id"), value = value, placeholder = j.optString("placeholder"),
-                    editID = j.optString("edit"), search = true, modifier = Modifier, plain = true,
-                    focusID = j.optJSONObject("params")?.optString("focusId") ?: "",
-                    focusWanted = j.optJSONObject("params")?.optString("focus") == "1",
-                    submitID = j.optJSONObject("params")?.optString("submit") ?: "",
+                    id = j.id, value = value, placeholder = j.placeholder,
+                    editID = j.edit, search = true, modifier = Modifier, plain = true,
+                    focusID = j.params.str("focusId") ?: "",
+                    focusWanted = j.params.str("focus") == "1",
+                    submitID = j.params.str("submit") ?: "",
                 )
             }
         }
         if (value.isNotEmpty()) {
-            IconButton(onClick = { events.send(j.optString("edit"), "") }) {
+            IconButton(onClick = { events.send(j.edit, "") }) {
                 Icon(Icons.Filled.Close, contentDescription = "Clear the search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
@@ -3943,21 +3983,21 @@ private fun MaterialSearchBar(field: UNode, modifier: Modifier) {
 
 /** The first node of a kind in a subtree. */
 private fun findKind(n: UNode, kind: String): UNode? {
-    if (n.json.optString("k") == kind) return n
+    if (n.attrs.kind == kind) return n
     for (c in n.children) findKind(c, kind)?.let { return it }
     return null
 }
 
 /** The first tap action in a subtree (a button's). */
 private fun findTap(n: UNode): String? {
-    n.json.optString("tap").takeIf { it.isNotEmpty() }?.let { return it }
+    n.attrs.tap.takeIf { it.isNotEmpty() }?.let { return it }
     for (c in n.children) findTap(c)?.let { return it }
     return null
 }
 
 /** The first symbol a subtree draws (an icon button's glyph). */
 private fun findSymbol(n: UNode): String {
-    n.json.optJSONObject("params")?.optString("symbol")?.takeIf { it.isNotEmpty() }?.let { return it }
+    n.attrs.params.str("symbol")?.takeIf { it.isNotEmpty() }?.let { return it }
     for (c in n.children) findSymbol(c).takeIf { it.isNotEmpty() }?.let { return it }
     return ""
 }
@@ -3965,8 +4005,8 @@ private fun findSymbol(n: UNode): String {
 /** What a subtree is called (its accessibility label: an icon-only
  *  Label's title). */
 private fun findLabel(n: UNode): String {
-    val p = n.json.optJSONObject("params")
-    if (p != null && p.has("a11yLabel")) return p.optString("a11yLabel")
+    val p = n.attrs.params
+    if (p != null && p.has("a11yLabel")) return p.str("a11yLabel")
     for (c in n.children) findLabel(c).takeIf { it.isNotEmpty() }?.let { return it }
     return ""
 }
@@ -3980,8 +4020,8 @@ fun IsoRoot(root: UNode, events: IsoEvents = LocalIsoEvents.current) {
 
 @Composable
 private fun IsoRootContent(root: UNode) {
-    val presented = root.json.optString("k") == "stack" && root.json.optString("axis") == "z" &&
-        root.children.size > 1 && root.children.drop(1).all { it.json.optString("k") == "presentation" }
+    val presented = root.attrs.kind == "stack" && root.attrs.axis == "z" &&
+        root.children.size > 1 && root.children.drop(1).all { it.attrs.kind == "presentation" }
     val content = if (presented) root.children[0] else root
     SafeAreaScreen(content) { IsoNode(content, Modifier, boundedH = true) }
     if (presented) {
