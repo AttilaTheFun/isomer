@@ -99,6 +99,24 @@ drags of 0.6 of the screen at 400 points a second, alternating); it prints
 the bench host's results as `BENCH drag <json>`. `testDragHitches` measures
 the same drags with `XCTHitchMetric` where the OS has it.
 
+On the web the same pair is Isomer's against a page of plain DOM and script
+(no framework): `drag_cards/isomer:drag_cards_web` (DragCards.swift under
+the DOM renderer) and `drag_cards/plain_dom`, the same screen written by
+hand as a tuned page moves things (the drag's values written once a frame
+as transforms and opacities, on elements with `will-change`).
+`@isomer//tools/testing/drag_bench` serves each page, opens it in headless
+Chrome with the CPU slowed to a phone's, drags it back and forth through
+Chrome's own input pipeline (twenty swipes of 600 ms, 300 px, alternating)
+and reports the frames' intervals, the main thread's work per frame that
+moved something (script, style, layout), long tasks and, for Isomer, how
+each patch applied (`window.__isoPatchStats`):
+
+    bazel build -c opt //drag_cards/isomer:drag_cards_web_site
+    bazel run @isomer//tools/testing/drag_bench -- --chrome <chrome> --throttle 4 \
+        --site isomer=<the site's folder>?renderer=dom --site plain=$PWD/drag_cards/plain_dom
+
+docs/host_updates.md ("Web measured") has the results.
+
 The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
 Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 
@@ -109,7 +127,7 @@ Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 | `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `flutter`, `kotlin_multiplatform` (each non-Bazel app's README says how it builds) |
 | `valdi/` | Valdi's two apps, one Valdi workspace (its own Bazel module), and their native module |
 | `tap_counter/isomer/<platform>/…` | Isomer's earlier counter cells: compiled, wasm, JavaScriptCore, Metal, native, desktop |
-| `drag_cards/isomer/`, `drag_cards/native_compose/` | the drag repro, Isomer's and plain Compose's (Android), and on the iPhone Isomer's tree head and Apple's SwiftUI (`drag_cards/isomer/apple/`) |
+| `drag_cards/isomer/`, `drag_cards/native_compose/`, `drag_cards/plain_dom/` | the drag repro, Isomer's (Android and the web), plain Compose's (Android) and plain DOM's (the web), and on the iPhone Isomer's tree head and Apple's SwiftUI (`drag_cards/isomer/apple/`) |
 | `contacts/data/` | the canned database |
 | `host/` | the native bench host every app links |
 | `harness/` | the earlier harnesses (Jetpack Macrobenchmark, XCUITest) and the iOS in-app signposts |

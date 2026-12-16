@@ -1,0 +1,8 @@
+# The drag repro as a page of plain DOM and script, no framework: what the
+# web build of //drag_cards/isomer is measured against (benchmarks/README.md,
+# "Drag"). Served as it is.
+filegroup(
+    name = "site",
+    srcs = ["index.html"],
+    visibility = ["//visibility:public"],
+)

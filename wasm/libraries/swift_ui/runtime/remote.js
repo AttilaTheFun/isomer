@@ -70,7 +70,7 @@ export function connectIsomer({
   socket.addEventListener("message", (event) => {
     const message = readServerMessage(event.data);
     if (message.patch) {
-      retained = applyPatch(retained, message.patch);
+      retained = applyPatch(retained, message.patch, reactTree.layers);
       // A frame an animation frame: patches that arrive together draw once.
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; reactTree.render(retained, false); });
     } else if (message.command) {

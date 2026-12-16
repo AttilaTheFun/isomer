@@ -109,6 +109,23 @@ export function gradientCSS(n) {
   }
 }
 
+// A node's visual transforms (`.offset`, `.rotationEffect`, `.scaleEffect`):
+// per-frame values from the guest's animator, as one CSS transform about the
+// element's centre (the default transform-origin, SwiftUI's default anchor;
+// the wire carries no other). Translated last, as SwiftUI and Compose's
+// graphicsLayer do: the offset in the parent's space, the turn and the scale
+// about the view's own centre. A compositor-only property: changing it lays
+// nothing out (docs/host_updates.md, "Web now"). `undefined` for none.
+export function layerTransform(n) {
+  const rotation = n.params && n.params.rotation != null ? Number(n.params.rotation) || 0 : 0;
+  if (n.offsetX == null && n.offsetY == null && n.scale == null && !rotation) return undefined;
+  let out = "";
+  if (n.offsetX != null || n.offsetY != null) out = `translate(${n.offsetX || 0}px, ${n.offsetY || 0}px)`;
+  if (rotation) out += `${out ? " " : ""}rotate(${rotation}rad)`;
+  if (n.scale != null) out += `${out ? " " : ""}scale(${n.scale})`;
+  return out;
+}
+
 export function baseStyle(n, ctx) {
   const s = { boxSizing: "border-box" };
   if (n.padding) {
@@ -147,14 +164,8 @@ export function baseStyle(n, ctx) {
     s.boxShadow = [hairline, s.boxShadow || (dark ? "0 1px 6px rgba(0,0,0,0.25)" : "0 1px 6px rgba(0,0,0,0.08)")].join(",");
   }
   if (n.tap) s.cursor = "pointer";
-  // Visual transforms (.offset / .scaleEffect): per-frame values from the
-  // guest's animator, applied as a CSS transform about the center.
-  if (n.offsetX != null || n.offsetY != null || n.scale != null) {
-    const parts = [];
-    if (n.offsetX != null || n.offsetY != null) parts.push(`translate(${n.offsetX || 0}px, ${n.offsetY || 0}px)`);
-    if (n.scale != null) parts.push(`scale(${n.scale})`);
-    s.transform = parts.join(" ");
-  }
+  const transform = layerTransform(n);
+  if (transform !== undefined) s.transform = transform;
   if (n.drag) s.touchAction = "none";
   return s;
 }

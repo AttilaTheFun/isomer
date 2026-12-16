@@ -110,8 +110,8 @@ swift.toolchain(
 # (swift-6.4.2-RELEASE_<platform>-i18n.artifactbundle.tar.gz, with their
 # sha256 from the release's notes).
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "73a5efe69b757996dfe38cbd25ede39cd56756aadbe91f2d7b750535177bb5a5",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "3ceb80225826593e763cd1d3c52b258b7856ff18ebfc8b0aef2a506d9d9bae6b",
 )
 # The wasi-threads SDK beside it (wasm32-unknown-wasip1-threads): what a
 # reactor built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` compiles
@@ -122,17 +122,17 @@ swift.wasm_sdk(
 # libc++abi and libunwind with threads and WebAssembly exceptions, and its
 # toolset's shared, imported and exported memory; from isomer-6.4.2.5,
 # emulated signals and CxxStdlib, the C++ standard library's Swift overlay.
-# Every bundle is isomer-6.4.2.7's (README, "Isomer's Swift SDKs isomer-6.4.2.7").
+# Every bundle is isomer-6.4.2.8's (README, "Isomer's Swift SDKs isomer-6.4.2.8").
 # Plain: no ICU. Its programs run on WasmKit's WASI Threads (0.33's
 # threaded reactors, set aside from 0.41 until this SDK).
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "37fc3ce8a551e5fc18aac5dc0c29056bbfa6eb317937105bb339b6cb7669f0b8",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "733907cf5dea1998b7217dda628e1892995aa164c6ee8eff31f15d4ac75002e0",
 )
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "20bdadfe6a6c9c888126ce03e82a60dfe1ec6acce88585c6285fc38a12dca074",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "f9479835131b96300fc22450489473747577e0a05a188026316819069a77305f",
 )
 use_repo(
     swift,

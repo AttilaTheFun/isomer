@@ -114,7 +114,7 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
     iso_hot: {
       render_tree(ptr, len) {
         const bytes = new Uint8Array(memory.buffer, ptr, len).slice();
-        retainedTree = applyPatch(retainedTree, bytes);
+        retainedTree = applyPatch(retainedTree, bytes, renderer.layers);
         renderer.render(retainedTree);
       },
       log(ptr, len) {

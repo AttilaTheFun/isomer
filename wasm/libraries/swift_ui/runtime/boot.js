@@ -12,7 +12,7 @@ import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
 import { createDOMTreeRenderer } from "./dom_renderer.js";
-import { applyPatch } from "./flat_tree.js";
+import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
@@ -119,6 +119,19 @@ export async function boot({
     configurable: true,
     get: () => (retainedTree === null ? undefined : JSON.stringify(retainedTree)),
   });
+  // How the patches so far were applied and how many nodes the DOM
+  // renderer rendered for them (docs/host_updates.md): a benchmark's or a
+  // test's reading.
+  Object.defineProperty(window, "__isoPatchStats", {
+    configurable: true,
+    get: () => ({ ...patchStats, nodes: reactTree ? reactTree.stats.nodes : 0, frameMs, hostMs }),
+  });
+  // Milliseconds in the runtime's frames (the Swift render, its patch and
+  // the host's applying of it) and in the host's part alone (the patch
+  // applied and the tree rendered; a commit the DOM core makes later
+  // isn't counted).
+  let frameMs = 0;
+  let hostMs = 0;
   let treeContainer = null;
   let mapSurface = null;
   let metalViews = null;
@@ -392,7 +405,9 @@ export async function boot({
     if (renderFrame) return;
     renderFrame = requestAnimationFrame(() => {
       renderFrame = 0;
+      const start = performance.now();
       bridge.isoRender();
+      frameMs += performance.now() - start;
     });
   }
 
@@ -586,13 +601,21 @@ export async function boot({
       if (typeof window.isoPlatformCommand === "function") window.isoPlatformCommand(key, value);
     },
     epochMillis() { return Date.now(); },
-    registerImage(source, bytes) { registerImageBytes(source, bytes); },
+    registerImage(source, bytes) {
+      registerImageBytes(source, bytes);
+      // Nodes drawn by this source render again with its new bytes.
+      if (reactTree) reactTree.invalidate();
+    },
     renderTree(tree) {
       // Each buffer is a tree.proto `Patch` — the only wire format — applied in
       // arrival order to the retained plain-object tree the React interpreter
       // walks (the first patch after start is a full-tree op at "n").
-      retainedTree = applyPatch(retainedTree, tree);
+      // An op that only moves or fades a node is written to its element
+      // here (the renderer's layers), and an unchanged tree renders nothing.
+      const start = performance.now();
+      retainedTree = applyPatch(retainedTree, tree, reactTree ? reactTree.layers : null);
       reactTree.render(retainedTree, renderingInGesture);
+      hostMs += performance.now() - start;
       // A mounted map redraws with every tree frame (camera moves arrive as
       // new frames; tile completions schedule one through the image drain).
       if (mapSurface && mapSurface.el) mapSurface.draw();

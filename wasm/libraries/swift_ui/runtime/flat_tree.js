@@ -220,14 +220,90 @@ function patchOp(buf, [from, to]) {
   return op;
 }
 
+// What an attributes op changes of its node's own attributes (its children
+// aside): nothing ("same"), only what the host draws in the compositor
+// ("layer": the visual transforms and the opacity), or anything else
+// ("other").
+const LAYER_FIELDS = new Set(["offsetX", "offsetY", "scale", "opacity"]);
+
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  for (const key in a) if (!sameValue(a[key], b[key])) return false;
+  for (const key in b) if (!(key in a)) return false;
+  return true;
+}
+
+function ownChange(old, next) {
+  let layer = false;
+  for (const key in old) {
+    if (key === "ch" || key in next) continue;
+    if (key === "params" ? !onlyRotation(old.params, undefined) : !LAYER_FIELDS.has(key)) return "other";
+    layer = true;
+  }
+  for (const key in next) {
+    if (key === "ch") continue;
+    const a = old[key], b = next[key];
+    if (key === "params") {
+      if (sameValue(a, b)) continue;
+      if (!onlyRotation(a, b)) return "other";
+      layer = true;
+    } else if (!sameValue(a, b)) {
+      if (!LAYER_FIELDS.has(key)) return "other";
+      layer = true;
+    }
+  }
+  return layer ? "layer" : "same";
+}
+
+// Two params maps that differ in their "rotation" alone (`.rotationEffect`).
+function onlyRotation(a = {}, b = {}) {
+  for (const key in a) if (key !== "rotation" && a[key] !== b[key]) return false;
+  for (const key in b) if (key !== "rotation" && !(key in a)) return false;
+  return true;
+}
+
+// The retained node at a positional path, or null.
+function nodeAt(root, path) {
+  let node = root;
+  let at = path.indexOf(".");
+  while (node && at >= 0) {
+    const next = path.indexOf(".", at + 1);
+    const index = Number(next < 0 ? path.slice(at + 1) : path.slice(at + 1, next));
+    node = node.ch ? node.ch[index] : undefined;
+    at = next;
+  }
+  return node || null;
+}
+
+// How the ops of the patches so far were applied (docs/host_updates.md):
+// `same`, attributes equal to the node's (nothing done); `layer`, the
+// compositor's attributes written to the node's element in place; `other`,
+// the node and its path rebuilt. `window.__isoPatchStats` reads it.
+export const patchStats = { patches: 0, same: 0, layer: 0, other: 0 };
+
 // Apply a `Patch` (shared/wire/tree.proto, the ONLY wire format the reactor
 // ships) to the retained plain-object tree, returning the new root.
 // Copy-on-write: only nodes on each op's path are rebuilt, so unchanged
-// subtrees keep their object identity (React.memo-friendly). The first patch
-// after start is a single full-tree op at "n"; `retained` is null then.
-export function applyPatch(retained, bytes) {
+// subtrees keep their object identity (the renderer's memos skip them). The
+// first patch after start is a single full-tree op at "n"; `retained` is null
+// then.
+//
+// Two kinds of attributes op leave the tree's objects as they are, so the
+// root comes back the same and nothing renders: one whose attributes equal
+// the node's, and one that changes only what `layers` (the renderer's: see
+// createDOMTreeRenderer's `layers`) can write to the node's element itself,
+// the visual transforms and the opacity, which then go into the retained
+// node in place and onto its element's style.
+export function applyPatch(retained, bytes, layers = null) {
   const r = makeReader(bytes);
   let root = retained;
+  patchStats.patches += 1;
   while (!r.done()) {
     const [field, type] = r.tag();
     if (field !== 1 || type !== 2) { r.skip(type); continue; } // Patch.ops
@@ -235,9 +311,27 @@ export function applyPatch(retained, bytes) {
     if (op.path === null) continue;
     if (op.reorder || op.order.length) {
       root = reorderAt(root, op.path, op.order, op.inserts);
+      patchStats.other += 1;
       continue;
     }
     if (!op.node) continue;
+    if (op.attrsOnly && root) {
+      const target = nodeAt(root, op.path);
+      const change = target ? ownChange(target, op.node) : "other";
+      if (change === "same") { patchStats.same += 1; continue; }
+      if (change === "layer" && layers && layers.has(target)) {
+        for (const key of LAYER_FIELDS) {
+          if (op.node[key] !== undefined) target[key] = op.node[key];
+          else delete target[key];
+        }
+        if (op.node.params) target.params = op.node.params;
+        else delete target.params;
+        layers.write(target);
+        patchStats.layer += 1;
+        continue;
+      }
+    }
+    patchStats.other += 1;
     root = applyOp(root, op.path, op.node, op.attrsOnly);
   }
   // Non-null after the first (root) op; the empty box guards a degenerate
