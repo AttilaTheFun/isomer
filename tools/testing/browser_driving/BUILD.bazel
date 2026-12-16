@@ -10,6 +10,7 @@ swift_library(
     module_name = "BrowserDriving",
     visibility = [
         "//tools/testing/browser_check:__pkg__",
+        "//tools/testing/drag_bench:__pkg__",
         "//tools/wasm/serve:__pkg__",
         "//tools/wasm/wasi_run_browser:__pkg__",
     ],

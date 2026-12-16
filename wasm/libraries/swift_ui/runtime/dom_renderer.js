@@ -45,6 +45,7 @@ import {
   textSize,
   textWeight,
   baseStyle as styleBase,
+  layerTransform,
   fillCSS as styleFill,
   namedFillCSS as styleNamedFill,
 } from "./render_style.js";
@@ -471,6 +472,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // fingers since it began ("changed:m" / "ended:m"). A trackpad pinch
       // arrives as ctrl+wheel, and ends once it pauses.
       if (magnify) props.style = { ...(props.style || {}), touchAction: "none" };
+      // A mouse's drag moves the view, as SwiftUI's does: it doesn't select
+      // the text under it (a selection, pressed again, was dragged away by
+      // the browser instead: the next drag never reached the view). An inner
+      // `.textSelection(.enabled)` still says otherwise.
+      props.style = { ...(props.style || {}), WebkitUserSelect: "none", userSelect: "none" };
       const state = (el) => (el.__isoGesture ||= { points: new Map(), start: null, spread: null, zoom: 1, moved: { x: 0, y: 0 } });
       const centroid = (points) => {
         let x = 0, y = 0;
@@ -2082,6 +2088,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     currentDesktopColumn = { column, toggle, taken: false, node };
     const stack = columnRootStack(node);
     if (stack) desktopColumnStacks.set(stack, currentDesktopColumn);
+    // Found by its node, whenever it renders (renderChild).
+    currentDesktopColumn.rooted = !!stack;
     // The sidebar's lists are the sidebar's (as the split's first child is
     // when rendered in place).
     if (column === "sidebar") inSidebar++;
@@ -2136,6 +2144,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function paneHasNavStack(element) {
     let node = element;
     for (let depth = 0; node && depth < 6; depth++) {
+      // A child behind its memo: what it renders to.
+      if (node.type === NodeView) node = renderNodeView(node.props);
+      if (!node) break;
       const props = node.props || {};
       if (props["data-navstack"]) return true;
       const children = props.children;
@@ -3548,6 +3559,135 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // button of the automatic style there is the Mac's push button.
   let inListCell = false;
 
+  // What the render walk carries down besides the node (the module
+  // variables above and below), as a child saw it when its parent rendered:
+  // a child rendered later, on its own (NodeView), puts it back first.
+  function saveContext() {
+    return {
+      listStyle: currentListStyle, separators: currentListSeparators, minRow: currentListMinRowHeight,
+      sidebar: inSidebar, splitBack: currentSplitBack, column: currentDesktopColumn, depth: renderDepth,
+      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, presented: presentationDepth,
+      pill: pendingTabPill, page: pageKey,
+    };
+  }
+  function restoreContext(c) {
+    currentListStyle = c.listStyle; currentListSeparators = c.separators; currentListMinRowHeight = c.minRow;
+    inSidebar = c.sidebar; currentSplitBack = c.splitBack; currentDesktopColumn = c.column; renderDepth = c.depth;
+    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; presentationDepth = c.presented;
+    pendingTabPill = c.pill;
+  }
+  // Whether a child would render the same under either context. A split
+  // pane's Back and a taken desktop column are compared by what they are,
+  // not by their objects (made again each time their pane renders): a
+  // child rendered under one is drawn the same under the next.
+  function sameContext(a, b) {
+    return a.listStyle === b.listStyle && a.separators === b.separators && a.minRow === b.minRow
+      && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell
+      && a.capped === b.capped && a.presented === b.presented && a.page === b.page
+      && (a.sized === b.sized || (!!a.sized && !!b.sized && a.sized.w === b.sized.w && a.sized.h === b.sized.h))
+      && (a.column ? a.column.column : null) === (b.column ? b.column.column : null);
+  }
+
+  // One node of the tree behind a memo: a patch that leaves its node alone
+  // (the flat tree keeps the object, and every object under it, when
+  // nothing under it changed) skips it and its subtree, so a change renders
+  // the changed node and its path, never their siblings' subtrees.
+  function renderNodeView({ n, k, axis, ctx }) {
+    const saved = saveContext();
+    restoreContext(ctx);
+    try { return render(n, k, axis); }
+    finally { restoreContext(saved); }
+  }
+  const NodeView = R.memo(renderNodeView, (a, b) => a.n === b.n && a.k === b.k && a.axis === b.axis && sameContext(a.ctx, b.ctx));
+
+  // A child of the node being rendered, as an element: behind its memo;
+  // or rendered now, where the walk's order is what it reads: within the
+  // two levels under a tab view where its pill waits for a navigation stack
+  // to take it, and in a desktop column whose stack is taken by the first
+  // one the walk reaches (one with no stack in its first sixteen levels).
+  function renderChild(c, key, axis) {
+    const pill = pendingTabPill;
+    const column = currentDesktopColumn;
+    if ((pill && !pill.consumed && renderDepth + 1 - pill.depth <= 2) || (column && !column.taken && !column.rooted)) {
+      return render(c, key, axis);
+    }
+    return h(NodeView, { key, n: c, k: key, axis, ctx: saveContext() });
+  }
+
+  // The page the tree was last rendered for (its size, its appearance) and
+  // a generation bumped when something outside the tree that rendering reads
+  // changed (an image registered under a source): every node is rendered
+  // again when it differs.
+  let pageKey = "";
+  let generation = 0;
+  const currentPageKey = () => `${window.innerWidth}x${window.innerHeight}|${pageDark() ? 1 : 0}|${generation}`;
+
+  // How many nodes the renderer has rendered (`window.__isoPatchStats`).
+  const renderStats = { nodes: 0 };
+
+  // The compositor's attributes, written to a node's element in place
+  // (docs/host_updates.md, "Web now"): flat_tree's applyPatch hands an
+  // attributes op that changes only a node's transform and opacity to
+  // `layers`, which sets them on the element its node rendered to, so the
+  // frame is a style write on one element: no render, no diff, no layout.
+  const layerElements = new WeakMap();
+  const layerRefs = new WeakMap();
+  function hasLayer(n) {
+    return n.offsetX != null || n.offsetY != null || n.scale != null || n.opacity != null
+      || (n.params != null && (n.params.rotation != null || n.params.fx != null));
+  }
+  function layerRef(n) {
+    let ref = layerRefs.get(n);
+    if (!ref) {
+      let attached = null;
+      ref = (el) => {
+        if (el) { attached = el; layerElements.set(n, el); }
+        else if (attached) { if (layerElements.get(n) === attached) layerElements.delete(n); attached = null; }
+      };
+      layerRefs.set(n, ref);
+    }
+    return ref;
+  }
+  // A commit not yet made (a render scheduled, not yet run): its elements
+  // were made from the nodes as they were, and would put an older layer
+  // back over one written now, so until it lands an op goes the long way.
+  let commitPending = false;
+  function Committed({ children }) {
+    R.useLayoutEffect(() => { commitPending = false; });
+    return children;
+  }
+  // Elements being moved now, and when they last were: `will-change` keeps
+  // each on a compositor layer of its own while it moves (its content not
+  // painted again each frame), dropped once it has been still a while.
+  const moving = new Map();
+  let stillTimer = 0;
+  function sweepStill() {
+    stillTimer = 0;
+    const now = performance.now();
+    for (const [el, at] of moving) {
+      if (now - at < 200) continue;
+      el.style.willChange = "";
+      moving.delete(el);
+    }
+    if (moving.size) stillTimer = setTimeout(sweepStill, 200);
+  }
+  const layers = {
+    has(n) {
+      if (commitPending) return false;
+      const el = layerElements.get(n);
+      return !!el && el.isConnected;
+    },
+    write(n) {
+      const el = layerElements.get(n);
+      const transform = layerTransform(n);
+      el.style.transform = transform === undefined ? "" : transform;
+      el.style.opacity = n.opacity == null ? "" : String(n.opacity);
+      if (!moving.has(el)) el.style.willChange = "transform, opacity";
+      moving.set(el, performance.now());
+      if (!stillTimer) stillTimer = setTimeout(sweepStill, 200);
+    },
+  };
+
   // The fixed frame (`.frame(width:height:)`) directly around the node being
   // rendered, if any: which of its dimensions are set.
   let sizedByFrame = null;
@@ -3556,6 +3696,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   let widthCappedByParent = false;
   function render(n, key, parentAxis) {
     renderDepth += 1;
+    renderStats.nodes += 1;
     const presented = n.k === "presentation";
     if (presented) presentationDepth += 1;
     // A Form's row is a row as a List's is (`inListCell`).
@@ -3563,7 +3704,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const cellBefore = inListCell;
     if (formRow) inListCell = true;
     try {
-      return renderNode(n, key, parentAxis);
+      const element = renderNode(n, key, parentAxis);
+      // A box or a stack drawn as an element of its own, its transform and
+      // opacity exactly its node's: the element its layer is written to
+      // (`layers`). Not the root's wrapper, a `.position`ed view (its
+      // transform centres it too) or one whose element has a ref already.
+      if (element && (n.k === "box" || n.k === "stack") && key !== "root" && element.ref == null
+          && typeof element.type === "string" && hasLayer(n) && !(n.params && n.params.posX !== undefined)) {
+        const style = element.props.style;
+        if (style && style.transform === layerTransform(n) && style.opacity === n.opacity) element.ref = layerRef(n);
+      }
+      return element;
     } finally {
       renderDepth -= 1;
       if (presented) presentationDepth -= 1;
@@ -3814,7 +3965,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         sizedByFrame = n.k === "box" ? { w: n.width != null, h: n.height != null } : null;
         const cappedBefore = widthCappedByParent;
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
-        try { return render(c, childKey, childAxis); }
+        try { return renderChild(c, childKey, childAxis); }
         finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; if (isSplit && i === 0) inSidebar--; }
       });
     } finally {
@@ -4531,12 +4682,30 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
   }
 
+  let lastTree = null;
   return {
     // `now`: committed before this returns (layout effects included), as a
-    // reader's gesture needs; otherwise whenever React schedules it.
+    // reader's gesture needs; otherwise whenever the DOM core schedules it.
+    // The same tree as last time (a patch applied in place, or none) on the
+    // same page renders nothing (`now` still commits one scheduled before).
     render(tree, now = false) {
-      if (now) RD.flushSync(() => root.render(render(tree, "root", "v")));
-      else root.render(render(tree, "root", "v"));
+      const page = currentPageKey();
+      if (tree === lastTree && page === pageKey) {
+        if (now && commitPending) RD.flushSync();
+        return;
+      }
+      lastTree = tree;
+      pageKey = page;
+      commitPending = true;
+      const element = h(Committed, null, render(tree, "root", "v"));
+      if (now) RD.flushSync(() => root.render(element));
+      else root.render(element);
     },
+    // Something the nodes' rendering reads outside the tree changed (an
+    // image's bytes): the next render renders every node again.
+    invalidate() { generation += 1; },
+    // For flat_tree's applyPatch: the compositor's attributes in place.
+    layers,
+    stats: renderStats,
   };
 }
