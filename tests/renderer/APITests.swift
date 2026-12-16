@@ -725,6 +725,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkToolbarVisibility(mock)
     checkGeometryReaderPlacement(mock)
     checkPrincipalTitleView(mock)
+    checkPlacedBarItems(mock)
+    checkIconFontBarItem(mock)
     checkToolbarBackground(mock)
     checkNavigationLevelKeys(mock)
     checkPathInFrame(mock)
@@ -996,6 +998,110 @@ func checkPrincipalTitleView(_ previous: MockRenderer) {
     let drawn = HostFrame(drawing.lastTree!)
     expect(flatHasNavbar(drawn.root), "a root whose bar has only a principal view has a bar")
     expect(drawn.shows("Brand"), "and the principal view is in it")
+}
+
+// MARK: A bar item's offset, padding and colour
+
+/// A leading item moved in from where the bar puts it (`.offset` outside its
+/// button and inside it, `.padding` on its leading edge) and drawn white;
+/// trailing items left as the bar draws them, but for a padded, tinted symbol
+/// (a bordered button's own padding is its look, not the app's).
+struct PlacedBarItemScreen: View {
+    var body: some View {
+        NavigationStack {
+            List { Text("Row") }
+                .navigationTitle("Inbox")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {} label: {
+                            Text("\u{E900}").font(.custom("SomeIconFont", size: 20))
+                                .foregroundStyle(.white)
+                                .offset(x: 1)
+                        }
+                        .padding(.leading, 6)
+                        .offset(x: 2, y: -2)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Edit") {} }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {} label: {
+                            Image(systemName: "gear").foregroundStyle(Color(red: 1, green: 0, blue: 0, opacity: 0.5))
+                        }
+                        .padding(EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4.5))
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { Button {} label: { Image(systemName: "plus") } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") {}.buttonStyle(.borderedProminent) }
+                }
+        }
+    }
+}
+
+@MainActor
+func checkPlacedBarItems(_ previous: MockRenderer) {
+    Runtime.shared.installRootView { PlacedBarItemScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let stacks = flatNodes(lastFlatTree(previous)) { $0.kind == .hostview && $0.view == "navstack" }
+    expect(stacks.count == 1, "one stack (got \(stacks.count))")
+    guard let stack = stacks.first else { return }
+    func check(_ key: String, _ expected: String, _ what: String) {
+        let got = param(stack, key) ?? ""
+        expect(got == expected, "\(what) (\(key): \(got.debugDescription), not \(expected.debugDescription))")
+    }
+    check("leadingOffsets", "3,-2", "a bar item's `.offset`s, outside its button and inside it, move it")
+    check("leadingPaddings", "0,6,0,0", "a bar item's padding goes with it")
+    check("leadingColors", "1,1,1,1", "a bar item's label's colour goes with it")
+    check("trailingOffsets", "", "items with no `.offset` add nothing")
+    check("trailingPaddings", "\n1,2,3,4.5\n\n", "an item without padding has none in its place, nor has a bordered button for its own")
+    check("trailingColors", "\n1,0,0,0.5\n\n", "an item whose colour is automatic has none, a symbol's is its colour")
+
+    // The bar the core draws itself takes them back per item.
+    let styles = _BarItemStyle.parse(["leadingOffsets": "3,-2", "leadingPaddings": "0,6,0,0", "leadingColors": "1,1,1,1"],
+                                     side: "leading", count: 1)
+    expect(styles.count == 1 && styles[0].offset == CGSize(width: 3, height: -2)
+           && styles[0].padding == EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 0)
+           && styles[0].color.map { $0.red == 1 && $0.alpha == 1 } == true,
+           "a drawn bar reads an item's place and colour back")
+    let plain = _BarItemStyle.parse([:], side: "trailing", count: 2)
+    expect(plain.count == 2 && plain.allSatisfy { $0.offset == .zero && $0.padding == EdgeInsets() && $0.color == nil },
+           "and nothing for items without them")
+}
+
+// MARK: An icon font's glyph as a bar item
+
+/// An icon-only bar item: a private-use glyph in an icon font, in a stack.
+struct IconFontBarItemScreen: View {
+    var body: some View {
+        NavigationStack {
+            List { Text("Row") }
+                .navigationTitle("Inbox")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {} label: { Text("\u{E900}").font(.custom("SomeIconFont", size: 20)) }
+                            .accessibilityLabel("Back")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {} label: { Text("\u{E901}").font(.custom("SomeIconFont", size: 20)) }
+                    }
+                }
+        }
+    }
+}
+
+/// The glyph's font reaches the bar through the stack's params (they were
+/// once listed by hand there, and the fonts weren't among them).
+@MainActor
+func checkIconFontBarItem(_ previous: MockRenderer) {
+    Runtime.shared.installRootView { IconFontBarItemScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let stacks = flatNodes(lastFlatTree(previous)) { $0.kind == .hostview && $0.view == "navstack" }
+    expect(stacks.count == 1, "one stack (got \(stacks.count))")
+    guard let stack = stacks.first else { return }
+    expect(param(stack, "leading") == "\u{E900}" && param(stack, "trailingItems") == "\u{E901}",
+           "an icon-font item's title is its glyph (leading \(param(stack, "leading")?.unicodeScalars.map { String($0.value, radix: 16) } ?? []))")
+    expect(param(stack, "leadingFonts") == "SomeIconFont\t20.0" && param(stack, "trailingFonts") == "SomeIconFont\t20.0",
+           "an icon-font item's font reaches the stack's bar (leadingFonts \(param(stack, "leadingFonts")?.debugDescription ?? "none"), "
+           + "trailingFonts \(param(stack, "trailingFonts")?.debugDescription ?? "none"))")
+    expect(param(stack, "leadingLabels") == "Back", "and its accessibility label names it")
+    expect((param(stack, "leadingSymbols") ?? "") == "", "it isn't a symbol")
 }
 
 // MARK: toolbarBackground

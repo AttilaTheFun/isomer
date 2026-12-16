@@ -1257,6 +1257,25 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       : { ...button, width: 44, height: 44, minWidth: 44, padding: 0, borderRadius: 22, display: "inline-flex", alignItems: "center", justifyContent: "center" };
     const itemContent = (title, symbol) => (symbol && SYMBOLS[symbol]) ? symbolSVG(h, symbol, desktop ? 17 : 21, "currentColor", 600, { verticalAlign: "0" }) : title;
     const itemStyle = (symbol) => (symbol && SYMBOLS[symbol]) ? circle : button;
+    // Each item's place and colour (the stack's "leadingOffsets" "x,y",
+    // "leadingPaddings" "top,leading,bottom,trailing", "leadingColors"
+    // "r,g,b,a", and the trailing ones): its content's `.offset` moves it
+    // without moving the others, its padding widens its side of the bar's
+    // room, and its label's colour tints it.
+    const numbers = (key) => split(key).map((line) => line ? line.split(",").map(Number) : null);
+    const placeOf = (side) => {
+      const offsets = numbers(`${side}Offsets`), paddings = numbers(`${side}Paddings`), colors = numbers(`${side}Colors`);
+      const gap = desktop ? 1 : 2;
+      return (i) => {
+        const style = {};
+        const o = offsets[i], pad = paddings[i], c = colors[i];
+        if (o && o.length === 2) style.transform = `translate(${o[0]}px, ${o[1]}px)`;
+        if (pad && pad.length === 4) style.margin = `${pad[0]}px ${gap + pad[3]}px ${pad[2]}px ${gap + pad[1]}px`;
+        if (c && c.length === 4) style.color = `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3]})`;
+        return style;
+      };
+    };
+    const leadingPlace = placeOf("leading"), trailingPlace = placeOf("trailing");
     const trailingItem = (i, extra) => segments[i] && segments[i].length
       ? h(Segmented, {
           key: `t${i}`, options: segments[i], selected: segmentSelected[i] || 0, dark, compact: true,
@@ -1266,7 +1285,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           key: `t${i}`, className: "iso-bar-item",
           "aria-label": trailingLabels[i] || undefined,
           disabled: trailingDisabled[i] === "1",
-          style: { ...itemStyle(trailingSymbols[i]), ...(prominent[i] === "1" ? { fontWeight: 600 } : {}), ...(trailingDisabled[i] === "1" ? disabledItem : {}), ...(extra || {}) },
+          style: { ...itemStyle(trailingSymbols[i]), ...trailingPlace(i), ...(prominent[i] === "1" ? { fontWeight: 600 } : {}), ...(trailingDisabled[i] === "1" ? disabledItem : {}), ...(extra || {}) },
           onClick: () => sendEvent(n.edit, `trailingItem:${i}`),
         }, itemContent(trailing[i] || "", trailingSymbols[i]));
     // Symmetric side clusters keep the title centered.
@@ -1296,7 +1315,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         leading.map((title, i) => n.hiddenLeading && n.hiddenLeading.has(i) ? null : h("button", {
           key: `l${i}`, className: "iso-bar-item", "aria-label": leadingLabels[i] || undefined,
           disabled: leadingDisabled[i] === "1",
-          style: { ...itemStyle(leadingSymbols[i]), ...(leadingDisabled[i] === "1" ? disabledItem : {}) },
+          style: { ...itemStyle(leadingSymbols[i]), ...leadingPlace(i), ...(leadingDisabled[i] === "1" ? disabledItem : {}) },
           onClick: () => sendEvent(n.edit, `leading:${i}`),
         }, itemContent(title, leadingSymbols[i]))),
         leadingTitle
@@ -1590,6 +1609,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           prominent: p.prominent,
           leadingDisabled: p.leadingDisabled,
           trailingDisabled: p.trailingDisabled,
+          leadingOffsets: p.leadingOffsets,
+          trailingOffsets: p.trailingOffsets,
+          leadingPaddings: p.leadingPaddings,
+          trailingPaddings: p.trailingPaddings,
+          leadingColors: p.leadingColors,
+          trailingColors: p.trailingColors,
         },
       })));
     }

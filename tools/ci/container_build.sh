@@ -319,6 +319,9 @@ if has android; then
     # for Android and the web).
     run_tests --test_output=errors //isomer/tests/foundation_networking:networking_test //isomer/tests/cxx_interop:cxx_interop_test \
         //isomer/tests/android_app_attributes:android_app_attributes_test //isomer/tests/android_aar:android_aar_test \
+        //isomer/tests/android_app_attributes:android_app_permissions_test \
+        //isomer/tests/android_permissions:library_permissions_stay_out_test \
+        //isomer/tests/android_permissions:declared_permissions_test \
         //isomer/tests/swift6_app:swift6_app_test //isomer/tests/android_libcxx_shared:android_libcxx_shared_test \
         //isomer/tests/prebuilt_swift_library:prebuilt_swift_library_test \
         //isomer/tests/library_evolution:library_evolution_test \

@@ -15,9 +15,9 @@ builds against Apple's CoreLocation.
 `@isomer//:core_location` isn't in the SDK groups (`@isomer//:swift_ui`): an app
 that uses location depends on it. On Android the app also declares the
 permission it needs: `isomer_android_app(location = "fine")` (or `"coarse"`), or
-the entries in an embedding app's own manifest ("On Android", below). The build
-doesn't check this. Without it, location is `.restricted` on the device, and the
-log says once what to add.
+the entries in an embedding app's own manifest ("On Android", below), which
+`isomer_android_permissions_test` checks in the built APK. Without them,
+location is `.restricted` on the device, and the log says once what to add.
 
 ## What's there
 
@@ -134,9 +134,30 @@ The runtime installs its provider as it starts (`AndroidLocationHost`, over
 - **An existing app that embeds Isomer** declares the same in its own manifest,
   or, embedding an `isomer_android_aar`, gives the AAR the same `location`
   (and `location_background`): they go into the library's manifest, which a
-  Gradle host's build merges into its own. A Bazel `android_binary` doesn't
-  take a library's permissions, so there its own manifest declares them
-  (`isomer_android_library` has no `location` for that reason).
+  Gradle host's build merges into its own.
+- **An app that embeds `isomer_android_library` in a Bazel `android_binary`**
+  declares them in the binary's own manifest. rules_android (0.7.3) leaves a
+  library's `<uses-permission/>` out of the APK: it merges a library's
+  manifest only when the library sets `exports_manifest = 1`, and its
+  permissions only when the whole build also passes
+  `--merge_android_manifest_permissions`, so `isomer_android_library` has no
+  `location`. A test checks the APK for them instead:
+
+  ```starlark
+  load("@isomer_android//:defs.bzl", "isomer_android_permissions_test")
+
+  isomer_android_permissions_test(
+      name = "app_permissions_test",
+      apk = ":app",          # the android_binary, or its .apk
+      location = "fine",     # or "coarse"; location_background = True too
+  )
+  ```
+
+  It reads the manifest from the built APK with aapt2 and fails, naming what's
+  missing, unless the APK declares what `location` would have
+  `isomer_android_app` declare; it also fails if ACCESS_BACKGROUND_LOCATION is
+  there without `location_background = True`. `permissions` and
+  `forbidden_permissions` add others to look for or rule out.
 - **With neither permission declared,** location is `.restricted`, and the log
   says once what to add.
 - **Authorization** maps to Apple's:

@@ -659,7 +659,10 @@ swift_ffi → partial → full):
   one SwiftUI card, and `examples/isomer/web/example_partial_webgpu_web_application` for the canvas mount.
 * **Android** — the `Isomer(modifier)` composable for Compose host apps,
   `IsomerFragment`/`IsomerView` for classic Views; package your
-  Swift with `isomer_android_library`. Your own host views (the composables
+  Swift with `isomer_android_library`. The app's own manifest declares the
+  permissions (Bazel's merge leaves a library's out), and
+  `isomer_android_permissions_test` checks the built APK has them
+  (docs/core_location.md). Your own host views (the composables
   you register in `AppHostViews` for a `PlatformViewRepresentable`'s kind)
   show under both; under `IsomerView` each sits over its GL surface, and a
   `SurfaceView` among them (a map's, a video's) is ordered above it. See
