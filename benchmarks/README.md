@@ -63,6 +63,25 @@ Native with Hermes, its release variant and R8; Flutter `--release`
 release variant with R8 and a Release archive. ART compiles every
 app `speed` before it is measured, as the earlier matrix did.
 
+## Drag
+
+A drag's frames, Isomer against plain Jetpack Compose on Android
+(docs/host_updates.md says what Isomer's Compose host does with a frame):
+`drag_cards/isomer` (DragCards.swift under the Compose renderer) and
+`drag_cards/native_compose`, the same screen in Compose: a paged row of six
+cards, each a column of text, an icon, a shaped background and five buttons
+of a custom style, whose offset, scale and opacity follow one drag.
+
+    bazel build //drag_cards/isomer:drag_cards_android_apk //drag_cards/native_compose:drag_cards_native_apk
+
+On the phone (or a Waydroid lease), for each app: install it, start it,
+`dumpsys gfxinfo <package> reset`, drag it back and forth with
+`input swipe` (twenty swipes of 600 ms across the middle of the screen,
+alternating direction), then read `dumpsys gfxinfo <package>`: the frames,
+the janky share and the 50th and 90th percentiles. For Isomer,
+`setprop log.tag.IsoStats DEBUG` before it starts logs, per patch, how many
+nodes composed (`[iso-stats]` in logcat): a drag frame should compose none.
+
 The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
 Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 
@@ -73,6 +92,7 @@ Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 | `tap_counter/<framework>/`, `contacts/<framework>/` | each app, in `isomer`, `react_native`, `flutter`, `kotlin_multiplatform` (each non-Bazel app's README says how it builds) |
 | `valdi/` | Valdi's two apps, one Valdi workspace (its own Bazel module), and their native module |
 | `tap_counter/isomer/<platform>/…` | Isomer's earlier counter cells: compiled, wasm, JavaScriptCore, Metal, native, desktop |
+| `drag_cards/isomer/`, `drag_cards/native_compose/` | the drag repro, Isomer's and plain Compose's (Android) |
 | `contacts/data/` | the canned database |
 | `host/` | the native bench host every app links |
 | `harness/` | the earlier harnesses (Jetpack Macrobenchmark, XCUITest) and the iOS in-app signposts |
