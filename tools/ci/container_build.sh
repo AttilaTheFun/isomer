@@ -215,6 +215,14 @@ results=()
 # release one (AGENTS.md, Versions).
 swift "$root/tools/ci/bump_version.swift" --check
 results+=($?)
+# The benchmarks runner (//tools/bench in benchmarks/, a module of its own),
+# built so a change to it is compiled before it merges: bench-sign is the
+# only job that runs it, in a macOS VM. Its Bazel server is shut down after,
+# so it holds no memory beside the examples server for the rest of the job.
+if [ "$mode" != headful ]; then
+    (cd "$root/benchmarks" && bazel build //tools/bench; status=$?; bazel shutdown; exit $status)
+    results+=($?)
+fi
 # The mode setting (--@isomer//:mode, docs/modes.md) picks each platform
 # app of an isomer_application: each mode built above by its own name, the
 # setting checked here by analysis alone (a flag on the command line puts
