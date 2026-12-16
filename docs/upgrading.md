@@ -298,3 +298,9 @@ own changes, and this page gathers them.
   own back: from Android 12 the task's root activity goes to the background
   rather than finishing. `Isomer(onBackUnhandled = …)` runs instead, for an
   app that wants something else (docs/adoption_levels.md).
+- **Every Swift SDK bundle is isomer-6.4.2.8's:** move `swift.android_sdk`
+  and each `swift.wasm_sdk` you pinned to its URL and sha256 (README,
+  "Isomer's Swift SDKs"). Foundation gains `DateFormatter`,
+  `NumberFormatter` and a `Formatter` base class on Android and the web
+  (README, "Isomer's Swift SDKs isomer-6.4.2.8"); code that formats with
+  them builds unchanged there.

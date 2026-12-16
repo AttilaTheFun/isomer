@@ -952,8 +952,8 @@ If you build for Android:
 
 ```starlark
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "20bdadfe6a6c9c888126ce03e82a60dfe1ec6acce88585c6285fc38a12dca074",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "f9479835131b96300fc22450489473747577e0a05a188026316819069a77305f",
 )
 ```
 
@@ -961,8 +961,8 @@ If you build for the web:
 
 ```starlark
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "73a5efe69b757996dfe38cbd25ede39cd56756aadbe91f2d7b750535177bb5a5",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "3ceb80225826593e763cd1d3c52b258b7856ff18ebfc8b0aef2a506d9d9bae6b",
 )
 ```
 
@@ -974,13 +974,13 @@ and ICU (tens of megabytes of data, which `icu_locales` trims on the web):
 ```starlark
 # Android, formatting:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
-    sha256 = "1a401138d38029d32ad9fc860a4f634f8d5fb8e8a4d8fd713314ee5725977749",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "5e4a4838e30805b6f0b3915ae250c67c2313b155194d842cd6f35fa06ab30990",
 )
 # The web, formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
-    sha256 = "521d69a0bf0c34003242f0d684098e704b426951ed4887a5337abd93e60b9d21",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "5ea13d1146e846c43f1cb6ef64b531529f063f718a5fc44af1f7e6f75dcf5112",
 )
 ```
 
@@ -992,13 +992,13 @@ exceptions: Chrome or Edge 137+, Firefox 131+ or Safari 18.4+.
 ```starlark
 # The web, C++ exceptions:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
-    sha256 = "822738b2dd9183295e07f37b2436babb02791d03558cc3dbc3ac48383ce1da9d",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
+    sha256 = "3aa5df6c05d753dcd935e65ea58ff07dc276e5092d7e8c181bd15a735b53fb0b",
 )
 # The web, C++ exceptions and formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
-    sha256 = "5533c1359d88dfb31cf040ef4ef2d9d83b588688977b96d6769b4870961470d2",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
+    sha256 = "780510659e6d40469da64ad55664c140c6e18a7839768bff3dbb7d1244f9043f",
 )
 ```
 
@@ -1011,8 +1011,8 @@ and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "37fc3ce8a551e5fc18aac5dc0c29056bbfa6eb317937105bb339b6cb7669f0b8",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "733907cf5dea1998b7217dda628e1892995aa164c6ee8eff31f15d4ac75002e0",
 )
 ```
 
@@ -1140,6 +1140,15 @@ easy to miss:
   - swift_map's Apple example apps and XCFramework are the examples'
     (`examples/swift_map/…`), not `@isomer//swift_map/apple/applications`
     and `@isomer//swift_map/apple/xcframework`.
+- **Isomer's Swift SDKs isomer-6.4.2.8 (0.69): every bundle moves.** Move
+  `swift.android_sdk` and every `swift.wasm_sdk` to its lines (above). In
+  every SDK, Foundation has `DateFormatter` and `NumberFormatter` (over a new
+  `Formatter` base class, which `ISO8601DateFormatter` and
+  `RelativeDateTimeFormatter` now subclass): `dateFormat` patterns format and
+  parse alike in the plain and -i18n SDKs; in the -i18n ones a formatter
+  follows its locale (names, time zones, styles, number conventions), in the
+  plain ones en_US's (isomer_hermetic_toolchains' sdk/README.md,
+  "Formatters").
 - **Isomer's Swift SDKs isomer-6.4.2.7 (0.65): every bundle moves.** Move
   `swift.android_sdk` and every `swift.wasm_sdk` to its lines (above). In
   every SDK:
