@@ -592,11 +592,18 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
     Kotlin sources (dev.isomer.runtime: IsomerView / Isomer()
     composable / IsomerFragment / IsomerRuntime).
 
-    The app's own manifest declares the permissions: a library's
-    `<uses-permission/>` never reaches the binary in Bazel's merge.
+    The app's own manifest declares the permissions: rules_android's
+    android_binary leaves a library's `<uses-permission/>` out of the APK
+    (it merges them only from a library with `exports_manifest = 1`, and
+    only in a build with `--merge_android_manifest_permissions`, which
+    applies to every library), so this library declares none.
     Foundation's URLSession needs android.permission.INTERNET; with
     ACCESS_NETWORK_STATE too, a request made offline fails as
-    `notConnectedToInternet` rather than `cannotFindHost`.
+    `notConnectedToInternet` rather than `cannotFindHost`. CoreLocation
+    (@isomer//:core_location) needs ACCESS_FINE_LOCATION and/or
+    ACCESS_COARSE_LOCATION (docs/core_location.md); an
+    `isomer_android_permissions_test` on the app's APK checks they are
+    there.
 
     `libcxx` is the C++ runtime the app's library links: `"shared"` (the
     NDK's libc++_shared.so, which `<name>_native` carries), `"static"`, or
@@ -652,6 +659,96 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
             # Isomer's AndroidX, or the app's own (//android/maven).
             androidx,
         ] + _without(extra_deps, [androidx]),
+    )
+
+def _apk_permissions_test_impl(ctx):
+    apks = [f for f in ctx.files.apk if f.extension == "apk" and not f.basename.endswith("_unsigned.apk")]
+    if len(apks) != 1:
+        fail("apk = %s: an android_binary or its .apk, one signed APK (got %s)" % (ctx.attr.apk.label, [f.basename for f in apks]))
+    apk = apks[0]
+    aapt2 = ctx.file._aapt2
+    checker = ctx.attr._checker[DefaultInfo]
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(output = executable, target_file = ctx.executable._checker, is_executable = True)
+    return [
+        DefaultInfo(
+            executable = executable,
+            runfiles = ctx.runfiles(files = [apk, aapt2]).merge(checker.default_runfiles),
+        ),
+        # The checker's options (tools/android/apk_permissions), paths
+        # from the runfiles' root, where a test starts.
+        RunEnvironmentInfo(environment = {
+            "ISOMER_AAPT2": aapt2.short_path,
+            "ISOMER_APK": apk.short_path,
+            "ISOMER_FORBID": ",".join(ctx.attr.forbid),
+            "ISOMER_REQUIRE": ",".join(ctx.attr.require),
+        }),
+    ]
+
+_apk_permissions_test = rule(
+    implementation = _apk_permissions_test_impl,
+    test = True,
+    attrs = {
+        "apk": attr.label(allow_files = [".apk"], mandatory = True),
+        "forbid": attr.string_list(),
+        "require": attr.string_list(),
+        "_aapt2": attr.label(
+            default = Label("@android_build_tools//:aapt2"),
+            allow_single_file = True,
+            cfg = "target",
+        ),
+        "_checker": attr.label(
+            default = Label("@isomer//tools/android/apk_permissions:apk_permissions_check"),
+            executable = True,
+            cfg = "target",
+        ),
+    },
+)
+
+def isomer_android_permissions_test(
+        name,
+        apk,
+        location = None,
+        location_background = False,
+        permissions = [],
+        forbidden_permissions = [],
+        **kwargs):
+    """A test that a built APK's manifest declares the permissions its app
+    needs: what aapt2 reads from the APK itself, whatever merged it.
+
+    For an app that embeds Isomer (`isomer_android_library`) in an
+    `android_binary` of its own, whose manifest is its own to keep:
+    rules_android leaves a library's `<uses-permission/>` out of the
+    binary, so nothing else says when one the app's Swift needs is
+    missing, until the device refuses it.
+
+        isomer_android_permissions_test(
+            name = "app_permissions_test",
+            apk = ":app",                 # the android_binary, or its .apk
+            location = "fine",            # what CoreLocation needs
+        )
+
+    `location` and `location_background` are `isomer_android_app`'s: the
+    APK must declare what they would (`"fine"`: ACCESS_FINE_LOCATION and
+    ACCESS_COARSE_LOCATION; `"coarse"`: ACCESS_COARSE_LOCATION), and
+    ACCESS_BACKGROUND_LOCATION only with `location_background = True`.
+    `permissions` are further ones it must declare (full names, e.g.
+    "android.permission.INTERNET"), `forbidden_permissions` ones it must
+    not. Other arguments (`size`, `tags`, …) go to the test.
+    """
+    location_permissions = _location_permissions(location, location_background)
+    forbid = list(forbidden_permissions)
+    background = "android.permission.ACCESS_BACKGROUND_LOCATION"
+    if location and not location_background and background not in permissions + forbid:
+        forbid.append(background)
+    if not location_permissions and not permissions and not forbid:
+        fail("isomer_android_permissions_test %s: nothing to check (location, permissions or forbidden_permissions)" % name)
+    _apk_permissions_test(
+        name = name,
+        apk = apk,
+        require = location_permissions + [p for p in permissions if p not in location_permissions],
+        forbid = forbid,
+        **kwargs
     )
 
 def isomer_android_shared_library(name, deps, linkopts = [], testonly = False, visibility = None):

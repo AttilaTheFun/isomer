@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+
+# A built APK's manifest checked for the permissions an app needs, and for
+# those it must not ask for: what @isomer_android//:defs.bzl's
+# isomer_android_permissions_test runs.
+#   apk_permissions_check --aapt2 <aapt2> --apk <app.apk> \
+#       [--require <permission>]… [--forbid <permission>]…
+swift_binary(
+    name = "apk_permissions_check",
+    srcs = ["ApkPermissionsCheck.swift"],
+    module_name = "ApkPermissionsCheck",
+    visibility = ["//visibility:public"],
+    deps = ["@swift_argument_parser//:ArgumentParser"],
+)

@@ -1,0 +1,59 @@
+load("@isomer_android//:defs.bzl", "isomer_android_permissions_test")
+load("@rules_android//rules:rules.bzl", "android_binary", "android_library")
+
+# What reaches a built APK's manifest, checked from the APK itself
+# (isomer_android_permissions_test). An app that embeds Isomer
+# (isomer_android_library) in an android_binary of its own declares its
+# permissions in its own manifest: rules_android leaves a library's
+# <uses-permission/> out of the binary (unless the library exports its
+# manifest and the whole build passes --merge_android_manifest_permissions).
+# The library and the APKs are manual (a wildcard build leaves them out);
+# the tests build them.
+
+# A library whose manifest asks for location, as one embedding Isomer's
+# CoreLocation might.
+android_library(
+    name = "location_library",
+    srcs = ["library/java/dev/isomer/permissions/library/Library.java"],
+    custom_package = "dev.isomer.permissions.library",
+    manifest = "library/AndroidManifest.xml",
+    resource_files = ["library/res/values/strings.xml"],
+    tags = ["manual"],
+)
+
+# An app that leaves its permissions to the library: they aren't in its APK.
+android_binary(
+    name = "leaves_them_to_the_library",
+    custom_package = "dev.isomer.permissions.leaves",
+    manifest = "app/WithoutLocation.xml",
+    tags = ["manual"],
+    deps = [":location_library"],
+)
+
+isomer_android_permissions_test(
+    name = "library_permissions_stay_out_test",
+    size = "small",
+    apk = ":leaves_them_to_the_library",
+    forbidden_permissions = [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+    ],
+    permissions = ["android.permission.INTERNET"],
+)
+
+# An app that declares them itself, as an embedding app must.
+android_binary(
+    name = "declares_them",
+    custom_package = "dev.isomer.permissions.declares",
+    manifest = "app/WithLocation.xml",
+    tags = ["manual"],
+    deps = [":location_library"],
+)
+
+isomer_android_permissions_test(
+    name = "declared_permissions_test",
+    size = "small",
+    apk = ":declares_them",
+    location = "fine",
+    permissions = ["android.permission.INTERNET"],
+)
