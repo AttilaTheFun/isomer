@@ -74,8 +74,9 @@ lets through.
   as it starts, and the provider is made then, unless the app installed its own
   first. Each platform's goes through IsomerLocationHost (added with Android's provider),
   the interface its Kotlin or JavaScript implements.
-  - Android: `LocationManager`, or the fused provider where Play services are
-    there. The permission request goes through the hosting activity. An app's
+  - Android: `LocationManager`: its fused provider where Android has one
+    (`LocationManager.FUSED_PROVIDER`, API 31, no Play services), else GPS or
+    the network's. The permission request goes through the hosting activity. An app's
     manifest gets `ACCESS_FINE_LOCATION` and/or `ACCESS_COARSE_LOCATION` as the
     accuracy it asks for needs, never background location unless the app asks
     for it explicitly. (N17, phase 2.)
@@ -106,8 +107,9 @@ lets through.
 
 The runtime installs its provider as it starts (`AndroidLocationHost`, over
 `LocationManager`):
-- **Which provider:** the fused provider where Android has it (12 and later; no
-  Play services needed). Below that, GPS for an accuracy of 100 meters or finer
+- **Which provider:** the fused provider where Android has it
+  (`LocationManager.FUSED_PROVIDER`: Android 12, API 31, and later; not Play
+  services' `FusedLocationProviderClient`, so none are needed). Below that, GPS for an accuracy of 100 meters or finer
   when the fine permission is granted, else the network's.
 - **The permission:** declared in the app's manifest, and asked for through the
   hosting activity (a `ComponentActivity`) when the app calls

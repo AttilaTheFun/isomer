@@ -244,6 +244,16 @@ object HostServices {
     // or its full or family name ("Karla"; a family's Regular face first),
     // read from the font's own `name` table; failing those, by its file's
     // name with or without the extension. Matched without regard to case.
+    //
+    // An app that already ships its faces as res/font resources doesn't
+    // package them twice: [fontResolver] answers its own names first, and a
+    // name assets/fonts/ doesn't have is looked up in res/font by its resource
+    // name ("Karla-Regular" as karla_regular; API 26 and later).
+
+    /** The host's own fonts, asked before assets/fonts/: the typeface for a
+     *  `Font.custom` name (a PostScript name, as on Apple's platforms), or
+     *  null for one it doesn't have. Called on any thread. */
+    @Volatile var fontResolver: ((String) -> android.graphics.Typeface?)? = null
 
     /** Lowercased name → asset path, built once from assets/fonts/. */
     @Volatile private var fontIndex: Map<String, String>? = null
@@ -255,8 +265,9 @@ object HostServices {
      *  it bundles none by that name (the caller falls back to the system's). */
     fun bundledTypeface(name: String): android.graphics.Typeface? {
         if (name.isEmpty()) return null
+        fontResolver?.let { resolve -> resolve(name)?.let { return it } }
         val context = appContext ?: return null
-        val path = fontIndex(context)[name.lowercase()] ?: return null
+        val path = fontIndex(context)[name.lowercase()] ?: return resourceTypeface(context, name)
         bundledTypefaces[path]?.let { return it }
         val typeface = try {
             android.graphics.Typeface.createFromAsset(context.assets, path)
@@ -264,6 +275,26 @@ object HostServices {
             return null
         }
         return bundledTypefaces.putIfAbsent(path, typeface) ?: typeface
+    }
+
+    /** Typefaces from res/font so far, by resource name ("" for none). */
+    private val resourceTypefaces = ConcurrentHashMap<String, Any>()
+
+    /** The res/font resource `name` names, as Android names resources:
+     *  lowercased, anything but letters and digits an underscore. */
+    private fun resourceTypeface(context: Context, name: String): android.graphics.Typeface? {
+        val resource = name.lowercase().map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+        resourceTypefaces[resource]?.let { return it as? android.graphics.Typeface }
+        @Suppress("DiscouragedApi")
+        val id = context.resources.getIdentifier(resource, "font", context.packageName)
+        // Resources.getFont is API 26's; before it, res/font takes a resolver.
+        val typeface = if (id == 0 || android.os.Build.VERSION.SDK_INT < 26) null else try {
+            context.resources.getFont(id)
+        } catch (_: Exception) {
+            null
+        }
+        resourceTypefaces.putIfAbsent(resource, typeface ?: "")
+        return typeface
     }
 
     private fun fontIndex(context: Context): Map<String, String> {

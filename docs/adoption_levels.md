@@ -209,6 +209,24 @@ The SwiftUI the page shows is the app's scene: its `@main App`'s
 `WindowGroup` content. It is made once per process and kept while the page
 comes and goes.
 
+**Back and the background.** A system back goes to SwiftUI first: it pops the
+navigation stack or dismisses a sheet. A back SwiftUI doesn't take goes on to
+the host's own back handling, its `OnBackPressedDispatcher`'s other callbacks
+(a fragment's pop, a pushed screen's), and with none the activity's own. An
+app that wants something else passes `Isomer(onBackUnhandled = { … })`, which
+runs in its place. `Isomer()` draws the theme's background behind the tree;
+`Isomer(background = Color.Transparent)` shows what the host draws behind its
+screens instead (a colour or image its pages share). `Isomer(scene, …)` takes
+both too.
+
+**The host's fonts.** `Font.custom` finds the faces in the APK's
+`assets/fonts/` (`isomer_android_app(fonts = …)`) and, by resource name, in
+`res/font/` (`Font.custom("Karla-Regular", size: 17)` as `R.font.karla_regular`,
+API 26 and later). A host with its own naming sets
+`HostServices.fontResolver = { name -> /* a Typeface, or null */ }` before the
+first `Isomer()`; it is asked first, by the name the Swift gives (a PostScript
+name, as on Apple's platforms).
+
 Don't:
 - **Make a root per page.** Don't install a new root view in the page's
   `onCreateView` or `onResume` (a hosting controller made per Fragment, or a
@@ -217,8 +235,10 @@ Don't:
   as the app starts.
 - **Use `IsomerView` (or `IsomerFragment`) for a page that comes and goes.**
   It draws through a GL surface of its own, which the table above wasn't
-  measured with, and it showed surface host views differently in 0.66
-  (N22). Use a `ComposeView` with `Isomer()`.
+  measured with, and its scheme doesn't follow the system by itself (an
+  activity handling `uiMode` calls `IsomerRuntime.setColorScheme`). Use a
+  `ComposeView` with `Isomer()`. (Surface host views under it, N22, show
+  as under `Isomer()` since 0.68, #461.)
 - **Give the container a new id each time the activity is made**
   (`View.generateViewId()` in `onCreate`). After a rotation Android restores
   the Fragment into the container it had, and finds nothing.

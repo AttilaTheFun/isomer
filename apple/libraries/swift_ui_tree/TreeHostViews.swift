@@ -6,24 +6,146 @@ import AVKit
 import SwiftUI
 import WebKit
 
-/// `WebView(url:)` (host view "webview", its URL the node's value): a
-/// WKWebView, as AppleWebView.swift's.
+/// `WebView(url:)` and `WebView(_ page:)` (host view "webview", its URL the
+/// node's value): a WKWebView, as AppleWebView.swift's. A page's view
+/// (params `page` "1") numbers its loads (`load`, `html`) and commands
+/// (`command`), done here as the other hosts do them, and gets the web
+/// view's state back as its value (android's IsomerPageWebView.kt has the
+/// whole protocol).
+struct TreeWebViewRequest {
+    var url: String
+    var page: Bool
+    var load: String?
+    var html: String?
+    var command: String?
+}
+
+@MainActor
+final class TreeWebViewHost: NSObject, WKNavigationDelegate {
+    let webView = WKWebView()
+    var report: (String) -> Void = { _ in }
+    /// A page's: the load number done and the command seen (nil until the
+    /// first update); a plain view's: the URL it loaded.
+    private var load: String?
+    private var command: String?
+    private var loaded: String?
+    private var reporting = false
+    private var observations: [NSKeyValueObservation] = []
+
+    override init() {
+        super.init()
+        webView.navigationDelegate = self
+        observations = [
+            webView.observe(\.title) { [weak self] web, _ in
+                MainActor.assumeIsolated { self?.send(["title": web.title ?? "", "history": self?.history() ?? [:]]) }
+            },
+            webView.observe(\.estimatedProgress) { [weak self] web, _ in
+                MainActor.assumeIsolated { self?.send(["progress": web.estimatedProgress]) }
+            },
+        ]
+    }
+
+    func update(_ request: TreeWebViewRequest) {
+        guard request.page else {
+            reporting = false
+            if !request.url.isEmpty, request.url != loaded, let url = URL(string: request.url) {
+                loaded = request.url
+                webView.load(URLRequest(url: url))
+            }
+            return
+        }
+        reporting = true
+        let number = request.load ?? "0"
+        if number != load {
+            load = number
+            if let html = request.html {
+                webView.loadHTMLString(html, baseURL: URL(string: request.url))
+            } else if !request.url.isEmpty, let url = URL(string: request.url) {
+                webView.load(URLRequest(url: url))
+            }
+        }
+        let next = request.command ?? ""
+        if next != command {
+            let first = command == nil
+            command = next
+            if !first, let colon = next.firstIndex(of: ":") { perform(String(next[next.index(after: colon)...])) }
+        }
+    }
+
+    private func perform(_ verb: String) {
+        switch verb {
+        case "reload": webView.reload()
+        case "reloadFromOrigin": webView.reloadFromOrigin()
+        case "stop": webView.stopLoading()
+        default:
+            guard verb.hasPrefix("go:"), let steps = Int(verb.dropFirst(3)), steps != 0 else { return }
+            let list = webView.backForwardList
+            if let item = list.item(at: steps) { webView.go(to: item) }
+        }
+    }
+
+    private func send(_ fields: [String: Any]) {
+        guard reporting, let data = try? JSONSerialization.data(withJSONObject: fields),
+              let text = String(data: data, encoding: .utf8) else { return }
+        report(text)
+    }
+
+    private func history() -> [String: Any] {
+        let list = webView.backForwardList
+        let current = list.currentItem.map { [$0] } ?? []
+        let items = (list.backList + current + list.forwardList).map {
+            ["url": $0.url.absoluteString, "initialURL": $0.initialURL.absoluteString, "title": $0.title ?? ""]
+        }
+        return ["items": items, "index": current.isEmpty ? -1 : list.backList.count]
+    }
+
+    private func url() -> String { webView.url?.absoluteString ?? "" }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        send(["event": "start", "url": url()])
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        send(["event": "redirect", "url": url()])
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        send(["event": "commit", "url": url(), "history": history()])
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        send(["event": "finish", "url": url(), "title": webView.title ?? "", "history": history()])
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        send(["event": "fail", "error": error.localizedDescription])
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        send(["event": "fail", "error": error.localizedDescription])
+    }
+}
+
 #if os(iOS) || os(tvOS) || os(visionOS)
 struct TreeWebView: UIViewRepresentable {
-    let url: URL?
-    func makeUIView(context: Context) -> WKWebView { WKWebView() }
+    let request: TreeWebViewRequest
+    let report: (String) -> Void
+    func makeCoordinator() -> TreeWebViewHost { TreeWebViewHost() }
+    func makeUIView(context: Context) -> WKWebView { context.coordinator.webView }
     func updateUIView(_ webView: WKWebView, context: Context) {
-        guard let url, webView.url != url else { return }
-        webView.load(URLRequest(url: url))
+        context.coordinator.report = report
+        context.coordinator.update(request)
     }
 }
 #elseif os(macOS)
 struct TreeWebView: NSViewRepresentable {
-    let url: URL?
-    func makeNSView(context: Context) -> WKWebView { WKWebView() }
+    let request: TreeWebViewRequest
+    let report: (String) -> Void
+    func makeCoordinator() -> TreeWebViewHost { TreeWebViewHost() }
+    func makeNSView(context: Context) -> WKWebView { context.coordinator.webView }
     func updateNSView(_ webView: WKWebView, context: Context) {
-        guard let url, webView.url != url else { return }
-        webView.load(URLRequest(url: url))
+        context.coordinator.report = report
+        context.coordinator.update(request)
     }
 }
 #endif

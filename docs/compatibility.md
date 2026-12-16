@@ -49,13 +49,21 @@ What these bring with them:
   (Swift/C++ interop on Android), all three open upstream. A root that
   carries a rules_swift fork of its own merges those three into it, or adds what its fork has to this one:
   Isomer moves to a plain rules_swift release once one has them all.
+- **No web or Apple tooling for an app that builds neither.** An Android app's
+  graph (isomer and isomer_android, its AndroidX its own) has no
+  aspect_rules_js, aspect_rules_ts, rules_nodejs or rules_xcodeproj: isomer
+  asks for them as dev dependencies only. rules_python is there at 1.8.0,
+  asked for by protobuf 34, rules_android and rules_swift_package_manager,
+  not by isomer; rules_jvm_external at 6.9 (protobuf's and rules_android's),
+  and 7.1 only with isomer_android_maven (below). `bazel mod explain <module>`
+  in the root says which module asks for one.
 
 ## isomer_android
 
 | Module | Version | Why |
 | --- | --- | --- |
 | rules_android | 0.7.3 | `android_binary` and the rest of Isomer's Android macros, whose APKs are tested with it. 0.7 is the floor: a root holding an older one is not supported (CI's SDK smoke test holds 0.7.3 at the root) |
-| rules_kotlin | 2.2.2 | the Kotlin runtime and the activities Isomer's macros make; Isomer's Compose compiler plugin (2.2.21) matches its kotlinc |
+| rules_kotlin | 2.2.2 | the Kotlin runtime and the activities Isomer's macros make; Isomer's Compose compiler plugin (2.2.21) matches its kotlinc, so a root holding rules_kotlin lower fails at the plugin |
 | rules_java | 9.3.0 | rules_android's Java actions, with its `toolchains` extension |
 | hermetic_android_toolchains | 0.5.0.isomer.3 | the NDK's C toolchains the Android Swift toolchain links through; .isomer.2's runs on Linux hosts of any CPU (and carried its own copy of rules_android's helper, for roots on 0.6, which the next version drops: keith/hermetic_android_toolchains#116); .isomer.3's fetches the SDK (142 MB) only for an Android target |
 
