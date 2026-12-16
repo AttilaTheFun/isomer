@@ -473,6 +473,12 @@ if has apple; then
              $(files //isomer/apple/storybook_macos_application); do
         case "$f" in *.ipa | *.zip) cp "$exec_root/$f" "$platforms_out/" ;; esac
     done
+    # The Isomer module in apps at its declared minimum (iOS 16 and macOS 13
+    # in Package.swift): API newer than that, used without an availability,
+    # fails here, not in an app below the minimum of the Storybook.
+    bazel build --ios_multi_cpus=sim_arm64 //isomer/apple/minimum_os_application:minimum_os_ios_application \
+        //isomer/apple/minimum_os_application:minimum_os_macos_application
+    results+=($?)
     # The same apps with their drivers built in (--@isomer//drive:headful),
     # for the Storybook tests run headful (tools/ci/hosted_headful_test.sh).
     headful=(--@isomer//drive:headful)
