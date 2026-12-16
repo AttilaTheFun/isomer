@@ -76,6 +76,22 @@ func propagateBackgroundCornerRadius(_ node: RenderNode, _ radius: CGFloat) {
     }
 }
 
+/// `.contentShape`'s shape on the view's tap: the first node with a tap
+/// down its single-child wrappers (`Button { }.contentShape(Circle())`), or
+/// the view itself, for a tap above it to find (TreeEncoder's
+/// `contentShape(under:)`: the shape set on a button's label).
+func markContentShape(_ node: RenderNode, _ shape: String) {
+    var current: RenderNode? = node
+    while let n = current {
+        if n.tapAction != nil {
+            n.contentShape = shape
+            return
+        }
+        current = n.children.count == 1 ? n.children.first : nil
+    }
+    node.contentShape = shape
+}
+
 /// A clip wrapper (`.cornerRadius`/`.clipShape`/`.clipped`) lays out exactly
 /// like its content: when the wrapped child (through box wrappers) carries a
 /// fixed `.frame`, the wrapper adopts it. Element-styled hosts (the React
@@ -899,14 +915,25 @@ extension View {
         lineLimit(1 ... max(1, limit.upperBound))
     }
 
-    /// Parity no-op: on the reimplementation every view's full layout
-    /// bounds are already hit-testable (DOM elements and the runtime's
-    /// rect-based tap regions don't distinguish transparent pixels), which
-    /// is exactly what `.contentShape(Rectangle())` requests. Provided so
-    /// shared SwiftUI source compiles unchanged; non-rectangular content
-    /// shapes are approximated by their bounds.
+    /// Where a tap lands and its press shows. Every view's full layout bounds
+    /// are already hit-testable on the reimplementation (DOM elements and
+    /// the runtime's rect-based tap regions don't distinguish transparent
+    /// pixels), which is what `.contentShape(Rectangle())` asks for. A
+    /// rounded rectangle, a capsule or a circle goes to the view's tap
+    /// (param "contentShape"): Android bounds a button's ripple and its taps
+    /// by it. An app's own shape is taken as its bounds.
     nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View {
-        self
+        let value: String?
+        switch shape.shapeKind {
+        case .roundedRectangle(let radius): value = "rr:\(Double(radius))"
+        case .capsule: value = "capsule"
+        case .circle: value = "circle"
+        default: value = nil
+        }
+        return _ModifiedView(child: self, descend: "contentshape", pure: true) { inner, _ in
+            if let value { markContentShape(inner, value) }
+            return inner
+        }
     }
 
     /// Fixes the view at its ideal size on the given axes, whatever its

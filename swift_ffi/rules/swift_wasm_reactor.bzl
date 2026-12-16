@@ -23,7 +23,7 @@ WASM_LINKOPTS = [
 # automatically to a curated `exports` list so a consumer cannot strip the
 # staging allocator or box drains by accident (the failure is silent: staged
 # buffers alloc nothing and completions arrive empty). `--export-if-defined`
-# because a module that never uses Lazy still links.
+# because a module that hands no closure out still links.
 _FIXED_RUNTIME_EXPORTS = [
     "_initialize",
     "swift_ffi_alloc",
@@ -31,8 +31,8 @@ _FIXED_RUNTIME_EXPORTS = [
     "swift_ffi_string_len",
     "swift_ffi_string_copy",
     "swift_ffi_string_release",
-    "swift_ffi_lazy_get",
-    "swift_ffi_lazy_release",
+    "swift_ffi_closure_call",
+    "swift_ffi_closure_release",
     "swift_ffi_task_run",
     "swift_ffi_async_resume",
 ]
@@ -97,7 +97,7 @@ def swift_wasm_reactor(
     garbage-collected (the dev shape — symbol names aren't enumerable at
     analysis time). Pass `exports = [...]` for a PRODUCTION reactor instead:
     the module links with `--gc-sections` and exports exactly your list plus
-    the fixed runtime entries (`swift_ffi_alloc`, the string/Lazy boxes,
+    the fixed runtime entries (`swift_ffi_alloc`, the string boxes, closure handles,
     `_initialize`, `swift_ffi_task_run`), which are appended automatically.
     List every symbol a host calls: your `swift_ffi_[<ns>_]<function>` and
     `..._<Proto>_invoke`/`_release` entries, and — if the host injects

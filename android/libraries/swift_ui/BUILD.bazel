@@ -170,6 +170,22 @@ swift_library(
     ],
 )
 
+# IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
+# (shared/isomer_map_kit), a module of its own that the Isomer module
+# doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["//shared/isomer_map_kit:srcs"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMapKit",
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [
+        ":isomer",
+        ":swift_ui",
+    ],
+)
+
 # The reusable Android runtime host (dev.isomer.runtime): the JNI host
 # implementation, the GL surface view, the Compose interpreter, and the
 # Level 3 embedding surfaces (Isomer() composable, IsomerFragment,

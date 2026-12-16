@@ -64,6 +64,21 @@ swift_library(
     deps = [":hot_swift_ui"],
 )
 
+# IsomerMapKit against the slim SwiftUI and its Isomer module: Isomer's map
+# view (shared/isomer_map_kit), a module of its own that the Isomer module
+# doesn't re-export, for a page that shows a map (`import IsomerMapKit`).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["//shared/isomer_map_kit:srcs"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMapKit",
+    deps = [
+        ":hot_swift_ui",
+        ":isomer",
+    ],
+)
+
 swift_library(
     name = "hot_swift_ui",
     package_name = "isomer",

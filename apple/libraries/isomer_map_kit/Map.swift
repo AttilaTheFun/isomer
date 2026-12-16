@@ -1,9 +1,9 @@
-// The SwiftUI Map view on Apple platforms, backed by SwiftMap
-// (//swift_map in this repository): a Metal-rendered OpenStreetMap with
-// a two-way camera binding, in the spirit of MapKit-for-SwiftUI. Declared
-// in IsomerBridge (which app code imports on every platform); the
-// reimplementation platforms declare the same API in their SwiftUI module
-// (shared/swift_ui_core/MapSupport.swift).
+// The IsomerMapKit module's map view on Apple platforms, backed by
+// SwiftMap (//swift_map in this repository): a Metal-rendered OpenStreetMap
+// with a two-way camera binding, in the spirit of MapKit-for-SwiftUI. It is
+// Isomer's, not MapKit's, so it is a module of its own, which the Isomer
+// module doesn't re-export (an app imports IsomerMapKit). Off Apple the
+// same API is shared/isomer_map_kit/Map.swift, over Isomer's SwiftUI.
 
 #if canImport(SwiftMap)
 import SwiftMap

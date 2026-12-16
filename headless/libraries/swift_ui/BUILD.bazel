@@ -66,6 +66,20 @@ swift_library(
     ],
 )
 
+# IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
+# (shared/isomer_map_kit), a module of its own that the Isomer module
+# doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["//shared/isomer_map_kit:srcs"],
+    module_name = "IsomerMapKit",
+    deps = [
+        ":isomer",
+        ":swift_ui",
+    ],
+)
+
 one_configuration(
     name = "photos_ui",
     actual = "@swiftpkg_isomer//:PhotosUI",

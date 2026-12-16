@@ -1,3 +1,4 @@
+import Foundation
 import IsomerFFI
 
 // A free function crossing the boundary by value: the String is copied on the
@@ -159,6 +160,54 @@ public func doubled(bytes: [UInt8]) -> [UInt8] {
     bytes.flatMap { [$0, $0] }
 }
 
+// Foundation's Data crosses exactly as [UInt8] does (ByteArray, Uint8Array,
+// std::vector<uint8_t>, Vec<u8>), copied in one bulk copy each way: as a
+// parameter and a return, a struct field, a closure's argument and result,
+// and through a consumer-implemented interface.
+@ExportedFunction
+public func reversedData(_ data: Data) -> Data {
+    Data(data.reversed())
+}
+
+@ExportedFunction
+public func makeData(count: Int) -> Data {
+    Data((0..<max(count, 0)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+}
+
+@ExportedStruct
+public struct Packet {
+    public let payload: Data
+    public let label: String
+}
+
+@ExportedFunction
+public func packetSize(_ packet: Packet) -> Int {
+    packet.payload.count
+}
+
+@ExportedFunction
+public func makePacket(count: Int) -> Packet {
+    Packet(payload: makeData(count: count), label: "packet of \(count)")
+}
+
+@ExportedFunction
+public func makeDataReverser() -> (Data) -> Data {
+    { Data($0.reversed()) }
+}
+
+@ExportedInterface
+public protocol DataSink {
+    func store(_ data: Data) -> Data
+}
+
+/// Hands `makeData(count:)` to the consumer's sink, which answers it
+/// reversed: true when the answer is.
+@ExportedFunction
+public func roundTripData(through sink: any DataSink, count: Int) -> Bool {
+    let data = makeData(count: count)
+    return sink.store(data) == Data(data.reversed())
+}
+
 // Async functions bridge to Kotlin suspend functions and TypeScript
 // Promises; async + throwing composes as a suspend/Promise of Result.
 @ExportedFunction
@@ -242,16 +291,78 @@ public func renderList(count: Int, describe: (Int) -> String) -> String {
     (1...max(count, 1)).map { describe($0) }.joined(separator: ", ")
 }
 
-// A deferred value: the consumer receives a Lazy handle and the Swift-side
-// computation (including this side effect) runs only on first unwrap.
+// Swift closures crossing Swift -> consumer: the consumer receives a native
+// function (a Kotlin function type, a C++ std::function, a JavaScript
+// function) that keeps the Swift closure alive until it goes. Each call runs
+// the closure again; a consumer that wants a deferred, cached value wraps it
+// in its own lazy (Kotlin's `lazy { }`, say).
 public nonisolated(unsafe) var expensiveGreetingComputations = 0
 
 @ExportedFunction
-public func expensiveGreeting(for name: String) -> Lazy<String> {
-    Lazy {
+public func expensiveGreeting(for name: String) -> () -> String {
+    {
         expensiveGreetingComputations += 1
         return "Expensively greeting \(name) (computation #\(expensiveGreetingComputations))"
     }
+}
+
+// A closure with arguments that keeps its own state between calls.
+@ExportedFunction
+public func makeAccumulator(start: Int) -> (Int) -> Int {
+    var total = start
+    return { amount in
+        total += amount
+        return total
+    }
+}
+
+// A throwing closure: a Swift throw surfaces as the consumer's error.
+@ExportedFunction
+public func makeHalver() -> (Int) throws -> Int {
+    { n in
+        guard n.isMultiple(of: 2) else { throw GreeterError(description: "\(n) is odd") }
+        return n / 2
+    }
+}
+
+// Closures over structs and enums, and one taking several arguments.
+@ExportedFunction
+public func makeMeasurer(fontSize: Double) -> (String) -> TextMetrics {
+    { text in measure(text: text, fontSize: fontSize) }
+}
+
+@ExportedFunction
+public func makeToner() -> (String, GreetingTone) -> String {
+    { name, tone in tonedGreeting(name: name, tone: tone) }
+}
+
+// A closure as an interface method's parameter, both ways: a consumer calls
+// a Swift-owned Ticker with its own closure, and Swift calls a consumer's
+// Ticker with a Swift closure (which the consumer may keep).
+@ExportedInterface
+public protocol Ticker {
+    func tick(times: Int, _ onTick: @escaping (Int) -> String) -> String
+}
+
+final class SwiftTicker: Ticker {
+    func tick(times: Int, _ onTick: @escaping (Int) -> String) -> String {
+        (1...max(times, 1)).map(onTick).joined(separator: " ")
+    }
+}
+
+@ExportedFunction
+public func makeTicker() -> any Ticker {
+    SwiftTicker()
+}
+
+@ExportedFunction
+public func driveTicker(_ ticker: any Ticker, times: Int) -> String {
+    var calls = 0
+    let answer = ticker.tick(times: times) { index in
+        calls += 1
+        return "swift tick \(index)"
+    }
+    return "\(answer) (\(calls) calls)"
 }
 
 // Result<T, Error> as a first-class *value* (not just the throwing return
@@ -281,7 +392,8 @@ public func tonedGreeting(name: String, tone: GreetingTone) -> String {
 }
 
 // The wasm dependency-injection story (docs/wasm_di.md): the host injects
-// services keyed by an exported enum; the guest looks them up lazily.
+// services keyed by an exported enum, as an instance or a factory closure;
+// the guest reads both shapes.
 @ExportedEnum
 public enum GreeterDependencyKey: String {
     case counter
@@ -289,8 +401,9 @@ public enum GreeterDependencyKey: String {
 
 @ExportedFunction
 public func dependentCount() -> Int {
-    guard let counter = dependencies[GreeterDependencyKey.counter] as? Lazy<any Counter> else {
+    let key = GreeterDependencyKey.counter
+    guard let counter = (dependencies[key] as? () -> any Counter)?() ?? dependencies[key] as? any Counter else {
         return -1
     }
-    return counter.value.increment()
+    return counter.increment()
 }

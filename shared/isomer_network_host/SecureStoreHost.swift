@@ -51,7 +51,7 @@ public func installIsomerSecureStore(host: any SecureStoreHost) {
 /// a store already installed where it injected none.
 public func installInjectedSecureStore() {
     let key = SecureStoreHostKey.isomerSecureStore
-    if let host = (dependencies[key] as? Lazy<any SecureStoreHost>)?.value ?? dependencies[key] as? any SecureStoreHost {
+    if let host = (dependencies[key] as? () -> any SecureStoreHost)?() ?? dependencies[key] as? any SecureStoreHost {
         IsomerSecureStore.host = host
     }
 }
