@@ -1,0 +1,42 @@
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
+load("@build_bazel_rules_apple//apple:macos.bzl", "macos_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# An app at the Isomer module's declared minimum (Package.swift's iOS 16 and
+# macOS 13), which CI builds so that API newer than that, used in the module
+# without an availability, fails in CI rather than in an app that supports
+# older systems than the Storybook's.
+#
+#   bazel build --ios_multi_cpus=sim_arm64 //isomer/apple/minimum_os_application:minimum_os_ios_application
+#   bazel build //isomer/apple/minimum_os_application:minimum_os_macos_application
+swift_library(
+    name = "minimum_os_lib",
+    srcs = ["MinimumOSApp.swift"],
+    module_name = "MinimumOS",
+    tags = ["manual"],
+    deps = [
+        "@isomer//apple/libraries/swift_ui",
+        "@isomer//apple/libraries/swift_ui:isomer",
+    ],
+)
+
+ios_application(
+    name = "minimum_os_ios_application",
+    bundle_id = "com.LoganShire.IsomerExamples.MinimumOS",
+    bundle_name = "MinimumOS",
+    families = ["iphone"],
+    infoplists = ["Info.plist"],
+    minimum_os_version = "16.0",
+    tags = ["manual"],
+    deps = [":minimum_os_lib"],
+)
+
+macos_application(
+    name = "minimum_os_macos_application",
+    bundle_id = "com.LoganShire.IsomerExamples.MinimumOS",
+    bundle_name = "MinimumOS",
+    infoplists = ["Info.plist"],
+    minimum_os_version = "13.0",
+    tags = ["manual"],
+    deps = [":minimum_os_lib"],
+)

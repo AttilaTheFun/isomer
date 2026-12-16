@@ -304,3 +304,16 @@ own changes, and this page gathers them.
   `NumberFormatter` and a `Formatter` base class on Android and the web
   (README, "Isomer's Swift SDKs isomer-6.4.2.8"); code that formats with
   them builds unchanged there.
+
+## From 0.69 to 0.70
+
+- **The Isomer module builds for Apple apps below iOS 17 again.** 0.69's
+  `WebPage` is Observable, which needs iOS 17 and macOS 14, and it said so
+  nowhere, so the module failed to build at its declared minimum (iOS 16,
+  macOS 13). `WebPage` and `WebView(_ page:)` are now marked iOS 17 and
+  macOS 14; `WebView(url:)` keeps the module's minimum. CI builds an app at
+  that minimum (`//isomer/apple/minimum_os_application`).
+- **Apple's tree head needs iOS 17 and macOS 14** (from 0.69): its nodes are
+  Observable, so the views that draw Isomer's tree on Apple's platforms (wasm
+  views and pages, the remote head) do too. The Isomer module doesn't depend
+  on them.
