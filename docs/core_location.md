@@ -145,6 +145,37 @@ The runtime installs its provider as it starts (`AndroidLocationHost`, over
   - coarse alone is also `accuracyAuthorization == .reducedAccuracy`;
   - refused once asked is `.denied`;
   - never asked is `.notDetermined`.
+- **A provider of the app's own, in Kotlin** (its own location policies, a
+  fused client of its own, a test route): a class implementing the generated
+  `LocationHost` interface (`dev.isomer.runtime`, as `AndroidLocationHost`
+  does; shared/isomer_location_host/LocationHost.swift says what each method
+  answers), handed over before the runtime starts. With `isomer_android_app`,
+  in the `services_installer`; in an app that embeds Isomer, after
+  `IsomerRuntime.prepare`:
+
+  ```kotlin
+  class MyLocationHost(private val context: Context) : LocationHost {
+      override fun servicesEnabled(): Boolean = …
+      override fun authorization(): Int = …          // a CLAuthorizationStatus raw value
+      override fun reducedAccuracy(): Boolean = …
+      override suspend fun requestAuthorization(always: Boolean): Int = …
+      override suspend fun requestLocation(desiredAccuracy: Double): LocationHostFix = …
+      override fun startUpdates(desiredAccuracy: Double, distanceFilter: Double) { … }
+      override fun stopUpdates() { … }
+  }
+
+  SwiftUIBridge.installIsomerAppLocationHost(host = MyLocationHost(context))
+  ```
+
+  It reports continuous fixes with `SwiftUIBridge.isomerLocationUpdated(fix)`
+  and a change of permission made outside the app with
+  `SwiftUIBridge.isomerLocationAuthorizationChanged()`, on the main thread. It
+  is the app's own provider, so it takes the runtime's place whichever is
+  handed over first (as `IsomerCoreLocation.install(_:)` in Swift), and the
+  runtime's `AndroidLocationHost` is asked nothing more. A host injected
+  under `LocationHostKey.isomerLocation` is taken the same way. (Before 0.69,
+  a host handed to `installIsomerLocationHost` after the runtime's own was
+  ignored: that name is the runtime's.)
 
 ## On the web
 
