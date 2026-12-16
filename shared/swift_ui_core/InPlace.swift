@@ -177,8 +177,14 @@ extension Runtime {
     }
 
     /// Whether builds keep their sites (partial frames possible at all).
+    /// Self-drawing renderers too (the GPU heads, the headless head): their
+    /// chrome is expanded into the tree as it is laid out, which a site built
+    /// alone gets as any new subtree does (a site whose node the expansion
+    /// replaced is no longer in the tree, and the frame is built whole); their
+    /// drawn navigation stacks build impurely, so the views holding them are
+    /// built again each frame, as before, and a transition builds whole.
     var keepsRebuildSites: Bool {
-        partialFramesEnabled && subtreeReuseEnabled && Renderer.hostRendersNavigation
+        partialFramesEnabled && subtreeReuseEnabled
     }
 
     /// The sites to build again alone this frame, outermost first; nil when
@@ -188,12 +194,7 @@ extension Runtime {
         // root's environment") sent a look at an environment that was the
         // same frame to frame, when the host drew its chrome.
         guard keepsRebuildSites else {
-            // A self-drawing renderer (the GPU renderer, the headless head,
-            // which lays its tree out as that one does) expands its chrome
-            // into the tree, and its drawn navigation animates in the core:
-            // its frames are built whole, by design.
-            notePartialRefused(!Renderer.hostRendersNavigation ? "drawn chrome"
-                : !partialFramesEnabled ? "partial frames off" : "subtree reuse off")
+            notePartialRefused(!partialFramesEnabled ? "partial frames off" : "subtree reuse off")
             return nil
         }
         guard retainedTree != nil, let last = lastRootEnv else { return nil }
@@ -623,7 +624,10 @@ func _sameLayout(_ a: RenderNode, _ b: RenderNode) -> Bool {
 /// the same. (What layout and the encoder keep on nodes is left out.)
 func _describeTree(_ root: RenderNode) -> String {
     var lines: [String] = []
-    func visit(_ node: RenderNode, _ indent: String, _ role: String) {
+    func visit(_ drawn: RenderNode, _ indent: String, _ role: String) {
+        // A host view a self-drawing renderer drew in its place (the tree
+        // kept from its last layout): the host view, as a build makes it.
+        let node = drawn.semanticNode ?? drawn
         var line = indent + role
         for field in Mirror(reflecting: node).children {
             guard let label = field.label, !_describeSkipped.contains(label) else { continue }
@@ -655,6 +659,10 @@ private func _describeField(_ value: Any) -> String {
 private let _describeSkipped: Set<String> = [
     "children", "background", "overlay", "navigationContent", "rebuildSite", "contentEpoch",
     "isReusedSubtreeRoot", "frame", "measuredChildSizes", "scrollContentSize",
+    // (What layout keeps on a node from its last pass.)
+    "measuredInPass", "measuredProposal", "measuredAxis", "measuredSize", "gridColumnWidths", "fitsChosen",
+    "laidOutEpoch", "laidOutMutations", "laidOutInputs", "placedEpoch", "placedMutations", "placedInputs",
+    "measurePure", "placePure", "placedFrame", "layoutMutations", "chromeExpandedAt", "reportsCheckedAt", "hasReports",
 ]
 
 nonisolated(unsafe) private var _describeDefaultsMade: [String: String]?
