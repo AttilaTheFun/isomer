@@ -164,7 +164,7 @@ Intent: maybe.
 
 `MTLBlitCommandEncoder.resetCommandsInBuffer(_:range:)`, `MTLBlitCommandEncoder.copyIndirectCommandBuffer(_:sourceRange:destination:destinationIndex:)`, `MTLBlitCommandEncoder.optimizeIndirectCommandBuffer(_:range:)`, `MTLComputeCommandEncoder.executeCommandsInBuffer(_:range:)`, `MTLComputeCommandEncoder.executeCommandsInBuffer(_:indirectBuffer:offset:)`, `MTLRenderCommandEncoder.executeCommandsInBuffer(_:range:)`, `MTLRenderCommandEncoder.executeCommandsInBuffer(_:indirectBuffer:offset:)`, `MTLIndirectCommandBuffer.reset(_:)`, `MTLComputeCommandEncoder.setStageInRegionWithIndirectBuffer(_:indirectBufferOffset:)`, `MTLComputeCommandEncoder.dispatchThreadgroups(indirectBuffer:indirectBufferOffset:threadsPerThreadgroup:)`, `MTLDispatchThreadgroupsIndirectArguments`, `MTLDispatchThreadgroupsIndirectArguments.init()`, and 132 more
 
-### Linking, function pointers and binary archives (175)
+### Linking, function pointers and binary archives (169)
 
 Why: Visible and linked functions, dynamic libraries, binary archives, stitched functions, function descriptors, and function constants beyond `MTLFunctionConstantValues` and `makeFunction(name:constantValues:)` (bool, int, uint and float constants, specialized when the function is made; their reflection and vector types are not yet). WGSL has no function pointers or separate linking.
 

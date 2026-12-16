@@ -82,6 +82,15 @@ extension ABIEmitter {
                 body.append("args += IsomerFFI.SwiftFFIBlob.encode(.int32(callId))")
             }
             for (index, parameter) in method.parameters.enumerated() {
+                if let closure = parameter.closure {
+                    // Swift's closure crosses as a +1 handle the consumer's
+                    // implementation owns (and may keep).
+                    body.append(
+                        contentsOf: closureHandle(
+                            "closureHandle\(index)", calling: valueNames[index], closure: closure))
+                    body.append("args += IsomerFFI.SwiftFFIBlob.encode(closureHandle\(index).retainedValue())")
+                    continue
+                }
                 body.append("args += \(parameter.value.encodeExpr(valueNames[index]))")
             }
             if method.isAsync {
@@ -194,6 +203,17 @@ extension ABIEmitter {
             // task that alone uses them from then on, in hand-off boxes (an
             // interface's existential isn't Sendable).
             for (index, parameter) in method.parameters.enumerated() {
+                if let closure = parameter.closure {
+                    // The consumer's closure: a FOREIGN dispatcher, wrapped
+                    // as the typed Swift closure.
+                    body.append(
+                        "let dispatcher\(index) = try IsomerFFI.swiftFFIForeignDispatcher(arguments[\(index + offset)])")
+                    body.append(
+                        contentsOf: closureWrapper(
+                            valueName: "closure\(index)", dispatcherName: "dispatcher\(index)", closure: closure))
+                    values.append("closure\(index)")
+                    continue
+                }
                 let decoded = "try \(parameter.value.decodeValueExpr("arguments[\(index + offset)]"))"
                 if method.isAsync, case .interface = parameter.value.kind {
                     body.append("let a\(index) = IsomerFFI.SwiftFFIHandOff(\(decoded))")
@@ -323,11 +343,13 @@ extension ABIEmitter {
                 IsomerFFI.swiftFFIRegisterDependencyFactory(
                     key: "\(key)",
                     factory: IsomerFFI.SwiftFFIDependencyFactory(
-                        direct: { dispatcher in
+                        instance: { dispatcher in
                             SwiftFFIForeign_\(name)(dispatcher: dispatcher) as (any \(name))
                         },
-                        lazy: { dispatcher in
-                            IsomerFFI.Lazy<any \(name)> { SwiftFFIForeign_\(name)(dispatcher: dispatcher) }
+                        factory: { dispatcher in
+                            let proxy: any \(name) = SwiftFFIForeign_\(name)(dispatcher: dispatcher)
+                            let make: () -> any \(name) = { proxy }
+                            return make
                         }))
             }
             """

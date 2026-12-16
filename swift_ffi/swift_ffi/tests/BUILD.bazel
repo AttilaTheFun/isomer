@@ -31,3 +31,24 @@ swift_test(
     srcs = ["HandOffTests.swift"],
     deps = ["//swift_ffi/swift_ffi"],
 )
+
+# Closures across the macro-expanded C ABI: a returned closure as a handle
+# (called, throwing, released), an interface method's closure argument both
+# ways, and dependencies injected as instances or factory closures.
+swift_test(
+    name = "closure_tests",
+    srcs = ["ClosureTests.swift"],
+    deps = [
+        "//swift_ffi/runtime/swift_abi",
+        "//swift_ffi/swift_ffi",
+    ],
+)
+
+# Foundation's Data through the expanded C ABI (a parameter, a return, a
+# struct field, a Result payload, closures, an interface method): empty,
+# small and a megabyte.
+swift_test(
+    name = "data_tests",
+    srcs = ["DataTests.swift"],
+    deps = ["//swift_ffi/swift_ffi"],
+)

@@ -146,17 +146,11 @@ export declare function decodeWith<T>(type: BridgeType<T>, bytes: Uint8Array): T
 export declare function errorMessageOf(bytes: Uint8Array): string | null;
 export declare function encodeErrorBlob(message: string): Uint8Array;
 
-/** A deferred Swift value: the Swift-side computation runs on first
- * `value()` (then caches, releasing the handle). */
-export declare class Lazy<T> {
-  private readonly runtime;
-  private readonly type;
-  private handle;
-  private cached;
-  private hasValue;
-  /** @internal */
-  constructor(runtime: Runtime, handle: number, type: BridgeType<T>);
-  value(): T;
-  /** Releases the underlying Swift handle. Idempotent. */
-  close(): void;
-}
+/** A Swift closure (a +1 closure handle) as a JavaScript function, released
+ * once the function is collected (`result` null for void). */
+export declare function swiftFunction(
+  runtime: Runtime,
+  handle: number,
+  params: BridgeType<any>[],
+  result: BridgeType<any> | null,
+): (...args: any[]) => any;

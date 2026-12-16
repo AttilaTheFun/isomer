@@ -1,7 +1,7 @@
 // Array<Element> as a bridgeable value, following the generic-container
 // pattern established in Result+Bridgeable.swift: the elements encode into
 // `.list` in order. Usable wherever erased values flow — generic arguments,
-// closure arguments, `Result` payloads, `Lazy` payloads — whenever `Element`
+// closure arguments and results, `Result` payloads — whenever `Element`
 // is itself bridgeable.
 
 extension Array: Bridgeable where Element: Bridgeable {

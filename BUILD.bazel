@@ -45,6 +45,26 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# The IsomerMapKit module for the current platform: Isomer's map view (`Map`,
+# `MapCamera` and its overlays: SwiftMap's OpenStreetMap), on Apple platforms
+# too. Not in the Isomer module, which doesn't re-export it, nor in the SDK
+# groups: an application that shows a map depends on it and imports
+# IsomerMapKit. (Isomer's MapKit, a strict subset of Apple's, is to come:
+# TODO.md.)
+alias(
+    name = "isomer_map_kit",
+    actual = select({
+        "//headless:on": "//headless/libraries/swift_ui:isomer_map_kit",
+        "//apple/compiled:feature_on": "//apple/libraries/compiled_swift_ui:isomer_map_kit",
+        "@platforms//os:wasi": "//wasm/libraries/swift_ui:isomer_map_kit",
+        "@platforms//os:linux": "//linux/libraries/swift_ui:isomer_map_kit",
+        "@platforms//os:windows": "//windows/libraries/swift_ui:isomer_map_kit",
+        "@platforms//os:android": "//android/libraries/swift_ui:isomer_map_kit",
+        "//conditions:default": "//apple/libraries/isomer_map_kit",
+    }),
+    visibility = ["//visibility:public"],
+)
+
 # Where `import Foundation` and `import CoreGraphics` come from: the Swift
 # SDK's, so nothing to link. Apple's on Apple platforms; Isomer's on Android
 # and the web, whose Swift SDKs (Isomer's, since 0.56: README, "Upgrading

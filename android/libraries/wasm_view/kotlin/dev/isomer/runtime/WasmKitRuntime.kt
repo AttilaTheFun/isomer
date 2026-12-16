@@ -37,7 +37,7 @@ class WasmDependency(
     val key: String,
     val registryKey: String,
     val registerSymbol: String,
-    val lazy: Boolean,
+    val factory: Boolean,
     val dispatch: (WasmEngine?, ByteArray) -> ByteArray,
 )
 
@@ -88,7 +88,7 @@ class WasmKitRuntime(
         MainQueue.watch()
         dependencies.forEachIndexed { index, dependency ->
             WasmEngineBridge.wasmKitAddDependency(
-                handle, index, dependency.key, dependency.registryKey, dependency.registerSymbol, dependency.lazy,
+                handle, index, dependency.key, dependency.registryKey, dependency.registerSymbol, dependency.factory,
             )
         }
     }

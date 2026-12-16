@@ -15,7 +15,7 @@ def cc_swift_library(
         **kwargs):
     """C++ consuming a bridged Swift module (compiled): a header-only
     `cc_library` (`:<name>`) of generated idiomatic C++ — RAII interface
-    wrappers, `std::function` closures, `swiftffi::Result` / `swiftffi::Lazy`,
+    wrappers, `std::function` closures, `swiftffi::Result`, returned closures as `std::function`,
     real templates for generic exports. Takes the annotated `swift_library`
     directly; the C ABI layer is created internally (no consumer-written
     bridge target).

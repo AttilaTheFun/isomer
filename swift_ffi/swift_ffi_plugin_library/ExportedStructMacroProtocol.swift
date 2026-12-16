@@ -6,7 +6,7 @@ import SwiftSyntaxMacros
 /// no interfaces or nested structs), synthesizes the public memberwise
 /// initializer the generated glue constructs instances with, and (bridge v2)
 /// generates the `Bridgeable` conformance so annotated structs participate in
-/// generic exports, `Result` payloads, closure arguments, and `Lazy` values.
+/// generic exports, `Result` payloads, and closure arguments and results.
 public protocol ExportedStructMacroProtocol: MemberMacro, ExtensionMacro {}
 
 /// The validated stored fields of an exported struct.

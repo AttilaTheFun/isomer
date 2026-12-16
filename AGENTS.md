@@ -539,9 +539,12 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   Kotlin/TypeScript bindings). It has its own AGENTS.md; its paths there are
   relative to `swift_ffi/` as they were when it was a repo.
 - **`swift_map/`**: the Swift OpenStreetMap renderer. It
-  backs the Isomer module's `Map` view (Isomer's, not MapKit's: `import
-  Isomer` on every platform): on Apple the real Metal-rendered map
-  (apple/libraries/swift_ui/Map.swift, with a two-way MapCamera binding
+  backs IsomerMapKit's `Map` view (Isomer's, not MapKit's: a module of its
+  own, `import IsomerMapKit` on every platform, `@isomer//:isomer_map_kit`,
+  which the Isomer umbrella doesn't re-export so an app's own `Map` doesn't
+  clash; Isomer's own MapKit, a strict subset of Apple's, is to replace it,
+  TODO.md): on Apple the real Metal-rendered map
+  (apple/libraries/isomer_map_kit/Map.swift, with a two-way MapCamera binding
   incl. bearing/tilt); on every SwiftGPURenderer
   platform (web/Android/Windows/Linux) the renderer draws real SwiftMap
   tile scenes inline (a "map" hostView node claimed via
@@ -552,7 +555,7 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   link `//swift_map/{wasm,android}/libraries/swift_map_engine:engine` (the
   bridge-less SwiftMap module), behind the `//shared:map_engine_*` label
   flags (`--config=map`; on by default in the examples). Component-system renderers show the
-  placeholder (shared/swift_ui_extensions/Map.swift). Host-drawn specs
+  placeholder (shared/isomer_map_kit/Map.swift). Host-drawn specs
   are excluded from the native host-view sync (RenderPass.hostDrawnViewIDs)
   or the host's fallback overlay swallows pointer events over the map; the
   Android remote-image loader sends an identifying User-Agent or
@@ -1391,7 +1394,7 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
     tracking scope a view's body runs in, so an `@Observable`'s change
     marks the views above the reader too (coarser frames there, the mock
     tests say so); wasm and Android track per view.
-- **The Isomer module** holds what Isomer adds (WebView, MetalView, Map,
+- **The Isomer module** holds what Isomer adds (WebView, MetalView,
   PlatformViewRepresentable and its per-platform refinements, BridgedView,
   `Color.dynamic(light:dark:)`, `swipeGesture`, `onShake` (iOS's shake
   gesture, Android's accelerometer while a view has one),
@@ -1409,6 +1412,15 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
   the renderers, RenderNode, the web/Android host interfaces) is
   `package`; an `@ExportedInterface` protocol declared `package` (or
   `@_spi(X)`) gets its peers declared so too.
+- **IsomerMapKit** (0.69) holds Isomer's map (`Map`, `MapCamera`,
+  `MapAnnotation`, `MapPolygon`, `MapPolyline`, `MapColor`), apart from the
+  Isomer module so `import Isomer` doesn't shadow an app's own types of
+  those names: shared/isomer_map_kit off Apple (each platform's
+  `libraries/swift_ui:isomer_map_kit`, over its SwiftUI and Isomer modules,
+  a module of Isomer's package that reads `Renderer.hostRendersMaps`),
+  apple/libraries/isomer_map_kit on Apple (and the SwiftPM product
+  `IsomerMapKit`); `@isomer//:isomer_map_kit` picks one. Never add it to
+  shared/isomer/Exports.swift or the SDK groups.
 
 ## Hard-won gotchas
 

@@ -38,11 +38,73 @@ public struct Generator {
     let structIndex: [String: FFIStruct]
 
     public init(module: FFIModule) {
+        // Foundation's `Data` crosses exactly as `[UInt8]` does (the same wire
+        // form, the same consumer types), so every backend sees `[UInt8]`.
+        let module = Generator.bytesForData(module)
         self.module = module
         // The same struct can reach the generator twice when a module is
         // analyzed in two configurations (an alias resolving per platform);
         // keep the first, identical, declaration.
         self.structIndex = Dictionary(module.structs.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// `module` with every `Data` (or `Foundation.Data`) in a type spelling
+    /// read as `[UInt8]`.
+    static func bytesForData(_ module: FFIModule) -> FFIModule {
+        func type(_ spelling: String) -> String {
+            var out = ""
+            var token = ""
+            func flush() {
+                out += (token == "Data" || token == "Foundation.Data") ? "[UInt8]" : token
+                token = ""
+            }
+            for character in spelling {
+                if character.isLetter || character.isNumber || character == "_" || character == "." {
+                    token.append(character)
+                } else {
+                    flush()
+                    out.append(character)
+                }
+            }
+            flush()
+            return out
+        }
+        func closure(_ shape: FFIClosureType?) -> FFIClosureType? {
+            shape.map {
+                FFIClosureType(
+                    parameters: $0.parameters.map(type), returnType: type($0.returnType),
+                    isThrowing: $0.isThrowing)
+            }
+        }
+        func parameter(_ value: FFIParameter) -> FFIParameter {
+            FFIParameter(
+                label: value.label, type: type(value.type), closure: closure(value.closure),
+                resultSuccess: value.resultSuccess.map(type))
+        }
+        var result = module
+        result.functions = module.functions.map { function in
+            var function = function
+            function.parameters = function.parameters.map(parameter)
+            function.returnType = type(function.returnType)
+            function.returnClosure = closure(function.returnClosure)
+            return function
+        }
+        result.interfaces = module.interfaces.map { interface in
+            var interface = interface
+            interface.methods = interface.methods.map { method in
+                var method = method
+                method.parameters = method.parameters.map(parameter)
+                method.returnType = type(method.returnType)
+                return method
+            }
+            return interface
+        }
+        result.structs = module.structs.map { structure in
+            var structure = structure
+            structure.fields = structure.fields.map { FFIField(name: $0.name, type: type($0.type)) }
+            return structure
+        }
+        return result
     }
 
     /// Emits one artifact.
@@ -115,7 +177,7 @@ extension Generator {
     func usesBlobs(_ module: FFIModule) -> Bool {
         !module.structs.isEmpty || !module.interfaces.isEmpty
             || module.functions.contains {
-                !$0.genericParameters.isEmpty || $0.returnsLazy
+                !$0.genericParameters.isEmpty || $0.returnClosure != nil
                     || $0.parameters.contains { $0.closure != nil || $0.resultSuccess != nil }
             }
     }
@@ -124,11 +186,26 @@ extension Generator {
         module.functions.contains { $0.parameters.contains { $0.closure != nil } }
     }
 
+    /// Whether Swift closures cross OUT as closure handles anywhere (an
+    /// export's returned closure, or a closure argument of an interface
+    /// method, which a consumer implementation receives): the bindings then
+    /// call `swift_ffi_closure_call` / `swift_ffi_closure_release`.
+    func usesClosureHandles(_ module: FFIModule) -> Bool {
+        module.functions.contains { $0.returnClosure != nil }
+            || module.interfaces.contains { interface in
+                interface.methods.contains { $0.parameters.contains { $0.closure != nil } }
+            }
+    }
+
+    /// Whether an interface method takes a closure.
+    func takesClosure(_ method: FFIMethod) -> Bool {
+        method.parameters.contains { $0.closure != nil }
+    }
+
     /// True when a function uses bridge-v2-only features (generics, closures,
-    /// Lazy returns, Result-value parameters) that the wasm host paths don't
-    /// carry yet.
+    /// Result-value parameters) that the wasm host paths don't carry yet.
     func usesV2Features(_ function: FFIFunction) -> Bool {
-        !function.genericParameters.isEmpty || function.returnsLazy
+        !function.genericParameters.isEmpty || function.returnClosure != nil
             || function.parameters.contains { $0.closure != nil || $0.resultSuccess != nil }
     }
 

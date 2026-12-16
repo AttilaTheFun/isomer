@@ -215,7 +215,7 @@ typedef struct {
     const char *registry_key;    /* the interface's registry key (copied) */
     const char *register_symbol; /* the guest's register export
                                     (swift_ffi_[<ns>_]register_<Proto>; copied) */
-    int lazy;                    /* guest wraps the proxy in Lazy when nonzero */
+    int factory;                 /* the guest sees a factory closure when nonzero */
     void *ctx;                   /* passed through to dispatch */
     SwiftFFIHostDispatch dispatch;
 } SwiftFFIHostDependency;

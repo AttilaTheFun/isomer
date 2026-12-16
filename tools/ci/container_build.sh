@@ -423,9 +423,11 @@ if has linux; then
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //metal/quartz_core/tests:quartz_core_test \
         //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
-        //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi_generator_library_tests \
+        //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi/tests:closure_tests //swift_ffi/swift_ffi/tests:data_tests \
+        //swift_ffi/swift_ffi_generator_library_tests \
         //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
         //frameworks/core_location/tests:core_location_test \
+        //shared/isomer_location_host/tests:location_host_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test
     results+=($?)
     cd "$root/examples"

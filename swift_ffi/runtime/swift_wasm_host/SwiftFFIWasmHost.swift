@@ -109,30 +109,30 @@ public struct SwiftFFIDependency {
     /// (`swift_ffi_[<ns>_]register_<Proto>`) — what activation calls so the
     /// guest's proxy factory exists before the first lookup.
     public let registerSymbol: String
-    public let lazy: Bool
+    public let factory: Bool
     public let dispatcher: ([UInt8]) -> [UInt8]
     /// A dispatcher that needs the runtime — async methods complete back
     /// into the guest through it (`resumeAsync`). Preferred when set.
     public let runtimeDispatcher: ((SwiftFFIHostRuntime, [UInt8]) -> [UInt8])?
 
     public init(
-        key: String, registerSymbol: String = "", lazy: Bool = true,
+        key: String, registerSymbol: String = "", factory: Bool = true,
         dispatcher: @escaping ([UInt8]) -> [UInt8]
     ) {
         self.key = key
         self.registerSymbol = registerSymbol
-        self.lazy = lazy
+        self.factory = factory
         self.dispatcher = dispatcher
         self.runtimeDispatcher = nil
     }
 
     public init(
-        key: String, registerSymbol: String = "", lazy: Bool = true,
+        key: String, registerSymbol: String = "", factory: Bool = true,
         runtimeDispatcher: @escaping (SwiftFFIHostRuntime, [UInt8]) -> [UInt8]
     ) {
         self.key = key
         self.registerSymbol = registerSymbol
-        self.lazy = lazy
+        self.factory = factory
         self.dispatcher = { _ in [] }
         self.runtimeDispatcher = runtimeDispatcher
     }
@@ -177,14 +177,14 @@ public final class SwiftFFIHostRuntime {
                 guard let self else { return [.i64(0)] }
                 let key = self.foreignString(arguments[0].u32Value, arguments[1].u32Value)
                 guard let dep = self.dependencies[key] else { return [.i64(0)] }
-                // A blob of .list([.bool(lazy), .string(registry key), .int32(id)]).
+                // A blob of .list([.bool(factory), .string(registry key), .int32(id)]).
                 var blob: [UInt8] = []
                 SwiftFFIMemory.appendI32(&blob, 8)  // LIST
                 SwiftFFIMemory.appendI32(&blob, 0)
                 SwiftFFIMemory.appendI64(&blob, 3)
                 SwiftFFIMemory.appendI32(&blob, 4)  // BOOL
                 SwiftFFIMemory.appendI32(&blob, 0)
-                SwiftFFIMemory.appendI64(&blob, dep.lazy ? 1 : 0)
+                SwiftFFIMemory.appendI64(&blob, dep.factory ? 1 : 0)
                 let keyBytes = Array(dep.key.utf8)
                 SwiftFFIMemory.appendI32(&blob, 5)  // STRING
                 SwiftFFIMemory.appendI32(&blob, 0)

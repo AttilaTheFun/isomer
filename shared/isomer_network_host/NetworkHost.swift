@@ -178,7 +178,7 @@ public func installInjectedNetworkHosts() {
 }
 
 private func injected<T>(_ key: NetworkHostKey, as type: T.Type) -> T? {
-    (dependencies[key] as? Lazy<T>)?.value ?? dependencies[key] as? T
+    (dependencies[key] as? () -> T)?() ?? dependencies[key] as? T
 }
 
 /// The reason a host's error names, `.unknown` when it names none.

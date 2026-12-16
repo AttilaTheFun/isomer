@@ -10,8 +10,8 @@
  *
  * THE ERASED WIRE ENCODING ("blob"). Wherever a statically-typed ABI is
  * impossible — generic positions, container values (Result/Array/Dictionary),
- * struct copies, interface method arguments, closure arguments, Lazy
- * payloads — a value crosses as a self-contained, little-endian byte blob:
+ * struct copies, interface method arguments, closure arguments and
+ * results — a value crosses as a self-contained, little-endian byte blob:
  *
  *     i32 tag, i32 aux, then per tag:
  *       VOID                 (nothing)
@@ -29,8 +29,11 @@
  *                            Dictionary as alternating key/value)
  *       HANDLE               aux = the interface NAME's byte length; the
  *                            name's UTF-8 bytes; i64 = a +1 Swift box handle
+ *                            (named `closure`: a +1 closure handle)
  *
- * Closures never appear inside blobs (they are direct parameters). Types are
+ * Closures appear inside blobs only as interface method arguments: a
+ * consumer's closure as FOREIGN (a borrowed `bridge_closure *` natively, a
+ * foreign-registry id on wasm), Swift's as a `closure` HANDLE. Types are
  * identified on the wire BY NAME (self-describing) — there are no
  * generation-time ordinal tables.
  *
@@ -103,7 +106,7 @@ static inline void bridge_free(void *pointer) {
 
 /* --- Fixed-name runtime entry points ------------------------------------- */
 /* Exported once per linked image by the `SwiftFFI` module (there are no
- * per-module copies): staging buffers, byte boxes, and Lazy handles. String-,
+ * per-module copies): staging buffers, byte boxes, and closure handles. String-,
  * byte- and blob-typed returns are +1 box handles: copy the bytes out
  * (string_len/string_copy), then release. */
 
@@ -113,10 +116,13 @@ int32_t swift_ffi_string_len(void *handle);
 void swift_ffi_string_copy(void *handle, void *dest);
 void swift_ffi_string_release(void *handle);
 
-/* Lazy handles: `lazy_get` computes (once) and returns a +1 blob box;
- * release the handle exactly once when done. */
-void *swift_ffi_lazy_get(void *handle);
-void swift_ffi_lazy_release(void *handle);
+/* Closure handles (a Swift closure an export returned, or one Swift passed to
+ * a consumer's interface implementation): `closure_call` calls it with a
+ * borrowed concatenation of the arguments' blobs and returns a +1 box of the
+ * result blob (a VOID blob for void, an ERROR blob when it throws); release
+ * the handle exactly once when done. */
+void *swift_ffi_closure_call(void *handle, const void *args, int32_t args_len);
+void swift_ffi_closure_release(void *handle);
 
 #if defined(__wasm32__)
 
@@ -135,7 +141,9 @@ void swift_ffi_lazy_release(void *handle);
  *   foreign_release  drops one entry from the host's foreign registry.
  *   dependency_get   resolves a guest dependency key: 0 when absent, else a
  *                    packed (len << 32) | ptr blob (+1, swift_ffi_alloc'd) of
- *                    .list([.bool(lazy), .string(registry key), .int32(id)]).
+ *                    .list([.bool(factory), .string(registry key), .int32(id)]):
+ *                    `factory` set, the guest sees a factory closure
+ *                    (`() -> any P`), else the instance (`any P`).
  *   task_enqueue     schedules a Swift concurrency job; the host queues a
  *                    microtask that calls the `swift_ffi_task_run` export.
  *   task_enqueue_after  the same, not before `delay_ms` milliseconds have

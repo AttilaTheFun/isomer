@@ -71,12 +71,12 @@ public func wasmKitCreate(host: any WasmKitHost) -> Int {
 /// its calls go to the host's `dispatchDependency(index:args:)`.
 @ExportedFunction(namespace: "wasm_engine")
 public func wasmKitAddDependency(
-    handle: Int, index: Int32, key: String, registryKey: String, registerSymbol: String, lazy: Bool
+    handle: Int, index: Int32, key: String, registryKey: String, registerSymbol: String, factory: Bool
 ) {
     MainActor.assumeIsolated {
         guard let engine = WasmKitEngine.engines[handle] else { return }
         let host = engine.host
-        engine.dependencies[key] = SwiftFFIDependency(key: registryKey, registerSymbol: registerSymbol, lazy: lazy) { args in
+        engine.dependencies[key] = SwiftFFIDependency(key: registryKey, registerSymbol: registerSymbol, factory: factory) { args in
             host.dispatchDependency(index: index, args: args)
         }
     }

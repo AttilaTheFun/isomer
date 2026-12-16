@@ -89,15 +89,22 @@ isomer_frameworks, which depends on nothing of isomer's:
 `@isomer_frameworks//platforms:is_isomer` (docs/platform_modules.md).
 
 
-### Modules: `SwiftUI` and `Isomer`
+### Modules: `SwiftUI`, `Isomer` and `IsomerMapKit`
 
 The reimplementation's `SwiftUI` module carries **only Apple's SwiftUI API
 surface**, so a SwiftPM package written for Apple compiles unchanged on
 wasm, Android, Linux and Windows. What Isomer adds beyond it lives in the
 `Isomer` module (`Platform.current`, the platform-command modifiers,
-`WebView`, `Map`, the JSON helpers): `import Isomer`, on every platform.
+`WebView`, the JSON helpers): `import Isomer`, on every platform.
 (Its names before 0.31, `SwiftUIExtensions` and `IsomerBridge`, were
 re-exports of it until 0.40.)
+Isomer's map view (`Map`, `MapCamera`, `MapAnnotation`, `MapPolygon`,
+`MapPolyline`, `MapColor`: SwiftMap's OpenStreetMap) is a module of its own,
+which `import Isomer` doesn't bring, so an app's own types of those names
+don't clash with it: depend on `@isomer//:isomer_map_kit` (the SwiftPM
+product `IsomerMapKit` on Apple platforms) and `import IsomerMapKit`, on
+every platform. It isn't MapKit's API; Isomer's own `MapKit`, a strict
+subset of Apple's, is to come, and this map is to become it (TODO.md).
 `@isomer//:swift_ui` is one label that resolves to the platform's
 `SwiftUI` library (nothing on Apple, where the system SwiftUI is implicit)
 for a package's generated target (rules_swift_package_manager `target_deps`).
@@ -806,7 +813,8 @@ are built from, as `@swiftpkg_isomer`, so without it the build stops ("does
 not generate repository swiftpkg_isomer"). Its package graph (the packages
 isomer's Package.swift asks for) joins your Package.resolved for that
 reason. Its revision is the `bazel_dep`'s release; one patch can serve both
-(`@isomer_swift_package_patches`, docs/upgrading.md).
+(`@isomer_swift_package_patches`, docs/compatibility.md, "Patching
+Isomer").
 
 use rules_swift_package_manager's own `swift_deps` extension (not a
 re-export of your own: isomer adds its wire protos' modules to it), and let
@@ -904,6 +912,12 @@ load("@isomer_android//:ndk_toolchains.bzl", "isomer_ndk_toolchains")
 
 isomer_ndk_toolchains(name = "isomer_ndk", hosts = ["darwin", "linux"])
 ```
+
+An app that names its toolchains with `--extra_toolchains` (a .bazelrc)
+rather than `register_toolchains` orders them the other way: among those
+flags the later one wins. Give the app's own NDK first and
+`--extra_toolchains=//toolchains:all` after it, or leave its own NDK to
+`register_toolchains`, which ranks below every `--extra_toolchains`.
 
 The embedded Swift and the C++ built for it link with r30, and the app's own
 Android targets resolve to its NDK. A library built for both selects its
@@ -1314,9 +1328,10 @@ easy to miss:
   whatever version isomer asks for: bumping isomer alone silently keeps the
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
-  release names (4.3.0.isomer.1 at 0.56). The same goes for an override of
-  one of rules_swift's own dependencies: an override below what rules_swift
-  asks for (bazel_features 1.54.0 for 4.3.0) wins too, and fails in
+  release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 since 0.68). The
+  same goes for an override of one of rules_swift's own dependencies: an
+  override below what the build asks for (bazel_features 1.54.0 for
+  rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in
   rules_swift's files.
 
 ### Swift features, Java and library evolution
@@ -1875,7 +1890,7 @@ metal/                Isomer's Metal: the API, the MSL→WGSL translator, the
                       WebGPU backend and its JS executor
 swift_gpu/            the GPU abstraction: Metal (Apple's and Isomer's),
                       OpenGL (ES), Direct3D
-swift_map/            the OpenStreetMap renderer behind `Map`
+swift_map/            the OpenStreetMap renderer behind IsomerMapKit's `Map`
 examples/             the example applications: a Bazel module of their own,
                       consuming this one as an outside application does
 apple/module/         isomer_apple, the module of the iPhone's and the Mac's

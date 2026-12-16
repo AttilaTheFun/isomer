@@ -1,3 +1,4 @@
+import Foundation
 import SwiftFFIAnalyzerLibrary
 import SwiftFFIIRLibrary
 import XCTest
@@ -192,16 +193,39 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertEqual(parameter?.type, "Result<Int, Error>")
     }
 
-    func testCollectsLazyReturn() {
+    func testCollectsClosureReturn() {
         let module = analyzer.analyze(
             source: """
                 @ExportedFunction
-                public func expensive(for name: String) -> Lazy<String> { Lazy { name } }
+                public func makeAdder(_ base: Int) -> (Int, String) throws -> Int { { x, _ in base + x } }
                 """
         )
         let function = module.functions.first
-        XCTAssertEqual(function?.returnType, "String")
-        XCTAssertEqual(function?.returnsLazy, true)
+        XCTAssertEqual(function?.returnType, "(Int, String) throws -> Int")
+        XCTAssertEqual(
+            function?.returnClosure,
+            FFIClosureType(parameters: ["Int", "String"], returnType: "Int", isThrowing: true))
         XCTAssertEqual(function?.isThrowing, false)
+    }
+
+    func testCollectsInterfaceClosureParameter() {
+        let module = analyzer.analyze(
+            source: """
+                @ExportedInterface
+                public protocol Ticker {
+                    func subscribe(_ onTick: @escaping (Int) -> Void)
+                }
+                """
+        )
+        let parameter = module.interfaces.first?.methods.first?.parameters.first
+        XCTAssertEqual(parameter?.closure, FFIClosureType(parameters: ["Int"], returnType: "Void"))
+    }
+
+    func testDecodesIRWithoutClosureFields() throws {
+        // IR written before closure returns: no `returnClosure`, no `isThrowing`.
+        let json = #"{"name":"f","parameters":[{"label":"_","type":"(Int) -> Int","closure":{"parameters":["Int"],"returnType":"Int"}}],"returnType":"Int"}"#
+        let function = try JSONDecoder().decode(FFIFunction.self, from: Data(json.utf8))
+        XCTAssertNil(function.returnClosure)
+        XCTAssertEqual(function.parameters.first?.closure?.isThrowing, false)
     }
 }

@@ -668,6 +668,9 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
         m = if ((n.params.str("tapCount") ?: "") == "2") {
             // `onTapGesture(count: 2)`: a double tap.
             m.doubleTap(id, events)
+        } else if (n.params.str("contentShape").isNotEmpty()) {
+            // `.contentShape`: the press shows, and lands, only inside it.
+            m.shapedPress(id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain")
         } else if (n.params.str("button") == "plain") {
             // `.buttonStyle(.plain)`: no ripple, the label dimmed while
             // pressed, as Apple's plain button highlights.
@@ -4075,6 +4078,68 @@ private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = compo
 
 /** How far a pressed plain button's label fades. */
 private const val PLAIN_PRESSED_ALPHA = 0.35f
+
+/** A tap inside a `.contentShape` ("rr:<radius>", "capsule", "circle";
+ *  N19): a press outside it isn't taken, and a pressed button shows
+ *  Material's pressed state layer (the content colour at 10%) in the shape
+ *  rather than a ripple across the view's rectangle; a plain one dims its
+ *  label, as `plainPress`. The label isn't clipped: SwiftUI's content shape
+ *  changes where a tap lands, not what is drawn. */
+private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, plain: Boolean): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val layer by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, label = "contentShapePress")
+    val tint = LocalContentColor.current
+    this
+        .pointerInput(shape) {
+            // Before the click sees it: a press outside the shape is
+            // consumed here, so the click never starts.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!contentShapeContains(shape, size.width.toFloat(), size.height.toFloat(), down.position)) down.consume()
+            }
+        }
+        .then(
+            if (plain) {
+                Modifier.graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
+            } else {
+                Modifier.drawWithContent {
+                    drawContent()
+                    if (layer > 0f) drawContentShape(shape, tint.copy(alpha = 0.10f * layer))
+                }
+            },
+        )
+        .clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+/** The content shape's corner radius in pixels for a view `w` by `h`. */
+private fun androidx.compose.ui.unit.Density.contentShapeRadius(shape: String, w: Float, h: Float): Float = when {
+    shape == "capsule" || shape == "circle" -> minOf(w, h) / 2f
+    shape.startsWith("rr:") -> (shape.removePrefix("rr:").toFloatOrNull() ?: 0f).dp.toPx().coerceAtMost(minOf(w, h) / 2f)
+    else -> 0f
+}
+
+/** Whether `p` is inside the content shape. A circle is the largest that
+ *  fits, centred, as SwiftUI's `Circle` in a frame that isn't square. */
+private fun androidx.compose.ui.unit.Density.contentShapeContains(shape: String, w: Float, h: Float, p: Offset): Boolean {
+    if (shape == "circle") {
+        val r = minOf(w, h) / 2f
+        return (p - Offset(w / 2f, h / 2f)).getDistance() <= r
+    }
+    val r = contentShapeRadius(shape, w, h)
+    return androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, androidx.compose.ui.geometry.CornerRadius(r, r)).contains(p)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawContentShape(shape: String, color: Color) {
+    val w = size.width
+    val h = size.height
+    if (shape == "circle") {
+        drawCircle(color, radius = minOf(w, h) / 2f, center = Offset(w / 2f, h / 2f))
+    } else {
+        val r = contentShapeRadius(shape, w, h)
+        drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+    }
+}
 
 private fun Modifier.doubleTap(id: String, events: IsoEvents): Modifier = pointerInputOverChildren(id) {
     suspend fun AwaitPointerEventScope.tapUp(down: PointerInputChange): Boolean {
