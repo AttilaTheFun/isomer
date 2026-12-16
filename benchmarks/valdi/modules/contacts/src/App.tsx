@@ -35,8 +35,11 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
     // replaces) pops the top page, whose onDestroy comes only once the
     // pop's animation is over: here the details close as their Back button
     // closes them, reported as the pop starts, as the other apps' back is.
+    // With no details open it isn't taken, so back at the list leaves the
+    // app as Android's back does.
     Device.setBackButtonObserver(() => {
-      openDetail?.back();
+      if (openDetail === undefined) return false;
+      openDetail.back();
       return true;
     });
   }
