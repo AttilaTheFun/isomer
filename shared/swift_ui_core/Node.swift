@@ -575,6 +575,31 @@ package final class RenderNode {
     var measuredAxis = StackAxis.vertical
     var measuredSize = CGSize.zero
 
+    /// Layout kept from frame to frame (Layout.swift): the node's
+    /// `contentEpoch`, in-place changes and the layout's inputs when it was
+    /// last measured and placed, whether its subtree measures and places
+    /// the same for the same question (no image loading, no geometry
+    /// reader, no scroll), and where it was placed (the frame proposed to
+    /// it, before any `.offset` moved it).
+    var laidOutEpoch = -1
+    var laidOutMutations = -1
+    var laidOutInputs = -1
+    var placedEpoch = -1
+    var placedMutations = -1
+    var placedInputs = -1
+    var measurePure = false
+    var placePure = false
+    var placedFrame: CGRect?
+    /// Changed in place by a modifier around it (a frame's path size, an
+    /// image's fixed size): its kept layout is not its layout any more.
+    var layoutMutations = 0
+    /// The `contentEpoch` its subtree's drawn chrome was expanded at
+    /// (ChromeExpansion.swift), and whether its subtree had a geometry
+    /// report when last collected: unchanged since, neither is walked again.
+    var chromeExpandedAt = -1
+    var reportsCheckedAt = -1
+    var hasReports = false
+
     init(kind: Kind) {
         self.kind = kind
     }

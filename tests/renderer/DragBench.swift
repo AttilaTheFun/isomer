@@ -676,3 +676,147 @@ func checkEquatableViews(_ mock: MockRenderer) {
     expect(equatableTileBodies - before >= 2, "a change its `==` sees rebuilds both (\(equatableTileBodies - before))")
     expect(findTextInTree(mock.lastTree!, "Renamed"), "the equatable tile shows its new title")
 }
+
+// MARK: - The same drag, self-drawn
+
+/// A self-drawing renderer (as the SwiftGPU heads are): the runtime lays the
+/// tree out and draws it through its host.
+final class DrawnBenchRenderer: TreeRenderer {
+    var supportedModes: Set<IntegrationMode> { [.embedded, .app] }
+    var semanticNavigation: Bool { false }
+    func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+}
+
+/// A host counting what the runtime draws through it.
+final class CountingDrawHost: HostBridge {
+    var draws = 0
+    func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        CGSize(width: fontSize * 0.6 * Double(text.count), height: fontSize * 1.3)
+    }
+    func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 24, height: 24)) }
+    func beginFrame(width: Double, height: Double) {}
+    func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) { draws += 1 }
+    func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) { draws += 1 }
+    func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) { draws += 1 }
+    func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) { draws += 1 }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) { draws += 1 }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) { draws += 1 }
+    func pushClip(_ rect: CGRect, cornerRadius: Double) {}
+    func popClip() {}
+    func syncHostViews(_ viewsJSON: String) {}
+    func endFrame() {}
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+    func endTextInput() {}
+    func scheduleRender() {}
+    func log(_ message: String) {
+        if message.hasPrefix("[partial]") { print(message) }
+    }
+    func openURL(_ url: String) {}
+    func now() -> Double { stubHostNow }
+}
+
+/// What a self-drawn frame did.
+struct DrawnFrameCost: CustomStringConvertible {
+    var kind = ""
+    var cardBodies = 0
+    var built = 0
+    var measured = 0
+    var placed = 0
+    var draws = 0
+    var micros = 0
+    var description: String {
+        "\(kind) | card bodies \(cardBodies) | composites built \(built) | measured \(measured) | placed \(placed) | drawn \(draws) | \(micros) µs"
+    }
+}
+
+/// The drag frames under a self-drawing renderer: what is built, laid out
+/// and drawn each frame.
+@MainActor
+func checkDrawnDragFrames(_ mock: MockRenderer) {
+    let previous = Renderer.current
+    let drawn = DrawnBenchRenderer()
+    Renderer.bind(drawn)
+    let verifying = Runtime.shared.verifyPartialFrames
+    Runtime.shared.verifyPartialFrames = false
+    defer {
+        Runtime.shared.verifyPartialFrames = verifying
+        Renderer.bind(previous)
+        stubHostNow = 0
+    }
+    for rows in [0, 1000] {
+        stubHostNow = 0
+        let host = CountingDrawHost()
+        Runtime.shared.installRootView { DragRoot(rows: rows) }
+        Runtime.shared.start(host: host, width: 390, height: 844)
+        let label = rows == 0 ? "drawn drag" : "drawn drag beside \(rows) rows"
+        func frame(_ change: () -> Void) -> DrawnFrameCost {
+            let cards = dragCardBodies
+            let counts = _layoutCounts
+            let draws = host.draws
+            let clock = ContinuousClock()
+            let start = clock.now
+            change()
+            Runtime.shared.renderFrame()
+            let elapsed = clock.now - start
+            var cost = DrawnFrameCost()
+            let stats = Runtime.shared.frameStats
+            cost.kind = stats.kind.rawValue + (stats.detail.isEmpty ? "" : " (\(stats.detail))")
+            cost.cardBodies = dragCardBodies - cards
+            cost.built = stats.built
+            cost.measured = _layoutCounts.measured - counts.measured
+            cost.placed = _layoutCounts.placed - counts.placed
+            cost.draws = host.draws - draws
+            cost.micros = Int(elapsed.components.seconds * 1_000_000 + elapsed.components.attoseconds / 1_000_000_000_000)
+            return cost
+        }
+        func median(_ costs: [DrawnFrameCost]) -> DrawnFrameCost {
+            func m(_ values: [Int]) -> Int { values.sorted()[values.count / 2] }
+            var cost = DrawnFrameCost()
+            cost.kind = costs.last?.kind ?? ""
+            cost.cardBodies = m(costs.map(\.cardBodies))
+            cost.built = m(costs.map(\.built))
+            cost.measured = m(costs.map(\.measured))
+            cost.placed = m(costs.map(\.placed))
+            cost.draws = m(costs.map(\.draws))
+            cost.micros = m(costs.map(\.micros))
+            return cost
+        }
+        var costs: [DrawnFrameCost] = []
+        for step in 1...20 {
+            stubHostNow += 0.016
+            costs.append(frame { dragSet?(CGFloat(-7 * step)) })
+        }
+        let cost = median(costs)
+        print("[bench] \(label): \(cost)")
+        stubHostNow += 0.016
+        _ = frame { dragAnimate?(-600) }
+        var animated: [DrawnFrameCost] = []
+        for _ in 1...10 {
+            stubHostNow += 0.05
+            animated.append(frame {})
+        }
+        let animation = median(animated)
+        print("[bench] \(label), animated: \(animation)")
+        for _ in 1...30 {
+            stubHostNow += 0.05
+            _ = frame {}
+        }
+        expect(cost.cardBodies == 0 && animation.cardBodies == 0, "\(label): no card body runs (\(cost.cardBodies), \(animation.cardBodies))")
+        expect(cost.kind.hasPrefix("partial") && animation.kind.hasPrefix("partial"), "\(label): built in place (\(cost.kind), \(animation.kind))")
+        expect(cost.built <= 1 && animation.built == 0, "\(label): only the row of cards is built (\(cost.built), \(animation.built))")
+        // The row of cards' own nodes and the path to them are measured and
+        // placed; the cards' insides and the list's rows keep their layout
+        // (moved with what moved them).
+        let cards = dragModels.count
+        for (what, frame) in [("dragged", cost), ("animated", animation)] {
+            expect(frame.measured <= 10 * cards + 12, "\(label), \(what): measured O(cards) (\(frame.measured))")
+            expect(frame.placed <= 6 * cards + 12, "\(label), \(what): placed O(cards) (\(frame.placed))")
+            // What can be seen is drawn: the cards and the rows on screen,
+            // not the rows off it.
+            expect(frame.draws <= 30 * cards + 80, "\(label), \(what): drawn what is on screen (\(frame.draws))")
+        }
+        dragDrawnCosts[label] = (cost, animation)
+    }
+}
+
+nonisolated(unsafe) var dragDrawnCosts: [String: (drag: DrawnFrameCost, animation: DrawnFrameCost)] = [:]

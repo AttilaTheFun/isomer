@@ -14,6 +14,9 @@ struct LayoutContext {
     /// own (its copies, a stack's children's, share it): what a node's
     /// remembered measure is good for (`measure`).
     let generation: Int = LayoutContext.nextGeneration()
+    /// What the layout reads besides the tree (the window, the text's
+    /// measure): layout kept from a frame with other inputs is not reused.
+    var inputs = 0
 
     nonisolated(unsafe) private static var generations = 0
     private static func nextGeneration() -> Int {
@@ -70,16 +73,66 @@ func isFlexible(_ node: RenderNode, along axis: StackAxis) -> Bool {
 /// `gridColumnWidths`) is its own, written by its own measure alone: so the
 /// answer is reused only when the question is the node's last, which left
 /// those as the same question would again.
+///
+/// Across frames too: a node whose subtree is as it was (its `contentEpoch`
+/// and in-place changes unchanged, the layout's inputs the same) and
+/// measures purely (`measurePure`) answers the same question as it did.
 func measure(_ node: RenderNode, proposal: ProposedSize, ctx: LayoutContext) -> CGSize {
     if node.measuredInPass == ctx.generation, node.measuredProposal == proposal, node.measuredAxis == ctx.parentAxis {
+        if !node.measurePure { _measureImpure = true }
         return node.measuredSize
     }
+    if node.measurePure, node.measuredProposal == proposal, node.measuredAxis == ctx.parentAxis, node.layoutKept(ctx) {
+        node.measuredInPass = ctx.generation
+        return node.measuredSize
+    }
+    _layoutCounts.measured &+= 1
+    let outer = _measureImpure
+    _measureImpure = false
     let size = measureUnremembered(node, proposal: proposal, ctx: ctx)
+    if case .geometryReader = node.kind { _measureImpure = true }
+    node.measurePure = !_measureImpure
+    _measureImpure = outer || _measureImpure
     node.measuredInPass = ctx.generation
     node.measuredProposal = proposal
     node.measuredAxis = ctx.parentAxis
     node.measuredSize = size
+    node.keepLayout(ctx)
     return size
+}
+
+/// Set while a node is measured when its answer depends on more than its
+/// subtree (an image still loading): it, and the nodes around it, are
+/// measured again next frame.
+nonisolated(unsafe) private var _measureImpure = false
+/// Likewise for placing (a geometry reader builds its content as it is
+/// placed, a scroll places its content where it is scrolled to).
+nonisolated(unsafe) private var _placeImpure = false
+
+extension RenderNode {
+    /// Whether the layout kept on the node is still its layout.
+    func layoutKept(_ ctx: LayoutContext) -> Bool {
+        laidOutEpoch == contentEpoch && laidOutMutations == layoutMutations && laidOutInputs == ctx.inputs
+    }
+
+    func keepLayout(_ ctx: LayoutContext) {
+        laidOutEpoch = contentEpoch
+        laidOutMutations = layoutMutations
+        laidOutInputs = ctx.inputs
+    }
+
+    /// Whether the placement kept on the node is still its placement (kept
+    /// apart from the measure's: a node measured again this frame is
+    /// placed again too).
+    func placementKept(_ ctx: LayoutContext) -> Bool {
+        placedEpoch == contentEpoch && placedMutations == layoutMutations && placedInputs == ctx.inputs
+    }
+
+    func keepPlacement(_ ctx: LayoutContext) {
+        placedEpoch = contentEpoch
+        placedMutations = layoutMutations
+        placedInputs = ctx.inputs
+    }
 }
 
 private func measureUnremembered(_ node: RenderNode, proposal: ProposedSize, ctx: LayoutContext) -> CGSize {
@@ -218,7 +271,11 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         switch ctx.imageInfo(source, isRemote) {
         case .ready(let size):
             intrinsic = size
-        case .loading, .failed:
+        case .loading:
+            // (Measured again once it has loaded.)
+            _measureImpure = true
+            intrinsic = CGSize(width: 80, height: 80)
+        case .failed:
             intrinsic = CGSize(width: 80, height: 80)
         }
         if resizable {
@@ -400,8 +457,41 @@ func translateSubtree(_ node: RenderNode, dx: CGFloat, dy: CGFloat) {
     for decoration in node.mask { translateSubtree(decoration, dx: dx, dy: dy) }
 }
 
+/// What layout did (tests' and benchmarks' counts): nodes measured (not
+/// answered from the pass's memo) and placed.
+nonisolated(unsafe) package var _layoutCounts = (measured: 0, placed: 0)
+
+///
+/// Across frames too: a node whose subtree is as it was and places purely
+/// (`placePure`), placed in a frame of the size it was, is moved to it with
+/// its subtree (or left where it is) rather than placed again.
 @MainActor
 func place(_ node: RenderNode, in frame: CGRect, ctx: LayoutContext) {
+    if node.placePure, node.measurePure, let placed = node.placedFrame, placed.size == frame.size, node.placementKept(ctx) {
+        // Where its own `.offset` puts it, from where it stands now (moved
+        // by the offsets around it since).
+        let dx = frame.minX + node.offsetX - node.frame.minX
+        let dy = frame.minY + node.offsetY - node.frame.minY
+        if dx != 0 || dy != 0 { translateSubtree(node, dx: dx, dy: dy) }
+        node.placedFrame = frame
+        return
+    }
+    _layoutCounts.placed &+= 1
+    let outer = _placeImpure
+    _placeImpure = false
+    placeUnremembered(node, in: frame, ctx: ctx)
+    switch node.kind {
+    case .geometryReader, .scroll: _placeImpure = true
+    default: break
+    }
+    node.placePure = !_placeImpure
+    _placeImpure = outer || _placeImpure
+    node.placedFrame = frame
+    node.keepPlacement(ctx)
+}
+
+@MainActor
+private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: LayoutContext) {
     node.frame = frame
 
     switch node.kind {
@@ -415,6 +505,7 @@ func place(_ node: RenderNode, in frame: CGRect, ctx: LayoutContext) {
         node.children = [child]
         // The content was built after the pre-layout expansion pass, so
         // expand any semantic chrome inside it here.
+        node.chromeExpandedAt = -1
         expandDrawnChrome(node)
         _ = measure(child, proposal: ProposedSize(width: frame.width, height: frame.height), ctx: ctx)
         place(child, in: frame, ctx: ctx)

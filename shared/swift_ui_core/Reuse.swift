@@ -107,12 +107,14 @@ extension ScrollView: _ReusableBuild {}
 /// registers each build is made again when a view around it is reused. A
 /// split view's likewise (its bindings are tracked, its columns' width and
 /// selection are registrations, a re-tap marks it changed). The drawn ones
-/// animate their transitions in the core: built every frame.
+/// animate their transitions in the core: built every frame while one is
+/// in flight (and the frames built whole then, `navTransitionActive`), and
+/// like the native ones otherwise.
 extension NavigationStack: _ReusableBuild {
-    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation }
+    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation || !Runtime.shared.navTransitionActive }
 }
 extension NavigationSplitView: _ReusableBuild {
-    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation }
+    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation || !Runtime.shared.navTransitionActive }
 }
 
 /// A link is its label with a tap that pushes onto its stack (the same
