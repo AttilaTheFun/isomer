@@ -62,13 +62,16 @@ private func drawnChromeView(for spec: HostViewSpec) -> (any View)? {
             Set((spec.params[key] ?? "").split(separator: "\n", omittingEmptySubsequences: false).enumerated()
                 .filter { $0.element == "1" }.map(\.offset))
         }
+        let leading = split("leading"), trailing = split("trailingItems")
         return DrawnNavBar(
             title: spec.params["title"] ?? "",
             showsBack: spec.params["back"] == "1",
-            leading: split("leading"),
-            trailing: split("trailingItems"),
+            leading: leading,
+            trailing: trailing,
             leadingDisabled: disabled("leadingDisabled"),
             trailingDisabled: disabled("trailingDisabled"),
+            leadingStyles: _BarItemStyle.parse(spec.params, side: "leading", count: leading.count),
+            trailingStyles: _BarItemStyle.parse(spec.params, side: "trailing", count: trailing.count),
             onBack: { onChange?("back") },
             onLeading: { onChange?("leading:\($0)") },
             onTrailing: { onChange?("trailingItem:\($0)") }

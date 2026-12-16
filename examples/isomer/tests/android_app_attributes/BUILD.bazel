@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@isomer_android//:defs.bzl", "isomer_android_app")
+load("@isomer_android//:defs.bzl", "isomer_android_app", "isomer_android_permissions_test")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 # isomer_android_app's attributes for a consumer's build: a debug key of the
@@ -9,7 +9,8 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 # services_deps and extra_binary_deps), which the macro takes once, and
 # another app's package and the launcher's intent queried
 # (`queries_packages`, `queries_intents`: the manifest's <queries>, which
-# aapt2 checks as it links the APK).
+# aapt2 checks as it links the APK), and CoreLocation's permissions
+# (`location`), checked in the built APK.
 swift_library(
     name = "app_swift",
     testonly = True,
@@ -30,6 +31,7 @@ isomer_android_app(
     testonly = True,
     debug_key = "@rules_android//tools/android:debug_keystore",
     extra_binary_deps = ["@isomer//android/maven:androidx"],
+    location = "fine",
     package = "dev.isomer.attributes",
     queries_intents = [{
         "action": "android.intent.action.MAIN",
@@ -44,4 +46,15 @@ isomer_android_app(
 build_test(
     name = "android_app_attributes_test",
     targets = [":attributes_android_application_apk"],
+)
+
+isomer_android_permissions_test(
+    name = "android_app_permissions_test",
+    size = "small",
+    apk = ":attributes_android_application_apk",
+    location = "fine",
+    permissions = [
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.INTERNET",
+    ],
 )

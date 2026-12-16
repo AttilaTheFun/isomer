@@ -559,7 +559,7 @@ extension NavigationStack: _PrimitiveView {
         let barID = ctx.path + "#navbar"
         // A compact split view's column root goes back to the previous column.
         let splitBack = nav.stack.isEmpty ? Runtime.shared.compactSplitBack : nil
-        let barSpec = HostViewSpec(
+        var barSpec = HostViewSpec(
             id: barID,
             kind: "navbar",
             params: [
@@ -639,6 +639,8 @@ extension NavigationStack: _PrimitiveView {
                 }
             }
         )
+        // The items' places and colours (`.offset`, padding, `.foregroundStyle`).
+        barSpec.params.merge(_barItemStyleParams(leading: leadingItems, trailing: trailingItems)) { $1 }
         // At a root view the large title leads the content, so a reserved bar
         // is just an empty strip; collapse it until something is pushed — or
         // until the screen puts something IN the bar (toolbar items, or an
@@ -773,6 +775,8 @@ extension NavigationStack {
             // follow the trait environment.
             "dark": Runtime.shared.colorScheme == .dark ? "1" : "0",
         ]
+        // The items' places and colours (`.offset`, padding, `.foregroundStyle`).
+        params.merge(_barItemStyleParams(leading: nav.leadingItems, trailing: nav.trailingItems)) { $1 }
         switch nav.titleDisplayMode.kind {
         case .inline: params["displayMode"] = "inline"
         case .large, .inlineLarge: params["displayMode"] = "large"
@@ -1167,24 +1171,32 @@ struct DrawnNavBar {
     /// The items drawn disabled, by index.
     var leadingDisabled: Set<Int> = []
     var trailingDisabled: Set<Int> = []
+    /// The items' places and colours (`_BarItemStyle`), by index.
+    var leadingStyles: [_BarItemStyle] = []
+    var trailingStyles: [_BarItemStyle] = []
     let onBack: () -> Void
     var onLeading: (Int) -> Void = { _ in }
     var onTrailing: (Int) -> Void = { _ in }
 
     /// A bar item: a tinted pill with a 44-point hit target, so glyph-only
     /// items (✎ ▶︎ ⚙︎) read as tappable and are easy to hit on a phone.
-    /// A disabled item is greyed, its pill too, and takes no press.
+    /// A disabled item is greyed, its pill too, and takes no press. Its
+    /// label's colour, padding and `.offset` (`style`) tint and move it.
     @MainActor
-    private func item(_ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func item(_ label: String, disabled: Bool, style: _BarItemStyle?, action: @escaping () -> Void) -> some View {
+        let style = style ?? _BarItemStyle()
+        let color = style.color ?? .accentColor
+        return Button(action: action) {
             Text(label)
                 .font(Font.system(size: 17, weight: .medium))
-                .foregroundColor(disabled ? Color.primary.opacity(0.3) : .accentColor)
+                .foregroundColor(disabled ? Color.primary.opacity(0.3) : color)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 44, minHeight: 36)
-                .background(RoundedRectangle(cornerRadius: 10).fill(disabled ? Color.primary.opacity(0.06) : Color.accentColor.opacity(0.14)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(disabled ? Color.primary.opacity(0.06) : color.opacity(0.14)))
         }
         .disabled(disabled)
+        .padding(style.padding)
+        .offset(x: style.offset.width, y: style.offset.height)
     }
 
     // Main-actor, as a view's body is: its buttons' actions are.
@@ -1198,12 +1210,12 @@ struct DrawnNavBar {
                 }
             }
             ForEach(0 ..< leading.count, id: \.self) { i in
-                item(leading[i], disabled: leadingDisabled.contains(i)) { onLeading(i) }
+                item(leading[i], disabled: leadingDisabled.contains(i), style: leadingStyles.indices.contains(i) ? leadingStyles[i] : nil) { onLeading(i) }
             }
             Text(title).font(Font.system(size: 17, weight: .semibold))
             Spacer()
             ForEach(0 ..< trailing.count, id: \.self) { i in
-                item(trailing[i], disabled: trailingDisabled.contains(i)) { onTrailing(i) }
+                item(trailing[i], disabled: trailingDisabled.contains(i), style: trailingStyles.indices.contains(i) ? trailingStyles[i] : nil) { onTrailing(i) }
             }
         }
         .padding(.horizontal, 8)
@@ -2218,6 +2230,7 @@ extension ToolbarItem: _PrimitiveView {
         if let menuItem = item, menuItem.menuItems != nil { _presentBarMenu(menuItem, path: ctx.path, ctx: &ctx) }
         if let nav = ctx.navigation, var item {
             item.placement = placement.name
+            if item.segments == nil { _placeBarItem(&item, from: node) }
             let slot = placement.slot, registered = item
             let principal = isPlainBarLabel(node) ? nil : node
             Runtime.shared.registerFrameEffect {
@@ -2288,6 +2301,7 @@ extension ToolbarItemGroup: _PrimitiveView {
                                 disabled: button.buttonDisabled)
             if words != nil { item.font = firstTextFont(button) }
             }
+            _placeBarItem(&item, from: button)
             let nav = ctx.navigation, slot = placement.slot
             Runtime.shared.registerFrameEffect {
                 switch slot {
@@ -2545,6 +2559,17 @@ struct _BarItem {
     /// icon font's glyph, a brand's face): hosts that draw the item's title
     /// draw it in that family at that size.
     var font: _BarFont? = nil
+    /// The `.offset`s on its content, summed from the item down through its
+    /// button to what its label draws: hosts move the item by it, as Apple's
+    /// bar does, without moving the items beside it.
+    var offset = CGSize.zero
+    /// The padding around its label on that way down, summed per edge: it
+    /// widens (or, negative, narrows) the item's slot on that side, so the
+    /// label sits where it does on Apple's platforms.
+    var padding = EdgeInsets()
+    /// Its label's colour (`.foregroundStyle` on its words or symbol), nil
+    /// when automatic: hosts draw the item in the bar's colour then.
+    var color: Color? = nil
 }
 
 /// A bar item's `Font.custom` family and size.
@@ -2575,6 +2600,113 @@ func _fontsParam(_ items: [_BarItem]) -> String {
 /// (empty for an item that isn't a menu).
 func _menusParam(_ items: [_BarItem]) -> String {
     items.map { ($0.menuItems ?? []).joined(separator: "\u{1F}") }.joined(separator: "\n")
+}
+
+/// The nodes from a bar item's content down to what its label draws (its
+/// words, else its symbol, else its button): where the `.offset`s, padding
+/// and colour that place and tint the item are.
+func _barLabelPath(_ node: RenderNode) -> [RenderNode] {
+    let words = firstText(node) != nil
+    func path(_ n: RenderNode, to target: (RenderNode) -> Bool) -> [RenderNode]? {
+        if target(n) { return [n] }
+        for child in n.children {
+            if let rest = path(child, to: target) { return [n] + rest }
+        }
+        return nil
+    }
+    let label = path(node) { n in
+        if case .text = n.kind { return (n.symbolName == nil) == words }
+        return false
+    }
+    return label ?? path(node) { $0.tapAction != nil } ?? [node]
+}
+
+/// A bar item's place and colour from its content (`_BarItem.offset`,
+/// `padding`, `color`).
+func _placeBarItem(_ item: inout _BarItem, from node: RenderNode) {
+    let path = _barLabelPath(node)
+    item.offset = path.reduce(CGSize.zero) { CGSize(width: $0.width + $1.offsetX, height: $0.height + $1.offsetY) }
+    // A bordered button's own padding is its look, which the host's bar
+    // button has already; the app's `.padding` is a box of its own.
+    item.padding = path.filter { $0.buttonStyleName == nil }.reduce(EdgeInsets()) {
+        EdgeInsets(top: $0.top + $1.padding.top, leading: $0.leading + $1.padding.leading,
+                   bottom: $0.bottom + $1.padding.bottom, trailing: $0.trailing + $1.padding.trailing)
+    }
+    if let label = path.last, case .text = label.kind, !label.colorAuto { item.color = label.color }
+}
+
+/// A number in a bar param: whole numbers without a fraction ("3", "-2.5").
+private func _barNumber<N: BinaryFloatingPoint>(_ value: N) -> String {
+    let double = Double(value)
+    return double == double.rounded() && abs(double) < 1e9 ? String(Int(double)) : String(double)
+}
+
+/// Per item, `entry` or "" for an item without one, newline-joined; ""
+/// when no item has one (the common case adds nothing to the tree).
+private func _barStyleParam(_ items: [_BarItem], _ entry: (_BarItem) -> [Double]?) -> String {
+    let entries = items.map(entry)
+    guard entries.contains(where: { $0 != nil }) else { return "" }
+    return entries.map { $0.map { $0.map(_barNumber).joined(separator: ",") } ?? "" }.joined(separator: "\n")
+}
+
+/// The bar items' places and colours, as the stack's params, for both
+/// sides (hosts that draw the bar read them per item, by index):
+/// - "leadingOffsets" / "trailingOffsets": "x,y", the item's `.offset`s;
+/// - "leadingPaddings" / "trailingPaddings": "top,leading,bottom,trailing",
+///   the padding around its label (SwiftUI's `EdgeInsets` order);
+/// - "leadingColors" / "trailingColors": "r,g,b,a" (0...1), its label's
+///   colour.
+/// An item without one has "" in its place; a side where none has one has
+/// no param.
+func _barItemStyleParams(leading: [_BarItem], trailing: [_BarItem]) -> [String: String] {
+    func offsets(_ items: [_BarItem]) -> String {
+        _barStyleParam(items) { $0.offset == .zero ? nil : [Double($0.offset.width), Double($0.offset.height)] }
+    }
+    func paddings(_ items: [_BarItem]) -> String {
+        _barStyleParam(items) {
+            let p = $0.padding
+            return p == EdgeInsets() ? nil : [Double(p.top), Double(p.leading), Double(p.bottom), Double(p.trailing)]
+        }
+    }
+    func colors(_ items: [_BarItem]) -> String {
+        _barStyleParam(items) { $0.color.map { [$0.red, $0.green, $0.blue, $0.alpha] } }
+    }
+    let params = [
+        "leadingOffsets": offsets(leading), "trailingOffsets": offsets(trailing),
+        "leadingPaddings": paddings(leading), "trailingPaddings": paddings(trailing),
+        "leadingColors": colors(leading), "trailingColors": colors(trailing),
+    ]
+    // Left out where empty: most bars place and tint nothing.
+    return params.filter { !$0.value.isEmpty }
+}
+
+/// One side's places and colours back from the stack's params, per item
+/// (for a bar the core draws itself).
+package struct _BarItemStyle {
+    package var offset = CGSize.zero
+    package var padding = EdgeInsets()
+    package var color: Color?
+
+    package static func parse(_ params: [String: String], side: String, count: Int) -> [_BarItemStyle] {
+        func entries(_ key: String) -> [[Double]] {
+            let lines = (params[side + key] ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+            return (0 ..< count).map { i in
+                i < lines.count ? lines[i].split(separator: ",").compactMap { Double($0) } : []
+            }
+        }
+        let offsets = entries("Offsets"), paddings = entries("Paddings"), colors = entries("Colors")
+        return (0 ..< count).map { i in
+            var style = _BarItemStyle()
+            if offsets[i].count == 2 { style.offset = CGSize(width: offsets[i][0], height: offsets[i][1]) }
+            if paddings[i].count == 4 {
+                style.padding = EdgeInsets(top: paddings[i][0], leading: paddings[i][1], bottom: paddings[i][2], trailing: paddings[i][3])
+            }
+            if colors[i].count == 4 {
+                style.color = Color(red: colors[i][0], green: colors[i][1], blue: colors[i][2], opacity: colors[i][3])
+            }
+            return style
+        }
+    }
 }
 
 /// A toolbar Menu as a bar item: its label's words or symbol, its actions

@@ -243,6 +243,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.compositionLocalOf
@@ -1011,20 +1014,71 @@ private fun customPath(text: String, w: Float, h: Float): androidx.compose.ui.gr
     }
 }
 
-/** A toolbar item: its symbol as an icon button (named by its title), else its words. */
+/** A bar item's place and colour, from the stack's per-item params:
+ *  "leadingOffsets" ("x,y"), "leadingPaddings" ("top,leading,bottom,trailing")
+ *  and "leadingColors" ("r,g,b,a"), or the trailing ones; "" where the item
+ *  has none. */
+private class BarItemStyle(val offset: List<Float>, val padding: List<Float>, val color: Color?)
+
+private fun barItemStyles(p: Params, side: String): List<BarItemStyle> {
+    fun entries(key: String) = p.str(side + key).split("\n").map { line -> line.split(",").mapNotNull { it.toFloatOrNull() } }
+    val offsets = entries("Offsets")
+    val paddings = entries("Paddings")
+    val colors = entries("Colors")
+    return (0 until maxOf(offsets.size, paddings.size, colors.size)).map { i ->
+        val c = colors.getOrNull(i)
+        BarItemStyle(
+            offset = offsets.getOrNull(i)?.takeIf { it.size == 2 } ?: emptyList(),
+            padding = paddings.getOrNull(i)?.takeIf { it.size == 4 } ?: emptyList(),
+            color = if (c != null && c.size == 4) Color(c[0], c[1], c[2], c[3]) else null,
+        )
+    }
+}
+
+/** SwiftUI's `.padding` on a bar item: each edge widens (or, negative,
+ *  narrows) its slot, and the item sits inside, as on Apple's bar. */
+private fun Modifier.barItemPadding(top: Float, leading: Float, bottom: Float, trailing: Float): Modifier = layout { measurable, constraints ->
+    val start = leading.dp.roundToPx()
+    val end = trailing.dp.roundToPx()
+    val above = top.dp.roundToPx()
+    val below = bottom.dp.roundToPx()
+    val placeable = measurable.measure(constraints.offset(-(start + end), -(above + below)))
+    val width = constraints.constrainWidth((placeable.width + start + end).coerceAtLeast(0))
+    val height = constraints.constrainHeight((placeable.height + above + below).coerceAtLeast(0))
+    layout(width, height) { placeable.placeRelative(start, above) }
+}
+
+/** A toolbar item: its symbol as an icon button (named by its title), else
+ *  its words. `style` moves it by its content's `.offset` (at placement,
+ *  not moving the items beside it) and `.padding` (widening its slot), and
+ *  tints it with its label's colour (the bar's when it has none). */
 @Composable
 private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false,
-                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, font: String = "", onClick: () -> Unit) {
+                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, font: String = "",
+                       style: BarItemStyle? = null, onClick: () -> Unit) {
     val entry = if (symbol.isNotEmpty()) Symbols.table[symbol] else null
     // A toolbar Menu: the item opens Material's dropdown of its actions,
     // anchored to it; a choice is reported by its index.
     var expanded by remember { mutableStateOf(false) }
     val press = if (menu.isEmpty()) onClick else ({ expanded = true })
-    Box {
+    var place: Modifier = Modifier
+    style?.padding?.takeIf { it.size == 4 && it.any { v -> v != 0f } }?.let { (top, leading, bottom, trailing) ->
+        place = place.barItemPadding(top, leading, bottom, trailing)
+    }
+    style?.offset?.takeIf { it.size == 2 && (it[0] != 0f || it[1] != 0f) }?.let { (x, y) ->
+        place = place.offset { IntOffset(x.dp.roundToPx(), y.dp.roundToPx()) }
+    }
+    // The label's colour over the button's (greyed as Material greys a
+    // disabled button); the bar's own where the label has none.
+    val tint = style?.color?.let { if (disabled) it.copy(alpha = it.alpha * 0.38f) else it }
+    val tinted: @Composable (@Composable () -> Unit) -> Unit = { content ->
+        if (tint != null) CompositionLocalProvider(LocalContentColor provides tint) { content() } else content()
+    }
+    Box(place) {
         // Material's: an icon button, or a text button with the words.
         if (entry != null) {
             val vector = remember(symbol, entry) { symbolVector(entry) }
-            BarButton(onClick = press, icon = true, enabled = !disabled) { Icon(vector, contentDescription = label.ifEmpty { title }) }
+            BarButton(onClick = press, icon = true, enabled = !disabled) { tinted { Icon(vector, contentDescription = label.ifEmpty { title }) } }
         } else if (font.isNotEmpty()) {
             // A title in the label's own typeface (`Font.custom`, "<family>\t<size>"):
             // an icon font's glyph as an icon button named by the item's label,
@@ -1036,12 +1090,14 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
             BarButton(onClick = press, icon = glyph, enabled = !disabled) {
                 // Words stay on one line, as a bar's title does ("Log Out"
                 // wrapped inside an icon button's 48 dp).
-                Text(title, fontFamily = face, fontSize = size.sp, maxLines = 1, softWrap = false,
-                    modifier = if (glyph) Modifier.semantics { contentDescription = label.ifEmpty { title } } else Modifier)
+                tinted {
+                    Text(title, fontFamily = face, fontSize = size.sp, maxLines = 1, softWrap = false,
+                        modifier = if (glyph) Modifier.semantics { contentDescription = label.ifEmpty { title } } else Modifier)
+                }
             }
         } else {
             BarButton(onClick = press, enabled = !disabled) {
-                Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium)
+                tinted { Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium) }
             }
         }
         if (menu.isNotEmpty()) {
@@ -2388,10 +2444,11 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                         val disabled = p.str("leadingDisabled").split("\n")
                         val menus = barMenus(p, "leadingMenus")
                         val fonts = p.str("leadingFonts").split("\n")
+                        val styles = barItemStyles(p, "leading")
                         leading.split("\n").forEachIndexed { i, title ->
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1",
                                 menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
-                                font = fonts.getOrNull(i) ?: "") { events.send(edit, "leading:$i") }
+                                font = fonts.getOrNull(i) ?: "", style = styles.getOrNull(i)) { events.send(edit, "leading:$i") }
                         }
                     }
                 }
@@ -2409,13 +2466,14 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                     val principal = p.str("principal").toIntOrNull() ?: -1
                     val menus = barMenus(p, "trailingMenus")
                     val fonts = p.str("trailingFonts").split("\n")
+                    val styles = barItemStyles(p, "trailing")
                     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         trailingItems.split("\n").forEachIndexed { i, title ->
                             // The principal item sits in the title slot (its own view, or its words).
                             if (i == principal) return@forEachIndexed
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", prominent.getOrNull(i) == "1", disabled.getOrNull(i) == "1",
                                 menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") },
-                                font = fonts.getOrNull(i) ?: "") { events.send(edit, "trailingItem:$i") }
+                                font = fonts.getOrNull(i) ?: "", style = styles.getOrNull(i)) { events.send(edit, "trailingItem:$i") }
                         }
                     }
                 } else {
