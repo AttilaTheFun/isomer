@@ -505,6 +505,10 @@ package final class FlatTreeEncoder {
             var out = FlatNode(kind: .box)
             out.growW = true
             out.growH = true
+            // SwiftUI places a reader's content at its top leading corner;
+            // a host's box would centre it.
+            out.alignH = .start
+            out.alignV = .start
             out.params = [("geo", id)]
             out.children = flattenChildren([build(size, measured ? origin : nil)], ident: ident, anchor: childAnchor)
             return out

@@ -699,6 +699,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDragPrediction()
     checkBackButtonHidden(mock)
     checkToolbarVisibility(mock)
+    checkGeometryReaderPlacement(mock)
     checkPrincipalTitleView(mock)
     checkToolbarBackground(mock)
     checkNavigationLevelKeys(mock)
@@ -998,6 +999,26 @@ func checkToolbarBackground(_ previous: MockRenderer) {
     Runtime.shared.installRootView { BarBackgroundScreen(hidden: false) }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     expect((findParam(lastFlatTree(previous), key: "barBackground") ?? "") == "", "and nothing when the screen says nothing")
+}
+
+// MARK: A GeometryReader's content at its top leading corner
+
+struct GeometryPlacementScreen: View {
+    var body: some View {
+        GeometryReader { proxy in
+            Text("Empty").frame(height: proxy.size.height * 0.8)
+        }
+    }
+}
+
+@MainActor
+func checkGeometryReaderPlacement(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { GeometryPlacementScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let readers = flatNodes(lastFlatTree(mock)) { param($0, "geo") != nil }
+    expect(readers.count == 1, "one reader (got \(readers.count))")
+    expect(readers.first.map { $0.alignH == .start && $0.alignV == .start } == true,
+           "a host places the reader's content at its top leading corner, as SwiftUI does")
 }
 
 // MARK: toolbarVisibility
