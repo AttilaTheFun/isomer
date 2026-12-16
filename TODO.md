@@ -583,6 +583,26 @@ swift.org's does, and its release run built and ran the consumer
   test there meanwhile.
 - Later: 32-bit ARM (armeabi-v7a), if an app needs it.
 
+## A MapKit module, a strict subset of Apple's
+
+IsomerMapKit (0.69) holds Isomer's own map API (`Map(camera:annotations:
+polygons:polylines:onAnnotationTap:)`, `MapCamera` as latitude, longitude,
+zoom, bearing and tilt, `MapAnnotation`, `MapPolygon`, `MapPolyline` and
+`MapColor`), apart from the Isomer module so it no longer shadows an app's
+own types. It isn't MapKit's. The direction: a `MapKit` module of Isomer's
+that is a strict subset of Apple's MapKit Swift API, as the other
+Apple-named modules are, which IsomerMapKit's map becomes (drawn by SwiftMap
+as now):
+
+- `Map(position:)` (a `Binding<MapCameraPosition>`) with its `MapContent`
+  builder: `Marker`, `Annotation`, `MapPolygon`, `MapPolyline`;
+- `MapCameraPosition` (`.camera(_:)`, `.region(_:)`, `.automatic`) and
+  `MapCamera(centerCoordinate:distance:heading:pitch:)`, over CoreLocation's
+  types (`CLLocationCoordinate2D`, `CLLocationDistance`,
+  `CLLocationDirection`; frameworks/core_location off Apple);
+- on Apple platforms an app's `import MapKit` is Apple's; IsomerMapKit then
+  stays only for what Apple's lacks, or goes.
+
 ## SwiftUI's next gaps (after 0.42's)
 
 - Compose's DatePicker shows no label: `DatePicker("Day", …)` draws only

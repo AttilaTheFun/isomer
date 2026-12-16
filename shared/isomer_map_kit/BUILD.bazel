@@ -1,0 +1,17 @@
+# The IsomerMapKit module's sources off Apple: Isomer's map view (`Map`,
+# `MapCamera`, `MapAnnotation`, `MapPolygon`, `MapPolyline`, `MapColor`),
+# drawn by SwiftMap where the renderer has it (`Renderer.hostRendersMaps`).
+# A module of its own beside the Isomer module, which doesn't re-export it:
+# an app that shows a map depends on @isomer//:isomer_map_kit and imports
+# IsomerMapKit. Each platform compiles them against its own SwiftUI and
+# Isomer modules (its libraries/swift_ui:isomer_map_kit); on Apple
+# platforms the module is //apple/libraries/isomer_map_kit.
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob(["*.swift"]))
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.swift"]),
+)

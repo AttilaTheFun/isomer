@@ -232,6 +232,15 @@ own changes, and this page gathers them.
   rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
   "rust_library")`. It used to load rules_rust itself, which isomer has only
   as a dev dependency, so it couldn't be loaded from another module at all.
+- **`Map` and its types moved to `IsomerMapKit`:** `Map`, `MapCamera`,
+  `MapAnnotation`, `MapPolygon`, `MapPolyline` and `MapColor` are no longer
+  in the Isomer module, and `import Isomer` no longer brings them, so an
+  app's own types of those names no longer clash with Isomer's. An app that
+  shows Isomer's map adds the dependency, `@isomer//:isomer_map_kit` in
+  Bazel (the `IsomerMapKit` product of Isomer's Swift package on Apple
+  platforms), and writes `import IsomerMapKit` beside `import Isomer`. The
+  API is unchanged. (It isn't MapKit's; Isomer's own `MapKit`, a strict
+  subset of Apple's, is to come, and this map is to become it.)
 - **swift_ffi's `Lazy` is removed; closures cross instead** (0.69). `Lazy<T>`
   (exported at the top level of `Isomer`, where it shadowed an app's own
   `Lazy`) is gone, with no replacement type: keep your own lazy types and

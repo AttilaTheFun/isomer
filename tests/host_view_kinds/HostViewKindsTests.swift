@@ -8,8 +8,8 @@ import Testing
 
 /// The directories of Isomer's sources that make host views (this test's data).
 private let sourceDirectories = [
-    "frameworks/photos_ui", "frameworks/quick_look", "shared/swift_ui_core", "shared/swift_ui_extensions",
-    "wasm/libraries/swift_ui",
+    "frameworks/photos_ui", "frameworks/quick_look", "shared/isomer_map_kit", "shared/swift_ui_core",
+    "shared/swift_ui_extensions", "wasm/libraries/swift_ui",
 ]
 
 /// The kinds made in Isomer's sources: literal ones (`kind: "picker"`,

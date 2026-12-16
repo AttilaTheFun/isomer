@@ -200,6 +200,10 @@ package struct FrameStats: Equatable, Sendable {
     package var built = 0
     package var diffedNodes = 0
     package var patchOps = 0
+    /// The encoder worked from the frame's changes alone (TreeEncoder.swift),
+    /// or why it encoded the tree whole.
+    package var encodedFromChanges = false
+    package var encodedWholeBecause = ""
     package init() {}
 }
 
@@ -244,9 +248,11 @@ extension Runtime {
     }
 
     /// A component-system renderer's encoder diffed the frame's tree.
-    package func noteFrameDiff(nodes: Int, ops: Int) {
+    package func noteFrameDiff(nodes: Int, ops: Int, wholeBecause: String? = nil) {
         currentFrame.diffedNodes += nodes
         currentFrame.patchOps += ops
+        currentFrame.encodedFromChanges = wholeBecause == nil
+        currentFrame.encodedWholeBecause = wholeBecause ?? ""
     }
 
     /// The frame was handed to the renderer: kept, and logged.
@@ -263,7 +269,8 @@ extension Runtime {
         let renderMicros = Int(((end - frameRenderStartedAt) * 1_000_000).rounded())
         let detail = stats.detail.isEmpty ? "" : " (\(stats.detail))"
         let built = stats.kind == .relayout ? "" : " | written \(stats.written) | built \(stats.built)"
-        let ops = stats.patchOps == 1 ? "1 op" : "\(stats.patchOps) ops"
+        let ops = (stats.patchOps == 1 ? "1 op" : "\(stats.patchOps) ops")
+            + (stats.encodedFromChanges ? ", from changes" : stats.encodedWholeBecause.isEmpty ? "" : ", whole: " + stats.encodedWholeBecause)
         let events = frameRequests.isEmpty ? "-" : frameRequests.sorted { $0.key < $1.key }
             .map { $0.value == 1 ? $0.key : "\($0.key) ×\($0.value)" }.joined(separator: ", ")
         frameRequests = [:]

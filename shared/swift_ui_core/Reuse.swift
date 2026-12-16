@@ -36,6 +36,11 @@ extension Spacer: _ReusableBuild {}
 extension Divider: _ReusableBuild {}
 extension ProgressView: _ReusableBuild {}
 extension Button: _ReusableBuild {}
+/// An app's button style's label is the button's label, built where the
+/// style puts it: a view holding buttons in a style of its own (a card's
+/// row of actions) is reused like one holding plain ones.
+extension ButtonStyleConfiguration.Label: _ReusableBuild {}
+extension PrimitiveButtonStyleConfiguration.Label: _ReusableBuild {}
 extension _StackScopedView: _ReusableBuild {}
 extension _EnvironmentModifier: _ReusableBuild {}
 extension _TaggedView: _ReusableBuild {}
@@ -102,12 +107,14 @@ extension ScrollView: _ReusableBuild {}
 /// registers each build is made again when a view around it is reused. A
 /// split view's likewise (its bindings are tracked, its columns' width and
 /// selection are registrations, a re-tap marks it changed). The drawn ones
-/// animate their transitions in the core: built every frame.
+/// animate their transitions in the core: built every frame while one is
+/// in flight (and the frames built whole then, `navTransitionActive`), and
+/// like the native ones otherwise.
 extension NavigationStack: _ReusableBuild {
-    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation }
+    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation || !Runtime.shared.navTransitionActive }
 }
 extension NavigationSplitView: _ReusableBuild {
-    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation }
+    func _buildsPurely(_ ctx: BuildContext) -> Bool { Renderer.hostRendersNavigation || !Runtime.shared.navTransitionActive }
 }
 
 /// A link is its label with a tap that pushes onto its stack (the same
@@ -201,6 +208,8 @@ struct _BuildCacheEntry {
     let context: String
     let navigationLevel: Int
     let navigation: ObjectIdentifier?
+    /// The button style it was built under, an app's compared by its value.
+    let buttonStyle: ButtonStyleOption?
     let node: RenderNode
     var inner: [String]
     /// The per-frame registrations its build made (a navigation title,
@@ -272,7 +281,8 @@ extension Runtime {
         if let reuseContextCache { return reuseContextCache }
         var s = ""
         s += textAlignmentStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += buttonStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
+        // (The button style: compared as a value, `_BuildCacheEntry.buttonStyle`.)
+        s += buttonStyleStack.last.map { $0.name } ?? "-"; s += "|"
         s += controlSizeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += buttonBorderShapeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += labelStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
@@ -404,6 +414,7 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
           reuseEqual(entry.view, view),
           entry.env._sameForReuse(ctx.env),
           entry.context == runtime.reuseContext(),
+          entry.buttonStyle == runtime.buttonStyleStack.last,
           entry.bindingDependencies.isDisjoint(with: runtime.buildDirtyKeys)
     else { return nil }
     // What it read through bindings, for the views around it to depend on.
@@ -427,6 +438,7 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
 struct _CompositeBuild {
     let volatility: Int
     let context: String
+    let buttonStyle: ButtonStyleOption?
     /// Identified bindings read before the build (a build that reads one's
     /// value is not reusable: only the binding is compared).
     let bindingReads: Int
@@ -444,6 +456,7 @@ func beginCompositeBuild(ctx: BuildContext) -> _CompositeBuild {
     let build = _CompositeBuild(
         volatility: runtime.buildVolatility,
         context: runtime.subtreeReuseEnabled ? runtime.reuseContext() : "",
+        buttonStyle: runtime.buttonStyleStack.last,
         bindingReads: _bindingReadKeys.count,
         started: _frameLogStart(),
         stacks: runtime.keepsRebuildSites ? runtime.buildStacks : nil)
@@ -481,7 +494,7 @@ func finishCompositeBuild(_ build: _CompositeBuild, view: any View, ctx: BuildCo
         node.isReusedSubtreeRoot = true
         runtime.buildCache[ctx.path] = _BuildCacheEntry(
             view: view, env: ctx.env, context: build.context, navigationLevel: ctx.navigationLevel,
-            navigation: ctx.navigation.map(ObjectIdentifier.init), node: node, inner: inner, effects: effects,
+            navigation: ctx.navigation.map(ObjectIdentifier.init), buttonStyle: build.buttonStyle, node: node, inner: inner, effects: effects,
             bindingDependencies: dependencies, owners: owners)
         runtime.buildCacheTouched.insert(ctx.path)
         runtime.noteInnerCacheEntry(ctx.path)
@@ -984,4 +997,66 @@ extension RenderNode {
         guard isList, let path = identityPath, let anchor = scrollAnchor else { return }
         if anchor.y == 1 { Runtime.shared.listsAnchoredAtBottom.insert(path) }
     }
+}
+
+// MARK: - `.equatable()`
+
+/// A view compared by its content's `==` alone (`.equatable()`), as
+/// SwiftUI's `EquatableView` is: unchanged by that, its body is not
+/// evaluated again and its subtree is kept, whatever else its fields hold
+/// (a closure, a value its `==` leaves out). A view that is `Equatable`
+/// without it is compared field by field where its fields can all be
+/// compared cheaply, and by `==` otherwise.
+public struct EquatableView<Content> where Content: Equatable, Content: View {
+    public var content: Content
+
+    nonisolated public init(content: Content) {
+        self.content = content
+    }
+
+    public typealias Body = Never
+}
+
+extension EquatableView: View {}
+
+extension EquatableView: _PrimitiveView, _ReusableBuild {
+    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
+    }
+
+    @MainActor
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        buildNode(view: _EquatableContent(content: content), ctx: &ctx)
+    }
+}
+
+extension View where Self: Equatable {
+    /// This view, compared with its last value by `==` before its body is
+    /// evaluated again (SwiftUI's).
+    nonisolated public func equatable() -> EquatableView<Self> {
+        EquatableView(content: self)
+    }
+}
+
+/// A type whose reuse plan is its `==` (ReusePlan.swift).
+protocol _ComparedByEquality {
+    static var _equalStep: (UnsafeRawPointer, UnsafeRawPointer) -> Bool { get }
+}
+
+/// An `EquatableView`'s content, as the composite view kept for reuse: the
+/// same when its content is `==`.
+struct _EquatableContent<Content: View & Equatable>: _ComparedByEquality {
+    let content: Content
+
+    static var _equalStep: (UnsafeRawPointer, UnsafeRawPointer) -> Bool {
+        { a, b in
+            a.assumingMemoryBound(to: Self.self).pointee.content == b.assumingMemoryBound(to: Self.self).pointee.content
+        }
+    }
+}
+
+// (The view conformance in an extension: on the type, it would make the
+// whole type main-actor isolated, its comparison too.)
+extension _EquatableContent: View {
+    var body: Content { content }
 }

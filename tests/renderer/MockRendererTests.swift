@@ -2085,12 +2085,14 @@ func checkAnimationInReusedTree(_ mock: MockRenderer) {
     stubHostNow = 0
     Runtime.shared.installRootView { FadeScreen() }
     Runtime.shared.start(host: StubHost(), width: 320, height: 480)
-    // A text's opacity is its colour's alpha, relative to an unfaded one's.
+    // A text's opacity is its colour's alpha and the opacities of the nodes
+    // around it (`.opacity` is its node's), relative to an unfaded one's.
     func alpha(of text: String) -> Double? {
         var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
-        func find(_ n: IsoFlat_Node) -> Double?? {
-            if n.v == text { return .some(n.color.map { Double($0.a) } ?? n.opacity) }
-            for i in 0..<n.ch.count { if let found = find(n.ch[i]) { return found } }
+        func find(_ n: IsoFlat_Node, _ above: Double = 1) -> Double?? {
+            let faded = above * (n.v == text ? 1 : (n.opacity ?? 1))
+            if n.v == text { return .some((n.color.map { Double($0.a) } ?? n.opacity ?? 1) * faded) }
+            for i in 0..<n.ch.count { if let found = find(n.ch[i], faded) { return found } }
             return nil
         }
         return find(getRoot(byteBuffer: &buffer) as IsoFlat_Node) ?? nil
@@ -2892,6 +2894,9 @@ struct Main {
         // Every frame built in place is checked against the whole build of
         // the same changes, all through (InPlace.swift).
         Runtime.shared.verifyPartialFrames = true
+        // And every patch an encoder makes from a frame's changes alone,
+        // against a whole pass of the same tree (TreeEncoder.swift).
+        FlatTreeEncoder.verifyIncrementalByDefault = true
         // What kind of view each type is, read from its `Body`, checked
         // against the casts it replaced.
         _verifyViewKinds = true
@@ -3000,6 +3005,9 @@ struct Main {
         checkDrawnSplitDetailPath(mock)
         checkFieldOnPathScreen(mock)
         checkTextEditFrames()
+        checkDragFrames(mock)
+        checkDrawnDragFrames(mock)
+        checkEquatableViews(mock)
         checkPresentFromPartialFrame()
         checkVolatileSites()
         checkAnimatedTransforms(mock)
@@ -3031,6 +3039,10 @@ struct Main {
         expect(Runtime.shared.partialMismatches == 0,
                "frames built in place match the whole builds (\(Runtime.shared.partialMismatches) of \(Runtime.shared.partialFrameCount) differ)")
         print("frames built in place: \(Runtime.shared.partialFrameCount)")
+        expect(FlatTreeEncoder.totalIncrementalMismatches == 0,
+               "patches from frames' changes match whole passes (\(FlatTreeEncoder.totalIncrementalMismatches) of \(FlatTreeEncoder.totalIncrementalPasses) differ)")
+        expect(FlatTreeEncoder.totalIncrementalPasses > 20, "frames were encoded from their changes (\(FlatTreeEncoder.totalIncrementalPasses))")
+        print("frames encoded from their changes: \(FlatTreeEncoder.totalIncrementalPasses)")
         expect(_viewKindMismatches.isEmpty, "view kinds read from Body match the casts (\(_viewKindMismatches.prefix(5)))")
         expect(wireChecked.trees > 100 && wireChecked.patches > 10,
                "the encoder's trees and patches were checked against SwiftProtobuf's (\(wireChecked))")
@@ -3450,6 +3462,7 @@ func checkTextEditFrames() {
                    "\(label): only the views reading the field are built, not the rows (\(editScreenBuilds - screens), \(editRowsBuilds - rows))")
             expect(stats.built <= 3, "\(label): only the views reading the field are built (\(stats.built))")
             expect(stats.diffedNodes * 4 < whole, "\(label): the patch diffs the changed path, not the tree (\(stats.diffedNodes) of \(whole) nodes)")
+            expect(stats.encodedFromChanges, "\(label): encoded from the frame's changes (whole: \(stats.encodedWholeBecause))")
         }
     }
     expect(editChanges == "ada@example.com".count, "the screen's onChange saw every edit of the email (\(editChanges))")
@@ -4254,12 +4267,11 @@ struct RefusalScreen: View {
 }
 
 /// A frame built whole says why. Under a renderer that draws its chrome (the
-/// headless head's, the GPU renderer's) a tap's frame is built whole for
-/// that reason, by design: the renderer expands chrome into the tree, and
-/// drawn navigation animates in the core. It is not the root's environment,
-/// which is the same frame to frame there (the label these frames had
-/// before). The same tap under a component-system renderer is built in
-/// place.
+/// headless head's, the GPU renderer's) a tap's frame is built in place, as
+/// under a component-system renderer (until 0.69 it was built whole, by
+/// design: the drawn navigation stack built every frame); it is not the
+/// root's environment either, which is the same frame to frame there (the
+/// label these frames had before that).
 @MainActor
 func checkWholeFrameReasons(_ previous: MockRenderer) {
     let logChecked = Runtime.shared.renderLogChecked, logEnabled = Runtime.shared.renderLogEnabled
@@ -4281,8 +4293,8 @@ func checkWholeFrameReasons(_ previous: MockRenderer) {
         refusalTap?()
         settle()
         let stats = Runtime.shared.frameStats
-        expect(stats.kind == .whole && stats.detail == "drawn chrome",
-               "a tap's frame under drawn chrome is built whole for that reason, \(step) (\(stats.kind.rawValue): \(stats.detail))")
+        expect(stats.kind == .partial,
+               "a tap's frame under drawn chrome is built in place too, \(step) (\(stats.kind.rawValue): \(stats.detail))")
         expect(findTextInTree(headless.lastTree!, "Count \(step)"), "and shows the count, \(step)")
     }
 

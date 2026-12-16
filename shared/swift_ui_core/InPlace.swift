@@ -101,6 +101,16 @@ struct _FrameRegistrations: Equatable {
     let preferredColorScheme: ColorScheme?
 }
 
+/// A change a frame built in place made to last frame's tree: `new` put
+/// where `old` was (the same node when it changed where it stands), under
+/// `trail`, the nodes from the root down to its parent. What an encoder
+/// works from instead of the whole tree (TreeEncoder.swift).
+package struct _TreeChange {
+    package let old: RenderNode
+    package let new: RenderNode
+    package let trail: [RenderNode]
+}
+
 /// A modifier that changed its child's node in place (`_ModifiedView`).
 struct _NodeMutator {
     let configure: @MainActor (RenderNode, inout BuildContext) -> RenderNode
@@ -167,8 +177,14 @@ extension Runtime {
     }
 
     /// Whether builds keep their sites (partial frames possible at all).
+    /// Self-drawing renderers too (the GPU heads, the headless head): their
+    /// chrome is expanded into the tree as it is laid out, which a site built
+    /// alone gets as any new subtree does (a site whose node the expansion
+    /// replaced is no longer in the tree, and the frame is built whole); their
+    /// drawn navigation stacks build impurely, so the views holding them are
+    /// built again each frame, as before, and a transition builds whole.
     var keepsRebuildSites: Bool {
-        partialFramesEnabled && subtreeReuseEnabled && Renderer.hostRendersNavigation
+        partialFramesEnabled && subtreeReuseEnabled
     }
 
     /// The sites to build again alone this frame, outermost first; nil when
@@ -178,12 +194,7 @@ extension Runtime {
         // root's environment") sent a look at an environment that was the
         // same frame to frame, when the host drew its chrome.
         guard keepsRebuildSites else {
-            // A self-drawing renderer (the GPU renderer, the headless head,
-            // which lays its tree out as that one does) expands its chrome
-            // into the tree, and its drawn navigation animates in the core:
-            // its frames are built whole, by design.
-            notePartialRefused(!Renderer.hostRendersNavigation ? "drawn chrome"
-                : !partialFramesEnabled ? "partial frames off" : "subtree reuse off")
+            notePartialRefused(!partialFramesEnabled ? "partial frames off" : "subtree reuse off")
             return nil
         }
         guard retainedTree != nil, let last = lastRootEnv else { return nil }
@@ -329,7 +340,7 @@ extension Runtime {
         recordingStateOwners = true
         defer { recordingStateOwners = false }
         for site in sites {
-            guard let old = site.node, let trail = _trail(to: old, in: tree), let parent = trail.last else {
+            guard let old = site.node, let trail = self.trail(to: old, path: site.path, in: tree), let parent = trail.last else {
                 noteBuiltWhole("\(typeName(site.view)) not in the tree")
                 return false
             }
@@ -384,7 +395,9 @@ extension Runtime {
             // holds for the next time it is built alone.
             if let fresh = node.rebuildSite, fresh.node === node { fresh.mutators = site.mutators }
             _replace(old, with: node, in: parent)
+            forgetTrails()
             for above in trail { above.contentEpoch &+= 1 }
+            frameChangesBuilding?.append(_TreeChange(old: old, new: node, trail: trail))
             // The cached views above it hold its subtree now: what it read
             // through bindings, the cached views in it and its registrations
             // (local ones) are theirs too. One that read a binding of unknown
@@ -431,10 +444,11 @@ extension Runtime {
     /// marks the nodes above them changed for the encoder.
     func moveAnimatedBoxes(_ paths: [String], in tree: RenderNode) {
         for path in paths {
-            guard let box = animatedBoxes[path], let node = box.node, let trail = _trail(to: node, in: tree) else { continue }
+            guard let box = animatedBoxes[path], let node = box.node, let trail = self.trail(to: node, path: path, in: tree) else { continue }
             box.configure(node, box.env, path, animationTime)
             node.contentEpoch &+= 1
             for above in trail { above.contentEpoch &+= 1 }
+            frameChangesBuilding?.append(_TreeChange(old: node, new: node, trail: trail))
             frameLog?.inPlace.append("moved " + _pathTail(path, 2))
         }
     }
@@ -473,6 +487,92 @@ func _buildCompositeAlone(_ view: any View, ctx: inout BuildContext, asPart: Boo
     if parts[0].buildPath == nil { parts[0].buildPath = sub.path }
     finishCompositeBuild(build, view: view, ctx: ctx, node: parts[0])
     return parts[0]
+}
+
+extension Runtime {
+    /// The nodes from `root` down to the parent of `target` (root first),
+    /// `target` being the node of the view at `path` (a site's, or a
+    /// modifier's at its place); nil when it is not in the tree. Found by
+    /// way of the sites above it: the trail to the nearest one, then that
+    /// view's own nodes down to `target`, never the views beside it (a
+    /// search of the whole tree, once per site and animated value a frame,
+    /// cost a frame in proportion to the tree). Where that does not find
+    /// it, the whole tree is searched, as before.
+    func trail(to target: RenderNode, path: String, in root: RenderNode) -> [RenderNode]? {
+        if trailMemoRoot !== root {
+            trailMemo.removeAll(keepingCapacity: true)
+            trailMemoRoot = root
+        }
+        if let found = _sitesTrail(to: target, path: Substring(path), in: root, depth: 0) { return found }
+        return _trail(to: target, in: root)
+    }
+
+    /// The trails found to the sites' nodes, for the frame's other searches
+    /// through them (a frame moving many animated values under one view):
+    /// forgotten when a node is put in for another (`forgetTrails`).
+    func forgetTrails() {
+        trailMemo.removeAll(keepingCapacity: true)
+        trailMemoRoot = nil
+    }
+
+    private func _sitesTrail(to target: RenderNode, path: Substring, in root: RenderNode, depth: Int) -> [RenderNode]? {
+        guard depth < 64 else { return nil }
+        // The nearest site above `path` whose node is not `target` itself (a
+        // view whose body is another view shares that view's node).
+        var prefix = path
+        var above: (site: _RebuildSite, node: RenderNode)?
+        while let slash = prefix.lastIndex(of: "/") {
+            prefix = prefix[..<slash]
+            if let site = rebuildSites[String(prefix)], let node = site.node, node !== target {
+                above = (site, node)
+                break
+            }
+        }
+        guard let above else {
+            return root === target ? nil : _localTrail(to: target, path: path, from: root, start: [])
+        }
+        if above.node === root { return _localTrail(to: target, path: path, from: root, start: []) }
+        let id = ObjectIdentifier(above.node)
+        let upper: [RenderNode]
+        if let known = trailMemo[id], known.node === above.node {
+            upper = known.trail
+        } else {
+            guard let found = _sitesTrail(to: above.node, path: Substring(above.site.path), in: root, depth: depth + 1) else { return nil }
+            trailMemo[id] = (above.node, found)
+            upper = found
+        }
+        return _localTrail(to: target, path: path, from: above.node, start: upper)
+    }
+}
+
+/// `start` and the nodes from `from` down to the parent of `target`,
+/// searching `from`'s own nodes: not into the nodes of the views built
+/// inside it (sites), which `target`, the node of a view of `from`'s own
+/// body, is not inside.
+private func _localTrail(to target: RenderNode, path: Substring, from: RenderNode, start: [RenderNode]) -> [RenderNode]? {
+    let path = String(path)
+    var trail = start
+    func visit(_ node: RenderNode) -> Bool {
+        trail.append(node)
+        func reach(_ child: RenderNode) -> Bool {
+            if child === target { return true }
+            if let site = child.rebuildSite, site.node === child { return false }
+            // Built at a place `target`'s is not under (a list's rows beside
+            // it): not searched.
+            if let built = child.buildPath, built != path, _byteAfterPrefix(path, built) != UInt8(ascii: "/") {
+                return false
+            }
+            return visit(child)
+        }
+        for child in node.children where reach(child) { return true }
+        for child in node.background where reach(child) { return true }
+        for child in node.overlay where reach(child) { return true }
+        for child in node.mask where reach(child) { return true }
+        if let content = node.navigationContent, reach(content) { return true }
+        trail.removeLast()
+        return false
+    }
+    return visit(from) ? trail : nil
 }
 
 /// The nodes from `root` down to the parent of `target` (root first); nil
@@ -524,7 +624,10 @@ func _sameLayout(_ a: RenderNode, _ b: RenderNode) -> Bool {
 /// the same. (What layout and the encoder keep on nodes is left out.)
 func _describeTree(_ root: RenderNode) -> String {
     var lines: [String] = []
-    func visit(_ node: RenderNode, _ indent: String, _ role: String) {
+    func visit(_ drawn: RenderNode, _ indent: String, _ role: String) {
+        // A host view a self-drawing renderer drew in its place (the tree
+        // kept from its last layout): the host view, as a build makes it.
+        let node = drawn.semanticNode ?? drawn
         var line = indent + role
         for field in Mirror(reflecting: node).children {
             guard let label = field.label, !_describeSkipped.contains(label) else { continue }
@@ -556,6 +659,10 @@ private func _describeField(_ value: Any) -> String {
 private let _describeSkipped: Set<String> = [
     "children", "background", "overlay", "navigationContent", "rebuildSite", "contentEpoch",
     "isReusedSubtreeRoot", "frame", "measuredChildSizes", "scrollContentSize",
+    // (What layout keeps on a node from its last pass.)
+    "measuredInPass", "measuredProposal", "measuredAxis", "measuredSize", "gridColumnWidths", "fitsChosen",
+    "laidOutEpoch", "laidOutMutations", "laidOutInputs", "placedEpoch", "placedMutations", "placedInputs",
+    "measurePure", "placePure", "placedFrame", "layoutMutations", "chromeExpandedAt", "reportsCheckedAt", "hasReports",
 ]
 
 nonisolated(unsafe) private var _describeDefaultsMade: [String: String]?

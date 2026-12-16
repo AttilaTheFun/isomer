@@ -74,7 +74,24 @@ struct TextFieldRegion {
 
 /// Mutable per-frame output of the draw pass.
 final class RenderPass {
-    let host: HostBridge
+    /// The host drawn to: the platform's, or it through a `_FadingHost`
+    /// while a faded subtree (`.opacity`) is drawn.
+    private(set) var host: HostBridge
+    private var baseHost: HostBridge
+    /// The opacity the subtree being drawn is under (the `.opacity`s above
+    /// it multiplied): each primitive in it is drawn faded by it, as
+    /// SwiftUI's opacity applies to each view it reaches.
+    private(set) var alpha: Double = 1
+    func pushOpacity(_ opacity: Double) -> Double {
+        let saved = alpha
+        alpha *= opacity
+        host = alpha == 1 ? baseHost : _FadingHost(base: baseHost, alpha: alpha)
+        return saved
+    }
+    func popOpacity(_ saved: Double) {
+        alpha = saved
+        host = alpha == 1 ? baseHost : _FadingHost(base: baseHost, alpha: alpha)
+    }
     /// The images' statuses, asked of the host once a pass.
     private var imageStatuses: [_ImageInfoKey: ImageStatus] = [:]
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
@@ -113,9 +130,191 @@ final class RenderPass {
         if !clipStack.isEmpty { clipStack.removeLast() }
     }
 
-    init(host: HostBridge) {
+    init(host: HostBridge, screen: CGRect? = nil) {
         self.host = host
+        self.baseHost = host
+        if let screen {
+            let culling = _CullingHost(base: host, screen: screen)
+            culling.pass = self
+            self.host = culling
+            self.baseHost = culling
+        }
     }
+}
+
+/// A host that draws only what can be seen: a draw wholly outside the
+/// window, or the scroll viewport clipping it, is dropped (a long list's
+/// rows off screen). Under a rotation or scale (whose drawing is moved
+/// where the rect doesn't say) everything is drawn.
+final class _CullingHost: HostBridge {
+    let base: HostBridge
+    let screen: CGRect
+    weak var pass: RenderPass?
+    private var transforms = 0
+    /// Draws dropped (tests' and benchmarks').
+    nonisolated(unsafe) static var culled = 0
+
+    init(base: HostBridge, screen: CGRect) {
+        self.base = base
+        self.screen = screen
+    }
+
+    private func visible(_ rect: CGRect, margin: CGFloat = 0) -> Bool {
+        guard transforms == 0 else { return true }
+        let area = pass?.currentClip.map { $0.clipped(to: screen) } ?? screen
+        let shown = rect.maxX + margin >= area.minX && rect.minX - margin <= area.maxX
+            && rect.maxY + margin >= area.minY && rect.minY - margin <= area.maxY
+        if !shown { _CullingHost.culled &+= 1 }
+        return shown
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
+    }
+    func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { base.imageInfo(source, isRemote: isRemote) }
+    func beginFrame(width: Double, height: Double) { base.beginFrame(width: width, height: height) }
+    func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        if visible(rect) { base.fillRect(rect, cornerRadius: cornerRadius, color: color) }
+    }
+    func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {
+        if visible(rect, margin: CGFloat(lineWidth)) { base.strokeRect(rect, cornerRadius: cornerRadius, lineWidth: lineWidth, color: color) }
+    }
+    func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {
+        if visible(rect) { base.fillGradient(rect, cornerRadius: cornerRadius, gradientJSON: gradientJSON) }
+    }
+    func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) {
+        if visible(rect, margin: CGFloat(radius * 2 + abs(x) + abs(y))) {
+            base.drawShadow(rect, cornerRadius: cornerRadius, color: color, radius: radius, x: x, y: y)
+        }
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color) }
+    }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
+        if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity) }
+    }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double, tint: HostColor) {
+        if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity, tint: tint) }
+    }
+    func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        base.drawPath(subpaths, closed: closed, fill: fill, stroke: stroke, lineWidth: lineWidth)
+    }
+    func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
+    func popClip() { base.popClip() }
+    func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
+        transforms += 1
+        base.pushTransform(a, b, c, d, e, f)
+    }
+    func popTransform() {
+        transforms -= 1
+        base.popTransform()
+    }
+    func syncHostViews(_ viewsJSON: String) { base.syncHostViews(viewsJSON) }
+    func beginHostViewSync() { base.beginHostViewSync() }
+    func syncWebView(id: String, url: String, frame: CGRect) { base.syncWebView(id: id, url: url, frame: frame) }
+    func syncNativeControl(id: String, kind: String, value: String, options: [String], frame: CGRect) {
+        base.syncNativeControl(id: id, kind: kind, value: value, options: options, frame: frame)
+    }
+    func registerImage(_ source: String, bytes: [UInt8]) { base.registerImage(source, bytes: bytes) }
+    func endHostViewSync() { base.endHostViewSync() }
+    func endFrame() { base.endFrame() }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) { base.beginTextInput(text, in: rect, fontSize: fontSize) }
+    func endTextInput() { base.endTextInput() }
+    func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
+    func drawHostView(id: String, kind: String, value: String, params: [String: String], in rect: CGRect) -> Bool {
+        base.drawHostView(id: id, kind: kind, value: value, params: params, in: rect)
+    }
+    func scheduleRender() { base.scheduleRender() }
+    func now() -> Double { base.now() }
+    func wallClock() -> Double { base.wallClock() }
+    func setColorScheme(dark: Bool) { base.setColorScheme(dark: dark) }
+    func log(_ message: String) { base.log(message) }
+    func openURL(_ url: String) { base.openURL(url) }
+    func platformCommand(_ key: String, _ value: String) { base.platformCommand(key, value) }
+    func hostValue(_ key: String) -> String? { base.hostValue(key) }
+    func captureScreenshot() async -> [UInt8]? { await base.captureScreenshot() }
+    func hostRequest(_ key: String, _ value: String) async -> String? { await base.hostRequest(key, value) }
+}
+
+/// A host whose drawing is faded by `alpha`: every colour and image drawn
+/// through it, the rest passed on as it is.
+struct _FadingHost: HostBridge {
+    let base: HostBridge
+    let alpha: Double
+
+    private func fade(_ color: HostColor) -> HostColor {
+        var faded = color
+        faded.opacity *= alpha
+        return faded
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
+    }
+    func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { base.imageInfo(source, isRemote: isRemote) }
+    func beginFrame(width: Double, height: Double) { base.beginFrame(width: width, height: height) }
+    func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        base.fillRect(rect, cornerRadius: cornerRadius, color: fade(color))
+    }
+    func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {
+        base.strokeRect(rect, cornerRadius: cornerRadius, lineWidth: lineWidth, color: fade(color))
+    }
+    func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {
+        // (Faded by the draw pass, which has the paint: `GradientPaint.withOpacity`.)
+        base.fillGradient(rect, cornerRadius: cornerRadius, gradientJSON: gradientJSON)
+    }
+    func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) {
+        base.drawShadow(rect, cornerRadius: cornerRadius, color: fade(color), radius: radius, x: x, y: y)
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: fade(color))
+    }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
+        base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity * alpha)
+    }
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double, tint: HostColor) {
+        base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity * alpha, tint: tint)
+    }
+    func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        base.drawPath(subpaths, closed: closed, fill: fill.map(fade), stroke: stroke.map(fade), lineWidth: lineWidth)
+    }
+    func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
+    func popClip() { base.popClip() }
+    func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
+        base.pushTransform(a, b, c, d, e, f)
+    }
+    func popTransform() { base.popTransform() }
+    func syncHostViews(_ viewsJSON: String) { base.syncHostViews(viewsJSON) }
+    func beginHostViewSync() { base.beginHostViewSync() }
+    func syncWebView(id: String, url: String, frame: CGRect) { base.syncWebView(id: id, url: url, frame: frame) }
+    func syncNativeControl(id: String, kind: String, value: String, options: [String], frame: CGRect) {
+        base.syncNativeControl(id: id, kind: kind, value: value, options: options, frame: frame)
+    }
+    func registerImage(_ source: String, bytes: [UInt8]) { base.registerImage(source, bytes: bytes) }
+    func endHostViewSync() { base.endHostViewSync() }
+    func endFrame() { base.endFrame() }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) { base.beginTextInput(text, in: rect, fontSize: fontSize) }
+    func endTextInput() { base.endTextInput() }
+    func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
+    func drawHostView(id: String, kind: String, value: String, params: [String: String], in rect: CGRect) -> Bool {
+        base.drawHostView(id: id, kind: kind, value: value, params: params, in: rect)
+    }
+    func scheduleRender() { base.scheduleRender() }
+    func now() -> Double { base.now() }
+    func wallClock() -> Double { base.wallClock() }
+    func setColorScheme(dark: Bool) { base.setColorScheme(dark: dark) }
+    func log(_ message: String) { base.log(message) }
+    func openURL(_ url: String) { base.openURL(url) }
+    func platformCommand(_ key: String, _ value: String) { base.platformCommand(key, value) }
+    func hostValue(_ key: String) -> String? { base.hostValue(key) }
+    func captureScreenshot() async -> [UInt8]? { await base.captureScreenshot() }
+    func hostRequest(_ key: String, _ value: String) async -> String? { await base.hostRequest(key, value) }
 }
 
 package final class Runtime {
@@ -327,6 +526,7 @@ package final class Runtime {
         let scheme: ColorScheme = dark ? .dark : .light
         guard systemColorScheme != scheme else { return }
         systemColorScheme = scheme
+        layoutInputsChanged()
         setNeedsRender()
     }
 
@@ -635,6 +835,7 @@ package final class Runtime {
 
     @MainActor
     public func start(host: HostBridge, width: Double, height: Double) {
+        layoutInputsChanged()
         // A self-drawing renderer (SwiftGPU) owns the whole surface, so it
         // cannot be embedded in a host's view hierarchy; component-system
         // renderers support either mode. Fail loudly on a misconfiguration.
@@ -663,6 +864,7 @@ package final class Runtime {
 
     @MainActor
     public func resize(width: Double, height: Double) {
+        layoutInputsChanged()
         forgetTreeIfRendererChanged()
         // The size classes come from the size: a resize across them (a host
         // that starts the app before it knows its size, an iPad window made
@@ -754,7 +956,7 @@ package final class Runtime {
             // (In the tree built in place: not a presented layer's content.)
             if keepsRebuildSites, let tree = retainedTree, let hash = key.lastIndex(of: "#"),
                let box = animatedBoxes[String(key[..<hash])],
-               moved[String(key[..<hash])] != nil || box.node.map({ _trail(to: $0, in: tree) != nil }) == true {
+               moved[String(key[..<hash])] != nil || box.node.map({ trail(to: $0, path: String(key[..<hash]), in: tree) != nil }) == true {
                 moved[String(key[..<hash])] = box
                 movedKeys.append(key)
             } else {
@@ -789,6 +991,7 @@ package final class Runtime {
                     // of new rows is built a few a frame).
                     if let lists { listWindowState = lists }
                     frameLogBegin()
+                    frameChangesBuilding = nil
                     let whole = buildWholeFrameTree(makeRootView)
                     let expected = _describeTree(whole)
                     if partial != expected { notePartialMismatch(whole: expected, partial: partial, sites: sites) }
@@ -805,6 +1008,7 @@ package final class Runtime {
         // Built whole: the animating transforms' views are built again.
         dirtyStateKeys.formUnion(movedKeys)
         currentFrame.kind = .whole
+        frameChangesBuilding = nil
         return buildWholeFrameTree(makeRootView)
     }
 
@@ -857,7 +1061,7 @@ package final class Runtime {
     }
 
     func layoutContext() -> LayoutContext {
-        LayoutContext(
+        var ctx = LayoutContext(
             measureText: { [weak self] text, font, wrapWidth in
                 self?.cachedMeasure(text: text, font: font, wrapWidth: wrapWidth) ?? .zero
             },
@@ -865,6 +1069,15 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.inputs = layoutInputsEpoch
+        return ctx
+    }
+
+    /// Moved on whenever what layout reads besides the tree may have changed
+    /// (the window's size, the scheme, a new host): the layout kept on the
+    /// nodes from earlier frames is not reused across it (Layout.swift).
+    func layoutInputsChanged() {
+        layoutInputsEpoch &+= 1
     }
 
     /// An image's status as the host has it, asked once a layout: layout
@@ -902,6 +1115,20 @@ package final class Runtime {
     /// instead of rebuilding the whole hierarchy. Refreshed every frame. A
     /// driver reads the screen from it (drive/driver), in any host.
     package internal(set) var retainedTree: RenderNode?
+    /// Each frame handed to the renderer from `renderFrame`, counted: an
+    /// encoder that encoded the frame before this one can work from its
+    /// changes (`frameChanges`) instead of the whole tree.
+    package internal(set) var frameSerial = 0
+    /// What layout reads besides the tree, by epoch (`layoutInputsChanged`).
+    var layoutInputsEpoch = 0
+    /// What this frame changed in last frame's tree, when it was built in
+    /// place (InPlace.swift): the nodes put in for others, and the nodes
+    /// changed where they stand (an animated value moved). Nil when the
+    /// frame was built whole, or anything else could have changed (the
+    /// tree as a whole is to be encoded then).
+    package internal(set) var frameChanges: [_TreeChange]?
+    /// The changes of the frame being built (its passes').
+    var frameChangesBuilding: [_TreeChange]? = []
 
     // Subtree reuse (Reuse.swift).
     /// Bumped by every build that reads or registers runtime state; a view
@@ -978,6 +1205,9 @@ package final class Runtime {
     var volatileOwnersBuilding: Set<String> = []
     /// The transforms animating, by the path of the modifier setting each.
     var animatedBoxes: [String: _AnimatedBox] = [:]
+    /// The trails to sites' nodes found this frame (InPlace.swift).
+    var trailMemo: [ObjectIdentifier: (node: RenderNode, trail: [RenderNode])] = [:]
+    weak var trailMemoRoot: RenderNode?
     var compositePathStack: [String] = []
     /// `setNeedsRender` asked for the next frame to be built whole.
     var wholeFrameRequested = true
@@ -1065,6 +1295,7 @@ package final class Runtime {
         forgetTreeIfRendererChanged()
         buildingFrame = true
         renderStatsBegin(kind: .whole)
+        frameChangesBuilding = retainedTree == nil ? nil : []
         var root = buildFrameTree(makeRootView)
         var passes = 1
         while !onChangeActions.isEmpty && passes < 4 {
@@ -1101,6 +1332,9 @@ package final class Runtime {
             host.platformCommand("preferredColorScheme", _schemeParam())
         }
 
+        frameChanges = frameChangesBuilding
+        frameChangesBuilding = nil
+        frameSerial &+= 1
         renderStatsRenderBegins()
         renderingTree = true
         Renderer.current.render(tree: root)
@@ -1144,14 +1378,22 @@ package final class Runtime {
         let frame = alignedRect(size: size, container: screen, alignment: .center)
         place(root, in: frame, ctx: layoutCtx)
         var reports: [() -> Void] = []
-        func collect(_ node: RenderNode) {
+        // (A subtree as it was, which had none, isn't walked again.)
+        func collect(_ node: RenderNode) -> Bool {
+            if node.reportsCheckedAt == node.contentEpoch, !node.hasReports { return false }
+            var found = false
             if let report = node.layoutReport {
                 let laid = node.frame
                 reports.append { report(laid) }
+                found = true
             }
-            for child in node.children { collect(child) }
+            if case .geometryReader = node.kind { found = true }
+            for child in node.children where collect(child) { found = true }
+            node.hasReports = found
+            node.reportsCheckedAt = node.contentEpoch
+            return found
         }
-        collect(root)
+        _ = collect(root)
         return reports
     }
 
@@ -1188,7 +1430,7 @@ package final class Runtime {
         let layoutCtx = layoutContext()
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
 
-        let pass = RenderPass(host: host)
+        let pass = RenderPass(host: host, screen: CGRect(x: 0, y: 0, width: width, height: height))
         host.beginFrame(width: width, height: height)
         // Scheme-aware window background behind everything.
         host.fillRect(
@@ -1972,6 +2214,20 @@ func _drawOrder(_ children: [RenderNode]) -> [RenderNode] {
 }
 
 private func _draw(_ node: RenderNode, pass: RenderPass) {
+    // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
+    // opacity is its own, drawn below).
+    if case .box = node.kind, node.opacity != 1 {
+        // (Drawn at 0 too: what it registers, its appearance among them,
+        // is registered as it was when the opacity was its colours'.)
+        let saved = pass.pushOpacity(node.opacity)
+        defer { pass.popOpacity(saved) }
+        _drawNode(node, pass: pass)
+        return
+    }
+    _drawNode(node, pass: pass)
+}
+
+private func _drawNode(_ node: RenderNode, pass: RenderPass) {
     let host = pass.host
     switch node.kind {
     case .box:
@@ -2130,7 +2386,7 @@ private func _draw(_ node: RenderNode, pass: RenderPass) {
         host.fillGradient(
             node.frame,
             cornerRadius: shapeRadius(shape, frame: node.frame),
-            gradientJSON: paint.json()
+            gradientJSON: paint.withOpacity(pass.alpha).json()
         )
 
     case .hostView(let spec):
@@ -2344,7 +2600,7 @@ private func drawDecoration(_ node: RenderNode, radius: CGFloat, pass: RenderPas
     }
     // A gradient background inherits the enclosing `.cornerRadius`.
     if radius > 0, case .gradient(.rectangle, let paint) = node.kind {
-        pass.host.fillGradient(node.frame, cornerRadius: radius, gradientJSON: paint.json())
+        pass.host.fillGradient(node.frame, cornerRadius: radius, gradientJSON: paint.withOpacity(pass.alpha).json())
         return
     }
     draw(node, pass: pass)

@@ -31,13 +31,16 @@ package class ComponentSystemRenderer: TreeRenderer {
             encodedScheme = Runtime.shared.colorScheme
             encoder.resetRetainedTree()
         }
-        // Handlers/appearances are rebuilt from the WHOLE tree every frame
-        // (the flatten pass always walks it), so event routing stays complete
-        // even though only a patch is shipped.
+        // The encoder keeps every handler and appearance of the tree it
+        // retains (a pass from a frame's changes replaces those of the
+        // subtrees it flattened again), so event routing stays complete
+        // though only a patch is shipped.
         let bytes = encoder.encodePatch(root: tree)
         Runtime.shared.installTreeHandlers(encoder.handlers)
         send(bytes)
-        Runtime.shared.fireTreeAppearances(encoder.appearances, disappearances: encoder.disappearances)
+        if encoder.appearancesChanged {
+            Runtime.shared.fireTreeAppearances(encoder.appearances, disappearances: encoder.disappearances)
+        }
     }
 }
 

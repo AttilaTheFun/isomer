@@ -1,0 +1,19 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The IsomerMapKit module on Apple platforms, for an app on Apple's SwiftUI:
+# Isomer's map view (`Map` and its camera and overlays), drawn by SwiftMap
+# on Metal where //shared:map_engine_apple names it (--config=map; the
+# examples' .bazelrc does), a placeholder pane otherwise. A module of its
+# own, which the Isomer module doesn't re-export, so an app's own `Map`
+# doesn't clash with it: an app that shows a map depends on
+# @isomer//:isomer_map_kit and imports IsomerMapKit. Off Apple, each
+# platform's libraries/swift_ui:isomer_map_kit (shared/isomer_map_kit).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["Map.swift"],
+    module_name = "IsomerMapKit",
+    deps = ["//shared:map_engine_apple"],
+)
