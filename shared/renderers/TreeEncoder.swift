@@ -330,6 +330,12 @@ package final class FlatTreeEncoder {
                 }
             }
         }
+        // Each node's greediness as of this pass (a node above a change may
+        // have changed), and the kept flattenings reached (a whole pass's
+        // bookkeeping) not carried from pass to pass.
+        greedinessMemo.removeAll(keepingCapacity: true)
+        flattenCacheReached.removeAll(keepingCapacity: true)
+        defer { greedinessMemo.removeAll(keepingCapacity: true) }
         guard var units = unitsOf(changes) else { return nil }
         var ops: [_WireOp] = []
         var tree = previous
@@ -467,7 +473,9 @@ package final class FlatTreeEncoder {
     }
 
     /// Whether a background decoration is folded into its node as a fill
-    /// (`flattenNode`'s rule).
+    /// (`flattenNode`'s rule, and `place`'s). A material (glass) stays a
+    /// layer: hosts draw it over a blur of what lies behind, which a plain
+    /// fill on the node cannot carry.
     private static func collapsesToFill(_ decoration: RenderNode) -> Bool {
         if case .shape(_, let fill, _) = decoration.kind, fill != nil { return true }
         if case .gradient(_, let paint) = decoration.kind { return paint.material == nil }
@@ -855,20 +863,13 @@ package final class FlatTreeEncoder {
         // ("layer" param) so component hosts place them behind / over the
         // content sized to this box (a filled shape or gradient as the FIRST
         // background collapses onto the node as a fill instead, below).
-        func collapsesToFill(_ decoration: RenderNode) -> Bool {
-            // A material (glass) stays a layer: hosts draw it over a blur of
-            // what lies behind, which a plain fill on the node cannot carry.
-            if case .shape(_, let fill, _) = decoration.kind, fill != nil { return true }
-            if case .gradient(_, let paint) = decoration.kind { return paint.material == nil }
-            return false
-        }
         func alignName(_ alignment: Alignment) -> String {
             func h(_ a: HorizontalAlignment) -> String { a.kind == .leading ? "start" : a.kind == .trailing ? "end" : "center" }
             func v(_ a: VerticalAlignment) -> String { a.kind == .top ? "start" : a.kind == .bottom ? "end" : "center" }
             return h(alignment.horizontal) + "," + v(alignment.vertical)
         }
         var backgroundLayers: [FlatNode] = []
-        for (index, decoration) in node.background.enumerated() where !(index == 0 && collapsesToFill(decoration)) {
+        for (index, decoration) in node.background.enumerated() where !(index == 0 && Self.collapsesToFill(decoration)) {
             var layer = flatten(decoration, ident: decoration.buildPath ?? "\(ident)~bg\(index)", anchor: childAnchor)
             layer.setKey("~bg\(index)", fallback: "")
             layer.params = (layer.params ?? []) + [("layer", "background"), ("layerAlign", alignName(node.backgroundAlignment))]
