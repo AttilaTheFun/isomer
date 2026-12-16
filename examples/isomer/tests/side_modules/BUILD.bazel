@@ -26,6 +26,9 @@ wasm_runtime_module(
         "@isomer//wasm/libraries/swift_ui",
         "@isomer//wasm/libraries/swift_ui:hot_bridge",
         "@isomer//wasm/libraries/swift_ui:isomer",
+        # Isomer's map (IsomerMapKit, 0.69): a module of its own beside the
+        # Isomer module, which the Storybook's side module imports from here.
+        "@isomer//wasm/libraries/swift_ui:isomer_map_kit",
     ],
 )
 
