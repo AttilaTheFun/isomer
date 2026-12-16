@@ -509,40 +509,23 @@ export function encodeErrorBlob(message) {
   return new BlobWriter().header(Tags.error, 0).i64(BigInt(bytes.length)).bytes(bytes).data();
 }
 
-/** A deferred Swift value: the Swift-side computation runs on first
- * `value()` (then caches, releasing the handle). */
-export class Lazy {
-  runtime;
-  type;
-  handle;
-  cached;
-  hasValue = false;
-
-  /** @internal */
-  constructor(runtime, handle, type) {
-    this.runtime = runtime;
-    this.type = type;
-    this.handle = handle;
-    registry.register(this, () => runtime.call("swift_ffi_lazy_release", handle), this);
-  }
-
-  value() {
-    if (!this.hasValue) {
-      if (this.handle === 0) throw new Error("Lazy used after close()");
-      const box = this.runtime.call("swift_ffi_lazy_get", this.handle);
-      this.cached = decodeWith(this.type, takeBytes(this.runtime, box));
-      this.hasValue = true;
-      this.close();
-    }
-    return this.cached;
-  }
-
-  /** Releases the underlying Swift handle. Idempotent. */
-  close() {
-    if (this.handle !== 0) {
-      registry.unregister(this);
-      this.runtime.call("swift_ffi_lazy_release", this.handle);
-      this.handle = 0;
-    }
-  }
+/** A Swift closure (a +1 closure handle) as a JavaScript function: each call
+ * encodes the arguments by their type tokens, calls Swift through
+ * `swift_ffi_closure_call`, and decodes the result (`result` null for void);
+ * a Swift throw surfaces as SwiftError. The FinalizationRegistry releases the
+ * handle once the function is collected. */
+export function swiftFunction(runtime, handle, params, result) {
+  const fn = (...args) => {
+    const w = new BlobWriter();
+    params.forEach((type, index) => type.encode(w, args[index]));
+    const staged = stageBytes(runtime, w.data());
+    const box = runtime.call("swift_ffi_closure_call", handle, staged.ptr, staged.len);
+    staged.drop();
+    const bytes = takeBytes(runtime, box);
+    const failure = errorMessageOf(bytes);
+    if (failure !== null) throw new SwiftError(failure);
+    return result === null ? undefined : decodeWith(result, bytes);
+  };
+  registry.register(fn, () => runtime.call("swift_ffi_closure_release", handle));
+  return fn;
 }

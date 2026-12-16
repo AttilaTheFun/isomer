@@ -29,8 +29,8 @@ rules_swift's Swift SDK toolchains and bridge to their hosts through
   `MKMapView` / `MapboxMap` directly: create a `MapView`, set its `camera`,
   add it to your hierarchy (`MapEngine` + a renderer if you need to go
   lower, e.g. offscreen).
-- **SwiftUI layer (in isomer)** — a declarative `Map` view with a
-  two-way `MapCamera` binding (center/zoom/bearing/tilt), in the style of
+- **SwiftUI layer (in isomer, `import IsomerMapKit`)** — a declarative
+  `Map` view with a two-way `MapCamera` binding (center/zoom/bearing/tilt), in the style of
   MapKit-for-SwiftUI / Mapbox's SwiftUI API. Live on Apple (backed by this
   engine's Metal renderer; see isomer's "Map Explorer" example); the
   other isomer hosts show a placeholder until the engine is wired in.

@@ -1,7 +1,7 @@
 // The Kotlin half of the erased wire encoding ("blob") shared by every
 // bridge — see bridge_ffi.h for the format. Little-endian, self-contained:
-// generic arguments, Result values, struct copies, closure arguments, and
-// Lazy payloads all cross the boundary in this encoding.
+// generic arguments, Result values, struct copies, and closure arguments and
+// results all cross the boundary in this encoding.
 package swiftffi
 
 import java.nio.ByteBuffer

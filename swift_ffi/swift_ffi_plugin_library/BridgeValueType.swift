@@ -8,6 +8,8 @@ public enum BridgeValueType: String, CaseIterable, Sendable {
     case bool = "Bool"
     case string = "String"
     case bytes = "[UInt8]"
+    /// Foundation's `Data`: `[UInt8]`'s wire form, copied in bulk.
+    case data = "Data"
 
     public init?(typeName: String) {
         self.init(rawValue: typeName)

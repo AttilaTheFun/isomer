@@ -54,6 +54,9 @@ let package = Package(
         .library(name: "IsomerAVFoundation", targets: ["IsomerAVFoundation"]),
         // On Apple platforms: what Isomer adds to Apple's frameworks (below).
         .library(name: "Isomer", targets: ["Isomer"]),
+        // On Apple platforms: Isomer's map view, beside the Isomer module
+        // (which doesn't re-export it).
+        .library(name: "IsomerMapKit", targets: ["IsomerMapKit"]),
         // Driving and serving an app (drive/, docs/drive_plan.md).
         .library(name: "IsomerWire", targets: ["IsomerWire"]),
         .library(name: "IsomerServing", targets: ["IsomerServing"]),
@@ -225,9 +228,9 @@ let package = Package(
         // SecureStore, WebView, VideoPlayer, MetalView, the platform
         // modifiers, JSON, the Mac's stand-ins for iOS's API), as the Bazel
         // module's //apple/libraries/swift_ui builds it, without its umbrella
-        // over Isomer's own modules (shared/isomer/Exports.swift) and without
-        // SwiftMap (Map is its placeholder here). Off Apple the Isomer module
-        // is the Bazel module's, over Isomer's SwiftUI and a platform's host.
+        // over Isomer's own modules (shared/isomer/Exports.swift). Off Apple
+        // the Isomer module is the Bazel module's, over Isomer's SwiftUI and a
+        // platform's host.
         .target(
             name: "Isomer",
             path: ".",
@@ -249,11 +252,20 @@ let package = Package(
                 "apple/libraries/swift_ui/AppleShake.swift",
                 "apple/libraries/swift_ui/AppleWebView.swift",
                 "apple/libraries/swift_ui/IsomerBridge.swift",
-                "apple/libraries/swift_ui/Map.swift",
                 "apple/libraries/swift_ui/SwiftUIShim.swift",
                 "shared/swift_ui_extensions/JSON.swift",
                 "shared/swift_ui_extensions/SecureStore.swift",
             ]
+        ),
+        // IsomerMapKit on Apple platforms: Isomer's map view (`Map`, its
+        // camera and overlays), a module of its own that the Isomer module
+        // doesn't re-export, as the Bazel module's //apple/libraries/isomer_map_kit
+        // builds it, without SwiftMap (Map is its placeholder here). Off Apple
+        // IsomerMapKit is the Bazel module's (shared/isomer_map_kit).
+        .target(
+            name: "IsomerMapKit",
+            path: "apple/libraries/isomer_map_kit",
+            exclude: ["BUILD.bazel"]
         ),
         // Driving and serving an app (drive/, docs/drive_plan.md): the
         // messages (shared/wire's protos, generated as they build), the services

@@ -8,8 +8,8 @@ filegroup(
         "BridgeBlob.kt",
         "NativeLibraries.kt",
         "SwiftClosure.kt",
+        "SwiftClosureHandle.kt",
         "SwiftError.kt",
-        "SwiftLazy.kt",
     ],
     visibility = ["//visibility:public"],
 )

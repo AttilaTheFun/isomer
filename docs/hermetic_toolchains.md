@@ -383,23 +383,20 @@ rewrites each host to the mirror's.
   with its patches copied. It holds isomer, isomer_android,
   isomer_android_maven and isomer_apple at each release, and two patched
   modules:
-  - **rules_swift 4.3.0.isomer.2:** rules_swift 4.3.0 and five patches,
+  - **rules_swift 4.4.0.isomer.1:** rules_swift 4.4.0 and three patches,
     tracked upstream:
     - bazelbuild/rules_swift#1860, a wasm32-unknown-wasip1-threads SDK, and
       #1990, beside a single-threaded one. Both open, awaiting review.
     - #1995, Swift/C++ interop on Android. Open, awaiting review.
-    - #2000, Android below API 28, and #2032, empty generated proto
-      sources. Both merged, in no rules_swift release yet.
 
-    Once all five are in a rules_swift release, Isomer moves to it and this
-    module goes.
+    (#2000, Android below API 28, and #2032, empty generated proto
+    sources, were patched in until 4.4.0 released them.) Once all three are
+    in a rules_swift release, Isomer moves to it and this module goes.
   - **hermetic_android_toolchains 0.5.0.isomer.3:** 0.5.0 and three patches,
     tracked upstream:
-    - keith/hermetic_android_toolchains#110, Linux hosts of any CPU;
-    - #115, an SDK helper of its own;
-    - #116, the SDK's toolchain repository (it contains #115).
-
-    All three are open. Isomer takes this module as a dev dependency only: an
+    - keith/hermetic_android_toolchains#110, Linux hosts of any CPU, open;
+    - #116, the SDK's toolchain repository, with #115's SDK helper (closed
+      into it), merged after 0.6.0 and in no release yet. Isomer takes this module as a dev dependency only: an
     Android root registers its own (README, "Android").
 - **The Swift SDKs:** their URLs are the root's own (`swift.wasm_sdk(url =
   …)`, `swift.android_sdk(url = …)`, above), so a mirror's URL goes there with

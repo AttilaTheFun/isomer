@@ -29,6 +29,11 @@ extension ExportedFunctionMacroProtocol {
                     "@ExportedFunction \(name): async functions may not (yet) combine with "
                         + "generics or closure parameters.")
             }
+            if abi.returnClosure != nil {
+                throw MacroError(
+                    "@ExportedFunction \(name): async functions may not return closures "
+                        + "(return the closure from a synchronous export).")
+            }
         }
 
         // Each type parameter must be inferable from a direct parameter —
@@ -44,11 +49,6 @@ extension ExportedFunctionMacroProtocol {
                 "@ExportedFunction \(name) generic parameter '\(generic)' must appear as the "
                     + "type of at least one parameter (return-only generics cannot cross the "
                     + "erased ABI).")
-        }
-
-        if abi.returnsLazy, case .interface = abi.returnValue.kind {
-            throw MacroError(
-                "@ExportedFunction \(name): Lazy payloads must be value types.")
         }
 
         return try ABIEmitter.functionPeers(abi, namespace: namespace).map { "\(raw: $0)" }

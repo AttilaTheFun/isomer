@@ -8,8 +8,9 @@ import SwiftFFIIRLibrary
 // Conventions: scalars flat; strings/bytes (ptr, len) in and +1 box out;
 // everything erased (structs, Result values, generic arguments) as blobs in
 // the swift_abi.h wire encoding, (ptr, len) in and +1 box out; closures as
-// `bridge_closure` dispatchers; interfaces as dual-slot (+1 boxes out);
-// `Lazy` returns as deferred handles; async functions with a trailing
+// `bridge_closure` dispatchers in, +1 closure handles out (call them with
+// `swift_ffi_closure_call`, release with `swift_ffi_closure_release`);
+// interfaces as dual-slot (+1 boxes out); async functions with a trailing
 // completion dispatcher.
 extension Generator {
     // MARK: - C header
@@ -53,7 +54,7 @@ extension Generator {
     func cReturnType(
         _ function: FFIFunction, generics: Set<String>, interfaces: Set<String>
     ) -> String {
-        if function.returnsLazy { return "void *" }
+        if function.returnClosure != nil { return "void *" }
         if isBlob(function.returnType, generics: generics) { return "void *" }
         return cType(function.returnType, interfaces: interfaces)
     }
@@ -70,7 +71,7 @@ extension Generator {
             // This layer is an implementation detail: consume it through the
             // generated per-language bindings (Kotlin / C++ / JavaScript), not
             // directly. The fixed-name runtime entry points (swift_ffi_alloc,
-            // the byte-box drains, Lazy handles) are declared by swift_abi.h.
+            // the byte-box drains, closure handles) are declared by swift_abi.h.
             #ifndef SWIFT_FFI_\(guardName)_H
             #define SWIFT_FFI_\(guardName)_H
 
@@ -117,6 +118,12 @@ extension Generator {
             }
             let ret = cReturnType(function, generics: generics, interfaces: interfaces)
             let paramList = params.isEmpty ? "void" : params.joined(separator: ", ")
+            if let closure = function.returnClosure {
+                // A +1 closure handle: swift_ffi_closure_call(handle, args, len)
+                // with the arguments' blobs, then swift_ffi_closure_release once.
+                let elements = closure.parameters.isEmpty ? "no arguments" : closure.parameters.joined(separator: ", ")
+                out += "/* Returns a closure handle: (\(elements)) -> \(closure.returnType)\(closure.isThrowing ? " (throws: an ERROR blob)" : ""). */\n"
+            }
             out += "\(ret) \(symbol(function))(\(paramList));\n"
         }
 

@@ -172,7 +172,7 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
         const w = new BlobWriter();
         w.header(Tags.list, 0);
         w.i64(3n);
-        Types.bool.encode(w, dep.lazy);
+        Types.bool.encode(w, dep.factory);
         Types.string.encode(w, dep.key);
         Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => ffiRuntime)));
         return packForeignBytes(w.data());

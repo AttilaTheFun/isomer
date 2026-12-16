@@ -54,6 +54,29 @@ func checkSecureField(_ mock: MockRenderer) {
     expect(password == "hunter2", "typing into the SecureField sets its binding (got \(password))")
 }
 
+// MARK: .contentShape on a button
+
+struct ContentShapeScreen: View {
+    var body: some View {
+        VStack {
+            Button("Outside") {}.contentShape(Capsule())
+            Button {} label: { Text("Label").padding().contentShape(RoundedRectangle(cornerRadius: 12)) }
+            Button("Rectangle") {}.contentShape(Rectangle())
+            Button("None") {}
+        }
+    }
+}
+
+@MainActor
+func checkContentShape(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { ContentShapeScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let taps = flatNodes(lastFlatTree(mock)) { ($0.tap ?? "").isEmpty == false }
+    expect(taps.count == 4, "four buttons (got \(taps.count))")
+    expect(taps.map { param($0, "contentShape") } == ["capsule", "rr:12.0", nil, nil],
+           "the shape on the button, from outside or its label; a rectangle is the bounds (got \(taps.map { param($0, "contentShape") ?? "-" }))")
+}
+
 // MARK: A field's font
 
 struct FieldFontScreen: View {
@@ -683,6 +706,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDisabledButton(mock)
     checkHostModifiers(mock)
     checkSecureField(mock)
+    checkContentShape(mock)
     checkFieldAppFont(mock)
     checkItemSheet(mock)
     checkBindingForEach(mock)

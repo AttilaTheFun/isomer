@@ -3,7 +3,7 @@
 // SELF-DESCRIBING: structs and interface handles carry their type NAME on the
 // wire, so no generation-time ordinal tables exist anywhere. Generic
 // arguments, container values (Result/Array/Dictionary), struct copies,
-// interface method arguments, closure arguments, and Lazy payloads all cross
+// interface method arguments, and closure arguments and results all cross
 // the boundary in this encoding.
 
 import SwiftABI
@@ -289,18 +289,60 @@ public protocol SwiftFFIDispatcher: AnyObject, Sendable {
     func invoke(_ args: [UInt8]) throws -> [UInt8]
 }
 
+/// The dispatcher behind a FOREIGN value in an erased position (a consumer
+/// closure passed as an interface method's argument): a `bridge_closure`
+/// pointer natively, borrowed for the call and copied (retained) here; a
+/// foreign-registry id on wasm, released when ARC drops the dispatcher.
+public func swiftFFIForeignDispatcher(_ value: BridgeValue) throws -> any SwiftFFIDispatcher {
+    guard case .foreign(let bits, _) = value else {
+        throw BridgeDecodingError("expected a consumer closure, got \(value)")
+    }
+    #if os(WASI)
+    return SwiftFFIWasmDispatcher(id: Int32(truncatingIfNeeded: bits))
+    #else
+    guard let pointer = UnsafeRawPointer(bitPattern: UInt(bits)) else {
+        throw BridgeDecodingError("nil consumer closure")
+    }
+    return SwiftFFIClosureBox(copyingRaw: pointer)
+    #endif
+}
+
 // MARK: - Boxes
 
-/// Boxes a deferred value crossing out as a `Lazy` handle: computing (and
-/// encoding) happens only when the consumer first asks.
-public final class SwiftFFILazyBox {
-    private let compute: () -> [UInt8]
+/// Boxes a Swift closure crossing OUT to a consumer: one an exported function
+/// returns, or one Swift passes to a consumer-implemented interface's method.
+/// `body` takes the closure's arguments as a blob sequence and answers with
+/// the result blob. Consumers call it through `swift_ffi_closure_call` (an
+/// ERROR blob when it throws) and release it exactly once through
+/// `swift_ffi_closure_release`; their wrapper (a Kotlin function, a C++
+/// `std::function`, a JavaScript function) keeps it alive until it goes.
+public final class SwiftFFIClosureHandle {
+    private let body: ([UInt8]) throws -> [UInt8]
 
-    public init(_ compute: @escaping () -> [UInt8]) {
-        self.compute = compute
+    public init(_ body: @escaping ([UInt8]) throws -> [UInt8]) {
+        self.body = body
     }
 
-    public func bytes() -> [UInt8] { compute() }
+    /// The result blob for one call: an ERROR blob when the closure throws
+    /// or its arguments don't decode.
+    public func call(_ args: [UInt8]) -> [UInt8] {
+        do {
+            return try body(args)
+        } catch {
+            return SwiftFFIBlob.encodeError(String(describing: error))
+        }
+    }
+
+    /// A +1 opaque pointer: the receiver releases it.
+    public func retained() -> UnsafeMutableRawPointer {
+        Unmanaged.passRetained(self).toOpaque()
+    }
+
+    /// A +1 HANDLE value (named `closure`) for erased positions: the
+    /// receiving wrapper takes ownership.
+    public func retainedValue() -> BridgeValue {
+        .handle(bits: UInt64(UInt(bitPattern: retained())), interface: "closure")
+    }
 }
 
 /// Owns a copied native `bridge_closure` vtable: retains the consumer context

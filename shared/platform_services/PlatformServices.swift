@@ -89,31 +89,31 @@ public protocol OAuthService {
 /// that injects nothing, e.g. a bare web page).
 public enum PlatformDependencies {
     public nonisolated(unsafe) static var keychain: (any KeychainService)? = {
-        (dependencies[PlatformDependencyKey.keychain] as? Lazy<any KeychainService>)?.value
+        (dependencies[PlatformDependencyKey.keychain] as? () -> any KeychainService)?()
             ?? dependencies[PlatformDependencyKey.keychain] as? any KeychainService
     }()
     public nonisolated(unsafe) static var analytics: (any AnalyticsService)? = {
-        (dependencies[PlatformDependencyKey.analytics] as? Lazy<any AnalyticsService>)?.value
+        (dependencies[PlatformDependencyKey.analytics] as? () -> any AnalyticsService)?()
             ?? dependencies[PlatformDependencyKey.analytics] as? any AnalyticsService
     }()
     public nonisolated(unsafe) static var configuration: (any ConfigurationService)? = {
-        (dependencies[PlatformDependencyKey.configuration] as? Lazy<any ConfigurationService>)?.value
+        (dependencies[PlatformDependencyKey.configuration] as? () -> any ConfigurationService)?()
             ?? dependencies[PlatformDependencyKey.configuration] as? any ConfigurationService
     }()
     public nonisolated(unsafe) static var imagePicker: (any ImagePickerService)? = {
-        (dependencies[PlatformDependencyKey.imagePicker] as? Lazy<any ImagePickerService>)?.value
+        (dependencies[PlatformDependencyKey.imagePicker] as? () -> any ImagePickerService)?()
             ?? dependencies[PlatformDependencyKey.imagePicker] as? any ImagePickerService
     }()
     public nonisolated(unsafe) static var deviceMotion: (any DeviceMotionService)? = {
-        (dependencies[PlatformDependencyKey.deviceMotion] as? Lazy<any DeviceMotionService>)?.value
+        (dependencies[PlatformDependencyKey.deviceMotion] as? () -> any DeviceMotionService)?()
             ?? dependencies[PlatformDependencyKey.deviceMotion] as? any DeviceMotionService
     }()
     public nonisolated(unsafe) static var timer: (any TimerService)? = {
-        (dependencies[PlatformDependencyKey.timer] as? Lazy<any TimerService>)?.value
+        (dependencies[PlatformDependencyKey.timer] as? () -> any TimerService)?()
             ?? dependencies[PlatformDependencyKey.timer] as? any TimerService
     }()
     public nonisolated(unsafe) static var oauth: (any OAuthService)? = {
-        (dependencies[PlatformDependencyKey.oauth] as? Lazy<any OAuthService>)?.value
+        (dependencies[PlatformDependencyKey.oauth] as? () -> any OAuthService)?()
             ?? dependencies[PlatformDependencyKey.oauth] as? any OAuthService
     }()
 }
@@ -134,9 +134,9 @@ public func installPlatformDependencies(
     keychain: any KeychainService, analytics: any AnalyticsService, configuration: any ConfigurationService
 ) {
     installDependencies([
-        PlatformDependencyKey.keychain: Lazy<any KeychainService> { keychain },
-        PlatformDependencyKey.analytics: Lazy<any AnalyticsService> { analytics },
-        PlatformDependencyKey.configuration: Lazy<any ConfigurationService> { configuration },
+        PlatformDependencyKey.keychain: { keychain } as () -> any KeychainService,
+        PlatformDependencyKey.analytics: { analytics } as () -> any AnalyticsService,
+        PlatformDependencyKey.configuration: { configuration } as () -> any ConfigurationService,
     ])
 }
 
@@ -145,7 +145,7 @@ public func installPlatformDependencies(
 @ExportedFunction(namespace: "platform_services")
 public func installPlatformImagePicker(imagePicker: any ImagePickerService) {
     installDependencies([
-        PlatformDependencyKey.imagePicker: Lazy<any ImagePickerService> { imagePicker },
+        PlatformDependencyKey.imagePicker: { imagePicker } as () -> any ImagePickerService,
     ])
 }
 
@@ -153,20 +153,20 @@ public func installPlatformImagePicker(imagePicker: any ImagePickerService) {
 @ExportedFunction(namespace: "platform_services")
 public func installPlatformDeviceMotion(deviceMotion: any DeviceMotionService) {
     installDependencies([
-        PlatformDependencyKey.deviceMotion: Lazy<any DeviceMotionService> { deviceMotion },
+        PlatformDependencyKey.deviceMotion: { deviceMotion } as () -> any DeviceMotionService,
     ])
 }
 
 @ExportedFunction(namespace: "platform_services")
 public func installPlatformTimer(timer: any TimerService) {
     installDependencies([
-        PlatformDependencyKey.timer: Lazy<any TimerService> { timer },
+        PlatformDependencyKey.timer: { timer } as () -> any TimerService,
     ])
 }
 
 @ExportedFunction(namespace: "platform_services")
 public func installPlatformOAuth(oauth: any OAuthService) {
     installDependencies([
-        PlatformDependencyKey.oauth: Lazy<any OAuthService> { oauth },
+        PlatformDependencyKey.oauth: { oauth } as () -> any OAuthService,
     ])
 }

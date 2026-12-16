@@ -30,7 +30,7 @@ object WasmNetworkHosts {
         key = "isomerHTTP",
         registryKey = "swift_ffi_isomer_HTTPHost",
         registerSymbol = "swift_ffi_isomer_register_HTTPHost",
-        lazy = false,
+        factory = false,
     ) { engine, args ->
         val r = Reader(args)
         when (r.int32()) {
@@ -58,7 +58,7 @@ object WasmNetworkHosts {
         key = "isomerHTTPStream",
         registryKey = "swift_ffi_isomer_HTTPStreamHost",
         registerSymbol = "swift_ffi_isomer_register_HTTPStreamHost",
-        lazy = false,
+        factory = false,
     ) { engine, args ->
         val r = Reader(args)
         when (r.int32()) {
@@ -97,7 +97,7 @@ object WasmNetworkHosts {
         key = "isomerWebSocket",
         registryKey = "swift_ffi_isomer_WebSocketHost",
         registerSymbol = "swift_ffi_isomer_register_WebSocketHost",
-        lazy = false,
+        factory = false,
     ) { engine, args ->
         val r = Reader(args)
         val method = r.int32()

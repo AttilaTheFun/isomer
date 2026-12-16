@@ -32,12 +32,12 @@ package(
 # native process loads and drives through the bindings below.
 swift_wasm_reactor(
     name = "greeter_reactor",
-    swift = "//swift_ffi/shared",
+    swift = "//swift_ffi/shared:greeter",
     module_name = "Greeter",
 )
 
 swift_wasm_library(
     name = "greeter_host",
     module_name = "Greeter",
-    swift = "//swift_ffi/shared",
+    swift = "//swift_ffi/shared:greeter",
 )

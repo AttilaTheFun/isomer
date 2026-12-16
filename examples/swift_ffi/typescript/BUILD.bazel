@@ -34,7 +34,7 @@ package(
 # (`greeter_web.js`, its declarations `greeter_web.d.ts`).
 js_swift_wasm_library(
     name = "greeter_web",
-    swift = "//swift_ffi/shared",
+    swift = "//swift_ffi/shared:greeter",
 )
 
 # The bindings as rules_js sees them: modules and their declarations, for

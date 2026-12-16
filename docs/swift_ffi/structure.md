@@ -65,7 +65,8 @@ runtime libraries (ts / kotlin / cpp / c_host / swift_wasm_host)
 Declares `@ExportedFunction`, `@ExportedStruct`, `@ExportedEnum`, and
 `@ExportedInterface`, attaches the plugin, and carries the RUNTIME the
 expansions call — the blob codec (`SwiftFFIBlob`), the boxes and dispatchers,
-the fixed-name shared `@c` exports (`swift_ffi_alloc`, the string/Lazy boxes),
+the fixed-name shared `@c` exports (`swift_ffi_alloc`, the string boxes, the
+closure-handle entries),
 the wasm import shims and executor, and the dependency-injection registry.
 One module, one dependency: macro expansions compile inside the CONSUMER's
 module and can only reference what it imports, which is exactly `SwiftFFI`.
@@ -89,7 +90,8 @@ vocabulary:
 - `ABIModel.swift` — the per-declaration signature model. Classification is
   SYNTACTIC (macros can't see the module): `any P` existentials are
   interfaces (Swift 6 enforces the spelling), the function's own generic
-  parameters are generic, known spellings are scalars/buffers/Result/Lazy,
+  parameters are generic, known spellings are scalars/buffers (`[UInt8]`,
+  `Data`)/Result/closures,
   and any other bare identifier is a `Bridgeable` value type.
 - `ABIEmitter.swift` / `ABIEmitter+Interface.swift` — the `@c` entry-point
   emitters (function thunks, generic trampolines, async entries; interface
