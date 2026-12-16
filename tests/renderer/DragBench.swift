@@ -503,6 +503,10 @@ func checkDragFrames(_ mock: MockRenderer) {
         (cost.retains, cost.releases, cost.allocations) = (arc.retains, arc.releases, arc.allocations)
         (cost.encodeRetains, cost.encodeAllocations) = (arc.encodeRetains, arc.encodeAllocations)
         print("[bench] \(label) (tree \(whole) nodes): \(cost)")
+        if cost.encodeRetains >= 0, cost.flattened + cost.replayed > 0 {
+            print("[bench]   encoder per flattened node: \(cost.encodeRetains / max(1, cost.flattened)) retains, \(cost.encodeAllocations * 10 / max(1, cost.flattened)) allocations per 10 nodes")
+        }
+        expect(encoder.retainedNodeCount <= whole + 8, "\(label): the store holds the tree, no more (\(encoder.retainedNodeCount) of \(whole))")
         print("[bench]   encoder retains by phase: \(dragEncoderPhases)")
         let cards = dragModels.count
         expect(cost.cardBodies == 0, "\(label): no card body runs (\(cost.cardBodies))")
