@@ -852,9 +852,6 @@ public struct ScrollEdgeEffectStyle: Sendable, Hashable {
 }
 
 extension View {
-    /// Advisory no-op: bar backgrounds are the host's.
-    nonisolated public func toolbarBackgroundVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { self }
-    nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { self }
     /// How content scrolled under a bar at these edges is drawn: `.soft`
     /// (the default here, as on iOS 26: it fades and blurs and stays
     /// visible), or `.hard` (an opaque band with a line where it ends).
