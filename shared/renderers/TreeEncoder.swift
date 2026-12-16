@@ -19,6 +19,12 @@
 
 internal import IsomerSwiftUI
 
+nonisolated(unsafe) private var _liveProbeCount = 0
+private func _nextLiveProbeID() -> Int {
+    _liveProbeCount &+= 1
+    return _liveProbeCount
+}
+
 package final class FlatTreeEncoder {
     /// value -> handler; "tap" events send an empty value.
     public private(set) var handlers: [String: (String) -> Void] = [:]
@@ -98,6 +104,12 @@ package final class FlatTreeEncoder {
     private struct LiveProbe {
         let read: () -> String
         let value: String
+        /// Which probe it is (a pass from changes replaces a subtree's).
+        let id: Int = _nextLiveProbeID()
+        /// The innermost kept subtree it was read in: flattened again when
+        /// the value changes (a field's text typed into, with no view
+        /// around it built again).
+        var owner: RenderNode? = nil
     }
     /// The probes of the pass, in order: a cached subtree keeps those read
     /// while it was flattened (Reuse's reused subtrees, flattenCache).
@@ -191,17 +203,20 @@ package final class FlatTreeEncoder {
             : previous == nil ? "no tree" : encodedRoot !== root ? "another root"
             : encodedSerial &+ 1 != runtime.frameSerial ? "not the next frame"
             : runtime.revealEpoch != revealEpoch ? "a reveal"
-            : incrementalPasses >= Self.incrementalPassLimit ? "a whole pass due"
-            : !retainedProbes.allSatisfy({ $0.read() == $0.value }) ? "a live value changed" : nil
+            : incrementalPasses >= Self.incrementalPassLimit ? "a whole pass due" : nil
+        Self.phaseProbe?("checked")
         if incrementalRefusal == nil, let changes, let previous,
            let ops = encodeChanges(changes, root: root, previous: previous) {
+            Self.phaseProbe?("changes")
             incrementalPasses += 1
             lastPassIncremental = true
             lastPassFlattened = passStats.nodes
             lastPassReplayed = passStats.hits
             if verifyIncremental { verifyAgainstWholePass(root) }
             runtime.noteFrameDiff(nodes: diffedNodes, ops: ops.count)
-            return _TreeWire.patchBytes(ops, sizes: &wireSizes)
+            let bytes = _TreeWire.patchBytes(ops, sizes: &wireSizes)
+            Self.phaseProbe?("wire")
+            return bytes
         }
         incrementalPasses = 0
         lastPassIncremental = false
@@ -222,7 +237,7 @@ package final class FlatTreeEncoder {
         previous = tree
         lastPassFlattened = passStats.nodes
         lastPassReplayed = passStats.hits
-        Runtime.shared.noteFrameDiff(nodes: diffedNodes, ops: ops.count)
+        Runtime.shared.noteFrameDiff(nodes: diffedNodes, ops: ops.count, wholeBecause: incrementalRefusal ?? "")
         return _TreeWire.patchBytes(ops, sizes: &wireSizes)
     }
 
@@ -237,6 +252,8 @@ package final class FlatTreeEncoder {
     /// What new encoders start with (a test suite checks every encoder's
     /// passes), and the mismatches all of them found.
     nonisolated(unsafe) package static var verifyIncrementalByDefault = false
+    /// Called between a pass's phases (a benchmark's counters).
+    nonisolated(unsafe) package static var phaseProbe: ((String) -> Void)?
     nonisolated(unsafe) package static var totalIncrementalMismatches = 0
     nonisolated(unsafe) package static var totalIncrementalPasses = 0
     /// Why the last `encodePatch` encoded the tree whole (tests' and the
@@ -258,6 +275,8 @@ package final class FlatTreeEncoder {
     /// The live values the retained tree's flattening read (every cached
     /// subtree's among them): a pass from changes holds while they do.
     private var retainedProbes: [LiveProbe] = []
+    /// The kept subtrees being flattened, innermost last (a probe's owner).
+    private var flatteningOwners: [RenderNode] = []
     /// Passes from changes since the last whole one: a whole one now and
     /// then lets go of the cached flattenings no longer reached.
     private var incrementalPasses = 0
@@ -278,87 +297,136 @@ package final class FlatTreeEncoder {
             let ident: String
             let anchor: String?
         }
-        var units: [Unit] = []
         let base: [Int] = Runtime.shared.pendingPresentations.isEmpty ? [] : [0]
-        for change in changes {
-            var old = change.old
-            var new = change.new
-            var trail = change.trail
-            // A node changed where it stands that is no view's: the view's
-            // around it.
-            while !old.keepsItsBuild {
-                guard let parent = trail.popLast() else { return refuse("no view around a change") }
-                old = parent
-                new = parent
+        func unitsOf(_ changes: [_TreeChange]) -> [Unit]? {
+            var units: [Unit] = []
+            for change in changes {
+                var old = change.old
+                var new = change.new
+                var trail = change.trail
+                // A node changed where it stands that is no view's: the view's
+                // around it.
+                while !old.keepsItsBuild {
+                    guard let parent = trail.popLast() else { _ = refuse("no view around a change"); return nil }
+                    old = parent
+                    new = parent
+                }
+                guard let entry = flattenCache[ObjectIdentifier(old)], entry.node === old else {
+                    _ = refuse("no flattening kept for \(_pathTail(old.buildPath ?? "?", 2))")
+                    return nil
+                }
+                guard new.buildPath == old.buildPath else { _ = refuse("put in at another path"); return nil }
+                guard let placed = place(new, trail: trail, root: root) else {
+                    _ = refuse("not placed: \(_pathTail(old.buildPath ?? "?", 2)): \(placeFailure)")
+                    return nil
+                }
+                guard entry.ident == placed.ident, entry.anchor == placed.anchor else { _ = refuse("placed elsewhere"); return nil }
+                units.append(Unit(old: old, new: new, position: base + placed.position, ident: placed.ident, anchor: placed.anchor))
             }
-            guard let entry = flattenCache[ObjectIdentifier(old)], entry.node === old else {
-                let same = flattenCache.values.filter { $0.node.buildPath == old.buildPath }.count
-                return refuse("no flattening kept for \(_pathTail(old.buildPath ?? "?", 2)) (\(same) at its path, moved \(old === new), \(flattenCache.count) kept)")
+            // One inside another is flattened with it.
+            return units.filter { unit in
+                !units.contains { other in
+                    other.position.count < unit.position.count && Array(unit.position.prefix(other.position.count)) == other.position
+                }
             }
-            guard new.buildPath == old.buildPath else { return refuse("put in at another path") }
-            guard let placed = place(new, trail: trail, root: root) else { return refuse("not placed: \(_pathTail(old.buildPath ?? "?", 2)): \(placeFailure)") }
-            // Not a view whose flattening read live values.
-            guard entry.probes.isEmpty else { return refuse("its flattening read live values") }
-            guard entry.ident == placed.ident, entry.anchor == placed.anchor else { return refuse("placed elsewhere (\(entry.ident) \(placed.ident))") }
-            units.append(Unit(old: old, new: new, position: base + placed.position, ident: placed.ident, anchor: placed.anchor))
         }
-        // One inside another is flattened with it.
-        units = units.filter { unit in
-            !units.contains { other in
-                other.position.count < unit.position.count && Array(unit.position.prefix(other.position.count)) == other.position
-            }
-        }
+        guard var units = unitsOf(changes) else { return nil }
         var ops: [_WireOp] = []
         var tree = previous
         diffedNodes = 0
         appearancesChanged = false
         var done: [[Int]] = []
-        for unit in units where !done.contains(unit.position) {
-            done.append(unit.position)
-            guard let oldFlat = Self.node(in: tree, at: unit.position[...]),
-                  let entry = flattenCache[ObjectIdentifier(unit.old)] else { return refuse("not in the retained tree") }
-            // Its registrations go with it: flattened again, the new ones
-            // take their place (its handler ids are its own again).
-            usedHandles.subtract(entry.record.handles)
-            for (id, _) in entry.record.handlers { handlers[id] = nil }
-            if !entry.record.appearances.isEmpty || !entry.record.disappearances.isEmpty {
-                let gone = Set(entry.record.appearances.map(\.0))
-                appearances.removeAll { gone.contains($0.id) }
-                for (id, _) in entry.record.disappearances { disappearances[id] = nil }
-                appearancesChanged = true
+        var flattenedUnits: [RenderNode] = []
+        // The live values the tree read: those of the subtrees flattened
+        // again are read again.
+        var probes = retainedProbes
+        liveProbes.removeAll(keepingCapacity: true)
+        var extraTrails: [[RenderNode]] = []
+        for round in 0..<3 {
+            for unit in units where !done.contains(unit.position) {
+                done.append(unit.position)
+                flattenedUnits.append(unit.new)
+                guard let oldFlat = Self.node(in: tree, at: unit.position[...]),
+                      let entry = flattenCache[ObjectIdentifier(unit.old)] else { return refuse("not in the retained tree") }
+                // Its registrations go with it: flattened again, the new ones
+                // take their place (its handler ids are its own again).
+                usedHandles.subtract(entry.record.handles)
+                for (id, _) in entry.record.handlers { handlers[id] = nil }
+                if !entry.record.appearances.isEmpty || !entry.record.disappearances.isEmpty {
+                    let gone = Set(entry.record.appearances.map(\.0))
+                    appearances.removeAll { gone.contains($0.id) }
+                    for (id, _) in entry.record.disappearances { disappearances[id] = nil }
+                    appearancesChanged = true
+                }
+                let probesBefore = liveProbes.count
+                let collisionsBefore = handleCollisions
+                recorders.append(FlattenRecord())
+                targetCollectors.append([])
+                Self.phaseProbe?("before flatten")
+                var flat = flatten(unit.new, ident: unit.ident, anchor: unit.anchor)
+                Self.phaseProbe?("flatten")
+                let targets = targetCollectors.removeLast()
+                let record = recorders.removeLast()
+                if !entry.probes.isEmpty {
+                    let gone = Set(entry.probes.map(\.id))
+                    probes.removeAll { gone.contains($0.id) }
+                }
+                probes += liveProbes[probesBefore...]
+                guard handleCollisions == collisionsBefore,
+                      targets == entry.targets,
+                      // Its size behaviour, which the nodes above it read.
+                      flat.growW == oldFlat.growW, flat.growH == oldFlat.growH else { return refuse("a changed node's handler ids collide, its scroll targets or its size behaviour changed") }
+                // (Its handlers and appearances were registered as it was flattened.)
+                if !record.appearances.isEmpty || !record.disappearances.isEmpty { appearancesChanged = true }
+                flat.setKey(oldFlat.key, fallback: oldFlat.matchKey)
+                if let fresh = flattenCache[ObjectIdentifier(unit.new)], fresh.node === unit.new {
+                    fresh.keyed = flat
+                    fresh.keyAnchor = unit.anchor
+                }
+                // What was flattened before and is no longer in the tree.
+                if unit.old !== unit.new { flattenCache[ObjectIdentifier(unit.old)] = nil }
+                Self.phaseProbe?("before diff")
+                diff(oldFlat, flat, path: Self.wirePath(unit.position), &ops)
+                Self.phaseProbe?("diff")
+                Self.phaseProbe?("before replace")
+                Self.replace(in: &tree, at: unit.position[...], with: flat)
+                Self.phaseProbe?("replace")
             }
-            let probesBefore = liveProbes.count
-            let collisionsBefore = handleCollisions
-            recorders.append(FlattenRecord())
-            targetCollectors.append([])
-            var flat = flatten(unit.new, ident: unit.ident, anchor: unit.anchor)
-            let targets = targetCollectors.removeLast()
-            let record = recorders.removeLast()
-            guard liveProbes.count == probesBefore, handleCollisions == collisionsBefore,
-                  targets == entry.targets,
-                  // Its size behaviour, which the nodes above it read.
-                  flat.growW == oldFlat.growW, flat.growH == oldFlat.growH else { return refuse("a changed node reads live values, collides or changes size") }
-            // (Its handlers and appearances were registered as it was flattened.)
-            if !record.appearances.isEmpty || !record.disappearances.isEmpty { appearancesChanged = true }
-            flat.setKey(oldFlat.key, fallback: oldFlat.matchKey)
-            if let fresh = flattenCache[ObjectIdentifier(unit.new)], fresh.node === unit.new {
-                fresh.keyed = flat
-                fresh.keyAnchor = unit.anchor
+            // Live values read outside what changed (a field's text the host
+            // changed, with no view around it built again): the subtrees
+            // that read them, flattened again too.
+            let stale = probes.filter { $0.read() != $0.value }
+            if stale.isEmpty { break }
+            guard round < 2, stale.allSatisfy({ $0.owner != nil }) else { return refuse("a live value changed") }
+            var more: [_TreeChange] = []
+            for probe in stale {
+                guard let owner = probe.owner, !more.contains(where: { $0.old === owner }) else { continue }
+                let path = owner.rebuildSite?.path ?? owner.buildPath ?? ""
+                guard let trail = Runtime.shared.trail(to: owner, path: path, in: root) else {
+                    return refuse("a live value changed (its view is not in the tree)")
+                }
+                more.append(_TreeChange(old: owner, new: owner, trail: trail))
+                extraTrails.append(trail)
             }
-            // What was flattened before and is no longer in the tree.
-            if unit.old !== unit.new { flattenCache[ObjectIdentifier(unit.old)] = nil }
-            diff(oldFlat, flat, path: Self.wirePath(unit.position), &ops)
-            Self.replace(in: &tree, at: unit.position[...], with: flat)
+            guard let next = unitsOf(more) else { return nil }
+            // (Not those inside a subtree flattened this pass.)
+            units = next.filter { unit in
+                !done.contains { position in
+                    position.count <= unit.position.count && Array(unit.position.prefix(position.count)) == position
+                }
+            }
+            if units.isEmpty { return refuse("a live value changed in a subtree flattened this pass") }
         }
         // The views around the changes: their kept flattenings no longer
         // hold what is below them (their content epochs moved on too).
         // (Not the changes' views themselves, flattened afresh above.)
-        let flattened = Set(units.map { ObjectIdentifier($0.new) })
-        for change in changes {
-            for above in change.trail where above.keepsItsBuild && !flattened.contains(ObjectIdentifier(above)) {
+        let flattened = Set(flattenedUnits.map { ObjectIdentifier($0) })
+        for trail in changes.map(\.trail) + extraTrails {
+            for above in trail where above.keepsItsBuild && !flattened.contains(ObjectIdentifier(above)) {
                 flattenCache[ObjectIdentifier(above)] = nil
             }
         }
+        retainedProbes = probes
         self.previous = tree
         return ops
     }
@@ -648,7 +716,9 @@ package final class FlatTreeEncoder {
         let volatilityBefore = flattenVolatility
         let probesBefore = liveProbes.count
         targetCollectors.append([])
+        flatteningOwners.append(node)
         var flat = flattenNode(node, ident: ident, anchor: anchor)
+        flatteningOwners.removeLast()
         let targets = targetCollectors.removeLast()
         let record = recorders.removeLast()
         if !recorders.isEmpty { merge(record, into: recorders.count - 1) }
@@ -759,7 +829,7 @@ package final class FlatTreeEncoder {
                 let origin = Runtime.shared.geometryOrigins[id] ?? .zero
                 return "\(size.width)x\(size.height)@\(origin.x),\(origin.y)"
             }
-            liveProbes.append(LiveProbe(read: readSize, value: readSize()))
+            liveProbes.append(LiveProbe(read: readSize, value: readSize(), owner: flatteningOwners.last))
             // "<w>x<h>", and where the host knows it the reader's place in the
             // window: "<w>x<h>@<x>,<y>" (for `frame(in: .global)`).
             register(id, { value in Runtime.shared.recordGeometry(id: id, value: value) })
@@ -979,7 +1049,7 @@ package final class FlatTreeEncoder {
                 out.params = (out.params ?? []) + [("imageData", base64Encoded(bytes))]
             }
             // Bytes that come later flatten it again (taking them).
-            liveProbes.append(LiveProbe(read: { Runtime.shared.inlineImages[source] == nil ? "" : "bytes" }, value: ""))
+            liveProbes.append(LiveProbe(read: { Runtime.shared.inlineImages[source] == nil ? "" : "bytes" }, value: "", owner: flatteningOwners.last))
         case .textField(let placeholder):
             // Its text and focus are read live: the subtree is cached while
             // they hold.
@@ -988,7 +1058,7 @@ package final class FlatTreeEncoder {
                 (textGet?() ?? "") + "\u{1}" + (focusGet.map { $0() ? "1" : "0" } ?? "")
                     + "\u{1}" + (selectionGet?().map { "\($0.request)" } ?? "")
             }
-            liveProbes.append(LiveProbe(read: readField, value: readField()))
+            liveProbes.append(LiveProbe(read: readField, value: readField(), owner: flatteningOwners.last))
             out.kind = .textfield
             out.placeholder = placeholder
             // A stable identity so consumers can hold focus-local edit state.
@@ -1207,7 +1277,7 @@ package final class FlatTreeEncoder {
                 }
                 return value
             }
-            liveProbes.append(LiveProbe(read: readScroll, value: readScroll()))
+            liveProbes.append(LiveProbe(read: readScroll, value: readScroll(), owner: flatteningOwners.last))
             out.axis = flatAxis(axis)
             var scrollParams: [(String, String)] = []
             // A scroll is handed a request only for a target inside it (the

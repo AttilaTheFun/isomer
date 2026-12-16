@@ -3461,6 +3461,7 @@ func checkTextEditFrames() {
                    "\(label): only the views reading the field are built, not the rows (\(editScreenBuilds - screens), \(editRowsBuilds - rows))")
             expect(stats.built <= 3, "\(label): only the views reading the field are built (\(stats.built))")
             expect(stats.diffedNodes * 4 < whole, "\(label): the patch diffs the changed path, not the tree (\(stats.diffedNodes) of \(whole) nodes)")
+            expect(stats.encodedFromChanges, "\(label): encoded from the frame's changes (whole: \(stats.encodedWholeBecause))")
         }
     }
     expect(editChanges == "ada@example.com".count, "the screen's onChange saw every edit of the email (\(editChanges))")

@@ -16,10 +16,195 @@
 // cost follows what changed (the cards' own placement), not the tree.
 
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
 
+// MARK: - Counting the Swift runtime's retains, releases and allocations
+
+/// The Swift runtime's own hooks (the entry points Instruments swizzles):
+/// each retain, release and object allocation counted while `counting`.
+typealias _ARCRetain = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+typealias _ARCRetainN = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> UnsafeMutableRawPointer?
+typealias _ARCRelease = @convention(c) (UnsafeMutableRawPointer?) -> Void
+typealias _ARCReleaseN = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> Void
+typealias _ARCAlloc = @convention(c) (UnsafeRawPointer?, Int, Int) -> UnsafeMutableRawPointer?
+nonisolated(unsafe) var arcRetains = 0
+nonisolated(unsafe) var arcReleases = 0
+nonisolated(unsafe) var arcAllocations = 0
+nonisolated(unsafe) var arcOriginalRetain: _ARCRetain?
+nonisolated(unsafe) var arcOriginalRetainN: _ARCRetainN?
+nonisolated(unsafe) var arcOriginalRelease: _ARCRelease?
+nonisolated(unsafe) var arcOriginalReleaseN: _ARCReleaseN?
+nonisolated(unsafe) var arcOriginalAlloc: _ARCAlloc?
+nonisolated(unsafe) var arcSwizzleFlag: UnsafeMutablePointer<Bool>?
+
+/// Installs the counters once; false where the runtime's hooks can't be
+/// found (a statically linked runtime): the counts are then left out.
+func installARCCounters() -> Bool {
+    if arcSwizzleFlag != nil { return true }
+    func find(_ name: String) -> UnsafeMutableRawPointer? {
+        if let handle = dlopen(nil, RTLD_NOW), let found = dlsym(handle, name) { return found }
+        return _localSymbol(name)
+    }
+    guard let flag = find("_swift_enableSwizzlingOfAllocationAndRefCountingFunctions_forInstrumentsOnly"),
+          let retain = find("_swift_retain"), let retainN = find("_swift_retain_n"),
+          let release = find("_swift_release"), let releaseN = find("_swift_release_n"),
+          let alloc = find("_swift_allocObject") else { return false }
+    let retainSlot = retain.assumingMemoryBound(to: _ARCRetain.self)
+    let retainNSlot = retainN.assumingMemoryBound(to: _ARCRetainN.self)
+    let releaseSlot = release.assumingMemoryBound(to: _ARCRelease.self)
+    let releaseNSlot = releaseN.assumingMemoryBound(to: _ARCReleaseN.self)
+    let allocSlot = alloc.assumingMemoryBound(to: _ARCAlloc.self)
+    arcOriginalRetain = retainSlot.pointee
+    arcOriginalRetainN = retainNSlot.pointee
+    arcOriginalRelease = releaseSlot.pointee
+    arcOriginalReleaseN = releaseNSlot.pointee
+    arcOriginalAlloc = allocSlot.pointee
+    retainSlot.pointee = { object in
+        arcRetains &+= 1
+        return arcOriginalRetain.unsafelyUnwrapped(object)
+    }
+    retainNSlot.pointee = { object, n in
+        arcRetains &+= Int(n)
+        return arcOriginalRetainN.unsafelyUnwrapped(object, n)
+    }
+    releaseSlot.pointee = { object in
+        arcReleases &+= 1
+        arcOriginalRelease.unsafelyUnwrapped(object)
+    }
+    releaseNSlot.pointee = { object, n in
+        arcReleases &+= Int(n)
+        arcOriginalReleaseN.unsafelyUnwrapped(object, n)
+    }
+    allocSlot.pointee = { metadata, size, alignMask in
+        arcAllocations &+= 1
+        return arcOriginalAlloc.unsafelyUnwrapped(metadata, size, alignMask)
+    }
+    arcSwizzleFlag = flag.assumingMemoryBound(to: Bool.self)
+    arcSlots = (retainSlot, retainNSlot, releaseSlot, releaseNSlot, allocSlot)
+    arcCounters = (retainSlot.pointee, retainNSlot.pointee, releaseSlot.pointee, releaseNSlot.pointee, allocSlot.pointee)
+    arcRestore()
+    return true
+}
+
+nonisolated(unsafe) var arcSlots: (UnsafeMutablePointer<_ARCRetain>, UnsafeMutablePointer<_ARCRetainN>,
+                                   UnsafeMutablePointer<_ARCRelease>, UnsafeMutablePointer<_ARCReleaseN>,
+                                   UnsafeMutablePointer<_ARCAlloc>)?
+nonisolated(unsafe) var arcCounters: (_ARCRetain, _ARCRetainN, _ARCRelease, _ARCReleaseN, _ARCAlloc)?
+
+/// The runtime's own entry points back (counting slows every retain).
+func arcRestore() {
+    guard let slots = arcSlots else { return }
+    slots.0.pointee = arcOriginalRetain!
+    slots.1.pointee = arcOriginalRetainN!
+    slots.2.pointee = arcOriginalRelease!
+    slots.3.pointee = arcOriginalReleaseN!
+    slots.4.pointee = arcOriginalAlloc!
+}
+
+func arcInstall() {
+    guard let slots = arcSlots, let counters = arcCounters else { return }
+    slots.0.pointee = counters.0
+    slots.1.pointee = counters.1
+    slots.2.pointee = counters.2
+    slots.3.pointee = counters.3
+    slots.4.pointee = counters.4
+}
+
+#if os(Linux)
+/// The address of a symbol of the program's own (a statically linked Swift
+/// runtime's hooks are local symbols, which `dlsym` doesn't see): read from
+/// the program's ELF symbol table, moved by where the program was loaded.
+func _localSymbol(_ name: String) -> UnsafeMutableRawPointer? {
+    if _elfSymbols == nil { _elfSymbols = _readELFSymbols() }
+    guard let value = _elfSymbols?[name], let bias = _programLoadBias() else { return nil }
+    return UnsafeMutableRawPointer(bitPattern: bias + UInt(value))
+}
+
+nonisolated(unsafe) private var _elfSymbols: [String: UInt64]?
+
+private func _readELFSymbols() -> [String: UInt64] {
+    guard let data = FileManager.default.contents(atPath: "/proc/self/exe"), data.count > 64 else { return [:] }
+    let bytes = [UInt8](data)
+    func u16(_ at: Int) -> Int { Int(bytes[at]) | Int(bytes[at + 1]) << 8 }
+    func u32(_ at: Int) -> Int { u16(at) | u16(at + 2) << 16 }
+    func u64(_ at: Int) -> UInt64 { UInt64(u32(at)) | UInt64(u32(at + 4)) << 32 }
+    // ELF64, little-endian.
+    guard bytes[0] == 0x7f, bytes[4] == 2, bytes[5] == 1 else { return [:] }
+    _programIsPIE = u16(16) == 3
+    let sectionHeaders = Int(u64(0x28))
+    let sectionSize = u16(0x3A)
+    let sectionCount = u16(0x3C)
+    var symtab: (offset: Int, size: Int, entry: Int, link: Int)?
+    var sections: [(offset: Int, size: Int)] = []
+    for index in 0..<sectionCount {
+        let header = sectionHeaders + index * sectionSize
+        let type = u32(header + 4)
+        let offset = Int(u64(header + 0x18))
+        let size = Int(u64(header + 0x20))
+        sections.append((offset, size))
+        if type == 2 { symtab = (offset, size, Int(u64(header + 0x38)), u32(header + 0x28)) }
+    }
+    guard let symtab, symtab.entry > 0, symtab.link < sections.count else { return [:] }
+    let strings = sections[symtab.link]
+    let wanted: Set<String> = ["_swift_enableSwizzlingOfAllocationAndRefCountingFunctions_forInstrumentsOnly",
+                               "_swift_retain", "_swift_retain_n", "_swift_release", "_swift_release_n", "_swift_allocObject"]
+    var found: [String: UInt64] = [:]
+    var at = symtab.offset
+    while at + symtab.entry <= symtab.offset + symtab.size {
+        let nameOffset = strings.offset + u32(at)
+        var end = nameOffset
+        while end < bytes.count, bytes[end] != 0 { end += 1 }
+        if end - nameOffset < 90, bytes[nameOffset] == UInt8(ascii: "_") {
+            let name = String(decoding: bytes[nameOffset..<end], as: UTF8.self)
+            if wanted.contains(name) { found[name] = u64(at + 8) }
+        }
+        at += symtab.entry
+    }
+    return found
+}
+
+/// Where the program itself was loaded: nothing for a fixed-address
+/// program; a position-independent one's first mapping of its file
+/// (its first segment at address 0, as linkers lay them out).
+nonisolated(unsafe) private var _programIsPIE = true
+private func _programLoadBias() -> UInt? {
+    guard _programIsPIE else { return 0 }
+    guard let exe = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe"),
+          let maps = try? String(contentsOfFile: "/proc/self/maps", encoding: .utf8) else { return nil }
+    for line in maps.split(separator: "\n") {
+        let fields = line.split(separator: " ", omittingEmptySubsequences: true)
+        guard fields.count >= 6, String(fields[5...].joined(separator: " ")) == exe,
+              UInt(fields[2], radix: 16) == 0,
+              let start = fields[0].split(separator: "-").first.flatMap({ UInt($0, radix: 16) }) else { continue }
+        return start
+    }
+    return nil
+}
+#else
+func _localSymbol(_ name: String) -> UnsafeMutableRawPointer? { nil }
+#endif
+
+/// The retains, releases and allocations `body` made.
+func countingARC(_ body: () -> Void) -> (retains: Int, releases: Int, allocations: Int)? {
+    guard installARCCounters(), let flag = arcSwizzleFlag else {
+        body()
+        return nil
+    }
+    let start = (arcRetains, arcReleases, arcAllocations)
+    arcInstall()
+    flag.pointee = true
+    body()
+    flag.pointee = false
+    arcRestore()
+    return (arcRetains - start.0, arcReleases - start.1, arcAllocations - start.2)
+}
+
 nonisolated(unsafe) var dragCardBodies = 0
+nonisolated(unsafe) var dragEncoderPhases = ""
 nonisolated(unsafe) var dragStyleBodies = 0
 nonisolated(unsafe) var dragPagerBodies = 0
 nonisolated(unsafe) var dragRowBodies = 0
@@ -149,24 +334,59 @@ struct DragFrameCost: CustomStringConvertible {
     var micros = 0
     var kind = ""
     var encoded = ""
+    var retains = -1
+    var releases = -1
+    var allocations = -1
+    var encodeRetains = -1
+    var encodeAllocations = -1
 
     var description: String {
-        "\(kind) | encoded \(encoded) | card bodies \(cardBodies) | buttons built \(buttonBuilds) | pager bodies \(pagerBodies) | row bodies \(rowBodies) | composites built \(built) | flattened \(flattened) | replayed \(replayed) | diffed \(diffed) | ops \(ops) | bytes \(bytes) | \(micros) µs"
+        "\(kind) | encoded \(encoded) | card bodies \(cardBodies) | buttons built \(buttonBuilds) | pager bodies \(pagerBodies) | row bodies \(rowBodies) | composites built \(built) | flattened \(flattened) | replayed \(replayed) | diffed \(diffed) | ops \(ops) | bytes \(bytes) | \(micros) µs | retains \(retains) (encoder \(encodeRetains)), releases \(releases), allocations \(allocations) (encoder \(encodeAllocations))"
     }
 }
 
 @MainActor
 private func measureDragFrame(_ mock: MockRenderer, _ encoder: FlatTreeEncoder, _ root: inout PatchNode?,
-                              check: Bool = true, _ change: () -> Void) -> DragFrameCost {
+                              check: Bool = true, countARC: Bool = false, _ change: () -> Void) -> DragFrameCost {
     let cards = dragCardBodies, styles = dragStyleBodies, pagers = dragPagerBodies, rows = dragRowBodies
     let clock = ContinuousClock()
     let start = clock.now
-    change()
-    Runtime.shared.renderFrame()
-    let bytes = encoder.encodePatch(root: mock.lastTree!)
+    var bytes: [UInt8] = []
+    var counts: (retains: Int, releases: Int, allocations: Int)?
+    var encodeCounts: (retains: Int, releases: Int, allocations: Int)?
+    if countARC {
+        counts = countingARC {
+            change()
+            Runtime.shared.renderFrame()
+        }
+        var phases: [(String, Int)] = []
+        var last = 0
+        FlatTreeEncoder.phaseProbe = { name in
+            phases.append((name, arcRetains - last))
+            last = arcRetains
+        }
+        encodeCounts = countingARC {
+            last = arcRetains
+            bytes = encoder.encodePatch(root: mock.lastTree!)
+        }
+        FlatTreeEncoder.phaseProbe = nil
+        var merged: [String: Int] = [:]
+        for (name, count) in phases { merged[name, default: 0] += count }
+        dragEncoderPhases = merged.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+    } else {
+        change()
+        Runtime.shared.renderFrame()
+        bytes = encoder.encodePatch(root: mock.lastTree!)
+    }
     let elapsed = clock.now - start
     let stats = Runtime.shared.frameStats
     var cost = DragFrameCost()
+    if let counts, let encodeCounts {
+        (cost.retains, cost.releases, cost.allocations) = (counts.retains + encodeCounts.retains,
+            counts.releases + encodeCounts.releases, counts.allocations + encodeCounts.allocations)
+        cost.encodeRetains = encodeCounts.retains
+        cost.encodeAllocations = encodeCounts.allocations
+    }
     cost.cardBodies = dragCardBodies - cards
     cost.buttonBuilds = dragStyleBodies - styles
     cost.pagerBodies = dragPagerBodies - pagers
@@ -201,6 +421,11 @@ private func typical(_ costs: [DragFrameCost]) -> DragFrameCost {
     cost.ops = median(costs.map(\.ops))
     cost.bytes = median(costs.map(\.bytes))
     cost.micros = median(costs.map(\.micros))
+    cost.retains = median(costs.map(\.retains))
+    cost.releases = median(costs.map(\.releases))
+    cost.allocations = median(costs.map(\.allocations))
+    cost.encodeRetains = median(costs.map(\.encodeRetains))
+    cost.encodeAllocations = median(costs.map(\.encodeAllocations))
     cost.kind = costs.last?.kind ?? ""
     cost.encoded = costs.last?.encoded ?? ""
     return cost
@@ -235,8 +460,19 @@ func checkDragFrames(_ mock: MockRenderer) {
             stubHostNow += 0.016
             costs.append(measureDragFrame(mock, encoder, &root) { dragSet?(CGFloat(-7 * step)) })
         }
-        let cost = typical(costs)
+        var cost = typical(costs)
+        // The same frames again, the runtime's retains, releases and
+        // allocations counted (apart: counting slows them).
+        var counted: [DragFrameCost] = []
+        for step in 21...30 {
+            stubHostNow += 0.016
+            counted.append(measureDragFrame(mock, encoder, &root, countARC: true) { dragSet?(CGFloat(-7 * step)) })
+        }
+        let arc = typical(counted)
+        (cost.retains, cost.releases, cost.allocations) = (arc.retains, arc.releases, arc.allocations)
+        (cost.encodeRetains, cost.encodeAllocations) = (arc.encodeRetains, arc.encodeAllocations)
         print("[bench] \(label) (tree \(whole) nodes): \(cost)")
+        print("[bench]   encoder retains by phase: \(dragEncoderPhases)")
         let cards = dragModels.count
         expect(cost.cardBodies == 0, "\(label): no card body runs (\(cost.cardBodies))")
         expect(cost.buttonBuilds == 0, "\(label): no button in a card is built (\(cost.buttonBuilds))")
@@ -255,11 +491,14 @@ func checkDragFrames(_ mock: MockRenderer) {
         stubHostNow += 0.016
         _ = measureDragFrame(mock, encoder, &root) { dragAnimate?(-600) }
         var animated: [DragFrameCost] = []
-        for _ in 1...10 {
+        for frame in 1...10 {
             stubHostNow += 0.05
-            animated.append(measureDragFrame(mock, encoder, &root) {})
+            animated.append(measureDragFrame(mock, encoder, &root, countARC: frame > 5) {})
         }
-        let animation = typical(animated)
+        var animation = typical(Array(animated.prefix(5)))
+        let animationARC = typical(Array(animated.suffix(5)))
+        (animation.retains, animation.releases, animation.allocations) = (animationARC.retains, animationARC.releases, animationARC.allocations)
+        (animation.encodeRetains, animation.encodeAllocations) = (animationARC.encodeRetains, animationARC.encodeAllocations)
         print("[bench] \(label), animated: \(animation)")
         expect(animation.cardBodies == 0 && animation.buttonBuilds == 0 && animation.rowBodies == 0,
                "\(label), animated: no card, button or row is built (\(animation))")
