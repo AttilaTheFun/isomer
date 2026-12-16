@@ -15,7 +15,7 @@ final class ExportCollector: SyntaxVisitor {
 
     override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
         if exportAttribute(on: node.attributes) == .function {
-            let (returnType, isThrowing, wrapsResult, returnsLazy) =
+            let (returnType, isThrowing, wrapsResult, returnClosure) =
                 effectiveReturn(of: node.signature)
             module.functions.append(
                 FFIFunction(
@@ -28,7 +28,7 @@ final class ExportCollector: SyntaxVisitor {
                     genericParameters: node.genericParameterClause.map {
                         $0.parameters.map(\.name.text)
                     } ?? [],
-                    returnsLazy: returnsLazy,
+                    returnClosure: returnClosure,
                     namespace: namespaceArgument(on: node.attributes)
                 ))
         }
@@ -161,12 +161,7 @@ final class ExportCollector: SyntaxVisitor {
             // Closure parameter: record the element/return shape alongside the
             // source spelling.
             if let function = strippedType(parameter.type).as(FunctionTypeSyntax.self) {
-                let closure = FFIClosureType(
-                    parameters: function.parameters.map {
-                        canonicalType($0.type.trimmedDescription)
-                    },
-                    returnType: canonicalType(function.returnClause.type.trimmedDescription)
-                )
+                let closure = closureShape(function)
                 return FFIParameter(
                     label: label,
                     type: canonicalType(parameter.type.trimmedDescription),
@@ -188,6 +183,17 @@ final class ExportCollector: SyntaxVisitor {
         }
     }
 
+    /// The element/return shape of a closure type.
+    private func closureShape(_ function: FunctionTypeSyntax) -> FFIClosureType {
+        FFIClosureType(
+            parameters: function.parameters.map {
+                canonicalType($0.type.trimmedDescription)
+            },
+            returnType: canonicalType(function.returnClause.type.trimmedDescription),
+            isThrowing: function.effectSpecifiers?.throwsClause != nil
+        )
+    }
+
     private func returnType(of signature: FunctionSignatureSyntax) -> String {
         signature.returnClause.map { canonicalType($0.type.trimmedDescription) } ?? "Void"
     }
@@ -196,21 +202,21 @@ final class ExportCollector: SyntaxVisitor {
     /// recorded as returning `T` with the throwing bit set, so they bridge to the
     /// same consumer shape (Kotlin `Result<T>`, TypeScript `Result<T>`).
     /// `wrapsResult` tells the glue to unwrap via `.get()` instead of `try`.
-    /// `-> Lazy<T>` is recorded as returning `T` with `returnsLazy` set (the
-    /// value crosses as a deferred handle).
+    /// A closure return keeps its spelling as the type and records its shape
+    /// (the closure crosses as a handle the consumer calls and releases).
     private func effectiveReturn(
         of signature: FunctionSignatureSyntax
-    ) -> (type: String, isThrowing: Bool, wrapsResult: Bool, returnsLazy: Bool) {
+    ) -> (type: String, isThrowing: Bool, wrapsResult: Bool, returnClosure: FFIClosureType?) {
         let throwing = signature.effectSpecifiers?.throwsClause != nil
         guard let type = signature.returnClause?.type else {
-            return ("Void", throwing, false, false)
+            return ("Void", throwing, false, nil)
         }
         if let success = genericArgument(type, of: "Result") {
-            return (canonicalType(success.trimmedDescription), true, true, false)
+            return (canonicalType(success.trimmedDescription), true, true, nil)
         }
-        if let payload = genericArgument(type, of: "Lazy") {
-            return (canonicalType(payload.trimmedDescription), throwing, false, true)
+        if let function = strippedType(type).as(FunctionTypeSyntax.self) {
+            return (canonicalType(type.trimmedDescription), throwing, false, closureShape(function))
         }
-        return (canonicalType(type.trimmedDescription), throwing, false, false)
+        return (canonicalType(type.trimmedDescription), throwing, false, nil)
     }
 }

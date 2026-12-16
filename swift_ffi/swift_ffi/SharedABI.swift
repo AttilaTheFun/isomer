@@ -43,17 +43,24 @@ public func swiftFFIStringRelease(_ handle: UnsafeMutableRawPointer) {
     Unmanaged<SwiftFFIStringBox>.fromOpaque(handle).release()
 }
 
-// MARK: - Lazy handles
+// MARK: - Closure handles
 
-@c(swift_ffi_lazy_get)
-public func swiftFFILazyGet(_ handle: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer {
-    let box = Unmanaged<SwiftFFILazyBox>.fromOpaque(handle).takeUnretainedValue()
-    return Unmanaged.passRetained(SwiftFFIStringBox(bytes: box.bytes())).toOpaque()
+/// Calls a Swift closure handle (`SwiftFFIClosureHandle`): `args` is a
+/// borrowed argument-blob sequence; the return is a +1 box of the result
+/// blob (a VOID blob for void, an ERROR blob when the closure throws).
+@c(swift_ffi_closure_call)
+public func swiftFFIClosureCall(
+    _ handle: UnsafeMutableRawPointer, _ args: UnsafeRawPointer?, _ argsLen: Int32
+) -> UnsafeMutableRawPointer {
+    let closure = Unmanaged<SwiftFFIClosureHandle>.fromOpaque(handle).takeUnretainedValue()
+    let result = closure.call(SwiftFFIBridge.bytes(args, argsLen))
+    return Unmanaged.passRetained(SwiftFFIStringBox(bytes: result)).toOpaque()
 }
 
-@c(swift_ffi_lazy_release)
-public func swiftFFILazyRelease(_ handle: UnsafeMutableRawPointer) {
-    Unmanaged<SwiftFFILazyBox>.fromOpaque(handle).release()
+/// Releases a Swift closure handle (exactly once).
+@c(swift_ffi_closure_release)
+public func swiftFFIClosureRelease(_ handle: UnsafeMutableRawPointer) {
+    Unmanaged<SwiftFFIClosureHandle>.fromOpaque(handle).release()
 }
 
 // MARK: - Async host-implemented interface methods

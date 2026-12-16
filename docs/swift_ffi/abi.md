@@ -26,19 +26,20 @@ not derived from the module). Interfaces contribute three entries each:
 `…_register_<Proto>` (dependency injection, below). The runtime entries are
 FIXED names defined once per linked image by the `SwiftFFI` module itself:
 `swift_ffi_alloc`, `swift_ffi_dealloc`, `swift_ffi_string_len`,
-`swift_ffi_string_copy`, `swift_ffi_string_release`, `swift_ffi_lazy_get`,
-`swift_ffi_lazy_release` (and, on wasm, `swift_ffi_task_run`).
+`swift_ffi_string_copy`, `swift_ffi_string_release`, `swift_ffi_closure_call`,
+`swift_ffi_closure_release` (and, on wasm, `swift_ffi_task_run`).
 
 **Scalars** pass flat: Swift `Int` as `intptr_t`, `Int32`, `double`, `bool`.
 
-**Strings and byte arrays** pass as borrowed `(const void *, int32_t)` UTF-8 /
+**Strings and byte arrays** (`[UInt8]`, and Foundation's `Data` in the same
+form, copied in bulk) pass as borrowed `(const void *, int32_t)` UTF-8 /
 raw bytes on the way in, and as **+1 boxes** on the way out: an opaque
 `void *` the consumer drains with `swift_ffi_string_len` /
 `swift_ffi_string_copy` and then releases exactly once with
 `swift_ffi_string_release`.
 
 **Erased values** — struct/enum copies, `Result` values, generic arguments,
-closure arguments, interface METHOD arguments, `Lazy` payloads — cross as
+closure arguments and results, interface METHOD arguments — cross as
 **blobs**: self-contained little-endian byte sequences, `(ptr, len)` borrowed
 in and a +1 box out (drained with the same string-box entries). The wire
 format (specified in `swift_abi.h`): `i32 tag, i32 aux`, then per tag —
@@ -52,8 +53,8 @@ format (specified in `swift_abi.h`): `i32 tag, i32 aux`, then per tag —
 | 5 STRING / 6 BYTES / 10 ERROR | `i64` length, then the bytes |
 | 7 STRUCT | aux = the struct NAME's byte length; the name; `i64` field count, then each field's blob |
 | 8 LIST | `i64` element count, then each element's blob — the general ordered composite generic containers encode through: `Result` = [isError bool, payload], `Array` = its elements, `Dictionary` = alternating key/value |
-| 9 HANDLE | aux = the interface NAME's byte length; the name; `i64` = a Swift box handle (+1 crossing producer → consumer; borrowed for the call consumer → producer) |
-| 11 FOREIGN | aux = the interface NAME's byte length; the name; `i64` = a consumer implementation's ref (a foreign-registry id on wasm, a `bridge_closure *` natively) |
+| 9 HANDLE | aux = the interface NAME's byte length; the name; `i64` = a Swift box handle (+1 crossing producer → consumer; borrowed for the call consumer → producer). Named `closure`: a +1 closure handle (Swift's closure argument to a consumer's interface implementation) |
+| 11 FOREIGN | aux = the interface NAME's byte length; the name; `i64` = a consumer implementation's ref (a foreign-registry id on wasm, a `bridge_closure *` natively, borrowed for the call). Named `closure`: a consumer's closure argument to a Swift-owned instance's method |
 
 Types are identified on the wire **by name** — the encoding is
 self-describing and there are no generation-time ordinal tables. There are
@@ -85,7 +86,29 @@ result blob (or an ERROR blob). Natively a dispatcher is a `bridge_closure`
 vtable `{ctx, invoke, retain, release}` (the producer retains the context
 while an escaping capture holds it and releases exactly once); on wasm it is
 an id into the host's foreign registry, dispatched through the fixed
-`closure_invoke` import.
+`closure_invoke` import. A consumer closure passed to a Swift-owned
+instance's interface method crosses the same way, as a FOREIGN value named
+`closure` inside the method's argument blobs.
+
+**Closure handles.** Producer → consumer closures (an export's returned
+closure, or Swift's closure argument to a consumer-implemented interface's
+method, a HANDLE named `closure` there) cross as an opaque +1 handle:
+
+```c
+void *swift_ffi_closure_call(void *handle, const void *args, int32_t args_len);
+void swift_ffi_closure_release(void *handle);
+```
+
+`closure_call` takes the borrowed concatenation of the arguments' blobs and
+returns a +1 box of the result blob (a VOID blob for void, an ERROR blob
+when the closure throws or an argument doesn't decode); the consumer calls
+it as often as it likes and releases the handle exactly once. Each binding
+hides the handle behind a native function that owns it: a Kotlin function
+type over `swiftffi.SwiftClosureHandle` (released by its finalizer or
+`close()`), a C++ `std::function` built by `swiftffi::make_function`
+(released with its last copy), a JavaScript function from the runtime's
+`swiftFunction` (released by the FinalizationRegistry). Closure elements are
+value types (no interfaces, no nested closures); async closures don't cross.
 
 **Errors.** A throwing function takes a trailing `void **error_out`: NULL on
 success, a +1 string box with the message on failure (the return value is
@@ -97,10 +120,6 @@ i.e. possibly another thread) with the result blob — or an ERROR blob. On
 wasm the entry takes a leading `int32_t call_id` and completes through the
 fixed `async_complete` import.
 
-**Lazy.** A `Lazy<T>` return is an opaque +1 handle; `swift_ffi_lazy_get`
-computes (once, producer-side) and returns a +1 blob box;
-`swift_ffi_lazy_release` releases the handle exactly once.
-
 **Wasm.** A reactor's exports are this same ABI, staged in wasm memory
 (buffers crossing in are allocated via the exported `swift_ffi_alloc`). Every
 reactor imports the same FIXED five-entry `swift_ffi` module — the `SwiftFFI`
@@ -111,7 +130,7 @@ runtime references them unconditionally and reactors link with
 | --- | --- |
 | `closure_invoke(id, args_ptr, args_len) -> u64` | run one dispatcher; returns a packed `(len << 32) \| ptr` result blob (`swift_ffi_alloc`'d, guest frees) |
 | `foreign_release(id)` | drop one foreign-registry entry |
-| `dependency_get(key_ptr, key_len) -> u64` | resolve a dependency key: 0 when absent, else a packed +1 blob of `.list([.bool(lazy), .string(registry key), .int32(id)])` |
+| `dependency_get(key_ptr, key_len) -> u64` | resolve a dependency key: 0 when absent, else a packed +1 blob of `.list([.bool(factory), .string(registry key), .int32(id)])` (`factory`: the guest sees a `() -> any P` closure, else the `any P`) |
 | `task_enqueue(job)` | schedule a Swift concurrency job (the host queues a microtask calling the `swift_ffi_task_run` export) |
 | `task_enqueue_after(job, delay_ms)` | schedule a timed job (`Task.sleep`): the host runs it through `swift_ffi_task_run` once `delay_ms` milliseconds have passed (a timer on the web; the C host parks it with its deadline, `swift_ffi_host_next_job_delay_ms` says when to drain) |
 | `async_complete(call_id, blob_ptr, blob_len)` | deliver an async export's completion blob |
@@ -122,8 +141,9 @@ the guest under the interface's **registry key** — `swift_ffi_[<ns>_]<Proto>`.
 Generated host loaders call every register export at setup; when guest code
 resolves `dependencies[key]`, the runtime asks `dependency_get`, matches the
 answered registry key to a factory, and constructs a typed dispatcher-backed
-proxy (wrapped in `Lazy` when the host injected lazily). In-process compiled
-embeddings skip all of this: `installDependencies` installs real instances.
+proxy (behind a `() -> any P` factory closure when the host set `factory`).
+In-process compiled embeddings skip all of this: `installDependencies`
+installs real instances or factory closures of them.
 
 ## Swift
 
@@ -131,8 +151,8 @@ The producer side is entirely macro-expanded, inside the annotated module:
 `@c` entry thunks decode blobs via `SwiftFFIBlob`, re-type generic entries
 through trampolines, wrap dispatchers in typed Swift closures
 (`SwiftFFIClosureBox` natively, `SwiftFFIWasmDispatcher` on wasm — one
-generated proxy class per interface serves both), box returns +1, and host
-`Lazy` computations behind `SwiftFFILazyBox`. Where the native and wasm
+generated proxy class per interface serves both), box returns +1, and wrap
+closures handed out in a `SwiftFFIClosureHandle`. Where the native and wasm
 shapes differ the expansion carries both under `#if os(WASI)`. Compiled Swift
 consumers don't cross the ABI at all — they depend on the annotated library
 directly. (Swift-to-Swift and Swift-consuming-C++ interop live in the
@@ -164,10 +184,14 @@ context; invoke attaches the calling thread and calls
 `<proto>InvokeRaw(handle, ordinal, args)` external per interface. Above the
 adapter, the generated Kotlin builds blobs with `swiftffi.BridgeBlob` (struct
 codecs registered per class, keyed by wire name), exposes generics as
-`inline reified` functions, closures as lambdas, `Lazy` as
-`swiftffi.SwiftLazy<T>`, async as `suspend` functions resumed by a completion
-dispatcher, and interfaces as `AutoCloseable` `Swift<Proto>` wrappers with
-`ForeignDispatcher_<Proto>` for Kotlin implementations.
+`inline reified` functions, closures as lambdas both ways (a returned Swift
+closure is a Kotlin function type over a `swiftffi.SwiftClosureHandle`;
+`closureCallRaw` / `closureReleaseRaw` reach the two fixed entries, and a
+Kotlin closure lent to a Swift-owned instance's method is wrapped for the
+call by `closureWrapRaw` / `closureFreeRaw`), async as `suspend` functions
+resumed by a completion dispatcher, and interfaces as `AutoCloseable`
+`Swift<Proto>` wrappers with `ForeignDispatcher_<Proto>` for Kotlin
+implementations.
 
 ## JavaScript (typed for TypeScript)
 
@@ -179,8 +203,9 @@ registers callbacks, interface implementations, and injected dependencies
 in the foreign registry as ordinal dispatchers (`makeDispatcher_<Proto>`),
 all dispatched back through the one `closure_invoke` import. JavaScript has no generics at runtime, so generic
 calls take one **type token** per type parameter (`Types.int`,
-`Types.result(...)`, a generated `<Struct>Type`); `Lazy<T>`, `Result<T>`,
-`SwiftError`, and the blob machinery come from the staged shared runtime
+`Types.result(...)`, a generated `<Struct>Type`); `swiftFunction` (a
+returned Swift closure as a function), `Result<T>`, `SwiftError`, and the
+blob machinery come from the staged shared runtime
 (`swift_ffi_runtime.js`). Async exports resolve Promises via the
 task-enqueue microtask pump and the fixed `async_complete` import (each
 pending call carries its own blob decoder).
@@ -204,11 +229,12 @@ bindings call the C symbols through
 [`swiftffi.hpp`](../../swift_ffi/runtime/cpp/swiftffi.hpp): `swiftffi::traits<T>`
 encode/decode blobs (generated specializations per struct, named on the
 wire), generic exports are real templates, closures are `std::function`
-wrapped by `swiftffi::Closure` (exceptions become ERROR blobs),
+wrapped by `swiftffi::Closure` (exceptions become ERROR blobs) and, the other
+way, `std::function`s over a Swift closure handle (`swiftffi::make_function`),
 producer-owned interfaces are RAII `Swift<Proto>` wrappers dispatching
 through `_invoke`, C++ implementations cross as `std::shared_ptr` behind a
-generated dispatcher, `swiftffi::Result<T>` and `swiftffi::Lazy<T>` carry
-failures and deferred values, and async takes a completion `std::function`.
+generated dispatcher, `swiftffi::Result<T>` carries failures, and async
+takes a completion `std::function`.
 (C++ as a *producer* — Swift consuming C++ — lives in `swift_interop`.)
 
 ## Rust
@@ -219,5 +245,5 @@ the C symbols in an `extern "C"` block and wraps them idiomatically — `&str`
 structs copied through an inlined blob codec, and throwing functions surfaced
 as `Result<T, String>`. The generated file is self-contained (no runtime
 crate); v1 covers scalars, strings, bytes, structs, and throwing functions —
-closures, `Lazy`, generics, interfaces, and async are not yet emitted for
-Rust.
+closures (in or out), generics, interfaces, and async are not yet emitted
+for Rust.

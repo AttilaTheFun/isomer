@@ -108,7 +108,7 @@ public func installIsomerAppLocationHost(host: any LocationHost) {
 /// the runtime installs the platform's itself).
 public func installInjectedLocationHost(appsOwn: Bool = false) {
     let key = LocationHostKey.isomerLocation
-    if let host = (dependencies[key] as? Lazy<any LocationHost>)?.value ?? dependencies[key] as? any LocationHost {
+    if let host = (dependencies[key] as? () -> any LocationHost)?() ?? dependencies[key] as? any LocationHost {
         if appsOwn {
             installIsomerAppLocationHost(host: host)
         } else {

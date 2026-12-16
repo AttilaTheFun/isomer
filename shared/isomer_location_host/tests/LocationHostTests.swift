@@ -74,7 +74,7 @@ struct LocationHostTests {
         installIsomerLocationHost(host: FixedHost(.authorizedWhenInUse))
         await settle()
         let injected = FixedHost(.denied)
-        installDependencies([LocationHostKey.isomerLocation: Lazy<any LocationHost> { injected }])
+        installDependencies([LocationHostKey.isomerLocation: { injected } as () -> any LocationHost])
         installInjectedLocationHost(appsOwn: true)
         await settle()
         #expect(IsomerCoreLocation.snapshot().authorization == .denied)
