@@ -74,8 +74,9 @@ lets through.
   as it starts, and the provider is made then, unless the app installed its own
   first. Each platform's goes through IsomerLocationHost (added with Android's provider),
   the interface its Kotlin or JavaScript implements.
-  - Android: `LocationManager`, or the fused provider where Play services are
-    there. The permission request goes through the hosting activity. An app's
+  - Android: `LocationManager`: its fused provider where Android has one
+    (`LocationManager.FUSED_PROVIDER`, API 31, no Play services), else GPS or
+    the network's. The permission request goes through the hosting activity. An app's
     manifest gets `ACCESS_FINE_LOCATION` and/or `ACCESS_COARSE_LOCATION` as the
     accuracy it asks for needs, never background location unless the app asks
     for it explicitly. (N17, phase 2.)
@@ -106,8 +107,9 @@ lets through.
 
 The runtime installs its provider as it starts (`AndroidLocationHost`, over
 `LocationManager`):
-- **Which provider:** the fused provider where Android has it (12 and later; no
-  Play services needed). Below that, GPS for an accuracy of 100 meters or finer
+- **Which provider:** the fused provider where Android has it
+  (`LocationManager.FUSED_PROVIDER`: Android 12, API 31, and later; not Play
+  services' `FusedLocationProviderClient`, so none are needed). Below that, GPS for an accuracy of 100 meters or finer
   when the fine permission is granted, else the network's.
 - **The permission:** declared in the app's manifest, and asked for through the
   hosting activity (a `ComponentActivity`) when the app calls
@@ -143,6 +145,37 @@ The runtime installs its provider as it starts (`AndroidLocationHost`, over
   - coarse alone is also `accuracyAuthorization == .reducedAccuracy`;
   - refused once asked is `.denied`;
   - never asked is `.notDetermined`.
+- **A provider of the app's own, in Kotlin** (its own location policies, a
+  fused client of its own, a test route): a class implementing the generated
+  `LocationHost` interface (`dev.isomer.runtime`, as `AndroidLocationHost`
+  does; shared/isomer_location_host/LocationHost.swift says what each method
+  answers), handed over before the runtime starts. With `isomer_android_app`,
+  in the `services_installer`; in an app that embeds Isomer, after
+  `IsomerRuntime.prepare`:
+
+  ```kotlin
+  class MyLocationHost(private val context: Context) : LocationHost {
+      override fun servicesEnabled(): Boolean = …
+      override fun authorization(): Int = …          // a CLAuthorizationStatus raw value
+      override fun reducedAccuracy(): Boolean = …
+      override suspend fun requestAuthorization(always: Boolean): Int = …
+      override suspend fun requestLocation(desiredAccuracy: Double): LocationHostFix = …
+      override fun startUpdates(desiredAccuracy: Double, distanceFilter: Double) { … }
+      override fun stopUpdates() { … }
+  }
+
+  SwiftUIBridge.installIsomerAppLocationHost(host = MyLocationHost(context))
+  ```
+
+  It reports continuous fixes with `SwiftUIBridge.isomerLocationUpdated(fix)`
+  and a change of permission made outside the app with
+  `SwiftUIBridge.isomerLocationAuthorizationChanged()`, on the main thread. It
+  is the app's own provider, so it takes the runtime's place whichever is
+  handed over first (as `IsomerCoreLocation.install(_:)` in Swift), and the
+  runtime's `AndroidLocationHost` is asked nothing more. A host injected
+  under `LocationHostKey.isomerLocation` is taken the same way. (Before 0.69,
+  a host handed to `installIsomerLocationHost` after the runtime's own was
+  ignored: that name is the runtime's.)
 
 ## On the web
 

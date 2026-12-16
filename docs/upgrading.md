@@ -150,6 +150,43 @@ own changes, and this page gathers them.
   ignores a consumer's library evolution, treat-warnings-as-errors and
   interface features, as Isomer's own packages do: a REPO.bazel patched into
   WasmKit's repository for them can go.
+- **rules_swift is 4.4.0.isomer.1** (upstream 4.4.0 with #1860, #1990 and
+  #1995 still patched in), in place of 4.3.0.isomer.2. A root that mirrors
+  Isomer's patched modules mirrors the new one; a root that patched
+  rules_swift 4.3.0 itself rebases its patches on 4.4.0.
+- **bazel_features 1.55.0 at least.** apple_support 2.13.0 brings rules_cc
+  0.2.29, which asks for it: a root that holds bazel_features lower (a
+  `single_version_override`) raises it to 1.55.0 (docs/compatibility.md).
+- **rules_android 0.7 is isomer_android's floor** (0.7.3 its default). An
+  app on rules_android 0.6 moves to 0.7 with it.
+- **A `.plain` button on Android takes no ripple** (#448): its label dims
+  while pressed, as Apple's plain button highlights. An app that drew its
+  own pressed state on a plain button keeps it; one that counted on the
+  ripple gives the button a style of its own.
+- **SwiftUI's `colorScheme` follows the system under the `Isomer()`
+  composable with no host code** (#447), an activity that handles `uiMode`
+  itself included: an app that called `IsomerRuntime.setColorScheme` from
+  such an activity's `onConfigurationChanged` for `Isomer()` can stop.
+  `IsomerFragment` and `IsomerView` don't follow it themselves yet: under
+  them, an activity that handles `uiMode` still calls
+  `IsomerRuntime.setColorScheme(newConfig)` from `onConfigurationChanged`.
+- **An app's own representable fills the height it's proposed** (#462), as a
+  `UIViewRepresentable` does: a host view of a kind Isomer doesn't know (an
+  app's `PlatformViewRepresentable`, a bridged view) took a 34 pt height
+  whatever its frame said. A representable that relied on that height gives
+  itself a `.frame(height:)`; in a stack that proposes no height it still
+  takes its intrinsic one.
+- **Android keeps a navigation level's saved state by the path to it, not
+  its depth** (#471): a screen that replaces another at the same depth (a
+  path set anew, a pop and a push in one update) starts at its own top, not
+  the last one's scroll position and fields.
+- **`toolbarVisibility(_:for:)` and `toolbar(_:for:)` with a `Visibility`
+  do what they say for every placement** (#453, #473): `.navigationBar`
+  hidden takes the bar and its title away; `.bottomBar` hidden leaves the
+  screen's bottom-bar items out, a search field placed there included;
+  `.tabBar` hidden takes the enclosing `TabView`'s bar away while that tab
+  is shown. They were no-ops before, so a screen that said `.hidden` and
+  showed its bar anyway now hides it.
 
 ## From 0.68 to 0.69
 
@@ -184,6 +221,12 @@ own changes, and this page gathers them.
     ```
     ERROR: no such package '@@isomer_frameworks+//platforms': BUILD file not found in directory 'platforms' of external repository @@isomer_frameworks+
     ```
+- **`WebPage` is the Isomer module's too** (0.69; docs/web_view.md): an
+  app that imports WebKit beside Isomer on Apple's platforms, and uses
+  WebKit's `WebPage`, names it `WebKit.WebPage` (as it names `WebView`
+  already). On Android `WebView(url:)` now loads a new URL when it changes,
+  where the Compose renderer kept the first one; and neither Android host
+  loads the URL again after a redirect took the view elsewhere.
 - **`rs_swift_library` takes the caller's `rust_library`** (the rule from
   your own rules_rust): `rs_swift_library(name = …, swift = …,
   rust_library = rust_library)` after `load("@rules_rust//rust:defs.bzl",
@@ -238,3 +281,11 @@ own changes, and this page gathers them.
   same consumer types: Kotlin `ByteArray`, TypeScript `Uint8Array`, C++
   `std::vector<uint8_t>`, C `(const uint8_t *, len)`, Rust `Vec<u8>`.
   Nothing to change; `[UInt8]` keeps working.
+- **Android: a back SwiftUI doesn't take goes on to the host's own back
+  handling** under `Isomer()` and the generated activity's Compose path,
+  as it already did under `Isomer(scene)`. It used to finish the activity.
+  An app that shows Isomer in one of its own screens now has that screen
+  popped (a fragment's back stack), and a whole-app activity gets Android's
+  own back: from Android 12 the task's root activity goes to the background
+  rather than finishing. `Isomer(onBackUnhandled = …)` runs instead, for an
+  app that wants something else (docs/adoption_levels.md).

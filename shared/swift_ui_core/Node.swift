@@ -196,6 +196,10 @@ package final class RenderNode {
     var tapAction: (() -> Void)?
     /// Taps `tapAction` waits for (`onTapGesture(count: 2)` is a double tap).
     var tapCount = 1
+    /// `.contentShape` other than a rectangle, where a tap's press shows and
+    /// lands: "rr:<radius>", "capsule" or "circle" (param "contentShape" on
+    /// the node with the tap). A rectangle is the bounds, as with none.
+    var contentShape: String?
     /// `.dropDestination(for:)`: the dropped files' paths, and whether a
     /// drag is over the view.
     var dropAction: (([String]) -> Void)?

@@ -235,7 +235,9 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.layout.positionInWindow
@@ -466,7 +468,7 @@ object MaterialGrounds {
 
 /** Shared decorations: size, shadow, corner clip, background, tap, padding. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents): Modifier {
+private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents, overflow: Alignment = Alignment.Center): Modifier {
     var m = extra
     // `.matchedGeometryEffect`: the node follows its key (matchedGeometry).
     n.optJSONObject("params")?.let { p ->
@@ -475,8 +477,14 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents): Mod
     // `.fixedSize`: the content at its ideal size on the fixed axes, however
     // little the parent offers.
     n.optJSONObject("params")?.optString("fixed")?.let { fixed ->
-        if (fixed.contains("h")) m = m.wrapContentWidth(unbounded = true)
-        if (fixed.contains("v")) m = m.wrapContentHeight(unbounded = true)
+        // Overflowing its parent's room, it is placed by the parent's alignment.
+        val bias = overflow as? androidx.compose.ui.BiasAlignment
+        if (fixed.contains("h")) m = m.wrapContentWidth(
+            align = bias?.let { androidx.compose.ui.BiasAlignment.Horizontal(it.horizontalBias) } ?: Alignment.CenterHorizontally,
+            unbounded = true)
+        if (fixed.contains("v")) m = m.wrapContentHeight(
+            align = bias?.let { androidx.compose.ui.BiasAlignment.Vertical(it.verticalBias) } ?: Alignment.CenterVertically,
+            unbounded = true)
     }
     // `.offset` / `.scaleEffect`: drawn moved or scaled, as SwiftUI's are,
     // without changing the layout around them.
@@ -626,6 +634,10 @@ private fun baseModifier(n: JSONObject, extra: Modifier, events: IsoEvents): Mod
         m = if ((n.optJSONObject("params")?.optString("tapCount") ?: "") == "2") {
             // `onTapGesture(count: 2)`: a double tap.
             m.doubleTap(id, events)
+        } else if (n.optJSONObject("params")?.optString("contentShape")?.isNotEmpty() == true) {
+            // `.contentShape`: the press shows, and lands, only inside it.
+            val params = n.optJSONObject("params")!!
+            m.shapedPress(id, events, params.optString("contentShape"), plain = params.optString("button") == "plain")
         } else if (n.optJSONObject("params")?.optString("button") == "plain") {
             // `.buttonStyle(.plain)`: no ripple, the label dimmed while
             // pressed, as Apple's plain button highlights.
@@ -749,7 +761,11 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val children = n.children
     val greedy = children.map { c -> greedyChild(c, vertical = false) && bw }
     Layout(
-        content = { for ((i, c) in children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, bw, bh) } },
+        content = {
+            CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
+                for ((i, c) in children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, bw, bh) }
+            }
+        },
         modifier = m,
     ) { measurables, constraints ->
         val count = measurables.size
@@ -1064,7 +1080,19 @@ fun IsoNode(
         }
         return
     }
-    var m = baseModifier(j, extra, events)
+    // `.ignoresSafeArea()` where the screen pushed the page in: the view
+    // extends under the bars there, and nothing inside it does again.
+    val safeExtension = LocalSafeExtension.current
+    if (!safeExtension.isNone) {
+        val ignores = j.optJSONObject("params")?.optString("safeArea") == "ignore"
+        if (ignores || !passesSafeExtension(j)) {
+            CompositionLocalProvider(LocalSafeExtension provides SafeExtension.None) {
+                IsoNode(n, if (ignores) extra.extendedInto(safeExtension) else extra, boundedW, boundedH)
+            }
+            return
+        }
+    }
+    var m = baseModifier(j, extra, events, LocalOverflowAlignment.current)
     // `.id(_:)` inside a scroll: where a ScrollViewProxy request finds it.
     val vid = j.optJSONObject("params")?.optString("vid") ?: ""
     val targets = LocalScrollTargets.current
@@ -1076,7 +1104,9 @@ fun IsoNode(
         "stack" -> when (j.optString("axis")) {
             "h" -> IsoHStack(n, m, bw, bh)
             "z" -> Box(m, contentAlignment = boxAlign(j)) {
-                for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
+                CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
+                    for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
+                }
             }
             else -> if ((j.optJSONObject("params")?.optString("grid") ?: "").isNotEmpty()) {
                 IsoGrid(n, m, bw, bh)
@@ -1087,6 +1117,8 @@ fun IsoNode(
                 verticalArrangement = Arrangement.spacedBy(j.optDouble("spacing", 8.0).dp),
                 horizontalAlignment = alignH(j),
             ) {
+                CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
+                val safeExtension = LocalSafeExtension.current
                 for ((i, c) in n.children.withIndex()) key(childKey(c, i)) {
                     // Only the truly greedy share the leftover (a spacer, a
                     // scroll, an .infinity frame); a row that merely holds a
@@ -1094,7 +1126,17 @@ fun IsoNode(
                     // height bound so, past the bottom, it overflows the way
                     // SwiftUI's does instead of being squeezed.
                     val greedy = greedyChild(c, vertical = true) && bh
-                    IsoNode(c, if (greedy) Modifier.weight(1f) else Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true), bw, bh)
+                    val modifier = if (greedy) Modifier.weight(1f) else Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)
+                    if (safeExtension.isNone) {
+                        IsoNode(c, modifier, bw, bh)
+                    } else {
+                        // The first view touches the top, the last the bottom.
+                        val own = SafeExtension(
+                            if (i == 0) safeExtension.top else 0.dp,
+                            if (i == n.children.lastIndex) safeExtension.bottom else 0.dp)
+                        CompositionLocalProvider(LocalSafeExtension provides own) { IsoNode(c, modifier, bw, bh) }
+                    }
+                }
                 }
             }
         }
@@ -1151,6 +1193,14 @@ fun IsoNode(
                     // `.tracking` / `.kerning`: points between characters (sp,
                     // as the font's size).
                     letterSpacing = params?.optString("tracking")?.toFloatOrNull()?.sp ?: TextUnit.Unspecified,
+                    // `.multilineTextAlignment`: how a paragraph's lines sit
+                    // against each other (where the text sits is its frame's).
+                    textAlign = when (params?.optString("textAlign")) {
+                        "leading" -> TextAlign.Start
+                        "center" -> TextAlign.Center
+                        "trailing" -> TextAlign.End
+                        else -> TextAlign.Unspecified
+                    },
                 )
                 val shrink: (TextLayoutResult) -> Unit = { layout ->
                     val width = layout.layoutInput.constraints.maxWidth
@@ -1441,7 +1491,9 @@ fun IsoNode(
                         else mm.graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
                     Box(composited, contentAlignment = boxAlign(j)) {
                         for (c in backgrounds) IsoLayer(c, bw, bh)
-                        for (c in content) IsoNode(c, boxChildModifier(c), bw, bh)
+                        CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
+                            for (c in content) IsoNode(c, boxChildModifier(c), bw, bh)
+                        }
                         for (c in overlays) IsoLayer(c, bw, bh)
                         for (c in masks) Box(Modifier.matchParentSize().drawWithContent {
                             val keep = androidx.compose.ui.graphics.Paint().apply { blendMode = androidx.compose.ui.graphics.BlendMode.DstIn }
@@ -1452,7 +1504,9 @@ fun IsoNode(
                     }
                 } else {
                     Box(mm, contentAlignment = boxAlign(j)) {
-                        for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
+                        CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
+                            for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
+                        }
                     }
                 }
             }
@@ -1591,8 +1645,14 @@ private fun IsoImage(source: String, remote: Boolean, fit: Boolean, m: Modifier,
         // `.resizable()` with `.aspectRatio(contentMode: .fit)`: the picture
         // takes the room it is offered at its own proportions, as SwiftUI's
         // does, rather than its pixel size.
+        // `.resizable()` that fills (`.scaledToFill()`, or `.resizable()`
+        // alone): the picture takes its whole frame and is cropped to it,
+        // where it was measured at its pixel size and drawn small in the
+        // middle.
         val sized = if (resizable && fit && bitmap.height > 0) {
             m.aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat())
+        } else if (resizable && !fit) {
+            m.fillMaxSize()
         } else {
             m
         }
@@ -1875,6 +1935,55 @@ private val LocalSelectionApplied = compositionLocalOf<UNode?> { null }
 /** A `.principal` item's own view, drawn in the bar's centre. */
 private val LocalPrincipalView = compositionLocalOf<UNode?> { null }
 
+/** Where a `.fixedSize` view wider or taller than the room its parent gives
+ *  is placed: by the parent's alignment (a frame's, a stack's), as SwiftUI
+ *  places overflow, not centred. Containers provide it to their children. */
+private val LocalOverflowAlignment = compositionLocalOf<Alignment> { Alignment.Center }
+
+/** How far a view's top and bottom are from the screen's edges where the
+ *  screen pushed its page in (the status bar's height, a navigation bar's,
+ *  the system's navigation bar's): what a view that ignores the safe area
+ *  (`.ignoresSafeArea()`, param "safeArea") extends into, as it does on
+ *  Apple's platforms. Only views that touch those edges carry it on
+ *  ([passesSafeExtension]); a VStack gives its top to its first view and its
+ *  bottom to its last. */
+private data class SafeExtension(val top: Dp, val bottom: Dp) {
+    val isNone: Boolean get() = top <= 0.dp && bottom <= 0.dp
+    companion object { val None = SafeExtension(0.dp, 0.dp) }
+}
+private val LocalSafeExtension = compositionLocalOf { SafeExtension.None }
+
+/** Whether a node's children touch the edges it touches: stacks, plain boxes
+ *  (frames, backgrounds, overlays) and the navigation stack (whose page
+ *  adds its bar's height), not a padded view, a list's cells or anything
+ *  that draws or scrolls its own content. */
+private fun passesSafeExtension(j: JSONObject): Boolean {
+    if (j.optJSONArray("padding") != null) return false
+    val params = j.optJSONObject("params")
+    fun has(key: String) = (params?.optString(key) ?: "").isNotEmpty()
+    return when (j.optString("k")) {
+        "stack" -> !has("grid") && !has("inset")
+        "box" -> !has("cell") && !has("swipe") && !has("ctxmenu") && !has("fits")
+        "hostView" -> j.optString("view") == "navstack"
+        else -> false
+    }
+}
+
+/** Drawn reaching `extension` beyond its top and bottom, its place in the
+ *  layout unchanged: a view that ignores the safe area. */
+private fun Modifier.extendedInto(extension: SafeExtension): Modifier = layout { measurable, constraints ->
+    val top = extension.top.roundToPx().coerceAtLeast(0)
+    val bottom = extension.bottom.roundToPx().coerceAtLeast(0)
+    val inner = if (constraints.hasBoundedHeight) {
+        constraints.copy(minHeight = constraints.minHeight + top + bottom, maxHeight = constraints.maxHeight + top + bottom)
+    } else {
+        constraints
+    }
+    val placeable = measurable.measure(inner)
+    val height = (placeable.height - top - bottom).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, height) { placeable.place(0, -top) }
+}
+
 @Composable
 private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val j = node.json
@@ -1913,29 +2022,30 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             p.optString("trailingItems").isNotEmpty() || inline || splitBack != null || principalView != null
     }
     val bar: (@Composable () -> Unit)? = if (!showBar) null else ({
+        // The stack's params pass through to its bar (the items, their
+        // symbols, labels, fonts and menus, the principal), so none is lost
+        // on the way as an icon font's and the menus once were. The bar's
+        // own keys that only other chrome sets go; the title and the back
+        // are the stack's to say.
+        val barParams = JSONObject(p.toString())
+        for (key in listOf("large", "inlineAlpha", "prompt", "trailing")) barParams.remove(key)
+        barParams
+            .put("title", if (inline) title else "")
+            // `.navigationBarBackButtonHidden` takes the Back away (the
+            // system's back still pops, as Android's always does).
+            .put("back", if (p.optString("backHidden") != "1" && (depth > 0 || splitBack != null)) "1" else "0")
         val bar = JSONObject()
             .put("view", "navbar")
             .put("edit", edit)
-            .put("params", JSONObject()
-                .put("title", if (inline) title else "")
-                // `.navigationBarBackButtonHidden` takes the Back away (the
-                // system's back still pops, as Android's always does).
-                .put("back", if (p.optString("backHidden") != "1" && (depth > 0 || splitBack != null)) "1" else "0")
-                .put("leading", p.optString("leading"))
-                .put("trailingItems", p.optString("trailingItems"))
-                .put("leadingSymbols", p.optString("leadingSymbols"))
-                .put("trailingSymbols", p.optString("trailingSymbols"))
-                .put("leadingLabels", p.optString("leadingLabels"))
-                .put("trailingLabels", p.optString("trailingLabels"))
-                .put("prominent", p.optString("prominent"))
-                .put("leadingDisabled", p.optString("leadingDisabled"))
-                .put("trailingDisabled", p.optString("trailingDisabled"))
-                .put("principal", p.optString("principal")))
+            .put("params", barParams)
         CompositionLocalProvider(LocalPrincipalView provides principalView, LocalSplitBack provides splitBack) {
             IsoHostView(bar, Modifier)
         }
     })
     val safe = LocalSafeArea.current
+    // How far this stack is from the screen's edges where they were padded
+    // (it takes the top itself, so that's its bottom).
+    val outerExtension = LocalSafeExtension.current
     // Bar-only chrome (no large title, no search field) pins over the
     // content, as on iOS: the content runs up under it to the top of the
     // screen, and the screen's scroll takes the bar's height as its inset.
@@ -1953,6 +2063,9 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // the bar is then on an opaque band, in Material's scrolled colour
         // while the scroll has content under it (the scroll says: BarScroll).
         val underBar = target != null
+        // `.toolbarBackground(.hidden, for: .navigationBar)`: no band, so
+        // what is behind the stack (a full-screen background) shows through.
+        val barBackgroundHidden = p.optString("barBackground") == "hidden"
         val barScroll = remember { BarScroll() }
         // The bar is measured first and the content composed with its height
         // in the same pass (as in IsoInsetStack): its inset is right in the
@@ -1967,6 +2080,11 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             val inner = EdgeInsets(barHeight, chrome.bottom)
             val mainPlaceables = subcompose("main") {
                 CompositionLocalProvider(
+                    // A page below the bar (not a scroll under it): a view in
+                    // it that ignores the safe area reaches up under the bar
+                    // and the status bar (the bar's height counts both).
+                    LocalSafeExtension provides (if (underBar) SafeExtension.None
+                        else SafeExtension(inner.top + outerExtension.top, inner.bottom + outerExtension.bottom)),
                     LocalSplitBack provides null,
                     LocalSafeArea provides safe.copy(top = 0.dp),
                     LocalChrome provides (if (target != null) inner else EdgeInsets()),
@@ -1988,7 +2106,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // below.
             val barBottom = barPlaceables.maxOfOrNull { it.height } ?: 0
             val edgePlaceables = subcompose("edge") {
-                if (underBar) BarBand(ground, barScroll.under, hardEdge)
+                if (underBar && !barBackgroundHidden) BarBand(ground, barScroll.under, hardEdge)
             }.map { it.measure(Constraints.fixed(width, barBottom + if (hardEdge) with(density) { HardEdgeLine.roundToPx().coerceAtLeast(1) } else 0)) }
             layout(width, height) {
                 mainPlaceables.forEach { it.place(0, 0) }
@@ -2196,8 +2314,11 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
                 val trailingTitles = p.optString("trailingItems").split("\n")
                 if (principalView != null) {
                     // Measured at its own size: a view taller than the bar (an
-                    // avatar with a name pill hanging below) overflows it.
-                    Box(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true), contentAlignment = Alignment.Center) {
+                    // avatar with a name pill hanging below) overflows it. Its
+                    // own width too, not the slot's: the centre-aligned bar
+                    // then centres it on the screen, as iOS does, rather than
+                    // in the room the back button leaves.
+                    Box(Modifier.wrapContentHeight(unbounded = true), contentAlignment = Alignment.Center) {
                         IsoNode(principalView, Modifier.wrapContentHeight(unbounded = true))
                     }
                 } else if (principalIndex >= 0 && principalIndex < trailingTitles.size) {
@@ -2482,15 +2603,18 @@ private fun IsoHostView(n: JSONObject, m: Modifier) {
             }
         }
         "image" -> IsoImage(n.optString("v"), n.optString("v").startsWith("http"), true, m)
-        "webview" -> AndroidView(
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    loadUrl(n.optString("v"))
-                }
-            },
-            modifier = m.fillMaxWidth(),
-        )
+        "webview" -> {
+            // A web view (IsomerPageWebView: a WebPage's loads and commands,
+            // its state reported back as the view's value).
+            val context = LocalContext.current
+            val web = remember { IsomerPageWebView(context) }
+            web.report = { events.send(edit, it) }
+            AndroidView(
+                factory = { web.webView },
+                update = { web.update(n.optString("v"), n.optJSONObject("params")) },
+                modifier = m.fillMaxWidth(),
+            )
+        }
         "video" -> Surface(
             m.fillMaxWidth().clickable { HostServices.openUrl(n.optString("v")) },
             shape = RoundedCornerShape(12.dp),
@@ -3640,7 +3764,12 @@ internal fun SafeAreaScreen(content: UNode, body: @Composable () -> Unit) {
     val below = takesEdge(content, false)
     Box(Modifier.fillMaxSize().background(pageGround()).absolutePadding(left = left, right = right)
         .padding(top = if (top) 0.dp else status, bottom = if (below) 0.dp else bottom)) {
-        CompositionLocalProvider(LocalSafeArea provides EdgeInsets(if (top) status else 0.dp, if (below) bottom else 0.dp)) {
+        CompositionLocalProvider(
+            LocalSafeArea provides EdgeInsets(if (top) status else 0.dp, if (below) bottom else 0.dp),
+            // The edges padded here are what a view ignoring the safe area
+            // reaches back into.
+            LocalSafeExtension provides SafeExtension(if (top) 0.dp else status, if (below) 0.dp else bottom),
+        ) {
             body()
         }
     }
@@ -3909,6 +4038,68 @@ private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = compo
 
 /** How far a pressed plain button's label fades. */
 private const val PLAIN_PRESSED_ALPHA = 0.35f
+
+/** A tap inside a `.contentShape` ("rr:<radius>", "capsule", "circle";
+ *  N19): a press outside it isn't taken, and a pressed button shows
+ *  Material's pressed state layer (the content colour at 10%) in the shape
+ *  rather than a ripple across the view's rectangle; a plain one dims its
+ *  label, as `plainPress`. The label isn't clipped: SwiftUI's content shape
+ *  changes where a tap lands, not what is drawn. */
+private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, plain: Boolean): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val layer by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, label = "contentShapePress")
+    val tint = LocalContentColor.current
+    this
+        .pointerInput(shape) {
+            // Before the click sees it: a press outside the shape is
+            // consumed here, so the click never starts.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!contentShapeContains(shape, size.width.toFloat(), size.height.toFloat(), down.position)) down.consume()
+            }
+        }
+        .then(
+            if (plain) {
+                Modifier.graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
+            } else {
+                Modifier.drawWithContent {
+                    drawContent()
+                    if (layer > 0f) drawContentShape(shape, tint.copy(alpha = 0.10f * layer))
+                }
+            },
+        )
+        .clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+/** The content shape's corner radius in pixels for a view `w` by `h`. */
+private fun androidx.compose.ui.unit.Density.contentShapeRadius(shape: String, w: Float, h: Float): Float = when {
+    shape == "capsule" || shape == "circle" -> minOf(w, h) / 2f
+    shape.startsWith("rr:") -> (shape.removePrefix("rr:").toFloatOrNull() ?: 0f).dp.toPx().coerceAtMost(minOf(w, h) / 2f)
+    else -> 0f
+}
+
+/** Whether `p` is inside the content shape. A circle is the largest that
+ *  fits, centred, as SwiftUI's `Circle` in a frame that isn't square. */
+private fun androidx.compose.ui.unit.Density.contentShapeContains(shape: String, w: Float, h: Float, p: Offset): Boolean {
+    if (shape == "circle") {
+        val r = minOf(w, h) / 2f
+        return (p - Offset(w / 2f, h / 2f)).getDistance() <= r
+    }
+    val r = contentShapeRadius(shape, w, h)
+    return androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, androidx.compose.ui.geometry.CornerRadius(r, r)).contains(p)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawContentShape(shape: String, color: Color) {
+    val w = size.width
+    val h = size.height
+    if (shape == "circle") {
+        drawCircle(color, radius = minOf(w, h) / 2f, center = Offset(w / 2f, h / 2f))
+    } else {
+        val r = contentShapeRadius(shape, w, h)
+        drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+    }
+}
 
 private fun Modifier.doubleTap(id: String, events: IsoEvents): Modifier = pointerInputOverChildren(id) {
     suspend fun AwaitPointerEventScope.tapUp(down: PointerInputChange): Boolean {

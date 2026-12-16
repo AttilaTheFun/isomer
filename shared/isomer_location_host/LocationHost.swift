@@ -5,8 +5,11 @@
 // Android's runtime hands its host to `installIsomerLocationHost` before the
 // runtime starts; a web page injects the browser's under
 // `LocationHostKey.isomerLocation` and the runtime installs it when it
-// starts (`installInjectedLocationHost`). Either is the platform's provider:
-// an app's own, installed with `IsomerCoreLocation.install(_:)`, wins.
+// starts (`installInjectedLocationHost`). Either is the platform's provider.
+// An app's own wins over it, whichever comes first: one in Swift, installed
+// with `IsomerCoreLocation.install(_:)`, or a host of the app's (Kotlin
+// implementing `LocationHost`), handed to `installIsomerAppLocationHost` or
+// injected under the same key on Android.
 //
 // One fix and the authorization prompt answer as async calls; continuous
 // updates come back through `isomerLocationUpdated`, `isomerLocationFailed`
@@ -89,12 +92,28 @@ public func installIsomerLocationHost(host: any LocationHost) {
     onMain { IsomerCoreLocation.platformProvider = { HostLocationProvider(box.host) } }
 }
 
+/// Installs a host of the app's own (its own policies, a test route) as its
+/// provider, in place of the platform's whether that comes before or after
+/// (`IsomerCoreLocation.install(_:)`): from Kotlin,
+/// `SwiftUIBridge.installIsomerAppLocationHost(host = MyLocationHost())`.
+@ExportedFunction(namespace: "isomer")
+public func installIsomerAppLocationHost(host: any LocationHost) {
+    let box = HostBox(host)
+    onMain { IsomerCoreLocation.install(HostLocationProvider(box.host)) }
+}
+
 /// Installs what the host injected under `LocationHostKey`'s key, keeping a
-/// host already installed where it injected none.
-public func installInjectedLocationHost() {
+/// host already installed where it injected none: the platform's (a web
+/// page's, the browser's), or with `appsOwn` the app's own (Android's, where
+/// the runtime installs the platform's itself).
+public func installInjectedLocationHost(appsOwn: Bool = false) {
     let key = LocationHostKey.isomerLocation
     if let host = (dependencies[key] as? () -> any LocationHost)?() ?? dependencies[key] as? any LocationHost {
-        installIsomerLocationHost(host: host)
+        if appsOwn {
+            installIsomerAppLocationHost(host: host)
+        } else {
+            installIsomerLocationHost(host: host)
+        }
     }
 }
 

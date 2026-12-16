@@ -1,12 +1,14 @@
 # Metal as Isomer's GPU API
 
 Isomer has two GPU layers today. `Metal` (metal/metal) is Apple's Metal
-API, a strict subset of it, off Apple's platforms, over WebGPU in a browser.
-SwiftGPU (swift_gpu) is a small API of Isomer's own (textures, textured
-quads, rounded rectangles, scissors) with a device per platform: Apple's
-Metal, Isomer's Metal on the web, OpenGL ES 2 on Android, OpenGL 3.3 on
-Linux, Direct3D 11 on Windows. `SwiftGPURenderer`, the renderer that draws
-SwiftUI itself, and SwiftMap draw through SwiftGPU.
+API, a strict subset of it, off Apple's platforms: over WebGPU in a browser
+and OpenGL ES 3.1 on Android and Linux. SwiftGPU (swift_gpu) is a small API
+of Isomer's own (textures, textured quads, rounded rectangles, scissors).
+Its Metal device draws on Apple's Metal and on Isomer's (the web, Linux,
+Android); only Windows' Direct3D 11 device and Android's OpenGL ES 2
+fallback (a device with no 3.1) are devices of its own still.
+`SwiftGPURenderer`, the renderer that draws SwiftUI itself, draws through
+SwiftGPU, and SwiftMap through Metal everywhere but Windows.
 
 This plan makes `Metal` the one GPU API and removes SwiftGPU:
 
@@ -101,11 +103,16 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    Windows (and Android's OpenGL ES 2 fallback) draw through SwiftGPU until
    then.
 
-After these, as they are needed: capability tiers by backend
+Done beside the phases: a Metal surface for code that isn't SwiftUI
+(QuartzCore's `CAMetalLayer` and `CAMetalDisplayLink` with
+`IsomerSurfaceInput`, #463; metal-cpp's `CA::MetalLayer`, #464;
+`IsomerMetalSurfaceView` on Android, #467) and metal-cpp's API over
+Isomer's Metal (docs/metal_cpp.md), whose gaps (pixel formats, compressed
+textures, argument buffers, heaps, fences and events among them) come
+next. After those, as they are needed: capability tiers by backend
 (`supportsFamily`), backends called directly rather than through the
-stream where a benchmark shows it matters, a C++ entry compatible with
-metal-cpp (begun: docs/metal_cpp.md), rendering in a Worker through `OffscreenCanvas`, a Metal surface
-for code that isn't SwiftUI, and GPU diagnostics.
+stream where a benchmark shows it matters, rendering in a Worker through
+`OffscreenCanvas`, and GPU diagnostics.
 
 ## How each phase is checked
 

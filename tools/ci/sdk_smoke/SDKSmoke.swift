@@ -138,6 +138,16 @@ struct Cell: ParsableCommand {
                 "bazel_dep(name = \"isomer\", version = \"\(version)\")",
                 "local_path_override(", "    module_name = \"isomer\",", "    path = \"\(checkout)\",", ")",
             ]
+            // isomer depends on isomer_frameworks (its platform constraint)
+            // since 0.69, at its own version: overridden from the same
+            // checkout, as any root overriding isomer must (docs/upgrading.md),
+            // or the graph asks the registry for a version not yet released.
+            if FileManager.default.fileExists(atPath: "\(checkout)/frameworks/module/MODULE.bazel") {
+                lines += [
+                    "local_path_override(", "    module_name = \"isomer_frameworks\",",
+                    "    path = \"\(checkout)/frameworks/module\",", ")",
+                ]
+            }
             // Android's rules are the isomer_android module's since 0.59
             // (android/module of the checkout).
             androidModule = FileManager.default.fileExists(atPath: "\(checkout)/android/module/MODULE.bazel")
