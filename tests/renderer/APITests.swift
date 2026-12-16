@@ -699,6 +699,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDragPrediction()
     checkBackButtonHidden(mock)
     checkToolbarVisibility(mock)
+    checkPrincipalTitleView(mock)
+    checkToolbarBackground(mock)
     checkNavigationLevelKeys(mock)
     checkPathInFrame(mock)
     checkGesturePriorities(mock)
@@ -936,6 +938,66 @@ func checkNavigationLevelKeys(_ previous: MockRenderer) {
     expect(keys([1]) == one, "the same path, the same keys")
     let deeper = keys([1, 3])
     expect(deeper.count == 3 && Array(deeper.prefix(2)) == one, "a deeper level keeps the keys above it (got \(deeper))")
+}
+
+// MARK: A `.principal` item that isn't a button
+
+/// A root whose bar has only a principal view: a styled title, nothing to tap.
+struct PrincipalTitleScreen: View {
+    var body: some View {
+        NavigationStack {
+            List { Text("Row") }
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Text("Brand").font(.headline)
+                    }
+                }
+        }
+    }
+}
+
+@MainActor
+func checkPrincipalTitleView(_ previous: MockRenderer) {
+    Runtime.shared.installRootView { PrincipalTitleScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "principalContent") == "1",
+           "a principal item with nothing to tap is the stack's principal view (got \(findParam(lastFlatTree(previous), key: "principalContent") ?? "none"))")
+
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    Runtime.shared.installRootView { PrincipalTitleScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let drawn = HostFrame(drawing.lastTree!)
+    expect(flatHasNavbar(drawn.root), "a root whose bar has only a principal view has a bar")
+    expect(drawn.shows("Brand"), "and the principal view is in it")
+}
+
+// MARK: toolbarBackground
+
+/// A root whose navigation bar's background is hidden (or left alone).
+struct BarBackgroundScreen: View {
+    let hidden: Bool
+
+    var body: some View {
+        NavigationStack {
+            if hidden {
+                List { Text("Row") }.navigationTitle("Inbox").toolbarBackground(.hidden, for: .navigationBar)
+            } else {
+                List { Text("Row") }.navigationTitle("Inbox")
+            }
+        }
+    }
+}
+
+@MainActor
+func checkToolbarBackground(_ previous: MockRenderer) {
+    Runtime.shared.installRootView { BarBackgroundScreen(hidden: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findParam(lastFlatTree(previous), key: "barBackground") == "hidden", "a host's own stack hears its bar's background is hidden")
+    Runtime.shared.installRootView { BarBackgroundScreen(hidden: false) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect((findParam(lastFlatTree(previous), key: "barBackground") ?? "") == "", "and nothing when the screen says nothing")
 }
 
 // MARK: toolbarVisibility
