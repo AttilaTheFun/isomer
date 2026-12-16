@@ -73,7 +73,10 @@ struct IOSBench {
         try run(["xcodegen", "generate", "--spec", "project.yml"], in: harness, quiet: false)
         try run(["xcodebuild", "build-for-testing", "-project", "\(harness)/BenchUITests.xcodeproj",
                  "-scheme", "BenchUITests", "-destination", "generic/platform=iOS", "-derivedDataPath", "\(work)/DD",
-                 "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY="], quiet: false)
+                 "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY=",
+                 // No dSYMs: Xcode puts the test bundle's beside it in the
+                 // runner's PlugIns, where it isn't code to sign.
+                 "DEBUG_INFORMATION_FORMAT=dwarf"], quiet: false)
         let products = "\(out)/tests-products"
         try? FileManager.default.removeItem(atPath: products)
         try run(["cp", "-R", "\(work)/DD/Build/Products", products])
@@ -81,7 +84,23 @@ struct IOSBench {
         let wrap = "\(work)/runner"
         try FileManager.default.createDirectory(atPath: "\(wrap)/Payload", withIntermediateDirectories: true)
         try run(["cp", "-R", runner, "\(wrap)/Payload/"])
+        try removeDebugSymbols(in: "\(wrap)/Payload")
         try run(["zip", "-qry", "\(out)/bench-uitests-runner.ipa", "Payload"], in: wrap)
+    }
+
+    /// Every .dSYM under `folder`, removed: debug symbols are no part of an
+    /// app to install, and `sign apple` can't sign their DWARF files (an
+    /// rcodesign "__LINKEDIT isn't final Mach-O segment").
+    private static func removeDebugSymbols(in folder: String) throws {
+        guard let walk = FileManager.default.enumerator(atPath: folder) else { return }
+        var found: [String] = []
+        while let relative = walk.nextObject() as? String {
+            if relative.hasSuffix(".dSYM") {
+                found.append(relative)
+                walk.skipDescendants()
+            }
+        }
+        for relative in found { try FileManager.default.removeItem(atPath: "\(folder)/\(relative)") }
     }
 
     /// The runner app among the products (Debug-iphoneos/*-Runner.app).
