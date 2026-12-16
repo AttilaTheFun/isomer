@@ -1,13 +1,16 @@
-// The Map view (SwiftMap-backed on Apple — see
-// apple/libraries/swift_ui/Map.swift, the same API in the Apple Isomer
-// module). It is Isomer's, not MapKit's, so it is the Isomer module's on
-// every platform. Where the renderer draws SwiftMap tile scenes
+// The IsomerMapKit module's map view, off Apple (on Apple:
+// apple/libraries/isomer_map_kit/Map.swift, the same API drawn by SwiftMap
+// on Metal). It is Isomer's, not MapKit's, so it is a module of its own,
+// which the Isomer umbrella doesn't re-export: an app that shows a map
+// imports IsomerMapKit, and an app's own `Map` or `MapCamera` doesn't clash
+// with it. (TODO.md: a MapKit module, a strict subset of Apple's, that this
+// map becomes.) Where the renderer draws SwiftMap tile scenes
 // (`Renderer.hostRendersMaps`) it is the real map; elsewhere an informative
 // placeholder, with the camera binding working all the same, so app code
 // behaves identically.
 
+import Isomer
 import SwiftUI
-import IsomerSwiftUI
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(WASILibc)
