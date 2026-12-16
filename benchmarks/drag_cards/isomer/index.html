@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drag Cards (Isomer)</title>
+  <style>
+    :root { color-scheme: light; }
+    html, body { margin: 0; height: 100%; background: #fff; }
+    #canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+    #error { font: 14px monospace; color: #b00; padding: 16px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script type="module">
+    // The drag repro (DragCards.swift) on the web under the DOM renderer:
+    // what //tools/testing/drag_bench drags. It uses no platform services.
+    import { boot } from "./runtime/boot.js";
+
+    boot({
+      canvas: document.getElementById("canvas"),
+      wasmURL: "./app.wasm",
+      rendererName: new URLSearchParams(location.search).get("renderer") || "dom",
+      dependencies: {},
+    }).catch((error) => {
+      console.error(error);
+      const pre = document.createElement("pre");
+      pre.id = "error";
+      pre.textContent = String(error.stack || error);
+      document.body.replaceChildren(pre);
+    });
+  </script>
+</body>
+</html>

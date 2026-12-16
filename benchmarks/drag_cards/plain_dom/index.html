@@ -1,0 +1,124 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drag Cards (plain DOM)</title>
+  <!--
+    The drag repro written by hand for the web, no framework: the plain-DOM
+    twin of //drag_cards/isomer (DragCards.swift), what its web build is
+    measured against (benchmarks/README.md, "Drag"). The same screen: a
+    paged row of six cards, each a column of text, an icon, a rounded
+    background and five pill buttons, whose offset, scale and opacity follow
+    one drag. As a page tuned by hand moves things: the drag's values are
+    written once a frame as transforms and opacities (compositor-only
+    properties), on elements kept on layers of their own (will-change).
+  -->
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    #screen { position: fixed; inset: 0; background: rgb(245, 245, 247); display: flex;
+              align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; }
+    #row { display: flex; gap: 20px; flex: none; will-change: transform; }
+    .card { width: 260px; box-sizing: border-box; padding: 18px; border-radius: 22px; display: flex;
+            flex-direction: column; align-items: flex-start; gap: 10px; color: #fff; will-change: transform, opacity; }
+    .top { display: flex; align-items: center; align-self: stretch; }
+    .top svg { width: 28px; height: 28px; }
+    .top .number { margin-left: auto; font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, 0.8); }
+    .title { font-size: 24px; font-weight: 700; }
+    .text { font-size: 14px; color: rgba(255, 255, 255, 0.85); }
+    .pill { align-self: stretch; padding: 10px 0; border-radius: 999px; background: rgba(255, 255, 255, 0.9);
+            color: #000; font-size: 15px; font-weight: 600; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="screen"><div id="row"></div></div>
+  <script>
+    const cardCount = 6, cardWidth = 260, cardSpacing = 20, pitch = cardWidth + cardSpacing;
+    const titles = ["Morning", "Weather", "Energy", "Alerts", "Clouds", "Night"];
+    const colors = ["rgb(242,140,51)", "rgb(64,140,230)", "rgb(140,89,217)", "rgb(230,77,102)", "rgb(51,166,140)", "rgb(51,64,115)"];
+    const row = document.getElementById("row");
+    const cards = [];
+    for (let index = 0; index < cardCount; index++) {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.style.background = colors[index];
+      card.innerHTML =
+        `<div class="top"><svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="11" fill="#fff"/></svg>` +
+        `<span class="number">#${index + 1}</span></div>` +
+        `<div class="title">${titles[index]}</div>` +
+        `<div class="text">A card of text, an icon and five buttons, all moved by one drag.</div>` +
+        [1, 2, 3, 4, 5].map((n) => `<div class="pill">Action ${n}</div>`).join("");
+      row.appendChild(card);
+      cards.push(card);
+    }
+
+    let page = 0, drag = 0;
+    // The settling animation: from where the drag left the row to the page,
+    // eased out over a quarter of a second, as the Swift app's
+    // withAnimation(.easeOut(duration: 0.25)).
+    let settle = null;
+    const easeOut = (t) => {
+      // cubic-bezier(0, 0, 0.58, 1), solved for x by bisection.
+      let lo = 0, hi = 1, u = t;
+      for (let i = 0; i < 20; i++) {
+        u = (lo + hi) / 2;
+        const x = 3 * (1 - u) * u * u * 0.58 + u * u * u;
+        if (x < t) lo = u; else hi = u;
+      }
+      return 3 * (1 - u) * u * u + u * u * u;
+    };
+    function position(now) {
+      if (!settle) return page * pitch - drag;
+      const t = Math.min(1, (now - settle.start) / 250);
+      if (t >= 1) { settle = null; return page * pitch; }
+      return settle.from + (page * pitch - settle.from) * easeOut(t);
+    }
+    function draw(now) {
+      frame = 0;
+      const at = position(now);
+      row.style.transform = `translateX(${(cardCount - 1) * pitch / 2 - at}px)`;
+      for (let index = 0; index < cardCount; index++) {
+        const distance = Math.min(Math.abs(index * pitch - at) / pitch, 1);
+        cards[index].style.transform = `scale(${1 - distance * 0.12})`;
+        cards[index].style.opacity = String(1 - distance * 0.45);
+      }
+      if (settle) frame = requestAnimationFrame(draw);
+    }
+    let frame = 0;
+    const invalidate = () => { if (!frame) frame = requestAnimationFrame(draw); };
+    draw(performance.now());
+
+    const screen = document.getElementById("screen");
+    let down = null, dragging = false;
+    screen.addEventListener("pointerdown", (e) => { down = { x: e.clientX, id: e.pointerId }; dragging = false; });
+    screen.addEventListener("pointermove", (e) => {
+      if (!down || e.pointerId !== down.id) return;
+      const dx = e.clientX - down.x;
+      if (!dragging) {
+        if (Math.abs(dx) < 10) return;
+        dragging = true;
+        screen.setPointerCapture(e.pointerId);
+        settle = null;
+      }
+      drag = dx;
+      invalidate();
+    });
+    const end = (e) => {
+      if (!down || e.pointerId !== down.id) return;
+      if (dragging) {
+        const from = page * pitch - drag;
+        page = Math.max(0, Math.min(cardCount - 1, page - Math.round(drag / pitch)));
+        drag = 0;
+        settle = { from, start: performance.now() };
+        invalidate();
+      }
+      down = null;
+      dragging = false;
+    };
+    screen.addEventListener("pointerup", end);
+    screen.addEventListener("pointercancel", end);
+    window.__benchReady = true;
+  </script>
+</body>
+</html>
