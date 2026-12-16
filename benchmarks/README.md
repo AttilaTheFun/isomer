@@ -34,8 +34,29 @@ Measured on lab phones lent by Nimbus. Medians;
 each metric's method is below.
 
 <!-- results -->
-_Being measured: the table is filled in as each framework's apps land._
+### Android (Pixel 3a, 2026-12-16)
+
+| App | Framework | Size | Download | Startup | Tap | Scroll | Open | Back | Search |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tap_counter | Isomer | 16.8 MB | 15.8 MB | 326 ms | 7 ms |  |  |  |  |
+| tap_counter | React Native | 15.3 MB | 6.3 MB | 253 ms | 21 ms |  |  |  |  |
+| tap_counter | Valdi | 11.4 MB | 10.7 MB | 494 ms | 18 ms |  |  |  |  |
+| tap_counter | Flutter | 14.8 MB | 7.0 MB | 324 ms | 22 ms |  |  |  |  |
+| tap_counter | Kotlin Multiplatform | 0.8 MB | 0.7 MB | 234 ms | 7 ms |  |  |  |  |
+| contacts | Isomer | 17.4 MB | 16.3 MB | 550 ms |  | 1.9% janky | 34 ms | 90 ms | 89 ms |
+| contacts | React Native | 20.8 MB | 8.5 MB | 415 ms |  | 1.1% janky | 50 ms | 87 ms | 88 ms |
+| contacts | Valdi | 11.9 MB | 11.2 MB | 593 ms |  | 11.3% janky | 33 ms | 42 ms | 90 ms |
+| contacts | Flutter | 16.4 MB | 7.7 MB | 358 ms |  | 0.0% janky | 30 ms | 32 ms | 33 ms |
+| contacts | Kotlin Multiplatform | 2.4 MB | 1.8 MB | 296 ms |  | 0.4% janky | 64 ms | 66 ms | 21 ms |
+
 <!-- /results -->
+
+Android: the lab's Pixel 3a on Android 12 (API 32, build SP2A.220505.008),
+measured on 2026-12-16. Each framework's release build for arm64-v8a (below,
+"Builds"), compiled `speed` by ART before it was measured. Each median is of
+10 cold starts, 20 taps, 10 opens and 10 backs, and 16 searches (each key of
+"ma", "lee" and "sar" typed, then deleted); Scroll is the janky share of all
+the frames presented over 10 flings (between 361 and 1165 frames an app).
 
 ## What is measured, and how
 

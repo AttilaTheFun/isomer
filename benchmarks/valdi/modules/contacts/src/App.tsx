@@ -31,10 +31,19 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
     contentReady();
     // Not known yet at the first render: laid out again once it is.
     this.insets = Device.observeDisplayInsetChange(() => this.setState({ topInset: Device.getDisplayTopInset() }));
+    // Android's back button. NavigationRoot's own observer (which this one
+    // replaces) pops the top page, whose onDestroy comes only once the
+    // pop's animation is over: here the details close as their Back button
+    // closes them, reported as the pop starts, as the other apps' back is.
+    Device.setBackButtonObserver(() => {
+      openDetail?.back();
+      return true;
+    });
   }
 
   onDestroy(): void {
     this.insets?.cancel();
+    Device.setBackButtonObserver(undefined);
   }
 
   private search = (text: string): void => {
@@ -92,13 +101,16 @@ class ContactsList extends StatefulComponent<{ navigation: NavigationController 
   }
 }
 
+/** The details on screen, for the list's back button observer. */
+let openDetail: ContactDetailPage | undefined;
+
 @NavigationPage(module)
 export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
   private stopObservingBack?: () => void;
 
   onCreate(): void {
     changed('open');
-    // Android's back button pops through here too.
+    openDetail = this;
     this.stopObservingBack = this.navigationController.registerBackButtonObserver(this.back);
   }
 
@@ -106,13 +118,14 @@ export class ContactDetailPage extends NavigationPageComponent<{ id: number }> {
 
   onDestroy(): void {
     this.stopObservingBack?.();
-    // Popped where back() wasn't called (Android's back button, which the
-    // platform's navigation takes before the observer): reported now.
+    if (openDetail === this) openDetail = undefined;
+    // Popped where back() wasn't called: reported now.
     if (!this.reportedBack) changed('back');
   }
 
   /** Back to the list: reported as its transition starts, as the other apps' back is. */
-  private back = (): void => {
+  readonly back = (): void => {
+    if (this.reportedBack) return;
     this.reportedBack = true;
     this.navigationController.pop();
     changed('back');
