@@ -15,7 +15,13 @@ const [bundlePath, wasmPath, waitSeconds = "30"] = process.argv.slice(2);
 const bundle = fs.readFileSync(bundlePath, "utf8");
 const wasm = fs.readFileSync(wasmPath).toString("base64");
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const extraFlags = (process.env.CHROME_FLAGS || "").split(" ").filter(Boolean);
+// Chrome keeps only the last --disable-features: the caller's join its own
+// features that reach out on their own (BrowserDriving.swift's quietFeatures).
+const callerFlags = (process.env.CHROME_FLAGS || "").split(" ").filter(Boolean);
+const isDisable = (flag) => flag.startsWith("--disable-features=");
+const disabledFeatures = ["NetworkTimeServiceQuerying", "DnsOverHttpsUpgrade", "AimEnabled", "PreconnectToSearch", "AutofillServerCommunication",
+  ...callerFlags.filter(isDisable).flatMap((flag) => flag.slice("--disable-features=".length).split(",")).filter(Boolean)];
+const extraFlags = [`--disable-features=${disabledFeatures.join(",")}`, ...callerFlags.filter((flag) => !isDisable(flag))];
 const profile = fs.mkdtempSync("/tmp/metal-check-profile-");
 const blank = `${profile}/blank.html`;
 fs.writeFileSync(blank, "<!doctype html><title>metal check</title><body></body>");

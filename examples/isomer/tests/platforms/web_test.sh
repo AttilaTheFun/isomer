@@ -9,8 +9,9 @@ check="$1" site="$2" chrome="${3:-${CHROME:-/Applications/Google Chrome.app/Cont
 shift 3
 out="${TEST_UNDECLARED_OUTPUTS_DIR:-$(mktemp -d)}"
 pages=()
+# ISO_MAP_TILES=none: a map draws no tiles (no tile server reached).
 for story in "$@"; do
-    pages+=(--page "?renderer=dom&ISO_STORYBOOK_STORY=$story=$out/web-$story.png")
+    pages+=(--page "?renderer=dom&ISO_MAP_TILES=none&ISO_STORYBOOK_STORY=$story=$out/web-$story.png")
 done
 # The renderer's first tree committed, then a few seconds for fonts and
 # images. Console errors are printed but don't fail it (a story's remote

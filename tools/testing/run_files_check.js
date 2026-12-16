@@ -65,8 +65,8 @@ async function finish(code) {
   // tall enough for every line of the probe's report: its list draws only
   // the rows on screen, and the checks read the page's text.
   browser = spawn(chrome, ["--headless=new",
-    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
-    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
+    // Chrome's own background traffic (updates, sync, autofill, metrics, and the features BrowserDriving.swift's quietFeatures names) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--disable-features=NetworkTimeServiceQuerying,DnsOverHttpsUpgrade,AimEnabled,PreconnectToSearch,AutofillServerCommunication", "--use-mock-keychain", "--password-store=basic", "--no-first-run",
     "--window-size=800,4000", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
   let port = null;
   for (let i = 0; i < 100 && !port; i++) {

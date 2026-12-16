@@ -57,7 +57,7 @@ shoot() {
     local renderer="$1" width="$2" height="$3" reference="$4" pages=() story
     mkdir -p "$out/${width}x$height/$renderer"
     for story in "${stories[@]}"; do
-        pages+=(--page "?renderer=$renderer&ISO_STORYBOOK_STORY=$story=$out/${width}x$height/$renderer/$story.png")
+        pages+=(--page "?renderer=$renderer&ISO_MAP_TILES=none&ISO_STORYBOOK_STORY=$story=$out/${width}x$height/$renderer/$story.png")
     done
     "$check" --site "$site" --width "$width" --height "$height" --until 'window.__isoLastTree' --settle 1 \
         --allow-errors --dom ${reference:+--reference "$reference"} "${pages[@]}" > "$out/${width}x$height/$renderer.log" 2>&1

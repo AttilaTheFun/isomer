@@ -32,6 +32,7 @@ isomer_web_app(
     assets = [
         "//isomer/storybook/artwork/storybook_icon:web_icon",
         "//isomer/shared/example_application:assets",
+        "//isomer/storybook:videos",
     ],
     # Font.custom's fonts (the text.custom story), served from fonts/.
     fonts = ["//isomer/storybook:fonts"],

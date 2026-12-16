@@ -30,7 +30,8 @@ if command -v Xvfb >/dev/null; then
 else
     export SDL_VIDEODRIVER=offscreen
 fi
-export LIBGL_ALWAYS_SOFTWARE=1 ISO_SHOT="$shot" ISO_STORYBOOK_CONTROL="$control" ISO_WINDOW_MAXIMIZED=1
+# ISO_MAP_TILES=none: a map draws no tiles (no tile server reached).
+export LIBGL_ALWAYS_SOFTWARE=1 ISO_SHOT="$shot" ISO_STORYBOOK_CONTROL="$control" ISO_WINDOW_MAXIMIZED=1 ISO_MAP_TILES=none
 "$app" >"$out/storybook.log" 2>&1 &
 app_pid=$!
 pids+=($app_pid)

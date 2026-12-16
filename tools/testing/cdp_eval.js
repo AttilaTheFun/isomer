@@ -9,8 +9,8 @@ const chrome = process.env.CDP_CHROME || "/Applications/Google Chrome.app/Conten
 const profile = fs.mkdtempSync("/tmp/cdp-profile-");
 const port = 9333 + Math.floor(Math.random() * 500);
 const proc = spawn(chrome, ["--headless=new",
-    // Chrome's own background traffic (updates, sync, autofill, metrics) off: a runner reaches only the hosts a job needs.
-    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--disable-gpu", "--use-mock-keychain", "--password-store=basic", `--remote-debugging-port=${port}`, "--window-size=1200,800", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+    // Chrome's own background traffic (updates, sync, autofill, metrics, and the features BrowserDriving.swift's quietFeatures names) off: a runner reaches only the hosts a job needs.
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only", "--disable-features=NetworkTimeServiceQuerying,DnsOverHttpsUpgrade,AimEnabled,PreconnectToSearch,AutofillServerCommunication", "--disable-gpu", "--use-mock-keychain", "--password-store=basic", `--remote-debugging-port=${port}`, "--window-size=1200,800", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   let targets = null;

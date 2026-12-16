@@ -133,8 +133,13 @@ struct MapStory: View {
 
 // story: isomer.video
 struct VideoStory: View {
+    // A clip the app carries (four seconds of a test pattern): in its
+    // bundle, or beside the web page, in the site's assets/.
+    private let clip = Bundle.main.url(forResource: "storybook_clip", withExtension: "mp4")
+        ?? URL(string: "assets/storybook_clip.mp4")
+
     var body: some View {
-        VideoPlayer(url: URL(string: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"))
+        VideoPlayer(url: clip)
     }
 }
 // end story

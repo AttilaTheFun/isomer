@@ -38,6 +38,15 @@ CHROME = os.environ.get("CDP_CHROME") or next(
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
+# Chrome's features that reach out on their own, past what
+# --disable-background-networking stops: the network time query
+# (clients2.google.com, at every start), the secure DNS upgrade's probes, the
+# AI Mode eligibility request, the search engine's preconnect and Autofill's
+# queries about a page's forms (tools/testing/browser_driving/
+# BrowserDriving.swift's quietFeatures).
+QUIET_FEATURES = ["NetworkTimeServiceQuerying", "DnsOverHttpsUpgrade", "AimEnabled", "PreconnectToSearch", "AutofillServerCommunication"]
+
+
 class WS:
     def __init__(self, url):
         # ws://host:port/path
@@ -131,6 +140,13 @@ def main():
     active_port = os.path.join(profile, "DevToolsActivePort")
     if os.path.exists(active_port):
         os.remove(active_port)
+    # CDP_CHROME_FLAGS: extra switches (e.g. --disable-features=
+    # LocalNetworkAccessChecks to reach a tailnet host from a page). Chrome
+    # keeps only the last --disable-features, so theirs join QUIET_FEATURES'.
+    extra = os.environ.get("CDP_CHROME_FLAGS", "").split()
+    disabled = QUIET_FEATURES + [feature for flag in extra if flag.startswith("--disable-features=")
+                                 for feature in flag.split("=", 1)[1].split(",") if feature]
+    extra = [flag for flag in extra if not flag.startswith("--disable-features=")]
     chrome = subprocess.Popen(
         # No keychain or keyring: Chrome's cookie store waits for Linux's
         # GNOME keyring, locked or out of reach from a shell, and every
@@ -142,9 +158,8 @@ def main():
          "--remote-debugging-port=0",
          f"--window-size={width},{height}",
          "--user-data-dir=" + profile,
-         # CDP_CHROME_FLAGS: extra switches (e.g. --disable-features=
-         # LocalNetworkAccessChecks to reach a tailnet host from a page).
-         *os.environ.get("CDP_CHROME_FLAGS", "").split(),
+         "--disable-features=" + ",".join(disabled),
+         *extra,
          "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

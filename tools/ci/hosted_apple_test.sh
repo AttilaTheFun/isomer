@@ -95,7 +95,7 @@ if has ios; then
         xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1
         # Its standard error kept beside the picture (the web-view app's page
         # logs its start there: session_host.js through the head).
-        SIMCTL_CHILD_ISO_STORYBOOK_STORY="$story" xcrun simctl launch --stderr="${picture%.png}.log" \
+        SIMCTL_CHILD_ISO_MAP_TILES=none SIMCTL_CHILD_ISO_STORYBOOK_STORY="$story" xcrun simctl launch --stderr="${picture%.png}.log" \
             "$udid" "$bundle" >/dev/null || return 2
         sleep 4
         # The web-view app's reactor compiled by WebKit first: a picture every
@@ -186,7 +186,7 @@ EOF
         [ -n "$number" ] && screencapture -x -o -l "$number" "$1"
     }
     for story in "${stories[@]}"; do
-        ISO_STORYBOOK_STORY="$story" CFFIXED_USER_HOME="$work/home" "$binary" -AppleInterfaceStyle Light \
+        ISO_MAP_TILES=none ISO_STORYBOOK_STORY="$story" CFFIXED_USER_HOME="$work/home" "$binary" -AppleInterfaceStyle Light \
             -NSRequiresAquaSystemAppearance YES -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES \
             >"$work/mac-$story.log" 2>&1 &
         pid=$!
