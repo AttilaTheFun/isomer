@@ -67,7 +67,7 @@ public func installIsomerAudioInputHost(host: any AudioInputHost) {
 /// a host already installed where it injected none.
 public func installInjectedAudioInputHost() {
     let key = AudioInputHostKey.isomerAudioInput
-    if let host = (dependencies[key] as? Lazy<any AudioInputHost>)?.value ?? dependencies[key] as? any AudioInputHost {
+    if let host = (dependencies[key] as? () -> any AudioInputHost)?() ?? dependencies[key] as? any AudioInputHost {
         installIsomerAudioInputHost(host: host)
     }
 }

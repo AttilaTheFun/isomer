@@ -105,6 +105,21 @@ swift_library(
     ],
 )
 
+# IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
+# (shared/isomer_map_kit), a module of its own that the Isomer module
+# doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
+swift_library(
+    name = "isomer_map_kit",
+    package_name = "isomer",
+    srcs = ["//shared/isomer_map_kit:srcs"],
+    module_name = "IsomerMapKit",
+    target_compatible_with = _FEATURE_ONLY,
+    deps = [
+        ":isomer",
+        ":swift_ui",
+    ],
+)
+
 # Where a feature's `import Foundation` and what comes with it come from
 # (@isomer//:foundation in the feature's configuration): Apple's Foundation,
 # with Isomer's Observation and Synchronization, which Apple's need iOS 17

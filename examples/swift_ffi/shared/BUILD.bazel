@@ -24,16 +24,13 @@ package(
 
 swift_library(
     name = "greeter",
-    srcs = [
-        "Greeter.swift",
-        "Lazy+Bridgeable.swift",
-    ],
+    srcs = ["Greeter.swift"],
     module_name = "Greeter",
     deps = ["@isomer//swift_ffi/swift_ffi"],
 )
 
 # The idiomatic C++ bindings (Linux/Windows compiled cells): RAII wrappers,
-# std::function closures, swiftffi::Result / swiftffi::Lazy, real templates
+# std::function closures (both ways), swiftffi::Result, real templates
 # for the generic exports. Takes the annotated library directly — the C ABI
 # layer is internal.
 cc_swift_library(
@@ -89,15 +86,9 @@ _LONG_NAME = "greeter_with_a_target_name_long_enough_that_it_and_a_source_named_
 
 genrule(
     name = "long_name_srcs",
-    srcs = [
-        "Greeter.swift",
-        "Lazy+Bridgeable.swift",
-    ],
-    outs = [
-        _LONG_NAME + "/Greeter.swift",
-        _LONG_NAME + "/Lazy+Bridgeable.swift",
-    ],
-    cmd = "cp $(location Greeter.swift) $(location %s/Greeter.swift) && cp $(location Lazy+Bridgeable.swift) $(location %s/Lazy+Bridgeable.swift)" % (_LONG_NAME, _LONG_NAME),
+    srcs = ["Greeter.swift"],
+    outs = [_LONG_NAME + "/Greeter.swift"],
+    cmd = "cp $(location Greeter.swift) $(location %s/Greeter.swift)" % _LONG_NAME,
 )
 
 swift_library(

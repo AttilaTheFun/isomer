@@ -7,7 +7,7 @@ import SwiftFFIIRLibrary
 // inlined, so the generated crate depends only on the bridge cc_library.
 //
 // v1 surface: scalars, String, Vec<u8>, @ExportedStruct values (blob), and
-// throwing functions (Result<T, String>). Closures / Lazy / generics /
+// throwing functions (Result<T, String>). Closures (in or out) / generics /
 // interfaces / async are skipped with a comment.
 extension Generator {
     func rustType(_ swift: String) -> String {
@@ -58,7 +58,7 @@ extension Generator {
 
         for function in module.functions {
             guard rustRepresentable(function) else {
-                body += "\n// `\(function.name)` is outside the v1 Rust consumer surface (closures/Lazy/generics/interfaces/async).\n"
+                body += "\n// `\(function.name)` is outside the v1 Rust consumer surface (closures/generics/interfaces/async).\n"
                 continue
             }
             var cParams: [String] = []

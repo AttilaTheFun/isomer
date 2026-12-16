@@ -3,10 +3,11 @@ import SwiftFFIIRLibrary
 
 // The Kotlin backend: a facade object + interface wrapper classes calling the
 // shared C ABI through the generated JNI adapter (docs/bridge_v2.md). Erased
-// values (structs, Result values, generic arguments, closure arguments, Lazy
-// payloads) cross as blob ByteArrays via the swiftffi.BridgeBlob codec;
+// values (structs, Result values, generic arguments, closure arguments and
+// results) cross as blob ByteArrays via the swiftffi.BridgeBlob codec;
 // callback objects (closures, foreign interface dispatchers, async
-// completions) cross as swiftffi.SwiftClosure.
+// completions) cross as swiftffi.SwiftClosure, and Swift's closures cross
+// out as Kotlin functions holding a swiftffi.SwiftClosureHandle.
 extension Generator {
     func kotlinType(_ swift: String, generics: Set<String> = []) -> String {
         switch swift {
@@ -135,23 +136,100 @@ extension Generator {
         }
         var callArgs: [String] = []
         for (index, element) in closure.parameters.enumerated() {
-            if element.hasPrefix("Result<") {
-                body.append(
-                    "val a\(index) = swiftffi.BridgeBlob.asResult(swiftffi.BridgeBlob.decodeValue(r)) as \(kotlinType(element, generics: generics))")
-            } else {
-                body.append(
-                    "val a\(index) = swiftffi.BridgeBlob.decodeValue(r) as \(kotlinType(element, generics: generics))")
-            }
+            body.append(
+                "val a\(index) = \(kotlinDecodedValue(element, "swiftffi.BridgeBlob.decodeValue(r)", generics: generics))")
             callArgs.append("a\(index)")
         }
         let call = "\(name)(\(callArgs.joined(separator: ", ")))"
         if isVoid(closure.returnType) {
             body.append("\(call)")
             body.append("ByteArray(0)")
+        } else if isEnum(closure.returnType) {
+            body.append("swiftffi.BridgeBlob.encode(\(call).rawValue)")
         } else {
             body.append("swiftffi.BridgeBlob.encode(\(call))")
         }
         return "swiftffi.SwiftClosure { args -> \(body.joined(separator: "; ")) }"
+    }
+
+    /// The Kotlin function type of a closure.
+    func kotlinFunctionType(_ closure: FFIClosureType, generics: Set<String> = []) -> String {
+        let elements = closure.parameters.map { kotlinType($0, generics: generics) }
+        return "(\(elements.joined(separator: ", "))) -> \(kotlinType(closure.returnType, generics: generics))"
+    }
+
+    /// The blob-encode statement for one Kotlin value into the writer `w`.
+    func kotlinEncodeStatement(_ swift: String, _ expr: String) -> String {
+        if isEnum(swift) { return "swiftffi.BridgeBlob.encodeValue(w, \(expr).rawValue)" }
+        return "swiftffi.BridgeBlob.encodeValue(w, \(expr))"
+    }
+
+    /// A decoded blob value (`value`, `Any?`) as the Kotlin value of `swift`.
+    func kotlinDecodedValue(_ swift: String, _ value: String, generics: Set<String> = []) -> String {
+        if isEnum(swift) { return "\(swift).fromRaw(\(value)!!)" }
+        if swift.hasPrefix("Result<") {
+            return "swiftffi.BridgeBlob.asResult(\(value)) as \(kotlinType(swift, generics: generics))"
+        }
+        if let list = kotlinListDecode(value, swift) { return list }
+        return "\(value) as \(kotlinType(swift, generics: generics))"
+    }
+
+    /// A top-level factory turning a Swift closure's +1 handle into the
+    /// Kotlin function that owns it (released by `swiftffi.SwiftClosureHandle`
+    /// when the function is collected). Generic closures get a reified inline
+    /// factory (the facade functions calling it are inline).
+    func kotlinClosureFactory(
+        _ name: String, _ closure: FFIClosureType, className: String, genericParameters: [String] = []
+    ) -> String {
+        let generics = Set(genericParameters)
+        let params = closure.parameters.enumerated()
+            .map { "a\($0.offset): \(kotlinType($0.element, generics: generics))" }
+            .joined(separator: ", ")
+        var body: [String] = ["val w = swiftffi.BlobWriter()"]
+        for (index, element) in closure.parameters.enumerated() {
+            body.append(kotlinEncodeStatement(element, "a\(index)"))
+        }
+        if isVoid(closure.returnType) {
+            body.append("owner.call(w.toByteArray())")
+            body.append("Unit")
+        } else {
+            if isEnum(closure.returnType) || closure.returnType.hasPrefix("Result<") || kotlinListElement(closure.returnType) != nil {
+                body.append("val result = owner.call(w.toByteArray())")
+                body.append(kotlinDecodedValue(closure.returnType, "result", generics: generics))
+            } else {
+                body.append("owner.call(w.toByteArray()) as \(kotlinType(closure.returnType, generics: generics))")
+            }
+        }
+        let arrow = params.isEmpty ? "" : "\(params) ->"
+        let prefix = genericParameters.isEmpty
+            ? "internal fun "
+            : "@PublishedApi\ninternal inline fun <\(genericParameters.map { "reified \($0) : Any" }.joined(separator: ", "))> "
+        return """
+
+            /** Wraps a Swift closure's +1 handle as the Kotlin function owning it. */
+            @Suppress("UNCHECKED_CAST")
+            \(prefix)\(name)(handle: Long): \(kotlinFunctionType(closure, generics: generics)) {
+              val owner = swiftffi.SwiftClosureHandle(handle, \(className)Native::\(jniClosureCallName()), \(className)Native::\(jniClosureReleaseName()))
+              return { \(arrow)
+            \(body.map { "    \($0)\n" }.joined())  }
+            }
+
+            """
+    }
+
+    /// The factory name for a function's returned closure.
+    func kotlinReturnedClosureFactory(_ function: FFIFunction) -> String { "swiftClosure_\(function.name)" }
+
+    /// The factory name for Swift's closure argument to a consumer's method.
+    func kotlinArgumentClosureFactory(_ interface: FFIInterface, _ method: FFIMethod, _ index: Int) -> String {
+        "swiftClosure_\(interface.name)_\(method.name)_\(index)"
+    }
+
+    /// An interface method's parameter declaration.
+    func kotlinMethodParamDecl(_ parameter: FFIParameter, _ index: Int) -> String {
+        let name = kotlinParameterName(parameter.label, index)
+        if let closure = parameter.closure { return "\(name): \(kotlinFunctionType(closure))" }
+        return "\(name): \(kotlinMethodType(parameter.type))"
     }
 
     /// Converts a raw return value to its idiomatic Kotlin form.
@@ -186,7 +264,8 @@ extension Generator {
             || module.interfaces.contains { $0.methods.contains(where: \.isThrowing) }
         let hasAsync = module.functions.contains(where: \.isAsync)
         let hasAsyncMethods = module.interfaces.contains { $0.methods.contains(where: \.isAsync) }
-        let hasLazy = module.functions.contains(where: \.returnsLazy)
+        let hasClosureHandles = usesClosureHandles(module)
+        let hasMethodClosures = module.interfaces.contains { $0.methods.contains(where: takesClosure) }
 
         var imports = ""
         if hasThrowing || hasAsync {
@@ -238,7 +317,7 @@ extension Generator {
 
         func rawSignature(
             _ name: String, _ parameters: [FFIParameter], _ returnType: String,
-            generics: Set<String>, returnsLazy: Bool, handle: Bool, trailing: String? = nil
+            generics: Set<String>, returnsHandle: Bool, handle: Bool, trailing: String? = nil
         ) -> String {
             var params: [String] = handle ? ["handle: Long"] : []
             for (index, parameter) in parameters.enumerated() {
@@ -256,7 +335,7 @@ extension Generator {
                 params.append(trailing)
             }
             let ret: String
-            if returnsLazy || interfaces.contains(returnType) {
+            if returnsHandle || interfaces.contains(returnType) {
                 ret = ": Long"
             } else if isVoid(returnType) {
                 ret = ""
@@ -273,25 +352,31 @@ extension Generator {
             if function.isAsync {
                 out += rawSignature(
                     jniFunctionName(function.name), function.parameters, "Void",
-                    generics: generics, returnsLazy: false, handle: false,
+                    generics: generics, returnsHandle: false, handle: false,
                     trailing: "completion: swiftffi.SwiftClosure")
             } else {
                 out += rawSignature(
                     jniFunctionName(function.name), function.parameters, function.returnType,
-                    generics: generics, returnsLazy: function.returnsLazy, handle: false)
+                    generics: generics, returnsHandle: function.returnClosure != nil, handle: false)
             }
         }
         for interface in module.interfaces {
             out += rawSignature(
                 jniReleaseName(interface.name), [], "Void",
-                generics: [], returnsLazy: false, handle: true)
+                generics: [], returnsHandle: false, handle: true)
             // Method calls are ordinal-led blob dispatches through the
             // interface's single `_invoke` entry.
             out += "  external fun \(jniInvokeName(interface.name))(handle: Long, ordinal: Int, args: ByteArray): ByteArray\n"
         }
-        if hasLazy {
-            out += "  external fun \(jniLazyGetName())(handle: Long): ByteArray\n"
-            out += "  external fun \(jniLazyReleaseName())(handle: Long)\n"
+        if hasClosureHandles {
+            // Swift closures held by Kotlin functions.
+            out += "  external fun \(jniClosureCallName())(handle: Long, args: ByteArray): ByteArray\n"
+            out += "  external fun \(jniClosureReleaseName())(handle: Long)\n"
+        }
+        if hasMethodClosures {
+            // Kotlin closures lent to Swift-owned instances' methods.
+            out += "  external fun \(jniClosureWrapName())(closure: swiftffi.SwiftClosure): Long\n"
+            out += "  external fun \(jniClosureFreeName())(pointer: Long)\n"
         }
         if hasAsyncMethods {
             // The host's answer to an in-flight async interface call.
@@ -302,9 +387,9 @@ extension Generator {
 
         // Idiomatic facade functions. `throws` / `Result` returns become
         // kotlin.Result; async becomes suspend (resumed by the completion
-        // dispatcher from Swift's executor thread); Lazy<T> returns become
-        // SwiftLazy<T>; generic functions are inline+reified over the blob
-        // codec.
+        // dispatcher from Swift's executor thread); returned closures become
+        // Kotlin functions owning the Swift closure; generic functions are
+        // inline+reified over the blob codec.
         for function in module.functions {
             let generics = Set(function.genericParameters)
             let params = function.parameters.enumerated()
@@ -313,7 +398,8 @@ extension Generator {
             let args = function.parameters.enumerated()
                 .flatMap { kotlinRawArgs($0.element, index: $0.offset, generics: generics) }
                 .joined(separator: ", ")
-            let base = kotlinReturnType(function.returnType, generics: generics)
+            let base = function.returnClosure.map { kotlinFunctionType($0, generics: generics) }
+                ?? kotlinReturnType(function.returnType, generics: generics)
             let genericClause = function.genericParameters.isEmpty
                 ? ""
                 : "<\(function.genericParameters.map { "reified \($0) : Any" }.joined(separator: ", "))> "
@@ -355,19 +441,19 @@ extension Generator {
             }
 
             let rawCall = "\(className)Native.\(jniFunctionName(function.name))(\(args))"
-            if function.returnsLazy {
-                out += """
-
-                      \(funPrefix) \(genericClause)\(function.name)(\(params)): swiftffi.SwiftLazy<\(base)> =
-                        swiftffi.SwiftLazy(\(rawCall), \(className)Native::\(jniLazyGetName()), \(className)Native::\(jniLazyReleaseName())) { bytes ->
-                          swiftffi.BridgeBlob.decode(bytes) as \(base)
-                        }
-
-                    """
-            } else if function.isThrowing {
+            // A returned closure: the Kotlin function owning its +1 handle.
+            let value: (String) -> String = { raw in
+                if function.returnClosure != nil {
+                    let typeArguments = function.genericParameters.isEmpty
+                        ? "" : "<\(function.genericParameters.joined(separator: ", "))>"
+                    return "\(self.kotlinReturnedClosureFactory(function))\(typeArguments)(\(raw))"
+                }
+                return self.rawToKotlin(function.returnType, raw, generics: generics)
+            }
+            if function.isThrowing {
                 let success = isVoid(function.returnType)
                     ? "{\n      \(rawCall)\n      Result.success(Unit)\n    }"
-                    : "{\n      Result.success(\(rawToKotlin(function.returnType, rawCall, generics: generics)))\n    }"
+                    : "{\n      Result.success(\(value(rawCall)))\n    }"
                 out += """
 
                       \(funPrefix) \(genericClause)\(function.name)(\(params)): Result<\(base)> =
@@ -379,11 +465,30 @@ extension Generator {
             } else if isVoid(function.returnType) {
                 out += "\n  \(funPrefix) \(genericClause)\(function.name)(\(params)) {\n    \(rawCall)\n  }\n"
             } else {
-                out += "\n  \(funPrefix) \(genericClause)\(function.name)(\(params)): \(base) =\n    \(rawToKotlin(function.returnType, rawCall, generics: generics))\n"
+                out += "\n  \(funPrefix) \(genericClause)\(function.name)(\(params)): \(base) =\n    \(value(rawCall))\n"
             }
         }
 
         out += "}\n"
+
+        // The factories wrapping Swift's closures as Kotlin functions.
+        for function in module.functions {
+            if let closure = function.returnClosure {
+                out += kotlinClosureFactory(
+                    kotlinReturnedClosureFactory(function), closure, className: className,
+                    genericParameters: function.genericParameters)
+            }
+        }
+        for interface in module.interfaces where foreign.contains(interface.name) {
+            for method in interface.methods {
+                for (index, parameter) in method.parameters.enumerated() {
+                    if let closure = parameter.closure {
+                        out += kotlinClosureFactory(
+                            kotlinArgumentClosureFactory(interface, method, index), closure, className: className)
+                    }
+                }
+            }
+        }
 
         // Exported enums: raw-value copies as enum classes.
         for enumeration in module.enums {
@@ -453,7 +558,7 @@ extension Generator {
             out += "\ninterface \(interface.name) {\n"
             for method in interface.methods {
                 let params = method.parameters.enumerated()
-                    .map { "\(kotlinParameterName($0.element.label, $0.offset)): \(kotlinMethodType($0.element.type))" }
+                    .map { kotlinMethodParamDecl($0.element, $0.offset) }
                     .joined(separator: ", ")
                 let ret = isVoid(method.returnType) ? "" : ": \(kotlinMethodType(method.returnType, returning: true))"
                 // async → suspend (a consumer implementation completes when its
@@ -488,7 +593,7 @@ extension Generator {
                 """
             for (ordinal, method) in interface.methods.enumerated() {
                 let params = method.parameters.enumerated()
-                    .map { "\(kotlinParameterName($0.element.label, $0.offset)): \(kotlinMethodType($0.element.type))" }
+                    .map { kotlinMethodParamDecl($0.element, $0.offset) }
                     .joined(separator: ", ")
                 if method.isAsync {
                     let ret = isVoid(method.returnType) ? "" : ": \(kotlinMethodType(method.returnType, returning: true))"
@@ -496,8 +601,18 @@ extension Generator {
                     continue
                 }
                 var body: [String] = ["val w = swiftffi.BlobWriter()"]
+                var lent: [String] = []
                 for (index, parameter) in method.parameters.enumerated() {
                     let name = kotlinParameterName(parameter.label, index)
+                    if let closure = parameter.closure {
+                        // Lent for the call as a bridge_closure (Swift copies
+                        // and retains it), its address in a FOREIGN value.
+                        body.append(
+                            "val c\(index) = \(className)Native.\(jniClosureWrapName())(\(kotlinClosureWrapper(name, closure, generics: [])))")
+                        body.append("w.typeHeader(swiftffi.BridgeTags.FOREIGN, \"closure\").i64(c\(index))")
+                        lent.append("c\(index)")
+                        continue
+                    }
                     if interfaces.contains(parameter.type) {
                         // Borrowed for the call. Consumer implementations as
                         // METHOD arguments would need a native closure wrap;
@@ -512,8 +627,13 @@ extension Generator {
                         body.append("swiftffi.BridgeBlob.encodeValue(w, \(name))")
                     }
                 }
-                body.append(
-                    "val decoded = swiftffi.BridgeBlob.decode(\(className)Native.\(jniInvokeName(interface.name))(borrowHandle(), \(ordinal), w.toByteArray()))")
+                let invoke = "swiftffi.BridgeBlob.decode(\(className)Native.\(jniInvokeName(interface.name))(borrowHandle(), \(ordinal), w.toByteArray()))"
+                if lent.isEmpty {
+                    body.append("val decoded = \(invoke)")
+                } else {
+                    let frees = lent.map { "\(className)Native.\(jniClosureFreeName())(\($0))" }.joined(separator: "; ")
+                    body.append("val decoded = try { \(invoke) } finally { \(frees) }")
+                }
                 body.append("if (decoded is swiftffi.SwiftErrorMessage) throw swiftffi.SwiftError(decoded.message)")
                 let ret: String
                 if isVoid(method.returnType) {
@@ -549,7 +669,11 @@ extension Generator {
                         caseBody.append("val callId = swiftffi.BridgeBlob.decodeValue(r) as Int")
                     }
                     for (index, parameter) in method.parameters.enumerated() {
-                        if interfaces.contains(parameter.type) {
+                        if parameter.closure != nil {
+                            // Swift's closure: a +1 handle the function owns.
+                            caseBody.append(
+                                "val a\(index) = \(kotlinArgumentClosureFactory(interface, method, index))((swiftffi.BridgeBlob.decodeValue(r) as swiftffi.SwiftHandle).bits)")
+                        } else if interfaces.contains(parameter.type) {
                             caseBody.append(
                                 "val a\(index) = Swift\(parameter.type)((swiftffi.BridgeBlob.decodeValue(r) as swiftffi.SwiftHandle).bits)")
                         } else if let list = kotlinListDecode("swiftffi.BridgeBlob.decodeValue(r)", parameter.type) {

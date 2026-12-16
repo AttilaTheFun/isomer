@@ -338,7 +338,7 @@ static void swift_ffi_disp_closure_invoke(void *user, const SwiftFFIScalar *args
 
 /* dependency_get: resolve a key the guest looked up in its `dependencies`
  * dictionary. Returns 0 when absent, else a packed (len << 32) | ptr blob of
- * .list([.bool(lazy), .string(registry key), .int32(dispatcher id)]),
+ * .list([.bool(factory), .string(registry key), .int32(dispatcher id)]),
  * allocated in guest memory (the guest frees it). */
 static void swift_ffi_disp_dependency_get(void *user, const SwiftFFIScalar *args,
                                           size_t nargs, SwiftFFIScalar *out,
@@ -359,7 +359,7 @@ static void swift_ffi_disp_dependency_get(void *user, const SwiftFFIScalar *args
         memset(&w, 0, sizeof w);
         swift_ffi_blob_w_header(&w, 8, 0); /* LIST */
         swift_ffi_blob_w_i64(&w, 3);
-        swift_ffi_blob_w_bool(&w, rt->deps[i].lazy);
+        swift_ffi_blob_w_bool(&w, rt->deps[i].factory);
         swift_ffi_blob_w_string(&w, rt->deps[i].registry_key);
         swift_ffi_blob_w_int32v(&w, id);
         uint32_t ptr = swift_ffi_host_stage_bytes(rt, w.data, w.len, NULL);

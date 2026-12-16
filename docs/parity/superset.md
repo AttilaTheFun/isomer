@@ -78,9 +78,9 @@ Declarations Isomer has, behaving otherwise than Apple's (from tools/parity/reas
 
 ## What Isomer adds beside Apple's modules
 
-The intended superset: `import Isomer` brings the Isomer module and the Isomer* modules beneath it (shared/isomer/Exports.swift), with Isomer's own API under its own names. Code that uses it builds with Isomer only, on Apple platforms too (where `import Isomer` is the Apple build of the Isomer module). Public declarations as wasm builds them, by type (or the type they extend):
+The intended superset: `import Isomer` brings the Isomer module and the Isomer* modules beneath it (shared/isomer/Exports.swift), with Isomer's own API under its own names; IsomerMapKit, Isomer's map, is imported on its own (`import IsomerMapKit`). Code that uses it builds with Isomer only, on Apple platforms too (where `import Isomer` is the Apple build of the Isomer module). Public declarations as wasm builds them, by type (or the type they extend):
 
-### Isomer (194)
+### Isomer (156)
 
 - `Bridge` (enumeration): `epochMilliseconds()`, `log(_:)`, `openURL(_:)`, `platformName`, `rendererName`
 - `BridgedView` (structure): `id`, `init(_:parameters:value:onChange:)`, `kind`, `onValueChanged(_:)`, `parameters`, `value`
@@ -96,12 +96,6 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `IsomerUserDefaults` (enumeration): `store`
 - `JSONValue` (enumeration): `array`, `array(_:)`, `bool`, `bool(_:)`, `double`, `encoded()`, `int`, `isNull`, `null`, `number(_:)`, `object`, `object(_:)`, `string`, `string(_:)`, `subscript(_:)`
 - `makeDate(year:month:day:hour:minute:)` (function)
-- `Map` (structure): `body`, `init(camera:annotations:polygons:polylines:onAnnotationTap:)`
-- `MapAnnotation` (structure): `color`, `id`, `init(id:latitude:longitude:color:radius:title:)`, `latitude`, `longitude`, `radius`, `title`
-- `MapCamera` (structure): `bearing`, `init(latitude:longitude:zoom:bearing:tilt:)`, `latitude`, `longitude`, `pan(deltaX:deltaY:)`, `tilt`, `zoom`
-- `MapColor` (structure): `alpha`, `blue`, `green`, `init(red:green:blue:alpha:)`, `red`
-- `MapPolygon` (structure): `coordinates`, `fillColor`, `id`, `init(id:coordinates:fillColor:strokeColor:strokeWidth:)`, `strokeColor`, `strokeWidth`
-- `MapPolyline` (structure): `color`, `coordinates`, `id`, `init(id:coordinates:color:width:)`, `width`
 - `MetalView` (structure): `body`, `init(device:colorPixelFormat:clearColor:draw:)`
 - `MetalViewFrame` (structure): `commandQueue`, `currentDrawable`, `currentRenderPassDescriptor`, `device`, `drawableSize`, `texture`
 - `NetworkTransportError` (structure): `init(_:message:)`, `message`, `Reason`, `reason`, `Reason.badServerResponse`, `Reason.cancelled`, `Reason.cannotConnectToHost`, `Reason.cannotFindHost`, `Reason.init(rawValue:)`, `Reason.networkConnectionLost`, `Reason.notConnectedToInternet`, `Reason.secureConnectionFailed`, `Reason.timedOut`, `Reason.unknown`
@@ -120,6 +114,15 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `WebSocketTransportEvent` (enumeration): `closed(code:reason:)`, `data(_:)`, `text(_:)`
 - `WebSocketTransportRequest` (structure): `headerFields`, `init(url:protocols:headerFields:timeoutInterval:)`, `protocols`, `timeoutInterval`, `url`
 - `WebView` (structure): `init(url:)`, `init(urlString:)`, `kind`, `onValueChanged(_:)`, `value`
+
+### IsomerMapKit (38)
+
+- `Map` (structure): `body`, `init(camera:annotations:polygons:polylines:onAnnotationTap:)`
+- `MapAnnotation` (structure): `color`, `id`, `init(id:latitude:longitude:color:radius:title:)`, `latitude`, `longitude`, `radius`, `title`
+- `MapCamera` (structure): `bearing`, `init(latitude:longitude:zoom:bearing:tilt:)`, `latitude`, `longitude`, `pan(deltaX:deltaY:)`, `tilt`, `zoom`
+- `MapColor` (structure): `alpha`, `blue`, `green`, `init(red:green:blue:alpha:)`, `red`
+- `MapPolygon` (structure): `coordinates`, `fillColor`, `id`, `init(id:coordinates:fillColor:strokeColor:strokeWidth:)`, `strokeColor`, `strokeWidth`
+- `MapPolyline` (structure): `color`, `coordinates`, `id`, `init(id:coordinates:color:width:)`, `width`
 
 ### IsomerSwiftUI (358)
 
@@ -196,10 +199,10 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 
 ### IsomerFFI (119)
 
-- `AnyExportable` (protocol)
 - `Array` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `Bool` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `Bridgeable` (protocol): `bridgeValue`, `init(bridgeValue:)`
+- `Data` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `BridgeDecodingError` (structure): `description`, `init(_:)`
 - `BridgeError` (structure): `description`, `init(_:)`
 - `BridgeList` (structure): `bridgeValue`, `init(bridgeValue:)`, `init(items:)`, `items`
@@ -217,7 +220,6 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `installDependencies(_:)` (function)
 - `Int` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `Int32` (extended): `bridgeValue`, `init(bridgeValue:)`
-- `Lazy` (class): `init(_:)`, `init(value:)`, `value`
 - `Result` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `String` (extended): `bridgeValue`, `init(bridgeValue:)`
 - `SwiftFFIAsyncCalls` (enumeration): `next()`, `resume(_:_:)`, `wait(_:immediate:)`
@@ -225,12 +227,12 @@ The intended superset: `import Isomer` brings the Isomer module and the Isomer* 
 - `SwiftFFIBlob` (enumeration): `bindAny(_:)`, `decode(_:)`, `decode(_:_:)`, `decodeSequence(_:)`, `encode(_:)`, `encodeError(_:)`, `errorMessage(of:)`, `Tag`, `tag(of:)`, `Tag.bool`, `Tag.bytes`, `Tag.double`, `Tag.error`, `Tag.foreign`, `Tag.handle`, `Tag.int`, `Tag.int32`, `Tag.list`, `Tag.string`, `Tag.structure`, `Tag.void`
 - `SwiftFFIBridge` (enumeration): `bytes(_:_:)`, `string(_:_:)`, `unpackForeignBytes(_:)`, `unpackForeignString(_:)`
 - `SwiftFFIClosureBox` (class): `init(copying:)`, `init(copyingRaw:)`, `invoke(_:)`
+- `SwiftFFIClosureHandle` (class): `call(_:)`, `init(_:)`, `retained()`, `retainedValue()`
 - `SwiftFFIDependencies` (structure): `init()`, `subscript(_:)`
-- `SwiftFFIDependencyFactory` (structure): `init(direct:lazy:)`
+- `SwiftFFIDependencyFactory` (structure): `init(instance:factory:)`
 - `swiftFFIDependencyResolver` (global variable)
 - `SwiftFFIDispatcher` (protocol): `invoke(_:)`
 - `swiftFFIInstallExecutor()` (function)
-- `SwiftFFILazyBox` (class): `bytes()`, `init(_:)`
 - `swiftFFIRegisterDependencyFactory(key:factory:)` (function)
 - `SwiftFFIStringBox` (class): `bytes`, `init(_:)`, `init(bytes:)`
 - `SwiftFFIWasmDispatcher` (class): `init(id:)`, `invoke(_:)`

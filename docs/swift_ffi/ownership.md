@@ -31,8 +31,8 @@ and the consumer's garbage collector are never coupled. See
 ## The two handle primitives
 
 Everything above rides on two mechanisms, and new features are expected to
-reuse them rather than invent a third (see [generics.md](generics.md) for how
-closures and generics will):
+reuse them rather than invent a third (closures do: a returned Swift closure
+is the first, a consumer's closure the second):
 
 1. **Swift-owned → consumer**: an opaque +1-retained pointer box
    (`SwiftFFIBox_<Proto>`), freed by the generated `_release` C entry point.
@@ -45,6 +45,13 @@ closures and generics will):
    cached `jmethodID`s), over wasm imports on the web — and frees the
    registry slot in its `deinit`. There is nothing for the consumer to
    `close()`: the proxy's lifetime is ARC's business.
+
+Closures ride the same two: a Swift closure handed out (an export's
+returned closure, or Swift's closure argument to a consumer's interface
+method) is a +1 `SwiftFFIClosureHandle` the consumer releases once through
+`swift_ffi_closure_release` (its native function does it: a Kotlin
+finalizer, the last `std::function` copy, the FinalizationRegistry); a
+consumer's closure crosses as a dispatcher Swift retains while it holds it.
 
 Interface *parameters* travel as a dual slot `(swift_handle, foreign_id)` with
 exactly one side set; the glue's resolver picks the box or constructs the
@@ -59,8 +66,9 @@ signature.
   boxes +1 and the callback receives the wrapper; contracts declare
   interface-typed method parameters as the wrapper type)
 - Foreign implementations returning interface-typed values back to Swift ✘ —
-  rejected by the generator (the one restriction; closures-returning-closures
-  will inherit it, per [generics.md](generics.md)).
+  rejected by the generator; interface methods returning closures are
+  rejected by the macro for the same reason (a consumer's returned closure
+  would have to outlive the call it came back from).
 
 ## The cycle hazard
 

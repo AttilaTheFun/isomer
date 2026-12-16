@@ -1,5 +1,5 @@
 # The hand-written C++ half of the bridge runtime (header-only): blob codec,
-# swiftffi::Result / Lazy / Closure, box draining. Generated C++ bindings
+# swiftffi::Result / Closure / make_function, box draining. Generated C++ bindings
 # (`cc_dependent_library`) include "swiftffi.hpp".
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")

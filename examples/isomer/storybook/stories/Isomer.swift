@@ -1,10 +1,11 @@
 // The Isomer module: what Isomer adds to SwiftUI, on every platform
-// (`import Isomer`): the platform, web views, maps, video, the clipboard,
-// colors by appearance, swipes, shakes, screenshots, other apps, and a
-// platform's own views.
+// (`import Isomer`): the platform, web views, video, the clipboard, colors
+// by appearance, swipes, shakes, screenshots, other apps, and a platform's
+// own views. And Isomer's map, a module of its own (`import IsomerMapKit`).
 
 import Foundation
 import Isomer
+import IsomerMapKit
 import SwiftUI
 
 extension StoryCatalog {
