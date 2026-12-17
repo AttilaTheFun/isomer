@@ -121,6 +121,13 @@ extension NavigationSplitView: _ReusableBuild {
 /// stack while the link is reused).
 extension NavigationLink: _ReusableBuild {}
 
+/// `navigationDestination(for:)` is its child; what it shows a value with
+/// is registered with its stack each build, and again when a view around
+/// it is reused (`registerFrameEffect`). It read as runtime state, so a
+/// screen declaring one was built whole every frame, and the screen under
+/// a pushed one could not be kept (NavigationLevels.swift).
+extension _NavigationDestinationView: _ReusableBuild {}
+
 /// A list's build depends on the rows the host shows: a report that needs
 /// rows built, the rest of a page built a few a frame, and a scroll request
 /// mark the list's state changed (`#window`), so the views around it are
@@ -195,6 +202,22 @@ struct _FrameEffect {
     /// whose build registers just what it did last time can be built again
     /// alone (InPlace.swift). Nil: not comparable.
     var same: AnyHashable? = nil
+    /// What the screen shows around its content (its stack's bar and
+    /// toolbar, its search field, the tab bar's visibility, a split's
+    /// column): made only by the screen on top, never by a navigation
+    /// level kept hidden under it (NavigationLevels.swift).
+    var chrome = false
+    /// A navigation container's registration (a stack's, for the system
+    /// Back): a level whose build makes one is not kept hidden.
+    var container = false
+
+    /// Made now, unless it is chrome and a level kept hidden is building
+    /// or making its registrations again.
+    @MainActor
+    func perform() {
+        if chrome, Runtime.shared.hiddenNavigationLevelDepth > 0 { return }
+        run()
+    }
 }
 
 /// A registration's `same`: its parts, compared together.
@@ -244,11 +267,21 @@ extension Runtime {
     /// registers is the build's own bookkeeping, read by no container (a
     /// list's cells kept); any other reaches the views above it, and a view
     /// holding one is not built again alone (InPlace.swift).
+    ///
+    /// `chrome`: what it registers is the screen's chrome (its stack's bar,
+    /// toolbar and search field, the tab bar's visibility, a split's column):
+    /// not made while a navigation level kept hidden under the top builds or
+    /// makes its registrations again (`hiddenNavigationLevelDepth`), checked
+    /// each time it is made, so the same registration is made when that
+    /// level is the top again. `container`: a navigation container's own
+    /// (a stack's, for the system Back), which a hidden level must not hold.
     @MainActor
-    func registerFrameEffect(local: Bool = false, same: AnyHashable? = nil, _ effect: @escaping @MainActor () -> Void) {
-        effect()
+    func registerFrameEffect(chrome: Bool = false, container: Bool = false, local: Bool = false, same: AnyHashable? = nil,
+                             _ effect: @escaping @MainActor () -> Void) {
+        let registered = _FrameEffect(run: effect, local: local, same: same, chrome: chrome, container: container)
+        registered.perform()
         if !buildEffectStack.isEmpty {
-            buildEffectStack[buildEffectStack.count - 1].append(_FrameEffect(run: effect, local: local, same: same))
+            buildEffectStack[buildEffectStack.count - 1].append(registered)
         }
     }
 
@@ -257,7 +290,7 @@ extension Runtime {
     @MainActor
     func replayFrameEffects(_ effects: [_FrameEffect]) {
         guard !effects.isEmpty else { return }
-        for effect in effects { effect.run() }
+        for effect in effects { effect.perform() }
         if !buildEffectStack.isEmpty { buildEffectStack[buildEffectStack.count - 1] += effects }
     }
 
@@ -362,6 +395,8 @@ extension Runtime {
         }
         listCellsTouched.removeAll(keepingCapacity: true)
         if !partial { lazyListsInTree.removeAll(keepingCapacity: true) }
+        // The navigation levels this frame hid (NavigationLevels.swift).
+        if !partial { commitHiddenNavigationLevels() }
         buildDirtyKeys = []
     }
 
@@ -390,6 +425,8 @@ extension Runtime {
         listCellsTouched = []
         listRowTargets = [:]
         appearanceRowPaths = [:]
+        // The navigation levels kept were built with what was just reset.
+        navigationLevelsEpoch &+= 1
     }
 }
 
@@ -894,6 +931,8 @@ extension Runtime {
     func listsMissingScrollTarget(_ target: String) -> [String] {
         let marker = "/fe-" + _pathSegment(target)
         return listRowPaths.compactMap { list, paths in
+            // (A list in a hidden navigation level is left as it is.)
+            guard !isInHiddenNavigationLevel(list) else { return nil }
             let known = listRowTargets[list]?[target]
             guard let path = paths.first(where: { $0.hasSuffix(marker) || $0 == known }) else { return nil }
             return (listBuiltPaths[list] ?? []).contains(path) ? nil : list
@@ -904,7 +943,7 @@ extension Runtime {
     /// for (worked out once per request and row count): only that list is
     /// handed the request, so the others' encoding stays cached.
     func listHoldsScrollTarget(_ list: String) -> Bool {
-        guard let request = pendingScroll else { return false }
+        guard let request = pendingScroll, !isInHiddenNavigationLevel(list) else { return false }
         let rows = listRowCounts[list]
         if let memo = scrollTargetMemo[list], memo.tick == request.tick, memo.rows == rows { return memo.holds }
         let marker = "/fe-" + _pathSegment(request.target)
@@ -923,7 +962,9 @@ extension Runtime {
     /// through for a target on no row built.
     package var listsWithUnbuiltRows: [(list: String, rows: Int, shown: ClosedRange<Int>?)] {
         listRowPaths.compactMap { list, paths in
-            (listBuiltPaths[list]?.count ?? 0) < paths.count ? (list, paths.count, listVisibleRows[list]) : nil
+            // (Not a list in a navigation level hidden under its stack's top.)
+            guard !isInHiddenNavigationLevel(list) else { return nil }
+            return (listBuiltPaths[list]?.count ?? 0) < paths.count ? (list, paths.count, listVisibleRows[list]) : nil
         }.sorted { $0.list < $1.list }
     }
 
@@ -943,6 +984,9 @@ extension Runtime {
     /// The host shows rows `first,last` of the list: rebuild when that
     /// comes near the edge of what was built.
     func listWindowReported(list: String, value: String) {
+        // A list in a navigation level hidden under its stack's top shows
+        // nothing: what it built stays as it was.
+        if isInHiddenNavigationLevel(list) { return }
         let parts = value.split(separator: ",")
         guard parts.count >= 2, let first = Int(parts[0]), let last = Int(parts[1]), first <= last else { return }
         // A host that says which build it saw ("first,last,rows"): a report

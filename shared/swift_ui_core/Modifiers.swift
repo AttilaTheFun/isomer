@@ -391,7 +391,7 @@ extension View {
     nonisolated public func toolbar(removing kind: ToolbarDefaultItemKind?) -> some View {
         _ModifiedView(child: self, descend: "toolbarremoving", pure: true) { inner, _ in
             if kind?.kind == .sidebarToggle {
-                Runtime.shared.registerFrameEffect {
+                Runtime.shared.registerFrameEffect(chrome: true) {
                     if Runtime.shared.splitColumnBuilding == "sidebar" { Runtime.shared.sidebarToggleRemoved = true }
                 }
             }

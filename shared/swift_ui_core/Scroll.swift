@@ -228,7 +228,7 @@ extension List: _PrimitiveView {
         // when a view around the list is reused).
         if let currentSelection, Runtime.shared.splitColumnBuilding != nil {
             let clear = clearSelection
-            Runtime.shared.registerFrameEffect {
+            Runtime.shared.registerFrameEffect(chrome: true) {
                 guard Runtime.shared.splitColumnBuilding != nil else { return }
                 Runtime.shared.splitSelectionSnapshot = currentSelection()
                 Runtime.shared.splitSelectionClearer = clear

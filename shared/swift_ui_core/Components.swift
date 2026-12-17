@@ -725,7 +725,7 @@ struct _RegisterSearch<Content: View>: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let binding = text, prompt = prompt
-        Runtime.shared.registerFrameEffect {
+        Runtime.shared.registerFrameEffect(chrome: true) {
             Runtime.shared.pendingSearch = SearchSpec(
                 prompt: prompt, get: { binding.wrappedValue },
                 set: { binding.wrappedValue = $0 })

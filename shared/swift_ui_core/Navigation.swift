@@ -111,6 +111,16 @@ final class NavigationState {
     /// In a drawn compact split's column, the way back to the column before
     /// it: its root's Back, the bar's and the system's (set each build).
     var splitBack: (() -> Void)?
+    /// On a host that keeps navigation levels (NavigationLevels.swift): each
+    /// level's last build, by its key; the keys of those hidden under the
+    /// top in the last build, in depth order; and the places registered for
+    /// them (`Runtime.navigationLevelRefs`).
+    var keptLevels: [String: _KeptNavigationLevel] = [:]
+    var hiddenLevelKeys: [String] = []
+    var levelPaths: Set<String> = []
+    /// The state its bound path read as it was followed this build: a push
+    /// or a pop, which leave the levels under the top as they were.
+    var pathKeys: Set<String> = []
 
     func push(_ makeView: @escaping () -> any View) {
         stack.append(Entry(makeView: makeView, title: nil))
@@ -381,7 +391,11 @@ extension NavigationStack: _PrimitiveView {
         // Value-based navigation: the screens the path says, each built by
         // the destination for its value's type.
         nav.path = path
+        let pathReads = _bindingReadKeys.count
         nav.followPath()
+        if Renderer.hostKeepsNavigationLevels {
+            nav.pathKeys = Set(_bindingReadKeys[min(pathReads, _bindingReadKeys.count)...])
+        }
         nav.followPresenters()
         // The levels below the top keep their state while a level above
         // them shows, as SwiftUI's do; a level popped is no longer kept, and
@@ -392,7 +406,7 @@ extension NavigationStack: _PrimitiveView {
         }
         _registerDestinations(nav: nav, ctx: &ctx)
         // Track for the system back button (innermost visible stack pops first).
-        Runtime.shared.registerFrameEffect { Runtime.shared.navigationStates.append(nav) }
+        Runtime.shared.registerFrameEffect(chrome: true, container: true) { Runtime.shared.navigationStates.append(nav) }
 
         // A host with REAL navigation containers (Apple's tree renderer):
         // serialize a semantic `navstack` node — the host owns the bar, the
@@ -717,7 +731,14 @@ extension NavigationStack {
         sub.navigation = nav
         sub.navigationLevel = nav.stack.count
         var contentNode: RenderNode
-        if let top = nav.stack.last {
+        // On a host that keeps the levels under the top (NavigationLevels.swift):
+        // whether what they are made from may have changed around the stack.
+        let keepsLevels = Renderer.hostKeepsNavigationLevels
+        let aboveChanged = keepsLevels && nav.stateAroundChanged(
+            stackPath: ctx.path, pathKeys: nav.pathKeys, wholeAsked: Runtime.shared.navigationLevelsWholeAsked)
+        if keepsLevels {
+            contentNode = _topNavigationLevel(nav: nav, sub: &sub, aboveChanged: aboveChanged)
+        } else if let top = nav.stack.last {
             contentNode = buildNode(view: top.makeView(), ctx: &sub)
         } else {
             contentNode = buildNode(view: content, ctx: &sub)
@@ -789,7 +810,18 @@ extension NavigationStack {
             params["searchValue"] = search.get()
         }
         // The search field is this stack's (taken again on reuse).
-        Runtime.shared.registerFrameEffect { Runtime.shared.pendingSearch = nil }
+        Runtime.shared.registerFrameEffect(chrome: true) { Runtime.shared.pendingSearch = nil }
+        // The levels kept under the top, hidden, after the top's content and
+        // principal: their number and keys (in depth order) for the host.
+        var hidden: [RenderNode] = []
+        if keepsLevels {
+            let levels = _hiddenNavigationLevels(nav: nav, ctx: ctx, aboveChanged: aboveChanged)
+            hidden = levels.nodes
+            if !hidden.isEmpty {
+                params["hiddenLevels"] = "\(hidden.count)"
+                params["hiddenKeys"] = levels.keys.joined(separator: "\u{1E}")
+            }
+        }
 
         let spec = HostViewSpec(
             id: ctx.path + "#navstack",
@@ -829,7 +861,7 @@ extension NavigationStack {
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = spec.id
         // The content, then a `.principal` item's own view when it has one.
-        node.children = [contentNode] + (nav.principalContent.map { [$0] } ?? [])
+        node.children = [contentNode] + (nav.principalContent.map { [$0] } ?? []) + hidden
         node.expandsWidth = true
         node.expandsHeight = true
         node.ownsNavigation = true
@@ -899,7 +931,7 @@ extension _ColumnWidthView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let width = width, bounds = (min, max)
-        Runtime.shared.registerFrameEffect {
+        Runtime.shared.registerFrameEffect(chrome: true) {
             Runtime.shared.columnWidthHint = width
             Runtime.shared.columnWidthBounds = bounds
         }
@@ -1690,7 +1722,14 @@ struct _NavigationDestinationView {
 extension _NavigationDestinationView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        ctx.navigation?.destinations[type] = make
+        // Registered as the screen builds, and again when a view around it
+        // is reused (a navigation level taken as kept, NavigationLevels.swift):
+        // the screen on top's, as the screen a link pushes from is the one
+        // shown. A level kept hidden under it registers none.
+        if let nav = ctx.navigation {
+            let type = type, make = make
+            Runtime.shared.registerFrameEffect(chrome: true, local: true) { nav.destinations[type] = make }
+        }
         var sub = ctx.descend("navdestination")
         return buildNode(view: child, ctx: &sub)
     }
@@ -1899,7 +1938,7 @@ extension DefaultToolbarItem: _PrimitiveView {
         // bar, as a plain `.searchable`'s is.
         if kind.kind == .search, placement.slot == .bottom, !_bottomBarAtTop(ctx) {
             let nav = ctx.navigation
-            Runtime.shared.registerFrameEffect { nav?.bottomBarItems.append(_BottomBarSearch()) }
+            Runtime.shared.registerFrameEffect(chrome: true) { nav?.bottomBarItems.append(_BottomBarSearch()) }
         }
         return RenderNode(kind: .box)
     }
@@ -1937,7 +1976,7 @@ extension ToolbarSpacer: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         if placement.slot == .bottom {
             let nav = ctx.navigation, fixed = sizing.isFixed
-            Runtime.shared.registerFrameEffect { nav?.bottomBarItems.append(_BottomBarSpacer(fixed: fixed)) }
+            Runtime.shared.registerFrameEffect(chrome: true) { nav?.bottomBarItems.append(_BottomBarSpacer(fixed: fixed)) }
         }
         return RenderNode(kind: .box)
     }
@@ -2113,7 +2152,7 @@ extension _ToolbarView: _InternalPrimitiveView {
         // return tap-free placeholders, so the probe can't double-register.
         if let action = firstTapAction(itemNode) {
             let nav = ctx.navigation, title = firstText(itemNode) ?? "Open"
-            Runtime.shared.registerFrameEffect {
+            Runtime.shared.registerFrameEffect(chrome: true) {
                 nav?.trailingTitle = title
                 nav?.trailingAction = action
             }
@@ -2188,7 +2227,7 @@ extension ToolbarItem: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         if placement.slot == .bottom {
             let nav = ctx.navigation, content = content
-            Runtime.shared.registerFrameEffect { nav?.bottomBarItems.append(content) }
+            Runtime.shared.registerFrameEffect(chrome: true) { nav?.bottomBarItems.append(content) }
             return RenderNode(kind: .box)
         }
         var probe = ctx.descend("item")
@@ -2223,7 +2262,7 @@ extension ToolbarItem: _PrimitiveView {
         // an avatar) is the bar's principal view, shown in place of the
         // title, as on Apple's platforms.
         if item == nil, placement.slot == .principal, let nav = ctx.navigation, !isEmptyBox(node) {
-            Runtime.shared.registerFrameEffect { nav.principalContent = node }
+            Runtime.shared.registerFrameEffect(chrome: true) { nav.principalContent = node }
             return RenderNode(kind: .box)
         }
         if item == nil { _reportDroppedBarItem(node, path: ctx.path) }
@@ -2233,7 +2272,7 @@ extension ToolbarItem: _PrimitiveView {
             if item.segments == nil { _placeBarItem(&item, from: node) }
             let slot = placement.slot, registered = item
             let principal = isPlainBarLabel(node) ? nil : node
-            Runtime.shared.registerFrameEffect {
+            Runtime.shared.registerFrameEffect(chrome: true) {
                 switch slot {
                 case .leading: nav.leadingItems.append(registered)
                 case .trailing: nav.trailingItems.append(registered)
@@ -2279,7 +2318,7 @@ extension ToolbarItemGroup: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         if placement.slot == .bottom {
             let nav = ctx.navigation, content = content
-            Runtime.shared.registerFrameEffect { nav?.bottomBarItems.append(content) }
+            Runtime.shared.registerFrameEffect(chrome: true) { nav?.bottomBarItems.append(content) }
             return RenderNode(kind: .box)
         }
         var probe = ctx.descend("group")
@@ -2303,7 +2342,7 @@ extension ToolbarItemGroup: _PrimitiveView {
             }
             _placeBarItem(&item, from: button)
             let nav = ctx.navigation, slot = placement.slot
-            Runtime.shared.registerFrameEffect {
+            Runtime.shared.registerFrameEffect(chrome: true) {
                 switch slot {
                 case .leading: nav?.leadingItems.append(item)
                 case .principal:
@@ -2393,7 +2432,7 @@ extension _BackButtonHiddenView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let nav = ctx.navigation, hidden = hidden
-        Runtime.shared.registerFrameEffect(same: _sameEffect("backhidden", nav.map(ObjectIdentifier.init), hidden)) {
+        Runtime.shared.registerFrameEffect(chrome: true, same: _sameEffect("backhidden", nav.map(ObjectIdentifier.init), hidden)) {
             if hidden { nav?.backButtonHidden = true }
         }
         var sub = ctx.descend("backhidden")
@@ -2449,7 +2488,7 @@ extension _ToolbarBackgroundView: _InternalPrimitiveView {
         let nav = ctx.navigation, visibility = visibility
         if bars.contains(.navigationBar) || bars.contains(.automatic) {
             let navID = nav.map(ObjectIdentifier.init)
-            Runtime.shared.registerFrameEffect(same: _sameEffect("barbackground", navID, visibility)) {
+            Runtime.shared.registerFrameEffect(chrome: true, same: _sameEffect("barbackground", navID, visibility)) {
                 nav?.barBackground = visibility
             }
         }
@@ -2475,17 +2514,17 @@ extension _ToolbarVisibilityView: _InternalPrimitiveView {
         // visibility are, so the view can be built again alone.
         let navID = nav.map(ObjectIdentifier.init), tabBarID = tabBar.map(ObjectIdentifier.init)
         if bars.contains(.navigationBar) || bars.contains(.automatic) {
-            Runtime.shared.registerFrameEffect(same: _sameEffect("barvisibility", navID, visibility)) {
+            Runtime.shared.registerFrameEffect(chrome: true, same: _sameEffect("barvisibility", navID, visibility)) {
                 nav?.barVisibility = visibility
             }
         }
         if bars.contains(.bottomBar) {
-            Runtime.shared.registerFrameEffect(same: _sameEffect("bottombarvisibility", navID, visibility)) {
+            Runtime.shared.registerFrameEffect(chrome: true, same: _sameEffect("bottombarvisibility", navID, visibility)) {
                 nav?.bottomBarVisibility = visibility
             }
         }
         if bars.contains(.tabBar) {
-            Runtime.shared.registerFrameEffect(same: _sameEffect("tabbarvisibility", tabBarID, visibility)) {
+            Runtime.shared.registerFrameEffect(chrome: true, same: _sameEffect("tabbarvisibility", tabBarID, visibility)) {
                 tabBar?.visibility = visibility
             }
         }
@@ -2506,7 +2545,7 @@ extension _ToolbarTitleDisplayModeView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let nav = ctx.navigation, mode = mode
-        Runtime.shared.registerFrameEffect { nav?.titleDisplayMode = mode }
+        Runtime.shared.registerFrameEffect(chrome: true) { nav?.titleDisplayMode = mode }
         var sub = ctx.descend("titlemode")
         return buildNode(view: child, ctx: &sub)
     }

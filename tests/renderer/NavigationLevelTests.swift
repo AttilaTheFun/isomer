@@ -1,0 +1,544 @@
+// A navigation stack's levels under the top kept alive (NavigationLevels.swift),
+// on a host that says it keeps them (`TreeRenderer.keepsNavigationLevels`):
+// a pop takes the level back as it was kept (the same nodes, no row built,
+// a patch that only moves it), a hidden level's chrome never reaches the
+// bar, its appearances and tasks end on the push and start again on the
+// pop, a change under or around it while pushed reaches it, the stack keeps
+// only the nearest levels, and a host that doesn't say so gets the tree it
+// always had. Every level taken as kept is checked against a fresh build
+// (`verifyNavigationLevels`, on for the whole suite).
+
+import Foundation
+import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
+import Observation
+import IsomerSwiftUI
+
+/// The patches a renderer sends, by frame.
+final class SentPatches: @unchecked Sendable {
+    var all: [[UInt8]] = []
+}
+
+/// A web host's renderer (it fires the appearances itself), keeping
+/// navigation levels or not, its patches collected.
+@MainActor
+func levelsRenderer(keeps: Bool, _ sent: SentPatches) -> DOMRenderer {
+    let renderer = DOMRenderer(send: { sent.all.append($0) })
+    renderer.keepsNavigationLevels = keeps
+    return renderer
+}
+
+/// Frames until none is asked for (no whole frame asked for: a push or a
+/// pop builds as a host's event does).
+@MainActor
+func settleLevels() {
+    var n = 0
+    while Runtime.shared.wantsFrame && n < 40 {
+        Runtime.shared.renderFrame()
+        n += 1
+    }
+}
+
+/// The tree as a host shows it: a stack's hidden levels left out.
+func shownDescribe(_ tree: RenderNode) -> String {
+    let encoder = FlatTreeEncoder()
+    encoder.showsHiddenNavigationLevels = false
+    var buffer = ByteBuffer(bytes: encoder.encode(root: tree))
+    func describe(_ n: IsoFlat_Node) -> String { "[" + spanDescribe(n) + n.ch.map(describe).joined() + "]" }
+    return describe(getRoot(byteBuffer: &buffer) as IsoFlat_Node)
+}
+
+func shownBytes(_ tree: RenderNode) -> [UInt8] {
+    let encoder = FlatTreeEncoder()
+    encoder.showsHiddenNavigationLevels = false
+    return encoder.encode(root: tree)
+}
+
+/// Whether any node a patch sends names hidden levels.
+func patchNamesHiddenLevels(_ bytes: [UInt8]) -> Bool {
+    var buffer = ByteBuffer(bytes: bytes)
+    let patch = getRoot(byteBuffer: &buffer) as IsoFlat_Patch
+    func names(_ n: IsoFlat_Node) -> Bool {
+        if n.params.contains(where: { $0.key == "hiddenLevels" || $0.key == "hiddenKeys" }) { return true }
+        for i in 0..<n.ch.count where names(n.ch[i]) { return true }
+        return false
+    }
+    for index in 0..<patch.ops.count {
+        let op = patch.ops[index]
+        if let node = op.node, names(node) { return true }
+        for i in 0..<op.inserts.count where names(op.inserts[i]) { return true }
+    }
+    return false
+}
+
+/// Whether a patch only moves and re-describes nodes: no node sent whole.
+func patchOnlyMoves(_ bytes: [UInt8]) -> Bool {
+    var buffer = ByteBuffer(bytes: bytes)
+    let patch = getRoot(byteBuffer: &buffer) as IsoFlat_Patch
+    for index in 0..<patch.ops.count {
+        let op = patch.ops[index]
+        if op.inserts.count > 0 { return false }
+        if op.order.count == 0 && !op.attrsOnly { return false }
+    }
+    return true
+}
+
+// MARK: - Screens
+
+nonisolated(unsafe) var levelRowBuilds = 0
+nonisolated(unsafe) var levelsPath: Binding<[Int]>?
+
+/// A row that counts its builds (not the verify mode's fresh ones).
+struct LevelRow: View {
+    let index: Int
+    var body: some View {
+        let _ = Runtime.shared.verifyingNavigationLevel ? () : (levelRowBuilds += 1)
+        Text("Contact \(index)")
+    }
+}
+
+/// A long list at the root whose rows push a detail.
+struct LevelsListScreen: View {
+    @State private var path: [Int] = []
+    var body: some View {
+        let _ = (levelsPath = $path)
+        NavigationStack(path: $path) {
+            List(0..<1000, id: \.self) { index in
+                NavigationLink(value: index) { LevelRow(index: index) }
+            }
+            .navigationTitle("Contacts")
+            .navigationDestination(for: Int.self) { LevelDetail(index: $0) }
+        }
+    }
+}
+
+struct LevelDetail: View {
+    let index: Int
+    var body: some View {
+        Text("Detail \(index)").navigationTitle("Detail \(index)")
+    }
+}
+
+// MARK: - Checks
+
+@MainActor
+func checkNavigationLevels(_ mock: MockRenderer) {
+    checkLevelKeptAcrossPop()
+    checkLevelChromeHidden()
+    checkLevelAppearances()
+    checkLevelModelChanges()
+    checkLevelDeepStack()
+    checkLevelsUndeclaredHost()
+    Renderer.bind(mock)
+}
+
+/// A 1000-row list at the root, its host showing rows 300–310; a row
+/// pushed and popped: the level is kept hidden under the pushed screen, and
+/// the pop takes it back as it was: the same node, no row built, the rows
+/// built as before, a patch that only moves it, and the patches applied
+/// equal to a whole encode; the host's report of the same rows then builds
+/// nothing.
+@MainActor
+func checkLevelKeptAcrossPop() {
+    let sent = SentPatches()
+    Renderer.bind(levelsRenderer(keeps: true, sent))
+    levelsPath = nil
+    Runtime.shared.installRootView { LevelsListScreen() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    settleLevels()
+    var root: PatchNode?
+    for bytes in sent.all { _ = applySpanPatch(bytes, into: &root) }
+    guard let tree = Runtime.shared.retainedTree else { return expect(false, "levels: a tree") }
+    let encoder = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: encoder.encode(root: tree))
+    guard let window = findParam(getRoot(byteBuffer: &buffer) as IsoFlat_Node, key: "window") else {
+        return expect(false, "levels: the list names its window")
+    }
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    Runtime.shared.hostViewEvent(id: window, value: "300,310,1000")
+    settleLevels()
+    root = nil
+    for bytes in sent.all { _ = applySpanPatch(bytes, into: &root) }
+    guard let before = _navigationStackLevels(in: Runtime.shared.retainedTree!),
+          let rowsBefore = spanListColumn(Runtime.shared.retainedTree!).map(drawnRows) else {
+        return expect(false, "levels: the stack and its list")
+    }
+    let level0 = before.top
+    expect(rowsBefore.count == 1000 && !rowsBefore[305].placeholder, "levels: the rows the host shows are built")
+    expect(before.hidden.isEmpty && before.params["hiddenLevels"] == nil, "levels: at the root, nothing is hidden")
+
+    // The push: the root kept hidden under the detail, as it was.
+    guard let path = levelsPath else { return expect(false, "levels: the stack's path") }
+    var count = sent.all.count
+    path.wrappedValue = [305]
+    settleLevels()
+    for bytes in sent.all[count...] { _ = applySpanPatch(bytes, into: &root) }
+    let pushBytes = sent.all[count...].reduce(0) { $0 + $1.count }
+    guard let pushed = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "levels: pushed stack") }
+    expect(pushed.hidden.count == 1 && pushed.hidden[0] === level0, "levels: the root is kept hidden under the pushed screen, the same node")
+    expect(pushed.params["hiddenLevels"] == "1" && pushed.params["hiddenKeys"] == "root",
+           "levels: the stack names its hidden level (\(pushed.params["hiddenLevels"] ?? "-"), \(pushed.params["hiddenKeys"] ?? "-"))")
+    expect(findTextInTree(pushed.top, "Detail 305"), "levels: the detail is the top")
+    let shownPushed = shownDescribe(Runtime.shared.retainedTree!)
+    expect(shownPushed.contains("Detail 305") && !shownPushed.contains("Contact 300"), "levels: as a host shows it, the root is gone")
+    expect(spanDescribeTree(root!) == spanFullDescribe(Runtime.shared.retainedTree!), "levels: the push's patches applied == whole encode")
+
+    // The pop: the same node back on top, nothing of it built or sent again.
+    levelRowBuilds = 0
+    let reused = Runtime.shared.navigationLevelsReused
+    count = sent.all.count
+    path.wrappedValue = []
+    settleLevels()
+    let popPatches = Array(sent.all[count...])
+    for bytes in popPatches { _ = applySpanPatch(bytes, into: &root) }
+    guard let popped = _navigationStackLevels(in: Runtime.shared.retainedTree!),
+          let rowsAfter = spanListColumn(Runtime.shared.retainedTree!).map(drawnRows) else {
+        return expect(false, "levels: popped stack")
+    }
+    expect(popped.top === level0, "levels: the pop takes the root back as it was kept, the same node")
+    expect(popped.hidden.isEmpty && popped.params["hiddenLevels"] == nil, "levels: after the pop nothing is hidden")
+    expect(levelRowBuilds == 0, "levels: no row is built in the pop (\(levelRowBuilds))")
+    expect(Runtime.shared.navigationLevelsReused > reused, "levels: the pop took the level as kept")
+    expect(rowsAfter == rowsBefore, "levels: the rows built are those built before the push")
+    expect(!popPatches.isEmpty && popPatches.allSatisfy(patchOnlyMoves), "levels: the pop's patch only moves the level back")
+    let popBytes = popPatches.reduce(0) { $0 + $1.count }
+    let whole = FlatTreeEncoder().encode(root: Runtime.shared.retainedTree!).count
+    expect(popBytes * 10 < whole, "levels: the pop's patch is small (\(popBytes) bytes, the tree \(whole))")
+    expect(spanDescribeTree(root!) == spanFullDescribe(Runtime.shared.retainedTree!), "levels: the pop's patches applied == whole encode")
+    print("[navlevels] push: \(pushBytes) bytes; pop: \(popBytes) bytes (the tree \(whole))")
+
+    // The host reporting the rows it showed before: nothing to build.
+    count = sent.all.count
+    Runtime.shared.hostViewEvent(id: window, value: "300,310,1000")
+    settleLevels()
+    expect(levelRowBuilds == 0 && sent.all.count == count, "levels: the host's report of the same rows after the pop builds nothing")
+}
+
+nonisolated(unsafe) var chromeLevelsPath: Binding<[Int]>?
+nonisolated(unsafe) var chromeNested = false
+
+/// A root declaring every piece of chrome a screen can, under a tab view;
+/// the screen it pushes declares none.
+struct ChromeLevelsScreen: View {
+    @State private var path: [Int] = []
+    @State private var query = ""
+    var body: some View {
+        let _ = (chromeLevelsPath = $path)
+        TabView {
+            NavigationStack(path: $path) {
+                VStack {
+                    Text("Root")
+                    NavigationLink("Open", value: 1)
+                    if chromeNested {
+                        NavigationStack { Text("Inner") }
+                    }
+                }
+                .navigationTitle("Zero")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Button("Lead") {} }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Trail") {} }
+                    ToolbarItem(placement: .principal) { Text("Middle") }
+                    ToolbarItem(placement: .bottomBar) { Button("Bottom") {} }
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button("G1") {}
+                        Button("G2") {}
+                    }
+                }
+                .searchable(text: $query, prompt: "Find")
+                .navigationBarBackButtonHidden(true)
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .tabBar)
+                .toolbarVisibility(.visible, for: .navigationBar)
+                .toolbarVisibility(.hidden, for: .bottomBar)
+                .navigationDestination(for: Int.self) { value in
+                    Text("Pushed \(value)").navigationTitle("One")
+                }
+            }
+            .tabItem { Text("Tab") }
+        }
+    }
+}
+
+/// The root's chrome never reaches the bar while a screen with none is
+/// pushed over it, the tab bar shows, and the system Back pops the pushed
+/// screen; after the pop the root's chrome is all back. As a host shows
+/// it, the tree is the same as on a host that keeps no levels, pushed and
+/// popped. A root holding a navigation stack of its own isn't kept.
+@MainActor
+func checkLevelChromeHidden() {
+    for nested in [false, true] {
+        chromeNested = nested
+        var shown: [Bool: [String]] = [:]
+        var hiddenSeen = false
+        for keeps in [false, true] {
+            let sent = SentPatches()
+            Renderer.bind(levelsRenderer(keeps: keeps, sent))
+            chromeLevelsPath = nil
+            Runtime.shared.installRootView { ChromeLevelsScreen() }
+            Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+            settleLevels()
+            var frames = [shownDescribe(Runtime.shared.retainedTree!)]
+            guard let path = chromeLevelsPath else { return expect(false, "chrome: the stack's path") }
+            path.wrappedValue = [1]
+            settleLevels()
+            frames.append(shownDescribe(Runtime.shared.retainedTree!))
+            if keeps, let pushed = _navigationStackLevels(in: Runtime.shared.retainedTree!) {
+                hiddenSeen = !pushed.hidden.isEmpty
+                for key in ["leading", "trailingItems", "principal", "principalContent", "searchPrompt", "backHidden",
+                            "barBackground", "displayMode", "barVisibility"] {
+                    let value = pushed.params[key] ?? ""
+                    expect(value.isEmpty || value == "0", "chrome\(nested ? " (nested)" : ""): the hidden root's \(key) stays off the bar (\(value))")
+                }
+            }
+            // The system Back pops the pushed screen.
+            expect(Runtime.shared.handleBackButton(), "chrome: the system Back is taken")
+            settleLevels()
+            expect(path.wrappedValue.isEmpty, "chrome\(nested ? " (nested)" : "")\(keeps ? " kept" : ""): the system Back pops the pushed screen (\(path.wrappedValue))")
+            frames.append(shownDescribe(Runtime.shared.retainedTree!))
+            shown[keeps] = frames
+        }
+        expect(hiddenSeen == !nested, nested ? "chrome: a root holding a stack of its own isn't kept" : "chrome: the root is kept hidden")
+        let off = shown[false] ?? [], on = shown[true] ?? []
+        expect(off.count == 3 && off == on,
+               "chrome\(nested ? " (nested)" : ""): as a host shows it, the same tree as a host keeping no levels at the root, pushed and popped (\(zip(off, on).map { $0 == $1 }))")
+        if off.count == 3, off == on {
+            expect(off[0].contains("Lead") && off[0].contains("Find") && off[1].contains("Pushed 1") && !off[1].contains("Lead"),
+                   "chrome: the root's bar items show at the root and not over it")
+        }
+    }
+    chromeNested = false
+}
+
+nonisolated(unsafe) var appearLevelsPath: Binding<[Int]>?
+nonisolated(unsafe) var levelAppearances: [String] = []
+let levelTaskLog = TaskLog()
+
+/// A root with appearances and a task.
+struct AppearLevelsScreen: View {
+    @State private var path: [Int] = []
+    var body: some View {
+        let _ = (appearLevelsPath = $path)
+        NavigationStack(path: $path) {
+            VStack {
+                Text("Root")
+                NavigationLink("Open", value: 1)
+            }
+            .onAppear { levelAppearances.append("appear") }
+            .onDisappear { levelAppearances.append("disappear") }
+            .task {
+                levelTaskLog.start()
+                while !Task.isCancelled { try? await Task.sleep(nanoseconds: 5_000_000) }
+                levelTaskLog.cancel()
+            }
+            .navigationDestination(for: Int.self) { Text("Pushed \($0)") }
+        }
+    }
+}
+
+/// A kept root's `onDisappear` runs on the push and its task ends; its
+/// `onAppear` runs on the pop, in the pop's own render, once, and its task
+/// starts again.
+@MainActor
+func checkLevelAppearances() {
+    func turn() { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+    let sent = SentPatches()
+    Renderer.bind(levelsRenderer(keeps: true, sent))
+    appearLevelsPath = nil
+    levelAppearances = []
+    Runtime.shared.installRootView { AppearLevelsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    settleLevels()
+    turn()
+    expect(levelAppearances == ["appear"] && levelTaskLog.started == 1, "appearances: the root appears and its task starts (\(levelAppearances), \(levelTaskLog.started))")
+    guard let path = appearLevelsPath else { return expect(false, "appearances: the stack's path") }
+    path.wrappedValue = [1]
+    settleLevels()
+    turn()
+    expect(_navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden.count == 1, "appearances: the root is kept hidden")
+    expect(levelAppearances == ["appear", "disappear"], "appearances: the push makes the hidden root disappear (\(levelAppearances))")
+    expect(levelTaskLog.cancelled == 1, "appearances: the hidden root's task ends (\(levelTaskLog.cancelled))")
+    path.wrappedValue = []
+    Runtime.shared.renderFrame()
+    expect(levelAppearances == ["appear", "disappear", "appear"], "appearances: the pop's render makes the root appear, once (\(levelAppearances))")
+    settleLevels()
+    turn()
+    expect(levelAppearances == ["appear", "disappear", "appear"], "appearances: and only once (\(levelAppearances))")
+    expect(levelTaskLog.started == 2 && levelTaskLog.cancelled == 1, "appearances: the root's task starts again (\(levelTaskLog.started), \(levelTaskLog.cancelled))")
+    // Gone for good.
+    Runtime.shared.installRootView { Text("Elsewhere") }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    settleLevels()
+    turn()
+}
+
+@Observable final class LevelModel {
+    var name = "Ada"
+}
+
+nonisolated(unsafe) var modelLevelsPath: Binding<[Int]>?
+nonisolated(unsafe) var modelLevelsOuter: Binding<Int>?
+nonisolated(unsafe) var modelLevelsTop: Binding<Int>?
+
+struct ModelLevelsScreen: View {
+    let model: LevelModel
+    @State private var path: [Int] = []
+    @State private var outer = 0
+    var body: some View {
+        let _ = (modelLevelsPath = $path, modelLevelsOuter = $outer)
+        NavigationStack(path: $path) {
+            VStack {
+                LevelNameRow(model: model)
+                Text("Outer \(outer)")
+                NavigationLink("Open", value: 1)
+            }
+            .navigationDestination(for: Int.self) { LevelTopScreen(value: $0) }
+        }
+    }
+}
+
+struct LevelNameRow: View {
+    let model: LevelModel
+    var body: some View { Text("Name \(model.name)") }
+}
+
+struct LevelTopScreen: View {
+    let value: Int
+    @State private var taps = 0
+    var body: some View {
+        let _ = (modelLevelsTop = $taps)
+        Text("Top \(value) taps \(taps)")
+    }
+}
+
+/// While a screen is pushed: a model a root's row reads changes, and the
+/// state of the view holding the stack changes; the hidden root follows
+/// both, and shows them after the pop. A change to the top alone builds
+/// nothing hidden.
+@MainActor
+func checkLevelModelChanges() {
+    let model = LevelModel()
+    let sent = SentPatches()
+    Renderer.bind(levelsRenderer(keeps: true, sent))
+    modelLevelsPath = nil
+    Runtime.shared.installRootView { ModelLevelsScreen(model: model) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    settleLevels()
+    guard let path = modelLevelsPath, let outer = modelLevelsOuter else { return expect(false, "model: the screen's state") }
+    path.wrappedValue = [1]
+    settleLevels()
+    func hidden() -> RenderNode? { _navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden.first }
+    guard hidden() != nil else { return expect(false, "model: the root is kept hidden") }
+
+    model.name = "Grace"
+    settleLevels()
+    expect(hidden().map { findTextInTree($0, "Name Grace") } == true, "model: a model's change reaches the hidden root's row")
+    let builtHidden = Runtime.shared.navigationLevelsBuiltHidden
+    outer.wrappedValue = 1
+    settleLevels()
+    expect(hidden().map { findTextInTree($0, "Outer 1") } == true, "model: a change to the view holding the stack reaches the hidden root")
+    expect(Runtime.shared.navigationLevelsBuiltHidden > builtHidden, "model: the hidden root is built again for it")
+
+    let quiet = Runtime.shared.navigationLevelsBuiltHidden
+    modelLevelsTop?.wrappedValue = 3
+    settleLevels()
+    expect(findTextInTree(Runtime.shared.retainedTree!, "Top 1 taps 3"), "model: the top follows its own state")
+    expect(Runtime.shared.navigationLevelsBuiltHidden == quiet, "model: a change to the top alone builds nothing hidden")
+
+    path.wrappedValue = []
+    settleLevels()
+    let shown = shownDescribe(Runtime.shared.retainedTree!)
+    expect(shown.contains("Name Grace") && shown.contains("Outer 1"), "model: after the pop the root shows both changes")
+}
+
+nonisolated(unsafe) var deepLevelsPath: Binding<[Int]>?
+
+struct DeepLevelsScreen: View {
+    @State private var path: [Int] = []
+    var body: some View {
+        let _ = (deepLevelsPath = $path)
+        NavigationStack(path: $path) {
+            Text("Level 0")
+                .navigationDestination(for: Int.self) { Text("Level \($0)") }
+        }
+    }
+}
+
+/// Six screens pushed one by one: the three nearest under the top are kept
+/// (the cap), not the deeper ones; popping back, each level within the cap
+/// comes back as kept, and those beyond it are built.
+@MainActor
+func checkLevelDeepStack() {
+    let sent = SentPatches()
+    Renderer.bind(levelsRenderer(keeps: true, sent))
+    deepLevelsPath = nil
+    Runtime.shared.installRootView { DeepLevelsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    settleLevels()
+    guard let path = deepLevelsPath else { return expect(false, "deep: the stack's path") }
+    for depth in 1...6 {
+        path.wrappedValue = Array(1...depth)
+        settleLevels()
+    }
+    guard let top = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "deep: the stack") }
+    expect(top.hidden.count == Runtime.keptNavigationLevels, "deep: the nearest \(Runtime.keptNavigationLevels) levels are kept (\(top.hidden.count))")
+    expect(top.hidden.enumerated().allSatisfy { findTextInTree($0.element, "Level \($0.offset + 3)") },
+           "deep: they are levels 3–5, in depth order")
+    var keptBack: [Bool] = []
+    for depth in stride(from: 5, through: 0, by: -1) {
+        let hidden = _navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden ?? []
+        path.wrappedValue = depth == 0 ? [] : Array(1...depth)
+        settleLevels()
+        guard let now = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "deep: the stack") }
+        keptBack.append(hidden.contains { $0 === now.top })
+        expect(findTextInTree(now.top, "Level \(depth)"), "deep: level \(depth) shows")
+    }
+    expect(keptBack == [true, true, true, false, false, false],
+           "deep: popping back, levels 5–3 come back as kept, 2–0 are built (\(keptBack))")
+}
+
+/// A host that doesn't say it keeps levels (the renderers' default, and a
+/// remote head that doesn't declare it): no patch it is sent names a hidden
+/// level, the stack has its top alone, and what it is sent is, frame by
+/// frame, byte for byte what a host keeping levels shows.
+@MainActor
+func checkLevelsUndeclaredHost() {
+    expect(!DOMRenderer(send: { _ in }).keepsNavigationLevels && !JetpackComposeRenderer(send: { _ in }).keepsNavigationLevels
+           && !SwiftUIRenderer(send: { _ in }).keepsNavigationLevels,
+           "undeclared: no renderer keeps levels unless its host says so")
+    var frames: [Bool: [[UInt8]]] = [:]
+    for keeps in [false, true] {
+        let sent = SentPatches()
+        Renderer.bind(levelsRenderer(keeps: keeps, sent))
+        levelsPath = nil
+        Runtime.shared.installRootView { LevelsListScreen() }
+        Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+        settleLevels()
+        var shown = [shownBytes(Runtime.shared.retainedTree!)]
+        guard let path = levelsPath else { return expect(false, "undeclared: the stack's path") }
+        path.wrappedValue = [7]
+        settleLevels()
+        shown.append(shownBytes(Runtime.shared.retainedTree!))
+        if !keeps {
+            expect(_navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden.isEmpty == true,
+                   "undeclared: the pushed stack has its top alone")
+        }
+        path.wrappedValue = [7, 8]
+        settleLevels()
+        shown.append(shownBytes(Runtime.shared.retainedTree!))
+        path.wrappedValue = []
+        settleLevels()
+        shown.append(shownBytes(Runtime.shared.retainedTree!))
+        if !keeps {
+            expect(!sent.all.contains(where: patchNamesHiddenLevels), "undeclared: no patch names a hidden level")
+            expect(shown.allSatisfy { bytes in
+                var buffer = ByteBuffer(bytes: bytes)
+                return findParam(getRoot(byteBuffer: &buffer) as IsoFlat_Node, key: "hiddenLevels") == nil
+            }, "undeclared: no frame names a hidden level")
+        } else {
+            expect(sent.all.contains(where: patchNamesHiddenLevels), "declared: the patches name the hidden levels")
+        }
+        frames[keeps] = shown
+    }
+    let off = frames[false] ?? [], on = frames[true] ?? []
+    expect(off.count == 4 && off == on, "undeclared: each frame, byte for byte, what a host keeping levels shows (\(zip(off, on).map { $0 == $1 }))")
+}

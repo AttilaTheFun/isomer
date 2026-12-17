@@ -183,6 +183,83 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(seen.contains("Taps: 1"))
     }
 
+    // MARK: Navigation levels kept, only for a head that declares it
+
+    /// Whether any node a patch sends names a stack's hidden levels.
+    private static func namesHiddenLevels(_ patch: Wire_Patch) -> Bool {
+        func names(_ node: Wire_Node) -> Bool {
+            node.params.contains { $0.key == "hiddenLevels" || $0.key == "hiddenKeys" } || node.ch.contains(where: names)
+        }
+        return patch.ops.contains { ($0.hasNode && names($0.node)) || $0.inserts.contains(where: names) }
+    }
+
+    /// Set once any patch named hidden levels.
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var raised = false
+        var value: Bool { lock.lock(); defer { lock.unlock() }; return raised }
+        func raise() { lock.lock(); raised = true; lock.unlock() }
+    }
+
+    /// A web head's session on the NavigationLink story, declaring that it
+    /// keeps navigation levels or not (`Start.capabilities`), a link tapped:
+    /// whether any patch named the levels under the pushed screen.
+    private func levelsSession(declares: Bool) async throws -> Bool {
+        let url = try serve("grpc://127.0.0.1:0", ["ISO_STORYBOOK_STORY": "navigation.links"])
+        let endpoint = try IsomerRemote.endpoint(url)
+        let call = try await endpoint.connection.connect(context: endpoint.context(token: nil))
+        try await call.write(Wire_ClientMessage.with {
+            $0.start = Wire_Start.with {
+                $0.size = Wire_Size.with {
+                    $0.width = 390
+                    $0.height = 6000
+                }
+                $0.renderer = "dom"
+                if declares { $0.capabilities = ["navigationLevels"] }
+            }
+        })
+        let tree = HeadTree()
+        let named = Flag()
+        let reading = Task {
+            do {
+                for try await message in call.inbound {
+                    guard case .patch(let bytes)? = message.message,
+                          let patch = try? Wire_Patch(serializedBytes: bytes) else { continue }
+                    if Self.namesHiddenLevels(patch) { named.raise() }
+                    tree.apply(patch)
+                }
+            } catch {}
+        }
+        defer { reading.cancel() }
+        func waitFor(_ what: String, _ condition: (Wire_Node) -> Bool) async throws -> Wire_Node {
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline {
+                if let root = tree.current, condition(root) { return root }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTFail("\(what): never")
+            throw CancellationError()
+        }
+        let story = try await waitFor("the story's links") { Self.button($0, "Mars") != nil }
+        let link = try XCTUnwrap(Self.button(story, "Mars"))
+        try await call.write(Wire_ClientMessage.with { $0.event = Wire_Event.with { $0.id = link.tap } })
+        _ = try await waitFor("the pushed screen") { Self.texts($0).contains("2 moons") }
+        // The frames after it, too.
+        try await Task.sleep(for: .milliseconds(300))
+        await call.finish()
+        return named.value
+    }
+
+    /// A head that says it keeps navigation levels gets the story's page
+    /// kept hidden under the screen a link pushes; one that doesn't say so
+    /// (every head until its renderer keeps them) never gets a hidden level.
+    func testNavigationLevelsOnlyForAHeadThatDeclaresThem() async throws {
+        let declared = try await levelsSession(declares: true)
+        XCTAssertTrue(declared, "a head declaring navigation levels gets the page under the pushed screen")
+        let undeclared = try await levelsSession(declares: false)
+        XCTAssertFalse(undeclared, "a head not declaring them gets no hidden level")
+    }
+
     // MARK: A compact split view's Back, as Apple's head sends it
 
     /// The tree a head holds, each frame's patch applied as the tree

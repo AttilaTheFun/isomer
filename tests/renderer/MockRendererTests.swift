@@ -3011,6 +3011,9 @@ struct Main {
         // And every patch an encoder makes from a frame's changes alone,
         // against a whole pass of the same tree (TreeEncoder.swift).
         FlatTreeEncoder.verifyIncrementalByDefault = true
+        // And every navigation level taken as kept, against a fresh build of
+        // it (NavigationLevels.swift).
+        Runtime.shared.verifyNavigationLevels = true
         // What kind of view each type is, read from its `Body`, checked
         // against the casts it replaced.
         _verifyViewKinds = true
@@ -3136,6 +3139,7 @@ struct Main {
         checkOpenURLAfterPartialFrames()
         checkIDsInPaths()
         checkListRowSpans(mock)
+        checkNavigationLevels(mock)
 
         // Row actions: the tagged row is a tap target and carries its menu.
         Runtime.shared.installRootView { RowScreen() }
@@ -3152,6 +3156,9 @@ struct Main {
             expect(false, "row screen rendered")
         }
 
+        expect(Runtime.shared.navigationLevelMismatches == 0 && Runtime.shared.navigationLevelsReused > 0,
+               "navigation levels taken as kept match fresh builds (\(Runtime.shared.navigationLevelMismatches) of \(Runtime.shared.navigationLevelsReused) differ)")
+        print("navigation levels taken as kept: \(Runtime.shared.navigationLevelsReused)")
         expect(Runtime.shared.partialMismatches == 0,
                "frames built in place match the whole builds (\(Runtime.shared.partialMismatches) of \(Runtime.shared.partialFrameCount) differ)")
         print("frames built in place: \(Runtime.shared.partialFrameCount)")

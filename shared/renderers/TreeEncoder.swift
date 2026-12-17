@@ -217,6 +217,18 @@ package final class FlatTreeEncoder {
     /// renderers.
     package var semantic = false
 
+    /// Off: a navigation stack's levels kept hidden under its top
+    /// (NavigationLevels.swift) are left out, with the params naming them:
+    /// the tree as a host shows it, for a driver reading the screen.
+    package var showsHiddenNavigationLevels = true
+
+    /// How many of a `navstack` node's last children are levels kept hidden.
+    private func _hiddenNavigationLevelCount(_ node: RenderNode) -> Int {
+        guard case .hostView(let spec) = node.kind, spec.kind == "navstack",
+              let count = spec.params["hiddenLevels"].flatMap(Int.init) else { return 0 }
+        return min(count, node.children.count)
+    }
+
     /// The runtime's `revealEpoch` this encoder last flattened for.
     private var revealEpoch = 0
 
@@ -1136,7 +1148,11 @@ package final class FlatTreeEncoder {
         // A scroll: the targets inside it, for its scroll requests.
         var isScroll = false
         if case .scroll = node.kind { isScroll = true; targetCollectors.append([]) }
-        out.children = flattenChildren(node.children, ident: ident, anchor: childAnchor)
+        // (A driver's encoder: a stack's levels kept hidden left out, as a
+        // host leaves them unshown.)
+        let hiddenTail = showsHiddenNavigationLevels ? 0 : _hiddenNavigationLevelCount(node)
+        out.children = flattenChildren(hiddenTail > 0 ? Array(node.children.dropLast(hiddenTail)) : node.children,
+                                       ident: ident, anchor: childAnchor)
         let scrollTargets = isScroll ? targetCollectors.removeLast() : []
         // `.background(view)` / `.overlay(view)`: decoration layers, marked
         // ("layer" param) so component hosts place them behind / over the
@@ -1476,6 +1492,9 @@ package final class FlatTreeEncoder {
             if !spec.options.isEmpty { out.options = spec.options }
             if !spec.params.isEmpty {
                 out.params = spec.params.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+                if !showsHiddenNavigationLevels, spec.params["hiddenLevels"] != nil {
+                    out.params = out.params?.filter { $0.0 != "hiddenLevels" && $0.0 != "hiddenKeys" }
+                }
             }
             // A menu whose label is a view of the app's own: the host draws
             // the child instead of the label's words.

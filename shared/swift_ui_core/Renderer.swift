@@ -61,6 +61,16 @@ package protocol TreeRenderer: AnyObject {
     /// params "spanKeys"), which the host expands into its own placeholder
     /// rows. A host that reads only single placeholder cells returns false.
     var rendersRowSpans: Bool { get }
+
+    /// Whether the host keeps a navigation stack's levels under the top
+    /// alive (their compositions, scroll positions and state) when given
+    /// them: the `navstack` node then carries the nearest levels under the
+    /// top as hidden trailing children (params "hiddenLevels" and
+    /// "hiddenKeys", NavigationLevels.swift), and a push or a pop moves a
+    /// level between the top and the hidden tail instead of sending it
+    /// again. A host that doesn't say so gets the top alone, as before.
+    /// A remote head says so in its session's start (`Wire_Start.capabilities`).
+    var keepsNavigationLevels: Bool { get }
 }
 
 package extension TreeRenderer {
@@ -74,6 +84,9 @@ package extension TreeRenderer {
 
     /// Hosts expand row spans only where they say they do.
     var rendersRowSpans: Bool { false }
+
+    /// Hosts keep navigation levels alive only where they say they do.
+    var keepsNavigationLevels: Bool { false }
 }
 
 /// The initial binding: renders nothing and logs once, so a missing
@@ -142,6 +155,18 @@ package enum Renderer {
         let spans = semantic && renderer.rendersRowSpans
         if spans != hostRendersRowSpans { navigationChanged = true }
         hostRendersRowSpans = spans
+        // (The levels kept under a stack's top, for a host that keeps them.)
+        let levels = semantic && renderer.keepsNavigationLevels
+        if levels != hostKeepsNavigationLevels { navigationChanged = true }
+        hostKeepsNavigationLevels = levels
+    }
+
+    /// Derived from the bound renderer (`TreeRenderer.keepsNavigationLevels`):
+    /// a navigation stack keeps the levels under its top and sends them as
+    /// its hidden tail. The current root's.
+    public private(set) static var hostKeepsNavigationLevels: Bool {
+        get { Runtime.shared.hostKeepsNavigationLevels }
+        set { Runtime.shared.hostKeepsNavigationLevels = newValue }
     }
 
     /// Set by `bind` when the navigation the trees are built for changed;
