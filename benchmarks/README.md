@@ -36,7 +36,7 @@ each metric's method is below.
 <!-- results -->
 ### Android (Pixel 3a, 2026-12-16)
 
-| App | Framework | Size | Download | Startup | Tap | Scroll | Open | Back | Search |
+| App | Framework | Size | Download | Startup | Tap† | Scroll | Open† | Back† | Search |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | tap_counter | Isomer | 16.8 MB | 15.8 MB | 326 ms | 7 ms |  |  |  |  |
 | tap_counter | React Native | 15.3 MB | 6.3 MB | 253 ms | 21 ms |  |  |  |  |
@@ -51,7 +51,7 @@ each metric's method is below.
 
 ### iOS (iPhone XS, 2026-12-17)
 
-| App | Framework | Size | Download | Startup | Tap | Scroll | Open | Back | Search |
+| App | Framework | Size | Download | Startup | Tap† | Scroll | Open† | Back† | Search |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | tap_counter | Isomer | 0.1 MB* | 0.1 MB* | 228 ms | 17 ms |  |  |  |  |
 | tap_counter | React Native | 5.5 MB | 5.5 MB | 248 ms | 18 ms |  |  |  |  |
@@ -65,6 +65,14 @@ each metric's method is below.
 | contacts | Kotlin Multiplatform | 11.4 MB | 11.2 MB | 302 ms |  | not measured on iOS 18 (harness) | 40 ms | 51 ms | not measured on iOS 18 (harness) |
 
 \* Isomer on the iPhone is the app on Apple's own SwiftUI, in the system, so its size isn't like-for-like with the frameworks that ship their runtime in the app.
+
+† Frame-aligned (host timing), not comparable across frameworks. The bench
+host starts its clock when the touch ends and stops it at the first display
+frame callback after the app reports the change (a `CADisplayLink` on the
+iPhone, a `Choreographer` frame callback on Android), so these say which
+frame the change was reported in (one frame is 16.7 ms on both phones), not
+what it cost or when it reached the screen. Kept as measured until the hosts
+report latency to the presented frame and the main thread's work instead.
 
 <!-- /results -->
 
