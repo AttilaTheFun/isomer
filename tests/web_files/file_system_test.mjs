@@ -166,8 +166,11 @@ check("imports moved", rename("tmp/iso-import", "tmp/elsewhere"), 69);
 
 // The browser's languages as Foundation's locale environment (LANG,
 // LANGUAGE): POSIX names, the first in UTF-8, extensions dropped.
-check("posix locale", ["en-US", "en-US-u-hc-h12", "zh-Hans-CN", "fr", "de-DE-x-private"].map(posixLocale),
-      ["en_US", "en_US", "zh_Hans_CN", "fr", "de_DE"]);
+// A script subtag stays: Foundation's Locale reads "zh_Hant_TW" and
+// "sr_Latn_RS" as their scripts (Serbian dates in Latin, not Cyrillic),
+// where an "@modifier" would be dropped.
+check("posix locale", ["en-US", "en-US-u-hc-h12", "zh-Hans-CN", "zh-Hant-TW", "sr-Latn-RS", "fr", "de-DE-x-private"].map(posixLocale),
+      ["en_US", "en_US", "zh_Hans_CN", "zh_Hant_TW", "sr_Latn_RS", "fr", "de_DE"]);
 check("locale environment", localeEnvironment({ languages: ["en-GB", "fr-FR"] }), { LANG: "en_GB.UTF-8", LANGUAGE: "en_GB:fr_FR" });
 check("locale environment from language", localeEnvironment({ languages: [], language: "de-DE" }), { LANG: "de_DE.UTF-8", LANGUAGE: "de_DE" });
 check("no locale environment", localeEnvironment({ languages: [] }), {});
