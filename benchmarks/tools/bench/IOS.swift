@@ -157,7 +157,11 @@ struct IOSBench {
 
     /// `variables` added to every test target's EnvironmentVariables and
     /// TestingEnvironmentVariables in an .xctestrun (format 1's targets at
-    /// the top level, format 2's under TestConfigurations).
+    /// the top level, format 2's under TestConfigurations), and Xcode's
+    /// performance antipattern checker turned off: it inserts a library of
+    /// the phone's (/usr/lib/libRPAC.dylib, by a path no zip holds) into the
+    /// tests' runner, no part of what's measured, and Nimbus runs only what
+    /// the zip itself holds.
     private static func setEnvironment(_ variables: [String: String], in path: String) throws {
         let url = URL(fileURLWithPath: path)
         var format = PropertyListSerialization.PropertyListFormat.xml
@@ -170,8 +174,13 @@ struct IOSBench {
             for key in ["EnvironmentVariables", "TestingEnvironmentVariables"] {
                 var environment = target[key] as? [String: String] ?? [:]
                 environment.merge(variables) { _, new in new }
+                if environment["DYLD_INSERT_LIBRARIES"]?.contains("libRPAC") == true {
+                    environment["DYLD_INSERT_LIBRARIES"] = nil
+                }
+                environment = environment.filter { !$0.key.hasPrefix("PERFC_") }
                 target[key] = environment
             }
+            target["UITargetAppPerformanceAntipatternCheckerEnabled"] = false
             return target
         }
         if var configurations = plist["TestConfigurations"] as? [[String: Any]] {
@@ -228,23 +237,38 @@ struct IOSBench {
             throw CommandFailed(command: "find the .xcresult in \(zip)", status: 1, output: "")
         }
         let path = "\(directory)/\(bundle)"
-        let console = try run(["xcrun", "xcresulttool", "get", "log", "--type", "console", "--path", path])
-        measurement.startupMs = Self.benchValues(console, "startup")
-        measurement.tapMs = Self.benchValues(console, "tap")
-        measurement.openMs = Self.benchValues(console, "open")
-        measurement.backMs = Self.benchValues(console, "back")
-        measurement.searchMs = Self.benchValues(console, "search")
+        // The tests' output: the console log where the run kept one, else
+        // the test action's log (a run on Nimbus' phone keeps no console
+        // log; the action log has the same lines, as JSON strings).
+        let console = (try? run(["xcrun", "xcresulttool", "get", "log", "--type", "console", "--path", path])) ?? ""
+        let log = console.contains("BENCH ") ? console
+            : try run(["xcrun", "xcresulttool", "get", "log", "--type", "action", "--path", path])
+        measurement.startupMs = Self.benchValues(log, "startup")
+        measurement.tapMs = Self.benchValues(log, "tap")
+        measurement.openMs = Self.benchValues(log, "open")
+        measurement.backMs = Self.benchValues(log, "back")
+        measurement.searchMs = Self.benchValues(log, "search")
         if subject.app == .contacts,
            let metrics = try? run(["xcrun", "xcresulttool", "get", "test-results", "metrics", "--path", path]),
            let object = try? JSONSerialization.jsonObject(with: Data(metrics.utf8)) {
-            measurement.scrollJank = Self.hitchRatio(in: object)
+            // Before iOS 26 the ratio is the scrolling signposts': a run
+            // whose frames they didn't count (every Frame Count 0) has a
+            // ratio of 0 that measured nothing, so none is kept.
+            let frames = Self.measurements(in: object, named: "Frame Count")
+            if frames.map({ $0.contains { $0 > 0 } }) ?? true {
+                measurement.scrollJank = Self.hitchRatio(in: object)
+            }
         }
     }
 
+    /// The array after `BENCH <name> `, up to its closing bracket (in the
+    /// action log a line goes on, escaped, inside its JSON string).
     private static func benchValues(_ log: String, _ name: String) -> [Double] {
-        for line in log.split(separator: "\n") {
-            guard let range = line.range(of: "BENCH \(name) ") else { continue }
-            let json = Data(line[range.upperBound...].utf8)
+        var rest = log[...]
+        while let range = rest.range(of: "BENCH \(name) [") {
+            rest = rest[range.upperBound...]
+            guard let end = rest.firstIndex(of: "]") else { break }
+            let json = Data(("[" + rest[..<end] + "]").utf8)
             if let values = try? JSONSerialization.jsonObject(with: json) as? [Double] { return values }
         }
         return []
@@ -253,14 +277,21 @@ struct IOSBench {
     /// The mean of the hitch time ratio's measurements (ms per s), wherever
     /// the metrics' JSON has it.
     private static func hitchRatio(in object: Any) -> Double? {
+        guard let values = measurements(in: object, named: "Hitch Time Ratio"), !values.isEmpty else { return nil }
+        return values.reduce(0, +) / Double(values.count)
+    }
+
+    /// The measurements of the first metric whose display name contains
+    /// `name`, wherever the metrics' JSON has it.
+    private static func measurements(in object: Any, named name: String) -> [Double]? {
         if let dictionary = object as? [String: Any] {
-            if let name = dictionary["displayName"] as? String, name.contains("Hitch Time Ratio"),
-               let values = dictionary["measurements"] as? [Double], !values.isEmpty {
-                return values.reduce(0, +) / Double(values.count)
+            if let display = dictionary["displayName"] as? String, display.contains(name),
+               let values = dictionary["measurements"] as? [Double] {
+                return values
             }
-            for value in dictionary.values { if let found = hitchRatio(in: value) { return found } }
+            for value in dictionary.values { if let found = measurements(in: value, named: name) { return found } }
         } else if let array = object as? [Any] {
-            for value in array { if let found = hitchRatio(in: value) { return found } }
+            for value in array { if let found = measurements(in: value, named: name) { return found } }
         }
         return nil
     }
