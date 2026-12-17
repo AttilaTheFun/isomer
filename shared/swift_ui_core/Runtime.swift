@@ -1101,7 +1101,10 @@ package final class Runtime {
         buildingWholeFrame = true
         hiddenNavigationLevelPathsBuilding = []
         keptNavigationStacksTouched = []
-        defer { buildingWholeFrame = false }
+        defer {
+            buildingWholeFrame = false
+            navigationLevelsWholeAsked = false
+        }
         // Per-build registrations reset so they don't accumulate.
         pendingPresentations = []
         openURLHandlers = []
