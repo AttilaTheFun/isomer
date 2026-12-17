@@ -38,6 +38,23 @@
 /** The app's home directory in the guest. */
 export const HOME = "/home/app";
 
+/** A BCP 47 language tag as a POSIX locale name: "en-US" is "en_US", any
+ *  Unicode or private-use extension ("-u-hc-h12", "-x-…") dropped. */
+export function posixLocale(tag) {
+  return String(tag).split(/-[uUxX]-/)[0].replace(/-/g, "_");
+}
+
+/** The browser's languages as the environment Foundation reads the current
+ *  locale and the preferred languages from off Apple's platforms: POSIX's
+ *  LANG (the first, in UTF-8) and GNU's LANGUAGE (all, most preferred
+ *  first). Nothing where the browser names none. */
+export function localeEnvironment(nav = globalThis.navigator) {
+  const languages = ((nav && nav.languages && nav.languages.length) ? [...nav.languages] : [nav && nav.language])
+    .filter(Boolean).map(posixLocale).filter(Boolean);
+  if (!languages.length) return {};
+  return { LANG: `${languages[0]}.UTF-8`, LANGUAGE: languages.join(":") };
+}
+
 /** What the guest is told about the layout (environ_get). */
 export const FILE_ENVIRONMENT = {
   HOME,
@@ -566,9 +583,10 @@ async function createAppFiles(key) {
     /** WASI's file and environment calls over this tree, for one instance
      *  (each has its own descriptors): swift_ffi's `wasi` overrides, given
      *  the memory accessor and the built-ins, which keep stdin, stdout and
-     *  stderr. `environment` adds variables to FILE_ENVIRONMENT. */
+     *  stderr. `environment` adds variables to FILE_ENVIRONMENT and the
+     *  browser's locale (`localeEnvironment`), and wins over either. */
     wasi(getMemory, builtins = {}, { environment = {} } = {}) {
-      return fileSystemWasi(files, getMemory, builtins, { ...FILE_ENVIRONMENT, ...environment });
+      return fileSystemWasi(files, getMemory, builtins, { ...FILE_ENVIRONMENT, ...localeEnvironment(), ...environment });
     },
   };
   return files;
