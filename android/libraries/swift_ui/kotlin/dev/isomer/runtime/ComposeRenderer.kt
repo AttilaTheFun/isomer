@@ -190,7 +190,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -2112,7 +2115,7 @@ private fun Modifier.extendedInto(extension: SafeExtension): Modifier = layout {
  *  its rows' state) instead of composing it again (NavigationLevels.swift). */
 @Composable
 private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
-    val levels = rememberSaveableStateHolder()
+    val levels = rememberSaveable(saver = NavLevelStates.Saver) { NavLevelStates(HashMap()) }
     val slots = remember(levels) { NavLevelSlots(levels) }
     val hidden = hiddenNavLevels(node)
     Box(m.fillMaxSize()) {
@@ -2151,38 +2154,83 @@ private data class NavLevelLocals(
     val barScroll: BarScroll?,
 )
 
+/** Each level's saved state (`rememberSaveable`: its scroll positions, its
+ *  fields), by its key: a registry of its own while it is composed, and what
+ *  it held when its composition went (a level popped past what the guest
+ *  keeps), restored when it is composed again. Compose's SaveableStateHolder
+ *  did this until a level moved between compositions (the top slot of a
+ *  pinned bar is a subcomposition, the hidden place is not), which it takes
+ *  for the key used twice. */
+private class NavLevelStates(val saved: HashMap<String, Map<String, List<Any?>>>) {
+    private val registries = HashMap<String, SaveableStateRegistry>()
+
+    fun registry(key: String, parent: SaveableStateRegistry?): SaveableStateRegistry =
+        registries.getOrPut(key) { SaveableStateRegistry(saved.remove(key)) { parent?.canBeSaved(it) ?: true } }
+
+    /** Its values as they are (before its views let go of them). */
+    fun save(key: String) {
+        registries[key]?.let { saved[key] = it.performSave() }
+    }
+
+    /** Its composition is gone: composed again, it restores what was saved. */
+    fun forget(key: String) {
+        registries.remove(key)
+    }
+
+    /** Off the path: nothing of it is kept. */
+    fun removeState(key: String) {
+        saved.remove(key)
+        registries.remove(key)
+    }
+
+    companion object {
+        val Saver = Saver<NavLevelStates, HashMap<String, Map<String, List<Any?>>>>(
+            save = { states ->
+                for (key in states.registries.keys) states.save(key)
+                HashMap(states.saved)
+            },
+            restore = { NavLevelStates(it) },
+        )
+    }
+}
+
 /** Each level of a stack as movable content, by its key: composed in the
  *  top's slot while it is the top and at the stack's hidden place while it
  *  is kept under it, the same composition either way. */
-private class NavLevelSlots(val levels: androidx.compose.runtime.saveable.SaveableStateHolder) {
+private class NavLevelSlots(val levels: NavLevelStates) {
     private val contents = HashMap<String, @Composable (List<UNode>, Boolean, Boolean, Boolean) -> Unit>()
     private val locals = HashMap<String, NavLevelLocals>()
     private var top: String? = null
 
     private fun content(key: String) = contents.getOrPut(key) {
         movableContentOf { nodes: List<UNode>, hidden: Boolean, bw: Boolean, bh: Boolean ->
-            levels.SaveableStateProvider(key) {
-                // The top's are those of where it stands; a hidden level's,
-                // those it had as the top.
-                val here = NavLevelLocals(
-                    LocalSafeExtension.current, LocalSplitBack.current, LocalSafeArea.current,
-                    LocalChrome.current, LocalEdgeScroll.current, LocalBarScroll.current,
-                )
-                val given = if (hidden) locals[key] ?: here else here
-                if (!hidden) locals[key] = here
-                CompositionLocalProvider(
-                    LocalSafeExtension provides given.safeExtension,
-                    LocalSplitBack provides given.splitBack,
-                    LocalSafeArea provides given.safeArea,
-                    LocalChrome provides given.chrome,
-                    LocalEdgeScroll provides given.edgeScroll,
-                    LocalBarScroll provides given.barScroll,
-                ) {
-                    NavLevelLayout(hidden) {
-                        for (c in nodes) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
-                    }
+            // The top's are those of where it stands; a hidden level's,
+            // those it had as the top (its saved state's registry, the same
+            // object wherever it is).
+            val here = NavLevelLocals(
+                LocalSafeExtension.current, LocalSplitBack.current, LocalSafeArea.current,
+                LocalChrome.current, LocalEdgeScroll.current, LocalBarScroll.current,
+            )
+            val given = if (hidden) locals[key] ?: here else here
+            if (!hidden) locals[key] = here
+            val registry = levels.registry(key, LocalSaveableStateRegistry.current)
+            CompositionLocalProvider(
+                LocalSaveableStateRegistry provides registry,
+                LocalSafeExtension provides given.safeExtension,
+                LocalSplitBack provides given.splitBack,
+                LocalSafeArea provides given.safeArea,
+                LocalChrome provides given.chrome,
+                LocalEdgeScroll provides given.edgeScroll,
+                LocalBarScroll provides given.barScroll,
+            ) {
+                NavLevelLayout(hidden) {
+                    for (c in nodes) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
                 }
             }
+            // Remembered after its views, so let go of before them: their
+            // values are saved while they still give them (a move between
+            // compositions lets go of it and takes it again, harmlessly).
+            DisposableEffect(Unit) { onDispose { levels.save(key) } }
         }
     }
 
@@ -2203,6 +2251,7 @@ private class NavLevelSlots(val levels: androidx.compose.runtime.saveable.Saveab
         }, Modifier) { _, _ -> layout(0, 0) {} }
         val live = keys.toSet() + listOfNotNull(top)
         SideEffect {
+            for (gone in contents.keys - live) levels.forget(gone)
             contents.keys.retainAll(live)
             locals.keys.retainAll(live)
         }
@@ -2226,7 +2275,7 @@ private fun NavLevelLayout(hidden: Boolean, content: @Composable () -> Unit) {
 @Composable
 private fun IsoNavStackShown(
     node: UNode, m: Modifier, bw: Boolean, bh: Boolean,
-    levels: androidx.compose.runtime.saveable.SaveableStateHolder, slots: NavLevelSlots,
+    levels: NavLevelStates, slots: NavLevelSlots,
 ) {
     val j = node.attrs
     val p = j.params
