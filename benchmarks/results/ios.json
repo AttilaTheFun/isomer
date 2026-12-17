@@ -16,6 +16,10 @@
         17.88391638547182
       ],
       "downloadBytes" : 6913054,
+      "notes" : {
+        "Scroll" : "not measured on iOS 18 (harness)",
+        "Search" : "not measured on iOS 18 (harness)"
+      },
       "openMs" : [
         35.48558335751295,
         35.02458333969116,
@@ -109,6 +113,12 @@
         77.78787426650524
       ],
       "downloadBytes" : 247100,
+      "notes" : {
+        "Download" : "0.2 MB*",
+        "Scroll" : "not measured on iOS 18 (harness)",
+        "Search" : "not measured on iOS 18 (harness)",
+        "Size" : "0.2 MB*"
+      },
       "openMs" : [
         84.31737497448921,
         38.30945771187544,
@@ -146,6 +156,10 @@
 
       ],
       "downloadBytes" : 146193,
+      "notes" : {
+        "Download" : "0.1 MB*",
+        "Size" : "0.1 MB*"
+      },
       "openMs" : [
 
       ],
@@ -202,6 +216,10 @@
         52.04387567937374
       ],
       "downloadBytes" : 11232131,
+      "notes" : {
+        "Scroll" : "not measured on iOS 18 (harness)",
+        "Search" : "not measured on iOS 18 (harness)"
+      },
       "openMs" : [
         34.016916528344154,
         41.892209090292454,
@@ -239,6 +257,9 @@
 
       ],
       "downloadBytes" : 8560553,
+      "notes" : {
+        "Tap" : "3 ms (unverified)"
+      },
       "openMs" : [
 
       ],
@@ -295,6 +316,10 @@
         65.25312550365925
       ],
       "downloadBytes" : 6834872,
+      "notes" : {
+        "Scroll" : "not measured on iOS 18 (harness)",
+        "Search" : "not measured on iOS 18 (harness)"
+      },
       "openMs" : [
         18.616916611790657,
         18.663332797586918,
@@ -388,6 +413,10 @@
         18.564249388873577
       ],
       "downloadBytes" : 8784491,
+      "notes" : {
+        "Scroll" : "not measured on iOS 18 (harness)",
+        "Search" : "not measured on iOS 18 (harness)"
+      },
       "openMs" : [
         13.31008318811655,
         18.505292013287544,
@@ -468,5 +497,8 @@
       ]
     }
   },
+  "notes" : [
+    "\\* Isomer on the iPhone is the app on Apple's own SwiftUI, in the system, so its size isn't like-for-like with the frameworks that ship their runtime in the app."
+  ],
   "platform" : "ios"
 }

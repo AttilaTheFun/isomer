@@ -1,13 +1,24 @@
 // The cross-framework benchmark on the iPhone (benchmarks/README.md): the
 // same scenarios as Android's, driven by XCUITest against whichever app
 // BENCH_BUNDLE_ID names, every number read from the bench host's results
-// (its "bench-results" label) except scrolling's, which is XCTHitchMetric's.
-// Each test prints `BENCH <name> <json>` for the runner (//tools/bench).
+// (its "bench-results" label). Each test prints `BENCH <name> <json>` for
+// the runner (//tools/bench).
+//
+// Interactions go one at a time, at points found once (a coordinate tap
+// queries no element), with 2.5 s after each: the host's work and quiet
+// windows end 2 s after the app's report, and nothing else is asked of
+// the app until then. The first `warmups` of each kind are discarded.
 
 import XCTest
 
 final class BenchUITests: XCTestCase {
-    private var bundle: String { ProcessInfo.processInfo.environment["BENCH_BUNDLE_ID"] ?? "" }
+    private var environment: [String: String] { ProcessInfo.processInfo.environment }
+    private var bundle: String { environment["BENCH_BUNDLE_ID"] ?? "" }
+    /// Measured interactions of each kind, after the warm-ups.
+    private var runs: Int { environment["BENCH_RUNS"].flatMap(Int.init) ?? 30 }
+    private var warmups: Int { environment["BENCH_WARMUPS"].flatMap(Int.init) ?? 3 }
+    /// After each interaction: past the host's quiet window (2 s after the report).
+    private let settle: TimeInterval = 2.5
 
     private func application() -> XCUIApplication { XCUIApplication(bundleIdentifier: bundle) }
 
@@ -17,23 +28,35 @@ final class BenchUITests: XCTestCase {
 
     // MARK: The bench host's results
 
+    private func label(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["bench-results"] }
+
     private func results(_ app: XCUIApplication) -> [String: Any] {
-        let label = app.staticTexts["bench-results"]
+        let label = label(app)
         guard label.waitForExistence(timeout: 15), let value = label.value as? String,
               let object = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any]
         else { return [:] }
         return object
     }
 
-    private func values(_ app: XCUIApplication, _ kind: String, count: Int, timeout: TimeInterval = 10) -> [Double] {
-        let deadline = Date().addingTimeInterval(timeout)
-        var found: [Double] = []
-        repeat {
-            found = results(app)[kind] as? [Double] ?? []
-            if found.count >= count { break }
-            Thread.sleep(forTimeInterval: 0.2)
-        } while Date() < deadline
-        return found
+    /// The results once the host has finished `count` interactions of
+    /// `kind`: a predicate expectation on the label's value (its
+    /// `"count.<kind>":<n>`), which XCTest evaluates on the element's
+    /// snapshots as it waits, then one read.
+    private func results(_ app: XCUIApplication, after count: Int, of kind: String, timeout: TimeInterval = 20) -> [String: Any] {
+        let marker = "\"count.\(kind)\":\(count)"
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", marker), object: label(app))
+        if XCTWaiter().wait(for: [expectation], timeout: timeout) != .completed {
+            print("BENCH note: \(kind) had not reached \(count) after \(timeout) s")
+        }
+        return results(app)
+    }
+
+    /// An interaction's latencies, works and quiet rates, without the warm-ups.
+    private func reportInteraction(_ object: [String: Any], _ kind: String) {
+        for part in ["latency", "work", "idle"] {
+            report("\(kind).\(part)", Array((object["\(kind).\(part)"] as? [Double] ?? []).dropFirst(warmups)))
+        }
+        report("refresh", object["refresh"] as? [Double] ?? [])
     }
 
     /// The search field: a text field where the framework exposes one, else
@@ -49,7 +72,14 @@ final class BenchUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(results(app)["ready"] as? Bool ?? false, "the app's first content came up")
+        Thread.sleep(forTimeInterval: 1.5)
         return app
+    }
+
+    /// A point of the app's, from its top left: a tap there resolves no
+    /// element (only the app's own).
+    private func point(_ app: XCUIApplication, _ frame: CGRect) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
     }
 
     private func report(_ name: String, _ value: Any) {
@@ -63,29 +93,33 @@ final class BenchUITests: XCTestCase {
     func testStartup() {
         var times: [Double] = []
         for _ in 0..<10 {
-            let app = launched()
-            times += values(app, "startup", count: 1)
+            let app = application()
+            app.terminate()
+            app.launch()
+            let object = results(app)
+            times += object["startup"] as? [Double] ?? []
             app.terminate()
             Thread.sleep(forTimeInterval: 1)
         }
         report("startup", times)
     }
 
-    /// The counter's button, 20 times.
+    /// The counter's button.
     func testTap() {
         let app = launched()
         // Whatever each framework exposes it as (a button, or the label of a
         // view that takes taps), found by what it says.
         let button = app.descendants(matching: .any)["Tap me"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 10))
-        for _ in 0..<20 {
-            button.tap()
-            Thread.sleep(forTimeInterval: 0.5)
+        let target = point(app, button.frame)
+        for _ in 0..<(warmups + runs) {
+            target.tap()
+            Thread.sleep(forTimeInterval: settle)
         }
-        report("tap", values(app, "tap", count: 20))
+        reportInteraction(results(app, after: warmups + runs, of: "tap"), "tap")
     }
 
-    /// A contact opened and closed, 10 times.
+    /// A contact opened and closed.
     func testNavigation() {
         let app = launched()
         let search = searchField(app)
@@ -93,67 +127,75 @@ final class BenchUITests: XCTestCase {
         // The first row: just below the search field, whatever each
         // framework's row height.
         let field = search.frame
-        let row = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: field.midX, dy: field.maxY + 40))
-        for _ in 0..<10 {
+        let row = point(app, CGRect(x: field.midX, y: field.maxY + 40, width: 0, height: 0))
+        // Back, found once on the first details: the navigation bar's back
+        // button, else the page's own Back (a framework that draws its own
+        // bar), else the edge swipe.
+        var back: (() -> Void)?
+        for _ in 0..<(warmups + runs) {
             row.tap()
-            Thread.sleep(forTimeInterval: 1.2)
-            // Back: the navigation bar's back button, else the page's own
-            // Back (a framework that draws its own bar), else the edge swipe.
-            let back = app.navigationBars.buttons.firstMatch
-            let ownBack = app.descendants(matching: .any)["Back"].firstMatch
-            if back.exists { back.tap() } else if ownBack.exists { ownBack.tap() } else {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            Thread.sleep(forTimeInterval: settle)
+            if back == nil {
+                let bar = app.navigationBars.buttons.firstMatch
+                let own = app.descendants(matching: .any)["Back"].firstMatch
+                if bar.exists {
+                    let target = point(app, bar.frame)
+                    back = { target.tap() }
+                } else if own.exists {
+                    let target = point(app, own.frame)
+                    back = { target.tap() }
+                } else {
+                    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                    let across = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+                    back = { edge.press(forDuration: 0.05, thenDragTo: across) }
+                }
             }
-            Thread.sleep(forTimeInterval: 1.2)
+            back?()
+            Thread.sleep(forTimeInterval: settle)
         }
-        report("open", values(app, "open", count: 10))
-        report("back", values(app, "back", count: 10))
+        let object = results(app, after: warmups + runs, of: "back")
+        reportInteraction(object, "open")
+        reportInteraction(object, "back")
     }
 
-    /// Queries typed a key at a time.
+    /// Queries typed a key at a time, then deleted, a search each, over the
+    /// queries again until there are enough.
     func testSearch() {
         let app = launched()
         let search = searchField(app)
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         // The field takes focus as the framework handles the tap.
-        Thread.sleep(forTimeInterval: 1)
-        var typed = 0
-        for query in ["ma", "lee", "sar"] {
-            for character in query {
-                app.typeText(String(character))
-                typed += 1
-                Thread.sleep(forTimeInterval: 0.6)
-            }
-            for _ in query {
-                app.typeText(XCUIKeyboardKey.delete.rawValue)
-                Thread.sleep(forTimeInterval: 0.6)
-            }
+        Thread.sleep(forTimeInterval: settle)
+        let keys = ["ma", "lee", "sar"].flatMap { query in
+            query.map(String.init) + Array(repeating: XCUIKeyboardKey.delete.rawValue, count: query.count)
         }
-        report("search", values(app, "search", count: typed * 2, timeout: 15))
+        for index in 0..<(warmups + runs) {
+            app.typeText(keys[index % keys.count])
+            Thread.sleep(forTimeInterval: settle)
+        }
+        reportInteraction(results(app, after: warmups + runs, of: "search"), "search")
     }
 
-    /// The list flung 10 times, under XCTHitchMetric (iOS 26 and later).
-    /// Before iOS 26 (the iPhone XS's iOS 18) the nearest is UIKit's
-    /// scrolling signposts, which only a UIScrollView sends: Flutter, which
-    /// scrolls in its own view, reports nothing there.
+    /// The list flung 10 times, up and down: the bench host's frames over
+    /// each fling (from its touch to 1.5 s after it lifts), and the share of
+    /// their intervals over 1.5 refreshes, as Android's SurfaceFlinger share.
     func testScroll() {
         let app = launched()
-        let options = XCTMeasureOptions()
-        options.iterationCount = 5
-        let metric: XCTMetric
-        if #available(iOS 26.0, *) {
-            metric = XCTHitchMetric(application: app)
-        } else {
-            metric = XCTOSSignpostMetric.scrollingAndDecelerationMetric
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        for index in 0..<10 {
+            let (from, to) = index % 2 == 0 ? (low, high) : (high, low)
+            from.press(forDuration: 0.01, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+            Thread.sleep(forTimeInterval: 2.5)
         }
-        measure(metrics: [metric], options: options) {
-            for index in 0..<10 {
-                if index % 2 == 0 { app.swipeUp(velocity: .fast) } else { app.swipeDown(velocity: .fast) }
-            }
-        }
+        let object = results(app)
+        let intervals = object["scroll.intervals"] as? [Double] ?? []
+        let refresh = (object["refresh"] as? [Double])?.first ?? 1000.0 / 60
+        let janky = intervals.filter { $0 > refresh * 1.5 }.count
+        report("scrollJank", [intervals.isEmpty ? 0 : Double(janky) / Double(intervals.count)])
+        report("scrollFrames", [Double(intervals.count)])
+        report("refresh", [refresh])
     }
 
     // MARK: The drag repro (drag_cards)
