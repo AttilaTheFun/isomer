@@ -24,6 +24,12 @@ package class ComponentSystemRenderer: TreeRenderer {
     /// the hosts whose lists do say so.
     package var rendersRowSpans: Bool { false }
 
+    /// Whether this host keeps a stack's levels under the top alive
+    /// (`TreeRenderer.keepsNavigationLevels`): off until the host says it
+    /// does. A remote head says so in its session's start (RemoteSession);
+    /// no host in process does yet. Read when the renderer is bound.
+    package var keepsNavigationLevels = false
+
     // Colors resolve against the CURRENT scheme when the tree serializes, but
     // the differ compares unresolved values — so a scheme flip alone looks
     // like "no change". Track the encoded scheme and re-send the full tree

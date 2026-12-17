@@ -362,6 +362,38 @@ package final class Runtime {
     /// Whether this root's renderer takes a lazy List's rows off screen as
     /// spans (`Renderer.hostRendersRowSpans`).
     var hostRendersRowSpans = false
+    /// Whether this root's renderer keeps navigation levels alive
+    /// (`Renderer.hostKeepsNavigationLevels`, NavigationLevels.swift).
+    var hostKeepsNavigationLevels = false
+    // Navigation levels kept under a stack's top (NavigationLevels.swift).
+    /// Non-zero while a level kept hidden builds or makes its registrations
+    /// again: chrome registrations are not made then.
+    var hiddenNavigationLevelDepth = 0
+    /// The hidden levels' places: the last whole frame's, those of the
+    /// whole frame being built, and those the appearances were last
+    /// reconciled with.
+    var hiddenNavigationLevelPaths: Set<String> = []
+    var hiddenNavigationLevelPathsBuilding: Set<String> = []
+    var reconciledHiddenNavigationLevelPaths: Set<String> = []
+    /// The levels kept, by place (a view built again alone in one updates it).
+    var navigationLevelRefs: [String: _KeptNavigationLevelRef] = [:]
+    /// The levels kept, by stack (its storage key) and level key; and the
+    /// stacks a whole frame reached, whose levels stay (the others' go).
+    var keptNavigationLevelsByStack: [String: [String: _KeptNavigationLevel]] = [:]
+    var keptNavigationStacksTouched: Set<String> = []
+    /// Moved on when the caches are reset: every level kept before is built again.
+    var navigationLevelsEpoch = 0
+    /// The frame being built whole was asked for whole (`setNeedsRender`).
+    var navigationLevelsWholeAsked = false
+    /// Each level taken as kept also built afresh and compared (the tests).
+    public var verifyNavigationLevels = false
+    /// The fresh build of that check is under way.
+    package internal(set) var verifyingNavigationLevel = false
+    /// Levels taken as kept that differed from a fresh build.
+    public internal(set) var navigationLevelMismatches = 0
+    /// Levels taken as kept, and levels built hidden (the tests' counts).
+    package internal(set) var navigationLevelsReused = 0
+    package internal(set) var navigationLevelsBuiltHidden = 0
     /// The presentations with an `onDismiss` showing when last built (`_presentationsShown`).
     var presentationsShown = Set<String>()
     /// The root's own edit mode (`_WindowEditMode.shared`), made when first asked for.
@@ -1022,6 +1054,7 @@ package final class Runtime {
             let written = dirtyStateKeys.union(movedKeys)
             let lists = verifyPartialFrames ? listWindowState : nil
             beginReuseFrame()
+            beginHiddenNavigationLevels(partial: true)
             if buildInPlace(sites, in: tree) {
                 moveAnimatedBoxes(Array(moved.keys), in: tree)
                 endReuseFrame(partial: true)
@@ -1062,7 +1095,10 @@ package final class Runtime {
     /// The whole tree, from the root down (views unchanged reused).
     @MainActor
     private func buildWholeFrameTree(_ makeRootView: () -> any View) -> RenderNode {
+        navigationLevelsWholeAsked = wholeFrameRequested
         wholeFrameRequested = false
+        beginHiddenNavigationLevels(partial: false)
+        defer { navigationLevelsWholeAsked = false }
         // Per-build registrations reset so they don't accumulate.
         pendingPresentations = []
         openURLHandlers = []
@@ -1394,6 +1430,8 @@ package final class Runtime {
         renderingTree = true
         Renderer.current.render(tree: root)
         renderingTree = false
+        // A level hidden or shown again by this frame (NavigationLevels.swift).
+        reconcileHiddenNavigationLevels()
         renderStatsEnd()
 
         syncWindowTitle()
@@ -1650,6 +1688,7 @@ package final class Runtime {
     /// come on screen), whatever the List built around it in advance; run
     /// each frame, and as the host reports its rows (no render needed).
     func reconcileAppearances() {
+        reconciledHiddenNavigationLevelPaths = hiddenNavigationLevelPaths
         var seen = Set<String>()
         var appearing: [() -> Void] = []
         for (id, appear) in treeAppearances where appearanceOnScreen(id) {
@@ -1671,6 +1710,8 @@ package final class Runtime {
     /// Whether the node an appearance id names is on screen: not inside a
     /// List row away from what the List's host shows.
     private func appearanceOnScreen(_ id: String) -> Bool {
+        // Not in a navigation level kept hidden under its stack's top.
+        if isAppearanceInHiddenNavigationLevel(id) { return false }
         guard !listRowIndex.isEmpty else { return true }
         let rowPath: String
         if let known = appearanceRowPaths[id] {

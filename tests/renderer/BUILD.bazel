@@ -13,6 +13,7 @@ swift_binary(
         "ListRowSpanTests.swift",
         "MockHost.swift",
         "MockRendererTests.swift",
+        "NavigationLevelTests.swift",
         "ObservableObjectTests.swift",
         "PresentedDestinationTests.swift",
         "RootsTests.swift",

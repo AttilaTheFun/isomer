@@ -62,6 +62,12 @@ message Start {
   // "swiftui": Apple's tree renderer), which the app's
   // `Bridge.rendererName` reports.
   string renderer = 5;
+  // What the head's renderer takes beyond the tree it has always taken,
+  // each by name; the app sends a head only what it says it takes.
+  //   "navigationLevels": a navigation stack's levels under the top, kept
+  //   alive as the navstack node's hidden trailing children (params
+  //   "hiddenLevels" and "hiddenKeys"; shared/swift_ui_core/NavigationLevels.swift).
+  repeated string capabilities = 6;
 }
 
 message Size {

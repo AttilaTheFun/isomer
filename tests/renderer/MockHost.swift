@@ -14,6 +14,10 @@ final class MockRenderer: TreeRenderer {
     /// Compose and web hosts do (read when bound).
     var rowSpans = false
     var rendersRowSpans: Bool { rowSpans }
+    /// Whether it keeps a stack's levels under the top alive, as the
+    /// Compose and web hosts will (read when bound).
+    var navigationLevels = false
+    var keepsNavigationLevels: Bool { navigationLevels }
 
     func render(tree: RenderNode) {
         renderCount += 1

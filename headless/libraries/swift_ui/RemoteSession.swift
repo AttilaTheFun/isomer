@@ -23,6 +23,9 @@ import Foundation
 enum RemoteSession {
     /// The renderer drawing the app: a head's, or none.
     nonisolated(unsafe) static var rendererName = "None"
+    /// The capability a head declares in its start when its renderer keeps
+    /// a navigation stack's levels under the top alive.
+    static let navigationLevelsCapability = "navigationLevels"
     /// Where the head's messages go, while one is drawing.
     nonisolated(unsafe) static var sink: AsyncStream<Wire_ServerMessage>.Continuation?
 
@@ -83,17 +86,22 @@ enum RemoteSession {
         let send: ([UInt8]) -> Void = { patch in RemoteSession.send { $0.patch = Data(patch) } }
         // The head's renderer, as the app's `Bridge.rendererName` reports it:
         // Compose (Android), SwiftUI (Apple's tree renderer), else the DOM.
+        let renderer: ComponentSystemRenderer
         switch start.renderer {
         case "compose":
             rendererName = "Compose"
-            Renderer.bind(JetpackComposeRenderer(send: send))
+            renderer = JetpackComposeRenderer(send: send)
         case "swiftui":
             rendererName = "SwiftUI"
-            Renderer.bind(SwiftUIRenderer(send: send))
+            renderer = SwiftUIRenderer(send: send)
         default:
             rendererName = "DOM"
-            Renderer.bind(DOMRenderer(send: send))
+            renderer = DOMRenderer(send: send)
         }
+        // What the head says it takes beyond the tree (session.proto's
+        // `Start.capabilities`), and nothing it doesn't say.
+        renderer.keepsNavigationLevels = start.capabilities.contains(RemoteSession.navigationLevelsCapability)
+        Renderer.bind(renderer)
         let runtime = Runtime.shared
         runtime.setSystemColorScheme(dark: start.dark)
         if start.displayScale > 0 { runtime.displayScale = CGFloat(start.displayScale) }

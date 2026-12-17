@@ -173,7 +173,7 @@ extension Runtime {
     /// still above its place built again.
     func viewMayBeLive(_ path: Substring) -> Bool {
         !keepsRebuildSites || buildingFrame || path == "root" || rebuildSites[String(path)]?.node != nil
-            || multiRowViewPaths.contains(String(path))
+            || multiRowViewPaths.contains(String(path)) || keptNavigationLevel(at: String(path)) != nil
     }
 
     /// Whether builds keep their sites (partial frames possible at all).
@@ -360,6 +360,10 @@ extension Runtime {
             buildEffectStack.append([])
             let readsBefore = _bindingReadKeys.count
             let volatilityBefore = buildVolatility
+            // In a navigation level kept hidden: built as hidden (its chrome
+            // not registered), as the level was.
+            let hidden = isInHiddenNavigationLevel(site.path)
+            if hidden { hiddenNavigationLevelDepth += 1 }
             var node = _buildCompositeAlone(site.view, ctx: &ctx, asPart: site.asPart)
             if let built = node {
                 for mutator in site.mutators {
@@ -367,6 +371,7 @@ extension Runtime {
                     if mutator.configure(built, &mctx) !== built { node = nil; break }
                 }
             }
+            if hidden { hiddenNavigationLevelDepth -= 1 }
             let effects = buildEffectStack.removeLast()
             let inner = buildCacheInnerStack.removeLast()
             let owners = stateOwnerStack.removeLast()
@@ -405,6 +410,9 @@ extension Runtime {
             // registered by building it, which reusing the views above
             // would not make again), makes them rebuild when next reached.
             let unknownRead = reads.contains("") || buildVolatility != volatilityBefore
+            // A navigation level kept around it holds it now too.
+            noteBuiltInPlace(at: site.path, old: old, new: node, effects: effects, inner: inner, owners: owners,
+                             reads: reads, unknownRead: unknownRead)
             var prefix = Substring(site.path)
             while let slash = prefix.lastIndex(of: "/") {
                 prefix = prefix[..<slash]
