@@ -393,14 +393,14 @@ package final class Runtime {
     /// size (not `Path.isProportional`): what it reported on the shape's
     /// ".pathsize" id, "<w>x<h>" in points, kept as sent (the host draws the
     /// path only once one asked in that same size comes back).
-    var pathSizes: [String: (size: CGSize, reported: String)] = [:]
+    package var pathSizes: [String: (size: CGSize, reported: String)] = [:]
     /// Paths asked in a size, by their unit path (the shape and its values)
     /// and that size, and whether a unit path is proportional: a frame that
     /// flattens the same shape at the same size again asks the app's
     /// `path(in:)` nothing. Bounded: emptied when it outgrows `pathCacheLimit`.
     var sizedPaths: [String: Path] = [:]
     var proportionalPaths: [String: Bool] = [:]
-    let pathCacheLimit = 512
+    package let pathCacheLimit = 512
 
     func recordPathSize(id: String, value: String) {
         let parts = value.split(separator: "x")

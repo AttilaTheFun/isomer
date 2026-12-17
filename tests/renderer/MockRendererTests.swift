@@ -1320,7 +1320,7 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     // Sizes of shapes long gone are dropped at the limit; the one on screen
     // keeps its own.
     for index in 0..<(Runtime.shared.pathCacheLimit + 10) {
-        Runtime.shared.recordPathSize(id: "gone\(index).pathsize", value: "10.0x10.0")
+        Runtime.shared.hostViewEvent(id: "gone\(index).pathsize", value: "10.0x10.0")
     }
     expect(Runtime.shared.pathSizes.count <= Runtime.shared.pathCacheLimit,
            "the sizes kept are bounded (\(Runtime.shared.pathSizes.count))")
