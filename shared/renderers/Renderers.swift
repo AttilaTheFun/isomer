@@ -15,8 +15,11 @@ package class ComponentSystemRenderer: TreeRenderer {
 
     /// `handlePrefix`: what this renderer's handler ids start with, for a
     /// root beside another (a scene by key; FlatTreeEncoder.handlePrefix).
-    public init(handlePrefix: String = "", send: @escaping ([UInt8]) -> Void) {
+    /// `keepsNavigationLevels`: the host's own renderer keeps a stack's
+    /// levels under the top (its build says so: Android's Compose host).
+    public init(handlePrefix: String = "", keepsNavigationLevels: Bool = false, send: @escaping ([UInt8]) -> Void) {
         self.send = send
+        self.keepsNavigationLevels = keepsNavigationLevels
         encoder.handlePrefix = handlePrefix
     }
 
@@ -27,7 +30,8 @@ package class ComponentSystemRenderer: TreeRenderer {
     /// Whether this host keeps a stack's levels under the top alive
     /// (`TreeRenderer.keepsNavigationLevels`): off until the host says it
     /// does. A remote head says so in its session's start (RemoteSession);
-    /// no host in process does yet. Read when the renderer is bound.
+    /// in process, the bridge of a host that does (Android's: IsoNavStack).
+    /// Read when the renderer is bound.
     package var keepsNavigationLevels = false
 
     // Colors resolve against the CURRENT scheme when the tree serializes, but

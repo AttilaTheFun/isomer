@@ -472,7 +472,8 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         androidLog("nativeStart \(renderer) \(width)x\(height)")
         if renderer == "jetpackCompose" {
             _boundRendererName = "Jetpack Compose"
-            Renderer.bind(JetpackComposeRenderer { androidHost?.renderTree(tree: $0) })
+            // Its IsoNavStack keeps a stack's levels under the top.
+            Renderer.bind(JetpackComposeRenderer(keepsNavigationLevels: true) { androidHost?.renderTree(tree: $0) })
             Runtime.shared.start(host: AndroidHostBridge(), width: width, height: height)
             _isoDriveAttach("Android", "Compose")
             return
@@ -649,7 +650,7 @@ package func nativeSceneStart(key: String, host: any AndroidHost, width: Double,
         }
         let state = AndroidHostState()
         let made = KeyedScenes.make(key) { scene, rootView in
-            Renderer.bind(JetpackComposeRenderer(handlePrefix: scene.prefix) { host.renderTree(tree: $0) })
+            Renderer.bind(JetpackComposeRenderer(handlePrefix: scene.prefix, keepsNavigationLevels: true) { host.renderTree(tree: $0) })
             scene.root.installRootView(rootView)
             scene.root.start(host: AndroidHostBridge(state: state), width: width, height: height)
         }
