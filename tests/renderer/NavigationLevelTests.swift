@@ -709,5 +709,8 @@ func checkRegistrationsFollowState() {
         settleLevels()
         applySent()
         expect(spanDescribeTree(root!) == spanFullDescribe(Runtime.shared.retainedTree!), "state chrome\(label): the patches applied == whole encode")
+        // (As it was, for the next host: the state outlives the root view.)
+        chromeStateTitle?.wrappedValue = "Edit"
+        settleLevels()
     }
 }
