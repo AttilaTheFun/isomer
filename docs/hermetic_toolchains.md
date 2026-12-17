@@ -478,12 +478,12 @@ rewrites each host to the mirror's.
   root module's MODULE.bazel:
 
   ```starlark
-  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.1")
+  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
   archive_override(
       module_name = "rules_swift",
-      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.1/rules_swift-4.4.0.isomer.1.tar.gz"],
-      integrity = "sha256-dPA0WG8UZDMMbsKEMSUhZQWvwJjwTc3pgZfKz3Xo4eU=",
-      strip_prefix = "rules_swift-4.4.0.isomer.1",
+      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.2/rules_swift-4.4.0.isomer.2.tar.gz"],
+      integrity = "sha256-G+do6XMgXrkzsVUr9sFGjmF6ehpoBiBUgoZmPg9cPTQ=",
+      strip_prefix = "rules_swift-4.4.0.isomer.2",
   )
 
   bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
@@ -499,7 +499,7 @@ rewrites each host to the mirror's.
     Its bytes are the same wherever it is made, so its integrity can be
     checked independently of the release: in a checkout of the registry,
     `swift run --package-path tools/patched_archives patched-archives
-    build rules_swift@4.4.0.isomer.1` prints it.
+    build rules_swift@4.4.0.isomer.2` prints it.
   - A build that keeps its own fork of each module can unpack an archive
     onto upstream's tag as one commit and take it by `git_override`. That
     commit's diff is the entry's patches.
