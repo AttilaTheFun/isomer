@@ -6,7 +6,7 @@
 // warning is expected); persistence is checked in a browser by
 // tools/testing/run_files_check.js.
 
-import { openAppFiles } from "./file_system.js";
+import { openAppFiles, posixLocale, localeEnvironment } from "./file_system.js";
 import { storeFiles } from "./imported_files.js";
 
 const memory = new WebAssembly.Memory({ initial: 2 });
@@ -97,6 +97,8 @@ check("environment", decoder.decode(bytes().slice(DATA, DATA + size)).split("\0"
   "XDG_DATA_HOME=/home/app/Library/Application Support",
   "XDG_CACHE_HOME=/home/app/Library/Caches",
   "TMPDIR=/tmp",
+  // The browser's locale (here Node's navigator, whatever the machine's).
+  ...Object.entries(localeEnvironment()).map(([name, value]) => `${name}=${value}`),
   "EXTRA=1",
 ]);
 
@@ -161,6 +163,14 @@ wasi.fd_close(fd);
 check("picked file written", open("tmp/iso-import/1/p.txt", 0, RIGHT_WRITE), -69);
 check("picked file removed", onPath("path_unlink_file", "tmp/iso-import/1/p.txt"), 69);
 check("imports moved", rename("tmp/iso-import", "tmp/elsewhere"), 69);
+
+// The browser's languages as Foundation's locale environment (LANG,
+// LANGUAGE): POSIX names, the first in UTF-8, extensions dropped.
+check("posix locale", ["en-US", "en-US-u-hc-h12", "zh-Hans-CN", "fr", "de-DE-x-private"].map(posixLocale),
+      ["en_US", "en_US", "zh_Hans_CN", "fr", "de_DE"]);
+check("locale environment", localeEnvironment({ languages: ["en-GB", "fr-FR"] }), { LANG: "en_GB.UTF-8", LANGUAGE: "en_GB:fr_FR" });
+check("locale environment from language", localeEnvironment({ languages: [], language: "de-DE" }), { LANG: "de_DE.UTF-8", LANGUAGE: "de_DE" });
+check("no locale environment", localeEnvironment({ languages: [] }), {});
 
 // What isn't a file of ours goes to the built-ins.
 wasi.fd_write(1, IOVEC, 0, COUNT);

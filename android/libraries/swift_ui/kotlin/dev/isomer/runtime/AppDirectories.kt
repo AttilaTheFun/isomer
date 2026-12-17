@@ -26,6 +26,8 @@ package dev.isomer.runtime
 //     url(forResource:) and the strings tables (<lang>.lproj) are found
 //   ISOMER_PREFERRED_LANGUAGES = the device's languages, most preferred
 //     first (BCP 47 tags, comma-separated): Bundle's preferredLocalizations
+//   LANG, LANGUAGE = the same as POSIX names ("en_US.UTF-8", "en_US:fr_FR"):
+//     Foundation's Locale.current and Locale.preferredLanguages
 //
 // What an app keeps (Documents, Application Support) is in the files
 // directory: it lasts until the app is uninstalled or its data cleared, and
@@ -82,6 +84,16 @@ object AppDirectories {
                 @Suppress("DEPRECATION") app.resources.configuration.locale.toLanguageTag()
             }
             Os.setenv("ISOMER_PREFERRED_LANGUAGES", languages, true)
+            // Foundation's current locale and preferred languages off Apple's
+            // platforms: POSIX's LANG (the first, in UTF-8) and GNU's LANGUAGE
+            // (all), each tag a POSIX name ("en_US"), its extensions dropped.
+            val posix = languages.split(',').map { tag ->
+                tag.split(Regex("-[uUxX]-"))[0].replace('-', '_')
+            }.filter { it.isNotEmpty() }
+            if (posix.isNotEmpty()) {
+                Os.setenv("LANG", "${posix[0]}.UTF-8", true)
+                Os.setenv("LANGUAGE", posix.joinToString(":"), true)
+            }
             bundle(app)?.let { Os.setenv("ISOMER_BUNDLE_PATH", it.path, true) }
         } catch (error: ErrnoException) {
             android.util.Log.w("Isomer", "the app's directories are not in the environment", error)
