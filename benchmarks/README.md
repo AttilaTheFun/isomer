@@ -36,7 +36,7 @@ each metric's method is below.
 <!-- results -->
 ### Android (Pixel 3a, 2026-12-16)
 
-| App | Framework | Size | Download | Startup | Tap | Scroll | Open | Back | Search |
+| App | Framework | Size | Download | Startup | Tap† | Scroll | Open† | Back† | Search |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | tap_counter | Isomer | 16.8 MB | 15.8 MB | 326 ms | 7 ms |  |  |  |  |
 | tap_counter | React Native | 15.3 MB | 6.3 MB | 253 ms | 21 ms |  |  |  |  |
@@ -49,6 +49,31 @@ each metric's method is below.
 | contacts | Flutter | 16.4 MB | 7.7 MB | 358 ms |  | 0.0% janky | 30 ms | 32 ms | 33 ms |
 | contacts | Kotlin Multiplatform | 2.4 MB | 1.8 MB | 296 ms |  | 0.4% janky | 64 ms | 66 ms | 21 ms |
 
+### iOS (iPhone XS, 2026-12-17)
+
+| App | Framework | Size | Download | Startup | Tap† | Scroll | Open† | Back† | Search |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tap_counter | Isomer | 0.1 MB* | 0.1 MB* | 228 ms | 17 ms |  |  |  |  |
+| tap_counter | React Native | 5.5 MB | 5.5 MB | 248 ms | 18 ms |  |  |  |  |
+| tap_counter | Valdi | 8.3 MB | 8.3 MB | 300 ms | 18 ms |  |  |  |  |
+| tap_counter | Flutter | 6.1 MB | 6.1 MB | 258 ms | 18 ms |  |  |  |  |
+| tap_counter | Kotlin Multiplatform | 8.6 MB | 8.6 MB | 289 ms | 3 ms (unverified) |  |  |  |  |
+| contacts | Isomer | 0.2 MB* | 0.2 MB* | 320 ms |  | not measured on iOS 18 (harness) | 42 ms | 78 ms | not measured on iOS 18 (harness) |
+| contacts | React Native | 6.9 MB | 6.8 MB | 292 ms |  | not measured on iOS 18 (harness) | 17 ms | 52 ms | not measured on iOS 18 (harness) |
+| contacts | Valdi | 8.8 MB | 8.8 MB | 315 ms |  | not measured on iOS 18 (harness) | 17 ms | 18 ms | not measured on iOS 18 (harness) |
+| contacts | Flutter | 6.9 MB | 6.9 MB | 273 ms |  | not measured on iOS 18 (harness) | 35 ms | 18 ms | not measured on iOS 18 (harness) |
+| contacts | Kotlin Multiplatform | 11.4 MB | 11.2 MB | 302 ms |  | not measured on iOS 18 (harness) | 40 ms | 51 ms | not measured on iOS 18 (harness) |
+
+\* Isomer on the iPhone is the app on Apple's own SwiftUI, in the system, so its size isn't like-for-like with the frameworks that ship their runtime in the app.
+
+† Frame-aligned (host timing), not comparable across frameworks. The bench
+host starts its clock when the touch ends and stops it at the first display
+frame callback after the app reports the change (a `CADisplayLink` on the
+iPhone, a `Choreographer` frame callback on Android), so these say which
+frame the change was reported in (one frame is 16.7 ms on both phones), not
+what it cost or when it reached the screen. Kept as measured until the hosts
+report latency to the presented frame and the main thread's work instead.
+
 <!-- /results -->
 
 Android: the lab's Pixel 3a on Android 12 (API 32, build SP2A.220505.008),
@@ -57,6 +82,21 @@ measured on 2026-12-16. Each framework's release build for arm64-v8a (below,
 10 cold starts, 20 taps, 10 opens and 10 backs, and 16 searches (each key of
 "ma", "lee" and "sar" typed, then deleted); Scroll is the janky share of all
 the frames presented over 10 flings (between 361 and 1165 frames an app).
+
+iPhone: the lab's iPhone XS on iOS 18.7.10 (22H374), measured on
+2026-12-17. Each framework's release build for arm64 (below, "Builds"),
+built by CI's `bench-sign` run and signed for the phone. Each median is of
+10 cold starts, 20 taps, and 10 opens and 10 backs. Search and Scroll are
+not measured on iOS 18 for now (the harness), and Kotlin Multiplatform's
+3 ms tap is unverified (every other framework's is about one frame, 17 ms):
+those marks and the size note are written by hand, so a table `--report`
+writes again leaves them out until the harness measures them. Search: XCUITest's queries timed out on this
+phone once the keys were typed, in every framework's app, before the
+searches were read back. Scroll: iOS 18 has no `XCTHitchMetric`, and the
+scrolling signposts the test falls back on counted no frames for Isomer and
+React Native (a ratio of 0 that measured nothing, which the runner doesn't
+keep) and sent none for Valdi; Flutter's and Kotlin Multiplatform's flings
+timed out in XCUITest's queries.
 
 ## What is measured, and how
 
