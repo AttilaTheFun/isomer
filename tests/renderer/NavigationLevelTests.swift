@@ -139,6 +139,7 @@ func checkNavigationLevels(_ mock: MockRenderer) {
     checkLevelAppearances()
     checkLevelModelChanges()
     checkLevelDeepStack()
+    checkLevelDeepStackOnCompose()
     checkLevelsUndeclaredHost()
     checkRegistrationsFollowState()
     Renderer.bind(mock)
@@ -713,4 +714,37 @@ func checkRegistrationsFollowState() {
         chromeStateTitle?.wrappedValue = "Edit"
         settleLevels()
     }
+}
+
+/// On Compose, which keeps the level under the top alone
+/// (`JetpackComposeRenderer.keptNavigationLevels`): six screens pushed, one
+/// level is kept; popping back, the first pop takes it as kept, and every
+/// pop beyond it builds its level, as before.
+@MainActor
+func checkLevelDeepStackOnCompose() {
+    let compose = JetpackComposeRenderer(keepsNavigationLevels: true, send: { _ in })
+    expect(compose.keptNavigationLevels == 1, "compose: keeps one level")
+    Renderer.bind(compose)
+    deepLevelsPath = nil
+    Runtime.shared.installRootView { DeepLevelsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    settleLevels()
+    guard let path = deepLevelsPath else { return expect(false, "compose: the stack's path") }
+    for depth in 1...6 {
+        path.wrappedValue = Array(1...depth)
+        settleLevels()
+    }
+    guard let top = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "compose: the stack") }
+    expect(top.hidden.count == 1 && findTextInTree(top.hidden[0], "Level 5"), "compose: the level under the top alone is kept (\(top.hidden.count))")
+    var keptBack: [Bool] = []
+    for depth in stride(from: 5, through: 0, by: -1) {
+        let hidden = _navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden ?? []
+        path.wrappedValue = depth == 0 ? [] : Array(1...depth)
+        settleLevels()
+        guard let now = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "compose: the stack") }
+        keptBack.append(hidden.contains { $0 === now.top })
+        expect(findTextInTree(now.top, "Level \(depth)"), "compose: level \(depth) shows")
+    }
+    expect(keptBack == [true, false, false, false, false, false],
+           "compose: popping back, level 5 comes back as kept, 4–0 are built (\(keptBack))")
 }

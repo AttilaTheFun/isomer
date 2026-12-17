@@ -34,6 +34,11 @@ package class ComponentSystemRenderer: TreeRenderer {
     /// Read when the renderer is bound.
     package var keepsNavigationLevels = false
 
+    /// How many levels under a stack's top it keeps when it keeps them
+    /// (`TreeRenderer.keptNavigationLevels`): the core's three, unless a
+    /// host's renderer says otherwise.
+    package var keptNavigationLevels: Int { Runtime.keptNavigationLevels }
+
     // Colors resolve against the CURRENT scheme when the tree serializes, but
     // the differ compares unresolved values — so a scheme flip alone looks
     // like "no change". Track the encoded scheme and re-send the full tree
@@ -68,6 +73,10 @@ package final class DOMRenderer: ComponentSystemRenderer {
 package final class JetpackComposeRenderer: ComponentSystemRenderer {
     /// Its lazy list draws a span's rows as placeholder items (FlatTree.kt's RowSpans).
     override package var rendersRowSpans: Bool { true }
+    /// The level under the top alone: each kept level costs the guest its
+    /// built rows (about 5.5 MB for a 1000-row list on a Pixel 3a), and a
+    /// back goes to the level under the top most of the time.
+    override package var keptNavigationLevels: Int { 1 }
 }
 
 /// The real SwiftUI on Apple platforms — the tree consumer for running the
