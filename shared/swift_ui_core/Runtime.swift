@@ -405,6 +405,12 @@ package final class Runtime {
     func recordPathSize(id: String, value: String) {
         let parts = value.split(separator: "x")
         guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w > 0, h > 0 else { return }
+        // Bounded: at the limit, the sizes of shapes no longer in the tree
+        // (their ids no longer registered) go; those on screen keep theirs,
+        // so none of them is drawn a frame late again.
+        if pathSizes[id] == nil, pathSizes.count >= pathCacheLimit {
+            pathSizes = pathSizes.filter { treeHandlers[$0.key] != nil }
+        }
         pathSizes[id] = (CGSize(width: w, height: h), value)
     }
 
