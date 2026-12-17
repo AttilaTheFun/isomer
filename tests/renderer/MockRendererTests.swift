@@ -1215,6 +1215,109 @@ func checkCustomShape(_ mock: MockRenderer) {
     expect(paths.first == "R 0 0 0.5 0.5 R 0.5 0.5 0.5 0.5", "the path is the unit-square outline (got \(paths.first ?? "nil"))")
 }
 
+/// An app's own shape with geometry of its own: corners of a set radius (the
+/// left ones 12, as a segmented progress bar's outer ends). Counts the sizes
+/// its `path(in:)` is asked in other than the unit square's.
+nonisolated(unsafe) var cornerSegmentSizedCalls = 0
+struct CornerSegment: Shape {
+    func path(in rect: SwiftUI.CGRect) -> Path {
+        if rect.width != 1 || rect.height != 1 { cornerSegmentSizedCalls += 1 }
+        let r: SwiftUI.CGFloat = 12
+        var path = Path()
+        path.move(to: SwiftUI.CGPoint(x: rect.minX + r, y: rect.minY))
+        path.addLine(to: SwiftUI.CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: SwiftUI.CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: SwiftUI.CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addArc(center: SwiftUI.CGPoint(x: rect.minX + r, y: rect.maxY - r), radius: r,
+                    startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        path.addLine(to: SwiftUI.CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(center: SwiftUI.CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r,
+                    startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.closeSubpath()
+        return path
+    }
+}
+/// A chevron drawn in fractions of its rect: the same in any size.
+struct ProportionalChevron: Shape {
+    func path(in rect: SwiftUI.CGRect) -> Path {
+        var path = Path()
+        path.move(to: SwiftUI.CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: SwiftUI.CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: SwiftUI.CGPoint(x: rect.minX, y: rect.maxY))
+        return path
+    }
+}
+struct SizedShapeScreen: View {
+    var body: some View {
+        VStack {
+            Text("Submitted").padding(8).frame(maxWidth: .infinity)
+                .background(CornerSegment().fill(Color.blue))
+            ProportionalChevron().stroke(Color.black)
+        }
+    }
+}
+
+/// A shape whose path depends on its size, laid out by the host (in a
+/// `.background`, no `.frame` fixing it): the host is asked its size (a
+/// ".pathsize" id, "pathFor" empty until it answers), and the path comes
+/// back asked in that size, in the unit square, never the 1×1 shape stretched
+/// to the box (corners of 12 in a 1×1 box are wedges ten times the frame).
+/// The same size again asks the app's `path(in:)` nothing; a proportional
+/// shape is asked no size at all.
+@MainActor
+func checkSizedCustomShape(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SizedShapeScreen() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    let encoder = FlatTreeEncoder()
+    func flat() -> IsoFlat_Node? {
+        guard let tree = mock.lastTree else { return nil }
+        var buffer = ByteBuffer(bytes: encoder.encode(root: tree))
+        return getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    }
+    func shapes(_ node: IsoFlat_Node) -> [IsoFlat_Node] {
+        var found: [IsoFlat_Node] = node.kind == .shape ? [node] : []
+        for index in 0..<node.ch.count { found += shapes(node.ch[index]) }
+        return found
+    }
+    func param(_ node: IsoFlat_Node, _ key: String) -> String? { node.params.first(where: { $0.key == key })?.value }
+    guard let before = flat() else { expect(false, "a tree"); return }
+    let found = shapes(before)
+    guard let segment = found.first(where: { param($0, "pathSize") != nil }), let id = param(segment, "pathSize") else {
+        expect(false, "the segment asks the host its size (shapes: \(found.map { $0.params.map(\.key) }))")
+        return
+    }
+    expect(param(segment, "pathFor") == "", "no size yet: pathFor empty (got \(param(segment, "pathFor") ?? "nil"))")
+    expect(found.filter { param($0, "pathSize") != nil }.count == 1, "the proportional chevron is asked no size")
+
+    Runtime.shared.hostViewEvent(id: id, value: "120.0x36.0")
+    var after: IsoFlat_Node?
+    for _ in 0..<3 {
+        Runtime.shared.renderFrame()
+        after = flat()
+    }
+    guard let after, let sized = shapes(after).first(where: { param($0, "pathSize") != nil }) else {
+        expect(false, "the segment after the report"); return
+    }
+    expect(param(sized, "pathFor") == "120.0x36.0", "the path is the one asked in the size reported (got \(param(sized, "pathFor") ?? "nil"))")
+    let path = param(sized, "path") ?? ""
+    let numbers = path.split(separator: " ").compactMap { Double($0) }
+    expect(!numbers.isEmpty && numbers.allSatisfy { $0 >= -0.000001 && $0 <= 1.000001 },
+           "every point is in the unit square, as the shape is in its frame (got \(path))")
+    expect(path.hasPrefix("M 0.1 0 "), "the corner starts 12 of 120 in (got \(path.prefix(24)))")
+
+    // The same size again: the app's path(in:) is asked nothing.
+    let calls = cornerSegmentSizedCalls
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    _ = flat()
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    _ = flat()
+    expect(cornerSegmentSizedCalls == calls, "an unchanged size asks path(in:) nothing (\(cornerSegmentSizedCalls - calls) calls)")
+}
+
 /// `.onOpenURL`: a URL delivered to the runtime reaches the handler a view
 /// registered, and a change it makes is rendered.
 nonisolated(unsafe) var openedURLs: [String] = []
@@ -2973,6 +3076,7 @@ struct Main {
         checkScrollEdgeStyle(mock)
         checkProgressTint(mock)
         checkCustomShape(mock)
+        checkSizedCustomShape(mock)
         checkOpenURL(mock)
         checkLink(mock)
         checkRegistrationReplay(mock)

@@ -987,9 +987,15 @@ private fun strokeOf(style: String, widthPx: Float, density: Float): Stroke {
     return Stroke(width = widthPx, miter = miter, cap = cap, join = join, pathEffect = dashes)
 }
 
-private fun pathShape(text: String): androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.GenericShape { size, _ ->
-    addPath(customPath(text, size.width, size.height))
-}
+private fun pathShape(text: String, pathFor: String? = null, density: Float = 1f): androidx.compose.ui.graphics.Shape =
+    androidx.compose.foundation.shape.GenericShape { size, _ ->
+        if (pathFor == null || pathFor == pathSizeKey(size.width, size.height, density)) addPath(customPath(text, size.width, size.height))
+    }
+
+/** A shape's laid-out size as its host reports it on the ".pathsize" id and
+ *  the core echoes it back as "pathFor": "<w>x<h>" in points, to a tenth. */
+private fun pathSizeKey(widthPx: Float, heightPx: Float, density: Float): String =
+    String.format(java.util.Locale.ROOT, "%.1fx%.1f", widthPx / density, heightPx / density)
 
 /** An app's own shape's path (the `path` param: M/L/Z/R/Q/E in the unit
  *  square), scaled to `w`×`h`: open where the app left it open. (A
@@ -1420,9 +1426,29 @@ fun IsoNode(
                 return
             }
             val custom = j.params.str("path") ?: ""
+            // An app's own shape whose path depends on its size: report the
+            // size Compose lays it out at (the ".pathsize" id) and draw the
+            // path only once it comes back asked in that size ("pathFor"),
+            // not the unit square's stretched to the box.
+            val pathSizeID = j.params.str("pathSize") ?: ""
+            val density = LocalDensity.current.density
+            val pathFor = if (pathSizeID.isEmpty()) null else j.params.str("pathFor") ?: ""
+            var shapeModifier = m
+            if (pathSizeID.isNotEmpty()) {
+                val lastSent = remember(pathSizeID) { arrayOf("") }
+                shapeModifier = shapeModifier.onSizeChanged { size ->
+                    if (size.width > 0 && size.height > 0) {
+                        val value = pathSizeKey(size.width.toFloat(), size.height.toFloat(), density)
+                        if (lastSent[0] != value) {
+                            lastSent[0] = value
+                            events.send(pathSizeID, value)
+                        }
+                    }
+                }
+            }
             val shape = when {
                 // An app's own shape: its path in the unit square, scaled to the box.
-                custom.isNotEmpty() -> pathShape(custom)
+                custom.isNotEmpty() -> pathShape(custom, pathFor, density)
                 j.shape == "circle" -> CircleShape
                 j.shape == "capsule" -> RoundedCornerShape(50)
                 else -> RoundedCornerShape(j.radius.orElse(0.0).dp)
@@ -1432,12 +1458,12 @@ fun IsoNode(
             val gradient = j.gradient
             val tint = (gradientBrush(j) as? androidx.compose.ui.graphics.SolidColor)?.value
             if (gradient.contains("\"material\"") && tint != null) {
-                MaterialSurface(shape, tint, modifier = m) {
+                MaterialSurface(shape, tint, modifier = shapeModifier) {
                     for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, bw, bh) }
                 }
                 return
             }
-            var box = m
+            var box = shapeModifier
             colorOf(j, "fill")?.let { box = box.background(it, shape) }
             gradientBrush(j)?.let { brush -> box = box.background(brush, shape) }
             // `.stroke`: the outline along the shape's edge, half each side
@@ -1449,7 +1475,11 @@ fun IsoNode(
                 box = box.drawBehind {
                     val stroke = strokeOf(j.params.str("strokeStyle") ?: "", width.dp.toPx(), density)
                     // An app's own path as it drew it, open or closed.
-                    if (custom.isNotEmpty()) drawPath(customPath(custom, size.width, size.height), color, style = stroke)
+                    if (custom.isNotEmpty()) {
+                        if (pathFor == null || pathFor == pathSizeKey(size.width, size.height, density)) {
+                            drawPath(customPath(custom, size.width, size.height), color, style = stroke)
+                        }
+                    }
                     else drawOutline(shape.createOutline(size, layoutDirection, this), color, style = stroke)
                 }
             }
