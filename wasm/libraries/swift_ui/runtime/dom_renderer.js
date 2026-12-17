@@ -3610,6 +3610,23 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }, (a, b) => a.n === b.n && a.axis === b.axis && a.listStyle === b.listStyle
     && a.separators === b.separators && a.minRow === b.minRow && a.sidebar === b.sidebar);
 
+  // A span of a lazy list's rows off screen (params "spanKeys", "spanPrefix",
+  // "spanSuffix": FlatTreeEncoder.rowSpanParams): the placeholder cell of
+  // each row it stands for, as a placeholder row alone is drawn (ListCell),
+  // keyed and sized by the row's identity. One node in the tree, as the
+  // patch has it; behind a memo, so a span the patch left alone is skipped.
+  const RowSpan = R.memo(function RowSpan({ n }) {
+    const p = n.params || {};
+    const prefix = p.spanPrefix || "", suffix = p.spanSuffix || "";
+    return p.spanKeys.split("\u001e").map((middle) => {
+      const key = prefix + middle + suffix;
+      return h("div", {
+        key, "data-iso-cell": "1", "data-iso-key": key,
+        style: { height: rowHeights.get(key) || 60, flex: "0 0 auto", alignSelf: "stretch" },
+      });
+    });
+  }, (a, b) => a.n === b.n);
+
   // Inside a List or Form row (not the sidebar's): at regular width a
   // button of the automatic style there is the Mac's push button.
   let inListCell = false;
@@ -4005,6 +4022,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // A list row renders behind a memo: a patch that leaves the row's
         // node alone (the flat tree keeps its object) skips it entirely, as
         // a collection view leaves its unchanged cells alone.
+        if (c.params && c.params.spanKeys != null) return h(RowSpan, { key: childKey, n: c });
         if (c.params && c.params.cell) {
           return h(ListCell, {
             key: childKey, n: c, axis: childAxis, listStyle: currentListStyle,

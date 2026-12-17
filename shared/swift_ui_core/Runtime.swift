@@ -359,6 +359,9 @@ package final class Runtime {
     /// is, so that binding one root's renderer neither changes what another
     /// root's trees are built for nor hides a change from it.
     var hostRendersNavigation = true
+    /// Whether this root's renderer takes a lazy List's rows off screen as
+    /// spans (`Renderer.hostRendersRowSpans`).
+    var hostRendersRowSpans = false
     /// The presentations with an `onDismiss` showing when last built (`_presentationsShown`).
     var presentationsShown = Set<String>()
     /// The root's own edit mode (`_WindowEditMode.shared`), made when first asked for.
@@ -1285,6 +1288,10 @@ package final class Runtime {
     /// replaced wholesale (another conversation in the same pane): the
     /// window follows that row, and starts afresh when it is gone.
     var listRowPaths: [String: [String]] = [:]
+    /// The lists two of whose rows share a place (`ForEach` ids repeated):
+    /// their rows off screen go one by one, never as spans, whose rows a
+    /// host keys on their places alone.
+    var listsWithRepeatedRows: Set<String> = []
     var listVisibleAnchor: [String: String] = [:]
     public internal(set) var listEpochs: [String: Int] = [:]
     var multiRowViewPaths: Set<String> = []

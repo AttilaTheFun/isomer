@@ -266,17 +266,43 @@ extension List: _PrimitiveView {
         if window != nil { Runtime.shared.keepStateOfRows(of: ctx.path) }
         var rows: [(node: RenderNode, tag: AnyHashable?, isHeader: Bool, path: String)] = []
         rows.reserveCapacity(slots.count)
+        // Off screen: last frame's placeholder cell when it had one (nothing
+        // to make), else a new placeholder.
+        func placeholder(_ slot: _RowSlot) {
+            if !slot.isHeader, let cached = Runtime.shared.listCells[slot.ctx.path], cached.placeholder,
+               cached.hidesSeparator == !slot.ctx.env.listRowSeparators {
+                rows.append((cached.cell, nil, false, slot.ctx.path))
+            } else {
+                rows.append((slot.placeholder(), nil, slot.isHeader, slot.ctx.path))
+            }
+        }
+        // A host that takes spans: the rows off screen between those built
+        // (and the section headers and footers, always cells of their own)
+        // go as a few spans, not a placeholder each.
+        let spans = window != nil && Renderer.hostRendersRowSpans && !Runtime.shared.listsWithRepeatedRows.contains(ctx.path)
+        var run: [_RowSlot] = []
+        func flushRun() {
+            guard !run.isEmpty else { return }
+            for chunk in _rowSpanChunks(run) {
+                if chunk.count == 1 {
+                    placeholder(run[chunk.lowerBound])
+                } else {
+                    let span = _rowSpanCell(run[chunk])
+                    rows.append((span.cell, nil, false, span.key))
+                }
+            }
+            run.removeAll(keepingCapacity: true)
+        }
         for (index, slot) in slots.enumerated() {
             if let window, !window.contains(index) {
-                // Off screen: last frame's placeholder cell when it had one
-                // (nothing to make), else a new placeholder.
-                if !slot.isHeader, let cached = Runtime.shared.listCells[slot.ctx.path], cached.placeholder,
-                   cached.hidesSeparator == !slot.ctx.env.listRowSeparators {
-                    rows.append((cached.cell, nil, false, slot.ctx.path))
-                } else {
-                    rows.append((slot.placeholder(), nil, slot.isHeader, slot.ctx.path))
+                if spans, slot.spannable {
+                    run.append(slot)
+                    continue
                 }
+                flushRun()
+                placeholder(slot)
             } else {
+                flushRun()
                 let before = rows.count
                 slot.build(into: &rows)
                 // Where a row's `.id` is, for scroll requests to build it
@@ -288,6 +314,7 @@ extension List: _PrimitiveView {
                 }
             }
         }
+        flushRun()
         // Rows that all hide their separators (`.listRowSeparator(.hidden)`
         // on the rows, as SwiftUI allows) make a list without lines.
         let bodyRows = rows.filter { !$0.isHeader }
@@ -299,6 +326,11 @@ extension List: _PrimitiveView {
         column.expandsWidth = true
 
         for (index, row) in rows.enumerated() {
+            // A span of rows off screen: the cell as made (or kept) above.
+            if row.node.rowSpan != nil {
+                column.children.append(row.node)
+                continue
+            }
             if row.isHeader, row.path.hasSuffix("/" + _sectionFooterComponent) {
                 // A section's footer: under its group, in line with its rows.
                 let footer = RenderNode.box(child: row.node)
@@ -447,6 +479,13 @@ struct _RowSlot {
         }
     }
 
+    /// Whether the row may go in a span while it is off screen: a row (not
+    /// a section's header or footer) with no view behind it, whose place
+    /// can be written in a span's list of places.
+    var spannable: Bool {
+        !isHeader && ctx.env.listRowBackgroundView == nil && !ctx.path.utf8.contains(_rowSpanSeparator)
+    }
+
     /// What stands in for the row while it is off screen: an empty cell
     /// with the row's identity (hosts give it the row's last height).
     @MainActor
@@ -527,6 +566,99 @@ struct _RowSlot {
             }
         }
     }
+}
+
+/// What separates the rows' keys in a span's "spanKeys" (U+001E, which no
+/// row's place holds: those that do go as placeholders of their own).
+let _rowSpanSeparator = UInt8(0x1E)
+
+/// The longest span: a span is sent again whole when one of its rows is
+/// built or goes, so it stays short enough for that to be cheap.
+private let _rowSpanLimit = 256
+
+/// What a row off screen looks like in a span: its cell's row chrome from
+/// its environment (a placeholder's has nothing else).
+private struct _RowSpanLook: Equatable {
+    let hidesSeparator: Bool
+    let insets: EdgeInsets?
+    let background: Color?
+
+    init(_ env: EnvironmentValues) {
+        hidesSeparator = !env.listRowSeparators
+        insets = env.listRowInsets
+        background = env.listRowBackground
+    }
+}
+
+/// Where a run of rows off screen is cut into spans (ranges of `run`): where
+/// a row looks different from the one before, at the longest span, and
+/// before each row whose place hashes to a cut (one in 32 on average). The
+/// cuts follow the rows, not where the run starts: as the rows built around
+/// a run move (the reader scrolls), or rows come and go elsewhere, every
+/// span but the one at each edge keeps its rows, and the patch sends only
+/// those that changed.
+@MainActor
+func _rowSpanChunks(_ run: [_RowSlot]) -> [Range<Int>] {
+    var chunks: [Range<Int>] = []
+    var start = 0
+    var look = _RowSpanLook(run[0].ctx.env)
+    for index in 1..<max(1, run.count) {
+        let next = _RowSpanLook(run[index].ctx.env)
+        if next != look || index - start >= _rowSpanLimit || _rowSpanCutsBefore(run[index].ctx.path) {
+            chunks.append(start..<index)
+            start = index
+            look = next
+        }
+    }
+    chunks.append(start..<run.count)
+    return chunks
+}
+
+/// Whether a span is cut before the row at `path`: an FNV-1a hash of its
+/// last component (its `ForEach` id, most often), one in 32.
+func _rowSpanCutsBefore(_ path: String) -> Bool {
+    var path = path
+    return path.withUTF8 { bytes -> Bool in
+        var start = bytes.count
+        while start > 0, bytes[start - 1] != UInt8(ascii: "/") { start -= 1 }
+        var hash: UInt32 = 0x811c_9dc5
+        for index in start..<bytes.count {
+            hash ^= UInt32(bytes[index])
+            hash = hash &* 0x0100_0193
+        }
+        return hash & 31 == 0
+    }
+}
+
+/// The cell for a span of rows off screen (more than one): last frame's
+/// when it had the same rows and looks the same, else a new one. Keyed by
+/// its first row's place, apart from that row's own cell.
+@MainActor
+func _rowSpanCell(_ slots: ArraySlice<_RowSlot>) -> (cell: RenderNode, key: String) {
+    let paths = slots.map(\.ctx.path)
+    let key = paths[0] + "~span"
+    let look = _RowSpanLook(slots[slots.startIndex].ctx.env)
+    if let cached = Runtime.shared.listCells[key], cached.spanPaths == paths, cached.hidesSeparator == look.hidesSeparator,
+       cached.cell.listRowInsets == look.insets, cached.cell.listRowBackground == look.background {
+        Runtime.shared.listCellsTouched.insert(key)
+        return (cached.cell, key)
+    }
+    let cell = RenderNode(kind: .box)
+    cell.isRowPlaceholder = true
+    cell.rowSpan = paths
+    cell.buildPath = key
+    cell.isReusedSubtreeRoot = true
+    cell.listCell = "row"
+    cell.hidesRowSeparator = look.hidesSeparator
+    cell.listRowInsets = look.insets
+    cell.listRowBackground = look.background
+    cell.expandsWidth = true
+    cell.alignment = .leading
+    Runtime.shared.listCells[key] = _ListCell(
+        content: nil, placeholder: true, selectable: false, selected: false,
+        hidesSeparator: look.hidesSeparator, cell: cell, spanPaths: paths)
+    Runtime.shared.listCellsTouched.insert(key)
+    return (cell, key)
 }
 
 /// Finds a List's rows in its content without building them, pulling each

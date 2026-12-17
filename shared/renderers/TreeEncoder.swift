@@ -1181,6 +1181,9 @@ package final class FlatTreeEncoder {
         // V8's stack in a page's first frames (before the optimizing tier
         // took over): a story opened by link at launch did (isomer#56).
         describe(node, into: &out, scrollTargets: scrollTargets, handle: handle)
+        // A span of List rows off screen: each row's key, as its own cell
+        // would have had it (its place, "~cell", from the same anchor).
+        if let rows = node.rowSpan { out.params = (out.params ?? []) + Self.rowSpanParams(rows, anchor: anchor) }
         // The view a driver is about to use: a scroll target its scroll
         // brings into sight (Runtime.reveal).
         if let reveal = Runtime.shared.revealHandle, handleCache == reveal {
@@ -2088,6 +2091,52 @@ package final class FlatTreeEncoder {
             out.append(flat)
         }
         return out
+    }
+
+    /// A row span's params: "spanKeys", its rows' keys (each "<place>~cell",
+    /// relative to `anchor` as `flattenChildren` writes a cell's key) less
+    /// what they all start and end with, separated by U+001E; and that
+    /// start and end, "spanPrefix" and "spanSuffix", where not empty. A host
+    /// draws a placeholder row for each, keyed `prefix + key + suffix`.
+    static func rowSpanParams(_ rows: [String], anchor: String?) -> [(String, String)] {
+        let keys = rows.map { path -> String in
+            let cell = path + "~cell"
+            guard let anchor, _byteAfterPrefix(cell, anchor) == UInt8(ascii: "/") else { return cell }
+            return String(decoding: cell.utf8.dropFirst(anchor.utf8.count + 1), as: UTF8.self)
+        }
+        // What every key starts and ends with, in bytes (the separator and
+        // the keys' own bytes stay whole: a cut inside a character would
+        // not decode; ASCII bytes only, so it never is).
+        let first = Array(keys[0].utf8)
+        var prefix = first.count
+        var suffix = first.count
+        for key in keys.dropFirst() {
+            let bytes = Array(key.utf8)
+            var p = 0
+            while p < min(prefix, bytes.count), bytes[p] == first[p] { p += 1 }
+            prefix = p
+            var q = 0
+            while q < min(suffix, bytes.count), bytes[bytes.count - 1 - q] == first[first.count - 1 - q] { q += 1 }
+            suffix = q
+        }
+        while prefix > 0, first[prefix - 1] >= 0x80 { prefix -= 1 }
+        while suffix > 0, first[first.count - suffix] >= 0x80 { suffix -= 1 }
+        // A key never loses all of itself to both (one key wholly the
+        // other's start and end).
+        let shortest = keys.map(\.utf8.count).min() ?? 0
+        if prefix + suffix > shortest { suffix = max(0, shortest - prefix) }
+        var joined: [UInt8] = []
+        joined.reserveCapacity(keys.count * 8)
+        for (index, key) in keys.enumerated() {
+            if index > 0 { joined.append(_rowSpanSeparator) }
+            let bytes = key.utf8
+            joined.append(contentsOf: bytes.dropFirst(prefix).dropLast(suffix))
+        }
+        var params: [(String, String)] = [("spanKeys", String(decoding: joined, as: UTF8.self))]
+        let firstKey = keys[0].utf8
+        if prefix > 0 { params.append(("spanPrefix", String(decoding: firstKey.prefix(prefix), as: UTF8.self))) }
+        if suffix > 0 { params.append(("spanSuffix", String(decoding: firstKey.suffix(suffix), as: UTF8.self))) }
+        return params
     }
 
     /// "n" and a base-36 FNV-1a hash of the identity: short, stable across

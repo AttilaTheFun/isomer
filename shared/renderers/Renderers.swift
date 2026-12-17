@@ -20,6 +20,10 @@ package class ComponentSystemRenderer: TreeRenderer {
         encoder.handlePrefix = handlePrefix
     }
 
+    /// Whether this host expands row spans (`TreeRenderer.rendersRowSpans`):
+    /// the hosts whose lists do say so.
+    package var rendersRowSpans: Bool { false }
+
     // Colors resolve against the CURRENT scheme when the tree serializes, but
     // the differ compares unresolved values — so a scheme flip alone looks
     // like "no change". Track the encoded scheme and re-send the full tree
@@ -45,10 +49,16 @@ package class ComponentSystemRenderer: TreeRenderer {
 }
 
 /// DOM components on the web (React's kind, run by Isomer's DOM core: runtime/dom_core.js).
-package final class DOMRenderer: ComponentSystemRenderer {}
+package final class DOMRenderer: ComponentSystemRenderer {
+    /// Its lazy list draws a span's rows as placeholder cells (dom_renderer.js).
+    override package var rendersRowSpans: Bool { true }
+}
 
 /// Jetpack Compose composables on Android.
-package final class JetpackComposeRenderer: ComponentSystemRenderer {}
+package final class JetpackComposeRenderer: ComponentSystemRenderer {
+    /// Its lazy list draws a span's rows as placeholder items (FlatTree.kt's RowSpans).
+    override package var rendersRowSpans: Bool { true }
+}
 
 /// The real SwiftUI on Apple platforms — the tree consumer for running the
 /// wasm-compiled runtime under an embedded interpreter (see the hot-reload

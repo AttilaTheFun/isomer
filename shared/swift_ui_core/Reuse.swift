@@ -375,6 +375,7 @@ extension Runtime {
         listBuiltRows = [:]
         listRowCounts = [:]
         listRowPaths = [:]
+        listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
         listCells = [:]
@@ -744,6 +745,8 @@ struct _ListCell {
     let selected: Bool
     let hidesSeparator: Bool
     let cell: RenderNode
+    /// A span's rows (its cell's `rowSpan`), by their places.
+    var spanPaths: [String]? = nil
 }
 
 extension Runtime {
@@ -844,7 +847,16 @@ extension Runtime {
             if let old = listRowPaths[list] {
                 for path in old { listRowIndex[path] = nil }
             }
-            for (index, path) in rowPaths.enumerated() { listRowIndex[path] = (list, index) }
+            var repeated = false
+            for (index, path) in rowPaths.enumerated() {
+                // (An earlier row of these at the same place; not an entry
+                // left from before the build cache was reset.)
+                if let earlier = listRowIndex.updateValue((list, index), forKey: path), earlier.list == list,
+                   earlier.index < index, rowPaths[earlier.index] == path {
+                    repeated = true
+                }
+            }
+            if repeated { listsWithRepeatedRows.insert(list) } else { listsWithRepeatedRows.remove(list) }
             appearanceRowPaths.removeAll(keepingCapacity: true)
         }
         listRowPaths[list] = rowPaths
