@@ -70,6 +70,18 @@ func patchNamesHiddenLevels(_ bytes: [UInt8]) -> Bool {
     return false
 }
 
+/// Whether any node a patch sends has the text.
+func patchSendsText(_ bytes: [UInt8], _ text: String) -> Bool {
+    var buffer = ByteBuffer(bytes: bytes)
+    let patch = getRoot(byteBuffer: &buffer) as IsoFlat_Patch
+    for index in 0..<patch.ops.count {
+        let op = patch.ops[index]
+        if let node = op.node, findText(node, text) { return true }
+        for i in 0..<op.inserts.count where findText(op.inserts[i], text) { return true }
+    }
+    return false
+}
+
 /// Whether a patch only moves and re-describes nodes: no node sent whole.
 func patchOnlyMoves(_ bytes: [UInt8]) -> Bool {
     var buffer = ByteBuffer(bytes: bytes)
@@ -173,6 +185,7 @@ func checkLevelKeptAcrossPop() {
     settleLevels()
     for bytes in sent.all[count...] { _ = applySpanPatch(bytes, into: &root) }
     let pushBytes = sent.all[count...].reduce(0) { $0 + $1.count }
+    expect(!sent.all[count...].contains { patchSendsText($0, "Contact 305") }, "levels: the push sends nothing of the root again")
     guard let pushed = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "levels: pushed stack") }
     expect(pushed.hidden.count == 1 && pushed.hidden[0] === level0, "levels: the root is kept hidden under the pushed screen, the same node")
     expect(pushed.params["hiddenLevels"] == "1" && pushed.params["hiddenKeys"] == "root",
@@ -189,6 +202,7 @@ func checkLevelKeptAcrossPop() {
     path.wrappedValue = []
     settleLevels()
     let popPatches = Array(sent.all[count...])
+    expect(!popPatches.contains { patchSendsText($0, "Contact 305") }, "levels: the pop sends nothing of the root again")
     for bytes in popPatches { _ = applySpanPatch(bytes, into: &root) }
     guard let popped = _navigationStackLevels(in: Runtime.shared.retainedTree!),
           let rowsAfter = spanListColumn(Runtime.shared.retainedTree!).map(drawnRows) else {

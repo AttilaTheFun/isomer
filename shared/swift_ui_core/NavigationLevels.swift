@@ -115,6 +115,10 @@ extension Runtime {
     /// Frame end of a whole build: the levels it hid are the frame's. A
     /// text field going hidden is no longer the one focused.
     func commitHiddenNavigationLevels() {
+        // The levels of the stacks the frame no longer reached go with them.
+        if keptNavigationLevelsByStack.keys.contains(where: { !keptNavigationStacksTouched.contains($0) }) {
+            keptNavigationLevelsByStack = keptNavigationLevelsByStack.filter { keptNavigationStacksTouched.contains($0.key) }
+        }
         guard hiddenNavigationLevelPaths != hiddenNavigationLevelPathsBuilding else { return }
         hiddenNavigationLevelPaths = hiddenNavigationLevelPathsBuilding
         if let focused = focusedFieldPath, isInHiddenNavigationLevel(focused) {
@@ -253,6 +257,9 @@ extension Runtime {
         forwardStateOwners(owners)
         handOnNavigationLevelEffects(effects, hidden: hidden)
         let retainable = buildVolatility == volatility && dependencies != nil && !effects.contains(where: \.container)
+        // The same node comes back while it is kept: an encoder keeps its
+        // flattening, and a push or a pop moves it whole.
+        if retainable { node.isReusedSubtreeRoot = true }
         if hidden { navigationLevelsBuiltHidden &+= 1 }
         return _KeptNavigationLevel(
             key: key, path: path, node: node, effects: effects, inner: inner, owners: owners,
@@ -313,6 +320,7 @@ extension Runtime {
         let bindingReads = _bindingReadKeys.count
         let reads = stateReadStack.last?.count
         let kept = keptStatePrefixes, keptLists = keptStateLists
+        let wanted = needsRender, dirty = dirtyStateKeys
         subtreeReuseEnabled = false
         verifyingNavigationLevel = true
         buildCacheInnerStack.append([])
@@ -348,6 +356,8 @@ extension Runtime {
         }
         keptStatePrefixes = kept
         keptStateLists = keptLists
+        needsRender = wanted
+        dirtyStateKeys = dirty
         let expected = _describeTree(fresh)
         let found = _describeTree(level.node)
         guard expected != found else { return }
@@ -443,14 +453,18 @@ extension NavigationStack {
         }
         // The levels hidden this frame, again when a view around the stack
         // is reused.
-        let hiddenPaths = paths
-        runtime.registerFrameEffect(local: true) { Runtime.shared.hiddenNavigationLevelPathsBuilding.formUnion(hiddenPaths) }
+        let hiddenPaths = paths, stackKey = nav.levelsKey
+        runtime.registerFrameEffect(local: true) {
+            Runtime.shared.hiddenNavigationLevelPathsBuilding.formUnion(hiddenPaths)
+            Runtime.shared.keptNavigationStacksTouched.insert(stackKey)
+        }
         return (nodes, hiddenKeys)
     }
 
     /// The view at level `index`: the root, or the screen pushed there.
     func levelView(_ nav: NavigationState, _ index: Int) -> any View {
-        index == 0 ? content : nav.stack[index - 1].makeView()
+        if index == 0 { return content }
+        return nav.stack[index - 1].makeView()
     }
 }
 

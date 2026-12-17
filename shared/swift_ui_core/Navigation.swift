@@ -112,10 +112,22 @@ final class NavigationState {
     /// it: its root's Back, the bar's and the system's (set each build).
     var splitBack: (() -> Void)?
     /// On a host that keeps navigation levels (NavigationLevels.swift): each
-    /// level's last build, by its key; the keys of those hidden under the
-    /// top in the last build, in depth order; and the places registered for
-    /// them (`Runtime.navigationLevelRefs`).
-    var keptLevels: [String: _KeptNavigationLevel] = [:]
+    /// level's last build, by its key (held by the runtime, which lets them
+    /// go with the stack: what they registered holds this state); the keys
+    /// of those hidden under the top in the last build, in depth order; and
+    /// the places registered for them (`Runtime.navigationLevelRefs`).
+    var keptLevels: [String: _KeptNavigationLevel] {
+        get { Runtime.shared.keptNavigationLevelsByStack[levelsKey] ?? [:] }
+        set { Runtime.shared.keptNavigationLevelsByStack[levelsKey] = newValue.isEmpty ? nil : newValue }
+    }
+    /// What its levels are kept under: this state's own (a stack made again
+    /// at the same place keeps none of the last one's).
+    let levelsKey = "stack\(NavigationState.nextInstance())"
+    nonisolated(unsafe) private static var instances = 0
+    private static func nextInstance() -> Int {
+        instances &+= 1
+        return instances
+    }
     var hiddenLevelKeys: [String] = []
     var levelPaths: Set<String> = []
     /// The state its bound path read as it was followed this build: a push
@@ -1728,7 +1740,7 @@ extension _NavigationDestinationView: _InternalPrimitiveView {
         // shown. A level kept hidden under it registers none.
         if let nav = ctx.navigation {
             let type = type, make = make
-            Runtime.shared.registerFrameEffect(chrome: true, local: true) { nav.destinations[type] = make }
+            Runtime.shared.registerFrameEffect(chrome: true, local: true) { [weak nav] in nav?.destinations[type] = make }
         }
         var sub = ctx.descend("navdestination")
         return buildNode(view: child, ctx: &sub)

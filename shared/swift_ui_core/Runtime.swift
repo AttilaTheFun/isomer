@@ -377,6 +377,10 @@ package final class Runtime {
     var reconciledHiddenNavigationLevelPaths: Set<String> = []
     /// The levels kept, by place (a view built again alone in one updates it).
     var navigationLevelRefs: [String: _KeptNavigationLevelRef] = [:]
+    /// The levels kept, by stack (its storage key) and level key; and the
+    /// stacks a whole frame reached, whose levels stay (the others' go).
+    var keptNavigationLevelsByStack: [String: [String: _KeptNavigationLevel]] = [:]
+    var keptNavigationStacksTouched: Set<String> = []
     /// Moved on when the caches are reset: every level kept before is built again.
     var navigationLevelsEpoch = 0
     /// The frame being built whole was asked for whole (`setNeedsRender`).
@@ -1096,6 +1100,7 @@ package final class Runtime {
         wholeFrameRequested = false
         buildingWholeFrame = true
         hiddenNavigationLevelPathsBuilding = []
+        keptNavigationStacksTouched = []
         defer { buildingWholeFrame = false }
         // Per-build registrations reset so they don't accumulate.
         pendingPresentations = []
