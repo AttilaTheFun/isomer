@@ -55,6 +55,12 @@ package protocol TreeRenderer: AnyObject {
     /// instead — they have no platform components to map to. This is an
     /// intrinsic property of the renderer, not host configuration.
     var semanticNavigation: Bool { get }
+
+    /// Whether a lazy List's rows off screen may go as spans: a run of them
+    /// as one cell carrying each row's identity (`RenderNode.rowSpan`,
+    /// params "spanKeys"), which the host expands into its own placeholder
+    /// rows. A host that reads only single placeholder cells returns false.
+    var rendersRowSpans: Bool { get }
 }
 
 package extension TreeRenderer {
@@ -65,6 +71,9 @@ package extension TreeRenderer {
     /// Component systems map semantic navigation to their platform's idiom;
     /// only the self-drawing renderers override this.
     var semanticNavigation: Bool { true }
+
+    /// Hosts expand row spans only where they say they do.
+    var rendersRowSpans: Bool { false }
 }
 
 /// The initial binding: renders nothing and logs once, so a missing
@@ -103,6 +112,13 @@ package enum Renderer {
         set { Runtime.shared.hostRendersNavigation = newValue }
     }
 
+    /// Derived from the bound renderer (`TreeRenderer.rendersRowSpans`): a
+    /// lazy List's rows off screen go as spans. The current root's.
+    public private(set) static var hostRendersRowSpans: Bool {
+        get { Runtime.shared.hostRendersRowSpans }
+        set { Runtime.shared.hostRendersRowSpans = newValue }
+    }
+
     /// How the bound renderer is integrated. Defaults to `.app` (a full
     /// window/canvas); the embedded-adoption path (`Runtime.installRootView`)
     /// sets `.embedded`. `Runtime.start` rejects a renderer that doesn't
@@ -122,6 +138,10 @@ package enum Renderer {
         // reuse, were built for the one before (Runtime.forgetTreeIfRendererChanged).
         if semantic != hostRendersNavigation { navigationChanged = true }
         hostRendersNavigation = semantic
+        // (Lists' cells, spans or single placeholders, kept for the one before.)
+        let spans = semantic && renderer.rendersRowSpans
+        if spans != hostRendersRowSpans { navigationChanged = true }
+        hostRendersRowSpans = spans
     }
 
     /// Set by `bind` when the navigation the trees are built for changed;

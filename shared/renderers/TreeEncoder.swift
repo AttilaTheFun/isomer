@@ -1181,6 +1181,9 @@ package final class FlatTreeEncoder {
         // V8's stack in a page's first frames (before the optimizing tier
         // took over): a story opened by link at launch did (isomer#56).
         describe(node, into: &out, scrollTargets: scrollTargets, handle: handle)
+        // A span of List rows off screen: each row's key, as its own cell
+        // would have had it (its place, "~cell", from the same anchor).
+        if let rows = node.rowSpan { out.params = (out.params ?? []) + Self.rowSpanParams(rows, anchor: anchor) }
         // The view a driver is about to use: a scroll target its scroll
         // brings into sight (Runtime.reveal).
         if let reveal = Runtime.shared.revealHandle, handleCache == reveal {
@@ -2088,6 +2091,77 @@ package final class FlatTreeEncoder {
             out.append(flat)
         }
         return out
+    }
+
+    /// A row span's params: "spanKeys", its rows' keys (each "<place>~cell",
+    /// relative to `anchor` as `flattenChildren` writes a cell's key) less
+    /// what they all start and end with, separated by U+001E; and that
+    /// start and end, "spanPrefix" and "spanSuffix", where not empty. A host
+    /// draws a placeholder row for each, keyed `prefix + key + suffix`.
+    static func rowSpanParams(_ rows: [String], anchor: String?) -> [(String, String)] {
+        // Each key read in place, from its place's bytes and the cell's
+        // "~cell" after them: a span's thousand rows made a thousand keys,
+        // and the bytes of each, as their span was flattened (a pop back to
+        // a long list flattens every span).
+        let cell = Array("~cell".utf8)
+        let anchorCount = anchor.map { $0.utf8.count + 1 } ?? 0
+        /// Where a row's key starts in its place's bytes: past the anchor
+        /// and its "/", where the place runs through it.
+        func start(_ path: String) -> Int {
+            guard let anchor, _byteAfterPrefix(path, anchor) == UInt8(ascii: "/") else { return 0 }
+            return anchorCount
+        }
+        @inline(__always) func byte(_ bytes: UnsafeBufferPointer<UInt8>, _ from: Int, _ index: Int) -> UInt8 {
+            let tail = bytes.count - from
+            return index < tail ? bytes[from + index] : cell[index - tail]
+        }
+        // The first key, and what every key starts and ends with, in bytes
+        // (the separator and the keys' own characters stay whole: a cut is
+        // only ever after an ASCII byte, so a middle always decodes).
+        var firstPath = rows[0]
+        let firstStart = start(firstPath)
+        let first: [UInt8] = firstPath.withUTF8 { bytes in (firstStart..<bytes.count).map { bytes[$0] } + cell }
+        var prefix = first.count
+        var suffix = first.count
+        var shortest = first.count
+        for path in rows.dropFirst() {
+            var path = path
+            let from = start(path)
+            path.withUTF8 { bytes in
+                let count = bytes.count - from + cell.count
+                shortest = min(shortest, count)
+                var p = 0
+                while p < min(prefix, count), byte(bytes, from, p) == first[p] { p += 1 }
+                prefix = p
+                var q = 0
+                while q < min(suffix, count), byte(bytes, from, count - 1 - q) == first[first.count - 1 - q] { q += 1 }
+                suffix = q
+            }
+        }
+        while prefix > 0, first[prefix - 1] >= 0x80 { prefix -= 1 }
+        while suffix > 0, first[first.count - suffix] >= 0x80 { suffix -= 1 }
+        // A key never loses all of itself to both (one key wholly the
+        // other's start and end).
+        if prefix + suffix > shortest { suffix = max(0, shortest - prefix) }
+        var joined: [UInt8] = []
+        joined.reserveCapacity(rows.count * 6)
+        for (index, path) in rows.enumerated() {
+            if index > 0 { joined.append(_rowSpanSeparator) }
+            var path = path
+            let from = index == 0 ? firstStart : start(path)
+            path.withUTF8 { bytes in
+                let count = bytes.count - from + cell.count
+                var at = prefix
+                while at < count - suffix {
+                    joined.append(byte(bytes, from, at))
+                    at += 1
+                }
+            }
+        }
+        var params: [(String, String)] = [("spanKeys", String(decoding: joined, as: UTF8.self))]
+        if prefix > 0 { params.append(("spanPrefix", String(decoding: first[..<prefix], as: UTF8.self))) }
+        if suffix > 0 { params.append(("spanSuffix", String(decoding: first[(first.count - suffix)...], as: UTF8.self))) }
+        return params
     }
 
     /// "n" and a base-36 FNV-1a hash of the identity: short, stable across

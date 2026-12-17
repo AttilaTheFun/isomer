@@ -3135,6 +3135,7 @@ struct Main {
         checkWholeFrameReasons(mock)
         checkOpenURLAfterPartialFrames()
         checkIDsInPaths()
+        checkListRowSpans(mock)
 
         // Row actions: the tagged row is a tap target and carries its menu.
         Runtime.shared.installRootView { RowScreen() }

@@ -10,6 +10,10 @@ import IsomerSwiftUI
 final class MockRenderer: TreeRenderer {
     private(set) var renderCount = 0
     private(set) var lastTree: RenderNode?
+    /// Whether it takes a lazy List's rows off screen as spans, as the
+    /// Compose and web hosts do (read when bound).
+    var rowSpans = false
+    var rendersRowSpans: Bool { rowSpans }
 
     func render(tree: RenderNode) {
         renderCount += 1
