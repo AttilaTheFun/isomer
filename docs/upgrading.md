@@ -317,3 +317,18 @@ own changes, and this page gathers them.
   Observable, so the views that draw Isomer's tree on Apple's platforms (wasm
   views and pages, the remote head) do too. The Isomer module doesn't depend
   on them.
+
+## From 0.70 to 0.71
+
+- **Isomer's Swift SDKs isomer-6.4.2.9:** move `swift.android_sdk` and every
+  `swift.wasm_sdk` to their new URLs and sha256 (README, "Isomer's Swift
+  SDKs").
+- **`Locale.current` on Android and the web follows the device.** It was
+  always `en_001` (day first), whatever the device's setting. It now comes
+  from the device's languages (Android) or the browser's
+  (`navigator.languages`), which the hosts pass as POSIX's `LANG` and GNU's
+  `LANGUAGE`. A date or number formatted for the current locale changes
+  accordingly: an en-US device shows `12/31/1969` where it showed
+  `31/12/1969`. Code or tests that relied on en_001 there should pass a
+  `Locale` explicitly. On Linux, a program run with `LANG` set now gets that
+  locale.
