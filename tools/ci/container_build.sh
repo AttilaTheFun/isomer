@@ -443,7 +443,8 @@ if has linux; then
         //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
         //frameworks/core_location/tests:core_location_test \
         //shared/isomer_location_host/tests:location_host_test \
-        //shared/isomer_network_host/urlsession/tests:stream_host_test
+        //shared/isomer_network_host/urlsession/tests:stream_host_test \
+        //tests/web_files:file_system_test //tests/web_files:blocks_test
     results+=($?)
     cd "$root/examples"
 fi
