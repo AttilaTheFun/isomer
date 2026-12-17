@@ -19,6 +19,13 @@
 # `repo(features = [...])`, not globally (README's "Consuming isomer").
 repo(
     features = [
+        # Isomer's frameworks are the Android Swift toolchain's implicit
+        # dependencies (//:implicit_frameworks): Isomer's own modules, which
+        # they are built from or beside, name what they depend on instead.
+        # (The frameworks themselves are built where the toolchain carries
+        # none: frameworks/implicit/defs.bzl.) A test of the implicit
+        # frameworks turns it back off for itself.
+        "swift.no_toolchain_implicit_deps",
         # Library evolution: Isomer's modules are linked into each app, never
         # shipped as a binary-stable framework, and are tested so. (A consumer
         # that wants them resilient opts in with `--@isomer//:library_evolution`,

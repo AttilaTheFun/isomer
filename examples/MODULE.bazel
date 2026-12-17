@@ -90,10 +90,10 @@ local_path_override(
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version comes from the project's registry
-# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.1, which
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.2, which
 # sorts above the 4.2.2 rules_applecross asks for, so it needs no override
 # (and takes `swift.android_sdk(url = …)`, below).
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.1")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
 
 # swift_ffi, swift_gpu and swift_map are part of the isomer module
 # (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
@@ -145,6 +145,11 @@ swift.wasm_sdk(
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    # Isomer's frameworks (SwiftUI and the frameworks beside it) supplied by
+    # the toolchain, as Apple's SDK supplies them: a library imports them with
+    # no dependency named (docs/hermetic_toolchains.md, "Isomer's frameworks
+    # without a dependency").
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 use_repo(
     swift,

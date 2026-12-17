@@ -1,0 +1,46 @@
+# Isomer's frameworks as the Android Swift toolchain's implicit dependencies
+# (defs.bzl; docs/hermetic_toolchains.md, "Isomer's frameworks without a
+# dependency"): what Apple's SDK supplies that Isomer implements and the Swift
+# SDK doesn't carry. Foundation, FoundationNetworking, CoreGraphics, Combine,
+# OSLog and `os` are in Isomer's Android Swift SDK already, Observation and
+# Synchronization in Swift's standard library: none is named here.
+
+load(":defs.bzl", "implicit_frameworks")
+
+package(default_visibility = ["//visibility:public"])
+
+# The configuration Isomer's frameworks are built in on Android, where the
+# toolchain's implicit frameworks are none, so that the frameworks don't
+# depend on themselves: one_configuration (foundation/defs.bzl) turns on
+# rules_swift's opt-out feature for the whole configuration there. A build
+# that turns it on everywhere (`--features=swift.no_toolchain_implicit_deps`)
+# has no implicit frameworks at all.
+config_setting(
+    name = "building",
+    values = {"features": "swift.no_toolchain_implicit_deps"},
+)
+
+# Android's: SwiftUI and the frameworks an Apple SDK has beside it, each
+# reached through one_configuration (so built where :building holds).
+# Not the Isomer module (`import Isomer` is Isomer's own, named as a
+# dependency), nor CoreLocation or AVFoundation, whose dependency declares
+# the app's permissions, nor SwiftUI's Android host, which the application
+# links (isomer_android_library).
+implicit_frameworks(
+    name = "android",
+    target_compatible_with = ["@platforms//os:android"],
+    deps = select({
+        ":building": [],
+        "//conditions:default": [
+            "//android/libraries/swift_ui:core",
+            "//android/libraries/swift_ui:image_io",
+            "//android/libraries/swift_ui:photos_ui",
+            "//frameworks/core_transferable",
+            "//frameworks/uniform_type_identifiers",
+        ],
+    }),
+)
+
+# Elsewhere none yet: on Apple's platforms Apple's SDK supplies them; the web
+# (wasm), Linux and Windows are to follow.
+implicit_frameworks(name = "none")
