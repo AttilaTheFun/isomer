@@ -470,8 +470,10 @@ struct _RowSlot {
         case tagged(_AnyTaggedView)
         case row(any View, tag: AnyHashable?)
         case composite(any View)
-        /// A ForEach row whose view is made only if the row is built.
-        case deferred(() -> any View)
+        /// A ForEach row whose view is made only if the row is built: the
+        /// ForEach's view for its index (no closure made a row: a list
+        /// collects every row of its ForEach each build).
+        case deferred((Int) -> any View, Int)
     }
     let kind: Kind
     let ctx: BuildContext
@@ -531,10 +533,10 @@ struct _RowSlot {
             let node = buildNode(view: view, ctx: &ctx)
             node.takeRowEnvironment(ctx)
             rows.append((node, tag, false, ctx.path))
-        case .deferred(let make):
+        case .deferred(let make, let index):
             // The row's view, made now: found and built like any content.
             var inner: [_RowSlot] = []
-            collectRowSlots(of: make(), ctx: &ctx, into: &inner)
+            collectRowSlots(of: make(index), ctx: &ctx, into: &inner)
             for slot in inner { slot.build(into: &rows) }
         case .composite(let view):
             // A view whose body is one row is that row, built (and reused
@@ -693,10 +695,12 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
     if ours, let indexed = view as? _IndexedRows {
         let rows = indexed.indexedRows()
         slots.reserveCapacity(slots.count + rows.count)
+        // (The places' start made once.)
+        let base = ctx.path + "/fe-"
+        var sub = ctx
         for index in 0..<rows.count {
-            var sub = ctx
-            sub.path = ctx.path + "/fe-" + _pathSegment(rows.id(index))
-            slots.append(_RowSlot(kind: .deferred({ rows.view(index) }), ctx: sub))
+            sub.path = base + _pathSegment(rows.id(index))
+            slots.append(_RowSlot(kind: .deferred(rows.view, index), ctx: sub))
         }
         return
     }
