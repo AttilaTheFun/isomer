@@ -1318,7 +1318,9 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     expect(cornerSegmentSizedCalls == calls, "an unchanged size asks path(in:) nothing (\(cornerSegmentSizedCalls - calls) calls)")
 
     // Sizes of shapes long gone are dropped at the limit; the one on screen
-    // keeps its own.
+    // keeps its own (its id registered, as a renderer installs the tree's
+    // handlers each time it hands a tree on).
+    Runtime.shared.installTreeHandlers(encoder.handlers)
     for index in 0..<(Runtime.shared.pathCacheLimit + 10) {
         Runtime.shared.hostViewEvent(id: "gone\(index).pathsize", value: "10.0x10.0")
     }
