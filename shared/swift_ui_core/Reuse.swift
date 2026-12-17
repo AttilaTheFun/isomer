@@ -93,6 +93,13 @@ extension ToolbarItemGroup: _ReusableBuild {}
 extension ToolbarSpacer: _ReusableBuild {}
 extension DefaultToolbarItem: _ReusableBuild {}
 extension _ColumnWidthView: _ReusableBuild {}
+/// (The bars' visibility and background and the back button hidden: theirs
+/// are registrations too. They read as runtime state, so a screen using one
+/// was built every frame, and the screen under a pushed one could not be
+/// kept, NavigationLevels.swift.)
+extension _BackButtonHiddenView: _ReusableBuild {}
+extension _ToolbarVisibilityView: _ReusableBuild {}
+extension _ToolbarBackgroundView: _ReusableBuild {}
 extension _RegisterSearch: _ReusableBuild {}
 
 /// A safe-area inset is its two parts, stacked.

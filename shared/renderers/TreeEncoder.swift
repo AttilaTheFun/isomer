@@ -371,6 +371,7 @@ package final class FlatTreeEncoder {
         let whole = FlatTreeEncoder()
         whole.handlePrefix = handlePrefix
         whole.semantic = semantic
+        whole.showsHiddenNavigationLevels = showsHiddenNavigationLevels
         let bytes = whole.encodeWhole(root)
         handlers = whole.handlers
         appearanceTable = whole.appearanceTable
@@ -789,6 +790,7 @@ package final class FlatTreeEncoder {
         let check = FlatTreeEncoder()
         check.handlePrefix = handlePrefix
         check.incrementalEnabled = false
+        check.showsHiddenNavigationLevels = showsHiddenNavigationLevels
         let whole = check.flattenForCheck(root)
         let a = _TreeWire.nodeBytes(store, incremental, sizes: &wireSizes)
         let b = _TreeWire.nodeBytes(check.store, whole, sizes: &wireSizes)
