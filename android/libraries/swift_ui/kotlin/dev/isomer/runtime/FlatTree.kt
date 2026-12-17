@@ -364,3 +364,71 @@ object FlatTree {
         return cur.withChildren(newChildren)
     }
 }
+
+/**
+ * A lazy List's rows as its host draws them: the column's children, each
+ * span of rows off screen (a cell with params "spanKeys", "spanPrefix",
+ * "spanSuffix": FlatTreeEncoder.rowSpanParams) in place of the placeholder
+ * rows it stands for, one per key. The retained tree keeps a span as one
+ * node, as the wire has it (a patch's paths count it once); only the list
+ * sees its rows, and makes a row's placeholder when it asks for that row.
+ */
+internal class ListRows private constructor(
+    private val children: List<UNode>,
+    /** Where each child's rows start among the rows, and the row count last. */
+    private val starts: IntArray,
+) : AbstractList<UNode>() {
+    /** The placeholders made so far, by row. */
+    private val made = arrayOfNulls<UNode>(starts[children.size])
+    /** Each span's keys, split when first asked for. */
+    private val keys = arrayOfNulls<List<String>>(children.size)
+
+    override val size: Int get() = starts[children.size]
+
+    override fun get(index: Int): UNode {
+        if (index < 0 || index >= size) throw IndexOutOfBoundsException("row $index of $size")
+        made[index]?.let { return it }
+        // The child holding the row: the last whose rows start at or before it.
+        var lo = 0
+        var hi = children.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) ushr 1
+            if (starts[mid] <= index) lo = mid else hi = mid - 1
+        }
+        val child = children[lo]
+        if (!isSpan(child)) return child
+        val spanKeys = keys[lo] ?: spanKeys(child).also { keys[lo] = it }
+        val spanParams = child.attrs.params
+        val rowKey = spanParams.str("spanPrefix") + spanKeys[index - starts[lo]] + spanParams.str("spanSuffix")
+        val rowParams = spanParams.with(remove = SPAN_PARAMS)
+        val row = UNode(child.attrs.copy { key = rowKey; params = rowParams }, emptyList())
+        made[index] = row
+        return row
+    }
+
+    companion object {
+        private val SPAN_PARAMS = listOf("spanKeys", "spanPrefix", "spanSuffix")
+        private const val SEPARATOR = '\u001E'
+
+        fun isSpan(c: UNode): Boolean = c.attrs.params.has("spanKeys")
+
+        private fun spanKeys(c: UNode): List<String> = c.attrs.params.str("spanKeys").split(SEPARATOR)
+
+        /** How many rows a span stands for (its keys, counted unsplit). */
+        private fun spanCount(c: UNode): Int {
+            val joined = c.attrs.params.str("spanKeys")
+            var count = 1
+            for (ch in joined) if (ch == SEPARATOR) count++
+            return count
+        }
+
+        /** The rows of a list's column: its children themselves when it has
+         *  no span. */
+        fun of(children: List<UNode>): List<UNode> {
+            if (children.none(::isSpan)) return children
+            val starts = IntArray(children.size + 1)
+            for (i in children.indices) starts[i + 1] = starts[i] + if (isSpan(children[i])) spanCount(children[i]) else 1
+            return ListRows(children, starts)
+        }
+    }
+}

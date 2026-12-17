@@ -3361,7 +3361,9 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     val params = n.attrs.params
     val request = params?.str("scrollTo") ?: ""
     val bottomAnchored = params?.str("anchor") == "bottom"
-    val rows = column.children
+    // Its rows, a span of rows off screen standing for each of them
+    // (FlatTree.kt's ListRows): the same rows, built or not, as before spans.
+    val rows = remember(column.children) { ListRows.of(column.children) }
     // `.defaultScrollAnchor(.bottom)` (a chat): the list is laid out from its
     // bottom (reversed), as chat apps' are. Its end is where it starts, and it
     // stays put while rows arrive or grow at the end, or above it take their

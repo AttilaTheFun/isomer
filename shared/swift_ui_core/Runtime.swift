@@ -359,6 +359,9 @@ package final class Runtime {
     /// is, so that binding one root's renderer neither changes what another
     /// root's trees are built for nor hides a change from it.
     var hostRendersNavigation = true
+    /// Whether this root's renderer takes a lazy List's rows off screen as
+    /// spans (`Renderer.hostRendersRowSpans`).
+    var hostRendersRowSpans = false
     /// The presentations with an `onDismiss` showing when last built (`_presentationsShown`).
     var presentationsShown = Set<String>()
     /// The root's own edit mode (`_WindowEditMode.shared`), made when first asked for.
@@ -1268,6 +1271,10 @@ package final class Runtime {
     var listBuiltRows: [String: [ClosedRange<Int>]] = [:]
     /// The rows (build paths) each list built last frame.
     var listBuiltPaths: [String: Set<String>] = [:]
+    /// The lazy lists in the tree this frame (built or reused): a list a
+    /// whole frame left out (a stack's level under the one shown, a tab
+    /// not selected) no longer has the rows it built.
+    var lazyListsInTree: Set<String> = []
     /// Each lazy List row's place (its build path -> the list and its index),
     /// for which rows are on screen.
     var listRowIndex: [String: (list: String, index: Int)] = [:]
@@ -1285,6 +1292,10 @@ package final class Runtime {
     /// replaced wholesale (another conversation in the same pane): the
     /// window follows that row, and starts afresh when it is gone.
     var listRowPaths: [String: [String]] = [:]
+    /// The lists two of whose rows share a place (`ForEach` ids repeated):
+    /// their rows off screen go one by one, never as spans, whose rows a
+    /// host keys on their places alone.
+    var listsWithRepeatedRows: Set<String> = []
     var listVisibleAnchor: [String: String] = [:]
     public internal(set) var listEpochs: [String: Int] = [:]
     var multiRowViewPaths: Set<String> = []

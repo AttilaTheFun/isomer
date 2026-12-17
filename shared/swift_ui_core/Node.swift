@@ -345,6 +345,10 @@ package final class RenderNode {
     /// A List row not built this frame (off screen): an empty cell with the
     /// row's identity (param "placeholder").
     var isRowPlaceholder = false
+    /// A run of List rows not built this frame, as one placeholder cell
+    /// (on hosts that take spans, `Renderer.hostRendersRowSpans`): each
+    /// row's place in the list's content, in order (params "spanKeys").
+    var rowSpan: [String]?
     /// On a List's scroll node: its rows build lazily around the window the
     /// host reports (param "window" names where the host reports it).
     var lazyRows = false
