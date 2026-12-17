@@ -18,6 +18,10 @@ extension StoryCatalog {
             summary: "A shape of your own: a path drawn in the rectangle it is given, filled and stroked like the built-in ones."
         ) { PathStory() },
         Story(
+            "shapes.background", "A shape behind a view",
+            summary: "A shape of your own as a view's background, with geometry of its own: corners of a set radius drawn with arcs, the same in a segment of any width."
+        ) { ShapeBackgroundStory() },
+        Story(
             "shapes.arcs", "Arcs and curves",
             summary: "A path's arcs and curves: an arc around a centre, a corner rounded between two lines, quadratic and cubic Béziers, and a Core Graphics path brought over whole."
         ) { ArcsStory() },
@@ -125,6 +129,52 @@ struct PathStory: View {
             Triangle().fill(Color.orange).frame(width: 60, height: 60)
             Triangle().stroke(Color.red, lineWidth: 3).frame(width: 60, height: 60)
         }
+    }
+}
+// end story
+
+// story: shapes.background
+struct ShapeBackgroundStory: View {
+    /// A rectangle with its own radius at each corner: lines and quarter
+    /// arcs of a set size, so it draws the same in a segment of any width.
+    struct Segment: Shape {
+        let topLeft: CGFloat, bottomLeft: CGFloat, topRight: CGFloat, bottomRight: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX + topLeft, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX - topRight, y: rect.minY))
+            path.addArc(center: CGPoint(x: rect.maxX - topRight, y: rect.minY + topRight),
+                        radius: topRight, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottomRight))
+            path.addArc(center: CGPoint(x: rect.maxX - bottomRight, y: rect.maxY - bottomRight),
+                        radius: bottomRight, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+            path.addLine(to: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY))
+            path.addArc(center: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY - bottomLeft),
+                        radius: bottomLeft, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + topLeft))
+            path.addArc(center: CGPoint(x: rect.minX + topLeft, y: rect.minY + topLeft),
+                        radius: topLeft, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+            path.closeSubpath()
+            return path
+        }
+    }
+
+    let steps = ["Submitted", "In Review", "Complete"]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, title in
+                let first = index == 0, last = index == steps.count - 1
+                Text(title)
+                    .foregroundStyle(.white)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(Segment(topLeft: first ? 12 : 2, bottomLeft: first ? 12 : 2,
+                                        topRight: last ? 12 : 2, bottomRight: last ? 12 : 2).fill(Color.blue))
+            }
+        }
+        .padding(.horizontal, 16)
     }
 }
 // end story
