@@ -1316,6 +1316,17 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     Runtime.shared.renderFrame()
     _ = flat()
     expect(cornerSegmentSizedCalls == calls, "an unchanged size asks path(in:) nothing (\(cornerSegmentSizedCalls - calls) calls)")
+
+    // Sizes of shapes long gone are dropped at the limit; the one on screen
+    // keeps its own (its id registered, as a renderer installs the tree's
+    // handlers each time it hands a tree on).
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    for index in 0..<(Runtime.shared.pathCacheLimit + 10) {
+        Runtime.shared.hostViewEvent(id: "gone\(index).pathsize", value: "10.0x10.0")
+    }
+    expect(Runtime.shared.pathSizes.count <= Runtime.shared.pathCacheLimit,
+           "the sizes kept are bounded (\(Runtime.shared.pathSizes.count))")
+    expect(Runtime.shared.pathSizes[id]?.reported == "120.0x36.0", "the shape on screen keeps its size")
 }
 
 /// `.onOpenURL`: a URL delivered to the runtime reaches the handler a view
