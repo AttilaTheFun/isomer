@@ -219,8 +219,12 @@ results+=($?)
 # built so a change to it is compiled before it merges: bench-sign is the
 # only job that runs it, in a macOS VM. Its Bazel server is shut down after,
 # so it holds no memory beside the examples server for the rest of the job.
+# Without convenience symlinks, and any an earlier build left removed:
+# swiftpkg_isomer is a local repository at the checkout root, so a later
+# fetch copies benchmarks/bazel-* too, links into an execroot it cannot copy.
 if [ "$mode" != headful ]; then
-    (cd "$root/benchmarks" && bazel build //tools/bench; status=$?; bazel shutdown; exit $status)
+    rm -f "$root"/benchmarks/bazel-*
+    (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?; bazel shutdown; exit $status)
     results+=($?)
 fi
 # The mode setting (--@isomer//:mode, docs/modes.md) picks each platform
