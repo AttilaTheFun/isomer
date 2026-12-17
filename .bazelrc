@@ -5,7 +5,7 @@ common --enable_bzlmod
 # Modules come from this project's registry first (Bazel modules by released
 # version: the patched rules_swift and FlatBuffers Isomer needs, and its own
 # releases), then the Bazel Central Registry. A consumer lists both too.
-common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main
+common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/rules-swift-4.4.0.isomer.2
 common --registry=https://bcr.bazel.build
 
 # Release builds: optimized. (Until 0.38 this also lowered reactors to WAMR's

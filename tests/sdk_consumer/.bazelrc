@@ -1,6 +1,6 @@
 # A consumer's .bazelrc (README, "Consuming isomer"; examples/.bazelrc), the
 # flags an app on isomer carries and nothing of isomer's own development.
-common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main
+common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/rules-swift-4.4.0.isomer.2
 common --registry=https://bcr.bazel.build
 common --lockfile_mode=off
 # The dependency module's swift_deps is an isolated usage (dep/MODULE.bazel).
