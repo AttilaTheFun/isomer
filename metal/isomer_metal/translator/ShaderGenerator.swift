@@ -121,6 +121,17 @@ final class ShaderGenerator {
         return error
     }
 
+    /// A function constant of a type the translator doesn't take, used
+    /// (FunctionConstants.swift): declaring it is no error, using it is.
+    func unsupportedFunctionConstant(_ global: MSLVarDecl, at location: MSLSourceLocation) -> MSLTranslationError {
+        let written = "\(global.type)" + (global.arraySize != nil || global.arrayUnsized ? "[]" : "")
+        var error = MSLTranslationError(
+            "function constant '\(global.name)' is a \(written), and this function uses it: Isomer's Metal takes \(MSLTranslator.functionConstantTypesTaken)",
+            at: location)
+        error.unsupportedFunctionConstant = global.name
+        return error
+    }
+
     /// Throws for a field or parameter marked `[[function_constant(c)]]`
     /// that specialization left in place (`c` has no value).
     func checkFunctionConstant(_ attributes: [MSLAttribute], at location: MSLSourceLocation) throws {
@@ -663,6 +674,9 @@ final class ShaderGenerator {
         if let variable = scopes.first?[name] { return variable }
         guard let global = unit.globals.first(where: { $0.name == name }) else { return nil }
         if global.attributes.contains(where: { $0.name == "function_constant" }) {
+            if MSLTranslator.functionConstantType(of: global, in: unit) == nil {
+                throw unsupportedFunctionConstant(global, at: location)
+            }
             throw missingFunctionConstant(name, at: location)
         }
         if global.type.name == "sampler" {

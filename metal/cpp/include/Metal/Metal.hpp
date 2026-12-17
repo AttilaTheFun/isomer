@@ -13,15 +13,29 @@
 // headers is copied. On Apple's platforms, use Apple's metal-cpp.
 //
 // Shaders are Metal Shading Language source (Device::newLibrary(source,…)),
-// translated for the backend when the library is made; a precompiled
-// .metallib can't be loaded off Apple. What isn't here isn't implemented: a
-// call to it fails to compile. docs/metal_cpp.md lists what is.
+// translated for the backend when the library is made. newLibrary from data
+// (a dispatch_data_t), a URL or a path takes MSL source there too, where
+// Apple's takes a .metallib; a precompiled .metallib can't be loaded off
+// Apple, and is refused with an NS::Error saying so. What isn't here isn't
+// implemented: a call to it fails to compile. docs/metal_cpp.md lists what
+// is.
 
 #pragma once
 
 #include <functional>
 
 #include "../Foundation/Foundation.hpp"
+
+// dispatch_data_t, for Device::newLibrary(dispatch_data_t, …): libdispatch's
+// where its headers are found (as Apple's metal-cpp includes them), Isomer's
+// stand-in where they aren't (the web, and most builds for Android and
+// Linux). Define ISOMER_DISPATCH_STAND_IN for the stand-in regardless.
+#if !defined(ISOMER_DISPATCH_STAND_IN) && (defined(DISPATCH_API_VERSION) || __has_include(<dispatch/dispatch.h>))
+#include <dispatch/dispatch.h>
+#define ISOMER_MTL_LIBDISPATCH 1
+#else
+#include "../Isomer/IsomerDispatch.hpp"
+#endif
 
 namespace MTL {
 
@@ -366,8 +380,9 @@ enum : CommandBufferErrorOption {
 };
 
 /// A value's type (FunctionConstantValues). Isomer's Metal takes function
-/// constants of bool, int, uint and float; another type is an error when the
-/// function is made.
+/// constants of bool, int, uint, float and half and their vectors (bool2 to
+/// half4); a constant of another type is an error when a function that uses
+/// it is made.
 enum DataType : NS::UInteger {
     DataTypeNone = 0,
     DataTypeStruct = 1,
@@ -390,6 +405,16 @@ enum DataType : NS::UInteger {
     DataTypeTexture = 58,
     DataTypeSampler = 59,
     DataTypePointer = 60,
+};
+
+/// What an NS::Error of MTL::LibraryErrorDomain's code says.
+enum LibraryError : NS::UInteger {
+    LibraryErrorUnsupported = 1,
+    LibraryErrorInternal = 2,
+    LibraryErrorCompileFailure = 3,
+    LibraryErrorCompileWarning = 4,
+    LibraryErrorFunctionNotFound = 5,
+    LibraryErrorFileNotFound = 6,
 };
 
 enum FunctionType : NS::UInteger {
@@ -1382,6 +1407,38 @@ class Device : public NS::Referencing<Device> {
         auto *library = static_cast<Library *>(isomer_mtl_device_new_library_with_source(
             Private::h(this), Private::h(source), Private::h(options), &failure));
         if (error) *error = static_cast<NS::Error *>(failure);
+        return library;
+    }
+    /// A library from data: Metal Shading Language source (UTF-8), where
+    /// Apple's Metal takes a .metallib's bytes, translated as
+    /// `newLibrary(source, …)` translates it. NULL with `*error`
+    /// (autoreleased) set where it doesn't compile, or isn't MSL source: "a
+    /// .metallib can't be loaded off Apple's platforms; ship the MSL source".
+    Library *newLibrary(const dispatch_data_t data, NS::Error **error) {
+        const void *bytes = nullptr;
+        size_t length = 0;
+        dispatch_data_t contiguous = data ? dispatch_data_create_map(data, &bytes, &length) : nullptr;
+        IsoObject failure = nullptr;
+        auto *library = static_cast<Library *>(
+            isomer_mtl_device_new_library_with_data(Private::h(this), bytes, length, &failure));
+        if (contiguous) dispatch_release(contiguous);
+        if (error) *error = static_cast<NS::Error *>(failure);
+        return library;
+    }
+    /// A library from a file's contents, as from data: MSL source where
+    /// Apple's Metal takes a .metallib.
+    Library *newLibrary(const NS::URL *url, NS::Error **error) {
+        IsoObject failure = nullptr;
+        auto *library = static_cast<Library *>(
+            isomer_mtl_device_new_library_with_url(Private::h(this), Private::h(url), &failure));
+        if (error) *error = static_cast<NS::Error *>(failure);
+        return library;
+    }
+    /// A library from the file at `filepath`, as from a URL.
+    Library *newLibrary(const NS::String *filepath, NS::Error **error) {
+        NS::URL *url = NS::URL::alloc()->initFileURLWithPath(filepath);
+        Library *library = newLibrary(url, error);
+        url->release();
         return library;
     }
     RenderPipelineState *newRenderPipelineState(const RenderPipelineDescriptor *descriptor, NS::Error **error) {

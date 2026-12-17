@@ -39,8 +39,11 @@ Metal     Apple's Metal (Apple's platforms)
 
 - Metal's API: devices, queues, buffers, textures, samplers, depth and
   stencil, render, compute and blit encoders, pipelines, `makeLibrary(source:)`.
-  Function constants are there (bool, int, uint and float, specialized when
-  the function is made; docs/metal_cpp.md, "Function constants").
+  Function constants are there (bool, int, uint, float and half and their
+  vectors, specialized when the function is made, once for each set of
+  values; docs/metal_cpp.md, "Function constants"). Libraries from data, a
+  URL or a path take MSL source off Apple's platforms (docs/metal_cpp.md,
+  "Shaders off Apple").
   docs/parity/Metal.md lists what is missing (heaps, fences, argument
   buffers, indirect draws among them).
 - The command stream carries Metal's own values, so it is the same for every

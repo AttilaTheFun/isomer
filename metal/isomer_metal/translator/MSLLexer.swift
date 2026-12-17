@@ -48,6 +48,10 @@ public struct MSLTranslationError: Error, Equatable, Sendable, CustomStringConve
     /// that is what failed: the function has to be made with constant
     /// values (`makeFunction(name:constantValues:)`).
     public var missingFunctionConstant: String?
+    /// The function constant of a type the translator doesn't take that the
+    /// translation used, when that is what failed: a function that doesn't
+    /// use it translates.
+    public var unsupportedFunctionConstant: String?
 
     public init(_ message: String, at location: MSLSourceLocation? = nil) {
         self.message = message

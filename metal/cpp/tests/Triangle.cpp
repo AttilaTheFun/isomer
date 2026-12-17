@@ -34,13 +34,19 @@ vertex VertexOut vertex_main(VertexIn in [[stage_in]], constant float2 &offset [
 // Function constants, given when the function is made: `useVertexColor`
 // by index (true: the vertices' red is drawn; green would mean false) and
 // `brightness` by name (1: full red; a value lost or misread draws a
-// darker red, or fails for want of a value).
+// darker red, or fails for want of a value); a half vector `mask` (by
+// index) and a float vector `gain` (by name), both all ones, multiply it:
+// a half or a vector misread changes the red too.
 constant bool useVertexColor [[function_constant(0)]];
 constant float brightness [[function_constant(1)]];
+constant half4 mask [[function_constant(2)]];
+constant float3 gain [[function_constant(3)]];
+// Of a type Isomer doesn't take, and unused: no error.
+constant short unused [[function_constant(4)]];
 
 fragment float4 fragment_main(VertexOut in [[stage_in]]) {
     if (useVertexColor) {
-        return float4(in.color.rgb * brightness, in.color.a);
+        return float4(in.color.rgb * brightness * float3(mask.rgb) * gain, in.color.a * float(mask.a));
     }
     return float4(0, 1, 0, 1);
 }
@@ -54,6 +60,10 @@ static MTL::Function *makeFragment(MTL::Library *library, bool useVertexColor, b
     constants->setConstantValue(&useVertexColor, MTL::DataTypeBool, NS::UInteger(0));
     const float brightness = 1;
     if (withBrightness) constants->setConstantValue(&brightness, MTL::DataTypeFloat, MTLSTR("brightness"));
+    const uint16_t mask[4] = {0x3c00, 0x3c00, 0x3c00, 0x3c00};  // half 1.0
+    constants->setConstantValue(mask, MTL::DataTypeHalf4, NS::UInteger(2));
+    const float gain[4] = {1, 1, 1, 0};  // a float3 takes a float4's room
+    constants->setConstantValue(gain, MTL::DataTypeFloat3, MTLSTR("gain"));
     MTL::Function *function = library->newFunction(MTLSTR("fragment_main"), constants, error);
     constants->release();
     return function;
@@ -268,10 +278,20 @@ const char *isomer_metal_cpp_function_constant_check(void) {
     constants->reset();
     constants->setConstantValue(&half, MTL::DataTypeHalf, MTLSTR("useVertexColor"));
     error = nullptr;
+    MTL::Function *wrongHalf = library->newFunction(MTLSTR("fragment_main"), constants, &error);
+    if (wrongHalf) wrongHalf->release();
+    if (wrongHalf || !says(error, "is a bool but was given a half (1.0h)")) {
+        constants->release();
+        return finish("a half value for a bool constant wasn't an error");
+    }
+    const int16_t shortValue = 1;
+    constants->reset();
+    constants->setConstantValue(&shortValue, MTL::DataTypeShort, MTLSTR("useVertexColor"));
+    error = nullptr;
     MTL::Function *unsupported = library->newFunction(MTLSTR("fragment_main"), constants, &error);
     if (unsupported) unsupported->release();
     constants->release();
-    if (unsupported || !says(error, "MTLDataType.half")) return finish("a half value wasn't an error");
+    if (unsupported || !says(error, "MTLDataType.short")) return finish("a short value wasn't an error");
 
     // `brightness` left out: the branch that uses it is taken, so the
     // function can't be made, and the error names it. (The render check

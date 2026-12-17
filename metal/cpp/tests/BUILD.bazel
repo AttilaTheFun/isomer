@@ -51,6 +51,43 @@ swift_interop_hint(
     module_name = "MetalCppSurfaceCheck",
 )
 
+# Libraries from data (dispatch_data_t), a URL and a path through the
+# headers: MSL source loads, a .metallib is refused with an NS::Error saying
+# to ship the source. Run by :library_data_test with no GPU.
+cc_library(
+    name = "library_data",
+    srcs = ["LibraryData.cpp"],
+    hdrs = ["LibraryData.h"],
+    aspect_hints = [":library_data_swift"],
+    copts = ["-std=c++17"] + select({
+        "@platforms//os:wasi": ["-fno-exceptions"],
+        "//conditions:default": [],
+    }),
+    tags = ["manual"],
+    deps = ["//metal/cpp:metal_cpp"],
+)
+
+swift_interop_hint(
+    name = "library_data_swift",
+    module_name = "MetalCppLibraryDataCheck",
+)
+
+swift_test(
+    name = "library_data_test",
+    size = "small",
+    srcs = ["LibraryDataTests.swift"],
+    module_name = "MetalCppLibraryDataTests",
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":library_data",
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)
+
 swift_binary(
     name = "gles_metal_cpp_check",
     srcs = [

@@ -27,12 +27,19 @@ public struct MSLTranslator: Sendable {
         unit.functions.compactMap { function in function.stage.map { (function.name, $0) } }
     }
 
+    /// How many entry points this process has translated (`translate`'s
+    /// calls that found their function): what a test or a profile counts to
+    /// see that a translation was reused rather than made again. Not
+    /// synchronized: read it where nothing else translates.
+    public nonisolated(unsafe) static var translationCount = 0
+
     /// One entry point translated to `language`, with what it uses of the
     /// source.
     public func translate(entryPoint name: String, to language: ShaderLanguage = .wgsl) throws -> TranslatedEntryPoint {
         guard let function = unit.functions.first(where: { $0.name == name && $0.stage != nil }) else {
             throw MSLTranslationError("no vertex, fragment or kernel function named '\(name)'")
         }
+        MSLTranslator.translationCount += 1
         return try ShaderGenerator(unit: unit, entry: function, language: language).generate()
     }
 
