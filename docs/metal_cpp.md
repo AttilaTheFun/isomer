@@ -52,7 +52,9 @@ NS::SharedPtr<MTL::Library> library = NS::TransferPtr(
 - **Shaders are Metal Shading Language source.** `Device::newLibrary(source, options,
   &error)` translates them for the backend when the library is made (WGSL on the web,
   GLSL ES on OpenGL ES; the translator's limits are docs/parity/Metal.md's). A failure
-  is an `NS::Error` whose `localizedDescription()` says what and where.
+  is an `NS::Error` whose `localizedDescription()` says what and where. The calls that
+  load a `.metallib` on Apple's platforms (`newLibrary` from data, a URL or a path) take
+  the source's bytes here: "Shaders off Apple: source, not .metallib".
 
 ## Waiting
 
@@ -88,13 +90,26 @@ function for those values, keeping only the branches they take
 marked `[[function_constant(fog)]]` when `fog` is true.
 
 - The values are written into the translated shader as constants. They are not
-  WGSL `override`s: GLSL ES has none, and a field or parameter that goes with its
-  constant changes the shader's interface.
-- Constants may be `bool`, `int`, `uint` and `float`. Another type (`half`, a vector)
-  fails `newLibrary`, naming the constant, even when nothing uses it. That is stricter
-  than Apple's Metal, which takes such a library.
-- A value of the wrong type, or a float that isn't finite (NaN, ±infinity), fails
-  `newFunction`, naming the constant.
+  WGSL `override`s: GLSL ES has none, a field or parameter that goes with its
+  constant changes the shader's interface, and WGSL's overrides are scalars only.
+- Each function is translated once for each set of values: the library keeps what
+  `newFunction(name, constantValues, &error)` translated, by the function's name and
+  the values its constants get (by name or by index, as Metal looks them up; a value
+  for no constant changes nothing), so a second `newFunction` with the same values,
+  from the same `FunctionConstantValues` or another, translates nothing. Each call
+  still answers a function of its own. What a library keeps goes with it.
+- Constants may be `bool`, `int`, `uint`, `float` and `half`, and their vectors of two
+  to four (`bool2`…`bool4`, `int2`…, `uint2`…, `float2`…, `half2`…`half4`), given with
+  `DataTypeHalf`, `DataTypeFloat3` and the like, laid out as MSL lays them out (a
+  three-component vector takes four's room, also between `setConstantValues`' values).
+  A `half` is a float in the translated shader, as the translator's halves are.
+- A constant of another type (`short`, a matrix, an array) may be declared, as on
+  Apple's: `newLibrary` takes it, and so does `newFunction` for a function that
+  doesn't use it, given a value or not. A function that uses it fails, naming it and
+  its type: `newFunction(name)` answers it unspecialized, as for a constant with no
+  value, and `newFunction(name, constantValues, &error)` fails.
+- A value of the wrong type, or a float or half that isn't finite (NaN, ±infinity),
+  fails `newFunction`, naming the constant.
 - `a && false` and `a || true` fold away only when `a` has no side effects (no call,
   assignment or increment): a helper's call or an atomic in `a` still runs.
 - A constant used with no value fails too. `newFunction(name)` alone answers the
@@ -113,15 +128,45 @@ Swift SDKs") where the code needs exceptions.
 
 A precompiled `.metallib` is Apple's GPU code and can't be loaded off Apple's
 platforms. Run-time MSL source is the supported path: ship the `.metal` sources beside
-(or instead of) the `.metallib`s, and make the library from source off Apple:
+(or instead of) the `.metallib`s. The calls that load a library from data, a URL or a
+path take the source's bytes (UTF-8) off Apple's platforms and translate them as
+`newLibrary(source, options, &error)` does, so the same code loads the `.metallib` on
+Apple's platforms and the source elsewhere, with no `#if`; only what's shipped differs:
 
 ```cpp
-#if defined(__APPLE__)
-MTL::Library *library = device->newLibrary(MTLSTR("shaders.metallib"), &error);  // Apple's
-#else
-MTL::Library *library = device->newLibrary(shaderSource, nullptr, &error);       // Isomer's
-#endif
+// shaderBytes: the .metallib's bytes on Apple's platforms, the .metal source's elsewhere.
+dispatch_data_t data = dispatch_data_create(shaderBytes, shaderLength, dispatch_get_main_queue(),
+                                            DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+MTL::Library *library = device->newLibrary(data, &error);
+dispatch_release(data);
+
+// Or from a file: shaders.metallib on Apple's platforms, shaders.metal elsewhere.
+MTL::Library *fromFile = device->newLibrary(NS::URL::fileURLWithPath(path), &error);
+MTL::Library *fromPath = device->newLibrary(path, &error);   // metal-cpp's path overload
 ```
+
+- Bytes that aren't MSL source fail with an `NS::Error` (`MTL::LibraryErrorUnsupported`):
+  a `.metallib` (its `MTLB` header) says "the data is a compiled .metallib: a .metallib
+  can't be loaded off Apple's platforms; ship the MSL source…", and bytes that aren't
+  UTF-8 text say they aren't MSL source, the same way. Text that isn't valid MSL fails
+  as source does (`MTL::LibraryErrorCompileFailure`), and a file that can't be read
+  with `MTL::LibraryErrorFileNotFound`. A C string's terminating NUL and a UTF-8
+  byte-order mark are taken off.
+- `dispatch_data_t` is libdispatch's where `<dispatch/dispatch.h>` is found, as Apple's
+  metal-cpp includes it. Where it isn't (the web, and the usual builds for Android and
+  Linux), `Metal/Metal.hpp` brings Isomer's stand-in (`Isomer/IsomerDispatch.hpp`):
+  `dispatch_data_create` (which copies the bytes, then lets the buffer go:
+  `DISPATCH_DATA_DESTRUCTOR_DEFAULT` leaves it, `DISPATCH_DATA_DESTRUCTOR_FREE` frees
+  it, a destructor of the caller's, a lambda since there are no blocks, is called),
+  `dispatch_data_get_size`, `dispatch_data_create_map`, `dispatch_retain`,
+  `dispatch_release`, `dispatch_data_empty`, and `dispatch_get_main_queue` /
+  `dispatch_get_global_queue` for the queue argument. Its functions are inline C++, so
+  they never clash with libdispatch's in a program that links it.
+  `ISOMER_DISPATCH_STAND_IN` asks for the stand-in regardless.
+- In Swift, `MTLDevice.makeLibrary(URL:)` and `makeLibrary(data:)` do the same.
+  Apple's `makeLibrary(data:)` takes `__DispatchData`, which Dispatch has only on
+  Apple's platforms; Isomer's takes any `DataProtocol`: `Data`, `[UInt8]`, and
+  `DispatchData` where Dispatch has it (not on the web).
 
 ## What's there
 
@@ -129,17 +174,20 @@ What isn't listed isn't implemented: a call to it fails to compile, never at run
 
 - **Foundation:** `NS::Object` (`retain`, `release`, `autorelease`, `retainCount`),
   `NS::String` (`string`, `alloc()->init`, `utf8String`, `cString`, `length`,
-  `lengthOfBytes`, `isEqualToString`), `NS::Error` (`code`, `domain`,
-  `localizedDescription`), `NS::AutoreleasePool`, `NS::Range`, `NS::SharedPtr`, and
-  `MTLSTR`.
+  `lengthOfBytes`, `isEqualToString`), `NS::URL` (`fileURLWithPath`,
+  `alloc()->initFileURLWithPath`, `alloc()->init` from a string,
+  `fileSystemRepresentation`), `NS::Error` (`code`, `domain`, `localizedDescription`),
+  `NS::AutoreleasePool`, `NS::Range`, `NS::SharedPtr`, and `MTLSTR`; `dispatch_data_t`
+  where libdispatch's isn't there ("Shaders off Apple").
 - **The device:** `CreateSystemDefaultDevice`; `newCommandQueue`, `newBuffer` (by
   length, from bytes), `newTexture`, `newSamplerState`, `newDepthStencilState`,
-  `newLibrary` (from source), `newRenderPipelineState`; `name`, `supportsFamily`,
+  `newLibrary` (from source; from data, a URL or a path: "Shaders off Apple"),
+  `newRenderPipelineState`; `name`, `supportsFamily`,
   `supportsTextureSampleCount`, `maxBufferLength`, `hasUnifiedMemory`, `registryID`,
   `currentAllocatedSize`.
 - **Libraries and functions:** `newFunction` by name, and by name with
   `FunctionConstantValues` (`setConstantValue` by index or name,
-  `setConstantValues`, `reset`); "Function constants".
+  `setConstantValues`, `reset`); "Function constants". `MTL::LibraryError`'s codes.
 - **Command queues and buffers:** `commandBuffer` (also with a
   `CommandBufferDescriptor`, and `commandBufferWithUnretainedReferences`); `renderCommandEncoder`,
   `blitCommandEncoder`, `commit`, `waitUntilCompleted` and `waitUntilScheduled` ("Waiting"),
@@ -180,8 +228,17 @@ C++ written as it would be against metal-cpp (`metal/cpp/tests/Triangle.cpp`):
   a label round-tripped through `NS::String`;
 - function constants: the render check's fragment function takes its red from two,
   one given by index and one by name, so a value lost or misread changes the picture;
-  a function made without a value it needs, a value of the wrong type and one of a type
-  Isomer doesn't take each fail, naming the constant.
+  a function made without a value it needs, a value of the wrong type (a half for a
+  bool) and one of a type Isomer doesn't take (a short) each fail, naming the constant.
+
+Libraries from data, a URL and a path (`metal/cpp/tests/LibraryData.cpp`), with no GPU,
+in CI's container (`//metal/cpp/tests:library_data_test`): MSL source as
+`dispatch_data_t` (with the default, `FREE` and a caller's destructor), as an `NS::URL`
+and as a path loads; a `.metallib`'s bytes, bytes that aren't text and a missing file
+fail with an `NS::Error` saying why. The Swift side, and function constants' halves,
+vectors, types not taken and translations kept, are `//metal/metal/tests:library_test`'s;
+the translator's specializations of a shader set heavy with constants are
+`//metal/isomer_metal/tests:translator_test`'s.
 
 On both backends (manual, as the Swift Metal checks are):
 - OpenGL ES 3.1: `//metal/cpp/tests:gles_metal_cpp_check`, on Linux with Mesa's EGL

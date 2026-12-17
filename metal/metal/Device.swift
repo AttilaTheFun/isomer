@@ -183,21 +183,26 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
         }
         do {
             let translator = try MSLTranslator(source: text)
-            // A function constant the translator can't map fails here, used or not.
-            _ = try translator.functionConstants()
+            // A declaration Metal wouldn't take fails here (no index, two
+            // constants with one index). One of a type the translator doesn't
+            // take doesn't: it fails only where a function uses it.
+            let constants = try translator.functionConstants()
             var entryPoints: [String: TranslatedEntryPoint] = [:]
             var unspecialized: [String: (MSLStage, String)] = [:]
             for (name, stage) in translator.entryPoints {
                 do {
                     // In the backend's shader language (WGSL on the web).
                     entryPoints[name] = try translator.translate(entryPoint: name, to: backend.shaderLanguage)
-                } catch let error as MSLTranslationError where error.missingFunctionConstant != nil {
-                    // Made when its constants' values are given.
+                } catch let error as MSLTranslationError
+                    where error.missingFunctionConstant != nil || error.unsupportedFunctionConstant != nil {
+                    // Made when its constants' values are given (and failing
+                    // then where it uses a constant of a type not taken).
                     unspecialized[name] = (stage, "program_source:\(error)")
                 }
             }
             return IsomerLibrary(
-                device: self, translator: translator, entryPoints: entryPoints, unspecialized: unspecialized)
+                device: self, translator: translator, constants: constants, entryPoints: entryPoints,
+                unspecialized: unspecialized)
         } catch let error as MSLTranslationError {
             throw MTLLibraryError(.compileFailure, "program_source:\(error)")
         }
@@ -656,18 +661,27 @@ final class IsomerDepthStencilState: MTLDepthStencilState, @unchecked Sendable {
 final class IsomerLibrary: MTLLibrary, @unchecked Sendable {
     let isomerDevice: IsomerDevice
     let translator: MSLTranslator
+    /// The function constants the source declares.
+    let constants: [MSLFunctionConstant]
     let entryPoints: [String: TranslatedEntryPoint]
     /// The functions that use function constants, with the error that says
     /// so: made by `makeFunction(name:constantValues:)`.
     let unspecialized: [String: (stage: MSLStage, error: String)]
+    /// The functions made for constants' values, by function and values
+    /// (`specializationKey`): each set of values is translated once, however
+    /// many functions and pipelines are made with it. Kept as long as the
+    /// library is. Like the device, not synchronized: Isomer's Metal is used
+    /// from one thread at a time (docs/metal_cpp.md).
+    private var specializations: [String: TranslatedEntryPoint] = [:]
     var label: String?
 
     init(
-        device: IsomerDevice, translator: MSLTranslator, entryPoints: [String: TranslatedEntryPoint],
-        unspecialized: [String: (MSLStage, String)]
+        device: IsomerDevice, translator: MSLTranslator, constants: [MSLFunctionConstant],
+        entryPoints: [String: TranslatedEntryPoint], unspecialized: [String: (MSLStage, String)]
     ) {
         isomerDevice = device
         self.translator = translator
+        self.constants = constants
         self.entryPoints = entryPoints
         self.unspecialized = unspecialized.mapValues { (stage: $0.0, error: $0.1) }
     }
@@ -695,36 +709,57 @@ final class IsomerLibrary: MTLLibrary, @unchecked Sendable {
             throw MTLLibraryError(.functionNotFound, "no vertex, fragment or kernel function named '\(name)' in the library")
         }
         do {
-            var byName: [String: MSLConstantValue] = [:]
-            var byIndex: [Int: MSLConstantValue] = [:]
-            let declared = try translator.functionConstants()
-            for (key, value) in constantValues.values {
-                let constant: MSLFunctionConstant?
-                switch key {
-                case .name(let n): constant = declared.first { $0.name == n }
-                case .index(let i): constant = declared.first { $0.index == i }
-                }
-                switch value {
-                case .value(let v):
-                    switch key {
-                    case .name(let n): byName[n] = v
-                    case .index(let i): byIndex[i] = v
-                    }
-                case .unsupported(let type):
-                    // Unused by the source, it changes nothing; used, it's the wrong type.
-                    if let constant {
+            // The value each constant the source declares is given: by name
+            // first, then by index, as Metal looks them up. A value for no
+            // constant changes nothing.
+            var values: [String: MSLConstantValue] = [:]
+            var unrepresentable: Set<String> = []
+            for constant in constants {
+                switch constantValues.values[.name(constant.name)] ?? constantValues.values[.index(constant.index)] {
+                case nil:
+                    continue
+                case .value(let value)?:
+                    values[constant.name] = value
+                case .unsupported(let type)?:
+                    guard !constant.isSupported else {
                         throw MTLLibraryError(
                             .compileFailure,
-                            "function constant '\(constant.name)' (index \(constant.index)) is a \(constant.typeName) but was given a value of MTLDataType.\(type); Isomer's Metal takes bool, int, uint and float function constants")
+                            "function constant '\(constant.name)' (index \(constant.index)) is a \(constant.typeName) but was given a value of MTLDataType.\(type); Isomer's Metal takes \(MSLTranslator.functionConstantTypesTaken)")
                     }
+                    // A constant of a type not taken, given a value: defined,
+                    // and an error only where the function uses it.
+                    unrepresentable.insert(constant.name)
                 }
             }
-            let specialized = try translator.specialized(byName: byName, byIndex: byIndex)
+            let key = specializationKey(name, values, unrepresentable)
+            if let entryPoint = specializations[key] {
+                return IsomerFunction(device: isomerDevice, entryPoint: entryPoint)
+            }
+            let specialized = try translator.specialized(byName: values, unrepresentable: unrepresentable)
             let entryPoint = try specialized.translate(entryPoint: name, to: isomerDevice.backend.shaderLanguage)
+            specializations[key] = entryPoint
             return IsomerFunction(device: isomerDevice, entryPoint: entryPoint)
         } catch let error as MSLTranslationError {
             throw MTLLibraryError(.compileFailure, "program_source:\(error)")
         }
+    }
+
+    /// A function and its constants' values, as one string: each value with
+    /// its type, a float's in full (`-0.0` and `0.0` apart), in the order the
+    /// source declares the constants. Values given by index and by name that
+    /// come to the same come to the same key.
+    private func specializationKey(
+        _ name: String, _ values: [String: MSLConstantValue], _ unrepresentable: Set<String>
+    ) -> String {
+        var key = name
+        for constant in constants {
+            if let value = values[constant.name] {
+                key += "\u{1}\(constant.name)=\(value.typeName):\(value)"
+            } else if unrepresentable.contains(constant.name) {
+                key += "\u{1}\(constant.name)=?"
+            }
+        }
+        return key
     }
 
     func makeFunction(

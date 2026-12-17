@@ -1,6 +1,6 @@
 // Foundation for metal-cpp-style C++ off Apple's platforms: NS::Object's
-// reference counting, NS::String, NS::Error, NS::AutoreleasePool, NS::Range
-// and NS::SharedPtr, over Isomer's Metal (metal/cpp/c/IsomerMetalC.h).
+// reference counting, NS::String, NS::URL, NS::Error, NS::AutoreleasePool,
+// NS::Range and NS::SharedPtr, over Isomer's Metal (metal/cpp/c/IsomerMetalC.h).
 //
 // Provenance: written for Isomer from the public interface of Apple's
 // metal-cpp (its documentation and published API: namespace NS, class and
@@ -139,6 +139,26 @@ class Error : public Referencing<Error> {
     ErrorDomain domain() const { return static_cast<String *>(isomer_ns_error_domain(Private::handle(this))); }
     String *localizedDescription() const {
         return static_cast<String *>(isomer_ns_error_localized_description(Private::handle(this)));
+    }
+};
+
+/// A URL: a file's, for `MTL::Device::newLibrary(const NS::URL *, …)`.
+class URL : public Referencing<URL> {
+  public:
+    /// A file's URL for `path` (autoreleased).
+    static URL *fileURLWithPath(const String *path) {
+        return static_cast<URL *>(isomer_ns_autorelease(isomer_ns_url_create_file(Private::handle(path))));
+    }
+    static URL *alloc() { return reinterpret_cast<URL *>(Private::unallocated()); }
+    /// The URL `string` says (+1); nullptr where it says none.
+    URL *init(const String *string) { return static_cast<URL *>(isomer_ns_url_create(Private::handle(string))); }
+    /// A file's URL for `path` (+1).
+    URL *initFileURLWithPath(const String *path) {
+        return static_cast<URL *>(isomer_ns_url_create_file(Private::handle(path)));
+    }
+    /// A file URL's path (empty for another URL), valid while the URL lives.
+    const char *fileSystemRepresentation() const {
+        return isomer_ns_url_file_system_representation(Private::handle(this));
     }
 };
 
