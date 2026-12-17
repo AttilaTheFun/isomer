@@ -435,7 +435,13 @@ extension List: _PrimitiveView {
         scroll.children = [column]
         // Its cells stay cached while a view around the list is reused.
         let touched = rows.map(\.path)
-        Runtime.shared.registerFrameEffect(local: true) { Runtime.shared.listCellsTouched.formUnion(touched) }
+        let list = ctx.path
+        let lazy = window != nil
+        Runtime.shared.registerFrameEffect(local: true) {
+            Runtime.shared.listCellsTouched.formUnion(touched)
+            // A lazy list in the tree this frame: what it built still is.
+            if lazy { Runtime.shared.lazyListsInTree.insert(list) }
+        }
         return scroll
     }
 }

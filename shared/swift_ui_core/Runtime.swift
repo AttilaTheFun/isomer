@@ -1271,6 +1271,10 @@ package final class Runtime {
     var listBuiltRows: [String: [ClosedRange<Int>]] = [:]
     /// The rows (build paths) each list built last frame.
     var listBuiltPaths: [String: Set<String>] = [:]
+    /// The lazy lists in the tree this frame (built or reused): a list a
+    /// whole frame left out (a stack's level under the one shown, a tab
+    /// not selected) no longer has the rows it built.
+    var lazyListsInTree: Set<String> = []
     /// Each lazy List row's place (its build path -> the list and its index),
     /// for which rows are on screen.
     var listRowIndex: [String: (list: String, index: Int)] = [:]

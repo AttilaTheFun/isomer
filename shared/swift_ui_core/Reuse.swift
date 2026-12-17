@@ -348,6 +348,12 @@ extension Runtime {
             if listCells.count != listCellsTouched.count {
                 listCells = listCells.filter { listCellsTouched.contains($0.key) }
             }
+            // The rows a list built are gone with it when the frame left it
+            // out (its cells went above): back in the tree, it builds what
+            // its host shows again (listBuildWindow).
+            if listBuiltPaths.keys.contains(where: { !lazyListsInTree.contains($0) }) {
+                listBuiltPaths = listBuiltPaths.filter { lazyListsInTree.contains($0.key) }
+            }
             // Sites whose node is gone, once they add up.
             if rebuildSites.count > rebuildSitesKept * 2 + 256 {
                 rebuildSites = rebuildSites.filter { $0.value.node != nil }
@@ -355,6 +361,7 @@ extension Runtime {
             }
         }
         listCellsTouched.removeAll(keepingCapacity: true)
+        if !partial { lazyListsInTree.removeAll(keepingCapacity: true) }
         buildDirtyKeys = []
     }
 
@@ -375,6 +382,7 @@ extension Runtime {
         listBuiltRows = [:]
         listRowCounts = [:]
         listRowPaths = [:]
+        lazyListsInTree = []
         listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
@@ -799,7 +807,20 @@ extension Runtime {
             }
         }
         var deferred: Set<Int> = []
-        if let visible = listVisibleRows[list] {
+        if let visible = listVisibleRows[list], listBuiltPaths[list] == nil {
+            // Back in the tree after a frame without it (a stack's level
+            // popped back to, a tab selected again): nothing it built is
+            // left. The rows its host shows, and the margin within which
+            // the host's reports build no more (listWindowReported), are
+            // built now, in this frame; the overscan beyond them as the
+            // reader scrolls on, as when the window first moves. Not the
+            // whole overscan at once: built ahead of what shows, it was most
+            // of a pop's work, all in the frame that shows the list again.
+            let margin = Runtime.listRebuildMargin
+            let shown = min(visible.lowerBound, count - 1)...min(max(visible.upperBound, visible.lowerBound), count - 1)
+            let lower = max(0, shown.lowerBound - margin)
+            ranges = [lower...min(count - 1, shown.upperBound + margin)]
+        } else if let visible = listVisibleRows[list] {
             let lower = max(0, min(visible.lowerBound, count - 1) - Runtime.listOverscan)
             let upper = min(count - 1, visible.upperBound + Runtime.listOverscan)
             ranges = [lower...max(lower, upper)]

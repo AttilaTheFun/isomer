@@ -161,13 +161,19 @@ func settleSpanFrames() {
 /// afresh under `mock` as it is, the spans' rows drawn one by one.
 @MainActor
 func rowsWithoutSpans(_ mock: MockRenderer, _ screen: @escaping () -> some View) -> [DrawnRow] {
+    rowsAndBytesWithoutSpans(mock, screen).rows
+}
+
+/// The same, with the whole tree's encoded size.
+@MainActor
+func rowsAndBytesWithoutSpans(_ mock: MockRenderer, _ screen: @escaping () -> some View) -> (rows: [DrawnRow], bytes: Int) {
     mock.rowSpans = false
     Renderer.bind(mock)
     defer { mock.rowSpans = true; Renderer.bind(mock) }
     Runtime.shared.installRootView(screen)
     Runtime.shared.start(host: StubHost(), width: 320, height: 480)
     settleSpanFrames()
-    return spanListColumn(mock.lastTree!).map(drawnRows) ?? []
+    return (spanListColumn(mock.lastTree!).map(drawnRows) ?? [], FlatTreeEncoder().encode(root: mock.lastTree!).count)
 }
 
 /// The host reporting the rows it shows.
@@ -192,6 +198,7 @@ func checkListRowSpans(_ mock: MockRenderer) {
     checkRowSpanSections(mock)
     checkRowSpanScrollTarget(mock)
     checkRowSpanDriverPaging(mock)
+    checkListBackInTree(mock)
     // The lists' checks that hold on any host, with spans.
     checkRowAppearance(mock)
     checkListInReusedView(mock)
@@ -220,10 +227,12 @@ func checkRowSpanShape(_ mock: MockRenderer) {
     expect(spans.allSatisfy { $0.params.contains { $0.key == "cell" && $0.value == "row" } && $0.params.contains { $0.key == "placeholder" } },
            "spans: a span is a placeholder row cell")
     // The same rows, keys and params as a host that takes no spans draws.
-    let single = rowsWithoutSpans(mock, { SpanListScreen(count: 1000) })
+    let spannedBytes = FlatTreeEncoder().encode(root: mock.lastTree!).count
+    let (single, singleBytes) = rowsAndBytesWithoutSpans(mock, { SpanListScreen(count: 1000) })
     expect(single.count == 1000 && rows == single, "spans: a span's rows are the rows the list has one by one, in order")
     let keys = rows.map(\.key)
     expect(Set(keys).count == keys.count, "spans: every row's key is its own")
+    print("[spans] 1000 rows, 60 built: \(column.ch.count) cells, \(spans.count) spans of \(spans.map { (spanParam($0, "spanKeys") ?? "").split(separator: "\u{1E}", omittingEmptySubsequences: false).count }.min() ?? 0)–\(spans.map { (spanParam($0, "spanKeys") ?? "").split(separator: "\u{1E}", omittingEmptySubsequences: false).count }.max() ?? 0) rows; the tree \(spannedBytes) bytes (one placeholder a row: \(singleBytes))")
 }
 
 /// The window moving: patches keep the spans that keep their rows, send
@@ -282,6 +291,7 @@ func checkRowSpanWindowMoves(_ mock: MockRenderer) {
     let changed = spansAfter.subtracting(spansMiddle).count
     expect(changed <= 4, "spans: a small scroll sends only the spans at the window's edges again (\(changed))")
     expect(scrolled < whole / 3, "spans: a small scroll's patches are small (\(scrolled) bytes, the tree \(whole))")
+    print("[spans] a scroll of 20 rows: \(scrolled) bytes of patches (the whole tree \(whole)), \(changed) of \(spansAfter.count) spans sent again")
     // Back at the top: the patches still apply.
     reportSpanWindow(mock, "0,10,1000")
     n = 0
@@ -351,4 +361,52 @@ func checkRowSpanDriverPaging(_ mock: MockRenderer) {
     Runtime.shared.showListRows(list.list, 700...705)
     settleSpanFrames()
     expect(findTextInTree(mock.lastTree!, "Line 702"), "spans: a driver's page builds the rows in a span")
+}
+
+/// A list under a navigation stack's pushed screen, popped back to.
+nonisolated(unsafe) var spanNavPath: Binding<[Int]>?
+struct SpanNavScreen: View {
+    @State private var path: [Int] = []
+    var body: some View {
+        let _ = (spanNavPath = $path)
+        NavigationStack(path: $path) {
+            List(0..<1000, id: \.self) { index in
+                NavigationLink(value: index) { Text("Contact \(index)") }
+            }
+            .navigationDestination(for: Int.self) { Text("Detail \($0)") }
+        }
+    }
+}
+
+/// A list the frame left out (a pushed screen over it), back in the tree:
+/// the rows its host shows and the margin its reports keep are built in
+/// the frame that shows it, not the whole overscan, and no more frames
+/// follow; the host's same report then builds nothing, and scrolling on
+/// builds the rest as before.
+@MainActor
+func checkListBackInTree(_ mock: MockRenderer) {
+    spanNavPath = nil
+    Runtime.shared.installRootView { SpanNavScreen() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    settleSpanFrames()
+    reportSpanWindow(mock, "0,10,1000")
+    settleSpanFrames()
+    func builtRows() -> Int { spanListColumn(mock.lastTree!).map { drawnRows($0).filter { !$0.placeholder }.count } ?? -1 }
+    expect(builtRows() == 111, "back in tree: shown and the overscan built before the push (\(builtRows()))")
+    guard let path = spanNavPath else { return expect(false, "back in tree: the stack's path") }
+    path.wrappedValue = [5]
+    settleSpanFrames()
+    expect(findTextInTree(mock.lastTree!, "Detail 5") && spanListColumn(mock.lastTree!) == nil, "back in tree: the pushed screen shows alone")
+    path.wrappedValue = []
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    expect(builtRows() == 41, "back in tree: the pop builds the rows shown and the margin (\(builtRows()))")
+    expect(!Runtime.shared.wantsFrame, "back in tree: no frames follow the pop's")
+    let builds = mock.renderCount
+    reportSpanWindow(mock, "0,10,1000")
+    if Runtime.shared.wantsFrame { Runtime.shared.renderFrame() }
+    expect(mock.renderCount == builds && builtRows() == 41, "back in tree: the host's report of the same rows builds nothing")
+    reportSpanWindow(mock, "30,40,1000")
+    settleSpanFrames()
+    expect(builtRows() == 141 && findTextInTree(mock.lastTree!, "Contact 140"), "back in tree: scrolling on builds the overscan (\(builtRows()))")
 }
