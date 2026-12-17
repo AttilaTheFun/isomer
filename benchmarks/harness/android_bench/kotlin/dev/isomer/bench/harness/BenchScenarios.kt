@@ -1,15 +1,23 @@
 // The cross-framework benchmark's scenarios on an Android phone, the same for
 // every framework's app (benchmarks/README.md), run on the phone by this
 // instrumentation: cold starts with `am start -W` to the bench host's
-// reportFullyDrawn, the scenarios' inputs injected through UiAutomator, their
-// latencies from the bench host's logcat lines, and scrolling from the
-// frames SurfaceFlinger presented for the app's layer.
+// reportFullyDrawn; taps, opens, backs and searches injected through
+// UiAutomator one at a time, each timed from its input to the first frame
+// SurfaceFlinger presented for the app after the app's report (latency), with
+// the process's CPU time over it (work) from the bench host's logcat line;
+// and scrolling from the frames SurfaceFlinger presented for the app's layer.
 //
-// Arguments: -e package <the app's package> -e app tap_counter|contacts.
-// Results: <this app's media folder>/<package>.json, milliseconds.
+// Arguments: -e package <the app's package> -e app tap_counter|contacts,
+// and optionally -e runs <measured interactions of each kind, 30>,
+// -e warmups <discarded first, 3>, -e startups <cold starts, 10>,
+// -e scenarios <startup,tap,navigation,search,scroll: those of the app>,
+// -e tag <a name for this run's file>, -e frames true (each interaction's
+// SurfaceFlinger frames in the results, to check the latency's end by eye).
+// Results: <this app's media folder>/<package>[.<tag>].json, milliseconds.
 
 package dev.isomer.bench.harness
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,25 +39,38 @@ class BenchScenarios {
     private val arguments = InstrumentationRegistry.getArguments()
     private val pkg: String = arguments.getString("package") ?: error("pass -e package <the app's package>")
     private val app: String = arguments.getString("app") ?: "contacts"
+    private val runs = arguments.getString("runs")?.toInt() ?: 30
+    private val warmups = arguments.getString("warmups")?.toInt() ?: 3
+    private val startupRuns = arguments.getString("startups")?.toInt() ?: 10
+    private val tag = arguments.getString("tag")
+    private val keepFrames = arguments.getString("frames") == "true"
+    private val scenarios: Set<String> = arguments.getString("scenarios")?.split(",")?.toSet()
+        ?: if (app == "tap_counter") setOf("startup", "tap") else setOf("startup", "navigation", "search", "scroll")
+
+    private val results = JSONObject()
+    /** The refresh period SurfaceFlinger reports, in ms. */
+    private var refreshMs = 1000.0 / 60
 
     @Test
     fun run() {
-        val results = JSONObject()
         results.put("package", pkg)
         results.put("model", android.os.Build.MODEL)
-        results.put("startup", JSONArray(startups(10)))
+        results.put("runs", runs)
+        results.put("warmups", warmups)
+        if ("startup" in scenarios) results.put("startup", JSONArray(startups(startupRuns)))
         if (app == "tap_counter") {
-            results.put("tap", JSONArray(taps(20)))
+            if ("tap" in scenarios) taps()
         } else {
-            val (open, back) = navigation(10)
-            results.put("open", JSONArray(open))
-            results.put("back", JSONArray(back))
-            results.put("search", JSONArray(searches(listOf("ma", "lee", "sar"))))
-            val (jank, frames) = scrolling(10)
-            results.put("scrollJank", jank)
-            results.put("scrollFrames", frames)
+            if ("navigation" in scenarios) navigation()
+            if ("search" in scenarios) searches(listOf("ma", "lee", "sar"))
+            if ("scroll" in scenarios) {
+                val (jank, frames) = scrolling(10)
+                results.put("scrollJank", jank)
+                results.put("scrollFrames", frames)
+            }
         }
-        File(folder(), "$pkg.json").writeText(results.toString(2))
+        results.put("refreshMs", refreshMs)
+        File(folder(), if (tag == null) "$pkg.json" else "$pkg.$tag.json").writeText(results.toString())
     }
 
     // MARK: The scenarios
@@ -76,20 +97,17 @@ class BenchScenarios {
         return times
     }
 
-    private fun taps(count: Int): List<Double> {
+    private fun taps() {
         launch()
         val button = findLabeled("Tap me")
         val x = button.visibleCenter.x
         val y = button.visibleCenter.y
-        shell("logcat -c")
-        repeat(count) {
-            device.click(x, y)
-            Thread.sleep(500)
-        }
-        return waitFor("tap", count)
+        val tap = Recorder("tap")
+        repeat(warmups + runs) { tap.measure { device.click(x, y) } }
+        tap.save()
     }
 
-    private fun navigation(count: Int): Pair<List<Double>, List<Double>> {
+    private fun navigation() {
         launch()
         // The first row's name, the topmost label below the search field (no
         // suggestions while it is empty): a tap on the label itself, so a
@@ -100,68 +118,189 @@ class BenchScenarios {
             ?: error("no row below the search field")
         val x = name.centerX()
         val y = name.centerY()
-        shell("logcat -c")
-        repeat(count) {
-            device.click(x, y)
-            Thread.sleep(1200)
-            device.pressBack()
-            Thread.sleep(1200)
+        val open = Recorder("open")
+        val back = Recorder("back")
+        repeat(warmups + runs) {
+            open.measure { device.click(x, y) }
+            back.measure { device.pressKeyCode(KeyEvent.KEYCODE_BACK) }
         }
-        return waitFor("open", count) to waitFor("back", count)
+        open.save()
+        back.save()
     }
 
-    private fun searches(queries: List<String>): List<Double> {
+    /** Each key of the queries typed, then each deleted, a search each,
+     *  over the queries again until there are enough. */
+    private fun searches(queries: List<String>) {
         launch()
         find(By.clazz("android.widget.EditText")).click()
-        Thread.sleep(1000)
-        shell("logcat -c")
-        var keys = 0
-        for (query in queries) {
-            for (character in query.uppercase()) {
-                device.pressKeyCode(KeyEvent.keyCodeFromString("KEYCODE_$character"))
-                keys++
-                Thread.sleep(600)
-            }
-            repeat(query.length) {
-                device.pressKeyCode(KeyEvent.KEYCODE_DEL)
-                keys++
-                Thread.sleep(600)
-            }
+        Thread.sleep(1500)
+        val keys = queries.flatMap { query ->
+            query.uppercase().map { KeyEvent.keyCodeFromString("KEYCODE_$it") } + List(query.length) { KeyEvent.KEYCODE_DEL }
         }
-        // Each key and each delete is a search.
-        return waitFor("search", keys, timeoutMs = 15_000)
+        val search = Recorder("search")
+        for (index in 0 until warmups + runs) {
+            search.measure { device.pressKeyCode(keys[index % keys.size]) }
+        }
+        search.save()
     }
 
     /** The list flung [count] times: the share of the frames SurfaceFlinger
-     *  presented for the app that took longer than 1.5 refreshes. Which of
-     *  the app's layers holds its buffers depends on the Android version and
-     *  the framework (the window's BLAST layer, Flutter's SurfaceView), so
-     *  every candidate is read and the one that presented frames is kept. */
+     *  presented for the app that took longer than 1.5 refreshes. */
     private fun scrolling(count: Int): Pair<Double, Int> {
         launch()
         val layers = appLayers().ifEmpty { error("no SurfaceFlinger layer for $pkg") }
         val width = device.displayWidth
         val height = device.displayHeight
         val intervals = mutableListOf<Double>()
-        var refresh = 1000.0 / 60
         repeat(count) { index ->
-            script(layers.joinToString("\n") { "dumpsys SurfaceFlinger --latency-clear '$it'" })
+            clearFrames(layers)
             val (from, to) = if (index % 2 == 0) height * 4 / 5 to height / 5 else height / 5 to height * 4 / 5
             device.swipe(width / 2, from, width / 2, to, 8)
             Thread.sleep(2000)
-            val presents = layers.map { layer ->
-                val lines = script("dumpsys SurfaceFlinger --latency '$layer'").lines()
-                lines.firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { refresh = it / 1_000_000 }
-                lines.drop(1).mapNotNull { line ->
-                    val columns = line.trim().split(Regex("\\s+"))
-                    columns.getOrNull(1)?.toDoubleOrNull()?.takeIf { columns.size == 3 && it > 0 && it < 9e18 }?.div(1_000_000)
-                }
-            }.maxByOrNull { it.size }.orEmpty()
+            // The layer that presented the frames (the window's BLAST layer,
+            // or Flutter's SurfaceView).
+            val presents = frames(layers).values.maxByOrNull { it.size }.orEmpty().map { it.present / 1e6 }
             intervals += presents.zipWithNext { a, b -> b - a }.filter { it in 0.0..500.0 }
         }
-        val janky = intervals.count { it > refresh * 1.5 }
+        val janky = intervals.count { it > refreshMs * 1.5 }
         return (if (intervals.isEmpty()) 0.0 else janky.toDouble() / intervals.size) to intervals.size
     }
+
+    // MARK: One interaction at a time
+
+    /** The bench host's line for one interaction (BenchHost.kt). */
+    private class HostLine(val values: Map<String, Long>) {
+        operator fun get(key: String): Long = values[key] ?: 0L
+    }
+
+    /** One frame SurfaceFlinger presented: when it was queued (its desired
+     *  present time, which is the queue time where the app sets none, as
+     *  every app here: it comes before the frame's GPU work is done),
+     *  presented, and ready (its GPU work done), in ns. */
+    private class Frame(val desired: Long, val present: Long, val ready: Long)
+
+    /**
+     * Measures interactions of one kind, one at a time: SurfaceFlinger's
+     * frames cleared, the input, then a wait for the bench host's line (its
+     * work and quiet windows end 2 s after the report, during which nothing
+     * else is done to the app), then the frames read back. The first
+     * [warmups] are discarded.
+     */
+    private inner class Recorder(val kind: String) {
+        val latency = mutableListOf<Double>()
+        val work = mutableListOf<Double>()
+        val idle = mutableListOf<Double>()
+        val lastFrame = mutableListOf<Double>()
+        val frameLog = JSONArray()
+        var missed = 0
+        var done = 0
+        var layers = appLayers()
+
+        fun measure(input: () -> Unit) {
+            if (layers.isEmpty()) layers = appLayers()
+            clearFrames(layers)
+            Thread.sleep(300)
+            val before = System.nanoTime()
+            input()
+            Thread.sleep(2100)
+            val line = awaitLine(kind, before)
+            val presented = frames(layers)
+            val counted = done++ >= warmups
+            if (line == null) {
+                if (counted) missed++
+            } else if (counted) {
+                // The latency: the input to when the first frame the app
+                // queued after the report was presented. (Not the first
+                // presented after it: a press animation's frame queued just
+                // before the report is often presented just after it.)
+                val report = line["report"]
+                val all = presented.values.flatten()
+                val first = all.filter { it.desired > report }.minByOrNull { it.desired }
+                if (first != null) latency += (first.present - line["input"]) / 1e6 else missed++
+                // How long after the report the app still presented frames
+                // (whether the work's window reached quiescence).
+                all.maxOfOrNull { it.present }?.let { lastFrame += (it - report) / 1e6 }
+                val window = (line["end"] - line["start"]).toDouble()
+                val idleWindow = line["idleWindow"].toDouble()
+                val idleRate = if (idleWindow > 0) line["idle"] / idleWindow else 0.0
+                work += (line["cpu"] - idleRate * window) / 1e6
+                idle += idleRate * 1000  // ms of CPU a second
+                if (keepFrames) {
+                    frameLog.put(JSONObject().apply {
+                        put("input", line["input"])
+                        put("report", line["report"])
+                        put("frames", JSONObject().apply {
+                            for ((layer, list) in presented) {
+                                put(layer, JSONArray(list.map { JSONArray(listOf(it.desired, it.present, it.ready)) }))
+                            }
+                        })
+                    })
+                }
+            }
+            Thread.sleep(200)
+        }
+
+        fun save() {
+            results.put("${kind}LatencyMs", JSONArray(latency))
+            results.put("${kind}WorkMs", JSONArray(work))
+            results.put("${kind}IdleMsPerS", JSONArray(idle))
+            results.put("${kind}LastFrameMs", JSONArray(lastFrame))
+            results.put("${kind}Missed", missed)
+            if (keepFrames) results.put("${kind}Frames", frameLog)
+        }
+    }
+
+    /** The bench host's line of [kind] reported after [after] (ns), waited
+     *  for up to 8 s. */
+    private fun awaitLine(kind: String, after: Long): HostLine? {
+        val deadline = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            hostLines(kind).firstOrNull { it["report"] > after }?.let { return it }
+            Thread.sleep(250)
+        }
+        return hostLines(kind).firstOrNull { it["report"] > after }
+    }
+
+    /** The bench host's lines of [kind] in logcat: "<kind> key=value …". */
+    private fun hostLines(kind: String): List<HostLine> =
+        shell("logcat -d -s Bench:I").lines().mapNotNull { line ->
+            // "12-15 06:10:00.123  1234  1234 I Bench   : tap input=… report=…"
+            val message = line.substringAfter(" Bench", "").substringAfter(": ", "").trim()
+            val parts = message.split(" ")
+            if (parts.firstOrNull() != kind || parts.size < 2) return@mapNotNull null
+            HostLine(parts.drop(1).mapNotNull { part ->
+                val key = part.substringBefore("=", "")
+                part.substringAfter("=").toLongOrNull()?.let { key to it }
+            }.toMap())
+        }
+
+    // MARK: SurfaceFlinger
+
+    private fun clearFrames(layers: List<String>) {
+        if (layers.isNotEmpty()) script(layers.joinToString("\n") { "dumpsys SurfaceFlinger --latency-clear '$it'" })
+    }
+
+    /** Each layer's frames since the last clear (`--latency`: the refresh
+     *  period, then a line a frame: desired present, actual present, frame
+     *  ready). A frame still pending has INT64_MAX. */
+    private fun frames(layers: List<String>): Map<String, List<Frame>> =
+        layers.associateWith { layer ->
+            val lines = script("dumpsys SurfaceFlinger --latency '$layer'").lines()
+            lines.firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { refreshMs = it / 1e6 }
+            lines.drop(1).mapNotNull { line ->
+                val columns = line.trim().split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
+                if (columns.size != 3 || columns[1] <= 0 || columns[1] == Long.MAX_VALUE) null
+                else Frame(columns[0], columns[1], columns[2])
+            }
+        }
+
+    /** The app's layers that can hold buffers (not its input sink, its
+     *  activity record or a SurfaceView's background): the window's BLAST
+     *  layer, and Flutter's SurfaceView where it has one. */
+    private fun appLayers(): List<String> =
+        shell("dumpsys SurfaceFlinger --list").lines().map { it.trim() }.filter {
+            pkg in it && "InputSink" !in it && !it.startsWith("ActivityRecord") && "Background" !in it && "'" !in it
+        }
 
     // MARK: The phone
 
@@ -188,8 +327,16 @@ class BenchScenarios {
         shell("am force-stop $pkg")
         shell("logcat -c")
         shell("am start -W -n ${launcher()}")
-        waitFor("ready", 1)
-        Thread.sleep(1000)
+        awaitReady()
+        Thread.sleep(1500)
+    }
+
+    private fun awaitReady() {
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (shell("logcat -d -s Bench:I").lines().any { it.trimEnd().endsWith(": ready") }) return
+            Thread.sleep(200)
+        }
     }
 
     private fun find(selector: androidx.test.uiautomator.BySelector): UiObject2 =
@@ -206,32 +353,6 @@ class BenchScenarios {
         }
         error("not on screen: $label")
     }
-
-    /** The bench host's lines of [kind] since the last clear, in ms. */
-    private fun benchValues(kind: String): List<Double> =
-        shell("logcat -d -s Bench:I").lines().mapNotNull { line ->
-            // "12-15 06:10:00.123  1234  1234 I Bench   : tap 12345"
-            val message = line.substringAfter(" Bench", "").substringAfter(": ", "")
-            val parts = message.trim().split(" ")
-            if (parts.size >= 2 && parts[parts.size - 2] == kind) parts.last().toDoubleOrNull()?.div(1000) else null
-        }
-
-    private fun waitFor(kind: String, count: Int, timeoutMs: Long = 10_000): List<Double> {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        var found = benchValues(kind)
-        while (found.size < count && System.currentTimeMillis() < deadline) {
-            Thread.sleep(200)
-            found = benchValues(kind)
-        }
-        return found
-    }
-
-    /** The app's layers that can hold buffers (not its input sink, its
-     *  activity record or a SurfaceView's background). */
-    private fun appLayers(): List<String> =
-        shell("dumpsys SurfaceFlinger --list").lines().map { it.trim() }.filter {
-            pkg in it && "InputSink" !in it && !it.startsWith("ActivityRecord") && "Background" !in it && "'" !in it
-        }
 
     /** "1s234ms", "456ms" (ActivityTaskManager's) in milliseconds. */
     private fun parseDuration(text: String): Double? {

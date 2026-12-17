@@ -2,7 +2,7 @@
 // `am instrument` runs the app's scenarios on the phone itself
 // (//harness/android_bench, BenchScenarios.kt) and the results come back
 // with `exec-out cat`. A phone leased from Nimbus (one adb call at a time)
-// runs the same three calls.
+// runs the same calls, and `--android-results` reads the files they pulled.
 
 import Foundation
 
@@ -37,21 +37,60 @@ struct AndroidBench {
         try adb.shell("cmd package compile -m speed -f \(package)")
     }
 
-    func measure(_ measurement: inout Measurement) throws {
-        let output = try adb.shell(
-            "am instrument -w -e package \(package) -e app \(subject.app.rawValue) -e class dev.isomer.bench.harness.BenchScenarios "
-                + "dev.isomer.bench.harness/androidx.test.runner.AndroidJUnitRunner")
-        guard output.contains("OK (") else { throw CommandFailed(command: "am instrument \(package)", status: 1, output: output) }
-        let json = try adb.call(["exec-out", "cat", "/sdcard/Android/media/dev.isomer.bench.harness/\(package).json"])
-        guard let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
-            throw CommandFailed(command: "results of \(package)", status: 1, output: json)
+    /// The harness's run of this app on the phone (`runs` measured
+    /// interactions of each kind after `warmups`, `startups` cold starts,
+    /// the app's scenarios or `scenarios`), its results saved under `tag`.
+    /// Started without waiting (a whole run takes minutes, longer than one
+    /// adb call should), then its results file waited for.
+    func measure(runs: Int, warmups: Int, startups: Int, scenarios: [String]?, tag: String?) throws -> Measurement {
+        let file = "/sdcard/Android/media/dev.isomer.bench.harness/\(package)\(tag.map { ".\($0)" } ?? "").json"
+        try adb.shell("rm -f \(file)")
+        var extras = "-e package \(package) -e app \(subject.app.rawValue) -e runs \(runs) -e warmups \(warmups) -e startups \(startups)"
+        if let scenarios { extras += " -e scenarios \(scenarios.joined(separator: ","))" }
+        if let tag { extras += " -e tag \(tag)" }
+        try adb.shell("am instrument \(extras) -e class dev.isomer.bench.harness.BenchScenarios "
+            + "dev.isomer.bench.harness/androidx.test.runner.AndroidJUnitRunner")
+        let deadline = Date().addingTimeInterval(40 * 60)
+        while Date() < deadline {
+            sleep(seconds: 10)
+            if let json = try? adb.call(["exec-out", "cat", file]), json.hasPrefix("{") {
+                return try Self.measurement(from: Data(json.utf8), name: package)
+            }
+            // The harness's process gone without its results: it failed.
+            if (try? adb.shell("pidof dev.isomer.bench.harness"))?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? false {
+                let crash = (try? adb.shell("logcat -d -b crash")) ?? ""
+                throw CommandFailed(command: "am instrument \(package)", status: 1, output: crash)
+            }
         }
-        measurement.startupMs = object["startup"] as? [Double] ?? []
-        measurement.tapMs = object["tap"] as? [Double] ?? []
-        measurement.openMs = object["open"] as? [Double] ?? []
-        measurement.backMs = object["back"] as? [Double] ?? []
-        measurement.searchMs = object["search"] as? [Double] ?? []
-        measurement.scrollJank = object["scrollJank"] as? Double
-        measurement.scrollFrames = object["scrollFrames"] as? Int
+        throw CommandFailed(command: "results of \(package)", status: 1, output: "none after 40 minutes")
+    }
+
+    /// A harness results file (BenchScenarios.kt) as a measurement.
+    static func measurement(from data: Data, name: String) throws -> Measurement {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CommandFailed(command: "results of \(name)", status: 1, output: String(decoding: data, as: UTF8.self))
+        }
+        func numbers(_ key: String) -> [Double]? { (object[key] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } }
+        var measurement = Measurement()
+        measurement.startupMs = numbers("startup") ?? []
+        for interaction in Interaction.allCases {
+            measurement[keyPath: interaction.latency] = numbers("\(interaction.key)LatencyMs")
+            measurement[keyPath: interaction.work] = numbers("\(interaction.key)WorkMs")
+            measurement[keyPath: interaction.idle] = numbers("\(interaction.key)IdleMsPerS")
+            if let missed = object["\(interaction.key)Missed"] as? Int, missed > 0 {
+                log("\(name): \(missed) \(interaction.key) interactions without a latency or a report")
+            }
+        }
+        measurement.refreshMs = (object["refreshMs"] as? NSNumber)?.doubleValue
+        measurement.scrollJank = (object["scrollJank"] as? NSNumber)?.doubleValue
+        measurement.scrollFrames = (object["scrollFrames"] as? NSNumber)?.intValue
+        return measurement
+    }
+
+    /// A results file another drove the phone for, from `directory`
+    /// (`<package>[.<tag>].json`, as the harness names it).
+    func read(from directory: String, tag: String?) throws -> Measurement {
+        let path = "\(directory)/\(package)\(tag.map { ".\($0)" } ?? "").json"
+        return try Self.measurement(from: Data(contentsOf: URL(fileURLWithPath: path)), name: package)
     }
 }

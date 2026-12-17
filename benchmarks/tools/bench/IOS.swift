@@ -2,7 +2,7 @@
 // .ipa and its own zip of the XCUITest bundle (testsArchive) go to the
 // leased phone, the app is installed, its tests run there in one xcodebuild
 // run, and the run's .xcresult comes back: each test prints
-// `BENCH <name> <json>`, and scrolling is the hitch metric's ratio.
+// `BENCH <name> <json>` (scrolling's too, from the bench host's frames).
 //
 // Through `sw`, Nimbus' CLI, where one is configured for the lab's Nimbus server (a key
 // or a terminal session). Elsewhere (an agent's container) the runner
@@ -227,7 +227,7 @@ struct IOSBench {
         }
     }
 
-    /// The BENCH lines of the run's console, and the hitch metric's ratio.
+    /// The BENCH lines of the run's console.
     private func read(_ zip: String, into measurement: inout Measurement) throws {
         let directory = "\(work)/\(stem)-results"
         try? FileManager.default.removeItem(atPath: directory)
@@ -244,21 +244,18 @@ struct IOSBench {
         let log = console.contains("BENCH ") ? console
             : try run(["xcrun", "xcresulttool", "get", "log", "--type", "action", "--path", path])
         measurement.startupMs = Self.benchValues(log, "startup")
-        measurement.tapMs = Self.benchValues(log, "tap")
-        measurement.openMs = Self.benchValues(log, "open")
-        measurement.backMs = Self.benchValues(log, "back")
-        measurement.searchMs = Self.benchValues(log, "search")
-        if subject.app == .contacts,
-           let metrics = try? run(["xcrun", "xcresulttool", "get", "test-results", "metrics", "--path", path]),
-           let object = try? JSONSerialization.jsonObject(with: Data(metrics.utf8)) {
-            // Before iOS 26 the ratio is the scrolling signposts': a run
-            // whose frames they didn't count (every Frame Count 0) has a
-            // ratio of 0 that measured nothing, so none is kept.
-            let frames = Self.measurements(in: object, named: "Frame Count")
-            if frames.map({ $0.contains { $0 > 0 } }) ?? true {
-                measurement.scrollJank = Self.hitchRatio(in: object)
-            }
+        for interaction in Interaction.allCases {
+            let latency = Self.benchValues(log, "\(interaction.key).latency")
+            let work = Self.benchValues(log, "\(interaction.key).work")
+            if !latency.isEmpty { measurement[keyPath: interaction.latency] = latency }
+            if !work.isEmpty { measurement[keyPath: interaction.work] = work }
+            let idle = Self.benchValues(log, "\(interaction.key).idle")
+            if !idle.isEmpty { measurement[keyPath: interaction.idle] = idle }
         }
+        measurement.refreshMs = Self.benchValues(log, "refresh").first
+        // Scrolling: the bench host's frames over the flings.
+        measurement.scrollJank = Self.benchValues(log, "scrollJank").first
+        measurement.scrollFrames = Self.benchValues(log, "scrollFrames").first.map { Int($0) }
     }
 
     /// The array after `BENCH <name> `, up to its closing bracket (in the
@@ -272,27 +269,5 @@ struct IOSBench {
             if let values = try? JSONSerialization.jsonObject(with: json) as? [Double] { return values }
         }
         return []
-    }
-
-    /// The mean of the hitch time ratio's measurements (ms per s), wherever
-    /// the metrics' JSON has it.
-    private static func hitchRatio(in object: Any) -> Double? {
-        guard let values = measurements(in: object, named: "Hitch Time Ratio"), !values.isEmpty else { return nil }
-        return values.reduce(0, +) / Double(values.count)
-    }
-
-    /// The measurements of the first metric whose display name contains
-    /// `name`, wherever the metrics' JSON has it.
-    private static func measurements(in object: Any, named name: String) -> [Double]? {
-        if let dictionary = object as? [String: Any] {
-            if let display = dictionary["displayName"] as? String, display.contains(name),
-               let values = dictionary["measurements"] as? [Double] {
-                return values
-            }
-            for value in dictionary.values { if let found = measurements(in: value, named: name) { return found } }
-        } else if let array = object as? [Any] {
-            for value in array { if let found = measurements(in: value, named: name) { return found } }
-        }
-        return nil
     }
 }
