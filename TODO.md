@@ -19,10 +19,6 @@ and the docs (a root's lines, the one patch, the graph). Open:
   Kotlin, TypeScript). A response body is no longer cast element by element
   since 0.65 (#387): a trace from 0.68.1 of where the main thread's time goes
   would show whether something else is.
-- **The patched modules as archives** (rules_swift 4.4.0.isomer.2,
-  hermetic_android_toolchains 0.5.0.isomer.3): each one's patched source as
-  an asset of isomer's release, with its integrity, for a build that takes
-  them by `archive_override`. A release-job change.
 - **A build-time check of an embedding app's manifest**: an app taking
   CoreLocation through `isomer_android_library` declares the location
   permissions itself (a library's don't reach the binary in Bazel's merge);

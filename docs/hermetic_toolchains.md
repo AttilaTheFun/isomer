@@ -446,8 +446,9 @@ rewrites each host to the mirror's.
 
 - **Isomer's registry** (https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main,
   a git repository). Mirror it whole and list the copy in `--registry`, or
-  take each module below by `archive_override`/`single_version_override`
-  with its patches copied. It holds isomer, isomer_android,
+  take each module below by `archive_override`: the two patched modules
+  from their archives (below), the others from their release tags. It
+  holds isomer, isomer_android,
   isomer_android_maven, isomer_apple and isomer_frameworks at each release
   (isomer depends on isomer_frameworks from 0.69, so a mirror needs it too),
   and two patched modules:
@@ -469,6 +470,47 @@ rewrites each host to the mirror's.
     - #116, the SDK's toolchain repository, with #115's SDK helper (closed
       into it), merged after 0.6.0 and in no release yet. Isomer takes this module as a dev dependency only: an
     Android root registers its own (README, "Android").
+
+  Each patched version is also released in the registry's repository as
+  one archive, the patches applied (bazel_registry's README, "Patched
+  versions as archives"): a build that doesn't list the registry takes
+  them from there, by URL and integrity, and the rest from the BCR. In the
+  root module's MODULE.bazel:
+
+  ```starlark
+  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.1")
+  archive_override(
+      module_name = "rules_swift",
+      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.1/rules_swift-4.4.0.isomer.1.tar.gz"],
+      integrity = "sha256-dPA0WG8UZDMMbsKEMSUhZQWvwJjwTc3pgZfKz3Xo4eU=",
+      strip_prefix = "rules_swift-4.4.0.isomer.1",
+  )
+
+  bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
+  archive_override(
+      module_name = "hermetic_android_toolchains",
+      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/hermetic_android_toolchains-0.5.0.isomer.3/hermetic_android_toolchains-0.5.0.isomer.3.tar.gz"],
+      integrity = "sha256-pzaKntNz7k7mSXNBk2yD03whfB4u9pheEepgIolwODU=",
+      strip_prefix = "hermetic_android_toolchains-0.5.0.isomer.3",
+  )
+  ```
+
+  - Each archive's tree is the one Bazel makes from the registry's entry.
+    Its bytes are the same wherever it is made, so its integrity can be
+    checked independently of the release: in a checkout of the registry,
+    `swift run --package-path tools/patched_archives patched-archives
+    build rules_swift@4.4.0.isomer.1` prints it.
+  - A build that keeps its own fork of each module can unpack an archive
+    onto upstream's tag as one commit and take it by `git_override`. That
+    commit's diff is the entry's patches.
+  - An override applies in the root module only, and it wins over the
+    version any module asks for. When an Isomer release moves to another
+    patched version (MODULE.bazel and docs/upgrading.md name it), move the
+    override to that version's archive. The registry releases the patched
+    versions Isomer pins (its `tools/patched_archives/released.txt`), each
+    as soon as it is listed.
+  - A mirror needs the release assets' host, github.com, which redirects
+    to objects.githubusercontent.com.
 - **The Swift SDKs:** their URLs are the root's own (`swift.wasm_sdk(url =
   …)`, `swift.android_sdk(url = …)`, above), so a mirror's URL goes there with
   the same sha256.
