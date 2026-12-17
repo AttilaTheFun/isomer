@@ -389,6 +389,44 @@ package final class Runtime {
     /// size: "<w>x<h>@<x>,<y>"), for `frame(in: .global)`.
     var geometryOrigins: [String: CGPoint] = [:]
 
+    /// Where a host laid out an app's own shape whose path depends on its
+    /// size (not `Path.isProportional`): what it reported on the shape's
+    /// ".pathsize" id, "<w>x<h>" in points, kept as sent (the host draws the
+    /// path only once one asked in that same size comes back).
+    var pathSizes: [String: (size: CGSize, reported: String)] = [:]
+    /// Paths asked in a size, by their unit path (the shape and its values)
+    /// and that size, and whether a unit path is proportional: a frame that
+    /// flattens the same shape at the same size again asks the app's
+    /// `path(in:)` nothing. Bounded: emptied when it outgrows `pathCacheLimit`.
+    var sizedPaths: [String: Path] = [:]
+    var proportionalPaths: [String: Bool] = [:]
+    let pathCacheLimit = 512
+
+    func recordPathSize(id: String, value: String) {
+        let parts = value.split(separator: "x")
+        guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w > 0, h > 0 else { return }
+        pathSizes[id] = (CGSize(width: w, height: h), value)
+    }
+
+    /// Whether `path` draws as its shape does scaled from the unit square.
+    func isProportional(_ path: Path, key: String) -> Bool {
+        if let known = proportionalPaths[key] { return known }
+        if proportionalPaths.count >= pathCacheLimit { proportionalPaths.removeAll(keepingCapacity: true) }
+        let proportional = path.isProportional()
+        proportionalPaths[key] = proportional
+        return proportional
+    }
+
+    /// `path`'s shape asked in `size`, in the unit square (`Path.unitPath`).
+    func sizedPath(_ path: Path, key: String, size: CGSize) -> Path {
+        let cacheKey = "\(key)@\(Double(size.width))x\(Double(size.height))"
+        if let cached = sizedPaths[cacheKey] { return cached }
+        if sizedPaths.count >= pathCacheLimit { sizedPaths.removeAll(keepingCapacity: true) }
+        let sized = path.unitPath(for: size)
+        sizedPaths[cacheKey] = sized
+        return sized
+    }
+
     /// A geometry reader's report, kept by its id: "<w>x<h>", and where its
     /// host knows it the reader's place in the window, "<w>x<h>@<x>,<y>".
     func recordGeometry(id: String, value: String) {
@@ -2158,6 +2196,9 @@ package final class Runtime {
             // registers its handler (the one it first appears in): kept, not
             // dropped, or a reader measured once is never measured again.
             recordGeometry(id: id, value: value)
+        } else if id.hasSuffix(".pathsize") {
+            // A shape's size, the same: kept for the frame that asks for it.
+            recordPathSize(id: id, value: value)
         } else {
             hostViewHandlers[id]?(value)
         }

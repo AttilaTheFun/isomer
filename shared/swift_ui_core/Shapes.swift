@@ -860,6 +860,18 @@ public struct Path: Equatable, Sendable {
         return out
     }
 
+    /// Whether the path scaled from the unit square draws as its shape does
+    /// in any size: its `path(in:)` asked in two sizes of different aspect
+    /// and divided down agrees (a QR code's grid, a chevron). A shape with
+    /// geometry of its own (a fixed inset or radius, an arc of a set size)
+    /// doesn't, so hosts that lay it out themselves are asked its size
+    /// (TreeEncoder). A path with no shape behind it is as it is.
+    func isProportional() -> Bool {
+        guard source != nil else { return true }
+        return unitPath(for: CGSize(width: 97, height: 61)).serialized
+            == unitPath(for: CGSize(width: 53, height: 113)).serialized
+    }
+
     /// The path scaled from the unit square to `rect` (what a host does).
     func scaled(to rect: CGRect) -> Path {
         func point(_ p: CGPoint) -> CGPoint { CGPoint(x: rect.minX + p.x * rect.width, y: rect.minY + p.y * rect.height) }

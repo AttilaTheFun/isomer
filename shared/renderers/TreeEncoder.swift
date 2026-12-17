@@ -748,7 +748,17 @@ package final class FlatTreeEncoder {
     /// (`flattenNode`'s rule, and `place`'s). A material (glass) stays a
     /// layer: hosts draw it over a blur of what lies behind, which a plain
     /// fill on the node cannot carry.
+    /// A shape or gradient in an app's own shape (a path of its `path(in:)`).
+    private static func isCustomShape(_ decoration: RenderNode) -> Bool {
+        if case .shape(.path, _, _) = decoration.kind { return true }
+        if case .gradient(.path, _) = decoration.kind { return true }
+        return false
+    }
+
     private static func collapsesToFill(_ decoration: RenderNode) -> Bool {
+        // An app's own shape stays a layer: a box's fill is a rectangle (or
+        // a built-in shape's corners), and its path would be lost.
+        if isCustomShape(decoration) { return false }
         if case .shape(_, let fill, _) = decoration.kind, fill != nil { return true }
         if case .gradient(_, let paint) = decoration.kind { return paint.material == nil }
         return false
@@ -1294,7 +1304,28 @@ package final class FlatTreeEncoder {
             // to scale to the frame (asked in the frame's size when the
             // view has a fixed one, Shapes.swift's `unitPath(for:)`).
             if case .path(let path) = shapeKind {
-                let unit = node.pathSize.map { path.unitPath(for: $0) } ?? path
+                var unit = node.pathSize.map { path.unitPath(for: $0) } ?? path
+                // A shape whose path depends on its size (a fixed radius, an
+                // arc of a set size) and that no frame fixes: the host lays it
+                // out, so it reports the size ("<w>x<h>" in points on the
+                // node's ".pathsize" id, as a geometry reader reports its own)
+                // and the path goes asked in that size, with the size it was
+                // asked in ("pathFor": the report as sent; "" until one comes),
+                // which the host draws only while it is the one it laid out.
+                // Scaled from the unit square it would be the shape in a 1×1
+                // box stretched to the frame.
+                if node.pathSize == nil, path.source != nil {
+                    let key = path.serialized
+                    if !Runtime.shared.isProportional(path, key: key) {
+                        let id = "\(handle()).pathsize"
+                        register(id, { value in Runtime.shared.recordPathSize(id: id, value: value) })
+                        let reported = Runtime.shared.pathSizes[id]
+                        if let reported { unit = Runtime.shared.sizedPath(path, key: key, size: reported.size) }
+                        out.params = (out.params ?? []) + [("pathSize", id), ("pathFor", reported?.reported ?? "")]
+                        let readSize: () -> String = { Runtime.shared.pathSizes[id]?.reported ?? "" }
+                        recordProbe(LiveProbe(read: readSize, value: readSize(), owner: flatteningOwners.last))
+                    }
+                }
                 out.params = (out.params ?? []) + [("path", unit.serialized)]
                 // Its parts exactly as added (curves and arcs whole), for
                 // hosts that draw them with their own path calls (Apple's).
@@ -1641,7 +1672,7 @@ package final class FlatTreeEncoder {
 
         // A shape/gradient background collapses onto the node as a fill.
         var bgRadius: Double? = nil
-        if let background = node.background.first {
+        if let background = node.background.first, !Self.isCustomShape(background) {
             func backgroundRadius(_ shapeKind: ShapeKind) -> Double? {
                 guard node.cornerRadius == 0 else { return nil }
                 switch shapeKind {

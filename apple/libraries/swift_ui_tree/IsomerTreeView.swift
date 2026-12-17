@@ -168,9 +168,9 @@ struct NodeView: View, Equatable {
         case .text:
             textBody
         case .shape:
-            AnyShapeView(node: node)
+            AnyShapeView(node: node, send: send)
         case .gradient:
-            AnyShapeView(node: node)
+            AnyShapeView(node: node, send: send)
         case .stack:
             stackBody
         case .spacer:
@@ -1019,8 +1019,20 @@ struct NodeShape: Shape {
     let radius: CGFloat
     var exact: String? = nil
     var outline: String? = nil
+    /// For an app's own shape whose path depends on its size: the size the
+    /// path was asked in ("" before the host's report comes back). The path
+    /// is drawn only in that size, never the unit square's stretched.
+    var pathFor: String? = nil
+
+    /// A laid-out size as the host reports it and the core echoes it:
+    /// "<w>x<h>" in points, to a tenth ("" for an empty size).
+    static func pathSizeKey(_ size: CGSize) -> String {
+        guard size.width > 0, size.height > 0 else { return "" }
+        return String(format: "%.1fx%.1f", Double(size.width), Double(size.height))
+    }
 
     func path(in rect: CGRect) -> Path {
+        if let pathFor, pathFor != Self.pathSizeKey(rect.size) { return Path() }
         let toRect = CGAffineTransform(a: rect.width, b: 0, c: 0, d: rect.height, tx: rect.minX, ty: rect.minY)
         if let exact, let unit = Self.exactPath(exact) { return unit.applying(toRect) }
         if let outline, let unit = Self.outlinePath(outline) { return unit.applying(toRect) }
@@ -1112,6 +1124,7 @@ struct NodeShape: Shape {
 
 struct AnyShapeView: View {
     let node: IsoFlat_Node
+    var send: (String, String) -> Void = { _, _ in }
 
     private var fillName: String? {
         for kv in node.params where kv.key == "fillName" { return kv.value }
@@ -1157,6 +1170,14 @@ struct AnyShapeView: View {
     }
 
     var body: some View {
+        if param("pathSize") != nil {
+            reportingPathSize(shapeBody)
+        } else {
+            shapeBody
+        }
+    }
+
+    @ViewBuilder private var shapeBody: some View {
         let radius = CGFloat(node.radius ?? 0)
         Group {
             if let gradient = node.gradient, let material = MaterialFill(json: gradient) {
@@ -1185,7 +1206,18 @@ struct AnyShapeView: View {
             for kv in node.params where kv.key == key { return kv.value }
             return nil
         }
-        return NodeShape(kind: node.shape, radius: radius, exact: param("pathExact"), outline: param("path"))
+        return NodeShape(kind: node.shape, radius: radius, exact: param("pathExact"), outline: param("path"),
+                         pathFor: param("pathSize") == nil ? nil : (param("pathFor") ?? ""))
+    }
+
+    /// An app's own shape whose path depends on its size: the size it is laid
+    /// out at, reported on its ".pathsize" id (TreeEncoder), so the path
+    /// comes back asked in that size.
+    private func reportingPathSize<V: View>(_ content: V) -> some View {
+        let id = param("pathSize")
+        return content.onGeometryChange(for: String.self) { NodeShape.pathSizeKey($0.size) } action: { value in
+            if let id, !value.isEmpty { send(id, value) }
+        }
     }
 }
 

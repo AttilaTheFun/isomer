@@ -2364,6 +2364,36 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return h("div", { ...divProps, ref }, children);
   }
 
+  // An app's own shape whose path depends on its size (a fixed radius, an
+  // arc of a set size): its box reports the size it is laid out at
+  // ("<w>x<h>" in points, to a tenth, on the shape's `.pathsize` id) and
+  // draws the path only once it comes back asked in that size (`pathFor`),
+  // not the unit square's stretched to the box.
+  function pathSizeKey(w, h) { return `${w.toFixed(1)}x${h.toFixed(1)}`; }
+  function PathSizeBox({ divProps, sizeId, pathFor, drawn, children }) {
+    const ref = R.useRef(null);
+    const lastSent = R.useRef("");
+    const [laidOut, setLaidOut] = R.useState("");
+    R.useLayoutEffect(() => {
+      const el = ref.current;
+      if (!el) return undefined;
+      const report = () => {
+        const box = el.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) return;
+        const value = pathSizeKey(box.width, box.height);
+        setLaidOut(value);
+        if (lastSent.current === value) return;
+        lastSent.current = value;
+        sendEvent(sizeId, value);
+      };
+      report();
+      const observer = new ResizeObserver(report);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, [sizeId]);
+    return h("div", { ...divProps, ref }, pathFor && pathFor === laidOut ? drawn : null, ...children);
+  }
+
   // starts at the newest content and follows growth while the user is at the
   // bottom; scrolling up unpins until they return (within a small slop).
   // Edge insets (docs/renderer_layers.md, "bars"): a navigation bar and a
@@ -4413,17 +4443,20 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           if (n.height == null && !n.expandH && !(sizedByFrame && sizedByFrame.h)) s.minHeight = 10;
           s.position = s.position || "relative";
           const width = n.strokeWidth || 1;
-          return h("div", props,
-            h("svg", {
-              key: "path", viewBox: "0 0 1 1", preserveAspectRatio: "none",
-              style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block", overflow: "visible", pointerEvents: "none" },
-            }, h("path", {
-              d: svgPathData(custom),
-              fill: n.fill ? rgba(n.fill) : "none",
-              stroke: n.stroke ? rgba(n.stroke) : "none", strokeWidth: width, vectorEffect: "non-scaling-stroke",
-              ...svgStrokeStyle((n.params || {}).strokeStyle),
-            })),
-            ...kids);
+          const drawn = h("svg", {
+            key: "path", viewBox: "0 0 1 1", preserveAspectRatio: "none",
+            style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block", overflow: "visible", pointerEvents: "none" },
+          }, h("path", {
+            d: svgPathData(custom),
+            fill: n.fill ? rgba(n.fill) : "none",
+            stroke: n.stroke ? rgba(n.stroke) : "none", strokeWidth: width, vectorEffect: "non-scaling-stroke",
+            ...svgStrokeStyle((n.params || {}).strokeStyle),
+          }));
+          const sizeId = (n.params || {}).pathSize;
+          if (sizeId) {
+            return h(PathSizeBox, { key, divProps: props, sizeId, pathFor: (n.params || {}).pathFor || "", drawn }, kids);
+          }
+          return h("div", props, drawn, ...kids);
         }
         if (n.shape === "circle") s.borderRadius = "50%";
         if (n.shape === "capsule") s.borderRadius = 9999;
