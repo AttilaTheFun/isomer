@@ -45,7 +45,7 @@ struct IOSBench {
     let signed: String
 
     /// One subject's files on the phone and back: its name without suffix.
-    private var stem: String { "bench-\(subject.framework.idPart)-\(subject.app.idPart)" }
+    var stem: String { "bench-\(subject.framework.idPart)-\(subject.app.idPart)" }
     private var work: String { "\(root)/harness/ios_bench/build" }
 
     private var tests: [String] {
@@ -54,6 +54,9 @@ struct IOSBench {
             : ["testStartup", "testNavigation", "testSearch", "testScroll"]
         return names.map { "BenchUITests/BenchUITests/\($0)" }
     }
+
+    /// A comparison's tests: the same, but scrolling's (one share a run).
+    var comparedTests: [String] { tests.filter { !$0.hasSuffix("testScroll") } }
 
     /// The tests' runner app's bundle id (XcodeGen's UI test target's, with
     /// Xcode's .xctrunner).
@@ -130,25 +133,30 @@ struct IOSBench {
     /// zip): CI's products with its signed runner, and this app's bundle id
     /// in the .xctestrun's environment, where xcodebuild gives it to the
     /// tests (a run takes no environment of its own).
-    func testsArchive() throws -> String {
-        let products = "\(work)/products-\(stem)"
+    /// `environment` goes into the .xctestrun beside the bundle id (the
+    /// tests' BENCH_RUNS, BENCH_WARMUPS, BENCH_STARTUPS), and `name` names
+    /// the zip (this app's stem by default).
+    func testsArchive(environment: [String: String] = [:], name: String? = nil) throws -> String {
+        let name = name ?? stem
+        let products = "\(work)/products-\(name)"
         try? FileManager.default.removeItem(atPath: products)
         try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
         try run(["cp", "-R", "\(signed)/tests-products", products])
         let runner = try Self.runnerApp(in: products)
-        let unpacked = "\(work)/runner-\(stem)"
+        let unpacked = "\(work)/runner-\(name)"
         try? FileManager.default.removeItem(atPath: unpacked)
         try run(["unzip", "-q", try Self.signedBuild(in: signed, bundleID: Self.runnerBundleID), "-d", unpacked])
         let signedRunner = try FileManager.default.contentsOfDirectory(atPath: "\(unpacked)/Payload").first { $0.hasSuffix(".app") }
         guard let signedRunner else { throw CommandFailed(command: "unpack the signed runner", status: 1, output: "") }
         try FileManager.default.removeItem(atPath: runner)
         try run(["cp", "-R", "\(unpacked)/Payload/\(signedRunner)", runner])
-        let names = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix(".xctestrun") }
-        guard names.count == 1, let name = names.first else {
-            throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: names.joined(separator: "\n"))
+        let runs = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix(".xctestrun") }
+        guard runs.count == 1, let xctestrun = runs.first else {
+            throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: runs.joined(separator: "\n"))
         }
-        try Self.setEnvironment(["BENCH_BUNDLE_ID": subject.bundleID], in: "\(products)/\(name)")
-        let zip = "\(work)/\(stem).zip"
+        try Self.setEnvironment(environment.merging(["BENCH_BUNDLE_ID": subject.bundleID]) { _, new in new },
+                                in: "\(products)/\(xctestrun)")
+        let zip = "\(work)/\(name).zip"
         try? FileManager.default.removeItem(atPath: zip)
         // -y keeps a bundle's own links (a framework's Versions) as links.
         try run(["zip", "-qry", zip, "."], in: products, quiet: false)
@@ -200,8 +208,9 @@ struct IOSBench {
     /// Installs the app and runs its tests on `phone`, then reads the
     /// results; without a phone, prints the steps and reads the results
     /// from `resultsDirectory` when they are there.
-    func measure(ipa: String, on phone: LeasedIPhone?, resultsDirectory: String?, _ measurement: inout Measurement) throws {
-        let zip = try testsArchive()
+    func measure(ipa: String, on phone: LeasedIPhone?, resultsDirectory: String?, environment: [String: String],
+                 _ measurement: inout Measurement) throws {
+        let zip = try testsArchive(environment: environment)
         let results = "\(stem)-results.xcresult.zip"
         if let phone {
             try phone.sw(["upload", phone.id, ipa, "\(stem).ipa"])
@@ -225,6 +234,13 @@ struct IOSBench {
                   download \(results) into a directory, and run again with --ios-results <that directory>
                 """)
         }
+    }
+
+    /// A run's results (its .xcresult's zip) as a measurement.
+    func results(_ zip: String) throws -> Measurement {
+        var measurement = Measurement()
+        try read(zip, into: &measurement)
+        return measurement
     }
 
     /// The BENCH lines of the run's console.

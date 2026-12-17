@@ -17,6 +17,7 @@ final class BenchUITests: XCTestCase {
     /// Measured interactions of each kind, after the warm-ups.
     private var runs: Int { environment["BENCH_RUNS"].flatMap(Int.init) ?? 30 }
     private var warmups: Int { environment["BENCH_WARMUPS"].flatMap(Int.init) ?? 3 }
+    private var startups: Int { environment["BENCH_STARTUPS"].flatMap(Int.init) ?? 10 }
     /// After each interaction: past the host's quiet window (2 s after the report).
     private let settle: TimeInterval = 2.5
 
@@ -92,7 +93,7 @@ final class BenchUITests: XCTestCase {
     /// Cold starts: process start → the first frame after the app's content.
     func testStartup() {
         var times: [Double] = []
-        for _ in 0..<10 {
+        for _ in 0..<startups {
             let app = application()
             app.terminate()
             app.launch()

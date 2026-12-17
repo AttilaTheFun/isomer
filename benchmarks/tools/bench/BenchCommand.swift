@@ -4,7 +4,8 @@
 //   bazel run //tools/bench -- --platform ios --ios-unsigned-out <dir>          # (a Mac) the iPhone's builds, for CI to sign
 //   bazel run //tools/bench -- --platform ios --ios-signed <dir> --iphone <name>  # CI's signed builds measured
 //   bazel run //tools/bench -- --platform android --app contacts --compare isomer,kotlin_multiplatform --rounds 4
-//                                                # one against another, interleaved (isomer,isomer: the noise floor)
+//                                                # one against another, interleaved (isomer,isomer: the noise floor;
+//                                                # the iPhone's with --ios-signed, then --ios-results)
 //   bazel run //tools/bench -- --report     # the README's table from results/
 
 import ArgumentParser
@@ -97,8 +98,11 @@ struct BenchCommand: ParsableCommand {
                             measurement = measured
                         case .ios:
                             let bench = IOSBench(root: root, subject: subject, signed: try signedFolder())
-                            results.device = iphone.map { "iPhone (\($0))" } ?? "iPhone"
-                            try bench.measure(ipa: artifact, on: phone, resultsDirectory: iosResults, &measurement)
+                            results.device = iphone.map { "iPhone (\($0))" } ?? (results.device.isEmpty ? "iPhone" : results.device)
+                            // What a run couldn't measure, or a size the table explains, is kept.
+                            measurement.notes = results.measurements[subject.label]?.notes
+                            try bench.measure(ipa: artifact, on: phone, resultsDirectory: iosResults,
+                                              environment: iosEnvironment, &measurement)
                         }
                     }
                 } catch {
@@ -111,14 +115,22 @@ struct BenchCommand: ParsableCommand {
         try Report(root: root).write()
     }
 
+    /// The iPhone tests' counts (their .xctestrun's environment).
+    private var iosEnvironment: [String: String] {
+        ["BENCH_RUNS": "\(runs)", "BENCH_WARMUPS": "\(warmups)", "BENCH_STARTUPS": "\(startups)"]
+    }
+
     /// `--compare A,B`: for each app, A's run and B's in turn, `rounds`
-    /// times (A B A B …), on Android; their runs pooled, the comparison
-    /// kept in the results (replacing an earlier one of the same pair).
+    /// times (A B A B …); their runs pooled, the comparison kept in the
+    /// results (replacing an earlier one of the same pair).
     private func comparisons(_ pair: String, apps: [AppName], platform: Platform, builder: Builder, date: String, into results: inout Results) throws {
-        guard platform == .android else { throw ValidationError("--compare: Android only for now (the iPhone's runs go through CI's signed builds)") }
         let names = pair.split(separator: ",").map(String.init)
         guard names.count == 2 else { throw ValidationError("--compare: two frameworks, A,B") }
         let a = try parse(Framework.self, names[0], "--compare"), b = try parse(Framework.self, names[1], "--compare")
+        if platform == .ios {
+            try iPhoneComparisons(a: a, b: b, apps: apps, root: builder.root, date: date, into: &results)
+            return
+        }
         for app in apps {
             let sides = [Subject(app: app, framework: a), Subject(app: app, framework: b)]
             let harness = try androidResults == nil ? harnessAPK(builder) : ""
@@ -140,6 +152,40 @@ struct BenchCommand: ParsableCommand {
                         try bench.measure(runs: runs, warmups: warmups, startups: startups, scenarios: nil, tag: tag)
                     }
                     pooled[index].append(measured)
+                }
+            }
+            let comparison = Comparison(app: app, a: a, b: b, date: date, rounds: rounds, aRuns: pooled[0], bRuns: pooled[1])
+            var kept = (results.comparisons ?? []).filter { !($0.app == app && $0.a == a && $0.b == b) }
+            kept.append(comparison)
+            results.comparisons = kept
+        }
+    }
+
+    /// The iPhone's comparisons, its phone driven by another (Nimbus' MCP
+    /// tools): without --ios-results, each side's tests zip
+    /// (<stem>-compare.zip, with --runs, --warmups and --startups, no
+    /// scrolling) and the steps; with it, the rounds' results read from
+    /// <stem>.<a|b><round>-results.xcresult.zip.
+    private func iPhoneComparisons(a: Framework, b: Framework, apps: [AppName], root: String, date: String, into results: inout Results) throws {
+        let signed = try signedFolder()
+        for app in apps {
+            let benches = [a, b].map { IOSBench(root: root, subject: Subject(app: app, framework: $0), signed: signed) }
+            guard let iosResults else {
+                for bench in a == b ? [benches[0]] : benches {
+                    let zip = try bench.testsArchive(environment: iosEnvironment, name: "\(bench.stem)-compare")
+                    log("""
+                        \(bench.subject.label): upload \(zip) as \(bench.stem)-compare.zip; for each round, xctest it \
+                        (only_testing \(bench.comparedTests.joined(separator: ","))) and keep its results as \
+                        \(bench.stem).<a|b><round>-results.xcresult.zip in one directory, then run again with --ios-results <it>
+                        """)
+                }
+                continue
+            }
+            var pooled = [Measurement(), Measurement()]
+            for round in 1...rounds {
+                for (index, bench) in benches.enumerated() {
+                    let tag = "\(index == 0 ? "a" : "b")\(round)"
+                    pooled[index].append(try bench.results("\(iosResults)/\(bench.stem).\(tag)-results.xcresult.zip"))
                 }
             }
             let comparison = Comparison(app: app, a: a, b: b, date: date, rounds: rounds, aRuns: pooled[0], bRuns: pooled[1])

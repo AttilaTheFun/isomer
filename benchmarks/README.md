@@ -119,25 +119,76 @@ Noise floor (A/A: the same app as both sides; the larger end of its B − A inte
 
 ### iOS (iPhone XS, 2026-12-17)
 
-| App | Framework | Size | Download | Startup | Tap† | Scroll | Open† | Back† | Search |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| tap_counter | Isomer | 0.1 MB* | 0.1 MB* | 228 ms | 17 ms |  |  |  |  |
-| tap_counter | React Native | 5.5 MB | 5.5 MB | 248 ms | 18 ms |  |  |  |  |
-| tap_counter | Valdi | 8.3 MB | 8.3 MB | 300 ms | 18 ms |  |  |  |  |
-| tap_counter | Flutter | 6.1 MB | 6.1 MB | 258 ms | 18 ms |  |  |  |  |
-| tap_counter | Kotlin Multiplatform | 8.6 MB | 8.6 MB | 289 ms | 3 ms (unverified) |  |  |  |  |
-| contacts | Isomer | 0.2 MB* | 0.2 MB* | 320 ms |  | not measured on iOS 18 (harness) | 42 ms | 78 ms | not measured on iOS 18 (harness) |
-| contacts | React Native | 6.9 MB | 6.8 MB | 292 ms |  | not measured on iOS 18 (harness) | 17 ms | 52 ms | not measured on iOS 18 (harness) |
-| contacts | Valdi | 8.8 MB | 8.8 MB | 315 ms |  | not measured on iOS 18 (harness) | 17 ms | 18 ms | not measured on iOS 18 (harness) |
-| contacts | Flutter | 6.9 MB | 6.9 MB | 273 ms |  | not measured on iOS 18 (harness) | 35 ms | 18 ms | not measured on iOS 18 (harness) |
-| contacts | Kotlin Multiplatform | 11.4 MB | 11.2 MB | 302 ms |  | not measured on iOS 18 (harness) | 40 ms | 51 ms | not measured on iOS 18 (harness) |
+| App | Framework | Size | Download | Startup | Scroll |
+| --- | --- | ---: | ---: | ---: | ---: |
+| tap_counter | Isomer | 0.1 MB* | 0.1 MB* | 206 ms [199, 229] |  |
+| tap_counter | React Native | 5.6 MB | 5.5 MB | 249 ms [238, 265] |  |
+| tap_counter | Valdi | 8.4 MB | 8.3 MB | 302 ms [301, 316] |  |
+| tap_counter | Flutter | 6.1 MB | 6.1 MB | 268 ms [267, 272] |  |
+| tap_counter | Kotlin Multiplatform | 8.6 MB | 8.6 MB | 274 ms [264, 285] |  |
+| contacts | Isomer | 0.2 MB* | 0.2 MB* | 306 ms [299, 320] | 0.0% janky |
+| contacts | React Native | 6.9 MB | 6.9 MB | 301 ms [294, 304] | 0.0% janky |
+| contacts | Valdi | 8.8 MB | 8.8 MB | 316 ms [311, 322] | 0.0% janky |
+| contacts | Flutter | 7.0 MB | 6.9 MB | 288 ms [283, 302] | 0.0% janky |
+| contacts | Kotlin Multiplatform | 11.4 MB | 11.3 MB | 295 ms [285, 298] | 4.8% janky |
 
-† Frame-aligned (host timing), not comparable across frameworks: measured
-before the hosts timed latency to the presented frame and work. The host
-started its clock when the touch ended and stopped it at the first display
-frame callback after the app reported the change, so these say which frame
-the change was reported in (one frame is 16.7 ms), not what it cost or when
-it reached the screen.
+Latency (from the input to the first frame after the app's report reaching the display) and work (the process's CPU time over the interaction, less its quiet rate): medians, [95% confidence intervals], interquartile ranges, and the latency in frames. "Not quiet": the app was still busy in the quiet window (its median CPU rate there, against its quietest interaction's), so the work isn't measured.
+
+| App | Framework | Interaction | Latency | Frames | IQR | Work | IQR | Runs |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| tap_counter | Isomer | Tap | 24 ms [24, 27] | 1.5 | 6.3 ms | 36 ms [35, 37] | 2.8 ms | 30 |
+| tap_counter | React Native | Tap | 26 ms [25, 28] | 1.6 | 5.6 ms | 18 ms [17, 19] | 2.6 ms | 30 |
+| tap_counter | Valdi | Tap | 28 ms [27, 30] | 1.7 | 5.5 ms | 13 ms [13, 14] | 2.3 ms | 30 |
+| tap_counter | Flutter | Tap |  |  |  | 98 ms [97, 100] | 6.0 ms | 30 |
+| tap_counter | Kotlin Multiplatform | Tap | 25 ms [24, 27] | 1.5 | 6.9 ms | 87 ms [86, 91] | 7.7 ms | 30 |
+| contacts | Isomer | Open | 66 ms [58, 77] | 4.0 | 22 ms | 93 ms [91, 98] | 11 ms | 30 |
+| contacts | Isomer | Back | 93 ms [90, 109] | 5.6 | 23 ms | 104 ms [99, 109] | 12 ms | 30 |
+| contacts | Isomer | Search | not measured (XCUITest’s typing, below) | | | | | |
+| contacts | React Native | Open | 30 ms [22, 34] | 1.8 | 13 ms | 112 ms [110, 115] | 8.2 ms | 30 |
+| contacts | React Native | Back | 67 ms [65, 72] | 4.0 | 12 ms | 119 ms [118, 124] | 8.2 ms | 30 |
+| contacts | React Native | Search | not measured (XCUITest’s typing, below) | | | | | |
+| contacts | Valdi | Open | 26 ms [25, 30] | 1.6 | 6.7 ms | 46 ms [44, 47] | 4.6 ms | 30 |
+| contacts | Valdi | Back | 29 ms [25, 30] | 1.7 | 7.9 ms | 34 ms [33, 36] | 5.5 ms | 30 |
+| contacts | Valdi | Search | not measured (XCUITest’s typing, below) | | | | | |
+| contacts | Flutter | Open |  |  |  | 202 ms [196, 206] | 14 ms | 30 |
+| contacts | Flutter | Back |  |  |  | 202 ms [198, 206] | 11 ms | 30 |
+| contacts | Flutter | Search | not measured (XCUITest’s typing, below) | | | | | |
+| contacts | Kotlin Multiplatform | Open | 59 ms [55, 63] | 3.5 | 10.0 ms | 243 ms [238, 247] | 11 ms | 30 |
+| contacts | Kotlin Multiplatform | Back | 59 ms [56, 62] | 3.5 | 8.5 ms | 229 ms [227, 240] | 17 ms | 30 |
+| contacts | Kotlin Multiplatform | Search | not measured (XCUITest’s typing, below) | | | | | |
+
+Interleaved comparisons (B − A: the difference of the medians, [its 95% confidence interval]). A difference is shown where its interval excludes 0 and it is larger than the metric's noise floor (below): the interval pools the rounds' runs, so it misses what varies from one round to the next.
+
+| App | A | B | Rounds | Metric | A | B | B − A |
+| --- | --- | --- | ---: | --- | ---: | ---: | ---: |
+| tap_counter | Isomer | Kotlin Multiplatform | 4 | Startup | 205 ms | 269 ms | +64 [+61, +67] |
+| tap_counter | Isomer | Kotlin Multiplatform | 4 | Tap latency | 27 ms | 27 ms | +0.4 [-3.2, +3.9] |
+| tap_counter | Isomer | Kotlin Multiplatform | 4 | Tap work | 36 ms | 87 ms | +51 [+49, +54] |
+| contacts | Isomer | Kotlin Multiplatform | 4 | Startup | 300 ms | 292 ms | -7.9 [-18, -2.8] |
+| contacts | Isomer | Kotlin Multiplatform | 4 | Open latency | 65 ms | 58 ms | -6.8 [-16, +1.3] |
+| contacts | Isomer | Kotlin Multiplatform | 4 | Open work | 96 ms | 235 ms | +139 [+134, +145] |
+| contacts | Isomer | Kotlin Multiplatform | 4 | Back latency | 92 ms | 62 ms | -30 [-41, -26] |
+| contacts | Isomer | Kotlin Multiplatform | 4 | Back work | 104 ms | 230 ms | +126 [+120, +133] |
+| tap_counter | Isomer | Isomer (A/A) | 4 | Startup | 206 ms | 204 ms | -2.7 [-8.6, +2.6] |
+| tap_counter | Isomer | Isomer (A/A) | 4 | Tap latency | 24 ms | 27 ms | +2.9 [-2.1, +4.9] |
+| tap_counter | Isomer | Isomer (A/A) | 4 | Tap work | 35 ms | 36 ms | +1.1 [-0.5, +2.8] |
+| contacts | Isomer | Isomer (A/A) | 3 | Startup | 301 ms | 300 ms | -0.5 [-5.2, +4.5] |
+| contacts | Isomer | Isomer (A/A) | 3 | Open latency | 63 ms | 60 ms | -2.4 [-20, +2.9] |
+| contacts | Isomer | Isomer (A/A) | 3 | Open work | 96 ms | 92 ms | -4.2 [-22, -0.2] |
+| contacts | Isomer | Isomer (A/A) | 3 | Back latency | 94 ms | 92 ms | -2.6 [-19, +9.8] |
+| contacts | Isomer | Isomer (A/A) | 3 | Back work | 106 ms | 107 ms | +1.5 [-5.8, +6.6] |
+
+Noise floor (A/A: the same app as both sides; the larger end of its B − A interval, the smallest difference these runs can tell from none):
+
+| Metric | Noise floor |
+| --- | ---: |
+| Back latency | ±19 ms |
+| Back work | ±6.6 ms |
+| Open latency | ±20 ms |
+| Open work | ±22 ms |
+| Startup | ±8.6 ms |
+| Tap latency | ±4.9 ms |
+| Tap work | ±2.8 ms |
 
 \* Isomer on the iPhone is the app on Apple's own SwiftUI, in the system, so its size isn't like-for-like with the frameworks that ship their runtime in the app.
 
@@ -155,20 +206,37 @@ comparisons ran after them (4 rounds of 10 of each interaction a side,
 after 2 warm-ups, and 5 cold starts).
 
 iPhone: the lab's iPhone XS on iOS 18.7.10 (22H374), measured on
-2026-12-17, before the hosts timed latency and work: its Tap, Open and Back
-are the older frame-aligned times (†), until the iPhone is measured again
-with builds CI signs from this method's hosts. Each framework's release
-build for arm64 (below, "Builds"), built by CI's `bench-sign` run and signed
-for the phone. Each median is of 10 cold starts, 20 taps, and 10 opens and
-10 backs. Search and Scroll were not measured on iOS 18 then: XCUITest's
-queries timed out once the keys were typed (the harness now waits on a
-predicate expectation instead), and iOS 18 has no `XCTHitchMetric` while
-UIKit's scrolling signposts see no framework that scrolls without a
-UIScrollView (the bench host now counts the frames itself). Kotlin
-Multiplatform's 3 ms tap was unverified: Compose reports from inside its
-own display link, so the frame callback after it came at once. Those marks
-and the size note are kept in `results/ios.json` (`notes`), so `--report`
-writes them with the table.
+2026-12-17 between 05:07 and 06:12 UTC, one app at a time, with the
+builds CI's `bench-sign` run signed from this method's hosts. Each median is
+of 10 cold starts, and 30 taps, 30 opens and 30 backs after 3 unmeasured
+warm-ups; Scroll is the janky share of the bench host's frames over 10
+flings. The interleaved comparisons ran after them, between 06:12 and
+07:25 UTC: 4 rounds a side of 10 taps, opens and backs after 2 warm-ups,
+and 10 cold starts (the signed tests take no BENCH_STARTUPS yet). The A/A
+run of the contacts app has 3 rounds: one round's results were lost when
+the lab's Nimbus restarted mid-run.
+
+What the iPhone doesn't measure yet:
+
+- Search: XCUITest's typing still fails on iOS 18. The predicate wait on the
+  results label works, but with the keyboard up XCUITest's queries time out
+  ("Timed out while evaluating UI query"), in typing itself (React Native's
+  app, after 18 of 33 keys) or in the last read of the label (Isomer's,
+  Valdi's), and Isomer's host had recorded only 23 searches of the 33 keys
+  typed. Not run for Flutter and Kotlin Multiplatform. Typing from the app's
+  side (the bench host inserting the text into the focused field) would
+  avoid XCUITest's queries.
+- Flutter's latency and scrolling: the bench host saw none of Flutter's
+  frames presented on the iPhone (no latency, and no frames over the flings,
+  so its "0.0%" scroll counted nothing), while its work is measured. The host
+  hooks a CAMetalLayer drawable's present and the contents of a framework's
+  own IOSurface layer (Compose Multiplatform's frames come through that way);
+  this Flutter build presents some other way. To find on a simulator before
+  the next run. Flutter's apps also report from a post-frame callback, after
+  the frame with the change is built, which can time them a frame late.
+- Every app's quiet rate on the iPhone is about 22 to 28 ms of CPU a second:
+  mostly the bench host's own persistent display link and run loop observer,
+  which the subtraction removes from the work.
 
 ## What is measured, and how
 
