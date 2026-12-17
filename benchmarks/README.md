@@ -49,6 +49,21 @@ each metric's method is below.
 | contacts | Flutter | 16.4 MB | 7.7 MB | 358 ms |  | 0.0% janky | 30 ms | 32 ms | 33 ms |
 | contacts | Kotlin Multiplatform | 2.4 MB | 1.8 MB | 296 ms |  | 0.4% janky | 64 ms | 66 ms | 21 ms |
 
+### iOS (iPhone XS, 2026-12-17)
+
+| App | Framework | Size | Download | Startup | Tap | Scroll | Open | Back | Search |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tap_counter | Isomer | 0.1 MB | 0.1 MB | 228 ms | 17 ms |  |  |  |  |
+| tap_counter | React Native | 5.5 MB | 5.5 MB | 248 ms | 18 ms |  |  |  |  |
+| tap_counter | Valdi | 8.3 MB | 8.3 MB | 300 ms | 18 ms |  |  |  |  |
+| tap_counter | Flutter | 6.1 MB | 6.1 MB | 258 ms | 18 ms |  |  |  |  |
+| tap_counter | Kotlin Multiplatform | 8.6 MB | 8.6 MB | 289 ms | 3 ms |  |  |  |  |
+| contacts | Isomer | 0.2 MB | 0.2 MB | 320 ms |  |  | 42 ms | 78 ms |  |
+| contacts | React Native | 6.9 MB | 6.8 MB | 292 ms |  |  | 17 ms | 52 ms |  |
+| contacts | Valdi | 8.8 MB | 8.8 MB | 315 ms |  |  | 17 ms | 18 ms |  |
+| contacts | Flutter | 6.9 MB | 6.9 MB | 273 ms |  |  | 35 ms | 18 ms |  |
+| contacts | Kotlin Multiplatform | 11.4 MB | 11.2 MB | 302 ms |  |  | 40 ms | 51 ms |  |
+
 <!-- /results -->
 
 Android: the lab's Pixel 3a on Android 12 (API 32, build SP2A.220505.008),
@@ -57,6 +72,18 @@ measured on 2026-12-16. Each framework's release build for arm64-v8a (below,
 10 cold starts, 20 taps, 10 opens and 10 backs, and 16 searches (each key of
 "ma", "lee" and "sar" typed, then deleted); Scroll is the janky share of all
 the frames presented over 10 flings (between 361 and 1165 frames an app).
+
+iPhone: the lab's iPhone XS on iOS 18.7.10 (22H374), measured on
+2026-12-17. Each framework's release build for arm64 (below, "Builds"),
+built by CI's `bench-sign` run and signed for the phone. Each median is of
+10 cold starts, 20 taps, and 10 opens and 10 backs. Search and Scroll are
+empty on the iPhone for now. Search: XCUITest's queries timed out on this
+phone once the keys were typed, in every framework's app, before the
+searches were read back. Scroll: iOS 18 has no `XCTHitchMetric`, and the
+scrolling signposts the test falls back on counted no frames for Isomer and
+React Native (a ratio of 0 that measured nothing, which the runner doesn't
+keep) and sent none for Valdi; Flutter's and Kotlin Multiplatform's flings
+timed out in XCUITest's queries.
 
 ## What is measured, and how
 
