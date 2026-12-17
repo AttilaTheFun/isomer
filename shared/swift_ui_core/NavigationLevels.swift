@@ -95,10 +95,10 @@ extension Runtime {
     package static var keptNavigationLevels = 3
 
     /// Whether the view at `path` is in a navigation level kept hidden under
-    /// its stack's top: the levels the frame being built whole hides, or
-    /// else those the last whole frame hid.
+    /// its stack's top: the levels the frame being built hides, or else
+    /// those the last frame hid.
     func isInHiddenNavigationLevel(_ path: String) -> Bool {
-        let paths = buildingWholeFrame ? hiddenNavigationLevelPathsBuilding : hiddenNavigationLevelPaths
+        let paths = buildingFrame ? hiddenNavigationLevelPathsBuilding : hiddenNavigationLevelPaths
         guard !paths.isEmpty else { return false }
         for level in paths where path == level || _isPathBelow(path, level) { return true }
         return false
@@ -112,16 +112,24 @@ extension Runtime {
         return false
     }
 
-    /// Frame end of a whole build: the levels it hid are the frame's. A
-    /// text field going hidden is no longer the one focused.
-    func commitHiddenNavigationLevels() {
-        // The levels of the stacks the frame no longer reached go with them.
-        if keptNavigationLevelsByStack.keys.contains(where: { !keptNavigationStacksTouched.contains($0) }) {
+    /// A frame built in place starts from the levels the last frame hid (a
+    /// stack it builds again says its own afresh).
+    func beginHiddenNavigationLevels(partial: Bool) {
+        hiddenNavigationLevelPathsBuilding = partial ? hiddenNavigationLevelPaths : []
+        if !partial { keptNavigationStacksTouched = [] }
+    }
+
+    /// Frame end: the levels it hid are the frame's. A text field going
+    /// hidden is no longer the one focused. A whole frame lets go of the
+    /// levels of the stacks it no longer reached.
+    func commitHiddenNavigationLevels(partial: Bool) {
+        if !partial, keptNavigationLevelsByStack.keys.contains(where: { !keptNavigationStacksTouched.contains($0) }) {
             keptNavigationLevelsByStack = keptNavigationLevelsByStack.filter { keptNavigationStacksTouched.contains($0.key) }
         }
         guard hiddenNavigationLevelPaths != hiddenNavigationLevelPathsBuilding else { return }
         hiddenNavigationLevelPaths = hiddenNavigationLevelPathsBuilding
-        if let focused = focusedFieldPath, isInHiddenNavigationLevel(focused) {
+        if let focused = focusedFieldPath,
+           hiddenNavigationLevelPaths.contains(where: { focused == $0 || _isPathBelow(focused, $0) }) {
             focusedFieldPath = nil
             focusedFieldSet = nil
         }
@@ -405,6 +413,12 @@ extension NavigationStack {
         let first = max(0, top - Runtime.keptNavigationLevels)
         let live = Set(keys[first...top])
         nav.keptLevels = nav.keptLevels.filter { live.contains($0.key) }
+        // (What this stack hid before, said afresh: a frame built in place
+        // starts from the last frame's.)
+        let levelPrefix = ctx.path + "/level"
+        if runtime.hiddenNavigationLevelPathsBuilding.contains(where: { $0.hasPrefix(levelPrefix) }) {
+            runtime.hiddenNavigationLevelPathsBuilding = runtime.hiddenNavigationLevelPathsBuilding.filter { !$0.hasPrefix(levelPrefix) }
+        }
         var nodes: [RenderNode] = [], hiddenKeys: [String] = [], paths: [String] = []
         for index in first..<top {
             let key = keys[index]

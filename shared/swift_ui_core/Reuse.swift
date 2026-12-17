@@ -396,7 +396,7 @@ extension Runtime {
         listCellsTouched.removeAll(keepingCapacity: true)
         if !partial { lazyListsInTree.removeAll(keepingCapacity: true) }
         // The navigation levels this frame hid (NavigationLevels.swift).
-        if !partial { commitHiddenNavigationLevels() }
+        commitHiddenNavigationLevels(partial: partial)
         buildDirtyKeys = []
     }
 

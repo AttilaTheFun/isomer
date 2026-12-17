@@ -385,8 +385,6 @@ package final class Runtime {
     var navigationLevelsEpoch = 0
     /// The frame being built whole was asked for whole (`setNeedsRender`).
     var navigationLevelsWholeAsked = false
-    /// A whole frame's build is under way.
-    var buildingWholeFrame = false
     /// Each level taken as kept also built afresh and compared (the tests).
     public var verifyNavigationLevels = false
     /// The fresh build of that check is under way.
@@ -1056,6 +1054,7 @@ package final class Runtime {
             let written = dirtyStateKeys.union(movedKeys)
             let lists = verifyPartialFrames ? listWindowState : nil
             beginReuseFrame()
+            beginHiddenNavigationLevels(partial: true)
             if buildInPlace(sites, in: tree) {
                 moveAnimatedBoxes(Array(moved.keys), in: tree)
                 endReuseFrame(partial: true)
@@ -1098,13 +1097,8 @@ package final class Runtime {
     private func buildWholeFrameTree(_ makeRootView: () -> any View) -> RenderNode {
         navigationLevelsWholeAsked = wholeFrameRequested
         wholeFrameRequested = false
-        buildingWholeFrame = true
-        hiddenNavigationLevelPathsBuilding = []
-        keptNavigationStacksTouched = []
-        defer {
-            buildingWholeFrame = false
-            navigationLevelsWholeAsked = false
-        }
+        beginHiddenNavigationLevels(partial: false)
+        defer { navigationLevelsWholeAsked = false }
         // Per-build registrations reset so they don't accumulate.
         pendingPresentations = []
         openURLHandlers = []
