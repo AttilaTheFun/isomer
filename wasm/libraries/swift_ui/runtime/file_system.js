@@ -39,7 +39,9 @@
 export const HOME = "/home/app";
 
 /** A BCP 47 language tag as a POSIX locale name: "en-US" is "en_US", any
- *  Unicode or private-use extension ("-u-hc-h12", "-x-…") dropped. */
+ *  Unicode or private-use extension ("-u-hc-h12", "-x-…") dropped. A script
+ *  subtag stays ("zh_Hant_TW", "sr_Latn_RS"): Foundation's Locale reads it
+ *  as the script, where glibc's "@latin" modifier would be dropped. */
 export function posixLocale(tag) {
   return String(tag).split(/-[uUxX]-/)[0].replace(/-/g, "_");
 }

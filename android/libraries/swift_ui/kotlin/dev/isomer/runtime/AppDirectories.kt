@@ -86,7 +86,8 @@ object AppDirectories {
             Os.setenv("ISOMER_PREFERRED_LANGUAGES", languages, true)
             // Foundation's current locale and preferred languages off Apple's
             // platforms: POSIX's LANG (the first, in UTF-8) and GNU's LANGUAGE
-            // (all), each tag a POSIX name ("en_US"), its extensions dropped.
+            // (all), each tag a POSIX name ("en_US"), its extensions dropped
+            // and its script kept ("sr_Latn_RS": Foundation reads the script).
             val posix = languages.split(',').map { tag ->
                 tag.split(Regex("-[uUxX]-"))[0].replace('-', '_')
             }.filter { it.isNotEmpty() }
