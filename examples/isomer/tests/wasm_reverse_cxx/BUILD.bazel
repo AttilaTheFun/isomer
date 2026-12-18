@@ -1,0 +1,85 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_interop_hint", "swift_library")
+load("@isomer//tools/platforms:transition.bzl", "transition_binary")
+
+# Calling Swift from C++ on wasm (Swift's reverse C++ interop, isomer's
+# docs/cxx_interop.md): a Swift library built with C++ interop and its
+# generated header, C++ calling it, and a Swift program calling that C++,
+# built with the plain wasm SDK and the threads SDK and run in headless
+# Chrome (@isomer//tools/wasm/wasi_run_browser).
+
+# Swift for C++: -cxx-interoperability-mode=default puts its public
+# declarations in the generated header's C++ section (namespace Geometry).
+swift_library(
+    name = "geometry",
+    srcs = ["Geometry.swift"],
+    copts = ["-cxx-interoperability-mode=default"],
+    generated_header_name = "Geometry-Swift.h",
+    generates_header = True,
+    module_name = "Geometry",
+    tags = ["manual"],
+)
+
+swift_interop_hint(
+    name = "checks_module",
+    module_name = "Checks",
+)
+
+# C++ calling Swift: includes the generated header (the swift_library's
+# CcInfo carries it) and, through it, the Swift toolchain's swiftToCxx
+# headers (@isomer//swift_ffi/rules:swift_to_cxx: no wasm SDK has them). The
+# plain wasm SDK has no C++ exceptions.
+cc_library(
+    name = "checks",
+    srcs = ["checks.cpp"],
+    hdrs = ["checks.h"],
+    aspect_hints = [":checks_module"],
+    copts = [
+        "-std=c++17",
+        "-fno-exceptions",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":geometry",
+        "@isomer//swift_ffi/rules:swift_to_cxx",
+    ],
+)
+
+# Swift calling the C++ (forward interop), which calls back into Swift.
+swift_binary(
+    name = "reverse_interop",
+    srcs = ["main.swift"],
+    copts = ["-cxx-interoperability-mode=default"],
+    tags = ["manual"],
+    deps = [":checks"],
+)
+
+transition_binary(
+    name = "reverse_interop_wasm",
+    binary = ":reverse_interop",
+    platform = "@isomer//tools/platforms:wasm32",
+)
+
+transition_binary(
+    name = "reverse_interop_wasm_threads",
+    binary = ":reverse_interop",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1-threads",
+)
+
+[sh_test(
+    name = name,
+    size = "small",
+    srcs = ["@isomer//foundation/tests:run_foundation_check.sh"],
+    args = [
+        "$(rootpath @isomer//tools/wasm/wasi_run_browser)",
+        "$(rootpath :%s)" % module,
+    ],
+    data = [
+        ":" + module,
+        "@isomer//tools/wasm/wasi_run_browser",
+    ],
+) for name, module in [
+    ("reverse_interop_test", "reverse_interop_wasm"),
+    ("reverse_interop_threads_test", "reverse_interop_wasm_threads"),
+]]

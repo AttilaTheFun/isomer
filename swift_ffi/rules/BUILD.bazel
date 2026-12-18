@@ -2,6 +2,7 @@ load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_swift//swift:swift_library.bzl", "swift_library")
 load(":libcxx.bzl", "ndk_libcxx_shared")
+load(":swift_to_cxx.bzl", "swift_to_cxx_headers")
 load(":utils.bzl", "transition_binary")
 
 # The swift_ffi rule definitions — one file per public macro:
@@ -68,6 +69,15 @@ config_setting(
 ndk_libcxx_shared(
     name = "ndk_libcxx_shared",
     tags = ["manual"],
+)
+
+# For C++ that includes a Swift module's generated header (Swift's reverse
+# C++ interop, docs/cxx_interop.md): the Swift toolchain's swiftToCxx headers
+# on the include path where the cc toolchain's clang doesn't find them (wasm;
+# swift_to_cxx.bzl). A dependency of the C++ library, beside the
+# swift_library.
+swift_to_cxx_headers(
+    name = "swift_to_cxx",
 )
 
 # What an APK ships beside its JNI libraries for their C++ runtime, as
