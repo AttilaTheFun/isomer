@@ -285,6 +285,7 @@ swift.android_sdk(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 ```
 
@@ -304,11 +305,13 @@ swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 swift.wasm_sdk(
     threads = True,
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "…",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 use_repo(swift, "swift_toolchain")
 
@@ -370,17 +373,17 @@ one the new SDK builds again. A clean build, as CI's are, never sees it.
 rules_swift#2016 is where a cache keyed by the SDK is being discussed.
 
 `swift.wasm_sdk` takes `url` through rules_swift#1860 (a patch of the
-registry's rules_swift 4.4.0.isomer.2) and `swift.android_sdk` through
+registry's rules_swift 4.4.0.isomer.4) and `swift.android_sdk` through
 rules_swift#2012 (in rules_swift 4.3.0; generic: any Swift SDK artifact bundle
 at any URL), and `implicit_deps` through the registry's patch below; isomer
-asks for 4.4.0.isomer.2, and MVS gives it every consumer.
+asks for 4.4.0.isomer.4, and MVS gives it every consumer.
 
-## Isomer's frameworks without a dependency (0.71)
+## Isomer's frameworks without a dependency (0.71, the web 0.72)
 
 A library written for Apple's platforms imports SwiftUI and names no
-dependency for it: Apple's SDK supplies it. On Android, from 0.71, the Swift
-toolchain an app registers supplies Isomer's the same way. The app names
-them once, as the toolchain's implicit dependencies:
+dependency for it: Apple's SDK supplies it. On Android (from 0.71) and the
+web (from 0.72), the Swift toolchain an app registers supplies Isomer's the
+same way. The app names them once, as the toolchains' implicit dependencies:
 
 ```starlark
 swift.android_sdk(
@@ -388,67 +391,89 @@ swift.android_sdk(
     sha256 = "…",
     implicit_deps = ["@isomer//:implicit_frameworks"],
 )
+swift.wasm_sdk(
+    url = "…",
+    sha256 = "…",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
+)
 ```
 
-and every Swift library built for Android (the app's own, a SwiftPM
+(each `swift.wasm_sdk` the app registers, the threads SDK's included), and
+every Swift library built for Android or the web (the app's own, a SwiftPM
 package's, another Bazel module's) imports SwiftUI as it imports Foundation,
 with no `@isomer//:swift_ui` in its `deps` and no patch to add one. What the
-toolchain supplies on Android:
+toolchain supplies on Android and the web:
 
 | Module | From |
 | --- | --- |
-| SwiftUI, PhotosUI, CoreTransferable, UniformTypeIdentifiers, ImageIO | `@isomer//:implicit_frameworks` (Isomer's, `//frameworks/implicit:android`) |
+| SwiftUI, PhotosUI, CoreTransferable, UniformTypeIdentifiers, ImageIO | `@isomer//:implicit_frameworks` (Isomer's: `//frameworks/implicit:android`, `:wasm`) |
 | Foundation, FoundationNetworking, FoundationEssentials, CoreGraphics, Combine, OSLog, `os` | the Swift SDK (Isomer's, since 0.56) |
 | Observation, Synchronization | Swift's standard library |
 
 Not supplied, named as before: the Isomer module (Isomer's own additions,
-`@isomer//:isomer`), and CoreLocation and AVFoundation, whose dependency on
-Android declares the app's permissions. An app still names Isomer's SwiftUI
-for its own code (`@isomer//:swift_ui`, `isomer_android_library`'s host):
-that is the same build of SwiftUI as the toolchain's, linked once.
+`@isomer//:isomer`, below), and CoreLocation and AVFoundation, whose
+dependency on Android declares the app's permissions. An app still names
+Isomer's SwiftUI for its own code (`@isomer//:swift_ui`,
+`isomer_android_library`'s host, `isomer_web_app`'s): that is the same build
+of SwiftUI as the toolchain's, linked once.
 
-**The Isomer module isn't implicit.** On Android, `@isomer//:swift_ui` brings
-the Isomer module (`import Isomer`) as well as SwiftUI; the toolchain's set
-doesn't. So a target whose `@isomer//:swift_ui` you delete because the
-toolchain now supplies SwiftUI names `@isomer//:isomer` instead if its code
-imports Isomer, or checks `#if canImport(Isomer)`. The second fails
-silently: without the dependency the check is false, and the code takes its
-other branch with no build error.
+**The Isomer module isn't implicit.** On Android and the web,
+`@isomer//:swift_ui` brings the Isomer module (`import Isomer`) as well as
+SwiftUI; the toolchain's set doesn't. So a target whose `@isomer//:swift_ui`
+you delete because the toolchain now supplies SwiftUI names `@isomer//:isomer`
+instead if its code imports Isomer, or checks `#if canImport(Isomer)`. The
+second fails silently: without the dependency the check is false, and the
+code takes its other branch with no build error.
+
+Why it isn't: the frameworks in the set are Isomer's Swift package's
+modules, which every reference reaches in their own configuration (below,
+"How"), so the implicit and the explicit are one build. The Isomer module
+depends on what an app also names directly, in its own configuration (the
+host, swift_ffi, Metal). Supplied by the toolchain, all of that would be
+built a second time, and a target that names `@isomer//:swift_ui` as well
+would see both builds and stop on their C modules (`redefinition of module
+'SwiftABI'`). Supplying it means building every library of Isomer's that an
+app can name in that one configuration (TODO.md).
 
 The toolchain supplies what compiling against them needs, not their linking:
-Swift libraries link whole, so linking them into every Android binary would
-put SwiftUI (and its need for an app host) into binaries that never import
-it. The app links them through its own dependency on Isomer, as an Apple app
+Swift libraries link whole, so linking them into every binary would put
+SwiftUI (and its need for an app host) into binaries that never import it.
+The app links them through its own dependency on Isomer, as an Apple app
 links the SDK frameworks it uses; a binary that imports SwiftUI without
 being an Isomer app names `@isomer//:swift_ui` itself.
 
 **How.** rules_swift's `swift_toolchain` takes `implicit_deps`, as its Xcode
-toolchain does, and `swift.android_sdk` passes them to the Android
-toolchains it defines: a patch of the registry's rules_swift 4.4.0.isomer.2,
+toolchain does, and `swift.android_sdk` and `swift.wasm_sdk` pass them to
+the toolchains they define: a patch of the registry's rules_swift
+4.4.0.isomer.4 (`swift.wasm_sdk` from it; 4.4.0.isomer.2 had Android's),
 proposed upstream. A library can't depend on the toolchain that depends on
-it, so Isomer's frameworks are built, on Android, in a configuration of their
-own (`one_configuration`, which every reference to them goes through, turns
-on `swift.no_toolchain_implicit_deps` for its whole configuration), where
-`@isomer//:implicit_frameworks` is empty.
+it, so Isomer's frameworks are built, on Android and the web, in a
+configuration of their own (`one_configuration`, which every reference to
+them goes through, turns on `swift.no_toolchain_implicit_deps` for its whole
+configuration), where `@isomer//:implicit_frameworks` is empty.
 
 **Opting out.** A target with rules_swift's `swift.no_toolchain_implicit_deps`
 feature doesn't receive them; so does every target of a package or a
 repository that turns it on (`package(features = [...])`, REPO.bazel's
 `repo(features = [...])`). Isomer's own repository does: its modules name
-what they depend on.
+what they depend on. So does a target built against a SwiftUI of its own
+(the examples' hot-reload reactors, on the slim SwiftUI of
+`@isomer//wasm/libraries/hot_swift_ui`): with the toolchain's beside it, it
+would see two modules named SwiftUI.
 
-**What it costs.** Every Swift library built for Android now compiles after
-SwiftUI's module is built and reads it, whether or not it imports it, and
-carries its archives in its link inputs; a binary links only the archive
-members something in it references, so a library that never imports SwiftUI
-adds nothing to the app. Isomer's apps link SwiftUI already, so their builds
-barely change (the measurements are in the change that added it).
+**What it costs.** Every Swift library built for Android or the web now
+compiles after SwiftUI's module is built and reads it, whether or not it
+imports it, and carries its archives in its link inputs; a binary links only
+the archive members something in it references, so a library that never
+imports SwiftUI adds nothing to the app. Isomer's apps link SwiftUI already,
+so their builds barely change (the measurements are in the change that
+added it).
 
 **Elsewhere.** On Apple's platforms nothing changes: Apple's SDK supplies
-Apple's frameworks, and no Apple toolchain names Isomer's. The web is next
-(0.72). Linux and Windows wait for a target toolchain of their own: there
-the host's Swift toolchain builds both the app and the build's own tools,
-which must not take Isomer's SwiftUI.
+Apple's frameworks, and no Apple toolchain names Isomer's. Linux and Windows
+wait for a target toolchain of their own: there the host's Swift toolchain
+builds both the app and the build's own tools, which must not take Isomer's
+SwiftUI.
 
 ## Building where the internet can't be reached: what to mirror
 
@@ -467,17 +492,20 @@ rewrites each host to the mirror's.
   isomer_android_maven, isomer_apple and isomer_frameworks at each release
   (isomer depends on isomer_frameworks from 0.69, so a mirror needs it too),
   and two patched modules:
-  - **rules_swift 4.4.0.isomer.2:** rules_swift 4.4.0 and four patches,
+  - **rules_swift 4.4.0.isomer.4:** rules_swift 4.4.0 and five patches,
     tracked upstream:
     - bazelbuild/rules_swift#1860, a wasm32-unknown-wasip1-threads SDK, and
       #1990, beside a single-threaded one. Both open, awaiting review.
     - #1995, Swift/C++ interop on Android. Open, awaiting review.
-    - `implicit_deps` on `swift_toolchain` and `swift.android_sdk`, and the
-      `swift.no_toolchain_implicit_deps` feature (Isomer's frameworks
-      without a dependency, above), 0.71. Proposed upstream.
+    - `implicit_deps` on `swift_toolchain`, `swift.android_sdk` and (from
+      0.72) `swift.wasm_sdk`, and the `swift.no_toolchain_implicit_deps`
+      feature (Isomer's frameworks without a dependency, above), 0.71.
+      Proposed upstream (#2081).
+    - The worker's spawn on PATH, which rules_applejuice's worker needs
+      (0.72).
 
     (#2000, Android below API 28, and #2032, empty generated proto
-    sources, were patched in until 4.4.0 released them.) Once all four are
+    sources, were patched in until 4.4.0 released them.) Once all five are
     in a rules_swift release, Isomer moves to it and this module goes.
   - **hermetic_android_toolchains 0.5.0.isomer.3:** 0.5.0 and three patches,
     tracked upstream:
@@ -493,12 +521,12 @@ rewrites each host to the mirror's.
   root module's MODULE.bazel:
 
   ```starlark
-  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
+  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
   archive_override(
       module_name = "rules_swift",
-      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.2/rules_swift-4.4.0.isomer.2.tar.gz"],
-      integrity = "sha256-G+do6XMgXrkzsVUr9sFGjmF6ehpoBiBUgoZmPg9cPTQ=",
-      strip_prefix = "rules_swift-4.4.0.isomer.2",
+      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.4/rules_swift-4.4.0.isomer.4.tar.gz"],
+      integrity = "sha256-rNOQRy6Xb+fusLHmtXskL9rkEl0MgnV6KXJhfsDjidk=",
+      strip_prefix = "rules_swift-4.4.0.isomer.4",
   )
 
   bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
@@ -514,7 +542,7 @@ rewrites each host to the mirror's.
     Its bytes are the same wherever it is made, so its integrity can be
     checked independently of the release: in a checkout of the registry,
     `swift run --package-path tools/patched_archives patched-archives
-    build rules_swift@4.4.0.isomer.2` prints it.
+    build rules_swift@4.4.0.isomer.4` prints it.
   - A build that keeps its own fork of each module can unpack an archive
     onto upstream's tag as one commit and take it by `git_override`. That
     commit's diff is the entry's patches.

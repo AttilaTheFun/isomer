@@ -6,7 +6,6 @@
 # Observation and Synchronization in Swift's standard library: none is named
 # here.
 
-load("//foundation:defs.bzl", "one_configuration")
 load(":defs.bzl", "implicit_frameworks")
 
 package(default_visibility = ["//visibility:public"])
@@ -22,11 +21,15 @@ config_setting(
     values = {"features": "swift.no_toolchain_implicit_deps"},
 )
 
-# Android's: SwiftUI and the frameworks an Apple SDK has beside it, and the
-# Isomer module (Isomer's additions), as `@isomer//:swift_ui` has them, each
+# Android's: SwiftUI and the frameworks an Apple SDK has beside it, each
 # reached through one_configuration (so built where :building holds).
-# Not CoreLocation or AVFoundation, whose dependency declares the app's
-# permissions, nor SwiftUI's Android host, which the application links
+# Not the Isomer module (`import Isomer`, named as a dependency): what it
+# depends on (the host, swift_ffi, Metal) is built in the application's
+# configuration where the app names it, so here it would be a second build
+# of all of it, and a target that sees both stops on two definitions of
+# their C modules (docs/hermetic_toolchains.md). Nor CoreLocation or
+# AVFoundation, whose dependency declares the app's permissions, nor
+# SwiftUI's Android host, which the application links
 # (isomer_android_library).
 implicit_frameworks(
     name = "android",
@@ -37,14 +40,13 @@ implicit_frameworks(
             "//android/libraries/swift_ui:core",
             "//android/libraries/swift_ui:image_io",
             "//android/libraries/swift_ui:photos_ui",
-            ":isomer_android",
             "//frameworks/core_transferable",
             "//frameworks/uniform_type_identifiers",
         ],
     }),
 )
 
-# The web's: the same frameworks and the Isomer module, built for wasm. Not SwiftUI's web host,
+# The web's: the same frameworks, built for wasm. Not SwiftUI's web host,
 # which the application links (isomer_web_app).
 implicit_frameworks(
     name = "wasm",
@@ -55,7 +57,6 @@ implicit_frameworks(
             "//wasm/libraries/swift_ui:core",
             "//wasm/libraries/swift_ui:image_io",
             "//wasm/libraries/swift_ui:photos_ui",
-            ":isomer_wasm",
             "//frameworks/core_transferable",
             "//frameworks/uniform_type_identifiers",
         ],
@@ -67,16 +68,3 @@ implicit_frameworks(
 # without them (TODO.md).
 implicit_frameworks(name = "none")
 
-# The Isomer module, in the frameworks' configuration (the Swift library
-# itself is reached in the application's too, through `@isomer//:swift_ui`).
-one_configuration(
-    name = "isomer_android",
-    actual = "//android/libraries/swift_ui:isomer",
-    target_compatible_with = ["@platforms//os:android"],
-)
-
-one_configuration(
-    name = "isomer_wasm",
-    actual = "//wasm/libraries/swift_ui:isomer",
-    target_compatible_with = ["@platforms//os:wasi"],
-)

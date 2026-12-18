@@ -363,3 +363,45 @@ own changes, and this page gathers them.
   package that is reached by name (from Swift through JNI, by reflection)
   needs keep rules of its own (README, "Android release size");
   `minify = False` keeps the old build.
+- **rules_swift is 4.4.0.isomer.4** (4.4.0.isomer.2, its `implicit_deps`
+  extended to `swift.wasm_sdk`, and 4.4.0.isomer.3's worker spawn on PATH).
+  A root that mirrors Isomer's patched modules, or takes rules_swift by
+  `archive_override`, moves to the new archive
+  (docs/hermetic_toolchains.md, "Building where the internet can't be
+  reached").
+- **Isomer's frameworks without a dependency, on the web too** (opt in): add
+  `implicit_deps = ["@isomer//:implicit_frameworks"]` to each
+  `swift.wasm_sdk` you register (the threads SDK's too), as to
+  `swift.android_sdk` from 0.71, and a library that imports SwiftUI (or
+  PhotosUI, CoreTransferable, UniformTypeIdentifiers, ImageIO) builds for the
+  web with no dependency on Isomer named (docs/hermetic_toolchains.md,
+  "Isomer's frameworks without a dependency"). A target built against a
+  SwiftUI of its own on the web (hot reloading's slim
+  `@isomer//wasm/libraries/hot_swift_ui`, say) opts out with
+  `features = ["swift.no_toolchain_implicit_deps"]`, or it sees two modules
+  named SwiftUI.
+- **Who can drop which dependency:**
+  - A target built **only for Android** could drop `@isomer//:swift_ui`
+    from 0.71, and one built **only for the web** can from 0.72, once
+    its `swift.wasm_sdk` registers `implicit_deps`.
+  - A target built **for Android and the web** (a SwiftPM package's
+    `swift_deps.configure_package(target_deps = {...: ["@isomer//:swift_ui"]})`,
+    a library both apps share) can drop `@isomer//:swift_ui` once both
+    your `swift.android_sdk` and every `swift.wasm_sdk` register
+    `implicit_deps`. A third-party library's
+    patch that adds them, and a wrapper of rules_swift's rules that adds
+    Isomer's frameworks to every target, can go then.
+  - **Look at the sources first**, as in 0.71: on Android and the web
+    `@isomer//:swift_ui` brings the Isomer module too, which the
+    toolchain doesn't supply (docs/hermetic_toolchains.md, "The Isomer
+    module isn't implicit"). Code that imports Isomer, or checks
+    `#if canImport(Isomer)`, names `@isomer//:isomer` in its place;
+    without it the check is false with no build error. CoreLocation and
+    AVFoundation are named by hand too.
+  - The app's own dependency on Isomer stays: it links the frameworks
+    (`isomer_android_library`'s host, `isomer_web_app`'s), and a binary
+    that imports SwiftUI without being an Isomer app names
+    `@isomer//:swift_ui` itself.
+  - On Apple's platforms nothing changes: `@isomer//:swift_ui` resolves
+    to nothing there, and Apple's SDK supplies Apple's frameworks. Linux
+    and Windows have no implicit frameworks yet.

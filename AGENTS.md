@@ -55,7 +55,7 @@ nothing under `swift_ffi/` may depend on anything outside it but Foundation,
 and so on up. A consumer pins ONE version of isomer (by version from the
 project's registry, AttilaTheFun/bazel_registry, from 0.36.0; a commit
 between releases) and lists that registry before the BCR in its .bazelrc:
-no override of isomer's dependencies since 0.40 (rules_swift 4.4.0.isomer.2
+no override of isomer's dependencies since 0.40 (rules_swift 4.4.0.isomer.4
 sorts above the 4.2.2 rules_applecross asks for).
 
 **Versions (from 0.38; the committed version is the release's from 0.65).** A
@@ -100,10 +100,11 @@ minor (MAJOR.MINOR.1, with bump_version.swift) before the release's commit.
 by version at a release (a commit is fine on a branch, or on main between
 releases). Bazel modules come from bazel_registry, before the BCR: isomer's
 releases, visor's, and the forks isomer carries until upstream takes their
-changes, as patched versions (rules_swift 4.4.0.isomer.2: upstream 4.4.0
+changes, as patched versions (rules_swift 4.4.0.isomer.4: upstream 4.4.0
 with rules_swift#1860, #1990 and #1995, each a patch taken from the PR's
-head, and the toolchain's `implicit_deps` off Apple, proposed upstream). A
-change to a fork or to those patches is a new entry (.isomer.3), made with the registry's
+head, the toolchain's `implicit_deps` off Apple, proposed upstream, and the
+worker's spawn on PATH). A
+change to a fork or to those patches is a new entry (.isomer.5), made with the registry's
 tools/add_version.py --fork and approved there like any version. Swift
 packages are SwiftPM's, through rules_swift_package_manager, never Bazel
 modules. tools/released_pins.sh says whether every pin is a released
@@ -632,15 +633,16 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   registered through `--extra_toolchains`, the build-time Swift tools'
   CppArchive fails in the sandbox (no apple-support-ar-wrapper);
   `--strategy=CppArchive=local` works around it.
-- **rules_swift 4.4.0.isomer.2** from the registry (after 4.3.0.isomer.1 from
-  0.56, .2 from 0.59 and 4.4.0.isomer.1): upstream 4.4.0 and three pull
+- **rules_swift 4.4.0.isomer.4** from the registry (after 4.3.0.isomer.1 from
+  0.56, .2 from 0.59, 4.4.0.isomer.1 and, at 0.71, 4.4.0.isomer.2): upstream 4.4.0 and three pull
   requests, each a patch from its head: #1860 and #1990 (the wasip1-threads
   SDK beside the single-threaded one) and #1995 (Swift/C++ interop on
   Android); and, from 0.71, a fourth patch, proposed upstream: `implicit_deps`
-  on `swift_toolchain` and `swift.android_sdk`, and the
-  `swift.no_toolchain_implicit_deps` feature, through which the Android
-  toolchain supplies Isomer's frameworks (//frameworks/implicit; REPO.bazel
-  turns the feature on for Isomer's own packages). 4.4.0 has
+  on `swift_toolchain` and `swift.android_sdk` (from 0.72 `swift.wasm_sdk`
+  too), and the `swift.no_toolchain_implicit_deps` feature, through which
+  the Android and web toolchains supply Isomer's frameworks
+  (//frameworks/implicit; REPO.bazel turns the feature on for Isomer's own
+  packages); and, from 0.72, the worker's spawn on PATH (rules_applejuice's). 4.4.0 has
   #2000 (Android below API 28) and #2032 (proto sources copied with `/.`),
   which 4.3.0.isomer.2 carried, and 4.3.0 the rest of what 4.2.2.isomer.3
   carried (#1989, #1985), #2012 (`swift.android_sdk(url = …)`, Isomer's Swift

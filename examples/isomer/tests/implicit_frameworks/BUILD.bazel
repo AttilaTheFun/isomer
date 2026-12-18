@@ -29,28 +29,6 @@ transition_binary(
     platform = "@isomer//tools/platforms:wasm32",
 )
 
-# The Isomer module among them, as `@isomer//:swift_ui` has it: a library
-# with no dependency for which `#if canImport(Isomer)` is true (it stops the
-# build otherwise) and which uses Isomer's additions.
-swift_library(
-    name = "isomer_module",
-    srcs = ["isomer_module/IsomerModule.swift"],
-    module_name = "IsomerModuleCheck",
-    tags = ["manual"],
-)
-
-transition_binary(
-    name = "isomer_module_android",
-    binary = ":isomer_module",
-    platform = "@isomer//tools/platforms:android_arm64",
-)
-
-transition_binary(
-    name = "isomer_module_wasm",
-    binary = ":isomer_module",
-    platform = "@isomer//tools/platforms:wasm32",
-)
-
 # Foundation and SwiftUI named explicitly too, beside the implicit ones (and
 # the third-party library's): one module of each.
 swift_library(
@@ -88,7 +66,6 @@ swift_library(
     module_name = "ImplicitFrameworksApp",
     tags = ["manual"],
     deps = [
-        ":isomer_module",
         ":third_party",
         "@isomer//:swift_ui",
     ] + select({
@@ -115,8 +92,6 @@ build_test(
     targets = [
         ":third_party_android",
         ":third_party_wasm",
-        ":isomer_module_android",
-        ":isomer_module_wasm",
         ":both_android",
         ":both_wasm",
         ":implicit_frameworks_android_application_apk",
