@@ -23,9 +23,15 @@ and the docs (a root's lines, the one patch, the graph). Open:
   CoreLocation through `isomer_android_library` declares the location
   permissions itself (a library's don't reach the binary in Bazel's merge);
   nothing says so when it forgets.
-- **Isomer's SwiftUI for third-party libraries** that `import SwiftUI` and
-  don't name Isomer: Isomer's SwiftUI in the SDKs, as Foundation is since
-  0.56, or an implicit dependency the toolchain adds on Isomer's platforms.
+- **Isomer's SwiftUI for third-party libraries on the web** (0.72), as on
+  Android since 0.71 (docs/hermetic_toolchains.md, "Isomer's frameworks
+  without a dependency"): `implicit_deps` on `swift.wasm_sdk` (rules_swift's
+  patch extends to it), and `//frameworks/implicit:wasm` with
+  `one_configuration` turning the opt-out feature on for wasm too. Then Linux
+  and Windows, which need a target Swift toolchain apart from the host's
+  (that one builds the build's own tools too).
+- **Upstream the toolchain's `implicit_deps`** (rules_swift, the registry's
+  4.4.0.isomer.2 patch), and drop the patch once a release has it.
 
 ## Move isomer to the Isomer Swift organization (after the next release)
 
@@ -628,7 +634,7 @@ project's own modules. Every change we carry has an upstream PR now
 (2026-11-04, drafts unless noted); each patch or fork goes when a release
 has it.
 
-- **rules_swift** (the registry's 4.4.0.isomer.1, after 4.3.0.isomer.2:
+- **rules_swift** (the registry's 4.4.0.isomer.2, after 4.4.0.isomer.1:
   upstream 4.4.0,
   which has #1985, #1989, #1998, #1999, #2000, #2012 and #2032, and a patch
   per PR, from its head):
@@ -637,6 +643,9 @@ has it.
   - #1990 (open, on #1860): a single-threaded and a threads wasm SDK side
     by side;
   - #1995 (open): Swift/C++ interop on Android;
+  - (to be proposed, 0.71) `implicit_deps` on `swift_toolchain` and
+    `swift.android_sdk`, and the `swift.no_toolchain_implicit_deps` feature:
+    Isomer's frameworks supplied by the Android toolchain;
   - #2016 (open): the Android and wasm compiles' implicit Clang module
     cache goes stale when the SDK (or rules_swift) changes under an output
     base ("module '_Builtin_stddef' is defined in both"): a cache keyed by

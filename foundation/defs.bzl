@@ -72,6 +72,19 @@ def _language_feature(feature):
 # (SwiftCompile runs unsandboxed, .bazelrc).
 _CONFIGURATION = str(Label("//foundation:configuration"))
 
+# Turned on where Isomer's frameworks are the Swift toolchain's implicit
+# dependencies (Android: frameworks/implicit/defs.bzl), for the whole
+# configuration they are built in, so that the toolchain built for them
+# carries none (they would depend on themselves): rules_swift's opt-out, which
+# //frameworks/implicit:building selects on. A feature, not a flag of
+# Isomer's: the build's tools, built for the execution platform, take the
+# host's features, so they stay in the configuration they are built in
+# without it (a flag would follow them there, and build them twice).
+# `in_app_configuration` keeps it: what Isomer's frameworks depend on can't
+# depend on them in turn (on Android, a SwiftProtobuf the app also links is
+# then two builds of it, as without the in-app flag).
+_BUILDING_FRAMEWORKS = "swift.no_toolchain_implicit_deps"
+
 # What `_clear_minimum_os` changes, kept so `in_app_configuration` can give
 # it back (below).
 _CHANGED = _OPTIONS + ["//command_line_option:features", _CONFIGURATION] + LIBRARY_EVOLUTION_OUTPUTS
@@ -99,6 +112,8 @@ def _clear_minimum_os_impl(settings, attr):
     if settings[_IN_APP] and not app:
         app = json.encode({option: _json_value(settings[option]) for option in _CHANGED})
     cleared[_APP_CONFIGURATION] = app
+    if attr.building_frameworks and _BUILDING_FRAMEWORKS not in cleared["//command_line_option:features"]:
+        cleared["//command_line_option:features"] = cleared["//command_line_option:features"] + [_BUILDING_FRAMEWORKS]
     return cleared
 
 _clear_minimum_os = transition(
@@ -141,6 +156,9 @@ def _back_in_app_impl(settings, _attr):
         return {option: settings[option] for option in _CHANGED + [_APP_CONFIGURATION]}
     restored = json.decode(app)
     restored[_APP_CONFIGURATION] = ""
+    features = "//command_line_option:features"
+    if _BUILDING_FRAMEWORKS in settings[features] and _BUILDING_FRAMEWORKS not in restored[features]:
+        restored[features] = restored[features] + [_BUILDING_FRAMEWORKS]
     return restored
 
 _back_in_app = transition(
@@ -157,9 +175,12 @@ def _one_configuration_impl(ctx):
             providers.append(actual[provider])
     return providers
 
-one_configuration = rule(
+_one_configuration = rule(
     implementation = _one_configuration_impl,
     attrs = {
+        "building_frameworks": attr.bool(
+            doc = "Whether `actual` is built as Isomer's frameworks are where they are the toolchain's implicit dependencies (`one_configuration` sets it).",
+        ),
         # Named `actual` so swift_ffi's analyzer aspect walks through it as it
         # does through an alias.
         "actual": attr.label(
@@ -176,6 +197,27 @@ one_configuration = rule(
     },
     doc = "Forwards `actual`'s Swift and C providers, `actual` built with the minimum OS versions cleared.",
 )
+
+def one_configuration(name, **kwargs):
+    """`actual`, built with the minimum OS versions cleared (`_one_configuration`).
+
+    On Android, where Isomer's frameworks are the Swift toolchain's implicit
+    dependencies, also in the frameworks' own configuration
+    (frameworks/implicit/defs.bzl), so that every build of them, reached
+    explicitly or implicitly, is one.
+
+    Args:
+        name: The target's name.
+        **kwargs: `_one_configuration`'s attributes.
+    """
+    _one_configuration(
+        name = name,
+        building_frameworks = select({
+            Label("@platforms//os:android"): True,
+            "//conditions:default": False,
+        }),
+        **kwargs
+    )
 
 in_app_configuration = rule(
     implementation = _one_configuration_impl,
