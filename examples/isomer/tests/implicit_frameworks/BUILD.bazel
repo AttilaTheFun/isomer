@@ -130,6 +130,17 @@ isomer_android_app(
     tags = ["manual"],
 )
 
+# The same app without `location`: its build stops before linking, naming
+# CoreLocation, the library that uses it and the attribute to set
+# (tools/ci/container_build.sh builds it and checks the message).
+isomer_android_app(
+    name = "location_undeclared_android_application",
+    microphone = True,
+    package = "dev.isomer.locationundeclared",
+    swift_library = ":app_swift",
+    tags = ["manual"],
+)
+
 # The same app declaring neither, or the location alone, would stop before
 # linking, naming the frameworks its libraries use and the attributes that
 # declare them (the check's output says what the build would):
