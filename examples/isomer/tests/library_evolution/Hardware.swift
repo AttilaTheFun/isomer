@@ -3,7 +3,6 @@
 // built resilient too.
 public import AVFoundation
 public import CoreLocation
-public import Foundation
 public import QuickLook
 public import SwiftUI
 
@@ -15,6 +14,7 @@ public func resilientFormat(_ rate: Double) -> AVAudioFormat? {
     AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)
 }
 
+@inlinable
 public func resilientPreview<Content: View>(_ content: Content, _ item: Binding<URL?>) -> some View {
     content.quickLookPreview(item)
 }
