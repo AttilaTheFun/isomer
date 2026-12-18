@@ -80,6 +80,11 @@ export async function boot({
   // directory with fonts.json, fonts.js); null for none. An embedded app's
   // page brings its own.
   fonts = embedded ? null : "./fonts/",
+  // A threaded reactor's (wasm32-unknown-wasip1-threads) Web Worker threads:
+  // swift_ffi_runtime.js's `wasiThreads` options (`poolSize`, `onError`, …).
+  // Such a reactor needs the page cross-origin isolated (docs/web_threads.md);
+  // a page with a single-threaded build too picks by `canRunThreads()`.
+  threads = {},
 } = {}) {
   const dom = isDOMRenderer(rendererName);
   // `Font.custom`'s fonts, loaded while the rest starts and before the
@@ -654,6 +659,9 @@ export async function boot({
       ...dependencies,
     },
     wasi: wasiWithFiles,
+    // The reactor's bytes or URL: a threaded one's shared memory is made to
+    // its import's limits.
+    threads: { source: bundle ? (bundle.wasm ?? bundle) : wasmURL, ...threads },
   });
   if (gpuHost) {
     gpuHost.connect(bridge); // Isomer's Metal executor (WebGPU)

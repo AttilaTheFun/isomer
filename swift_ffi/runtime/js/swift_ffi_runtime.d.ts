@@ -7,6 +7,8 @@ export type WasmValue = number | bigint;
 
 export declare class Runtime {
   readonly memory: WebAssembly.Memory;
+  /** A threaded reactor's threads (null for a single-threaded one). */
+  threads?: WasiThreads | null;
   private readonly exports;
   constructor(exports: WebAssembly.Exports);
   call(name: string, ...args: WasmValue[]): WasmValue;
@@ -154,3 +156,62 @@ export declare function swiftFunction(
   params: BridgeType<any>[],
   result: BridgeType<any> | null,
 ): (...args: any[]) => any;
+
+/** `len` random bytes at `ptr` in `memory` (shared or not). */
+export declare function fillRandom(memory: WebAssembly.Memory, ptr: number, len: number): void;
+
+// --- wasi-threads in the browser (swift_ffi_runtime.js says how) -----------
+
+/** Whether this page can run a threaded module (it is cross-origin
+ * isolated). */
+export declare function canRunThreads(): boolean;
+
+export type WasmMemoryImport = {
+  module: string;
+  name: string;
+  initial: number;
+  maximum?: number;
+  shared: boolean;
+};
+export type WasmFunctionImport = { module: string; name: string; results: number[] | null };
+/** A module's memory import and function imports, from its bytes (null for
+ * a prefix too short to hold them). */
+export declare function wasmImportsOf(
+  bytes: BufferSource,
+): { memory: WasmMemoryImport | null; functions: WasmFunctionImport[] } | null;
+export declare function wasmImportsAt(
+  url: string | URL,
+  fetchFunction?: typeof fetch,
+): Promise<{ memory: WasmMemoryImport | null; functions: WasmFunctionImport[] }>;
+
+export type WasiThreadsOptions = {
+  /** The shared memory, or its descriptor (otherwise read from the module). */
+  memory?: WebAssembly.Memory | WebAssembly.MemoryDescriptor;
+  /** Workers started at once, waiting for threads (default 0). */
+  poolSize?: number;
+  /** The worker's script (swift_ffi_thread.js beside the runtime). */
+  workerURL?: string | URL;
+  /** proc_exit on a guest thread: every worker has stopped. */
+  onExit?: (code: number) => void;
+  /** A trap on a guest thread: every worker has stopped. */
+  onError?: (message: string) => void;
+};
+
+export declare class WasiThreads {
+  readonly memory: WebAssembly.Memory;
+  readonly imports: WebAssembly.Imports;
+  readonly ended: boolean;
+  attach(importObject: WebAssembly.Imports, instance?: WebAssembly.Instance | null): void;
+  runInWorker(entry?: string): Promise<number>;
+  terminate(): void;
+}
+
+/** A module's threads on Web Workers, or null when it imports no memory. */
+export declare function wasiThreads(
+  module: WebAssembly.Module,
+  source?: string | URL | BufferSource,
+  options?: WasiThreadsOptions,
+): Promise<WasiThreads | null>;
+
+/** swift_ffi_thread.js's body: a guest thread's worker. */
+export declare function runWasiThreadWorker(): void;

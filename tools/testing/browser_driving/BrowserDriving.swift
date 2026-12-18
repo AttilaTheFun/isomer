@@ -32,14 +32,28 @@ public func log(_ message: String) {
 public final class SiteServer: @unchecked Sendable {
     public let root: URL
     public let port: UInt16
+    /// Headers sent with every answer (`crossOriginIsolation`'s, say).
+    public let headers: [(String, String)]
     private let socketFD: Int32
+
+    /// The headers that make a page cross-origin isolated, which a shared
+    /// memory (a threaded module's, wasm32-unknown-wasip1-threads) needs:
+    /// SharedArrayBuffer exists only on such a page. `credentialless` lets
+    /// the page load other origins' images and scripts without their
+    /// opting in (Chrome, Edge and Firefox); `require-corp`, which every
+    /// browser with SharedArrayBuffer knows, wants them to send
+    /// Cross-Origin-Resource-Policy (or CORS).
+    public static func crossOriginIsolation(embedder: String = "credentialless") -> [(String, String)] {
+        [("Cross-Origin-Opener-Policy", "same-origin"), ("Cross-Origin-Embedder-Policy", embedder)]
+    }
 
     /// `backlog`: connections waiting to be accepted. A page asks for a dozen
     /// runtime modules at once, and with Python's 5 (tools/wasm's server
     /// before 0.54) those past it were reset now and then: one failed import
     /// leaves the page's module graph unevaluated, and the page blank.
-    public init(root: URL, port: UInt16 = 0, backlog: Int32 = 128) {
+    public init(root: URL, port: UInt16 = 0, backlog: Int32 = 128, headers: [(String, String)] = []) {
         self.root = root.standardizedFileURL
+        self.headers = headers
         #if canImport(Glibc)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -126,6 +140,7 @@ public final class SiteServer: @unchecked Sendable {
         let reason = [200: "OK", 301: "Moved Permanently", 404: "Not Found", 405: "Method Not Allowed"][status] ?? "Status"
         let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(length ?? body.count)\r\n"
             + (location.map { "Location: \($0)\r\n" } ?? "")
+            + headers.map { "\($0.0): \($0.1)\r\n" }.joined()
             + "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         writeAll(connection, Data(head.utf8))
         writeAll(connection, body)

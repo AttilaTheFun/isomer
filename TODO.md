@@ -305,9 +305,8 @@ JavaScript engine, and WasmKit goes:
   needs the window on screen and not occluded.
 - The wasm unit tests run in headless Chrome in CI's container since 0.51
   (//tools/wasm/wasi_run_browser, over the web runtime's own WASI layer,
-  file_system.js), but the threaded SQLite check, which needs a page's
-  shared memory: a cross-origin isolated page (COOP and COEP headers from
-  browser_driving's server), or WasmKit until it goes.
+  file_system.js), the threaded SQLite check too since 0.72 (its page
+  served cross-origin isolated, its threads Web Workers).
 - An ad-hoc Visor built as a whole wasm app, compared with the native one
   (Applications' experiments: `adhoc-<slug>-<n>` drafts, ids under
   `com.LoganShire.Experiments.`).
@@ -413,9 +412,12 @@ beside the wasm SDK; the threaded reactors build and their tests run again
 //isomer/tests/wasm_engines:wasmkit_threads_test in CI's container, the threaded
 cases of wasm_engine_tests on the Mac). Left:
 
-- serve a web view's page cross-origin isolated (`Cross-Origin-Opener-Policy`
-  and `Cross-Origin-Embedder-Policy`), which `SharedArrayBuffer`, and so a
-  shared memory, needs, and run a threaded reactor in a browser;
+- ~~run a threaded reactor in a browser~~ (0.72: Web Workers over the
+  shared memory, docs/web_threads.md); left there: the page's thread's
+  waits (wasi-libc's futex wait spinning on a thread the host marks, an SDK
+  change), threaded `isomer_web_app`s, a service worker for hosts that
+  can't set COOP/COEP (GitHub Pages), and a native app's web view page
+  served cross-origin isolated (its scheme handler's headers);
 - a threaded reactor on Android's WasmView (`canRunThreads` unchecked there);
 - swift.org's own threads SDK from Swift 6.5, the first release with #92018:
   then Isomer's bundle builds over it rather than patching 6.4.2.

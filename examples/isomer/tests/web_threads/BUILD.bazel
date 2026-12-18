@@ -1,0 +1,131 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library")
+load("@isomer//swift_ffi/rules:js_swift_wasm_library.bzl", "js_swift_wasm_library")
+load("@isomer//tools/platforms:transition.bzl", "transition_binary")
+load("@isomer//tools/wasm:defs.bzl", "assemble_directory")
+
+# wasi-threads in the browser (isomer's docs/web_threads.md): Swift built for
+# wasm32-unknown-wasip1-threads (the threads SDK) running its threads on Web
+# Workers over one shared memory, in headless Chrome. It draws nothing, so it
+# runs with a pull request's tests (tools/ci/container_build.sh).
+
+# A WASI command: POSIX threads joined, an atomic and a mutex contended, a
+# sleep on a thread, a task group (ThreadsCheck.swift), run by
+# @isomer//tools/wasm/wasi_run_browser, which serves its page cross-origin
+# isolated and runs `_start` in a worker of its own.
+swift_binary(
+    name = "threads_check",
+    srcs = ["ThreadsCheck.swift"],
+    copts = [
+        "-swift-version",
+        "6",
+    ],
+    tags = ["manual"],
+)
+
+transition_binary(
+    name = "threads_check_wasm",
+    binary = ":threads_check",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1-threads",
+)
+
+sh_test(
+    name = "threads_command_test",
+    size = "small",
+    srcs = ["@isomer//foundation/tests:run_foundation_check.sh"],
+    args = [
+        "$(rootpath @isomer//tools/wasm/wasi_run_browser)",
+        "$(rootpath :threads_check_wasm)",
+    ],
+    data = [
+        ":threads_check_wasm",
+        "@isomer//tools/wasm/wasi_run_browser",
+    ],
+    tags = ["no-sandbox"],
+)
+
+# A threaded reactor through swift_ffi's bindings, as a page loads one
+# (ThreadsBridge.swift, threads_page.html): threads started from the page's
+# thread, a task group's result returned from a guest thread.
+swift_library(
+    name = "threads_bridge_lib",
+    srcs = ["ThreadsBridge.swift"],
+    copts = [
+        "-swift-version",
+        "6",
+    ],
+    module_name = "ThreadsBridge",
+    tags = ["manual"],
+    deps = ["@isomer//swift_ffi/swift_ffi"],
+)
+
+js_swift_wasm_library(
+    name = "threads_bridge",
+    linkopts = [
+        # Wasi-threads' memory: shared, imported and exported, with a
+        # maximum; a stack for each thread.
+        "-Xlinker",
+        "--import-memory",
+        "-Xlinker",
+        "--export-memory",
+        "-Xlinker",
+        "--shared-memory",
+        "-Xlinker",
+        "--max-memory=268435456",
+        "-Xlinker",
+        "-z",
+        "-Xlinker",
+        "stack-size=1048576",
+    ],
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1-threads",
+    swift = ":threads_bridge_lib",
+    tags = ["manual"],
+)
+
+assemble_directory(
+    name = "threads_site",
+    spec = {
+        "threads_page.html": "threads_page.html",
+        ":threads_bridge_js": "threads_bridge.js",
+        ":threads_bridge_runtime_js": "swift_ffi_runtime.js",
+        ":threads_bridge_thread_js": "swift_ffi_thread.js",
+        ":threads_bridge.wasm": "threads_bridge.wasm",
+    },
+    tags = ["manual"],
+)
+
+# The page served cross-origin isolated (its threads run), and not (load()
+# refuses the reactor, saying why).
+[sh_test(
+    name = "threads_page_%s_test" % isolation.replace("-", "_"),
+    size = "small",
+    srcs = ["threads_page_test.sh"],
+    args = [
+        "$(rootpath @isomer//tools/testing/browser_check)",
+        "$(rootpath :threads_site)",
+    ] + select({
+        "//isomer/tests/platforms:linux_arm64": ["$(rootpath @chrome_linux_arm64//:chrome)"],
+        "//isomer/tests/platforms:linux_x86_64": ["$(rootpath @chrome_linux_x86_64//:chrome)"],
+        "//conditions:default": ["''"],
+    }) + [isolation],
+    data = [
+        ":threads_site",
+        "@isomer//tools/testing/browser_check",
+    ] + select({
+        "//isomer/tests/platforms:linux_arm64": [
+            "@chrome_linux_arm64//:chrome",
+            "@chrome_linux_arm64//:files",
+        ],
+        "//isomer/tests/platforms:linux_x86_64": [
+            "@chrome_linux_x86_64//:chrome",
+            "@chrome_linux_x86_64//:files",
+        ],
+        "//conditions:default": [],
+    }),
+    # Chrome starts its own sandbox (or, as root in a container, none):
+    # not inside Bazel's.
+    tags = ["no-sandbox"],
+) for isolation in [
+    "isolated",
+    "not-isolated",
+]]

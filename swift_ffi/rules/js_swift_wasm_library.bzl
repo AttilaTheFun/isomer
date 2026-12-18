@@ -7,6 +7,9 @@ load(":utils.bzl", "ffi_generate")
 # The shared runtime every generated module imports, and its declarations.
 _RUNTIME_JS = Label("//swift_ffi/runtime/js:swift_ffi_runtime.js")
 _RUNTIME_DTS = Label("//swift_ffi/runtime/js:swift_ffi_runtime.d.ts")
+# A threaded reactor's guest thread's Web Worker, which the runtime starts
+# from beside itself.
+_THREAD_JS = Label("//swift_ffi/runtime/js:swift_ffi_thread.js")
 
 def js_swift_wasm_library(
         name,
@@ -24,7 +27,8 @@ def js_swift_wasm_library(
     the module's C ABI) and the generated bindings, written as JavaScript (an
     ES module, `<name>.js`) with their TypeScript declarations beside them
     (`<name>.d.ts`), plus the staged shared runtime `swift_ffi_runtime.js`
-    (and its `.d.ts`). Nothing is compiled: the page loads the modules as
+    (and its `.d.ts`) and `swift_ffi_thread.js` (a threaded reactor's guest
+    threads' worker, which the runtime starts beside itself). Nothing is compiled: the page loads the modules as
     written, and a consumer who checks its own code with TypeScript reads the
     declarations. `:<name>` is the two modules (what a site serves),
     `:<name>_types` the two declarations; `:<name>_js` and
@@ -98,7 +102,16 @@ def js_swift_wasm_library(
             tags = tags,
             visibility = visibility,
         )
+        native.genrule(
+            name = name + "_thread_js",
+            srcs = [_THREAD_JS],
+            outs = ["swift_ffi_thread.js"],
+            cmd = "cp -L $< $@",
+            tags = tags,
+            visibility = visibility,
+        )
         srcs.append(":" + name + "_runtime_js")
+        srcs.append(":" + name + "_thread_js")
         types.append(":" + name + "_runtime_dts")
 
     # The modules (what a site serves), and apart from them the declarations
