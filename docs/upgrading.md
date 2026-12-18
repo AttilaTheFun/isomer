@@ -346,6 +346,9 @@ own changes, and this page gathers them.
   `31/12/1969`. Code or tests that relied on en_001 there should pass a
   `Locale` explicitly. On Linux, a program run with `LANG` set now gets that
   locale.
+
+## From 0.71 to 0.72
+
 - **`--config=android_release` shrinks the dex with R8.** An
   `isomer_android_app` without `minify` now follows
   `--@isomer//tools/android:minify`, which `android_release` turns on: the
