@@ -7,7 +7,8 @@ package(default_visibility = ["//visibility:public"])
 # (android/module: @isomer_android//:defs.bzl; defs.bzl here only says so).
 # What they use that loads no Android rules stays here: the templates, the
 # debug keystore, the AAR's assembly, the tools' extension, the emulator
-# runner and the flags (`--@isomer//tools/android:shared_platform`).
+# runner and the flags (`--@isomer//tools/android:shared_platform`,
+# `:minify`).
 
 exports_files([
     "aar_manifest.xml.tpl",
@@ -31,6 +32,19 @@ bool_flag(
 config_setting(
     name = "shared_platform_on",
     flag_values = {":shared_platform": "True"},
+)
+
+# An app's dex shrunk by R8 (@isomer_android//:defs.bzl's isomer_android_app,
+# whose `minify` left out follows it): .bazelrc's `--config=android_release`
+# turns it on (README, "Android release size").
+bool_flag(
+    name = "minify",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "minify_on",
+    flag_values = {":minify": "True"},
 )
 
 # An AAR's jni/<abi>/ with the NDK's libc++_shared.so in it beside the

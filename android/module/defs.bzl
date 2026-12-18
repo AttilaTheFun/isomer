@@ -520,6 +520,37 @@ _SHARED_PLATFORM_ON = Label("@isomer//tools/android:shared_platform_on")
 
 _SHARED_PLATFORM_SO = [Label("//swift_ui:libisomer_platform.so")]
 
+# isomer_android_app's `minify` left out: R8 as
+# --@isomer//tools/android:minify says (on in --config=android_release).
+_MINIFY_ON = Label("@isomer//tools/android:minify_on")
+
+def _minify_keep_rules(package):
+    """The keep rules of `isomer_android_app(minify = ...)`, beside the
+    rules aapt2 writes for the manifest's classes (the activity, AndroidX
+    Startup's provider and the initializers its manifest entries name) and
+    the libraries' own (their AARs' proguard.txt)."""
+    return [
+        "# isomer_android_app(minify): what is reached by name, kept whole.",
+        "# Isomer's runtime, the generated bindings and the app's services",
+        "# (dev.isomer.runtime) and swift_ffi's Kotlin (swiftffi): Swift calls",
+        "# them through JNI, by class, method and field name.",
+        "-keep class dev.isomer.** { *; }",
+        "-keep class swiftffi.** { *; }",
+        "# The app's own package (its MainActivity, and Kotlin of its own that",
+        "# its Swift may reach the same way).",
+        "-keep class %s.** { *; }" % package,
+        "# A WebView exposes to a page only the methods marked",
+        "# @JavascriptInterface, which it looks for at run time: in any",
+        "# package (an app's library), kept with their annotations.",
+        "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }",
+        "-keepattributes *Annotation*",
+        "# Nothing renamed and every line number kept: stack traces read",
+        "# as written.",
+        "-keepattributes SourceFile,LineNumberTable",
+        "-dontobfuscate",
+        "",
+    ]
+
 def _shared_platform_libraries(shared_platform):
     """What an app ships of the platform: libisomer_platform.so with
     `shared_platform = True`, nothing with False, and as the flag says with
@@ -864,7 +895,7 @@ def isomer_android_app(
         extra_application = "",
         icon = None,
         debug_key = None,
-        minify = False,
+        minify = None,
         libcxx = None,
         shared_platform = None,
         tags = [],
@@ -968,8 +999,15 @@ def isomer_android_app(
     stack traces read as written. Without it every class of Compose and
     AndroidX is dexed, about 22 MB (README, "Android release size"): on a
     small emulator dex2oat can run out of space compiling it, and ART then
-    interprets the app. A build with it takes R8's time (tens of seconds);
-    an app that ships its own rules gives them in `proguard_specs`. `tags`,
+    interprets the app. A build with it takes R8's time (tens of seconds).
+    `minify = False` never shrinks; None, the default, follows
+    `--@isomer//tools/android:minify`, which `--config=android_release`
+    turns on (.bazelrc), so an app built to ship is shrunk and a debug
+    build isn't. The keep rules are `_minify_keep_rules` below; an app
+    whose own Kotlin or libraries are reached by name in other packages
+    (reflection, JNI) keeps them with rules in a library's consumer
+    Proguard file (a kt_android_library's `proguard_specs`, or an AAR's
+    proguard.txt), which R8 reads beside these. `tags`,
     `target_compatible_with` and `exec_compatible_with` go to the APK and
     the run target (`tags = ["manual"]` keeps a wildcard build from building
     the app; the targets beneath them are manual already), `testonly` to
@@ -1163,24 +1201,21 @@ def isomer_android_app(
 
     androidx = Label("@isomer//android/maven:androidx")
     binary_kwargs = {}
-    if minify:
+    if minify != False:
         write_file(
             name = name + "_keep",
             out = "generated/%s/keep.pro" % name,
-            content = [
-                "# isomer_android_app(minify = True): JNI looks Isomer's and the",
-                "# bindings' classes up by name; the libraries' own rules come",
-                "# with their AARs. Shrunk only: nothing renamed.",
-                "-keep class dev.isomer.** { *; }",
-                "-keep class swiftffi.** { *; }",
-                "-keep class %s.** { *; }" % package,
-                "-dontobfuscate",
-                "",
-            ],
+            content = _minify_keep_rules(package),
             tags = ["manual"],
             testonly = testonly,
         )
-        binary_kwargs["proguard_specs"] = [":%s_keep" % name]
+        keep = [":%s_keep" % name]
+        # None: as --@isomer//tools/android:minify says (android_binary
+        # takes a select() here, and leaves R8 out when it is empty).
+        binary_kwargs["proguard_specs"] = keep if minify else select({
+            _MINIFY_ON: keep,
+            "//conditions:default": [],
+        })
     android_binary(
         name = name + "_apk",
         manifest = ":%s_manifest" % name,
