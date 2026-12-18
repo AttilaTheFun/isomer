@@ -380,6 +380,21 @@ own changes, and this page gathers them.
   `@isomer//wasm/libraries/hot_swift_ui`, say) opts out with
   `features = ["swift.no_toolchain_implicit_deps"]`, or it sees two modules
   named SwiftUI.
+- **QuickLook, CoreLocation and AVFoundation without a dependency** too, on
+  Android and the web, where the toolchains register `implicit_deps`
+  (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation: linked by
+  permission"). `@isomer//:core_location` and `@isomer//:av_foundation` can
+  go from a library's `deps`; an Android app declares the permissions as
+  before (`location = "fine"` or `"coarse"`, `microphone = True`), and that
+  is now what links Isomer's CoreLocation and AVFoundation into it. An app
+  whose libraries use either without declaring it no longer builds: it
+  stops before linking, naming the attribute (it used to build, and the
+  location or the microphone was refused on the device). An
+  `isomer_android_library` whose embedding app declares them says so with
+  `location = True` and `microphone = True`. A web app links both through
+  `@isomer//:swift_ui`, with nothing to declare. QuickLook's
+  `quickLookPreview` builds on Android and the web (its preview isn't shown
+  there yet).
 - **Who can drop which dependency:**
   - A target built **only for Android** could drop `@isomer//:swift_ui`
     from 0.71, and one built **only for the web** can from 0.72, once
@@ -396,8 +411,7 @@ own changes, and this page gathers them.
     toolchain doesn't supply (docs/hermetic_toolchains.md, "The Isomer
     module isn't implicit"). Code that imports Isomer, or checks
     `#if canImport(Isomer)`, names `@isomer//:isomer` in its place;
-    without it the check is false with no build error. CoreLocation and
-    AVFoundation are named by hand too.
+    without it the check is false with no build error.
   - The app's own dependency on Isomer stays: it links the frameworks
     (`isomer_android_library`'s host, `isomer_web_app`'s), and a binary
     that imports SwiftUI without being an Isomer app names

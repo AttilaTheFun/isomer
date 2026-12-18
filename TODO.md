@@ -21,21 +21,23 @@ and the docs (a root's lines, the one patch, the graph). Open:
   would show whether something else is.
 - **A build-time check of an embedding app's manifest**: an app taking
   CoreLocation through `isomer_android_library` declares the location
-  permissions itself (a library's don't reach the binary in Bazel's merge);
-  nothing says so when it forgets.
+  permissions itself (a library's don't reach the binary in Bazel's merge),
+  and says so with `location = True` (0.72); nothing checks that its
+  manifest does.
 - **Isomer's SwiftUI for third-party libraries on Linux and Windows**, as on
   Android since 0.71 and the web since 0.72 (docs/hermetic_toolchains.md,
   "Isomer's frameworks without a dependency"): they need a target Swift
   toolchain apart from the host's (that one builds the build's own tools
   too).
-- **The Isomer module among the implicit frameworks**, so that the
-  toolchain supplies all `@isomer//:swift_ui` gives (docs/hermetic_toolchains.md,
-  "The Isomer module isn't implicit"): every library of Isomer's an app can
-  name (the hosts, swift_ffi, Metal, SwiftGPU, SwiftMap) built in the
-  frameworks' configuration, as Isomer's Swift package's modules are, so that
-  the implicit and the explicit are one build; today the Isomer module's
-  closure built there as well stops a target that names both on
-  `redefinition of module 'SwiftABI'`.
+- **Metal and QuartzCore among the implicit frameworks**, the Apple
+  frameworks of Isomer's that a library still names (`@isomer//metal/metal`,
+  `@isomer//metal/quartz_core`) on Android and the web: the rest are
+  supplied since 0.72 (docs/hermetic_toolchains.md, "Isomer's frameworks
+  without a dependency").
+- **Won't do: the Isomer module among the implicit frameworks**
+  (docs/hermetic_toolchains.md, "The Isomer module isn't implicit").
+  Decided 2026-12-18: a library that uses Isomer's own API may name
+  `@isomer//:isomer`; the goal is no dependencies for Apple's frameworks.
 - **Upstream the toolchain's `implicit_deps`** (rules_swift, the registry's
   4.4.0.isomer.4 patch: `swift_toolchain`, `swift.android_sdk` and, from
   0.72, `swift.wasm_sdk`; bazelbuild/rules_swift#2081 has the first two and

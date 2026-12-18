@@ -13,12 +13,17 @@ app's AVAudioEngine code runs everywhere unchanged.
         deps = ["@isomer//:av_foundation"],   # Apple's on Apple's platforms
     )
 
-`@isomer//:av_foundation` isn't in the SDK groups (`@isomer//:swift_ui`): an
-app that records depends on it. On Android the app also declares the
-microphone: `isomer_android_app(microphone = True)` (or
-`isomer_android_aar(microphone = True)`, or RECORD_AUDIO in an embedding
-app's own manifest). Without it the microphone is `.restricted` on the device,
-and the log says once what to add.
+On Android and the web, where the app's Swift toolchains register Isomer's
+implicit frameworks (from 0.72), a library imports AVFoundation with no
+dependency named, as against Apple's SDK; naming `@isomer//:av_foundation`
+still works. On Android the app declares the microphone:
+`isomer_android_app(microphone = True)` (or `isomer_android_aar(microphone =
+True)`, or RECORD_AUDIO in an embedding app's own manifest with
+`isomer_android_library(microphone = True)`), which also links Isomer's
+AVFoundation. An app whose libraries use AVFoundation without it stops
+before linking, naming the attribute (docs/hermetic_toolchains.md,
+"CoreLocation and AVFoundation: linked by permission"). A web app links it
+always, with no microphone yet.
 
 ## What's there
 

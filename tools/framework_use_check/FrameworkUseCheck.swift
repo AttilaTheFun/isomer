@@ -98,12 +98,12 @@ struct FrameworkUseCheck: ParsableCommand {
             let users = uses.filter { $0.module == prefix.module }.map(\.library)
             guard !users.isEmpty else { continue }
             message += """
-                error: \(app) uses \(prefix.module), which it doesn't declare. \
+                error: \(shown(app)) uses \(prefix.module), which it doesn't declare. \
                 Set `\(prefix.attribute)` on the app's \(rule): it declares the permission \
                 and links Isomer's \(prefix.module) (docs/hermetic_toolchains.md). Used by:
 
                 """
-            for user in users { message += "  \(user)\n" }
+            for user in users { message += "  \(shown(user))\n" }
         }
         if !expect.isEmpty {
             let used = Set(uses.map(\.module))
@@ -125,6 +125,12 @@ struct FrameworkUseCheck: ParsableCommand {
         }
         return (String(argument[..<equals]), String(argument[argument.index(after: equals)...]))
     }
+}
+
+/// A label as written in a BUILD file: the main repository's without its
+/// `@@` (Bazel's canonical form of `//pkg:name`).
+func shown(_ label: String) -> String {
+    label.hasPrefix("@@//") ? String(label.dropFirst(2)) : label
 }
 
 /// Whether `data` has `needle` in it.

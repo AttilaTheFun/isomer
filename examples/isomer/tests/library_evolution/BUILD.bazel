@@ -17,6 +17,7 @@ swift_library(
     name = "resilient_client",
     srcs = [
         "Client.swift",
+        "Hardware.swift",
         "Logging.swift",
         "Networking.swift",
         "OSLogging.swift",

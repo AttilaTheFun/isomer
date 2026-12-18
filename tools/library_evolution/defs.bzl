@@ -63,11 +63,15 @@ LIBRARY_EVOLUTION_COPTS = select({
 # importing it warns): tests/library_evolution in the examples imports the
 # ones an app does.
 _PACKAGE_TARGETS = [
+    "AVFoundation",
     "Combine",
     "CoreGraphics",
+    "CoreLocation",
     "CoreTransferable",
     "ImageIO",
     "Isomer",
+    "IsomerAVFoundation",
+    "IsomerCoreLocation",
     "IsomerDriver",
     "IsomerGRPCTransport",
     "IsomerProcessTransport",
@@ -77,6 +81,7 @@ _PACKAGE_TARGETS = [
     "IsomerWebSocketTransport",
     "IsomerWire",
     "PhotosUI",
+    "QuickLook",
     "SwiftUI",
     "UniformTypeIdentifiers",
 ]
