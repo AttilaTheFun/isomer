@@ -178,30 +178,51 @@ public struct StorybookView: View {
 let storybookOpenStory = Notification.Name("IsomerStorybookOpenStory")
 let storybookShownStory = Notification.Name("IsomerStorybookShownStory")
 
-/// A story's page: its code, what it does, and the code running.
+/// A story's page: its code, what it does, and the code running; or, for a
+/// story whose code fills the screen (`resultFirst`), what it does, the
+/// code running, and its code.
 struct StoryPage: View {
     let story: Story
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                CodeCard(code: story.code)
-                Text(story.summary)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Result")
-                    .font(.headline)
-                    .accessibilityIdentifier("story-result")
-                result
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.08)))
+                if story.resultFirst {
+                    summary
+                    resultHeading
+                    resultCard
+                    CodeCard(code: story.code)
+                } else {
+                    CodeCard(code: story.code)
+                    summary
+                    resultHeading
+                    resultCard
+                }
             }
             .padding(20)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(story.title)
+    }
+
+    private var summary: some View {
+        Text(story.summary)
+            .font(.body)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var resultHeading: some View {
+        Text("Result")
+            .font(.headline)
+            .accessibilityIdentifier("story-result")
+    }
+
+    private var resultCard: some View {
+        result
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.08)))
     }
 
     @ViewBuilder

@@ -18,7 +18,7 @@ extension StoryCatalog {
             summary: "A shape of your own: a path drawn in the rectangle it is given, filled and stroked like the built-in ones."
         ) { PathStory() },
         Story(
-            "shapes.background", "A shape behind a view",
+            "shapes.background", "A shape behind a view", resultFirst: true,
             summary: "A shape of your own as a view's background, with geometry of its own: corners of a set radius drawn with arcs, the same in a segment of any width."
         ) { ShapeBackgroundStory() },
         Story(

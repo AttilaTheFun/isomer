@@ -19,15 +19,20 @@ public struct Story: Identifiable, Hashable {
     /// A fixed height for the result (a story that fills its space: a split
     /// view, a map), else its own.
     let height: Double?
+    /// The result above the code: a story whose code fills a phone's
+    /// screen, so its page (and the proof's picture of it) opens on what
+    /// the code draws.
+    let resultFirst: Bool
     let make: @MainActor () -> AnyView
 
     init<V: View>(
-        _ id: String, _ title: String, height: Double? = nil, summary: String,
+        _ id: String, _ title: String, height: Double? = nil, resultFirst: Bool = false, summary: String,
         @ViewBuilder view: @escaping @MainActor () -> V
     ) {
         self.id = id
         self.title = title
         self.height = height
+        self.resultFirst = resultFirst
         self.summary = summary
         self.make = { AnyView(view()) }
     }
