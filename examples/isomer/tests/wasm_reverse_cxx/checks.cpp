@@ -3,7 +3,9 @@
 #include <cstdio>
 #include <string>
 
-#include "Geometry-Swift.h"
+// The generated header, by its path in the workspace (rules_swift writes it
+// beside the BUILD file: generated_header_name).
+#include "isomer/tests/wasm_reverse_cxx/Geometry-Swift.h"
 
 namespace {
 
