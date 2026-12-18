@@ -9,7 +9,7 @@ import ThirdPartyGreeting
 struct ImplicitFrameworksApp: App {
     var body: some Scene {
         WindowGroup {
-            Greeting(name: "Android")
+            Greeting(name: "Isomer")
         }
     }
 }
