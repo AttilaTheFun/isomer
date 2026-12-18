@@ -38,7 +38,7 @@
     try {
       const threads = await wasiThreads(module, bytes, {
         onExit: () => {},
-        onError: (message) => send(2, `wasi_run_browser: a thread trapped: ${message}\n`),
+        onError: (message) => send(2, `wasi_run_browser: the module trapped (on one of its threads): ${message}\n`),
       });
       const files = await openAppFiles(`wasi_run_browser:${run.module}`);
       const builtins = commandBuiltins(run, () => threads.memory, send);

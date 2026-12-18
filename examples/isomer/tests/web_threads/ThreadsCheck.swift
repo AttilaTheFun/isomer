@@ -55,7 +55,7 @@ func threadMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer
     let job = Unmanaged<Job>.fromOpaque(argument!).takeRetainedValue()
     var sum = 0
     for i in 0..<iterations {
-        sum &+= job.index * iterations + i
+        sum &+= job.index &* iterations &+ i
         job.shared.counter.add(1, ordering: .relaxed)
     }
     // A sleep on a guest thread: its worker waits (Atomics.wait).
@@ -81,7 +81,13 @@ struct ThreadsCheck {
         for thread in threads {
             if let thread { _ = pthread_join(thread, nil) }
         }
-        let expected = (0..<threadCount).map { $0 * iterations * iterations + iterations * (iterations - 1) / 2 }
+        // Summed again here (wrapping as the threads' sums do: Int is 32 bits
+        // on wasm32).
+        let expected = (0..<threadCount).map { index in
+            var sum = 0
+            for i in 0..<iterations { sum &+= index &* iterations &+ i }
+            return sum
+        }
         check("each thread's sum", "\(shared.sums)", "\(expected)")
         check("the atomic counter", "\(shared.counter.load(ordering: .relaxed))", "\(threadCount * iterations)")
         check("every thread finished", "\(shared.finished.withLock { $0.sorted() })", "\(Array(0..<threadCount))")
@@ -95,7 +101,7 @@ struct ThreadsCheck {
                 group.addTask {
                     seen.threads.withLock { _ = $0.insert(currentThread()) }
                     var sum = 0
-                    for k in 0..<10_000 { sum &+= task * k }
+                    for k in 0..<1_000 { sum &+= task * k }
                     return sum
                 }
             }
@@ -103,7 +109,7 @@ struct ThreadsCheck {
             for await part in group { sum += part }
             return sum
         }
-        check("a task group's sum", "\(total)", "\((0..<32).reduce(0, +) * (10_000 * 9_999 / 2))")
+        check("a task group's sum", "\(total)", "\((0..<32).reduce(0, +) * (1_000 * 999 / 2))")
         print("     (the task group ran on \(seen.threads.withLock { $0.count }) thread(s))")
         if failures == 0 { print("ok") }
     }

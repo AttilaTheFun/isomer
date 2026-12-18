@@ -47,7 +47,7 @@
     }
     expect(bridge.threadsTotal() === bridge.expectedTotal(count, iterations), `their sums (${bridge.threadsTotal()})`);
     const sum = await bridge.parallelSum(32);
-    expect(sum === 496 * (10000 * 9999 / 2), `a task group's sum from the guest's pool (${sum})`);
+    expect(sum === 496 * (1000 * 999 / 2), `a task group's sum from the guest's pool (${sum})`);
     // A second round on the workers the first one left waiting.
     expect(bridge.startThreads(count, 1000) === count, "a second round of threads started");
     while (bridge.finishedThreads() < count) await new Promise((resolve) => setTimeout(resolve, 10));

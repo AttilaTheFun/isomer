@@ -35,8 +35,8 @@ final class Job {
 private func threadMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     let job = Unmanaged<Job>.fromOpaque(argument!).takeRetainedValue()
     var sum = 0
-    for i in 0..<job.work.iterations { sum &+= job.index * job.work.iterations + i }
-    job.work.total.add(sum, ordering: .relaxed)
+    for i in 0..<job.work.iterations { sum &+= job.index &* job.work.iterations &+ i }
+    job.work.total.wrappingAdd(sum, ordering: .relaxed)
     job.work.finished.add(1, ordering: .releasing)
     return nil
 }
@@ -75,7 +75,14 @@ public func threadsTotal() -> Int {
 /// What they should have.
 @ExportedFunction
 public func expectedTotal(_ count: Int, _ iterations: Int) -> Int {
-    (0..<count).reduce(0) { $0 + $1 * iterations * iterations + iterations * (iterations - 1) / 2 }
+    // Summed as the threads sum (wrapping: Int is 32 bits on wasm32).
+    var total = 0
+    for index in 0..<count {
+        var sum = 0
+        for i in 0..<iterations { sum &+= index &* iterations &+ i }
+        total &+= sum
+    }
+    return total
 }
 
 /// A task group's sum, on the Concurrency pool's threads.
@@ -85,7 +92,7 @@ public func parallelSum(_ tasks: Int) async -> Int {
         for task in 0..<tasks {
             group.addTask {
                 var sum = 0
-                for k in 0..<10_000 { sum &+= task * k }
+                for k in 0..<1_000 { sum &+= task * k }
                 return sum
             }
         }
