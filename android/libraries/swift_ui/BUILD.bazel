@@ -130,7 +130,7 @@ one_configuration(
 )
 
 # What an application builds against (@isomer//:swift_ui): SwiftUI, the
-# other Apple frameworks it may import beside it (PhotosUI,
+# other Apple frameworks it may import beside it (PhotosUI, QuickLook,
 # UniformTypeIdentifiers, OSLog), as an Apple SDK has them, and the Isomer module
 # (Isomer's additions: `#if canImport(Isomer) import Isomer` in code that
 # also builds against Apple's frameworks).
@@ -143,6 +143,7 @@ swift_library_group(
         ":swift_ui",
         "//frameworks/os_log",
         "//frameworks/os_log/os",
+        "//frameworks/quick_look",
         "//frameworks/uniform_type_identifiers",
     ],
 )

@@ -4,16 +4,19 @@ No Gradle, no ANDROID_HOME, no host Java: every tool comes from the pinned
 repositories declared in extensions.bzl.
 """
 
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_android//rules:rules.bzl", "android_binary")
 load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_java//java/common:java_info.bzl", "JavaInfo")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@isomer//tools/application:defs.bzl", "by_mode")
+load("@isomer//tools/platforms:transition.bzl", "transition_binary")
 load("//swift_ffi:kt_swift_library.bzl", "kt_swift_library", "swift_platform_library")
 
 def _android_apk_impl(ctx):
@@ -613,7 +616,162 @@ def _without(deps, own):
         return deps  # a select(): taken as it is
     return [dep for dep in deps if native.package_relative_label(dep) not in own]
 
-def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_deps = [], bound_libraries = [], libcxx = None, shared_platform = None, testonly = False, visibility = None):
+# MARK: - Frameworks linked by permission
+
+# CoreLocation and AVFoundation are the Android Swift toolchain's implicit
+# frameworks (@isomer//:implicit_frameworks), so any library imports them
+# with no dependency named; an app links them only when it declares their
+# permission (`location`, `microphone`), as an iOS app declares it in its
+# Info.plist. Each: its module, its target, and what declares it on an app
+# (and on an `isomer_android_library`, whose embedding app's own manifest
+# declares the permission).
+_PERMISSION_FRAMEWORKS = {
+    "location": struct(
+        module = "CoreLocation",
+        target = Label("@isomer//frameworks/core_location"),
+        app = 'location = "fine" (or "coarse")',
+        library = "location = True",
+    ),
+    "microphone": struct(
+        module = "AVFoundation",
+        target = Label("@isomer//frameworks/av_foundation"),
+        app = "microphone = True",
+        library = "microphone = True",
+    ),
+}
+
+def _framework_use_check_impl(ctx):
+    # The frameworks' own libraries define their symbols: not checked.
+    own = {}
+    for framework in ctx.attr.frameworks:
+        for linker_input in framework[CcInfo].linking_context.linker_inputs.to_list():
+            own[str(linker_input.owner)] = True
+    args = ctx.actions.args()
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("multiline")
+    args.add("--app", ctx.attr.app)
+    args.add("--rule", ctx.attr.rule)
+    for framework, declared_by in ctx.attr.frameworks.items():
+        args.add("--framework", declared_by)
+    inputs = []
+    for dep in ctx.attr.deps:
+        if CcInfo not in dep:
+            continue
+        for linker_input in dep[CcInfo].linking_context.linker_inputs.to_list():
+            owner = str(linker_input.owner)
+            if owner in own:
+                continue
+            for library in linker_input.libraries:
+                archive = library.pic_static_library or library.static_library
+                files = [archive] if archive else (library.pic_objects or library.objects or [])
+                for file in files:
+                    inputs.append(file)
+                    args.add("--library", "%s=%s" % (owner, file.path))
+    stamp = ctx.actions.declare_file(ctx.label.name + ".ok")
+    args.add("--output", stamp)
+    args.add_all(ctx.attr.expect, before_each = "--expect")
+    ctx.actions.run(
+        executable = ctx.executable._checker,
+        arguments = [args],
+        inputs = inputs,
+        outputs = [stamp],
+        mnemonic = "IsomerFrameworkUseCheck",
+        progress_message = "Checking %{label}'s libraries for undeclared frameworks",
+    )
+    # Linked as nothing but the stamp, so the app's link waits for the
+    # check: a library using an undeclared framework stops the build here,
+    # naming the attribute, not at the framework's undefined symbols.
+    return [
+        DefaultInfo(files = depset([stamp])),
+        CcInfo(linking_context = cc_common.create_linking_context(
+            linker_inputs = depset([cc_common.create_linker_input(
+                owner = ctx.label,
+                additional_inputs = depset([stamp]),
+            )]),
+        )),
+    ]
+
+_framework_use_check = rule(
+    implementation = _framework_use_check_impl,
+    attrs = {
+        "app": attr.string(mandatory = True),
+        "deps": attr.label_list(),
+        # A test's (isomer_android_framework_use_test): the modules the
+        # check must stop on, when it passes instead.
+        "expect": attr.string_list(),
+        "frameworks": attr.label_keyed_string_dict(providers = [CcInfo]),
+        "rule": attr.string(mandatory = True),
+        "_checker": attr.label(
+            default = Label("@isomer//tools/framework_use_check"),
+            executable = True,
+            cfg = "exec",
+        ),
+    },
+    doc = "Fails when `deps` use one of `frameworks` (each `<Module>=<what declares it>`), which the app doesn't declare; links nothing but its stamp.",
+)
+
+def _permission_frameworks(name, swift_library, bound_libraries, declared, rule, attribute, testonly, expect = []):
+    """The link dependencies for `declared` (a dict of `location` and
+    `microphone` to whether the app declares them): the declared frameworks,
+    and a check that the app's libraries use none of the others (that they
+    use exactly `expect`, in a test)."""
+    link = [_PERMISSION_FRAMEWORKS[permission].target for permission in sorted(declared) if declared[permission]]
+    undeclared = {
+        framework.target: "%s=%s" % (framework.module, getattr(framework, attribute))
+        for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())
+        if not declared.get(permission)
+    }
+    if not undeclared:
+        return link
+    _framework_use_check(
+        name = name + "_framework_use_check",
+        app = str(native.package_relative_label(name)),
+        rule = rule,
+        deps = [swift_library] + bound_libraries,
+        frameworks = undeclared,
+        expect = expect,
+        tags = ["manual"],
+        testonly = testonly,
+    )
+    return link + [":%s_framework_use_check" % name]
+
+def isomer_android_framework_use_test(name, swift_library, location = None, microphone = False, expect = [], **kwargs):
+    """Checks that an `isomer_android_app` over `swift_library` with
+    `location` and `microphone` as given would stop before linking because
+    its libraries use the frameworks in `expect` ("CoreLocation",
+    "AVFoundation") without their attributes, and on nothing else: the
+    check the app runs, built for Android, passing (and its output saying
+    what the app's build would) when exactly those are used. `expect = []`
+    checks the app would link.
+
+    `kwargs` go to the test (a build_test).
+    """
+    links = _permission_frameworks(
+        name = name,
+        swift_library = swift_library,
+        bound_libraries = [],
+        declared = {"location": bool(location), "microphone": bool(microphone)},
+        rule = "isomer_android_app",
+        attribute = "app",
+        testonly = True,
+        expect = expect,
+    )
+    if not [link for link in links if type(link) == "string"]:
+        fail("isomer_android_framework_use_test %s: with location and microphone both declared, nothing is checked" % name)
+    transition_binary(
+        name = name + "_android",
+        binary = ":%s_framework_use_check" % name,
+        platform = Label("@isomer//tools/platforms:android_arm64"),
+        tags = ["manual"],
+        testonly = True,
+    )
+    build_test(
+        name = name,
+        targets = [":%s_android" % name],
+        **kwargs
+    )
+
+def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_deps = [], bound_libraries = [], libcxx = None, shared_platform = None, location = False, microphone = False, testonly = False, visibility = None):
     """Level 3 building block: the app's Swift + the Isomer Android
     runtime, packaged for embedding in an existing app.
 
@@ -636,6 +794,14 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
     `isomer_android_permissions_test` on the app's APK checks they are
     there.
 
+    `location = True` says the embedding app's manifest declares the
+    location permissions, and links Isomer's CoreLocation;
+    `microphone = True` says it declares RECORD_AUDIO, and links Isomer's
+    AVFoundation. Both frameworks are the Android toolchain's implicit
+    frameworks, so the app's libraries import them with no dependency
+    named; without its attribute, a library that uses one stops the build
+    before linking, naming the attribute (docs/hermetic_toolchains.md).
+
     `libcxx` is the C++ runtime the app's library links: `"shared"` (the
     NDK's libc++_shared.so, which `<name>_native` carries), `"static"`, or
     None for `--@isomer//swift_ffi/rules:libcxx` (static by default).
@@ -656,12 +822,39 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
       <name>        kt_android_library — dep this from your app's Kotlin.
       <name>_native cc_library carrying the .so — dep it from android_binary.
     """
+    _android_library(
+        name = name,
+        swift_library = swift_library,
+        extra_kotlin_srcs = extra_kotlin_srcs,
+        extra_deps = extra_deps,
+        bound_libraries = bound_libraries,
+        libcxx = libcxx,
+        shared_platform = shared_platform,
+        location = location,
+        microphone = microphone,
+        testonly = testonly,
+        visibility = visibility,
+    )
+
+def _android_library(name, swift_library, extra_kotlin_srcs = [], extra_deps = [], bound_libraries = [], libcxx = None, shared_platform = None, location = False, microphone = False, testonly = False, visibility = None, app = None, rule = "isomer_android_library", attribute = "library"):
+    """`isomer_android_library`, for it or for the app (`app`, its name)
+    that `rule` (an app's macro, whose attributes `attribute` says) makes
+    around it."""
+    link_deps = [Label("@isomer//android/libraries/swift_ui:application_entry")] + _permission_frameworks(
+        name = app or name,
+        swift_library = swift_library,
+        bound_libraries = bound_libraries,
+        declared = {"location": bool(location), "microphone": bool(microphone)},
+        rule = rule,
+        attribute = attribute,
+        testonly = testonly,
+    )
     kt_swift_library(
         name = name + "_bindings",
         java_package = "dev.isomer.runtime",
         module_name = "SwiftUI",
         swift = swift_library,
-        link_deps = [Label("@isomer//android/libraries/swift_ui:application_entry")],
+        link_deps = link_deps,
         bound_libraries = bound_libraries,
         libcxx = libcxx,
         testonly = testonly,
@@ -926,16 +1119,20 @@ def isomer_android_app(
     ACCESS_NETWORK_STATE, for Foundation's URLSession (and libwebrtc, whose
     NetworkMonitor aborts the process from a native thread without the
     latter — a bare SIGABRT in jvm.cc with no Java stack); naming them
-    again is harmless. `location` declares what CoreLocation
-    (@isomer//:core_location) needs: "fine" (ACCESS_FINE_LOCATION, with
+    again is harmless. `location` declares what CoreLocation needs, and
+    links Isomer's CoreLocation: "fine" (ACCESS_FINE_LOCATION, with
     ACCESS_COARSE_LOCATION beside it, so the user may choose an approximate
     location) or "coarse" (ACCESS_COARSE_LOCATION alone, for a
-    `desiredAccuracy` of a kilometer or more); without it location is
-    restricted on the device. `location_background = True` adds
-    ACCESS_BACKGROUND_LOCATION too, which nothing adds on its own (it needs
-    `location`). `microphone = True` declares RECORD_AUDIO, what
-    AVFoundation's microphone (@isomer//:av_foundation) needs; without it
-    the microphone is denied. `uses_cleartext_traffic = True` opts the app into
+    `desiredAccuracy` of a kilometer or more). `location_background = True`
+    adds ACCESS_BACKGROUND_LOCATION too, which nothing adds on its own (it
+    needs `location`). `microphone = True` declares RECORD_AUDIO, what
+    AVFoundation's microphone needs, and links Isomer's AVFoundation.
+    CoreLocation and AVFoundation are the Android toolchain's implicit
+    frameworks, so any of the app's libraries imports them with no
+    dependency named, as on Apple's platforms, where the app declares them
+    in its Info.plist: here an app whose libraries use one without its
+    attribute stops before linking, naming the attribute
+    (docs/hermetic_toolchains.md). `uses_cleartext_traffic = True` opts the app into
     plain-HTTP and ws: peers (targetSdk 34 blocks cleartext by default; the
     runtime's WebSocket client keeps the same policy). `version_name` ("1.2")
     and `version_code` (an integer that only grows) are the manifest's
@@ -1050,7 +1247,7 @@ def isomer_android_app(
     if wasm_view:
         bound_libraries = bound_libraries + [Label("@isomer//android/libraries/wasm_view:engine")]
         runtime_kotlin = runtime_kotlin + [Label("@isomer//android/libraries/wasm_view:runtime_kotlin")]
-    isomer_android_library(
+    _android_library(
         name = name + "_runtime",
         swift_library = swift_library,
         extra_kotlin_srcs = runtime_kotlin,
@@ -1058,6 +1255,12 @@ def isomer_android_app(
         bound_libraries = bound_libraries,
         libcxx = libcxx,
         shared_platform = shared_platform,
+        # CoreLocation and AVFoundation linked where declared.
+        location = location,
+        microphone = microphone,
+        app = name,
+        rule = "isomer_android_app",
+        attribute = "app",
         testonly = testonly,
     )
 
@@ -1459,11 +1662,11 @@ def isomer_android_aar(
     library linked against the platform in `extra_native_libs`.
 
     `location`, `location_background` and `microphone` are
-    `isomer_android_app`'s: the permissions CoreLocation
-    (@isomer//:core_location) and AVFoundation (@isomer//:av_foundation) need
-    go into the library's manifest, which the host's build merges into its own (a
-    Gradle host's does; a Bazel android_binary's own manifest declares
-    them, as `isomer_android_library`'s says).
+    `isomer_android_app`'s: they link Isomer's CoreLocation and AVFoundation,
+    and the permissions those need go into the library's manifest, which
+    the host's build merges into its own (a Gradle host's does; a Bazel
+    android_binary's own manifest declares them, as
+    `isomer_android_library`'s says).
 
     `tags`, `target_compatible_with` and `exec_compatible_with` go to the
     AAR (`tags = ["manual"]` keeps a wildcard build from building it; the
@@ -1476,13 +1679,19 @@ def isomer_android_aar(
     if exec_compatible_with != None:
         outer["exec_compatible_with"] = exec_compatible_with
 
-    isomer_android_library(
+    _android_library(
         name = name + "_runtime",
         swift_library = swift_library,
         extra_kotlin_srcs = (services_kt if type(services_kt) == "list" else [services_kt]) if services_kt else [],
         extra_deps = services_deps,
         libcxx = libcxx,
         shared_platform = shared_platform,
+        # CoreLocation and AVFoundation linked where declared.
+        location = location,
+        microphone = microphone,
+        app = name,
+        rule = "isomer_android_aar",
+        attribute = "app",
         testonly = testonly,
     )
     expand_template(

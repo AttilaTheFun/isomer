@@ -47,6 +47,7 @@ let package = Package(
         .library(name: "ImageIO", targets: ["ImageIO"]),
         .library(name: "SwiftUI", targets: ["SwiftUI"]),
         .library(name: "PhotosUI", targets: ["PhotosUI"]),
+        .library(name: "QuickLook", targets: ["QuickLook"]),
         // Core Location off Apple, and the provider beneath it.
         .library(name: "CoreLocation", targets: ["CoreLocation"]),
         .library(name: "IsomerCoreLocation", targets: ["IsomerCoreLocation"]),
@@ -221,6 +222,14 @@ let package = Package(
                 .target(name: "UniformTypeIdentifiers", condition: .when(platforms: offApple)),
             ],
             path: "frameworks/photos_ui",
+            exclude: ["BUILD.bazel"]
+        ),
+        // QuickLook's SwiftUI preview (`quickLookPreview`), over Isomer's
+        // SwiftUI, as Apple declares it in QuickLook's SwiftUI overlay.
+        .target(
+            name: "QuickLook",
+            dependencies: ["SwiftUI"],
+            path: "frameworks/quick_look",
             exclude: ["BUILD.bazel"]
         ),
         // The Isomer module on Apple platforms, for an app on Apple's SwiftUI:

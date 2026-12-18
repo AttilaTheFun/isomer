@@ -1,0 +1,16 @@
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+
+# Whether an app's libraries use a framework the app hasn't declared the
+# permission for (CoreLocation without `location`, AVFoundation without
+# `microphone`): what @isomer_android//:defs.bzl's apps run before linking,
+# so the build stops naming the attribute to set rather than at the
+# framework's undefined symbols.
+#   framework_use_check @<params>
+# (FrameworkUseCheck.swift says what the parameters are.)
+swift_binary(
+    name = "framework_use_check",
+    srcs = ["FrameworkUseCheck.swift"],
+    module_name = "FrameworkUseCheck",
+    visibility = ["//visibility:public"],
+    deps = ["@swift_argument_parser//:ArgumentParser"],
+)

@@ -1,7 +1,7 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@isomer//tools/platforms:transition.bzl", "transition_binary")
 load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
-load("@isomer_android//:defs.bzl", "isomer_android_app")
+load("@isomer_android//:defs.bzl", "isomer_android_app", "isomer_android_framework_use_test")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 # Isomer's frameworks supplied by the Android and web Swift toolchains
@@ -28,6 +28,48 @@ transition_binary(
     binary = ":third_party",
     platform = "@isomer//tools/platforms:wasm32",
 )
+
+# Third-party libraries that import CoreLocation, AVFoundation and QuickLook,
+# naming no dependency either: the toolchains supply those too. An Android
+# app links CoreLocation and AVFoundation where it declares their
+# permissions (`location`, `microphone`; the app below), a web app always.
+swift_library(
+    name = "third_party_location",
+    srcs = ["third_party/Whereabouts.swift"],
+    module_name = "ThirdPartyWhereabouts",
+    tags = ["manual"],
+)
+
+swift_library(
+    name = "third_party_microphone",
+    srcs = ["third_party/Recorder.swift"],
+    module_name = "ThirdPartyRecorder",
+    tags = ["manual"],
+)
+
+swift_library(
+    name = "third_party_quick_look",
+    srcs = ["third_party/Preview.swift"],
+    module_name = "ThirdPartyPreview",
+    tags = ["manual"],
+)
+
+[
+    transition_binary(
+        name = "%s_%s" % (library, platform),
+        binary = ":" + library,
+        platform = "@isomer//tools/platforms:" + target,
+    )
+    for library in [
+        "third_party_location",
+        "third_party_microphone",
+        "third_party_quick_look",
+    ]
+    for platform, target in [
+        ("android", "android_arm64"),
+        ("wasm", "wasm32"),
+    ]
+]
 
 # Foundation and SwiftUI named explicitly too, beside the implicit ones (and
 # the third-party library's): one module of each.
@@ -67,6 +109,9 @@ swift_library(
     tags = ["manual"],
     deps = [
         ":third_party",
+        ":third_party_location",
+        ":third_party_microphone",
+        ":third_party_quick_look",
         "@isomer//:swift_ui",
     ] + select({
         "@platforms//os:android": ["@isomer//android/libraries/swift_ui"],
@@ -74,11 +119,41 @@ swift_library(
     }),
 )
 
+# Its libraries use CoreLocation and AVFoundation: it declares their
+# permissions, which links them.
 isomer_android_app(
     name = "implicit_frameworks_android_application",
+    location = "fine",
+    microphone = True,
     package = "dev.isomer.implicitframeworks",
     swift_library = ":app_swift",
     tags = ["manual"],
+)
+
+# The same app declaring neither, or the location alone, would stop before
+# linking, naming the frameworks its libraries use and the attributes that
+# declare them (the check's output says what the build would):
+isomer_android_framework_use_test(
+    name = "undeclared_frameworks_test",
+    expect = [
+        "AVFoundation",
+        "CoreLocation",
+    ],
+    swift_library = ":app_swift",
+)
+
+isomer_android_framework_use_test(
+    name = "undeclared_microphone_test",
+    expect = ["AVFoundation"],
+    location = "coarse",
+    swift_library = ":app_swift",
+)
+
+# Libraries that use neither (SwiftUI, Isomer's hosts and their location and
+# microphone providers among them) link with neither declared.
+isomer_android_framework_use_test(
+    name = "frameworks_unused_test",
+    swift_library = ":both",
 )
 
 isomer_web_app(
@@ -92,6 +167,12 @@ build_test(
     targets = [
         ":third_party_android",
         ":third_party_wasm",
+        ":third_party_location_android",
+        ":third_party_location_wasm",
+        ":third_party_microphone_android",
+        ":third_party_microphone_wasm",
+        ":third_party_quick_look_android",
+        ":third_party_quick_look_wasm",
         ":both_android",
         ":both_wasm",
         ":implicit_frameworks_android_application_apk",
