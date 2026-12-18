@@ -71,6 +71,11 @@ package protocol TreeRenderer: AnyObject {
     /// again. A host that doesn't say so gets the top alone, as before.
     /// A remote head says so in its session's start (`Wire_Start.capabilities`).
     var keepsNavigationLevels: Bool { get }
+
+    /// How many levels under a stack's top a host that keeps them keeps,
+    /// the nearest ones (at least 1): what each costs it, against what a pop
+    /// beyond them costs (built as before).
+    var keptNavigationLevels: Int { get }
 }
 
 package extension TreeRenderer {
@@ -87,6 +92,9 @@ package extension TreeRenderer {
 
     /// Hosts keep navigation levels alive only where they say they do.
     var keepsNavigationLevels: Bool { false }
+
+    /// The core's default: the nearest three.
+    var keptNavigationLevels: Int { Runtime.keptNavigationLevels }
 }
 
 /// The initial binding: renders nothing and logs once, so a missing
@@ -159,6 +167,7 @@ package enum Renderer {
         let levels = semantic && renderer.keepsNavigationLevels
         if levels != hostKeepsNavigationLevels { navigationChanged = true }
         hostKeepsNavigationLevels = levels
+        Runtime.shared.hostKeptNavigationLevels = max(1, renderer.keptNavigationLevels)
     }
 
     /// Derived from the bound renderer (`TreeRenderer.keepsNavigationLevels`):

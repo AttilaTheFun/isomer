@@ -1,0 +1,55 @@
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+load("@rules_swift//swift:swift_test.bzl", "swift_test")
+
+# The navigation levels probe (shared/nav_levels_probe_application) built
+# headless, and the tests that scroll its lists, push and pop
+# (NavLevelsProbeTests.swift). With the app's flag, as //isomer/headless/...
+# is run:
+#
+#   bazel test --@isomer//headless //isomer/headless/nav_levels_probe:nav_levels_probe_test
+#
+# Headful on Android (android/nav_levels_probe_android_application, built
+# with --@isomer//drive:headful, on a phone adb reaches):
+#
+#   bazel test --test_env=ANDROID_SERIAL=<serial> --test_env=ADB=<adb> :nav_levels_probe_headful_android_test
+swift_binary(
+    name = "nav_levels_probe",
+    srcs = ["//isomer/shared/nav_levels_probe_application:srcs"],
+    copts = ["-parse-as-library"],
+    module_name = "NavLevelsProbe",
+    deps = [
+        # A host to link wherever it's built (a //... build without the
+        # headless flag takes the building machine's).
+        "@isomer//:swift_ui",
+        "@isomer//headless/libraries/swift_ui",
+        "@isomer//headless/libraries/swift_ui:isomer",
+    ],
+)
+
+swift_test(
+    name = "nav_levels_probe_test",
+    srcs = ["NavLevelsProbeTests.swift"],
+    data = [":nav_levels_probe"],
+    module_name = "NavLevelsProbeTests",
+    deps = ["@isomer//headless/isomer_headless"],
+)
+
+swift_test(
+    name = "nav_levels_probe_headful_android_test",
+    size = "medium",
+    srcs = ["NavLevelsProbeTests.swift"],
+    data = [
+        "@isomer//drive/launchers:android",
+        "@isomer//drive/launchers:android_launcher.sh",
+    ],
+    env = {
+        "ISOMER_ANDROID_PACKAGE": "dev.isomer.navlevelsprobe",
+        "ISOMER_HEADFUL_LAUNCHER": "$(rootpath @isomer//drive/launchers:android_launcher.sh)",
+    },
+    module_name = "NavLevelsProbeHeadfulAndroidTests",
+    tags = [
+        "manual",
+        "no-sandbox",
+    ],
+    deps = ["@isomer//headless/isomer_headless"],
+)

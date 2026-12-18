@@ -139,7 +139,9 @@ func checkNavigationLevels(_ mock: MockRenderer) {
     checkLevelAppearances()
     checkLevelModelChanges()
     checkLevelDeepStack()
+    checkLevelDeepStackOnCompose()
     checkLevelsUndeclaredHost()
+    checkRegistrationsFollowState()
     Renderer.bind(mock)
 }
 
@@ -555,4 +557,194 @@ func checkLevelsUndeclaredHost() {
     }
     let off = frames[false] ?? [], on = frames[true] ?? []
     expect(off.count == 4 && off == on, "undeclared: each frame, byte for byte, what a host keeping levels shows (\(zip(off, on).map { $0 == $1 }))")
+}
+
+// MARK: - Registrations that follow the screen's own state
+
+nonisolated(unsafe) var chromeStatePath: Binding<[Int]>?
+nonisolated(unsafe) var chromeStateBar: Binding<Visibility>?
+nonisolated(unsafe) var chromeStateBackground: Binding<Visibility>?
+nonisolated(unsafe) var chromeStateAlternate: Binding<Bool>?
+nonisolated(unsafe) var chromeStateTitle: Binding<String>?
+
+struct ChromeStateScreen: View {
+    @State private var path: [Int] = []
+    var body: some View {
+        let _ = (chromeStatePath = $path)
+        NavigationStack(path: $path) {
+            ChromeStateRoot()
+        }
+    }
+}
+
+/// A screen whose back button, bars, toolbar item and destination all
+/// follow its own state.
+struct ChromeStateRoot: View {
+    @State private var backHidden = false
+    @State private var bar: Visibility = .visible
+    @State private var background: Visibility = .automatic
+    @State private var alternate = false
+    @State private var actionTitle = "Edit"
+    var body: some View {
+        let _ = (chromeStateBar = $bar, chromeStateBackground = $background,
+                 chromeStateAlternate = $alternate, chromeStateTitle = $actionTitle)
+        VStack {
+            Text("Chrome state")
+            Button(backHidden ? "Show back" : "Hide back") { backHidden.toggle() }
+        }
+        .navigationTitle("Root")
+        .navigationBarBackButtonHidden(backHidden)
+        .toolbarVisibility(bar, for: .navigationBar)
+        .toolbarBackground(background, for: .navigationBar)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(actionTitle) {} } }
+        .navigationDestination(for: Int.self) { value in
+            if alternate { Text("Alternate \(value)") } else { Text("Plain \(value)") }
+        }
+    }
+}
+
+/// What the views that register for their stack (`navigationBarBackButtonHidden`,
+/// `toolbarVisibility`, `toolbarBackground`, `navigationDestination(for:)`, a
+/// toolbar item) register follows the screen's own state: a change with no
+/// push or pop reaches the host in the next frame, and a push after a
+/// change of destination shows the new one. Built purely now, these views
+/// rely on their registrations made again, where every frame built them
+/// before. On a host keeping levels and one that doesn't.
+@MainActor
+func checkRegistrationsFollowState() {
+    for keeps in [false, true] {
+        let label = keeps ? " (keeping levels)" : ""
+        let sent = SentPatches()
+        Renderer.bind(levelsRenderer(keeps: keeps, sent))
+        chromeStatePath = nil
+        Runtime.shared.installRootView { ChromeStateScreen() }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+        settleLevels()
+        var root: PatchNode?
+        var applied = 0
+        func applySent() {
+            for bytes in sent.all[applied...] { _ = applySpanPatch(bytes, into: &root) }
+            applied = sent.all.count
+        }
+        applySent()
+        /// The stack's param as the host has it, after one frame.
+        func hostParam(_ key: String) -> String? {
+            applySent()
+            guard let root else { return nil }
+            func find(_ n: PatchNode) -> String? {
+                if n.desc.contains("params=") && n.desc.contains("levelKeys=") {
+                    let params = n.desc[n.desc.range(of: "params=")!.upperBound...].split(separator: ",")
+                    return params.first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+                }
+                for child in n.children { if let found = find(child) { return found } }
+                return nil
+            }
+            return find(root)
+        }
+        func oneFrame() {
+            if Runtime.shared.wantsFrame { Runtime.shared.renderFrame() }
+        }
+        expect(hostParam("backHidden") == "0" && hostParam("barVisibility") == "visible" && hostParam("trailingItems") == "Edit",
+               "state chrome\(label): as declared at first (\(hostParam("backHidden") ?? "-"), \(hostParam("barVisibility") ?? "-"), \(hostParam("trailingItems") ?? "-"))")
+
+        // The back button hidden by a button on the screen.
+        let frame = HostFrame(Runtime.shared.retainedTree!)
+        expect(frame.send(frame.tapTarget("Hide back")), "state chrome\(label): the button is a tap target")
+        expect(hostParam("backHidden") == "1", "state chrome\(label): the back button hidden by the screen's state, in the next frame (\(hostParam("backHidden") ?? "-"))")
+        settleLevels()
+        let shown = HostFrame(Runtime.shared.retainedTree!)
+        shown.send(shown.tapTarget("Show back"))
+        expect(hostParam("backHidden") == "0", "state chrome\(label): and shown again (\(hostParam("backHidden") ?? "-"))")
+        settleLevels()
+
+        // The navigation bar hidden and shown.
+        chromeStateBar?.wrappedValue = .hidden
+        oneFrame()
+        expect(hostParam("barVisibility") == "hidden", "state chrome\(label): the bar hidden by state, in the next frame (\(hostParam("barVisibility") ?? "-"))")
+        settleLevels()
+        chromeStateBar?.wrappedValue = .visible
+        oneFrame()
+        expect(hostParam("barVisibility") == "visible", "state chrome\(label): the bar shown again (\(hostParam("barVisibility") ?? "-"))")
+        settleLevels()
+
+        // The bar's background switched.
+        chromeStateBackground?.wrappedValue = .hidden
+        oneFrame()
+        expect(hostParam("barBackground") == "hidden", "state chrome\(label): the bar's background switched by state (\(hostParam("barBackground") ?? "-"))")
+        settleLevels()
+        chromeStateBackground?.wrappedValue = .automatic
+        oneFrame()
+        expect(hostParam("barBackground") == "", "state chrome\(label): and back (\(hostParam("barBackground") ?? "-"))")
+        settleLevels()
+
+        // A toolbar item's title.
+        chromeStateTitle?.wrappedValue = "Done"
+        oneFrame()
+        expect(hostParam("trailingItems") == "Done", "state chrome\(label): a toolbar item's title follows state (\(hostParam("trailingItems") ?? "-"))")
+        settleLevels()
+
+        // The destination for a value, changed by state, then a push.
+        guard let path = chromeStatePath else { return expect(false, "state chrome: the stack's path") }
+        chromeStateAlternate?.wrappedValue = true
+        oneFrame()
+        settleLevels()
+        path.wrappedValue = [3]
+        settleLevels()
+        applySent()
+        expect(shownDescribe(Runtime.shared.retainedTree!).contains("Alternate 3") && spanDescribeTree(root!).contains("Alternate 3"),
+               "state chrome\(label): a push after the destination changed shows the new one")
+        path.wrappedValue = []
+        settleLevels()
+        chromeStateAlternate?.wrappedValue = false
+        oneFrame()
+        settleLevels()
+        path.wrappedValue = [4]
+        settleLevels()
+        applySent()
+        expect(shownDescribe(Runtime.shared.retainedTree!).contains("Plain 4") && spanDescribeTree(root!).contains("Plain 4"),
+               "state chrome\(label): and the old one again after it changed back")
+        if keeps {
+            expect(_navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden.count == 1, "state chrome: the root is kept under the pushed screen")
+        }
+        path.wrappedValue = []
+        settleLevels()
+        applySent()
+        expect(spanDescribeTree(root!) == spanFullDescribe(Runtime.shared.retainedTree!), "state chrome\(label): the patches applied == whole encode")
+        // (As it was, for the next host: the state outlives the root view.)
+        chromeStateTitle?.wrappedValue = "Edit"
+        settleLevels()
+    }
+}
+
+/// On Compose, which keeps the level under the top alone
+/// (`JetpackComposeRenderer.keptNavigationLevels`): six screens pushed, one
+/// level is kept; popping back, the first pop takes it as kept, and every
+/// pop beyond it builds its level, as before.
+@MainActor
+func checkLevelDeepStackOnCompose() {
+    let compose = JetpackComposeRenderer(keepsNavigationLevels: true, send: { _ in })
+    expect(compose.keptNavigationLevels == 1, "compose: keeps one level")
+    Renderer.bind(compose)
+    deepLevelsPath = nil
+    Runtime.shared.installRootView { DeepLevelsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    settleLevels()
+    guard let path = deepLevelsPath else { return expect(false, "compose: the stack's path") }
+    for depth in 1...6 {
+        path.wrappedValue = Array(1...depth)
+        settleLevels()
+    }
+    guard let top = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "compose: the stack") }
+    expect(top.hidden.count == 1 && findTextInTree(top.hidden[0], "Level 5"), "compose: the level under the top alone is kept (\(top.hidden.count))")
+    var keptBack: [Bool] = []
+    for depth in stride(from: 5, through: 0, by: -1) {
+        let hidden = _navigationStackLevels(in: Runtime.shared.retainedTree!)?.hidden ?? []
+        path.wrappedValue = depth == 0 ? [] : Array(1...depth)
+        settleLevels()
+        guard let now = _navigationStackLevels(in: Runtime.shared.retainedTree!) else { return expect(false, "compose: the stack") }
+        keptBack.append(hidden.contains { $0 === now.top })
+        expect(findTextInTree(now.top, "Level \(depth)"), "compose: level \(depth) shows")
+    }
+    expect(keptBack == [true, false, false, false, false, false],
+           "compose: popping back, level 5 comes back as kept, 4–0 are built (\(keptBack))")
 }

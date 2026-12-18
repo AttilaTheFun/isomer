@@ -72,6 +72,9 @@ object SessionMessages {
         val start = Writer().message(1, size(width, height)).double(2, displayScale).bool(3, dark)
         for ((key, value) in environment) start.message(4, Writer().string(1, key).string(2, value))
         start.string(5, "compose")
+        // What this head takes beyond the tree (session.proto's capabilities):
+        // IsoNavStack keeps a stack's levels under the top.
+        start.string(6, "navigationLevels")
         return Writer().message(1, start).done()
     }
     fun resize(width: Double, height: Double) = Writer().message(2, size(width, height)).done()
