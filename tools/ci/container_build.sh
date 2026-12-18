@@ -436,6 +436,7 @@ if has linux; then
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
         //swift_ffi/swift_ffi_plugin_library_tests \
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //metal/quartz_core/tests:quartz_core_test \
+        //metal/metal/tests:library_test //metal/cpp/tests:library_data_test \
         //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
         //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi/tests:closure_tests //swift_ffi/swift_ffi/tests:data_tests \

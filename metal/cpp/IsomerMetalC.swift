@@ -160,6 +160,18 @@ final class IsomerNSString {
     deinit { utf8.deallocate() }
 }
 
+/// NS::URL: a URL, and its path as NS::String (a stable address for
+/// `fileSystemRepresentation`).
+final class IsomerNSURL {
+    let url: URL
+    let path: IsomerNSString
+
+    init(_ url: URL) {
+        self.url = url
+        path = IsomerNSString(url.isFileURL ? url.path : "")
+    }
+}
+
 /// NS::Error: a domain, a code and what went wrong.
 final class IsomerNSError {
     let domain: IsomerNSString
@@ -194,6 +206,21 @@ public func isomer_ns_string_utf8(_ handle: IsoObject) -> UnsafePointer<CChar> {
 @_cdecl("isomer_ns_string_length")
 public func isomer_ns_string_length(_ handle: IsoObject) -> UInt64 {
     UInt64(cast(handle, IsomerNSString.self).string.utf16.count)
+}
+
+@_cdecl("isomer_ns_url_create_file")
+public func isomer_ns_url_create_file(_ path: IsoObject) -> IsoObject {
+    retained(IsomerNSURL(URL(fileURLWithPath: string(path))))
+}
+
+@_cdecl("isomer_ns_url_create")
+public func isomer_ns_url_create(_ text: IsoObject) -> IsoObject? {
+    URL(string: string(text)).map { retained(IsomerNSURL($0)) }
+}
+
+@_cdecl("isomer_ns_url_file_system_representation")
+public func isomer_ns_url_file_system_representation(_ handle: IsoObject) -> UnsafePointer<CChar> {
+    UnsafePointer(cast(handle, IsomerNSURL.self).path.utf8)
 }
 
 @_cdecl("isomer_ns_error_code")
@@ -269,6 +296,31 @@ public func isomer_mtl_device_new_library_with_source(
         let library = try device(handle).makeLibrary(
             source: string(source), options: optionalCast(options, MTLCompileOptions.self))
         return retained(library)
+    } catch let failure {
+        setError(error, failure)
+        return nil
+    }
+}
+
+@_cdecl("isomer_mtl_device_new_library_with_data")
+public func isomer_mtl_device_new_library_with_data(
+    _ handle: IsoObject, _ bytes: UnsafeRawPointer?, _ length: UInt64, _ error: UnsafeMutablePointer<IsoObject?>?
+) -> IsoObject? {
+    do {
+        let data = UnsafeRawBufferPointer(start: bytes, count: bytes == nil ? 0 : Int(length))
+        return retained(try device(handle)._isomerMakeLibrary(bytes: data))
+    } catch let failure {
+        setError(error, failure)
+        return nil
+    }
+}
+
+@_cdecl("isomer_mtl_device_new_library_with_url")
+public func isomer_mtl_device_new_library_with_url(
+    _ handle: IsoObject, _ url: IsoObject, _ error: UnsafeMutablePointer<IsoObject?>?
+) -> IsoObject? {
+    do {
+        return retained(try device(handle).makeLibrary(URL: cast(url, IsomerNSURL.self).url))
     } catch let failure {
         setError(error, failure)
         return nil
