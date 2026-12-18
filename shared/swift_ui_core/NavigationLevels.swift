@@ -7,7 +7,8 @@
 //
 // On a host that keeps them, the stack keeps each level's last build (its
 // content node and the registrations its build made) by the level's key,
-// and sends the nearest `Runtime.keptNavigationLevels` levels under the top
+// and sends the nearest levels under the top (as many as the host keeps:
+// `TreeRenderer.keptNavigationLevels`, three unless it says otherwise)
 // as hidden trailing children of its `navstack` node (params "hiddenLevels",
 // their number, and "hiddenKeys", their keys, U+001E apart, in depth order).
 // A push moves the old top into that tail and a pop moves it back: both
@@ -91,8 +92,10 @@ final class _KeptNavigationLevelRef {
 }
 
 extension Runtime {
-    /// How many levels under a stack's top are kept, the nearest ones.
-    package static var keptNavigationLevels = 3
+    /// How many levels under a stack's top are kept, the nearest ones, on a
+    /// host that keeps them and doesn't say how many
+    /// (`TreeRenderer.keptNavigationLevels`).
+    package static let keptNavigationLevels = 3
 
     /// Whether the view at `path` is in a navigation level kept hidden under
     /// its stack's top: the levels the frame being built hides, or else
@@ -400,7 +403,7 @@ extension NavigationStack {
     }
 
     /// The levels under the top kept hidden (the nearest
-    /// `Runtime.keptNavigationLevels`, in depth order): each as it was kept
+    /// `Runtime.hostKeptNavigationLevels`, in depth order): each as it was kept
     /// while nothing it was built from changed, built again hidden when
     /// something did; a level not kept is not among them. The levels the
     /// stack no longer keeps are let go.
@@ -410,7 +413,7 @@ extension NavigationStack {
         let runtime = Runtime.shared
         let keys = nav.levelKeys
         let top = keys.count - 1
-        let first = max(0, top - Runtime.keptNavigationLevels)
+        let first = max(0, top - runtime.hostKeptNavigationLevels)
         let live = Set(keys[first...top])
         nav.keptLevels = nav.keptLevels.filter { live.contains($0.key) }
         // (What this stack hid before, said afresh: a frame built in place

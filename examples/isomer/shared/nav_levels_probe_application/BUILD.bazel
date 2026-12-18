@@ -1,0 +1,8 @@
+# Navigation levels kept under a pushed screen: lists of 1000 rows whose
+# rows push another (the Android probe: android/nav_levels_probe_android_application;
+# headless: headless/nav_levels_probe).
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.swift"]),
+    visibility = ["//visibility:public"],
+)

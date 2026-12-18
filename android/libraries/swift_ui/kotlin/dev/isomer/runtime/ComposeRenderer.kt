@@ -185,11 +185,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -2104,8 +2108,175 @@ private fun Modifier.extendedInto(extension: SafeExtension): Modifier = layout {
     layout(placeable.width, height) { placeable.place(0, -top) }
 }
 
+/** The navigation stack: its top level in its bar's layout, and the levels
+ *  the guest keeps under the top (params "hiddenLevels", "hiddenKeys": its
+ *  last children) composed at one place of their own, neither measured nor
+ *  placed, so a pop shows a level as it was (its composition, its scroll,
+ *  its rows' state) instead of composing it again (NavigationLevels.swift). */
 @Composable
 private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
+    val levels = rememberSaveable(saver = NavLevelStates.Saver) { NavLevelStates(HashMap()) }
+    val slots = remember(levels) { NavLevelSlots(levels) }
+    val hidden = hiddenNavLevels(node)
+    Box(m.fillMaxSize()) {
+        IsoNavStackShown(node, Modifier.fillMaxSize(), bw, bh, levels, slots)
+        slots.Hidden(hidden.keys, hidden.nodes, bw, bh)
+    }
+}
+
+/** A navstack's levels kept hidden under its top: their keys and nodes (the
+ *  node's last `hiddenLevels` children), in depth order. */
+private class HiddenNavLevels(val keys: List<String>, val nodes: List<UNode>)
+
+private fun hiddenNavLevels(node: UNode): HiddenNavLevels {
+    val count = (node.attrs.params.str("hiddenLevels").toIntOrNull() ?: 0).coerceIn(0, node.children.size)
+    if (count == 0) return HiddenNavLevels(emptyList(), emptyList())
+    val keys = node.attrs.params.str("hiddenKeys").split('\u001E')
+    return HiddenNavLevels(keys.take(count), node.children.takeLast(count))
+}
+
+/** A navstack's children but its hidden levels: its top's content, then a
+ *  `.principal` item's view when it has one. */
+private fun shownNavChildren(node: UNode): List<UNode> {
+    val count = (node.attrs.params.str("hiddenLevels").toIntOrNull() ?: 0).coerceIn(0, node.children.size)
+    return if (count == 0) node.children else node.children.dropLast(count)
+}
+
+/** What a level's content reads of the stack around it, as the top slot
+ *  gives it: given again while the level is hidden, so moving it between the
+ *  top and the hidden place changes nothing its views read. */
+private data class NavLevelLocals(
+    val safeExtension: SafeExtension,
+    val splitBack: (() -> Unit)?,
+    val safeArea: EdgeInsets,
+    val chrome: EdgeInsets,
+    val edgeScroll: UNode?,
+    val barScroll: BarScroll?,
+)
+
+/** Each level's saved state (`rememberSaveable`: its scroll positions, its
+ *  fields), by its key: a registry of its own while it is composed, and what
+ *  it held when its composition went (a level popped past what the guest
+ *  keeps), restored when it is composed again. Compose's SaveableStateHolder
+ *  did this until a level moved between compositions (the top slot of a
+ *  pinned bar is a subcomposition, the hidden place is not), which it takes
+ *  for the key used twice. */
+private class NavLevelStates(val saved: HashMap<String, Map<String, List<Any?>>>) {
+    private val registries = HashMap<String, SaveableStateRegistry>()
+
+    fun registry(key: String, parent: SaveableStateRegistry?): SaveableStateRegistry =
+        registries.getOrPut(key) { SaveableStateRegistry(saved.remove(key)) { parent?.canBeSaved(it) ?: true } }
+
+    /** Its values as they are (before its views let go of them). */
+    fun save(key: String) {
+        registries[key]?.let { saved[key] = it.performSave() }
+    }
+
+    /** Its composition is gone: composed again, it restores what was saved. */
+    fun forget(key: String) {
+        registries.remove(key)
+    }
+
+    /** Off the path: nothing of it is kept. */
+    fun removeState(key: String) {
+        saved.remove(key)
+        registries.remove(key)
+    }
+
+    companion object {
+        val Saver = Saver<NavLevelStates, HashMap<String, Map<String, List<Any?>>>>(
+            save = { states ->
+                for (key in states.registries.keys) states.save(key)
+                HashMap(states.saved)
+            },
+            restore = { NavLevelStates(it) },
+        )
+    }
+}
+
+/** Each level of a stack as movable content, by its key: composed in the
+ *  top's slot while it is the top and at the stack's hidden place while it
+ *  is kept under it, the same composition either way. */
+private class NavLevelSlots(val levels: NavLevelStates) {
+    private val contents = HashMap<String, @Composable (List<UNode>, Boolean, Boolean, Boolean) -> Unit>()
+    private val locals = HashMap<String, NavLevelLocals>()
+    private var top: String? = null
+
+    private fun content(key: String) = contents.getOrPut(key) {
+        movableContentOf { nodes: List<UNode>, hidden: Boolean, bw: Boolean, bh: Boolean ->
+            // The top's are those of where it stands; a hidden level's,
+            // those it had as the top (its saved state's registry, the same
+            // object wherever it is).
+            val here = NavLevelLocals(
+                LocalSafeExtension.current, LocalSplitBack.current, LocalSafeArea.current,
+                LocalChrome.current, LocalEdgeScroll.current, LocalBarScroll.current,
+            )
+            val given = if (hidden) locals[key] ?: here else here
+            if (!hidden) locals[key] = here
+            val registry = levels.registry(key, LocalSaveableStateRegistry.current)
+            CompositionLocalProvider(
+                LocalSaveableStateRegistry provides registry,
+                LocalSafeExtension provides given.safeExtension,
+                LocalSplitBack provides given.splitBack,
+                LocalSafeArea provides given.safeArea,
+                LocalChrome provides given.chrome,
+                LocalEdgeScroll provides given.edgeScroll,
+                LocalBarScroll provides given.barScroll,
+            ) {
+                NavLevelLayout(hidden) {
+                    for (c in nodes) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
+                }
+            }
+            // Remembered after its views, so let go of before them: their
+            // values are saved while they still give them (a move between
+            // compositions lets go of it and takes it again, harmlessly).
+            DisposableEffect(Unit) { onDispose { levels.save(key) } }
+        }
+    }
+
+    /** The top level, where the stack's layout puts it. */
+    @Composable
+    fun Top(key: String, nodes: List<UNode>, bw: Boolean, bh: Boolean) {
+        top = key
+        content(key)(nodes, false, bw, bh)
+    }
+
+    /** The levels kept under the top: composed, not measured or placed. */
+    @Composable
+    fun Hidden(keys: List<String>, nodes: List<UNode>, bw: Boolean, bh: Boolean) {
+        Layout({
+            for ((i, levelKey) in keys.withIndex()) {
+                if (i < nodes.size) key(levelKey) { content(levelKey)(listOf(nodes[i]), true, bw, bh) }
+            }
+        }, Modifier) { _, _ -> layout(0, 0) {} }
+        val live = keys.toSet() + listOfNotNull(top)
+        SideEffect {
+            for (gone in contents.keys - live) levels.forget(gone)
+            contents.keys.retainAll(live)
+            locals.keys.retainAll(live)
+        }
+    }
+}
+
+/** A level's place: the top's fills it; a hidden level's is neither
+ *  measured nor placed (its composition stays). */
+@Composable
+private fun NavLevelLayout(hidden: Boolean, content: @Composable () -> Unit) {
+    Layout(content, if (hidden) Modifier else Modifier.fillMaxSize()) { measurables, constraints ->
+        if (hidden) {
+            layout(0, 0) {}
+        } else {
+            val placeables = measurables.map { it.measure(constraints) }
+            layout(constraints.maxWidth, constraints.maxHeight) { placeables.forEach { it.place(0, 0) } }
+        }
+    }
+}
+
+@Composable
+private fun IsoNavStackShown(
+    node: UNode, m: Modifier, bw: Boolean, bh: Boolean,
+    levels: NavLevelStates, slots: NavLevelSlots,
+) {
     val j = node.attrs
     val p = j.params
     val edit = j.edit
@@ -2122,16 +2293,17 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val levelKeysParam = p.str("levelKeys")
     val levelKeys = if (levelKeysParam.isEmpty()) listOf("level$depth") else levelKeysParam.split('\u001E')
     val levelKey = levelKeys.last()
-    val levels = rememberSaveableStateHolder()
     val kept = remember { mutableListOf<String>() }
     LaunchedEffect(levelKeysParam) {
         for (key in kept) if (key !in levelKeys) levels.removeState(key)
         kept.clear()
         kept.addAll(levelKeys)
     }
-    // The content, then a `.principal` item's own view when it has one.
-    val principalView = if (p.str("principalContent") == "1" && node.children.size > 1) node.children.last() else null
-    val content = if (principalView != null) node.children.dropLast(1) else node.children
+    // The content, then a `.principal` item's own view when it has one (the
+    // levels kept hidden after them are the stack's hidden place's).
+    val shown = shownNavChildren(node)
+    val principalView = if (p.str("principalContent") == "1" && shown.size > 1) shown.last() else null
+    val content = if (principalView != null) shown.dropLast(1) else shown
     // `.toolbarVisibility(_:for: .navigationBar)`: hidden takes the bar and
     // the title away; visible shows the bar where it would have none.
     val barVisibility = p.str("barVisibility")
@@ -2215,9 +2387,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 ) {
                     Box(Modifier.fillMaxSize()
                         .then(if (underBar) Modifier else Modifier.padding(top = inner.top, bottom = inner.bottom))) {
-                        levels.SaveableStateProvider(levelKey) {
-                            for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
-                        }
+                        slots.Top(levelKey, content, bw, bh)
                     }
                 }
             }.map { it.measure(constraints) }
@@ -2265,9 +2435,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalSplitBack provides null, LocalSafeArea provides safe.copy(top = 0.dp)) {
-                levels.SaveableStateProvider(levelKey) {
-                    for (c in content) IsoNode(c, Modifier.fillMaxSize(), bw, bh)
-                }
+                slots.Top(levelKey, content, bw, bh)
             }
         }
     }
@@ -3806,8 +3974,11 @@ internal val LocalChrome = compositionLocalOf { EdgeInsets() }
 /** The scroll that takes `LocalChrome` (compared by identity). */
 internal val LocalEdgeScroll = compositionLocalOf<UNode?> { null }
 
-private fun contentChildren(n: UNode): List<UNode> =
-    n.children.filter { (it.attrs.params.str("layer") ?: "").isEmpty() }
+private fun contentChildren(n: UNode): List<UNode> {
+    // (A navigation stack's levels kept hidden are no content of it.)
+    val children = if (n.attrs.kind == "hostView" && n.attrs.view == "navstack") shownNavChildren(n) else n.children
+    return children.filter { (it.attrs.params.str("layer") ?: "").isEmpty() }
+}
 
 /** The fill of the backdrop the content paints behind itself (a Form's
  *  grouped ground: a full-bleed shape under the scroll in a ZStack), found
