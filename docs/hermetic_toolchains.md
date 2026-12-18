@@ -407,6 +407,13 @@ Android declares the app's permissions. An app still names Isomer's SwiftUI
 for its own code (`@isomer//:swift_ui`, `isomer_android_library`'s host):
 that is the same build of SwiftUI as the toolchain's, linked once.
 
+The toolchain supplies what compiling against them needs, not their linking:
+Swift libraries link whole, so linking them into every Android binary would
+put SwiftUI (and its need for an app host) into binaries that never import
+it. The app links them through its own dependency on Isomer, as an Apple app
+links the SDK frameworks it uses; a binary that imports SwiftUI without
+being an Isomer app names `@isomer//:swift_ui` itself.
+
 **How.** rules_swift's `swift_toolchain` takes `implicit_deps`, as its Xcode
 toolchain does, and `swift.android_sdk` passes them to the Android
 toolchains it defines: a patch of the registry's rules_swift 4.4.0.isomer.2,

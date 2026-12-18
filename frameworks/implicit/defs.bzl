@@ -29,11 +29,19 @@ load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_swift//swift:providers.bzl", "SwiftInfo")
 
 def _implicit_frameworks_impl(ctx):
+    merged = cc_common.merge_cc_infos(
+        cc_infos = [dep[CcInfo] for dep in ctx.attr.deps if CcInfo in dep],
+    )
     return [
         DefaultInfo(),
-        cc_common.merge_cc_infos(
-            cc_infos = [dep[CcInfo] for dep in ctx.attr.deps if CcInfo in dep],
-        ),
+        # What compiling against them needs (their modules and headers), not
+        # what linking them needs: Swift libraries link whole (alwayslink),
+        # so their objects in every Android binary would bring SwiftUI's
+        # `App.main` and its host entry point into binaries that never import
+        # SwiftUI. The application links them through its own dependency on
+        # Isomer (isomer_android_library), as an Apple app links the SDK's
+        # frameworks it uses.
+        CcInfo(compilation_context = merged.compilation_context),
         SwiftInfo(
             swift_infos = [dep[SwiftInfo] for dep in ctx.attr.deps if SwiftInfo in dep],
         ),
@@ -44,5 +52,5 @@ implicit_frameworks = rule(
     attrs = {
         "deps": attr.label_list(providers = [[SwiftInfo], [CcInfo]]),
     },
-    doc = "Forwards `deps`' Swift and C providers, merged, needing no Swift toolchain.",
+    doc = "Forwards `deps`' Swift providers and C compilation contexts (not their linking), merged, needing no Swift toolchain.",
 )
