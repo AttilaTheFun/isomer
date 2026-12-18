@@ -66,8 +66,10 @@
 # that doesn't start with "-" is taken for a target. An Android app's files
 # are its .apk (signed by its build with a debug key, which
 # build_tools' `sign android` replaces with the release key), its unsigned one
-# and its deploy jar; only the first is copied. A .tar.gz (the web site) is
-# copied as is.
+# and its deploy jar; only the first is copied. An Android app (an
+# android_binary among the targets) is built to ship, with
+# --config=android_release added, in a build of its own. A .tar.gz (the web
+# site) is copied as is.
 set -euo pipefail
 # Bash 3.2 too: GitHub's Macs have no other (no mapfile, no ${!name}).
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -169,9 +171,43 @@ log_of() { [ -z "$logs" ] || printf -- "--execution_log_compact_file=%s/%s.zst" 
 built=0
 targets=0
 for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
-if [ $targets -eq 1 ]; then
+# package: what ships. Its Android apps (the android_binary targets among
+# the arguments) are linked to ship, with --config=android_release
+# (examples/.bazelrc: -Osize, each JNI library exporting its entry points
+# alone and stripped, the dex shrunk by R8), in a build of their own: the
+# rest (the site, the Apple apps) are built as they were, since -Osize
+# would change how they are optimized. Each group is a list of targets,
+# and cquery takes one expression: the targets as a union of them.
+options=()
+query=""
+for argument in "$@"; do
+    case "$argument" in -*) options+=("$argument") ;; *) query="${query:+$query + }$argument" ;; esac
+done
+release=(--config=android_release)
+apks=""
+others="$query"
+if [ "$mode" = package ]; then
+    apks="$(bazel query "kind(android_binary, $query)" 2> /dev/null)" ||
+        { echo "container_build.sh: no query of the targets ($query)" >&2; exit 1; }
+    if [ -n "$apks" ]; then
+        others="$(bazel query "($query) except kind(android_binary, $query)" 2> /dev/null)" ||
+            { echo "container_build.sh: no query of the targets ($query)" >&2; exit 1; }
+        apks="$(echo $apks)" others="$(echo $others)"
+        echo "container_build.sh: the Android apps, built to ship (--config=android_release): $apks"
+    fi
+fi
+union() { echo "$*" | sed "s/ / + /g"; }
+if [ $targets -eq 1 ] && [ -n "$apks" ]; then
+    if [ -n "$others" ]; then
+        bazel build --keep_going $(log_of build) "${options[@]}" $others
+        built=$?
+    fi
+    bazel build --keep_going $(log_of build-android-release) "${options[@]}" "${release[@]}" $apks || built=1
+elif [ $targets -eq 1 ]; then
     bazel build --keep_going $(log_of build) "$@"
     built=$?
+fi
+if [ $targets -eq 1 ]; then
     # The in-app SwiftProtobuf flag records the configuration it was reached
     # in (foundation/defs.bzl, _json_value; Bazel 8 hands a transition some
     # native options as objects of their own): the Mac Storybook, and an app
@@ -191,14 +227,14 @@ if [ $targets -eq 1 ]; then
 fi
 if [ "$mode" = package ]; then
     [ $built -eq 0 ] || exit $built
-    options=()
-    query=""
-    # cquery takes one expression: the targets as a union of them.
-    for argument in "$@"; do
-        case "$argument" in -*) options+=("$argument") ;; *) query="${query:+$query + }$argument" ;; esac
-    done
     exec_root="$(bazel info "${options[@]}" execution_root)" || exit
-    files="$(bazel cquery "${options[@]}" "$query" --output=files 2> /dev/null)" || exit
+    files=""
+    if [ -n "$apks" ]; then
+        [ -z "$others" ] || files="$(bazel cquery "${options[@]}" "$(union $others)" --output=files 2> /dev/null)" || exit
+        files="$files $(bazel cquery "${options[@]}" "${release[@]}" "$(union $apks)" --output=files 2> /dev/null)" || exit
+    else
+        files="$(bazel cquery "${options[@]}" "$query" --output=files 2> /dev/null)" || exit
+    fi
     for file in $files; do
         case "$file" in
             *_unsigned.apk) ;;

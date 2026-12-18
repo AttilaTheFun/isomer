@@ -221,7 +221,10 @@ build:windows_tests_on_linux --@bazel_tools//tools/test:incompatible_use_default
 # name and link scheme for all of them; the build says which it is in its
 # Info.plist's BuildVariant (//tools/variant). The Storybook's iPhone, iPad
 # and Mac apps alone so far: Android, the web,
-# Linux and Windows are built the same whatever the config.
+# Linux and Windows are built the same whatever the config. CI's packages
+# (tools/ci/container_build.sh package, Alpha and Production) build the
+# Android app with --config=android_release beside these: not here, as its
+# -Osize would change the web and Apple builds the same configs make.
 build:alpha --//tools/variant:variant=alpha
 build:beta --//tools/variant:variant=beta
 build:prod --//tools/variant:variant=production
@@ -261,12 +264,14 @@ common --macos_minimum_os=15.0
 
 # Android apps linked to ship (README, "Android release size"): optimized for
 # size, each JNI library exporting its entry points alone (the rest local, so
-# the linker drops what they don't reach), stripped, and no Swift module
-# embedded in it for the debugger (.swift_ast).
+# the linker drops what they don't reach), stripped, no Swift module
+# embedded in it for the debugger (.swift_ast), and the dex shrunk by R8
+# (an isomer_android_app's `minify`, left out, follows the flag).
 build:android_release -c opt
 build:android_release --@rules_swift//swift:copt=-Osize
 build:android_release --features=swift.no_embed_debug_module
 build:android_release --@isomer//swift_ffi/rules:jni_exports_only
+build:android_release --@isomer//tools/android:minify
 
 # An app to drive from the iso CLI (docs/drive.md): built with its driver in,
 # which dials the CLI's hub on this machine once it runs (ws://127.0.0.1:7710;

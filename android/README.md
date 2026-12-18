@@ -66,4 +66,5 @@ A debug APK dexes all of Compose and AndroidX unshrunk (the Storybook's:
 the app is installed: give an emulator at that level about 0.5 GB free per
 app, or dex2oat fails and the app runs interpreted. `isomer_android_app(...,
 minify = True)` shrinks a debug build with R8 (3.1 MB of dex for the
-Storybook): README, "Android release size".
+Storybook), as `--config=android_release` does a release one: README,
+"Android release size".
