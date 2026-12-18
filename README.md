@@ -1530,7 +1530,22 @@ different C++ runtimes, unless the app links the NDK's shared one (see
   (`--@isomer//swift_ffi/rules:jni_exports_only`);
 - the symbol tables stripped (`--strip-all`), and no Swift module embedded
   for the debugger (`swift.no_embed_debug_module`, the `.swift_ast`
-  section).
+  section);
+- the dex shrunk by R8 (`--@isomer//tools/android:minify`, which an
+  `isomer_android_app` without `minify` follows; below, "Dex in debug
+  builds").
+
+CI's Alpha and Production builds of the Storybook (tools/ci/container_build.sh
+`package`) add `--config=android_release` to the Android app alone, in a
+build of its own: `--config=alpha` and `--config=prod` also build the site
+and the Apple apps, which `-Osize` would change. The Storybook's APK at
+0.71 (arm64-v8a, `--config=alpha --compilation_mode=opt`):
+
+| | APK | dex (raw) | Swift library (raw) |
+|---|---|---|---|
+| as 0.70.1 shipped (no `android_release`) | 20.6 MB | 23.1 MB (two files) | 38.6 MB |
+| `android_release`, R8 off | 17.3 MB | 23.1 MB | 19.6 MB |
+| `android_release` | 10.5 MB | 3.3 MB (one file) | 19.6 MB |
 
 To build one of the app's libraries alone for Android (to look at its
 archive or its module), name Isomer's platform:
@@ -1551,13 +1566,26 @@ is installed, so a small emulator needs about 0.5 GB free for each such app;
 without it dex2oat fails, and ART interprets the app (seconds per keystroke
 in a text field). Later Android versions compile in the background, from a
 profile. `isomer_android_app(..., minify = True)` runs R8 over the debug
-build too: only what the app's Kotlin, the runtime and the libraries' own
-consumer rules reach is dexed, Isomer's runtime and the bindings (which JNI
-finds by name) kept whole, nothing renamed. The Storybook with it: 3.1 MB
-of dex, 3,450 classes, a 16.5 MB APK instead of 23.3 MB, for about 15 s of
-R8 per build. An app with its own Proguard rules, or a release build,
-gives them to its android_binary's `proguard_specs` as usual (the keep
-rules `minify` writes are the three lines in android/module/defs.bzl).
+build too (`--config=android_release` does it for a release one; `minify =
+False` never does): only what the app's Kotlin, the runtime and the
+libraries' own consumer rules reach is dexed, Isomer's runtime and the
+bindings (which JNI finds by name) kept whole, nothing renamed. The
+Storybook with it: 3.1 MB of dex, 3,450 classes, a 16.5 MB APK instead of
+23.3 MB, for about 15 s of R8 per build.
+
+The keep rules `minify` writes (android/module/defs.bzl,
+`_minify_keep_rules`) keep whole `dev.isomer.**` (the runtime, the
+generated bindings and an app's services, which Swift calls through JNI by
+name), `swiftffi.**` and the app's own package; methods marked
+`@JavascriptInterface` in any package, with their annotations (a WebView
+looks for them at run time); and every class's source file and line
+numbers, with nothing renamed (`-dontobfuscate`), so stack traces read as
+written. The manifest's classes (the activity, AndroidX Startup's provider
+and initializers) are kept by the rules aapt2 writes for it, and the
+libraries' by their AARs' own. Kotlin of an app's in another package that
+its Swift or a reflection reaches by name needs a rule of its own: in a
+library's consumer Proguard file (an `android_library`'s
+`proguard_specs`, an AAR's proguard.txt), which R8 reads beside these.
 
 ### One C++ runtime with other libraries
 

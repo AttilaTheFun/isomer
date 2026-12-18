@@ -1006,7 +1006,7 @@ def isomer_android_app(
     build isn't. The keep rules are `_minify_keep_rules` below; an app
     whose own Kotlin or libraries are reached by name in other packages
     (reflection, JNI) keeps them with rules in a library's consumer
-    Proguard file (a kt_android_library's `proguard_specs`, or an AAR's
+    Proguard file (an android_library's `proguard_specs`, or an AAR's
     proguard.txt), which R8 reads beside these. `tags`,
     `target_compatible_with` and `exec_compatible_with` go to the APK and
     the run target (`tags = ["manual"]` keeps a wildcard build from building
