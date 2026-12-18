@@ -52,6 +52,9 @@
     expect(bridge.startThreads(count, 1000) === count, "a second round of threads started");
     while (bridge.finishedThreads() < count) await new Promise((resolve) => setTimeout(resolve, 10));
     expect(bridge.threadsTotal() === bridge.expectedTotal(count, 1000), "the second round's sums");
+    // The page's thread joining a thread (the threads SDK marks it unable to
+    // block: its wait polls).
+    expect(bridge.joinHere() === 42, "the page's thread joined a sleeping thread");
     // The page's thread allocating while threads do (malloc's lock): a
     // wait there would trap (no Atomics.wait on a page's thread).
     expect(bridge.startAllocators(4) === 4, "4 allocating threads started");
