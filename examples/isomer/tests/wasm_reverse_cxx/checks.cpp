@@ -1,0 +1,73 @@
+#include "checks.h"
+
+#include <cstdio>
+#include <string>
+
+#include "Geometry-Swift.h"
+
+namespace {
+
+int failures = 0;
+
+void expect(bool condition, const char *what) {
+    if (!condition) {
+        std::printf("FAIL %s\n", what);
+        failures += 1;
+    } else {
+        std::printf("pass %s\n", what);
+    }
+}
+
+}  // namespace
+
+namespace checks {
+
+int run() {
+    // A function.
+    expect(Geometry::area(3, 4) == 12, "Geometry::area");
+
+    // A struct: its initializer, a property, a method returning a struct.
+    auto size = Geometry::Size::init(2.0, 3.0);
+    expect(size.getArea() == 6.0, "Size.area");
+    auto scaled = size.scaled(2.0);
+    expect(scaled.getWidth() == 4.0 && scaled.getHeight() == 6.0, "Size.scaled(by:)");
+
+    // A class: reference counted, shared between two C++ copies.
+    auto counter = Geometry::Counter::init();
+    auto same = counter;
+    counter.increment(2);
+    same.increment(3);
+    expect(counter.getValue() == 5, "Counter shared by two copies");
+
+    // An enum without payloads: a case, a switch, a property.
+    auto corner = Geometry::Corner::topTrailing();
+    expect(!corner.getIsLeading(), "Corner.isLeading");
+    bool matched = false;
+    switch (corner) {
+    case Geometry::Corner::topTrailing:
+        matched = true;
+        break;
+    default:
+        break;
+    }
+    expect(matched, "switch over Corner");
+
+    // Swift's String in and out (swift::String, from a C string; to a
+    // std::string through its description's UTF-8).
+    swift::String name("wasm");
+    swift::String hello = Geometry::greeting(name);
+    expect((std::string)hello == "Hello, wasm", "greeting(name:)");
+
+    // An Array built in C++, an Optional back.
+    auto values = swift::Array<swift::Int>::init();
+    values.append(1);
+    values.append(2);
+    values.append(3);
+    expect(Geometry::sum(values) == 6, "sum([Int])");
+    expect(Geometry::maybeHalf(4).isSome() && Geometry::maybeHalf(4).getUnsafelyUnwrapped() == 2, "maybeHalf(4)");
+    expect(!Geometry::maybeHalf(3).isSome(), "maybeHalf(3)");
+
+    return failures;
+}
+
+}  // namespace checks
