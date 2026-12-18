@@ -333,7 +333,12 @@ own changes, and this page gathers them.
   (or a label flag set to it) on Isomer's platforms, and a wrapper of
   rules_swift's rules that adds Isomer's frameworks to every target, can go
   for Android; they are still needed for the web until 0.72. Your own
-  targets that name `@isomer//:swift_ui` are unchanged.
+  targets that name `@isomer//:swift_ui` are unchanged. Before deleting one,
+  look at its sources: on Android `@isomer//:swift_ui` brings the Isomer
+  module too, which the toolchain doesn't supply. Code that imports Isomer
+  needs `@isomer//:isomer` named, and code that checks
+  `#if canImport(Isomer)` does too, or it quietly takes its other branch
+  with no build error.
 - **Isomer's Swift SDKs isomer-6.4.2.9:** move `swift.android_sdk` and every
   `swift.wasm_sdk` to their new URLs and sha256 (README, "Isomer's Swift
   SDKs").

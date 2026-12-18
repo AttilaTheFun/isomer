@@ -407,6 +407,14 @@ Android declares the app's permissions. An app still names Isomer's SwiftUI
 for its own code (`@isomer//:swift_ui`, `isomer_android_library`'s host):
 that is the same build of SwiftUI as the toolchain's, linked once.
 
+**The Isomer module isn't implicit.** On Android, `@isomer//:swift_ui` brings
+the Isomer module (`import Isomer`) as well as SwiftUI; the toolchain's set
+doesn't. So a target whose `@isomer//:swift_ui` you delete because the
+toolchain now supplies SwiftUI names `@isomer//:isomer` instead if its code
+imports Isomer, or checks `#if canImport(Isomer)`. The second fails
+silently: without the dependency the check is false, and the code takes its
+other branch with no build error.
+
 The toolchain supplies what compiling against them needs, not their linking:
 Swift libraries link whole, so linking them into every Android binary would
 put SwiftUI (and its need for an app host) into binaries that never import
