@@ -1,17 +1,18 @@
-# Isomer's frameworks as the Android Swift toolchain's implicit dependencies
-# (defs.bzl; docs/hermetic_toolchains.md, "Isomer's frameworks without a
-# dependency"): what Apple's SDK supplies that Isomer implements and the Swift
-# SDK doesn't carry. Foundation, FoundationNetworking, CoreGraphics, Combine,
-# OSLog and `os` are in Isomer's Android Swift SDK already, Observation and
-# Synchronization in Swift's standard library: none is named here.
+# Isomer's frameworks as the Android and web Swift toolchains' implicit
+# dependencies (defs.bzl; docs/hermetic_toolchains.md, "Isomer's frameworks
+# without a dependency"): what Apple's SDK supplies that Isomer implements and
+# the Swift SDK doesn't carry. Foundation, FoundationNetworking, CoreGraphics,
+# Combine, OSLog and `os` are in Isomer's Android and web Swift SDKs already,
+# Observation and Synchronization in Swift's standard library: none is named
+# here.
 
 load(":defs.bzl", "implicit_frameworks")
 
 package(default_visibility = ["//visibility:public"])
 
-# The configuration Isomer's frameworks are built in on Android, where the
-# toolchain's implicit frameworks are none, so that the frameworks don't
-# depend on themselves: one_configuration (foundation/defs.bzl) turns on
+# The configuration Isomer's frameworks are built in on Android and the web,
+# where the toolchain's implicit frameworks are none, so that the frameworks
+# don't depend on themselves: one_configuration (foundation/defs.bzl) turns on
 # rules_swift's opt-out feature for the whole configuration there. A build
 # that turns it on everywhere (`--features=swift.no_toolchain_implicit_deps`)
 # has no implicit frameworks at all.
@@ -22,10 +23,14 @@ config_setting(
 
 # Android's: SwiftUI and the frameworks an Apple SDK has beside it, each
 # reached through one_configuration (so built where :building holds).
-# Not the Isomer module (`import Isomer` is Isomer's own, named as a
-# dependency), nor CoreLocation or AVFoundation, whose dependency declares
-# the app's permissions, nor SwiftUI's Android host, which the application
-# links (isomer_android_library).
+# Not the Isomer module (`import Isomer`, named as a dependency): what it
+# depends on (the host, swift_ffi, Metal) is built in the application's
+# configuration where the app names it, so here it would be a second build
+# of all of it, and a target that sees both stops on two definitions of
+# their C modules (docs/hermetic_toolchains.md). Nor CoreLocation or
+# AVFoundation, whose dependency declares the app's permissions, nor
+# SwiftUI's Android host, which the application links
+# (isomer_android_library).
 implicit_frameworks(
     name = "android",
     target_compatible_with = ["@platforms//os:android"],
@@ -41,6 +46,25 @@ implicit_frameworks(
     }),
 )
 
-# Elsewhere none yet: on Apple's platforms Apple's SDK supplies them; the web
-# (wasm), Linux and Windows are to follow.
+# The web's: the same frameworks, built for wasm. Not SwiftUI's web host,
+# which the application links (isomer_web_app).
+implicit_frameworks(
+    name = "wasm",
+    target_compatible_with = ["@platforms//os:wasi"],
+    deps = select({
+        ":building": [],
+        "//conditions:default": [
+            "//wasm/libraries/swift_ui:core",
+            "//wasm/libraries/swift_ui:image_io",
+            "//wasm/libraries/swift_ui:photos_ui",
+            "//frameworks/core_transferable",
+            "//frameworks/uniform_type_identifiers",
+        ],
+    }),
+)
+
+# Elsewhere none yet: on Apple's platforms Apple's SDK supplies them; Linux
+# and Windows build with the host's Swift toolchain, which has to stay
+# without them (TODO.md).
 implicit_frameworks(name = "none")
+

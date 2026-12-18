@@ -73,8 +73,8 @@ def _language_feature(feature):
 _CONFIGURATION = str(Label("//foundation:configuration"))
 
 # Turned on where Isomer's frameworks are the Swift toolchain's implicit
-# dependencies (Android: frameworks/implicit/defs.bzl), for the whole
-# configuration they are built in, so that the toolchain built for them
+# dependencies (Android and the web: frameworks/implicit/defs.bzl), for the
+# whole configuration they are built in, so that the toolchain built for them
 # carries none (they would depend on themselves): rules_swift's opt-out, which
 # //frameworks/implicit:building selects on. A feature, not a flag of
 # Isomer's: the build's tools, built for the execution platform, take the
@@ -201,10 +201,10 @@ _one_configuration = rule(
 def one_configuration(name, **kwargs):
     """`actual`, built with the minimum OS versions cleared (`_one_configuration`).
 
-    On Android, where Isomer's frameworks are the Swift toolchain's implicit
-    dependencies, also in the frameworks' own configuration
-    (frameworks/implicit/defs.bzl), so that every build of them, reached
-    explicitly or implicitly, is one.
+    On Android and the web, where Isomer's frameworks are the Swift
+    toolchain's implicit dependencies, also in the frameworks' own
+    configuration (frameworks/implicit/defs.bzl), so that every build of
+    them, reached explicitly or implicitly, is one.
 
     Args:
         name: The target's name.
@@ -214,6 +214,7 @@ def one_configuration(name, **kwargs):
         name = name,
         building_frameworks = select({
             Label("@platforms//os:android"): True,
+            Label("@platforms//os:wasi"): True,
             "//conditions:default": False,
         }),
         **kwargs

@@ -931,7 +931,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.4.0.isomer.2, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.4, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
@@ -961,12 +961,14 @@ swift.android_sdk(
 )
 ```
 
-`implicit_deps` (since 0.71) has the Android toolchain supply Isomer's
-SwiftUI and the frameworks beside it as Apple's SDK supplies Apple's: a
-library that imports SwiftUI builds for Android with no dependency on Isomer
-named (docs/hermetic_toolchains.md, "Isomer's frameworks without a
-dependency"). Leave it out and every library that imports SwiftUI names
-`@isomer//:swift_ui`, as before.
+`implicit_deps` (since 0.71; on the web since 0.72) has the Android (and
+web) toolchain supply Isomer's SwiftUI and the frameworks beside it as
+Apple's SDK supplies Apple's: a library that imports SwiftUI builds for
+Android (and the web) with no dependency on Isomer named (docs/hermetic_toolchains.md,
+"Isomer's frameworks without a dependency"). The Isomer module isn't among
+them: code that imports it, or checks `#if canImport(Isomer)`, names
+`@isomer//:isomer`. Leave `implicit_deps` out and every library that
+imports SwiftUI names `@isomer//:swift_ui`, as before.
 
 If you build for the web:
 
@@ -974,6 +976,7 @@ If you build for the web:
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 ```
 
@@ -993,6 +996,7 @@ swift.android_sdk(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
     sha256 = "ada4e7fd6a7fcb50443a6e274203e97862ea5fc186c7469174be810bcfe9a8dd",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 ```
 
@@ -1006,11 +1010,13 @@ exceptions: Chrome or Edge 137+, Firefox 131+ or Safari 18.4+.
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
     sha256 = "0157e73dd78448a1e0e525ee620bf7d743bdae6c70973a66d61c490224ed0552",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 # The web, C++ exceptions and formatting:
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
     sha256 = "cdf26cea12d333afc705e479fcf1646e0f1175b196f0422c6d5a9d9c66b5598c",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 ```
 
@@ -1027,6 +1033,7 @@ swift.wasm_sdk(
     threads = True,
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "051c3cb2f7c0588e75c91b1490528e9f9d88df91c64dc084a7afc1cf9e539459",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 ```
 
@@ -1359,8 +1366,8 @@ easy to miss:
   whatever version isomer asks for: bumping isomer alone silently keeps the
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
-  release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 at 0.68, 4.4.0.isomer.2 since
-  0.71). The
+  release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 at 0.68, 4.4.0.isomer.2 at
+  0.71, 4.4.0.isomer.4 since 0.72). The
   same goes for an override of one of rules_swift's own dependencies: an
   override below what the build asks for (bazel_features 1.54.0 for
   rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in

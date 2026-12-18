@@ -30,22 +30,30 @@ alias(
 )
 
 # Isomer's frameworks as the Swift toolchain supplies them: what an
-# application's Android Swift toolchain names as its implicit dependencies,
+# application's Android and web Swift toolchains name as their implicit
+# dependencies,
 #
 #     swift.android_sdk(
 #         url = …,
 #         sha256 = …,
 #         implicit_deps = ["@isomer//:implicit_frameworks"],
 #     )
+#     swift.wasm_sdk(
+#         url = …,
+#         sha256 = …,
+#         implicit_deps = ["@isomer//:implicit_frameworks"],
+#     )
 #
 # so that a library that imports SwiftUI (or PhotosUI, CoreTransferable,
-# UniformTypeIdentifiers, ImageIO) builds for Android with no dependency
-# named, as it does against Apple's SDK (docs/hermetic_toolchains.md,
-# "Isomer's frameworks without a dependency"). None on other platforms yet.
+# UniformTypeIdentifiers, ImageIO) builds for Android and the web with no
+# dependency named, as it does against Apple's SDK
+# (docs/hermetic_toolchains.md, "Isomer's frameworks without a dependency").
+# None on other platforms yet.
 alias(
     name = "implicit_frameworks",
     actual = select({
         "@platforms//os:android": "//frameworks/implicit:android",
+        "@platforms//os:wasi": "//frameworks/implicit:wasm",
         "//conditions:default": "//frameworks/implicit:none",
     }),
     visibility = ["//visibility:public"],

@@ -2,18 +2,19 @@
 dependencies (docs/hermetic_toolchains.md, "Isomer's frameworks without a
 dependency").
 
-The Android Swift toolchain an application registers names
-`@isomer//:implicit_frameworks` as its `implicit_deps` (rules_swift's
-`swift.android_sdk(implicit_deps = …)`), so every Swift library built for
-Android sees SwiftUI and the frameworks beside it as it sees Foundation: the
-way Apple's SDK supplies them, with no dependency named.
+The Android and web Swift toolchains an application registers name
+`@isomer//:implicit_frameworks` as their `implicit_deps` (rules_swift's
+`swift.android_sdk(implicit_deps = …)` and `swift.wasm_sdk(implicit_deps =
+…)`), so every Swift library built for Android or the web sees SwiftUI and
+the frameworks beside it as it sees Foundation: the way Apple's SDK supplies
+them, with no dependency named.
 
 Isomer's frameworks are Swift libraries built with that toolchain, so they
 can't depend on it in the configuration they supply it in: SwiftUI's
 toolchain would then depend on SwiftUI. They are reached through
-`one_configuration` (foundation/defs.bzl), which on Android builds them with
-rules_swift's `swift.no_toolchain_implicit_deps` feature on for the whole
-configuration (`//frameworks/implicit:building`); there the toolchain's
+`one_configuration` (foundation/defs.bzl), which on Android and the web
+builds them with rules_swift's `swift.no_toolchain_implicit_deps` feature on
+for the whole configuration (`//frameworks/implicit:building`); there the toolchain's
 implicit frameworks are none, so the toolchain built for them carries none.
 The application's own references to them (`@isomer//:swift_ui`) go through the
 same `one_configuration`, so the explicit and implicit dependencies are one

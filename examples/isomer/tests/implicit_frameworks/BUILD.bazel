@@ -1,14 +1,15 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@isomer//tools/platforms:transition.bzl", "transition_binary")
+load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
 load("@isomer_android//:defs.bzl", "isomer_android_app")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
-# Isomer's frameworks supplied by the Android Swift toolchain
-# (`swift.android_sdk(implicit_deps = ["@isomer//:implicit_frameworks"])` in
-# MODULE.bazel; docs/hermetic_toolchains.md, "Isomer's frameworks without a
-# dependency"): a third-party library that imports Foundation and SwiftUI and
-# names no dependency for them builds for Android, as it does against
-# Apple's SDK.
+# Isomer's frameworks supplied by the Android and web Swift toolchains
+# (`swift.android_sdk(implicit_deps = ["@isomer//:implicit_frameworks"])` and
+# `swift.wasm_sdk(…)` in MODULE.bazel; docs/hermetic_toolchains.md,
+# "Isomer's frameworks without a dependency"): a third-party library that
+# imports Foundation and SwiftUI and names no dependency for them builds for
+# Android and the web, as it does against Apple's SDK.
 swift_library(
     name = "third_party",
     srcs = ["third_party/Greeting.swift"],
@@ -20,6 +21,12 @@ transition_binary(
     name = "third_party_android",
     binary = ":third_party",
     platform = "@isomer//tools/platforms:android_arm64",
+)
+
+transition_binary(
+    name = "third_party_wasm",
+    binary = ":third_party",
+    platform = "@isomer//tools/platforms:wasm32",
 )
 
 # Foundation and SwiftUI named explicitly too, beside the implicit ones (and
@@ -42,8 +49,15 @@ transition_binary(
     platform = "@isomer//tools/platforms:android_arm64",
 )
 
-# An Android app showing the third-party library's view: its own code names
-# Isomer's SwiftUI, as every app does, and links the one build of it.
+transition_binary(
+    name = "both_wasm",
+    binary = ":both",
+    platform = "@isomer//tools/platforms:wasm32",
+)
+
+# An app showing the third-party library's view, on Android and the web: its
+# own code names Isomer's SwiftUI, as every app does, and links the one build
+# of it.
 swift_library(
     name = "app_swift",
     srcs = ["App.swift"],
@@ -54,8 +68,10 @@ swift_library(
     deps = [
         ":third_party",
         "@isomer//:swift_ui",
-        "@isomer//android/libraries/swift_ui",
-    ],
+    ] + select({
+        "@platforms//os:android": ["@isomer//android/libraries/swift_ui"],
+        "//conditions:default": [],
+    }),
 )
 
 isomer_android_app(
@@ -65,11 +81,20 @@ isomer_android_app(
     tags = ["manual"],
 )
 
+isomer_web_app(
+    name = "implicit_frameworks_web_application",
+    index = "index.html",
+    swift_library = ":app_swift",
+)
+
 build_test(
     name = "implicit_frameworks_test",
     targets = [
         ":third_party_android",
+        ":third_party_wasm",
         ":both_android",
+        ":both_wasm",
         ":implicit_frameworks_android_application_apk",
+        ":implicit_frameworks_web_application_site",
     ],
 )

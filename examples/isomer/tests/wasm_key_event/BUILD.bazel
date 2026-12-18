@@ -8,6 +8,11 @@ load("@rules_swift//swift:swift_test.bzl", "swift_test")
 # does, on WasmKit wherever it runs natively (the Mac and Linux: CI's
 # container).
 
+# Built against the slim SwiftUI of hot reloading (@isomer//wasm/libraries/hot_swift_ui),
+# not the toolchain's implicit one (docs/hermetic_toolchains.md, "Isomer's
+# frameworks without a dependency").
+package(features = ["swift.no_toolchain_implicit_deps"])
+
 swift_library(
     name = "key_press_lib",
     srcs = ["KeyPressApp.swift"],
