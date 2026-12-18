@@ -80,9 +80,11 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    the command stream on OpenGL ES 3.1: pipelines and state, the Y flip and
    scissor origin, MSAA resolve, fences for `waitUntilCompleted`, and a lost
    EGL context restored. `Metal` builds for Android and Linux, and the Metal
-   checks pass there. A GPU whose vertex shaders can't read storage buffers
-   (OpenGL ES 3.1 allows none) gets them as uniform blocks where their layout
-   allows, and says so where it doesn't.
+   checks pass there. A GPU whose vertex or fragment shaders can't read
+   storage buffers (OpenGL ES 3.1 allows none) doesn't make a pipeline whose
+   functions read buffers, and says so, and its device claims no GPU family
+   (docs/parity/Metal.md, "Capabilities"). Uniform blocks in their place,
+   where the layout allows, are not done.
 3. **Android and Linux on Metal.** SwiftGPU's Metal device, already the
    web's and Apple's, runs over Isomer's Metal on OpenGL ES 3.1
    (`//swift_gpu/gles`, `MetalWindowSurface`), and the Linux host and
@@ -112,8 +114,10 @@ Done beside the phases: a Metal surface for code that isn't SwiftUI
 `IsomerMetalSurfaceView` on Android, #467) and metal-cpp's API over
 Isomer's Metal (docs/metal_cpp.md), whose gaps (pixel formats, compressed
 textures, argument buffers, heaps, fences and events among them) come
-next. After those, as they are needed: capability tiers by backend
-(`supportsFamily`), backends called directly rather than through the
+next. Capability tiers by backend are done: a device's `supportsFamily`,
+sample counts and limits are its backend's, and docs/parity/Metal.md lists
+each backend's gaps and how it differs from Apple's Metal. After those, as
+they are needed: backends called directly rather than through the
 stream where a benchmark shows it matters, rendering in a Worker through
 `OffscreenCanvas`, and GPU diagnostics.
 

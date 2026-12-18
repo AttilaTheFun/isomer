@@ -21,6 +21,10 @@ there when the type is.
 expression on `Type.member(labels:)`, each excluded or not yet, with why and
 the intent (planned, maybe, not planned); `newer` puts what Apple's SDK
 introduced in a given iOS version or later into a group of its own;
-`deviations` lists what is implemented differently. A missing declaration no
+`deviations` lists what is implemented differently; `semantics` states, for a
+module with several backends (Metal), each difference per backend (`intro`
+paragraphs, `backends` in the order shown, `items` each a `title` and a text
+per backend); `sections` are sections of their own (a title and markdown
+lines, such as Metal's capabilities table). A missing declaration no
 group claims is reported as not yet classified: add a group, or the
 declaration.

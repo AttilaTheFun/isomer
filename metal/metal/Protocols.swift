@@ -354,8 +354,8 @@ extension MTLTexture {
     }
 }
 
-// The level-of-detail clamps are not applied: a WebGPU sampler's clamps are
-// its own (MTLSamplerDescriptor's lodMinClamp and lodMaxClamp).
+// The level-of-detail clamps are not applied: a sampler's clamps are its
+// descriptor's (lodMinClamp and lodMaxClamp), on WebGPU and OpenGL ES alike.
 extension MTLRenderCommandEncoder {
     public func setVertexSamplerState(_ sampler: (any MTLSamplerState)?, lodMinClamp: Float, lodMaxClamp: Float, index: Int) {
         setVertexSamplerState(sampler, index: index)
@@ -373,7 +373,8 @@ extension MTLRenderCommandEncoder {
         setFragmentSamplerStates(samplers, range: range)
     }
 
-    /// WebGPU has one viewport and one scissor rectangle: the first.
+    /// WebGPU and OpenGL ES 3.1 have one viewport and one scissor
+    /// rectangle: the first.
     public func setViewports(_ viewports: [MTLViewport]) {
         if let first = viewports.first { setViewport(first) }
     }
