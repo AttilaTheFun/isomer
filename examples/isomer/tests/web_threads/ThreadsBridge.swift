@@ -41,6 +41,19 @@ private func threadMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRa
     return nil
 }
 
+/// A thread started detached: nothing on the page's thread joins it (a join,
+/// or `pthread_detach` of a thread that has already ended, which joins it,
+/// would wait there, and a page's thread can't).
+func startDetached(_ body: @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?,
+                   _ argument: UnsafeMutableRawPointer?) -> Bool {
+    var attributes = pthread_attr_t()
+    pthread_attr_init(&attributes)
+    defer { pthread_attr_destroy(&attributes) }
+    pthread_attr_setdetachstate(&attributes, Int32(PTHREAD_CREATE_DETACHED))
+    var thread: pthread_t? = nil
+    return pthread_create(&thread, &attributes, body, argument) == 0
+}
+
 /// Starts `count` detached threads, each summing its own range; answers how
 /// many started.
 @ExportedFunction
@@ -48,13 +61,11 @@ public func startThreads(_ count: Int, _ iterations: Int) -> Int {
     work = Work(iterations: iterations)
     var started = 0
     for index in 0..<count {
-        var thread: pthread_t? = nil
         let job = Unmanaged.passRetained(Job(index: index, work: work)).toOpaque()
-        guard pthread_create(&thread, nil, threadMain, job) == 0, let thread else {
+        guard startDetached(threadMain, job) else {
             Unmanaged<Job>.fromOpaque(job).release()
             continue
         }
-        pthread_detach(thread)
         started += 1
     }
     return started
@@ -105,7 +116,7 @@ public func parallelSum(_ tasks: Int) async -> Int {
 // Contention on the page's thread: threads that allocate (malloc's lock)
 // while the page's thread allocates too.
 
-nonisolated(unsafe) let allocating = Atomic<Int>(0)
+let allocating = Atomic<Int>(0)
 
 private func allocatorMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     var kept: [[Int]] = []
@@ -121,10 +132,7 @@ private func allocatorMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutabl
 public func startAllocators(_ count: Int) -> Int {
     allocating.store(1, ordering: .relaxed)
     var started = 0
-    for _ in 0..<count {
-        var thread: pthread_t? = nil
-        guard pthread_create(&thread, nil, allocatorMain, nil) == 0, let thread else { continue }
-        pthread_detach(thread)
+    for _ in 0..<count where startDetached(allocatorMain, nil) {
         started += 1
     }
     return started
