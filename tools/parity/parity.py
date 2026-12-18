@@ -70,7 +70,7 @@ MODULES = [
         "sources": ["metal/metal"],
         "apple": [("Metal", None)],
         "isomer": ["Metal"],
-        "isomer_where": "`metal/metal` (module `Metal`) over `metal/isomer_metal` (IsomerMetal: the shader translator and the backend interface), with WebGPU in a browser (`metal/web`, `metal/runtime`)",
+        "isomer_where": "`metal/metal` (module `Metal`) over `metal/isomer_metal` (IsomerMetal: the shader translator and the backend interface), with WebGPU in a browser (`metal/web`, `metal/runtime`) and OpenGL ES 3.1 on Android and Linux (`metal/gles`)",
     },
     {
         "name": "CoreTransferable",
@@ -959,11 +959,32 @@ def write_report(spec, sdk_version, implemented, missing, set_aside, additions, 
     for reason, count in sorted(set_aside.items()):
         lines.append("| Not counted: %s | %d |" % (reason, count))
     lines.append("")
-    if reasons.get("deviations"):
+    if reasons.get("deviations") or reasons.get("semantics"):
         lines.append("## Implemented differently")
         lines.append("")
-        for deviation in reasons["deviations"]:
+        for deviation in reasons.get("deviations", []):
             lines.append("- " + deviation)
+        if reasons.get("deviations"):
+            lines.append("")
+        # What differs by backend: a paragraph, then each semantic with a
+        # bullet for each backend it differs on.
+        semantics = reasons.get("semantics")
+        if semantics:
+            for paragraph in semantics.get("intro", []):
+                lines.append(paragraph)
+                lines.append("")
+            for semantic in semantics.get("items", []):
+                lines.append("### " + semantic["title"])
+                lines.append("")
+                for backend in semantics.get("backends", []):
+                    if backend in semantic:
+                        lines.append("- **%s:** %s" % (backend, semantic[backend]))
+                lines.append("")
+    # A section of the reasons' own (a table, say), written as given.
+    for section in reasons.get("sections", []):
+        lines.append("## " + section["title"])
+        lines.append("")
+        lines.extend(section["lines"])
         lines.append("")
     for status, title in (("excluded", "Excluded"), ("not yet", "Not yet")):
         chosen = [(g, m) for g, _, m in groups if g["status"] == status and m]

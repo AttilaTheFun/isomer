@@ -254,7 +254,7 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
 
     /// Common 1 where vertex and fragment functions may read 8 buffers each
     /// (WebGPU always; an OpenGL ES 3.1 GPU whose limits allow it), and no
-    /// other family. Common 2 (Apple's Apple 3 since iOS 27) has tessellation,
+    /// other family. Common 2 (renamed `.apple3` in iOS 27's SDK) has tessellation,
     /// depth resolves, indirect draws and arrays of textures, which no
     /// backend has, and base vertex and instance, which OpenGL ES 3.1 lacks;
     /// the Apple and Mac families are Apple's GPUs' (docs/parity/Metal.md,
