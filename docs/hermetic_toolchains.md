@@ -453,7 +453,8 @@ symbols; one that imports it and uses nothing of it (code behind
 declare: a browser asks the user when a page first asks for the location or
 the microphone, so `@isomer//:swift_ui` links both into every web app
 (CoreLocation over the browser's Geolocation; AVFoundation with no
-microphone yet, as on Linux and Windows). `isomer_android_framework_use_test`
+microphone yet, as on Linux and Windows): about 90 KB of an optimized app's
+wasm, 0.4% of the Storybook's. `isomer_android_framework_use_test`
 checks what an app with given attributes would stop on
 (`examples/isomer/tests/implicit_frameworks`).
 
