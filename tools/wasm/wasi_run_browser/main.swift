@@ -3,7 +3,8 @@
 // that runs its check under one runs it under the other:
 //
 //   wasi_run_browser [--map-dir=/tmp::<dir>] [--env=NAME=VALUE]…
-//                    [--stack-size=<bytes>] [--chrome=<path>] <module.wasm> [args…]
+//                    [--stack-size=<bytes>] [--chrome=<path>] [--no-isolation]
+//                    <module.wasm> [args…]
 //
 // The module runs in a page's worker (worker.js) over the web's own WASI
 // file system (runtime/file_system.js): HOME laid out as an iOS container,
@@ -14,6 +15,14 @@
 // code is this process's, 1 when it traps. Chrome is --chrome, else CHROME in
 // the environment, else the one this binary was built with (Chrome for
 // Testing on Linux; the Mac's own Chrome there).
+//
+// A threaded command (wasm32-unknown-wasip1-threads: a shared memory and
+// wasi.thread-spawn) runs on Web Worker threads (swift_ffi_runtime.js's
+// `wasiThreads`, as a threaded reactor does on a page), its `_start` in a
+// worker of its own, which may block. The page is served cross-origin
+// isolated (COOP same-origin, COEP credentialless), which a shared memory
+// needs; `--no-isolation` serves it without, where a threaded command fails
+// at once, saying so (what a page served so does).
 import BazelRunfiles
 import BrowserDriving
 import Foundation
@@ -28,6 +37,7 @@ signal(SIGPIPE, SIG_IGN)
 
 var environment: [String: String] = [:]
 var chromePath = ProcessInfo.processInfo.environment["CHROME"] ?? ""
+var isolated = true
 var arguments = Array(CommandLine.arguments.dropFirst())[...]
 while let argument = arguments.first, argument.hasPrefix("--") {
     arguments.removeFirst()
@@ -44,6 +54,8 @@ while let argument = arguments.first, argument.hasPrefix("--") {
         continue
     } else if argument.hasPrefix("--chrome=") {
         chromePath = String(argument.dropFirst("--chrome=".count))
+    } else if argument == "--no-isolation" {
+        isolated = false
     } else if argument == "--" {
         break
     } else {
@@ -74,6 +86,9 @@ do {
     try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
     for (name, path) in [("index.html", "isomer/tools/wasm/wasi_run_browser/index.html"),
                          ("worker.js", "isomer/tools/wasm/wasi_run_browser/worker.js"),
+                         ("command.js", "isomer/tools/wasm/wasi_run_browser/command.js"),
+                         ("swift_ffi_runtime.js", "isomer/swift_ffi/runtime/js/swift_ffi_runtime.js"),
+                         ("swift_ffi_thread.js", "isomer/swift_ffi/runtime/js/swift_ffi_thread.js"),
                          ("file_system.js", "isomer/wasm/libraries/swift_ui/runtime/file_system.js")] {
         try FileManager.default.copyItem(at: runfile(path), to: site.appendingPathComponent(name))
     }
@@ -85,7 +100,7 @@ do {
     fail("couldn't lay out the page: \(error)")
 }
 
-let server = SiteServer(root: site)
+let server = SiteServer(root: site, headers: isolated ? SiteServer.crossOriginIsolation() : [])
 server.start()
 let profile = FileManager.default.temporaryDirectory.appendingPathComponent("wasi-run-browser-profile-\(getpid())").path
 try? FileManager.default.createDirectory(atPath: profile, withIntermediateDirectories: true)

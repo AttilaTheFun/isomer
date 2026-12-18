@@ -12,8 +12,11 @@ swift_binary(
     srcs = ["main.swift"],
     data = [
         ":chrome_path",
+        "command.js",
         "index.html",
         "worker.js",
+        "//swift_ffi/runtime/js:swift_ffi_runtime.js",
+        "//swift_ffi/runtime/js:swift_ffi_thread.js",
         "//wasm/libraries/swift_ui:runtime/file_system.js",
     ] + select({
         ":linux_arm64": [

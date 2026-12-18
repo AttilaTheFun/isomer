@@ -2,11 +2,17 @@
 // in the default browser (pass --no-open not to, e.g. for CI): the
 // `bazel run` of a web app (defs.bzl's web_server).
 //
-//     serve <site rootpath> [<port> [<query>]] [--no-open]
+//     serve <site rootpath> [<port> [<query>]] [--no-open] [--no-isolation]
+//                           [--embedder-policy=require-corp]
 //
 // `query` is added to the opened URL ("renderer=dom" picks the DOM
 // renderer's binding; docs/renderer_layers.md). It was serve.py until 0.54:
 // Swift, so a consumer's web app needs no Python to `bazel run`.
+//
+// The site is served cross-origin isolated (Cross-Origin-Opener-Policy:
+// same-origin, Cross-Origin-Embedder-Policy: credentialless, or the policy
+// `--embedder-policy=` names), as a threaded reactor's shared memory needs
+// (docs/web_threads.md); `--no-isolation` serves it without those headers.
 import BrowserDriving
 import Foundation
 #if canImport(Glibc)
@@ -21,7 +27,10 @@ signal(SIGPIPE, SIG_IGN)
 
 let flags = CommandLine.arguments.dropFirst()
 let openBrowser = !flags.contains("--no-open")
-let arguments = flags.filter { $0 != "--no-open" }
+let isolated = !flags.contains("--no-isolation")
+let embedderPolicy = flags.last { $0.hasPrefix("--embedder-policy=") }
+    .map { String($0.dropFirst("--embedder-policy=".count)) } ?? "credentialless"
+let arguments = flags.filter { !$0.hasPrefix("--") }
 guard let siteRootpath = arguments.first else { fail("usage: serve <site rootpath> [<port> [<query>]] [--no-open]") }
 let portArgument = arguments.dropFirst().first ?? "8080"
 guard let port = UInt16(portArgument) else { fail("not a port: \(portArgument)") }
@@ -43,11 +52,13 @@ guard let directory else {
     fail("site directory not found; tried:\n  " + candidates.joined(separator: "\n  "))
 }
 
-let server = SiteServer(root: URL(fileURLWithPath: directory).resolvingSymlinksInPath(), port: port)
+let server = SiteServer(
+    root: URL(fileURLWithPath: directory).resolvingSymlinksInPath(), port: port,
+    headers: isolated ? SiteServer.crossOriginIsolation(embedder: embedderPolicy) : [])
 server.start()
 let url = "http://127.0.0.1:\(server.port)/\(query)"
 print("Serving \(siteRootpath)")
-print("  -> \(url)  (Ctrl-C to stop)")
+print("  -> \(url)  (Ctrl-C to stop)\(isolated ? ", cross-origin isolated (COEP \(embedderPolicy))" : "")")
 fflush(stdout)
 
 if openBrowser {
