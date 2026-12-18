@@ -138,18 +138,28 @@ the headers.
 
 Isomer's host never waits on the page's thread, but guest code running
 there (an export the page calls, a main-actor job) takes the locks wasi-libc
-and Swift's runtime take: malloc's, the runtime's metadata caches', the
-Concurrency pool's queue. Uncontended, a lock takes no wait. Contended, musl's
-lock spins a little and then waits with `memory.atomic.wait32`, which on a
-page's thread throws (Chrome: "Atomics.wait cannot be called in this
-context"), ending that call as a trap would. How often that happens depends
-on how much the page's thread allocates while threads do;
-examples/isomer/tests/web_threads's page notes what it saw.
+and Swift's runtime take: malloc's, the runtime's metadata caches', a
+mutex of the app's. Uncontended, a lock takes no wait. Contended, musl's
+lock spins a little, then waits with `memory.atomic.wait32` (every futex
+wait goes through wasi-libc's `__wasilibc_futex_wait`), which on a page's
+thread throws (Chrome: "RuntimeError: Atomics.wait cannot be called in this
+context"), ending that call as a trap would. The test page met it in
+`pthread_detach` of a thread that had already ended (which joins it): its
+threads are started detached instead.
 
-What removes it is a change to the threads SDK's wasi-libc (its futex wait
-spinning, rather than waiting, on a thread the host marks as unable to
-block; Emscripten's libc does the same on a page's thread): an open item
-(docs/open_items.md).
+So, for now, on the page's thread:
+
+- start threads detached (`pthread_attr_setdetachstate`), never join one;
+- don't wait for another thread (a semaphore, a condition, `Thread.sleep`);
+- keep locks shared with threads short.
+
+What removes the rest is the threads SDK's: wasi-libc's futex wait
+returning at once (a spurious wake, which its callers retry, so they spin)
+on a thread marked unable to block, as Emscripten's libc spins on a page's
+thread. The host is ready for it: when a module exports
+`__wasilibc_thread_cannot_block`, swift_ffi's `load()` calls it on the
+page's thread before `_initialize`. Until a threads SDK has it, the module
+has no such export and nothing changes.
 
 ## Testing
 
