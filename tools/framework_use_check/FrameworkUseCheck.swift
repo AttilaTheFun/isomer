@@ -110,7 +110,6 @@ struct FrameworkUseCheck: ParsableCommand {
             guard used == Set(expect) else {
                 throw CheckError("expected the check to stop on \(expect.sorted().joined(separator: ", ")), but \(used.isEmpty ? "nothing is used" : "used: \(used.sorted().joined(separator: ", "))")")
             }
-            print(message, terminator: "")
             try Data(message.utf8).write(to: URL(fileURLWithPath: output))
             return
         }
