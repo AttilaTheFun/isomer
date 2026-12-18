@@ -2,6 +2,10 @@
 
 #include <cstdio>
 #include <string>
+#if defined(_REENTRANT)
+#include <atomic>
+#include <thread>
+#endif
 
 // The generated header, by its path in the workspace (rules_swift writes it
 // beside the BUILD file: generated_header_name).
@@ -41,9 +45,10 @@ int run() {
     same.increment(3);
     expect(counter.getValue() == 5, "Counter shared by two copies");
 
-    // An enum without payloads: a case, a switch, a property.
+    // An enum: a case, a switch, a Bool property (isLeading(), not
+    // getIsLeading()).
     auto corner = Geometry::Corner::topTrailing();
-    expect(!corner.getIsLeading(), "Corner.isLeading");
+    expect(!corner.isLeading(), "Corner.isLeading");
     bool matched = false;
     switch (corner) {
     case Geometry::Corner::topTrailing:
@@ -54,8 +59,12 @@ int run() {
     }
     expect(matched, "switch over Corner");
 
-    // Swift's String in and out (swift::String, from a C string; to a
-    // std::string through its description's UTF-8).
+    // An enum with payloads: made with a case's payload, read back.
+    auto outline = Geometry::Outline::square(2.5);
+    expect(outline.isSquare() && outline.getSquare() == 2.5 && outline.getPerimeter() == 10.0, "Outline.square");
+
+    // Swift's String in and out: swift::String from a C string, to a
+    // std::string by its conversion operator.
     swift::String name("wasm");
     swift::String hello = Geometry::greeting(name);
     expect((std::string)hello == "Hello, wasm", "greeting(name:)");
@@ -68,6 +77,21 @@ int run() {
     expect(Geometry::sum(values) == 6, "sum([Int])");
     expect(Geometry::maybeHalf(4).isSome() && Geometry::maybeHalf(4).getUnsafelyUnwrapped() == 2, "maybeHalf(4)");
     expect(!Geometry::maybeHalf(3).isSome(), "maybeHalf(3)");
+
+#if defined(_REENTRANT)
+    // The threads SDK: Swift called from two C++ threads at once, one
+    // class instance shared between them.
+    std::atomic<long> total{0};
+    std::thread first([&] {
+        for (int i = 0; i < 1000; i++) total += Geometry::area(2, 3);
+    });
+    std::thread second([&] {
+        for (int i = 0; i < 1000; i++) total += Geometry::area(4, 5);
+    });
+    first.join();
+    second.join();
+    expect(total == 26000, "Swift from two C++ threads");
+#endif
 
     return failures;
 }

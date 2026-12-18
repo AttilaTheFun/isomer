@@ -40,6 +40,18 @@ public enum Corner {
     }
 }
 
+public enum Outline {
+    case circle(radius: Double)
+    case square(side: Double)
+
+    public var perimeter: Double {
+        switch self {
+        case .circle(let radius): 2 * 3 * radius
+        case .square(let side): 4 * side
+        }
+    }
+}
+
 public func greeting(name: String) -> String {
     "Hello, \(name)"
 }
@@ -52,12 +64,25 @@ public func maybeHalf(_ value: Int) -> Int? {
     value.isMultiple(of: 2) ? value / 2 : nil
 }
 
-// Not in the header (C++ can't call them): a closure parameter and an
-// async function.
+// Left out of the header (C++ can't call them; the header says nothing of
+// the first three): a closure parameter, an async function, a throwing
+// one, and a main-actor-isolated one ("actor-isolated global function
+// 'onMain()' can not be exposed to C++").
 public func apply(_ value: Int, _ transform: (Int) -> Int) -> Int {
     transform(value)
 }
 
 public func later() async -> Int {
+    1
+}
+
+public struct Odd: Error {}
+
+public func checkedHalf(_ value: Int) throws -> Int {
+    guard value.isMultiple(of: 2) else { throw Odd() }
+    return value / 2
+}
+
+@MainActor public func onMain() -> Int {
     1
 }
