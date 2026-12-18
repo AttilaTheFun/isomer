@@ -512,7 +512,8 @@ extension Generator {
             runtimeImports += ["SwiftError"]
         }
         if features.hasAsync {
-            runtimeImports += ["nextCallId", "pendingCalls"]
+            // An async result arrives as a blob, whatever its type.
+            runtimeImports += ["nextCallId", "pendingCalls", "Types", "decodeWith", "SwiftError", "BlobReader", "readHandleBits"]
         }
         if features.needsBlobs {
             runtimeImports += ["BlobReader", "BlobWriter", "Tags", "Types", "decodeWith", "encodeWith"]
@@ -905,7 +906,8 @@ extension Generator {
         let used = runtimeImports.filter { name in
             out.range(of: "\\b\(name)\\b", options: .regularExpression) != nil
         }
-        let importList = used.sorted()
+        // Each once: features ask for some of the same names.
+        let importList = Set(used).sorted()
             .map { "  \($0)," }
             .joined(separator: "\n")
         return jsHeader(moduleName: moduleName, declarations: false) + """

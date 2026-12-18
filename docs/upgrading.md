@@ -358,3 +358,21 @@ own changes, and this page gathers them.
   package that is reached by name (from Swift through JNI, by reflection)
   needs keep rules of its own (README, "Android release size");
   `minify = False` keeps the old build.
+- **Threads in the browser** (docs/web_threads.md). A reactor built for
+  `wasm32-wasip1-threads` now loads on the web: `load()` (and so boot.js)
+  runs its threads on Web Workers. Its page must be served cross-origin
+  isolated (`Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Embedder-Policy: require-corp` or `credentialless`); on any
+  other, `load()` throws, saying so, where before it failed with "the
+  reactor imports env, wasi". `js_swift_wasm_library` stages
+  `swift_ffi_thread.js` beside `swift_ffi_runtime.js`: a site that copies
+  the bridge's files by name copies it too (the `:<name>` filegroup has it).
+- **`bazel run` of a web app serves it cross-origin isolated** (COEP
+  `credentialless`). A page that frames another origin's page, or loads
+  another origin's scripts or fonts with credentials, may be refused there:
+  `bazel run //your:app -- --no-isolation` serves it as before, or
+  `--embedder-policy=require-corp`. On such a page a `WebView` of another
+  origin is a `credentialless` iframe.
+- **`wasi_run_browser` serves its page cross-origin isolated** and runs a
+  threaded WASI command (a shared memory) on Web Workers; a test that ran
+  one under `//tools/wasm/wasi_run` (WasmKit) can move to it.
