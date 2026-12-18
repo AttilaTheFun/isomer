@@ -320,6 +320,20 @@ own changes, and this page gathers them.
 
 ## From 0.70 to 0.71
 
+- **rules_swift is 4.4.0.isomer.2** (4.4.0.isomer.1 and a fourth patch: a
+  toolchain's `implicit_deps` off Apple). A root that mirrors Isomer's
+  patched modules mirrors the new one.
+- **Isomer's frameworks without a dependency, on Android** (opt in): add
+  `implicit_deps = ["@isomer//:implicit_frameworks"]` to your
+  `swift.android_sdk`, and a library that imports SwiftUI (or PhotosUI,
+  CoreTransferable, UniformTypeIdentifiers, ImageIO) builds for Android with
+  no dependency on Isomer named, as against Apple's SDK
+  (docs/hermetic_toolchains.md, "Isomer's frameworks without a
+  dependency"). A third-party library's patch that adds `@isomer//:swift_ui`
+  (or a label flag set to it) on Isomer's platforms, and a wrapper of
+  rules_swift's rules that adds Isomer's frameworks to every target, can go
+  for Android; they are still needed for the web until 0.72. Your own
+  targets that name `@isomer//:swift_ui` are unchanged.
 - **Isomer's Swift SDKs isomer-6.4.2.9:** move `swift.android_sdk` and every
   `swift.wasm_sdk` to their new URLs and sha256 (README, "Isomer's Swift
   SDKs").
