@@ -957,11 +957,15 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   thread that ran the constructors. WasmKit's WASI Threads is
   process-scoped: a threaded instance is kept for the life of the process
   (no teardown, no hot reload), and a trap on a guest thread ends the app.
-- **No ICU in the threads SDK** (the bundle is plain: swift.org's
-  lib_FoundationICU.a has no atomics, and none is built for the threads
-  triple): a threaded reactor is built without
-  FoundationInternationalization (visor_isomer's `threads_wasm_resource`). Visor formats its dates and numbers itself;
-  its screens match the ICU build's.
+- **ICU in the threads SDK: the -i18n threads bundle** (from
+  isomer-6.4.2.N, TODO: the release). The plain threads bundle has no ICU:
+  swift.org's lib_FoundationICU.a is built without threads (ICU's
+  platform.h turns its atomics off on WASI without `_REENTRANT`, so its
+  mutexes are empty functions) and none was built for the threads triple.
+  `…_wasm-threads-i18n` builds ICU for wasm32-unknown-wasip1-threads with
+  `-pthread` (std::mutex locks) and FoundationInternationalization over it.
+  Visor's threaded build (`threads_wasm_resource`) still formats its dates
+  and numbers itself; its screens match the ICU build's.
 - **Shared memory needs WasmKit's guard pages**: a 4 GiB reservation per
   memory and signal-trapped bounds checks, on macOS, Linux, iOS and
   (WasmKit 0.5.0's #527) 64-bit Android, whose reactors run on guard pages

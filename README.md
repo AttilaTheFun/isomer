@@ -1028,6 +1028,18 @@ swift.wasm_sdk(
 )
 ```
 
+A threaded reactor that formats dates, numbers or lists takes the -i18n
+threads SDK in its place (ICU built with threads, from isomer-6.4.2.N; TODO:
+the release):
+
+```starlark
+swift.wasm_sdk(
+    threads = True,
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.N/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
+    sha256 = "…",
+)
+```
+
 The SDKs move on their own cadence (isomer_hermetic_toolchains' releases,
 whose notes carry these lines); each is the Swift release isomer's toolchain
 is (6.4.2), which `swift.toolchain`'s `swift_version` must match.
