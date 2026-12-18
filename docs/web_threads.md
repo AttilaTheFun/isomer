@@ -14,8 +14,14 @@ actor's (swift_ffi's executor, 0.68), and in a command the threads
 runtime's default executor runs them all on the program's thread. Work
 meant for other threads goes to threads you start (pthreads, `Thread`) or to
 tasks that prefer a `TaskExecutor` over them
-(`Task(executorPreference: pool)`, `withTaskExecutorPreference`), as
-examples/isomer/tests/web_threads/ThreadsCheck.swift's `ThreadPool` does.
+(`Task(executorPreference: pool)`, `withTaskExecutorPreference`). Two
+caveats there, the threads SDK's runtime's and not the browser's (WasmKit
+does the same): a command whose async `main` awaits work on such a pool
+ends as soon as it awaits (its default executor's queue is empty, so the
+program exits), and a program's thread blocked waiting for a task group on
+such a pool (a condition signalled from the last task) hung in a quarter to
+a half of runs in a container (2026-12-18). The tests here run threads they
+start themselves.
 
 ## How it runs
 
@@ -165,8 +171,8 @@ has no such export and nothing changes.
 
 - examples' `//isomer/tests/web_threads:threads_command_test`: a threaded
   WASI command in headless Chrome (wasi_run_browser): POSIX threads joined, an
-  atomic and a mutex contended, a sleep on a thread, a task group on a task
-  executor over four threads.
+  atomic and a mutex contended, a sleep on a thread, twice (the second
+  round on the first round's workers).
 - `:threads_page_isolated_test`: a threaded reactor through swift_ffi's
   `load()` on a cross-origin isolated page: threads started from the page's
   thread (which polls), an `async` export, a second round of threads on the
