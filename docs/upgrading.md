@@ -354,6 +354,13 @@ own changes, and this page gathers them.
 
 ## From 0.71 to 0.72
 
+- **The WebAssembly threads SDK is isomer-6.4.2.10's:** move a
+  `swift.wasm_sdk(threads = True)` to its URL and sha256 (README). It fixes
+  a lost wakeup in Swift's `Mutex` on wasm threads (a thread could sleep on a
+  free mutex), and lets the page's own thread wait in a browser
+  (docs/web_threads.md). A threaded reactor that formats dates or numbers can
+  take the new -i18n threads bundle instead (`…_wasm-threads-i18n`). The
+  other bundles stay isomer-6.4.2.9's.
 - **`--config=android_release` shrinks the dex with R8.** An
   `isomer_android_app` without `minify` now follows
   `--@isomer//tools/android:minify`, which `android_release` turns on: the

@@ -154,3 +154,23 @@ public func allocateHere(_ iterations: Int) -> Int {
     }
     return total
 }
+
+// The page's thread waiting (threads SDK isomer-6.4.2.10's wasi-libc: on a
+// thread marked unable to block, which swift_ffi's `load()` marks, futex
+// waits poll rather than `memory.atomic.wait32`).
+
+private func sleeperMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    usleep(30_000)
+    return UnsafeMutableRawPointer(bitPattern: 42)
+}
+
+/// Starts a thread that sleeps 30 ms and joins it on the calling thread (the
+/// page's); answers what it returned (42), or -1.
+@ExportedFunction
+public func joinHere() -> Int {
+    var thread: pthread_t? = nil
+    guard pthread_create(&thread, nil, sleeperMain, nil) == 0, let thread else { return -1 }
+    var result: UnsafeMutableRawPointer? = nil
+    guard pthread_join(thread, &result) == 0 else { return -1 }
+    return Int(bitPattern: result)
+}

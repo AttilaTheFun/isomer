@@ -145,30 +145,20 @@ the headers.
 
 ## Waits on the page's thread
 
-Isomer's host never waits on the page's thread, but guest code running
-there (an export the page calls, a main-actor job) takes the locks wasi-libc
-and Swift's runtime take: malloc's, the runtime's metadata caches', a
-mutex of the app's. Uncontended, a lock takes no wait. Contended, musl's
-lock spins a little, then waits with `memory.atomic.wait32` (every futex
-wait goes through wasi-libc's `__wasilibc_futex_wait`), which on a page's
-thread throws (Chrome: "RuntimeError: Atomics.wait cannot be called in this
-context"), ending that call as a trap would. The test page met it in
-`pthread_detach` of a thread that had already ended (which joins it): its
-threads are started detached instead.
+A browser refuses `memory.atomic.wait32` on a page's thread, and every lock
+or wait in guest code there (malloc's, Swift's runtime's, a `Mutex`, a
+`pthread_join`) may need one when another thread holds what it waits for.
+From isomer-6.4.2.10 the threads SDKs' wasi-libc exports
+`__wasilibc_thread_cannot_block`, which turns on wasi-libc's busy-wait mode
+for the calling thread (its futex waits poll, timeouts kept; Synchronization's
+`Mutex` reads the same flag), and swift_ffi's `load()` calls it on the page's
+thread before `_initialize`. So the page's thread may join a thread or take a
+contended lock: it spins until it gets it, holding the page up meanwhile, so
+keep such waits short. Threads in workers wait as before.
 
-So, for now, on the page's thread:
-
-- start threads detached (`pthread_attr_setdetachstate`), never join one;
-- don't wait for another thread (a semaphore, a condition, `Thread.sleep`);
-- keep locks shared with threads short.
-
-What removes the rest is the threads SDK's: wasi-libc's futex wait
-returning at once (a spurious wake, which its callers retry, so they spin)
-on a thread marked unable to block, as Emscripten's libc spins on a page's
-thread. The host is ready for it: when a module exports
-`__wasilibc_thread_cannot_block`, swift_ffi's `load()` calls it on the
-page's thread before `_initialize`. Until a threads SDK has it, the module
-has no such export and nothing changes.
+With an older threads SDK (no such export) a wait there throws ("RuntimeError:
+Atomics.wait cannot be called in this context"): start threads detached and
+never wait on the page's thread.
 
 ## Testing
 

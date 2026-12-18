@@ -359,9 +359,27 @@ isomer-6.4.2.5, emulated signals
 (`_WASI_EMULATED_SIGNAL`, `-lwasi-emulated-signal`) and the C++ standard
 library's Swift overlay (`import CxxStdlib`: `String` to `std.string` and
 back). It runs on an engine with WASI Threads and exception handling
-(WasmKit's, `WasmKitRuntime` with threads). The threads SDK is plain (no
-ICU): a reactor that formats dates or numbers needs an i18n threads SDK,
-which isn't built yet.
+(WasmKit's, `WasmKitRuntime` with threads, or a browser's Web Workers,
+docs/web_threads.md). The threads SDK is plain (no ICU); a reactor that
+formats dates or numbers takes the -i18n threads SDK instead, from
+isomer-6.4.2.10,
+`swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz`: the same
+bundle with FoundationInternationalization in both targets' Foundation, and
+for the threads target an ICU built for it with threads (std::mutex in ICU's
+locks; swift.org's `lib_FoundationICU.a` is built without threads, its
+locks empty, and has no build for that triple). Register it in place of the
+plain threads SDK (`threads = True` takes one):
+
+```starlark
+swift.wasm_sdk(
+    threads = True,
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
+    sha256 = "b760eb8c7a852900642d859fa2839edc85de4a200daf106c3e05630cb75c2e62",
+)
+```
+
+`isomer_web_app(icu_locales = [...])` trims its ICU data as the -i18n wasm
+SDK's.
 
 After changing an SDK's URL (or upgrading Isomer or rules_swift), a build
 that kept its output base may report a module "defined in both" (`module
