@@ -118,12 +118,24 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
 
     var name: String { backend.name }
     var registryID: UInt64 { 1 }
-    // WebGPU's default limits.
-    var maxThreadsPerThreadgroup: MTLSize { MTLSize(width: 256, height: 256, depth: 64) }
-    var maxBufferLength: Int { 256 << 20 }
-    var maxThreadgroupMemoryLength: Int { 16 << 10 }
+    // The backend's limits: WebGPU's defaults, or what the OpenGL ES GPU
+    // reports (MetalCapabilities).
+    var capabilities: MetalCapabilities { backend.capabilities }
+    var maxThreadsPerThreadgroup: MTLSize {
+        MTLSize(
+            width: capabilities.maxThreadgroupWidth, height: capabilities.maxThreadgroupHeight,
+            depth: capabilities.maxThreadgroupDepth)
+    }
+    var maxBufferLength: Int { capabilities.maxBufferLength }
+    var maxThreadgroupMemoryLength: Int { capabilities.maxThreadgroupMemoryLength }
     var currentAllocatedSize: Int { 0 }
-    var readWriteTextureSupport: MTLReadWriteTextureTier { .tier1 }
+    /// None on every backend: the translator declares a writable texture
+    /// as rgba8unorm, rgba32uint or rgba32sint, which neither WebGPU nor
+    /// OpenGL ES 3.1 reads and writes in one function (only their r32
+    /// formats can be, and Metal's tier 1 is those).
+    var readWriteTextureSupport: MTLReadWriteTextureTier { .tierNone }
+    /// Tier 1, Metal's lowest, though no backend has argument buffers
+    /// (docs/parity/Metal.md): Metal has no tier for none.
     var argumentBuffersSupport: MTLArgumentBuffersTier { .tier1 }
     var areRasterOrderGroupsSupported: Bool { false }
     var areProgrammableSamplePositionsSupported: Bool { false }
@@ -240,15 +252,22 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
         }
     }
 
+    /// Common 1 where vertex and fragment functions may read 8 buffers each
+    /// (WebGPU always; an OpenGL ES 3.1 GPU whose limits allow it), and no
+    /// other family. Common 2 (Apple's Apple 3 since iOS 27) has tessellation,
+    /// depth resolves, indirect draws and arrays of textures, which no
+    /// backend has, and base vertex and instance, which OpenGL ES 3.1 lacks;
+    /// the Apple and Mac families are Apple's GPUs' (docs/parity/Metal.md,
+    /// "Capabilities").
     func supportsFamily(_ gpuFamily: MTLGPUFamily) -> Bool {
         switch gpuFamily {
-        case .common1, .common2: return true
+        case .common1: return capabilities.maxVertexBuffers >= 8 && capabilities.maxFragmentBuffers >= 8
         default: return false
         }
     }
 
     func supportsTextureSampleCount(_ sampleCount: Int) -> Bool {
-        sampleCount == 1 || sampleCount == 4
+        capabilities.textureSampleCounts.contains(sampleCount)
     }
 
     func minimumLinearTextureAlignment(for format: MTLPixelFormat) -> Int {
@@ -979,7 +998,7 @@ final class IsomerComputePipelineState: MTLComputePipelineState, @unchecked Send
     }
 
     var device: any MTLDevice { isomerDevice }
-    var maxTotalThreadsPerThreadgroup: Int { 256 }
+    var maxTotalThreadsPerThreadgroup: Int { isomerDevice.capabilities.maxTotalThreadsPerThreadgroup }
     var threadExecutionWidth: Int { 32 }
     var staticThreadgroupMemoryLength: Int { 0 }
 }
