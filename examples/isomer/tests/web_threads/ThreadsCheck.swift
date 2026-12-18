@@ -99,7 +99,9 @@ struct ThreadsCheck {
                     return sum
                 }
             }
-            return await group.reduce(0, +)
+            var sum = 0
+            for await part in group { sum += part }
+            return sum
         }
         check("a task group's sum", "\(total)", "\((0..<32).reduce(0, +) * (10_000 * 9_999 / 2))")
         print("     (the task group ran on \(seen.threads.withLock { $0.count }) thread(s))")

@@ -89,7 +89,9 @@ public func parallelSum(_ tasks: Int) async -> Int {
                 return sum
             }
         }
-        return await group.reduce(0, +)
+        var sum = 0
+        for await part in group { sum += part }
+        return sum
     }
 }
 
