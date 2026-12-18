@@ -1,6 +1,7 @@
 import Synchronization
 #if canImport(WASILibc)
 import WASILibc
+import wasi_pthread
 #elseif canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)

@@ -2,6 +2,7 @@ import IsomerFFI
 import Synchronization
 #if canImport(WASILibc)
 import WASILibc
+import wasi_pthread
 #elseif canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -90,4 +91,48 @@ public func parallelSum(_ tasks: Int) async -> Int {
         }
         return await group.reduce(0, +)
     }
+}
+
+// Contention on the page's thread: threads that allocate (malloc's lock)
+// while the page's thread allocates too.
+
+nonisolated(unsafe) let allocating = Atomic<Int>(0)
+
+private func allocatorMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    var kept: [[Int]] = []
+    while allocating.load(ordering: .relaxed) == 1 {
+        kept.append(Array(repeating: kept.count, count: 64))
+        if kept.count > 256 { kept.removeAll(keepingCapacity: false) }
+    }
+    return nil
+}
+
+/// Starts `count` threads that allocate until `stopAllocators()`.
+@ExportedFunction
+public func startAllocators(_ count: Int) -> Int {
+    allocating.store(1, ordering: .relaxed)
+    var started = 0
+    for _ in 0..<count {
+        var thread: pthread_t? = nil
+        guard pthread_create(&thread, nil, allocatorMain, nil) == 0, let thread else { continue }
+        pthread_detach(thread)
+        started += 1
+    }
+    return started
+}
+
+@ExportedFunction
+public func stopAllocators() {
+    allocating.store(0, ordering: .relaxed)
+}
+
+/// Allocates `iterations` small arrays on the calling thread (the page's).
+@ExportedFunction
+public func allocateHere(_ iterations: Int) -> Int {
+    var total = 0
+    for i in 0..<iterations {
+        let array = Array(repeating: i, count: 64)
+        total &+= array.count
+    }
+    return total
 }

@@ -52,6 +52,18 @@
     expect(bridge.startThreads(count, 1000) === count, "a second round of threads started");
     while (bridge.finishedThreads() < count) await new Promise((resolve) => setTimeout(resolve, 10));
     expect(bridge.threadsTotal() === bridge.expectedTotal(count, 1000), "the second round's sums");
+    // The page's thread allocating while threads do (malloc's lock): a
+    // wait there would trap (no Atomics.wait on a page's thread).
+    expect(bridge.startAllocators(4) === 4, "4 allocating threads started");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    let contention = "no trap";
+    try {
+      for (let round = 0; round < 50; round++) bridge.allocateHere(20000);
+    } catch (error) {
+      contention = `trapped: ${error && error.message}`;
+    }
+    bridge.stopAllocators();
+    log(`note the page's thread allocating beside 4 allocating threads: ${contention}`);
     window.__threadsTest = "isolated";
   }
 </script>
