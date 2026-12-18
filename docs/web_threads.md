@@ -21,7 +21,10 @@ ends as soon as it awaits (its default executor's queue is empty, so the
 program exits), and a program's thread blocked waiting for a task group on
 such a pool (a condition signalled from the last task) hung in a quarter to
 a half of runs in a container (2026-12-18). The tests here run threads they
-start themselves.
+start themselves. And Synchronization's `Mutex` on wasm (the 6.4.2 runtime's
+WasmImpl.swift) can lose a wakeup when two threads or more wait for it, one
+of them then waiting for ever; a POSIX mutex (or `NSLock`) doesn't. The
+threads SDK's next release patches it.
 
 ## How it runs
 

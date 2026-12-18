@@ -11,7 +11,7 @@ import Darwin
 // Threads in a WASI command (wasm32-unknown-wasip1-threads), run in headless
 // Chrome on Web Workers (wasi_run_browser, served cross-origin isolated):
 // eight POSIX threads that each sum a range, contend on an atomic and a
-// mutex, one of them sleeping, all joined. Each line prints "ok" or what
+// POSIX mutex, one of them sleeping, all joined. Each line prints "ok" or what
 // differed, then "ok". (Not Swift's tasks on a task executor over threads:
 // in the threads SDK's runtime a program's thread blocked waiting for such
 // tasks hangs now and then, under WasmKit as here; docs/web_threads.md.)
@@ -19,9 +19,23 @@ import Darwin
 let threadCount = 8
 let iterations = 50_000
 
+/// A POSIX mutex. (Not Synchronization's `Mutex`: its wasm implementation in
+/// the threads SDK's 6.4.2 runtime can lose a wakeup with two waiters or
+/// more, a fix the SDK takes in a later release.)
+final class Lock: @unchecked Sendable {
+    private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
+    init() { pthread_mutex_init(mutex, nil) }
+    func withLock<T>(_ body: () -> T) -> T {
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        return body()
+    }
+}
+
 final class Shared: @unchecked Sendable {
     let counter = Atomic<Int>(0)
-    let finished = Mutex<[Int]>([])
+    let lock = Lock()
+    var finished: [Int] = []
     var sums = [Int](repeating: 0, count: threadCount)
     var threadIDs = [Int](repeating: 0, count: threadCount)
 }
@@ -60,7 +74,7 @@ func threadMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer
     if job.index == 0 { usleep(20_000) }
     job.shared.sums[job.index] = sum
     job.shared.threadIDs[job.index] = currentThread()
-    job.shared.finished.withLock { $0.append(job.index) }
+    job.shared.lock.withLock { job.shared.finished.append(job.index) }
     return nil
 }
 
@@ -91,7 +105,7 @@ struct ThreadsCheck {
             }
             check("round \(round): each thread's sum", "\(shared.sums)", "\(expected)")
             check("round \(round): the atomic counter", "\(shared.counter.load(ordering: .relaxed))", "\(threadCount * iterations)")
-            check("round \(round): every thread finished", "\(shared.finished.withLock { $0.sorted() })", "\(Array(0..<threadCount))")
+            check("round \(round): every thread finished", "\(shared.lock.withLock { shared.finished.sorted() })", "\(Array(0..<threadCount))")
             let distinct = Set(shared.threadIDs + [currentThread()]).count
             check("round \(round): threads of their own", "\(distinct)", "\(threadCount + 1)")
         }
