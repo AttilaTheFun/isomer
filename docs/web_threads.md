@@ -148,7 +148,7 @@ the headers.
 A browser refuses `memory.atomic.wait32` on a page's thread, and every lock
 or wait in guest code there (malloc's, Swift's runtime's, a `Mutex`, a
 `pthread_join`) may need one when another thread holds what it waits for.
-From isomer-6.4.2.N (TODO: the release) the threads SDKs' wasi-libc exports
+From isomer-6.4.2.10 the threads SDKs' wasi-libc exports
 `__wasilibc_thread_cannot_block`, which turns on wasi-libc's busy-wait mode
 for the calling thread (its futex waits poll, timeouts kept; Synchronization's
 `Mutex` reads the same flag), and swift_ffi's `load()` calls it on the page's

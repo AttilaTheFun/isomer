@@ -960,7 +960,7 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   process-scoped: a threaded instance is kept for the life of the process
   (no teardown, no hot reload), and a trap on a guest thread ends the app.
 - **ICU in the threads SDK: the -i18n threads bundle** (from
-  isomer-6.4.2.N, TODO: the release). The plain threads bundle has no ICU:
+  isomer-6.4.2.10). The plain threads bundle has no ICU:
   swift.org's lib_FoundationICU.a is built without threads (ICU's
   platform.h turns its atomics off on WASI without `_REENTRANT`, so its
   mutexes are empty functions) and none was built for the threads triple.

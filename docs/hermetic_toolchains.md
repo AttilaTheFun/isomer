@@ -359,7 +359,7 @@ back). It runs on an engine with WASI Threads and exception handling
 (WasmKit's, `WasmKitRuntime` with threads, or a browser's Web Workers,
 docs/web_threads.md). The threads SDK is plain (no ICU); a reactor that
 formats dates or numbers takes the -i18n threads SDK instead, from
-isomer-6.4.2.N (TODO: the release),
+isomer-6.4.2.10,
 `swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz`: the same
 bundle with FoundationInternationalization in both targets' Foundation, and
 for the threads target an ICU built for it with threads (std::mutex in ICU's
@@ -370,8 +370,8 @@ plain threads SDK (`threads = True` takes one):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.N/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
-    sha256 = "…",  # TODO: the release's .sha256
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
+    sha256 = "b760eb8c7a852900642d859fa2839edc85de4a200daf106c3e05630cb75c2e62",
 )
 ```
 

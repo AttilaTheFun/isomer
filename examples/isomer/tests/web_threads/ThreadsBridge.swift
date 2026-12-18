@@ -155,7 +155,7 @@ public func allocateHere(_ iterations: Int) -> Int {
     return total
 }
 
-// The page's thread waiting (threads SDK isomer-6.4.2.N's wasi-libc: on a
+// The page's thread waiting (threads SDK isomer-6.4.2.10's wasi-libc: on a
 // thread marked unable to block, which swift_ffi's `load()` marks, futex
 // waits poll rather than `memory.atomic.wait32`).
 

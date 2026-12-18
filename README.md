@@ -1025,19 +1025,18 @@ and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "051c3cb2f7c0588e75c91b1490528e9f9d88df91c64dc084a7afc1cf9e539459",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "43e8978166fc4db958fbed255d005c00df5ddfb21543dd349c9ff0e4563a43b6",
 )
 ```
 
 A threaded reactor that formats dates, numbers or lists takes the -i18n
-threads SDK in its place (ICU built with threads, from isomer-6.4.2.N; TODO:
-the release):
+threads SDK in its place (ICU built with threads, from isomer-6.4.2.10):
 
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.N/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
     sha256 = "…",
 )
 ```
