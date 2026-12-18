@@ -11,23 +11,34 @@
 // - a struct field or parameter marked `[[function_constant(c)]]` is kept
 //   when `c` is true and removed when it is false.
 //
-// What it can't map fails, naming the constant: a type other than bool,
-// int, uint and float (declared, even if unused: stricter than Metal), a
-// value of the wrong type, a float that isn't finite, and a constant used
-// with no value (`MSLTranslationError.missingFunctionConstant`). Nothing
-// gets a default.
+// Function constants may be bool, int, uint, float and half, and vectors of
+// two to four of them (bool2, int3, uint4, float2, half4…). A constant of
+// another type (short, a matrix, an array) may be declared, as on Apple's:
+// it fails only where code that is translated uses it, naming it
+// (`MSLTranslationError.unsupportedFunctionConstant`). So does a constant
+// used with no value (`MSLTranslationError.missingFunctionConstant`). A value
+// of the wrong type, and a float or half that isn't finite, fail when the
+// function is specialized. Nothing gets a default.
 //
 // The values are substituted into the source as constants, not passed as
-// WGSL `override`s: GLSL ES has none, and a field or parameter that goes
-// with its constant changes the shader's interface, which an override
-// can't.
+// WGSL `override`s: GLSL ES has none, a field or parameter that goes with
+// its constant changes the shader's interface, which an override can't, and
+// WGSL's overrides are scalars only. Isomer's Metal translates a function
+// once for each set of values instead, and keeps it (`IsomerLibrary` in
+// metal/metal/Device.swift).
 
 /// A function constant's value.
-public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
+public indirect enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
     case bool(Bool)
     case int(Int32)
     case uint(UInt32)
     case float(Float)
+    /// A half's value. Every half is a float, and the translator's halves
+    /// are floats (f32 in WGSL, float in GLSL ES).
+    case half(Float)
+    /// Two to four components of one scalar type: a `float3`, a `bool2`, a
+    /// `half4`.
+    case vector([MSLConstantValue])
 
     /// The MSL type it is a value of.
     public var typeName: String {
@@ -36,6 +47,8 @@ public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
         case .int: return "int"
         case .uint: return "uint"
         case .float: return "float"
+        case .half: return "half"
+        case .vector(let components): return (components.first?.typeName ?? "float") + "\(components.count)"
         }
     }
 
@@ -45,6 +58,27 @@ public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
         case .int(let value): return "\(value)"
         case .uint(let value): return "\(value)u"
         case .float(let value): return "\(value)"
+        case .half(let value): return "\(value)h"
+        case .vector(let components): return "\(typeName)(\(components.map(\.description).joined(separator: ", ")))"
+        }
+    }
+
+    /// Whether it is a scalar, or a vector of two to four scalars of one type.
+    var isWellFormed: Bool {
+        guard case .vector(let components) = self else { return true }
+        guard (2...4).contains(components.count), let first = components.first else { return false }
+        return components.allSatisfy { component in
+            if case .vector = component { return false }
+            return component.typeName == first.typeName
+        }
+    }
+
+    /// A float or half in it that isn't finite.
+    var nonFinite: Float? {
+        switch self {
+        case .float(let value), .half(let value): return value.isFinite ? nil : value
+        case .vector(let components): return components.lazy.compactMap(\.nonFinite).first
+        default: return nil
         }
     }
 
@@ -62,11 +96,17 @@ public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
             if value < 0 { return .unary("-", MSLExpr(kind: .integer(String(value.magnitude)), location: location)) }
             return .integer(String(value))
         case .uint(let value): return .integer("\(value)u")
-        case .float(let value):
+        case .float(let value), .half(let value):
             var text = "\(value.magnitude)"
             if !text.contains(".") && !text.contains("e") { text += ".0" }
             if value.sign == .minus { return .unary("-", MSLExpr(kind: .float(text), location: location)) }
             return .float(text)
+        case .vector(let components):
+            // `float3(1.0, -2.0, 0.5)`, as MSL constructs it.
+            return .construct(
+                MSLTypeSpec(name: typeName),
+                components.map { MSLExpr(kind: $0.literal(at: location), location: location) },
+                braces: false)
         }
     }
 }
@@ -74,20 +114,47 @@ public enum MSLConstantValue: Sendable, Equatable, CustomStringConvertible {
 /// A function constant the source declares.
 public struct MSLFunctionConstant: Sendable, Equatable {
     public var name: String
-    /// `bool`, `int`, `uint` or `float`.
+    /// Its type: `bool`, `int`, `uint`, `float`, `half` or a vector of one
+    /// (`float3`), with aliases (`int32_t`, a `typedef`) resolved; for a type
+    /// the translator doesn't take, as written.
     public var typeName: String
     public var index: Int
+    /// Whether the translator takes its type. One it doesn't is an error only
+    /// where a function that is translated uses it.
+    public var isSupported: Bool
 }
 
 extension MSLTranslator {
-    /// The types a function constant may have.
-    static let functionConstantTypes: [String: String] = [
-        "bool": "bool", "int": "int", "int32_t": "int", "uint": "uint", "uint32_t": "uint",
-        "unsigned": "uint", "float": "float",
-    ]
+    /// The types a function constant may have, by the names MSL spells them.
+    static let functionConstantTypes: [String: String] = {
+        var types: [String: String] = [
+            "bool": "bool", "int": "int", "int32_t": "int", "uint": "uint", "uint32_t": "uint",
+            "unsigned": "uint", "float": "float", "half": "half",
+        ]
+        for scalar in ["bool", "int", "uint", "float", "half"] {
+            for count in 2...4 { types["\(scalar)\(count)"] = "\(scalar)\(count)" }
+        }
+        return types
+    }()
 
-    /// The function constants the source declares, in its order. Throws for
-    /// a declaration the translator can't map.
+    /// What the error for a function constant of a type the translator
+    /// doesn't take says it takes.
+    public static let functionConstantTypesTaken =
+        "bool, int, uint, float and half function constants and their vectors (bool2…bool4, int2…, uint2…, float2…, half2…half4)"
+
+    /// The type of a function constant declared as `global`, canonical, or
+    /// nil where the translator doesn't take it.
+    static func functionConstantType(of global: MSLVarDecl, in unit: MSLTranslationUnit) -> String? {
+        guard global.type.templateArguments.isEmpty, global.arraySize == nil, !global.arrayUnsized else { return nil }
+        let written = unit.typeAliases[global.type.name]?.name ?? global.type.name
+        if let alias = unit.typeAliases[global.type.name], !alias.templateArguments.isEmpty { return nil }
+        return functionConstantTypes[written]
+    }
+
+    /// The function constants the source declares, in its order, those of a
+    /// type the translator doesn't take among them (`isSupported` false).
+    /// Throws for a declaration Metal wouldn't take either: no index, a value
+    /// in the source, two constants with one index.
     public func functionConstants() throws -> [MSLFunctionConstant] {
         var constants: [MSLFunctionConstant] = []
         var indices: [Int: String] = [:]
@@ -99,18 +166,14 @@ extension MSLTranslator {
             if global.initializer != nil || global.constructorArguments != nil {
                 throw MSLTranslationError("function constant '\(global.name)' can't have a value in the source: it is given one when the function is made", at: global.location)
             }
-            if global.arraySize != nil || global.arrayUnsized {
-                throw MSLTranslationError("function constant '\(global.name)' is an array: only scalar function constants (bool, int, uint, float) are supported", at: global.location)
-            }
-            let written = unit.typeAliases[global.type.name]?.name ?? global.type.name
-            guard global.type.templateArguments.isEmpty, let typeName = MSLTranslator.functionConstantTypes[written] else {
-                throw MSLTranslationError("function constant '\(global.name)' is a \(global.type): only bool, int, uint and float function constants are supported", at: global.location)
-            }
             if let other = indices[index] {
                 throw MSLTranslationError("function constants '\(other)' and '\(global.name)' both have index \(index)", at: global.location)
             }
             indices[index] = global.name
-            constants.append(MSLFunctionConstant(name: global.name, typeName: typeName, index: index))
+            let typeName = MSLTranslator.functionConstantType(of: global, in: unit)
+            let written = "\(global.type)" + (global.arraySize != nil || global.arrayUnsized ? "[]" : "")
+            constants.append(MSLFunctionConstant(
+                name: global.name, typeName: typeName ?? written, index: index, isSupported: typeName != nil))
         }
         return constants
     }
@@ -119,23 +182,42 @@ extension MSLTranslator {
     /// first, then by index, as Metal looks them up. A constant with no
     /// value stays undefined: `is_function_constant_defined` is false for
     /// it, and translating code that uses it fails.
-    public func specialized(byName: [String: MSLConstantValue] = [:], byIndex: [Int: MSLConstantValue] = [:]) throws -> MSLTranslator {
+    ///
+    /// `unrepresentable` names constants given a value of a type the
+    /// translator doesn't take (a `short`, say): defined, so
+    /// `is_function_constant_defined` is true, but failing where they're used,
+    /// as does any value given to a constant of a type it doesn't take.
+    public func specialized(
+        byName: [String: MSLConstantValue] = [:], byIndex: [Int: MSLConstantValue] = [:],
+        unrepresentable: Set<String> = []
+    ) throws -> MSLTranslator {
         var values: [String: MSLConstantValue] = [:]
         var declared: Set<String> = []
+        var definedUnsupported: Set<String> = []
         for constant in try functionConstants() {
             declared.insert(constant.name)
-            guard let value = byName[constant.name] ?? byIndex[constant.index] else { continue }
+            let value = byName[constant.name] ?? byIndex[constant.index]
+            guard constant.isSupported else {
+                if value != nil || unrepresentable.contains(constant.name) { definedUnsupported.insert(constant.name) }
+                continue
+            }
+            guard let value else { continue }
+            guard value.isWellFormed else {
+                throw MSLTranslationError(
+                    "function constant '\(constant.name)' (index \(constant.index)) was given \(value): a vector has two to four components of one scalar type")
+            }
             guard value.typeName == constant.typeName else {
                 throw MSLTranslationError(
                     "function constant '\(constant.name)' (index \(constant.index)) is a \(constant.typeName) but was given a \(value.typeName) (\(value))")
             }
-            if case .float(let f) = value, !f.isFinite {
+            if let f = value.nonFinite {
                 throw MSLTranslationError(
                     "function constant '\(constant.name)' (index \(constant.index)) was given \(f): a shader's float constant has to be finite (WGSL and GLSL have no literal for it)")
             }
             values[constant.name] = value
         }
-        var specializer = FunctionConstantSpecializer(unit: unit, declared: declared, values: values)
+        var specializer = FunctionConstantSpecializer(
+            unit: unit, declared: declared, values: values, definedUnsupported: definedUnsupported)
         return MSLTranslator(unit: try specializer.specialize())
     }
 }
@@ -148,14 +230,21 @@ struct FunctionConstantSpecializer {
     let declared: Set<String>
     /// Those given a value.
     let values: [String: MSLConstantValue]
+    /// Those of a type the translator doesn't take that were given a value:
+    /// defined, but an error where they're used.
+    let definedUnsupported: Set<String>
     /// Constant globals whose value is a known bool (function constants and
     /// the constants made from them), for folding conditions.
     var knownBools: [String: Bool] = [:]
 
-    init(unit: MSLTranslationUnit, declared: Set<String>, values: [String: MSLConstantValue]) {
+    init(
+        unit: MSLTranslationUnit, declared: Set<String>, values: [String: MSLConstantValue],
+        definedUnsupported: Set<String> = []
+    ) {
         self.unit = unit
         self.declared = declared
         self.values = values
+        self.definedUnsupported = definedUnsupported
     }
 
     mutating func specialize() throws -> MSLTranslationUnit {
@@ -246,7 +335,7 @@ struct FunctionConstantSpecializer {
         case .call(let callee, let arguments):
             if case .identifier("is_function_constant_defined") = callee.kind, arguments.count == 1,
                case .identifier(let name) = arguments[0].kind, declared.contains(name) {
-                return values[name] != nil
+                return values[name] != nil || definedUnsupported.contains(name)
             }
             return nil
         case .unary("!", let operand):

@@ -129,6 +129,9 @@ typealias GLsizeiptr = Int
 @_extern(c) func glFinish()
 @_extern(c) func glGetError() -> GLenum
 @_extern(c) func glGetString(_ name: GLenum) -> UnsafePointer<UInt8>?
+@_extern(c) func glGetIntegerv(_ name: GLenum, _ value: UnsafeMutablePointer<GLint>)
+@_extern(c) func glGetIntegeri_v(_ name: GLenum, _ index: GLuint, _ value: UnsafeMutablePointer<GLint>)
+@_extern(c) func glGetInteger64v(_ name: GLenum, _ value: UnsafeMutablePointer<Int64>)
 
 // MARK: Constants
 
@@ -239,3 +242,14 @@ let GL_ALL_BARRIER_BITS: GLbitfield = 0xFFFF_FFFF
 
 let GL_RENDERER: GLenum = 0x1F01
 let GL_VERSION: GLenum = 0x1F02
+
+// Limits (MetalCapabilities.openGLES31).
+let GL_MAX_COLOR_TEXTURE_SAMPLES: GLenum = 0x910E
+let GL_MAX_DEPTH_TEXTURE_SAMPLES: GLenum = 0x910F
+let GL_MAX_SHADER_STORAGE_BLOCK_SIZE: GLenum = 0x90DE
+let GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT: GLenum = 0x90DF
+let GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS: GLenum = 0x90D6
+let GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS: GLenum = 0x90DA
+let GL_MAX_COMPUTE_SHARED_MEMORY_SIZE: GLenum = 0x8262
+let GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS: GLenum = 0x90EB
+let GL_MAX_COMPUTE_WORK_GROUP_SIZE: GLenum = 0x91BF

@@ -65,10 +65,40 @@ public final class GLESMetalBackend: MetalBackend {
         return (numbers[0], numbers[1]) >= (3, 1)
     }
 
+    /// What this GPU can do, read from its limits when the backend is made.
+    public let capabilities: MetalCapabilities
+
     /// Makes the backend; its GL context must be current.
     public init(surfaces: Surfaces? = nil) {
         self.surfaces = surfaces
         name = glGetString(GL_RENDERER).map { String(cString: $0) } ?? "OpenGL ES"
+        capabilities = Self.readCapabilities()
+    }
+
+    /// The current context's limits, in Metal's terms.
+    static func readCapabilities() -> MetalCapabilities {
+        func integer(_ name: GLenum) -> Int {
+            var value: GLint = 0
+            glGetIntegerv(name, &value)
+            return Int(value)
+        }
+        func workGroupSize(_ axis: GLuint) -> Int {
+            var value: GLint = 0
+            glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_SIZE, axis, &value)
+            return Int(value)
+        }
+        var blockSize: Int64 = 0
+        glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &blockSize)
+        return .openGLES31(
+            maxColorTextureSamples: integer(GL_MAX_COLOR_TEXTURE_SAMPLES),
+            maxDepthTextureSamples: integer(GL_MAX_DEPTH_TEXTURE_SAMPLES),
+            maxShaderStorageBlockSize: Int(clamping: blockSize),
+            maxComputeSharedMemorySize: integer(GL_MAX_COMPUTE_SHARED_MEMORY_SIZE),
+            maxComputeWorkGroupSize: (workGroupSize(0), workGroupSize(1), workGroupSize(2)),
+            maxComputeWorkGroupInvocations: integer(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS),
+            shaderStorageBufferOffsetAlignment: integer(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT),
+            maxVertexShaderStorageBlocks: integer(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS),
+            maxFragmentShaderStorageBlocks: integer(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS))
     }
 
     public func drawableSize(surface: Int32) -> (width: Int, height: Int)? {
@@ -840,6 +870,12 @@ public final class GLESMetalBackend: MetalBackend {
                 guard let bound = boundBuffers[stage]?[index] else { continue }
                 let (gl, length) = bound.id == -2 ? (arena, arenaLength) : (buffers[bound.id]?.gl ?? 0, buffers[bound.id]?.length ?? 0)
                 guard gl != 0, length > Int(bound.offset) else { continue }
+                guard Int(bound.offset) % capabilities.bufferOffsetAlignment == 0 else {
+                    // GL refuses the range, and the block keeps what it had.
+                    warn("buffer offset \(bound.offset) is not a multiple of \(capabilities.bufferOffsetAlignment) "
+                        + "(this GPU's storage buffer alignment); not bound")
+                    continue
+                }
                 glBindBufferRange(GL_SHADER_STORAGE_BUFFER, binding, gl, Int(bound.offset), length - Int(bound.offset))
             }
         }

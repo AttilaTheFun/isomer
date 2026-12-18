@@ -173,8 +173,9 @@ public final class MTLCompileOptions {
 
 /// Function constants' values, by index or by name, for
 /// `MTLLibrary.makeFunction(name:constantValues:)`. Isomer's Metal takes
-/// bool, int, uint and float values; a value of another type is an error
-/// when the function is made, never left out.
+/// bool, int, uint, float and half values and their vectors (bool2…half4); a
+/// value of another type is an error when a function that uses its constant
+/// is made, never left out.
 public final class MTLFunctionConstantValues: @unchecked Sendable {
     enum Key: Hashable {
         case index(Int)
@@ -217,11 +218,39 @@ public final class MTLFunctionConstantValues: @unchecked Sendable {
         return copy
     }
 
+    /// A value's size in memory, as MSL lays it out (a three-component
+    /// vector takes a four-component one's): the stride of
+    /// `setConstantValues(_:type:range:)`'s values.
     static func size(of type: MTLDataType) -> Int {
         switch type {
         case .bool, .char, .uchar: return 1
-        case .short, .ushort, .half: return 2
+        case .short, .ushort, .half, .bool2, .char2, .uchar2: return 2
+        case .bool3, .bool4, .char3, .char4, .uchar3, .uchar4, .half2, .short2, .ushort2: return 4
+        case .half3, .half4, .short3, .short4, .ushort3, .ushort4, .float2, .int2, .uint2: return 8
+        case .float3, .float4, .int3, .int4, .uint3, .uint4: return 16
         default: return 4
+        }
+    }
+
+    /// A vector type's scalar type and number of components.
+    static func vectorShape(_ type: MTLDataType) -> (scalar: MTLDataType, count: Int)? {
+        switch type {
+        case .bool2: return (.bool, 2)
+        case .bool3: return (.bool, 3)
+        case .bool4: return (.bool, 4)
+        case .int2: return (.int, 2)
+        case .int3: return (.int, 3)
+        case .int4: return (.int, 4)
+        case .uint2: return (.uint, 2)
+        case .uint3: return (.uint, 3)
+        case .uint4: return (.uint, 4)
+        case .float2: return (.float, 2)
+        case .float3: return (.float, 3)
+        case .float4: return (.float, 4)
+        case .half2: return (.half, 2)
+        case .half3: return (.half, 3)
+        case .half4: return (.half, 4)
+        default: return nil
         }
     }
 
@@ -231,7 +260,36 @@ public final class MTLFunctionConstantValues: @unchecked Sendable {
         case .int: return .value(.int(pointer.loadUnaligned(as: Int32.self)))
         case .uint: return .value(.uint(pointer.loadUnaligned(as: UInt32.self)))
         case .float: return .value(.float(pointer.loadUnaligned(as: Float.self)))
-        default: return .unsupported(type)
+        case .half: return .value(.half(float(fromHalf: pointer.loadUnaligned(as: UInt16.self))))
+        default:
+            guard let (scalar, count) = vectorShape(type) else { return .unsupported(type) }
+            var components: [MSLConstantValue] = []
+            for component in 0..<count {
+                guard case .value(let value) = read(pointer + component * size(of: scalar), scalar) else {
+                    return .unsupported(type)
+                }
+                components.append(value)
+            }
+            return .value(.vector(components))
+        }
+    }
+
+    /// An IEEE 754 half's value (`Float16` isn't on every platform Isomer's
+    /// Metal builds for).
+    static func float(fromHalf bits: UInt16) -> Float {
+        let sign: UInt32 = UInt32(bits & 0x8000) << 16
+        let exponent = Int(bits >> 10) & 0x1f
+        let mantissa = UInt32(bits & 0x3ff)
+        switch exponent {
+        case 0x1f:
+            // Infinity or NaN.
+            return Float(bitPattern: sign | 0x7f80_0000 | mantissa << 13)
+        case 0:
+            // Zero or subnormal: mantissa × 2⁻²⁴.
+            let magnitude = Float(mantissa) * 0x1p-24
+            return sign == 0 ? magnitude : -magnitude
+        default:
+            return Float(bitPattern: sign | UInt32(exponent - 15 + 127) << 23 | mantissa << 13)
         }
     }
 }

@@ -365,6 +365,8 @@ package final class Runtime {
     /// Whether this root's renderer keeps navigation levels alive
     /// (`Renderer.hostKeepsNavigationLevels`, NavigationLevels.swift).
     var hostKeepsNavigationLevels = false
+    /// How many levels under a stack's top it keeps (`TreeRenderer.keptNavigationLevels`).
+    var hostKeptNavigationLevels = Runtime.keptNavigationLevels
     // Navigation levels kept under a stack's top (NavigationLevels.swift).
     /// Non-zero while a level kept hidden builds or makes its registrations
     /// again: chrome registrations are not made then.

@@ -422,11 +422,116 @@ let sideEffectSource = """
     }
     """
 
+// A material's shaders as a big shader set writes them: many constants,
+// vectors and halves among them, and constants nothing uses, of types the
+// translator doesn't take (which must not fail).
+let materialSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+    constant bool hasNormalMap [[function_constant(0)]];
+    constant bool hasEmissive [[function_constant(1)]];
+    constant bool hasFog [[function_constant(2)]];
+    constant bool alphaTest [[function_constant(3)]];
+    constant int lightCount [[function_constant(4)]];
+    constant uint shadowCascades [[function_constant(5)]];
+    constant float exposure [[function_constant(6)]];
+    constant half gamma [[function_constant(7)]];
+    constant float3 fogColor [[function_constant(8)]];
+    constant float4 tint [[function_constant(9)]];
+    constant half4 emissiveColor [[function_constant(10)]];
+    constant half2 uvScale [[function_constant(11)]];
+    constant int2 tileCount [[function_constant(12)]];
+    constant uint3 groupSize [[function_constant(13)]];
+    constant bool2 flipUV [[function_constant(14)]];
+    constant bool4 channelMask [[function_constant(15)]];
+    constant float2 uvOffset [[function_constant(16)]];
+    constant int4 debugMode [[function_constant(17)]];
+    constant half3 rimColor [[function_constant(18)]];
+    constant uint4 unusedUint4 [[function_constant(19)]];
+    // Unused, of types the translator doesn't take: declared, no error.
+    constant short unusedShort [[function_constant(20)]];
+    constant float4x4 unusedMatrix [[function_constant(21)]];
+    constant ushort2 unusedUShort2 [[function_constant(22)]];
+    constant char unusedChar [[function_constant(23)]];
+    constant bool fogOrEmissive = hasFog || hasEmissive;
+    struct VIn {
+        float2 p [[attribute(0)]];
+        float2 uv [[attribute(1)]];
+        float3 n [[attribute(2), function_constant(hasNormalMap)]];
+    };
+    struct VOut { float4 position [[position]]; float2 uv; };
+    vertex VOut mat_v(VIn in [[stage_in]]) {
+        VOut o;
+        float2 uv = in.uv * float2(uvScale) + uvOffset;
+        if (flipUV.x) { uv.x = 1.0 - uv.x; }
+        if (flipUV.y) { uv.y = 1.0 - uv.y; }
+        o.uv = uv * float2(tileCount);
+        o.position = float4(in.p, 0.0, 1.0);
+        if (hasNormalMap) { o.position.z = in.n.z * 0.0; }
+        return o;
+    }
+    fragment float4 mat_f(VOut in [[stage_in]], texture2d<float> tex [[texture(0)]], sampler s [[sampler(0)]]) {
+        float4 c = tex.sample(s, in.uv) * tint;
+        float3 rgb = c.rgb;
+        for (int i = 0; i < lightCount; i++) { rgb = rgb + float3(0.01); }
+        if (hasEmissive) { rgb = rgb + float3(emissiveColor.rgb) * float(emissiveColor.a); }
+        if (fogOrEmissive && hasFog) { rgb = mix(rgb, fogColor, 0.5); }
+        rgb = pow(rgb * exposure, float3(1.0 / float(gamma))) + float3(rimColor) * 0.0;
+        float a = c.a;
+        if (is_function_constant_defined(shadowCascades) && shadowCascades > 2u) { a = a * 0.5; }
+        if (alphaTest && a < 0.5) { discard_fragment(); }
+        float4 result = float4(rgb, a) * float4(channelMask);
+        if (debugMode.x != 0) { return float4(float(groupSize.x), float(debugMode.y), 0.0, 1.0); }
+        return result;
+    }
+    """
+
+/// Every material constant given (the bools by `bools`), by index and by
+/// name as an app gives them.
+func materialValues(_ bools: [Bool] = [true, true, true, false]) -> (byName: [String: MSLConstantValue], byIndex: [Int: MSLConstantValue]) {
+    var byIndex: [Int: MSLConstantValue] = [:]
+    for (index, value) in bools.enumerated() { byIndex[index] = .bool(value) }
+    byIndex[4] = .int(2)
+    byIndex[5] = .uint(3)
+    byIndex[6] = .float(1.5)
+    byIndex[7] = .half(2.25)
+    let byName: [String: MSLConstantValue] = [
+        "fogColor": .vector([.float(0.5), .float(0.25), .float(-1)]),
+        "tint": .vector([.float(1), .float(0.75), .float(0.5), .float(1)]),
+        "emissiveColor": .vector([.half(0.125), .half(0.5), .half(1), .half(0.25)]),
+        "uvScale": .vector([.half(2), .half(-0.5)]),
+        "tileCount": .vector([.int(4), .int(-3)]),
+        "groupSize": .vector([.uint(8), .uint(4), .uint(1)]),
+        "flipUV": .vector([.bool(false), .bool(true)]),
+        "channelMask": .vector([.bool(true), .bool(true), .bool(false), .bool(true)]),
+        "uvOffset": .vector([.float(0.0625), .float(0)]),
+        "debugMode": .vector([.int(0), .int(7), .int(0), .int(0)]),
+        "rimColor": .vector([.half(0.75), .half(0.5), .half(0.25)]),
+    ]
+    return (byName, byIndex)
+}
+
+// A constant of a type the translator doesn't take, used: an error naming it
+// where it's used, none where its use is guarded and it has no value.
+let unsupportedUseSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+    constant short steps [[function_constant(0)]];
+    constant bool on [[function_constant(1)]];
+    fragment float4 uu_f(float4 p [[position]]) {
+        if (on) { return float4(float(steps)); }
+        if (is_function_constant_defined(steps)) { return float4(float(steps) * 2.0); }
+        return float4(1.0);
+    }
+    """
+
 struct Specialization {
     var name: String
     var source: String = functionConstantSource
     var byName: [String: MSLConstantValue] = [:]
     var byIndex: [Int: MSLConstantValue] = [:]
+    /// Constants given values of a type the translator doesn't take.
+    var unrepresentable: Set<String> = []
     var entryPoint: String
     /// Substrings the WGSL and the GLSL must contain, and must not.
     var contains: [String] = []
@@ -436,6 +541,8 @@ struct Specialization {
     /// A substring of the error, where it must fail.
     var error: String?
     var missing: String?
+    /// The constant of a type not taken the error names.
+    var unsupported: String?
 }
 
 let specializations: [Specialization] = [
@@ -470,11 +577,89 @@ let specializations: [Specialization] = [
     Specialization(
         name: "side effects", source: sideEffectSource, byIndex: [0: .bool(false)], entryPoint: "se_f",
         contains: ["probe(", "0.75", "0.875"], glslContains: ["probe(", "0.75"], lacks: ["0.625"]),
+
+    // The material: vectors and halves written as constants of their types.
+    Specialization(
+        name: "material, fragment", source: materialSource, byName: materialValues().byName,
+        byIndex: materialValues().byIndex, entryPoint: "mat_f",
+        contains: [
+            "const fogColor: vec3<f32> = vec3<f32>(0.5, 0.25, -1.0);",
+            "const tint: vec4<f32> = vec4<f32>(1.0, 0.75, 0.5, 1.0);",
+            "const emissiveColor: vec4<f32> = vec4<f32>(0.125, 0.5, 1.0, 0.25);",
+            "const gamma: f32 = 2.25;",
+            "const groupSize: vec3<u32> = vec3<u32>(8u, 4u, 1u);",
+            "const channelMask: vec4<bool> = vec4<bool>(true, true, false, true);",
+            "const debugMode: vec4<i32> = vec4<i32>(0, 7, 0, 0);",
+            "const rimColor: vec3<f32> = vec3<f32>(0.75, 0.5, 0.25);",
+            "const shadowCascades: u32 = 3u;",
+        ],
+        glslContains: [
+            "const vec3 fogColor = vec3(0.5, 0.25, -1.0);",
+            "const bvec4 channelMask = bvec4(true, true, false, true);",
+            "const uvec3 groupSize = uvec3(8u, 4u, 1u);",
+            "const ivec4 debugMode = ivec4(0, 7, 0, 0);",
+        ],
+        lacks: ["unused", "alphaTest", "discard"]),
+    Specialization(
+        name: "material, vertex", source: materialSource, byName: materialValues().byName,
+        byIndex: materialValues().byIndex, entryPoint: "mat_v",
+        contains: [
+            "const uvScale: vec2<f32> = vec2<f32>(2.0, -0.5);",
+            "const tileCount: vec2<i32> = vec2<i32>(4, -3);",
+            "const uvOffset: vec2<f32> = vec2<f32>(0.0625, 0.0);",
+        ],
+        glslContains: ["const ivec2 tileCount = ivec2(4, -3);", "const vec2 uvScale = vec2(2.0, -0.5);"],
+        lacks: ["unused", "fogColor"], vertexInputs: 3),
+    // Without fog or emissive: their colors given, but not used, so not there.
+    Specialization(
+        name: "material, no fog or emissive", source: materialSource,
+        byName: materialValues([false, false, false, true]).byName,
+        byIndex: materialValues([false, false, false, true]).byIndex, entryPoint: "mat_f",
+        contains: ["discard"], lacks: ["fogColor", "emissiveColor", "unused"]),
+    // shadowCascades left out: its guarded use goes.
+    Specialization(
+        name: "material, a guarded constant undefined", source: materialSource,
+        byName: materialValues().byName,
+        byIndex: materialValues().byIndex.filter { $0.key != 5 }, entryPoint: "mat_f",
+        lacks: ["shadowCascades"]),
+    Specialization(
+        name: "material, a half4 given a float4", source: materialSource,
+        byName: materialValues().byName.merging(
+            ["emissiveColor": .vector([.float(1), .float(1), .float(1), .float(1)])]) { $1 },
+        byIndex: materialValues().byIndex, entryPoint: "mat_f",
+        error: "'emissiveColor' (index 10) is a half4 but was given a float4"),
+    Specialization(
+        name: "material, a vector of two types", source: materialSource,
+        byName: materialValues().byName.merging(["uvOffset": .vector([.float(1), .int(1)])]) { $1 },
+        byIndex: materialValues().byIndex, entryPoint: "mat_v",
+        error: "a vector has two to four components of one scalar type"),
+    Specialization(
+        name: "material, a NaN component", source: materialSource,
+        byName: materialValues().byName.merging(["tint": .vector([.float(1), .float(.nan), .float(1), .float(1)])]) { $1 },
+        byIndex: materialValues().byIndex, entryPoint: "mat_f",
+        error: "'tint' (index 9) was given nan"),
+    Specialization(
+        name: "material, a half that isn't finite", source: materialSource,
+        byName: materialValues().byName, byIndex: materialValues().byIndex.merging([7: .half(.infinity)]) { $1 },
+        entryPoint: "mat_f", error: "'gamma' (index 7) was given inf"),
+
+    // A constant of a type not taken: unused, nothing; used, an error naming it.
+    Specialization(
+        name: "unsupported, unused", source: unsupportedUseSource, byIndex: [1: .bool(false)], entryPoint: "uu_f",
+        contains: ["1.0"], lacks: ["steps"]),
+    Specialization(
+        name: "unsupported, used", source: unsupportedUseSource, byIndex: [1: .bool(true)], entryPoint: "uu_f",
+        error: "function constant 'steps' is a short, and this function uses it", unsupported: "steps"),
+    Specialization(
+        name: "unsupported, given a value and used where defined", source: unsupportedUseSource,
+        byIndex: [1: .bool(false)], unrepresentable: ["steps"], entryPoint: "uu_f",
+        error: "function constant 'steps' is a short", unsupported: "steps"),
+    Specialization(
+        name: "unsupported, unspecialized", source: unsupportedUseSource, entryPoint: "uu_f",
+        error: "function constant 'on' has no value", missing: "on"),
 ]
 
 let functionConstantFailures: [Failure] = [
-    Failure(source: "constant half h [[function_constant(0)]];", error: "only bool, int, uint and float"),
-    Failure(source: "constant float2 h [[function_constant(0)]];", error: "only bool, int, uint and float"),
     Failure(source: "constant bool b [[function_constant(x)]];", error: "needs an index"),
     Failure(source: "constant bool a [[function_constant(0)]];\nconstant bool b [[function_constant(0)]];", error: "both have index 0"),
     Failure(source: "constant bool b [[function_constant(0)]] = true;", error: "can't have a value in the source"),
@@ -485,8 +670,9 @@ func checkFunctionConstants() -> Int {
     for test in specializations {
         do {
             let translator = try MSLTranslator(source: test.source)
-            let specialized = test.byName.isEmpty && test.byIndex.isEmpty
-                ? translator : try translator.specialized(byName: test.byName, byIndex: test.byIndex)
+            let specialized = test.byName.isEmpty && test.byIndex.isEmpty && test.unrepresentable.isEmpty
+                ? translator
+                : try translator.specialized(byName: test.byName, byIndex: test.byIndex, unrepresentable: test.unrepresentable)
             let wgsl = try specialized.translate(entryPoint: test.entryPoint)
             let glsl = try specialized.translate(entryPoint: test.entryPoint, to: .glsl)
             if let error = test.error {
@@ -520,11 +706,16 @@ func checkFunctionConstants() -> Int {
                 print("FAIL function constants, \(test.name): missingFunctionConstant \(error.missingFunctionConstant ?? "nil"), expected \(missing)")
                 failed += 1
             }
+            if let unsupported = test.unsupported, error.unsupportedFunctionConstant != unsupported {
+                print("FAIL function constants, \(test.name): unsupportedFunctionConstant \(error.unsupportedFunctionConstant ?? "nil"), expected \(unsupported)")
+                failed += 1
+            }
         } catch {
             print("FAIL function constants, \(test.name): \(error)")
             failed += 1
         }
     }
+    failed += checkMaterialVariants()
     for failure in functionConstantFailures {
         do {
             _ = try MSLTranslator(source: failure.source).functionConstants()
@@ -536,6 +727,48 @@ func checkFunctionConstants() -> Int {
                 failed += 1
             }
         }
+    }
+    return failed
+}
+
+/// The material's declarations (none fails, those of types not taken marked
+/// so), then every variant of its four bools, both entry points in both
+/// languages, as a shader set's pipelines specialize it.
+func checkMaterialVariants() -> Int {
+    var failed = 0
+    do {
+        let translator = try MSLTranslator(source: materialSource)
+        let constants = try translator.functionConstants()
+        let unsupported = constants.filter { !$0.isSupported }.map(\.name)
+        if constants.count != 24 || unsupported != ["unusedShort", "unusedMatrix", "unusedUShort2", "unusedChar"] {
+            print("FAIL function constants, material: \(constants.count) constants, not taken: \(unsupported)")
+            failed += 1
+        }
+        if let gamma = constants.first(where: { $0.name == "gamma" }), gamma.typeName != "half" || !gamma.isSupported {
+            print("FAIL function constants, material: gamma is \(gamma)")
+            failed += 1
+        }
+        var outputs: Set<String> = []
+        for variant in 0..<16 {
+            let bools = (0..<4).map { variant & (1 << $0) != 0 }
+            let values = materialValues(bools)
+            let specialized = try translator.specialized(byName: values.byName, byIndex: values.byIndex)
+            for entryPoint in ["mat_v", "mat_f"] {
+                let wgsl = try specialized.translate(entryPoint: entryPoint)
+                let glsl = try specialized.translate(entryPoint: entryPoint, to: .glsl)
+                outputs.insert(wgsl.wgsl)
+                outputs.insert(glsl.source)
+            }
+        }
+        // The vertex function changes with hasNormalMap alone, the fragment
+        // function with the other three: 2 + 8 shaders a language.
+        if outputs.count != 20 {
+            print("FAIL function constants, material variants: \(outputs.count) distinct shaders, expected 20")
+            failed += 1
+        }
+    } catch {
+        print("FAIL function constants, material variants: \(error)")
+        failed += 1
     }
     return failed
 }

@@ -1,0 +1,40 @@
+# Isomer's Metal's libraries without a GPU: libraries from data and from a
+# file (MSL source, a .metallib refused), function constants of every type
+# taken (halves, vectors), those of types not taken failing only where used,
+# and each function's specialization translated once. A backend of the
+# test's own stands for the GPU, so it runs in CI's container.
+
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+swift_test(
+    name = "library_test",
+    size = "small",
+    srcs = ["LibraryTests.swift"],
+    module_name = "MetalLibraryTests",
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)
+
+# What a device says it can do on each backend (supportsFamily, sample
+# counts, limits, tiers): WebGPU's default limits, and OpenGL ES 3.1's from
+# a GPU's (backends of the test's own), so it runs in CI's container.
+swift_test(
+    name = "capabilities_test",
+    size = "small",
+    srcs = ["CapabilitiesTests.swift"],
+    module_name = "MetalCapabilitiesTests",
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//metal/isomer_metal",
+        "//metal/metal",
+    ],
+)

@@ -44,6 +44,13 @@ const char *isomer_ns_string_utf8(IsoObject string);
 /// Its length in UTF-16 code units, as NSString counts.
 uint64_t isomer_ns_string_length(IsoObject string);
 
+/// A file's URL for `path` (an NS::String) (+1).
+IsoObject isomer_ns_url_create_file(IsoObject path);
+/// The URL `string` (an NS::String) says (+1), or NULL where it says none.
+IsoObject isomer_ns_url_create(IsoObject string);
+/// A file URL's path, NUL-terminated, valid while the URL lives.
+const char *isomer_ns_url_file_system_representation(IsoObject url);
+
 int64_t isomer_ns_error_code(IsoObject error);
 /// Owned by the error (+0).
 IsoObject isomer_ns_error_domain(IsoObject error);
@@ -62,6 +69,12 @@ IsoObject isomer_mtl_device_new_depth_stencil_state(IsoObject device, IsoObject 
 /// A library from Metal Shading Language source (+1), or NULL with `*error`
 /// set (autoreleased) where `error` isn't NULL.
 IsoObject isomer_mtl_device_new_library_with_source(IsoObject device, IsoObject source, IsoObject options, IsoObject *error);
+/// A library from `length` bytes at `bytes`: Metal Shading Language source
+/// (UTF-8), where Apple's Metal takes a .metallib's (+1); NULL with `*error`
+/// set (autoreleased) where it isn't MSL source or doesn't compile.
+IsoObject isomer_mtl_device_new_library_with_data(IsoObject device, const void *bytes, uint64_t length, IsoObject *error);
+/// A library from a file's contents (`url`, an NS::URL), as from data.
+IsoObject isomer_mtl_device_new_library_with_url(IsoObject device, IsoObject url, IsoObject *error);
 IsoObject isomer_mtl_device_new_render_pipeline_state(IsoObject device, IsoObject descriptor, IsoObject *error);
 bool isomer_mtl_device_supports_family(IsoObject device, int64_t family);
 bool isomer_mtl_device_supports_texture_sample_count(IsoObject device, uint64_t count);
