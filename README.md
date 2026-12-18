@@ -931,7 +931,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.4.0.isomer.1, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.2, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
@@ -957,8 +957,16 @@ If you build for Android:
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 ```
+
+`implicit_deps` (since 0.71) has the Android toolchain supply Isomer's
+SwiftUI and the frameworks beside it as Apple's SDK supplies Apple's: a
+library that imports SwiftUI builds for Android with no dependency on Isomer
+named (docs/hermetic_toolchains.md, "Isomer's frameworks without a
+dependency"). Leave it out and every library that imports SwiftUI names
+`@isomer//:swift_ui`, as before.
 
 If you build for the web:
 
@@ -979,6 +987,7 @@ and ICU (tens of megabytes of data, which `icu_locales` trims on the web):
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
     sha256 = "1b9021a97c5d656c022db985c9b8caa0f5f9f035ef1f00113146c3eb3b834415",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 # The web, formatting:
 swift.wasm_sdk(
@@ -1348,7 +1357,8 @@ easy to miss:
   whatever version isomer asks for: bumping isomer alone silently keeps the
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
-  release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 since 0.68). The
+  release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 at 0.68, 4.4.0.isomer.2 since
+  0.71). The
   same goes for an override of one of rules_swift's own dependencies: an
   override below what the build asks for (bazel_features 1.54.0 for
   rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in

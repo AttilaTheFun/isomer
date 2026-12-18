@@ -360,7 +360,9 @@ if has android; then
     # (x86_64 on Linux, so built beside Android).
     bazel build //isomer/electron/example_full_react_electron_application:example_windows_package
     results+=($?)
-    # The checks that build for Android (some for wasm beside it; the
+    # The checks that build for Android (some for wasm beside it; a
+    # third-party library importing SwiftUI and Foundation with no
+    # dependency named, through the implicit frameworks of the toolchain; the
     # library evolution test builds resilient libraries, one for a wasm page
     # and one over SwiftMap among them, and the Android wasm runtime, with
     # library evolution on for the whole build and --@isomer//:library_evolution,
@@ -373,7 +375,8 @@ if has android; then
         //isomer/tests/swift6_app:swift6_app_test //isomer/tests/android_libcxx_shared:android_libcxx_shared_test \
         //isomer/tests/prebuilt_swift_library:prebuilt_swift_library_test \
         //isomer/tests/library_evolution:library_evolution_test \
-        //isomer/tests/frameworks_module:frameworks_module_test
+        //isomer/tests/frameworks_module:frameworks_module_test \
+        //isomer/tests/implicit_frameworks:implicit_frameworks_test
     results+=($?)
     # A library naming SwiftUI through @isomer_frameworks, analysed with the
     # module flag unset: the build must stop, naming the bazelrc line to add.
@@ -472,7 +475,7 @@ if has linux; then
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
         //swift_ffi/swift_ffi_plugin_library_tests \
         //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //metal/quartz_core/tests:quartz_core_test \
-        //metal/metal/tests:library_test //metal/cpp/tests:library_data_test \
+        //metal/metal/tests:library_test //metal/metal/tests:capabilities_test //metal/cpp/tests:library_data_test \
         //swift_ffi/swift_ffi/tests:bridgeable_tests \
         //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
         //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi/tests:closure_tests //swift_ffi/swift_ffi/tests:data_tests \

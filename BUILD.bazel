@@ -29,6 +29,28 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# Isomer's frameworks as the Swift toolchain supplies them: what an
+# application's Android Swift toolchain names as its implicit dependencies,
+#
+#     swift.android_sdk(
+#         url = …,
+#         sha256 = …,
+#         implicit_deps = ["@isomer//:implicit_frameworks"],
+#     )
+#
+# so that a library that imports SwiftUI (or PhotosUI, CoreTransferable,
+# UniformTypeIdentifiers, ImageIO) builds for Android with no dependency
+# named, as it does against Apple's SDK (docs/hermetic_toolchains.md,
+# "Isomer's frameworks without a dependency"). None on other platforms yet.
+alias(
+    name = "implicit_frameworks",
+    actual = select({
+        "@platforms//os:android": "//frameworks/implicit:android",
+        "//conditions:default": "//frameworks/implicit:none",
+    }),
+    visibility = ["//visibility:public"],
+)
+
 # The Isomer module for the current platform: Isomer's additions over
 # Apple's frameworks (docs/isomer_031_plan.md), on Apple platforms too.
 alias(
