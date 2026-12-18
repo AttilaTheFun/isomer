@@ -376,8 +376,21 @@ if has android; then
         //isomer/tests/prebuilt_swift_library:prebuilt_swift_library_test \
         //isomer/tests/library_evolution:library_evolution_test \
         //isomer/tests/frameworks_module:frameworks_module_test \
-        //isomer/tests/implicit_frameworks:implicit_frameworks_test
+        //isomer/tests/implicit_frameworks:implicit_frameworks_test \
+        //isomer/tests/implicit_frameworks:undeclared_frameworks_test \
+        //isomer/tests/implicit_frameworks:undeclared_microphone_test \
+        //isomer/tests/implicit_frameworks:frameworks_unused_test
     results+=($?)
+    # An Android app whose libraries use CoreLocation without declaring
+    # location: the build must stop before linking, naming the attribute.
+    location_log="$(bazel build //isomer/tests/implicit_frameworks:location_undeclared_android_application_apk 2>&1)"
+    if printf "%s" "$location_log" | grep -q "uses CoreLocation, which it doesn.t declare. Set .location = "; then
+        results+=(0)
+    else
+        echo "container_build.sh: an app using CoreLocation without location did not stop naming the attribute:" >&2
+        printf "%s\n" "$location_log" | tail -20 >&2
+        results+=(1)
+    fi
     # A library naming SwiftUI through @isomer_frameworks, analysed with the
     # module flag unset: the build must stop, naming the bazelrc line to add.
     unset_log="$(bazel build --nobuild --@isomer_frameworks//:isomer=@isomer_frameworks//:unset \

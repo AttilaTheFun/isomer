@@ -406,16 +406,57 @@ toolchain supplies on Android and the web:
 
 | Module | From |
 | --- | --- |
-| SwiftUI, PhotosUI, CoreTransferable, UniformTypeIdentifiers, ImageIO | `@isomer//:implicit_frameworks` (Isomer's: `//frameworks/implicit:android`, `:wasm`) |
+| SwiftUI, PhotosUI, QuickLook, CoreTransferable, UniformTypeIdentifiers, ImageIO | `@isomer//:implicit_frameworks` (Isomer's: `//frameworks/implicit:android`, `:wasm`) |
+| CoreLocation, AVFoundation | `@isomer//:implicit_frameworks` too, linked by permission (below) |
 | Foundation, FoundationNetworking, FoundationEssentials, CoreGraphics, Combine, OSLog, `os` | the Swift SDK (Isomer's, since 0.56) |
 | Observation, Synchronization | Swift's standard library |
 
-Not supplied, named as before: the Isomer module (Isomer's own additions,
-`@isomer//:isomer`, below), and CoreLocation and AVFoundation, whose
-dependency on Android declares the app's permissions. An app still names
-Isomer's SwiftUI for its own code (`@isomer//:swift_ui`,
-`isomer_android_library`'s host, `isomer_web_app`'s): that is the same build
-of SwiftUI as the toolchain's, linked once.
+Not supplied yet: Metal and QuartzCore (TODO.md), named as before
+(`@isomer//metal/metal`, `@isomer//metal/quartz_core`). Not supplied, by design: the
+Isomer module, Isomer's own additions (`@isomer//:isomer`, below): a library
+that uses Isomer's API names Isomer, and only Apple's frameworks come with
+no dependency. An app still names Isomer's SwiftUI for its own code
+(`@isomer//:swift_ui`, `isomer_android_library`'s host, `isomer_web_app`'s):
+that is the same build of SwiftUI as the toolchain's, linked once. QuickLook's
+`quickLookPreview` builds everywhere; Android's and the web's hosts don't
+present the preview yet.
+
+**CoreLocation and AVFoundation: linked by permission.** On iOS an app that
+uses the location or the microphone declares it in its Info.plist; on
+Android it declares it on its app, as before:
+
+```starlark
+isomer_android_app(
+    name = "app",
+    location = "fine",   # or "coarse": the location permissions, and CoreLocation linked
+    microphone = True,   # RECORD_AUDIO, and AVFoundation linked
+    …
+)
+```
+
+(`isomer_android_aar` takes the same; `isomer_android_library(location =
+True, microphone = True)` says the embedding app's own manifest declares
+them.) Any library of the app's imports CoreLocation or AVFoundation with no
+dependency named, and the app links Isomer's where it declares the
+permission. An app whose libraries use one without declaring it stops
+before linking, at a check of its libraries' objects
+(`tools/framework_use_check`), not at the framework's undefined symbols:
+
+```
+error: //app:app uses CoreLocation, which it doesn't declare. Set `location = "fine" (or "coarse")` on the app's isomer_android_app: it declares the permission and links Isomer's CoreLocation (docs/hermetic_toolchains.md). Used by:
+  //third_party/maps:maps
+```
+
+A library *uses* a framework when its objects refer to the framework's
+symbols; one that imports it and uses nothing of it (code behind
+`#if os(iOS)`, say) doesn't stop the build. On the web there is nothing to
+declare: a browser asks the user when a page first asks for the location or
+the microphone, so `@isomer//:swift_ui` links both into every web app
+(CoreLocation over the browser's Geolocation; AVFoundation with no
+microphone yet, as on Linux and Windows): about 90 KB of an optimized app's
+wasm, 0.4% of the Storybook's. `isomer_android_framework_use_test`
+checks what an app with given attributes would stop on
+(`examples/isomer/tests/implicit_frameworks`).
 
 **The Isomer module isn't implicit.** On Android and the web,
 `@isomer//:swift_ui` brings the Isomer module (`import Isomer`) as well as
@@ -432,8 +473,10 @@ depends on what an app also names directly, in its own configuration (the
 host, swift_ffi, Metal). Supplied by the toolchain, all of that would be
 built a second time, and a target that names `@isomer//:swift_ui` as well
 would see both builds and stop on their C modules (`redefinition of module
-'SwiftABI'`). Supplying it means building every library of Isomer's that an
-app can name in that one configuration (TODO.md).
+'SwiftABI'`). Supplying it would mean building every library of Isomer's that an
+app can name in that one configuration; it won't be (TODO.md): naming
+`@isomer//:isomer` for Isomer's own API is the rule, and the toolchain
+supplies Apple's frameworks.
 
 The toolchain supplies what compiling against them needs, not their linking:
 Swift libraries link whole, so linking them into every binary would put

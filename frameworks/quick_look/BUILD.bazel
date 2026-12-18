@@ -1,13 +1,32 @@
+load("//foundation:defs.bzl", "one_configuration")
+
 # QuickLook's SwiftUI preview (`quickLookPreview`, which Apple declares in
 # QuickLook's SwiftUI overlay). Its sources are compiled against a SwiftUI of
-# Isomer's, as PhotosUI's are: for now in an Apple app's compiled feature
-# (//apple/libraries/compiled_swift_ui:quick_look), where Apple's QuickLook
-# would bring Apple's SwiftUI with it; the host presents the system's
-# preview.
+# Isomer's, as PhotosUI's are: off Apple's platforms as isomer's Swift
+# package's QuickLook (:quick_look, in each platform's SDK group and the
+# Android and web toolchains' implicit frameworks), and in an Apple app's
+# compiled feature (//apple/libraries/compiled_swift_ui:quick_look), where
+# Apple's QuickLook would bring Apple's SwiftUI with it. The host presents
+# the preview where it has one (Apple's: the system's previewer).
 
 package(default_visibility = ["//visibility:public"])
 
 filegroup(
     name = "srcs",
     srcs = glob(["*.swift"]),
+)
+
+# Off Apple's platforms: isomer's Swift package's QuickLook, over the
+# platform's SwiftUI.
+one_configuration(
+    name = "quick_look",
+    actual = "@swiftpkg_isomer//:QuickLook",
+    target_compatible_with = select({
+        "@platforms//os:macos": ["@platforms//:incompatible"],
+        "@platforms//os:ios": ["@platforms//:incompatible"],
+        "@platforms//os:tvos": ["@platforms//:incompatible"],
+        "@platforms//os:watchos": ["@platforms//:incompatible"],
+        "@platforms//os:visionos": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
 )

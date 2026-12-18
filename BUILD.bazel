@@ -44,8 +44,9 @@ alias(
 #         implicit_deps = ["@isomer//:implicit_frameworks"],
 #     )
 #
-# so that a library that imports SwiftUI (or PhotosUI, CoreTransferable,
-# UniformTypeIdentifiers, ImageIO) builds for Android and the web with no
+# so that a library that imports SwiftUI (or PhotosUI, QuickLook,
+# CoreTransferable, UniformTypeIdentifiers, ImageIO, CoreLocation,
+# AVFoundation) builds for Android and the web with no
 # dependency named, as it does against Apple's SDK
 # (docs/hermetic_toolchains.md, "Isomer's frameworks without a dependency").
 # None on other platforms yet.
@@ -153,9 +154,10 @@ alias(
 
 # Core Location: Apple's on Apple platforms (nothing to link here: a Swift
 # import links it), Isomer's elsewhere (frameworks/core_location), over the
-# location provider the platform's runtime installs. Not in the SDK groups:
-# an application that uses it depends on it, and on Android that dependency
-# is what declares the location permissions (docs/core_location.md).
+# location provider the platform's runtime installs. On Android and the web
+# also among the toolchain's implicit frameworks (no dependency needed); an
+# Android app links it where it declares `location`, a web app through its
+# SDK group (docs/core_location.md).
 alias(
     name = "core_location",
     actual = select({
@@ -171,8 +173,9 @@ alias(
 
 # AVFoundation: Apple's on Apple platforms, Isomer's audio input elsewhere
 # (frameworks/av_foundation), over the microphone the platform's runtime
-# installs. Not in the SDK groups: an application that records depends on
-# it, and on Android declares the microphone with `microphone = True`
+# installs. On Android and the web also among the toolchain's implicit
+# frameworks (no dependency needed); an Android app links it where it
+# declares `microphone = True`, a web app through its SDK group
 # (docs/av_foundation.md).
 alias(
     name = "av_foundation",

@@ -12,12 +12,18 @@ builds against Apple's CoreLocation.
         deps = ["@isomer//:core_location"],   # Apple's on Apple's platforms
     )
 
-`@isomer//:core_location` isn't in the SDK groups (`@isomer//:swift_ui`): an app
-that uses location depends on it. On Android the app also declares the
-permission it needs: `isomer_android_app(location = "fine")` (or `"coarse"`), or
-the entries in an embedding app's own manifest ("On Android", below), which
-`isomer_android_permissions_test` checks in the built APK. Without them,
-location is `.restricted` on the device, and the log says once what to add.
+On Android and the web, where the app's Swift toolchains register Isomer's
+implicit frameworks (from 0.72), a library imports CoreLocation with no
+dependency named, as against Apple's SDK; naming `@isomer//:core_location`
+still works. On Android the app declares the permission it needs:
+`isomer_android_app(location = "fine")` (or `"coarse"`), which also links
+Isomer's CoreLocation, or, in an app that embeds Isomer, the entries in its
+own manifest with `isomer_android_library(location = True)` ("On Android",
+below), which `isomer_android_permissions_test` checks in the built APK. An
+app whose libraries use CoreLocation without it stops before linking, naming
+the attribute (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation:
+linked by permission"). A web app links it always: the browser asks the
+user.
 
 ## What's there
 

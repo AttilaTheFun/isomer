@@ -58,8 +58,8 @@ Two halves, both in tools/library_evolution/defs.bzl:
   `LIBRARY_EVOLUTION_COPTS`, a select on the flag.
 - **The Swift package's modules** (Foundation, FoundationNetworking,
   IsomerFoundation, CoreGraphics, Combine, IsomerSwiftUI, SwiftUI,
-  CoreTransferable, UniformTypeIdentifiers, ImageIO, PhotosUI and the driving
-  modules) are rules_swift_package_manager's generated targets, reached only
+  CoreTransferable, UniformTypeIdentifiers, ImageIO, PhotosUI, QuickLook,
+  CoreLocation, AVFoundation and their providers, and the driving modules) are rules_swift_package_manager's generated targets, reached only
   through `one_configuration` (foundation/defs.bzl). Its transition, with the
   flag on, adds rules_swift's per-module copts
   (`--@rules_swift//swift:per_module_swiftcopt=<label>=-enable-library-evolution`)
