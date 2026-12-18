@@ -1021,6 +1021,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     c.node = page ? n : null;
     R.useLayoutEffect(() => { c.sync(); });
     const props = { ...frameProps };
+    // On a cross-origin isolated page (a threaded app's, docs/web_threads.md)
+    // a page of another origin loads only in a credentialless frame (Chrome
+    // and Edge), unless it sends COEP and CORP itself. Set before its src.
+    if (globalThis.crossOriginIsolated) props.credentialless = "";
     if (page) props.ref = c.ref;
     else props.src = n.v;
     props.style = { ...props.style, border: "none", width: "100%", height: "100%", flex: 1, alignSelf: "stretch" };

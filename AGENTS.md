@@ -914,9 +914,11 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
   browser_check's server and Chrome driver (//tools/testing/browser_driving).
   //tools/wasm/wasi_run runs one under WasmKit with `iwasm`'s options
   (`--dir=`, `--map-dir=<guest>::<host>`, `--env=`; also `--stack-size=`),
-  and WASI Threads for a module that imports a shared memory: the threaded
-  SQLite check's (a page's shared memory needs it served cross-origin
-  isolated), until WasmKit goes.
+  and WASI Threads for a module that imports a shared memory. Since 0.72
+  wasi_run_browser runs those too (the threaded SQLite check's): its page
+  served cross-origin isolated, the threads Web Workers of
+  swift_ffi_runtime.js's `wasiThreads`, which a page's threaded reactor
+  runs on as well (docs/web_threads.md).
 - **The threads SDK beside the stock one (Isomer's, from isomer-6.4.2.4).**
   rules_swift takes one `swift.wasm_sdk`; rules_swift#1990 (on #1860; in
   the registry's rules_swift) takes two, the threads one's toolchains

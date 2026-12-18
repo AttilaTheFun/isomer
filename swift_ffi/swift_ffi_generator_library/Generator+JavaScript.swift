@@ -500,6 +500,7 @@ extension Generator {
             "takeBytes",
             "takeString",
             "wasiShim",
+            "wasiThreads",
             "foreignObjects",
             "registerForeign",
             "resumeAsync",
@@ -511,7 +512,8 @@ extension Generator {
             runtimeImports += ["SwiftError"]
         }
         if features.hasAsync {
-            runtimeImports += ["nextCallId", "pendingCalls"]
+            // An async result arrives as a blob, whatever its type.
+            runtimeImports += ["nextCallId", "pendingCalls", "Types", "decodeWith", "SwiftError", "BlobReader", "readHandleBits"]
         }
         if features.needsBlobs {
             runtimeImports += ["BlobReader", "BlobWriter", "Tags", "Types", "decodeWith", "encodeWith"]
@@ -811,7 +813,12 @@ extension Generator {
             /** Instantiates the reactor and returns the bridged API. `wasi`
              * merges over the built-in WASI shim, so a host can extend or
              * replace individual calls (clocks, fds, …) without forking; a
-             * factory gets the memory accessor and the built-ins. */
+             * factory gets the memory accessor and the built-ins. A threaded
+             * reactor (wasm32-unknown-wasip1-threads) runs its threads on Web
+             * Workers (`wasiThreads`; `threads` its options, `threads.source`
+             * the reactor's URL when `wasm` is a compiled module) on a
+             * cross-origin isolated page, and fails here, saying so, on any
+             * other. */
             export async function load(wasm, options) {
               let memory;
               let runtime;
@@ -822,7 +829,7 @@ extension Generator {
               const foreignBytes = (ptr, len) =>
                 len === 0 ? new Uint8Array(0) : new Uint8Array(memory.buffer, ptr, len).slice();
               const foreignString = (ptr, len) =>
-                len === 0 ? "" : decoder.decode(new Uint8Array(memory.buffer, ptr, len));
+                len === 0 ? "" : decoder.decode(new Uint8Array(memory.buffer, ptr, len).slice());
               const packForeignBytes = (bytes) => {
                 if (bytes.length === 0) return 0n;
                 const ptr = runtime.call("swift_ffi_alloc", bytes.length);
@@ -872,6 +879,10 @@ extension Generator {
                 swift_ffi: swiftFFIImports,
               };
               const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
+              // A threaded reactor's shared memory and thread-spawn.
+              const threads = await wasiThreads(
+                module, options?.threads?.source ?? (wasm instanceof WebAssembly.Module ? undefined : wasm), options?.threads);
+              if (threads) Object.assign(imports, threads.imports);
               // An import module nobody supplies (a package's own
               // `@_extern(wasm, module: …)`) fails here by name, not as a
               // bare LinkError.
@@ -882,8 +893,10 @@ extension Generator {
               }
               const instance = await WebAssembly.instantiate(module, imports);
               memory = instance.exports.memory;
+              threads?.attach(imports, instance);
               instance.exports._initialize();
               runtime = new Runtime(instance.exports);
+              runtime.threads = threads;
             \(registerCalls.isEmpty ? "" : "\n  // Register the interfaces' dependency-proxy factories (docs/wasm_di.md).\n" + registerCalls)
               return new \(moduleName)(runtime);
             }
@@ -893,7 +906,8 @@ extension Generator {
         let used = runtimeImports.filter { name in
             out.range(of: "\\b\(name)\\b", options: .regularExpression) != nil
         }
-        let importList = used.sorted()
+        // Each once: features ask for some of the same names.
+        let importList = Set(used).sorted()
             .map { "  \($0)," }
             .joined(separator: "\n")
         return jsHeader(moduleName: moduleName, declarations: false) + """
@@ -909,7 +923,7 @@ extension Generator {
     func emitTypeDeclarations(_ module: FFIModule, moduleName: String) -> String {
         let features = jsFeatures(module)
 
-        var typeImports = ["Runtime", "WasiOverrides", "WasiOverridesFactory"]
+        var typeImports = ["Runtime", "WasiOverrides", "WasiOverridesFactory", "WasiThreadsOptions"]
         if features.hasThrowing { typeImports += ["Result", "SwiftError"] }
         if features.needsBlobs { typeImports += ["BridgeType", "Types"] }
         var reexportNames: [String] = []
@@ -1056,6 +1070,7 @@ extension Generator {
               options?: {
                 dependencies?: Record<string, \(features.hasDI ? "\(moduleName)Dependency" : "never")>,
                 wasi?: WasiOverrides | WasiOverridesFactory,
+                threads?: WasiThreadsOptions & { source?: string | URL | BufferSource },
               },
             ): Promise<\(moduleName)>;
 

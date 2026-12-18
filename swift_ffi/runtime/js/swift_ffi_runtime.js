@@ -118,9 +118,22 @@ export function registerForeign(dispatcher) {
 }
 
 const WASI_SUCCESS = 0;
+const WASI_EAGAIN = 6;
 const WASI_EBADF = 8;
 const WASI_ENOSYS = 52;
 const WASI_FILETYPE_CHARACTER_DEVICE = 2;
+
+/** `len` random bytes at `ptr` in `memory`, from the platform's CSPRNG.
+ * Through a copy: `getRandomValues` takes no view of a shared memory (a
+ * threaded reactor's), and caps each call at 65536 bytes. */
+export function fillRandom(memory, ptr, len) {
+  const random = new Uint8Array(Math.min(len, 65536));
+  for (let off = 0; off < len; off += 65536) {
+    const chunk = random.subarray(0, Math.min(65536, len - off));
+    crypto.getRandomValues(chunk);
+    new Uint8Array(memory.buffer, ptr + off, chunk.length).set(chunk);
+  }
+}
 
 /** The minimal WASI surface a swift_ffi reactor touches (it performs no
  * I/O of its own). Randomness is REAL (`crypto.getRandomValues` — guest
@@ -188,7 +201,9 @@ export function wasiShim(getMemory, overridesOrFactory = {}) {
         const len = view().getUint32(iovs + i * 8 + 4, true);
         written += len;
         if (fd === 1 || fd === 2) {
-          text += textDecoder.decode(new Uint8Array(getMemory().buffer, ptr, len));
+          // A copy: a shared memory's (a threaded reactor's) bytes can't
+          // be decoded in place.
+          text += textDecoder.decode(new Uint8Array(getMemory().buffer, ptr, len).slice());
         }
       }
       if (text) emit(fd, text);
@@ -222,11 +237,7 @@ export function wasiShim(getMemory, overridesOrFactory = {}) {
       // SystemRandomNumberGenerator and swift-crypto key generation bottom
       // out here, so it must be the platform CSPRNG. No fallback — a missing
       // crypto object should fail loudly, never degrade to Math.random().
-      const bytes = new Uint8Array(getMemory().buffer, ptr, len);
-      for (let off = 0; off < len; off += 65536) {
-        // getRandomValues caps at 65536 bytes per call.
-        crypto.getRandomValues(bytes.subarray(off, Math.min(off + 65536, len)));
-      }
+      fillRandom(getMemory(), ptr, len);
       return WASI_SUCCESS;
     },
   };
@@ -528,4 +539,592 @@ export function swiftFunction(runtime, handle, params, result) {
   };
   registry.register(fn, () => runtime.call("swift_ffi_closure_release", handle));
   return fn;
+}
+
+// --- wasi-threads in the browser --------------------------------------------
+//
+// A module built for wasm32-unknown-wasip1-threads imports a shared memory
+// (`env.memory`) and `wasi.thread-spawn`. Each guest thread here is a Web
+// Worker (swift_ffi_thread.js) with an instance of its own over that one
+// memory: wasi-libc's `pthread_create` asks the host for a thread with a
+// start argument (the new thread's stack and TLS, which `wasi_thread_start`
+// installs in the instance's globals), the host answers a thread id at once,
+// and a worker runs `wasi_thread_start(tid, start_arg)`.
+//
+// - Spawning never waits for an event loop: the workers wait on a queue in a
+//   SharedArrayBuffer (`control`, below), so any thread, the page's or a
+//   worker's, spawns synchronously; a spawn that finds no worker waiting
+//   asks the page for one more (made at once on the page, posted from a
+//   worker). A worker whose thread has returned waits for the next.
+// - The page's thread never blocks: nothing here calls Atomics.wait on it
+//   (the browser refuses it there). Workers block freely: a sleep
+//   (poll_oneoff on a clock) is an Atomics.wait in its worker.
+// - A worker answers the clocks, randomness, sleeps, yields, thread-spawn
+//   and proc_exit itself. Every other import (the rest of WASI, swift_ffi's,
+//   a page's own) runs on the page, in the page's import object, as on a
+//   native host: with the memory shared, its pointers are the page's too.
+//   An import that returns nothing is posted (in order); one that returns a
+//   value is waited for, the worker blocked on a channel of its own until
+//   the page has answered, so the page must be free to answer (it is,
+//   unless it runs something long itself).
+// - A trap or proc_exit on any thread ends them all (WASI Threads'
+//   semantics): every worker is terminated and `onExit` / `onError` told.
+// - A shared memory needs a cross-origin isolated page (COOP same-origin
+//   and COEP require-corp or credentialless); without one, the reactor
+//   fails at load, saying so, rather than hanging. `canRunThreads()` lets a
+//   page choose a single-threaded build instead.
+
+/** Whether this page can run a threaded module: it is cross-origin isolated,
+ * so it has SharedArrayBuffer and shared WebAssembly memories. */
+export function canRunThreads() {
+  return globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
+}
+
+/** What a module imports, read from its bytes (the type and import sections
+ * at its start): `{ memory, functions }`, the memory's import (`module`,
+ * `name`, `initial` and `maximum` pages, `shared`) or null, and each function
+ * import's `{ module, name, results }` (its result types, null when its
+ * signature couldn't be read). `null` when `bytes` end before the import
+ * section does (a prefix of the module). */
+export function wasmImportsOf(source) {
+  const bytes = source instanceof Uint8Array ? source
+    : ArrayBuffer.isView(source) ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
+    : new Uint8Array(source);
+  const MORE = {};
+  let at = 8;
+  const byte = () => {
+    if (at >= bytes.length) throw MORE;
+    return bytes[at++];
+  };
+  const unsigned = () => {
+    let value = 0;
+    let scale = 1;
+    for (;;) {
+      const b = byte();
+      value += (b & 0x7f) * scale;
+      if ((b & 0x80) === 0) return value;
+      scale *= 128;
+    }
+  };
+  const skipName = () => {
+    const length = unsigned();
+    if (at + length > bytes.length) throw MORE;
+    at += length;
+  };
+  const name = () => {
+    const length = unsigned();
+    if (at + length > bytes.length) throw MORE;
+    const text = decoder.decode(bytes.slice(at, at + length));
+    at += length;
+    return text;
+  };
+  // A value type: one byte, or a reference type's two parts.
+  const valueType = () => {
+    const type = byte();
+    if (type === 0x63 || type === 0x64) unsigned();
+    return type;
+  };
+  const limits = () => {
+    const flags = byte();
+    const initial = unsigned();
+    const maximum = flags & 1 ? unsigned() : undefined;
+    return { initial, maximum, shared: (flags & 2) !== 0 };
+  };
+  try {
+    if (bytes.length < 8) return null;
+    let types = [];
+    while (at < bytes.length) {
+      const id = byte();
+      const size = unsigned();
+      const end = at + size;
+      if (id === 0) {
+        at = end;
+        continue;
+      }
+      if (id === 1) {
+        if (end > bytes.length) return null;
+        const count = unsigned();
+        for (let i = 0; i < count && types; i++) {
+          // Plain function types only; anything else (GC's recursive
+          // groups) leaves the signatures unread.
+          if (byte() !== 0x60) {
+            types = null;
+            break;
+          }
+          for (let n = unsigned(); n > 0; n--) valueType();
+          const results = [];
+          for (let n = unsigned(); n > 0; n--) results.push(valueType());
+          types.push(results);
+        }
+        at = end;
+        continue;
+      }
+      if (id !== 2) return { memory: null, functions: [] };
+      if (end > bytes.length) return null;
+      const memory = [];
+      const functions = [];
+      for (let count = unsigned(); count > 0; count--) {
+        const module = name();
+        const field = name();
+        const kind = byte();
+        if (kind === 0) {
+          const type = unsigned();
+          functions.push({ module, name: field, results: types ? types[type] ?? null : null });
+        } else if (kind === 1) {
+          valueType();
+          limits();
+        } else if (kind === 2) {
+          memory.push({ module, name: field, ...limits() });
+        } else if (kind === 3) {
+          valueType();
+          byte();
+        } else if (kind === 4) {
+          byte();
+          unsigned();
+        } else {
+          throw new Error(`an import of an unknown kind (${kind})`);
+        }
+      }
+      return { memory: memory[0] ?? null, functions };
+    }
+    return null;
+  } catch (error) {
+    if (error === MORE) return null;
+    throw error;
+  }
+}
+
+/** `wasmImportsOf` for the module at `url`, from as much of it as that needs
+ * (its start, streamed; the rest isn't read). */
+export async function wasmImportsAt(url, fetchFunction = fetch) {
+  const response = await fetchFunction(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  const reader = response.body.getReader();
+  let bytes = new Uint8Array(0);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value) {
+      const joined = new Uint8Array(bytes.length + value.length);
+      joined.set(bytes);
+      joined.set(value, bytes.length);
+      bytes = joined;
+      const imports = wasmImportsOf(bytes);
+      if (imports) {
+        reader.cancel().catch(() => {});
+        return imports;
+      }
+    }
+    if (done) throw new Error(`${url}: its imports couldn't be read`);
+  }
+}
+
+// The control block every thread of a module shares (Int32 slots).
+const THREAD_LOCK = 0;
+const THREAD_NEXT_ID = 1;
+const THREAD_HEAD = 2; // starts taken
+const THREAD_TAIL = 3; // starts queued
+const THREAD_IDLE = 4; // workers waiting for a start
+const THREAD_STARTING = 5; // workers asked for, not yet waiting
+const THREAD_ENDED = 6; // the program ended: no thread starts again
+const THREAD_QUEUE = 8;
+const THREAD_QUEUE_CAPACITY = 1024;
+// What a threads SDK's wasi-libc may export to mark the calling thread as
+// one that can't block (a page's): its futex waits spin there instead of
+// `memory.atomic.wait32`, which a page's thread refuses.
+const PAGE_THREAD_EXPORT = "__wasilibc_thread_cannot_block";
+// The highest thread id WASI Threads allows.
+const THREAD_MAX_ID = 0x1fffffff;
+
+// A spin lock: held for a few instructions, by the page's thread too, which
+// may not wait.
+function lockThreads(control) {
+  while (Atomics.compareExchange(control, THREAD_LOCK, 0, 1) !== 0) { /* spin */ }
+}
+function unlockThreads(control) {
+  Atomics.store(control, THREAD_LOCK, 0);
+}
+
+// `thread-spawn`: a thread id (or a negative errno) at once, the start
+// queued for a waiting worker; `requestWorker` when none waits for it.
+function spawnThread(control, startArg, requestWorker) {
+  lockThreads(control);
+  const queued = control[THREAD_TAIL] - control[THREAD_HEAD];
+  const id = control[THREAD_NEXT_ID];
+  if (control[THREAD_ENDED] || queued >= THREAD_QUEUE_CAPACITY || id > THREAD_MAX_ID) {
+    unlockThreads(control);
+    return -WASI_EAGAIN;
+  }
+  control[THREAD_NEXT_ID] = id + 1;
+  const slot = THREAD_QUEUE + (control[THREAD_TAIL] % THREAD_QUEUE_CAPACITY) * 2;
+  control[slot] = id;
+  control[slot + 1] = startArg;
+  const needed = control[THREAD_IDLE] + control[THREAD_STARTING] < queued + 1;
+  if (needed) control[THREAD_STARTING] += 1;
+  Atomics.add(control, THREAD_TAIL, 1);
+  unlockThreads(control);
+  Atomics.notify(control, THREAD_TAIL, 1);
+  if (needed) requestWorker();
+  return id;
+}
+
+// A call answered on the page for a blocked worker: the channel's Int32
+// slots, then an f64, an i64 and an error's text.
+const CHANNEL_STATE = 0; // 0 free, 1 asked, 2 answered
+const CHANNEL_KIND = 1; // 0 nothing, 1 a number, 2 a BigInt, 3 an error
+const CHANNEL_ERROR_LENGTH = 2;
+const CHANNEL_NUMBER = 8; // byte offsets
+const CHANNEL_BIGINT = 16;
+const CHANNEL_TEXT = 24;
+const CHANNEL_BYTES = 4096;
+
+function answerChannel(channel, result, error) {
+  const slots = new Int32Array(channel);
+  if (error !== undefined) {
+    const text = encoder.encode(String(error && error.stack ? error.stack : error)).slice(0, CHANNEL_BYTES - CHANNEL_TEXT);
+    new Uint8Array(channel, CHANNEL_TEXT, text.length).set(text);
+    slots[CHANNEL_ERROR_LENGTH] = text.length;
+    slots[CHANNEL_KIND] = 3;
+  } else if (typeof result === "bigint") {
+    new BigInt64Array(channel, CHANNEL_BIGINT, 1)[0] = result;
+    slots[CHANNEL_KIND] = 2;
+  } else if (typeof result === "number" || typeof result === "boolean") {
+    new Float64Array(channel, CHANNEL_NUMBER, 1)[0] = Number(result);
+    slots[CHANNEL_KIND] = 1;
+  } else {
+    slots[CHANNEL_KIND] = 0;
+  }
+  Atomics.store(slots, CHANNEL_STATE, 2);
+  Atomics.notify(slots, CHANNEL_STATE);
+}
+
+/** A module's guest threads, run on Web Workers (the section's header says
+ * how). Made by `wasiThreads`. */
+export class WasiThreads {
+  /** The shared memory, the module's `env.memory`. */
+  memory;
+  /** What the module imports from the host for its threads (`env.memory`,
+   * `wasi.thread-spawn`), to merge into its import object. */
+  imports;
+  /** Whether the program has ended (a trap or proc_exit on a thread). */
+  ended = false;
+
+  #module;
+  #functions;
+  #workerURL;
+  #control = new Int32Array(new SharedArrayBuffer(4 * (THREAD_QUEUE + 2 * THREAD_QUEUE_CAPACITY)));
+  #workers = new Set();
+  #importObject = null;
+  #poolSize;
+  #onExit;
+  #onError;
+
+  constructor({ module, memory, memoryImport, functions, workerURL, poolSize, onExit, onError }) {
+    this.#module = module;
+    this.memory = memory;
+    this.#functions = functions;
+    this.#workerURL = workerURL;
+    this.#poolSize = poolSize;
+    this.#onExit = onExit;
+    this.#onError = onError;
+    this.#control[THREAD_NEXT_ID] = 1;
+    this.imports = {
+      [memoryImport.module]: { [memoryImport.name]: memory },
+      wasi: {
+        "thread-spawn": (startArg) => spawnThread(this.#control, startArg, () => this.#startWorker("thread")),
+      },
+    };
+  }
+
+  /** The module's whole import object, whose calls the workers' threads
+   * make here, once it is instantiated on this thread (`instance`; or
+   * before the program's `_start` runs in a worker); then `poolSize`
+   * workers start waiting for threads. A page's thread can't block: an
+   * SDK whose wasi-libc can spin rather than wait on a thread so marked
+   * exports PAGE_THREAD_EXPORT, which marks `instance`'s thread here. */
+  attach(importObject, instance = null) {
+    this.#importObject = importObject;
+    const markThread = instance?.exports?.[PAGE_THREAD_EXPORT];
+    if (typeof markThread === "function") markThread();
+    for (let i = 0; i < this.#poolSize; i++) {
+      lockThreads(this.#control);
+      this.#control[THREAD_STARTING] += 1;
+      unlockThreads(this.#control);
+      this.#startWorker("thread");
+    }
+  }
+
+  /** A command's `_start` (or another export) run in a worker of its own,
+   * where it may block: resolves with its exit code (0 when it returns,
+   * proc_exit's, 1 when a thread traps). */
+  runInWorker(entry = "_start") {
+    return new Promise((resolve) => {
+      const onExit = this.#onExit;
+      const onError = this.#onError;
+      this.#onExit = (code) => { onExit?.(code); resolve(code); };
+      this.#onError = (message) => { onError?.(message); resolve(1); };
+      this.#startWorker("main", entry);
+    });
+  }
+
+  /** Every worker stopped; no thread starts again. */
+  terminate() {
+    this.ended = true;
+    Atomics.store(this.#control, THREAD_ENDED, 1);
+    for (const worker of this.#workers) worker.terminate();
+    this.#workers.clear();
+  }
+
+  #end(report) {
+    if (this.ended) return;
+    this.terminate();
+    report();
+  }
+
+  #startWorker(role, entry) {
+    if (this.ended) return;
+    const worker = new Worker(this.#workerURL, { type: "module", name: `wasi-thread ${role}` });
+    const channel = new SharedArrayBuffer(CHANNEL_BYTES);
+    this.#workers.add(worker);
+    worker.onmessage = ({ data }) => this.#message(data, channel);
+    worker.onerror = (event) => {
+      event.preventDefault?.();
+      this.#end(() => this.#onError(`a guest thread's worker failed: ${event.message || "(no message)"}`));
+    };
+    worker.postMessage({
+      kind: "start", role, entry, module: this.#module, memory: this.memory, control: this.#control,
+      channel, functions: this.#functions, timeOrigin: performance.timeOrigin,
+    });
+  }
+
+  #message(data, channel) {
+    switch (data.kind) {
+      case "call": {
+        let result;
+        let failure;
+        try {
+          const from = this.#importObject && this.#importObject[data.module];
+          const fn = from && from[data.name];
+          if (typeof fn !== "function") throw new Error(`no import ${data.module}.${data.name} on the page`);
+          result = fn(...data.args);
+        } catch (error) {
+          failure = error ?? "an error";
+        }
+        if (data.sync) answerChannel(channel, result, failure);
+        else if (failure !== undefined) console.error(`[wasm] ${data.module}.${data.name}, called on a guest thread, threw:`, failure);
+        break;
+      }
+      case "grow":
+        this.#startWorker("thread");
+        break;
+      case "exit":
+        this.#end(() => this.#onExit(data.code));
+        break;
+      case "trap":
+        this.#end(() => this.#onError(data.message));
+        break;
+    }
+  }
+}
+
+/** The threads of a module that imports a memory (a threaded one: shared,
+ * with `wasi.thread-spawn`), or null for one that doesn't. `source` is the
+ * module's bytes or URL, for its memory's limits and its imports'
+ * signatures (or `options.memory`, a WebAssembly.Memory or its descriptor).
+ * Throws, saying why, on a page that can't share memory. `options`:
+ * `poolSize` (workers started at once, waiting for threads; more start as
+ * threads need them), `workerURL` (swift_ffi_thread.js, beside this file,
+ * by default), `onExit(code)` and `onError(message)` (proc_exit or a trap on
+ * a thread; every worker has stopped by then). */
+export async function wasiThreads(module, source, options = {}) {
+  const imported = WebAssembly.Module.imports(module);
+  const memoryImport = imported.find((entry) => entry.kind === "memory");
+  const spawns = imported.some((entry) => entry.module === "wasi" && entry.name === "thread-spawn");
+  if (!memoryImport && !spawns) return null;
+  let description = null;
+  if (typeof source === "string" || source instanceof URL) description = await wasmImportsAt(source);
+  else if (source) description = wasmImportsOf(source);
+  const limits = description?.memory;
+  const shared = limits ? limits.shared : true;
+  if (shared && !canRunThreads()) {
+    throw new Error(
+      "this module runs threads (wasm32-unknown-wasip1-threads: a shared memory), which a page can have only " +
+      "when it is cross-origin isolated: serve it with `Cross-Origin-Opener-Policy: same-origin` and " +
+      "`Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`), or load a single-threaded build " +
+      "where `canRunThreads()` is false (isomer's docs/web_threads.md)");
+  }
+  let memory = options.memory;
+  if (!(memory instanceof WebAssembly.Memory)) {
+    const descriptor = memory ?? (limits ? { initial: limits.initial, maximum: limits.maximum, shared } : null);
+    if (!descriptor) {
+      throw new Error("a threaded module's shared memory needs the module's bytes or URL, or `threads.memory`");
+    }
+    memory = new WebAssembly.Memory(descriptor);
+  }
+  if (!memoryImport) throw new Error("the module spawns threads but imports no memory");
+  const workerURL = options.workerURL ??
+    new URL(`./swift_ffi_thread.js${new URL(import.meta.url).search}`, import.meta.url);
+  return new WasiThreads({
+    module, memory, memoryImport, workerURL,
+    functions: description?.functions ?? null,
+    poolSize: options.poolSize ?? 0,
+    onExit: options.onExit ?? ((code) => console.log(`[wasm] the program exited (${code}) on a guest thread; its threads are stopped`)),
+    onError: options.onError ?? ((message) => console.error(`[wasm] a guest thread trapped; the program's threads are stopped: ${message}`)),
+  });
+}
+
+// --- A guest thread's worker (swift_ffi_thread.js runs this) ----------------
+
+class ThreadExit {
+  constructor(code) { this.code = code; }
+}
+
+/** The worker side of `WasiThreads`: waits for its start message, makes its
+ * instance over the shared memory, then runs threads as they are queued (or
+ * a command's entry, for the `main` role) until the program ends. */
+export function runWasiThreadWorker() {
+  self.onmessage = async ({ data }) => {
+    if (data.kind !== "start") return;
+    self.onmessage = null;
+    try {
+      await runThreads(data);
+    } catch (error) {
+      if (error instanceof ThreadExit) return;
+      postMessage({ kind: "trap", message: String(error && error.stack ? error.stack : error) });
+    }
+  };
+}
+
+async function runThreads({ role, entry, module, memory, control, channel, functions, timeOrigin }) {
+  const slots = new Int32Array(channel);
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  const view = () => new DataView(memory.buffer);
+  // The page's clocks: monotonic time from the page's origin, as its own
+  // performance.now().
+  const monotonic = () => performance.timeOrigin + performance.now() - timeOrigin;
+  const now = (id) => BigInt(Math.round((id === 0 ? performance.timeOrigin + performance.now() : monotonic()) * 1e6));
+
+  // A call made on the page: posted, or waited for when it answers.
+  const onPage = (module, name, sync) => (...args) => {
+    if (!sync) {
+      postMessage({ kind: "call", module, name, args, sync: false });
+      return undefined;
+    }
+    Atomics.store(slots, CHANNEL_STATE, 1);
+    postMessage({ kind: "call", module, name, args, sync: true });
+    while (Atomics.load(slots, CHANNEL_STATE) === 1) Atomics.wait(slots, CHANNEL_STATE, 1);
+    Atomics.store(slots, CHANNEL_STATE, 0);
+    switch (slots[CHANNEL_KIND]) {
+      case 1: return new Float64Array(channel, CHANNEL_NUMBER, 1)[0];
+      case 2: return new BigInt64Array(channel, CHANNEL_BIGINT, 1)[0];
+      case 3: throw new Error(decoder.decode(new Uint8Array(channel, CHANNEL_TEXT, slots[CHANNEL_ERROR_LENGTH]).slice()));
+      default: return undefined;
+    }
+  };
+
+  // What a worker answers itself.
+  const local = {
+    wasi: {
+      "thread-spawn": (startArg) => spawnThread(control, startArg, () => postMessage({ kind: "grow" })),
+    },
+    wasi_snapshot_preview1: {
+      clock_res_get(_id, resolution) {
+        view().setBigUint64(resolution, 1000n, true);
+        return WASI_SUCCESS;
+      },
+      clock_time_get(id, _precision, time) {
+        view().setBigUint64(time, now(id), true);
+        return WASI_SUCCESS;
+      },
+      random_get(ptr, len) {
+        fillRandom(memory, ptr, len);
+        return WASI_SUCCESS;
+      },
+      sched_yield: () => WASI_SUCCESS,
+      // Clocks wait (Atomics.wait: a worker may block) until the earliest is
+      // due; a stream is ready at once.
+      poll_oneoff(subscriptions, events, count, ready) {
+        if (count === 0) return 28; // EINVAL
+        const v = view();
+        let wait = null;
+        for (let i = 0; i < count; i++) {
+          const at = subscriptions + i * 48;
+          if (v.getUint8(at + 8) !== 0) { wait = 0n; continue; }
+          const id = v.getUint32(at + 16, true);
+          const timeout = v.getBigUint64(at + 24, true);
+          const absolute = (v.getUint16(at + 40, true) & 1) !== 0;
+          const left = (absolute ? timeout : now(id) + timeout) - now(id);
+          if (wait === null || left < wait) wait = left;
+        }
+        if (wait > 0n) Atomics.wait(sleeper, 0, 0, Number(wait) / 1e6);
+        let written = 0;
+        for (let i = 0; i < count; i++) {
+          const at = subscriptions + i * 48;
+          const type = view().getUint8(at + 8);
+          if (type === 0) {
+            const id = view().getUint32(at + 16, true);
+            const timeout = view().getBigUint64(at + 24, true);
+            if ((view().getUint16(at + 40, true) & 1) !== 0 && now(id) < timeout) continue;
+          }
+          const event = events + written * 32;
+          new Uint8Array(memory.buffer, event, 32).fill(0);
+          view().setBigUint64(event, view().getBigUint64(at, true), true);
+          view().setUint8(event + 10, type);
+          written++;
+        }
+        view().setUint32(ready, written, true);
+        return WASI_SUCCESS;
+      },
+      proc_exit(code) {
+        postMessage({ kind: "exit", code });
+        throw new ThreadExit(code);
+      },
+    },
+  };
+  const signatures = new Map((functions ?? []).map((f) => [`${f.module}\u0000${f.name}`, f.results]));
+  const imports = {};
+  for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
+    imports[from] ??= {};
+    if (kind === "memory") {
+      imports[from][name] = memory;
+    } else if (kind === "function") {
+      const results = signatures.get(`${from}\u0000${name}`);
+      imports[from][name] = local[from]?.[name] ?? onPage(from, name, results == null || results.length > 0);
+    } else {
+      throw new Error(`a guest thread can't import ${from}.${name} (a ${kind})`);
+    }
+  }
+  const instance = await WebAssembly.instantiate(module, imports);
+
+  if (role === "main") {
+    instance.exports[entry]();
+    postMessage({ kind: "exit", code: 0 });
+    return;
+  }
+  // Threads, one after another, as they are queued.
+  lockThreads(control);
+  control[THREAD_STARTING] -= 1;
+  unlockThreads(control);
+  for (;;) {
+    lockThreads(control);
+    if (control[THREAD_ENDED]) {
+      unlockThreads(control);
+      return;
+    }
+    if (control[THREAD_HEAD] < control[THREAD_TAIL]) {
+      const slot = THREAD_QUEUE + (control[THREAD_HEAD] % THREAD_QUEUE_CAPACITY) * 2;
+      const id = control[slot];
+      const startArg = control[slot + 1];
+      control[THREAD_HEAD] += 1;
+      unlockThreads(control);
+      instance.exports.wasi_thread_start(id, startArg);
+      continue;
+    }
+    control[THREAD_IDLE] += 1;
+    const tail = control[THREAD_TAIL];
+    unlockThreads(control);
+    Atomics.wait(control, THREAD_TAIL, tail);
+    lockThreads(control);
+    control[THREAD_IDLE] -= 1;
+    unlockThreads(control);
+  }
 }

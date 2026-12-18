@@ -1021,8 +1021,10 @@ swift.wasm_sdk(
 ```
 
 If you build threaded reactors (`@isomer//swift_ffi/rules:wasm32-wasip1-threads`:
-Swift's Concurrency on guest threads, shared memory, C++ exceptions; run by
-WasmKit's WASI Threads, plain, no ICU), take the threads SDK beside your wasm
+POSIX threads and Swift's Concurrency on guest threads, shared memory, C++
+exceptions; run by WasmKit's WASI Threads natively and, from 0.72, on Web
+Workers in a cross-origin isolated page, docs/web_threads.md; plain, no
+ICU), take the threads SDK beside your wasm
 one, and register its toolchains (`@swift_toolchain//:cc_toolchain_wasm32_threads_<host>`
 and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 

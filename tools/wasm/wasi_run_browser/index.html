@@ -1,19 +1,53 @@
 <!doctype html>
-<!-- wasi_run_browser's page: runs run.json's command in a worker (worker.js)
-     and keeps what it writes for the driver (main.swift) to read. -->
+<!-- wasi_run_browser's page: runs run.json's command and keeps what it
+     writes for the driver (main.swift) to read. A single-threaded command
+     (wasm32-unknown-wasip1) runs in worker.js; a threaded one
+     (wasm32-unknown-wasip1-threads: a shared memory and wasi.thread-spawn)
+     on swift_ffi_runtime.js's Web Worker threads, its `_start` in a worker of
+     its own, every WASI call but the clocks, randomness, sleeps and exit
+     answered here, on the page (which the driver serves cross-origin
+     isolated, as a shared memory needs). -->
 <meta charset="utf-8">
 <title>wasi_run_browser</title>
 <script type="module">
+  import { wasiThreads } from "./swift_ffi_runtime.js";
+  import { openAppFiles } from "./file_system.js";
+  import { commandBuiltins, commandImports } from "./command.js";
+
   // The guest's output in order, as [fd, text], taken by the driver as it
   // reads; its exit code once it has ended.
   window.__wasiOutput = [];
-  const worker = new Worker("./worker.js", { type: "module" });
-  worker.onmessage = ({ data }) => {
-    if (data.kind === "output") window.__wasiOutput.push([data.fd, data.text]);
-    else if (data.kind === "exit") window.__wasiExit = data.code;
-  };
-  worker.onerror = (event) => {
-    window.__wasiOutput.push([2, `wasi_run_browser: the worker failed: ${event.message}\n`]);
-    window.__wasiExit = 1;
-  };
+  const send = (fd, text) => window.__wasiOutput.push([fd, text]);
+  const run = await (await fetch("./run.json")).json();
+  const bytes = await (await fetch(`./${run.module}`)).arrayBuffer();
+  const module = await WebAssembly.compile(bytes);
+  const threaded = WebAssembly.Module.imports(module)
+    .some(({ module: from, name, kind }) => kind === "memory" || (from === "wasi" && name === "thread-spawn"));
+
+  if (!threaded) {
+    const worker = new Worker("./worker.js", { type: "module" });
+    worker.onmessage = ({ data }) => {
+      if (data.kind === "output") send(data.fd, data.text);
+      else if (data.kind === "exit") window.__wasiExit = data.code;
+    };
+    worker.onerror = (event) => {
+      send(2, `wasi_run_browser: the worker failed: ${event.message}\n`);
+      window.__wasiExit = 1;
+    };
+  } else {
+    try {
+      const threads = await wasiThreads(module, bytes, {
+        onExit: () => {},
+        onError: (message) => send(2, `wasi_run_browser: the module trapped (on one of its threads): ${message}\n`),
+      });
+      const files = await openAppFiles(`wasi_run_browser:${run.module}`);
+      const builtins = commandBuiltins(run, () => threads.memory, send);
+      const wasi = files.wasi(() => threads.memory, builtins, { environment: run.env });
+      threads.attach({ ...commandImports(module, wasi, builtins, ["wasi"]), ...threads.imports });
+      window.__wasiExit = await threads.runInWorker("_start");
+    } catch (error) {
+      send(2, `wasi_run_browser: ${error && error.message ? error.message : error}\n`);
+      window.__wasiExit = 1;
+    }
+  }
 </script>

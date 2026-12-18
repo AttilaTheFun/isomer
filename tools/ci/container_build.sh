@@ -409,20 +409,24 @@ if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook
     # in Chrome, the headful apps) in headful mode, container-verify, at
     # verify. The web-view session test drives a page in Chrome that draws
-    # nothing. Beside them the builds of the threads SDK (wasm32-wasip1-threads,
-    # run under the WASI Threads of WasmKit): the SQLite check, and the
-    # threaded tap counter frame for frame with the single-threaded one. And a
+    # nothing. Beside them the builds of the threads SDK (wasm32-wasip1-threads):
+    # the SQLite check in headless Chrome on Web Worker threads, and under the
+    # WASI Threads of WasmKit the threaded tap counter frame for frame with the
+    # single-threaded one. And a
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
-    # threaded (its tasks off the main actor run too).
+    # threaded (its tasks off the main actor run too). And threads in the
+    # browser: a threaded WASI command and a threaded reactor in headless
+    # Chrome, their threads Web Workers, the page served cross-origin isolated
+    # (and a page served without, which refuses the reactor), docs/web_threads.md.
     # CoreLocation and its provider for the web, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
     results+=($?)
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
         //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_engines:wasmkit_modules_test \
-        //isomer/tests/wasm_engines:wasmkit_networking_test
+        //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all
     results+=($?)
 fi
 if has linux; then

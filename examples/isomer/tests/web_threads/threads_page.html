@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- A threaded reactor (wasm32-unknown-wasip1-threads) loaded through
+     swift_ffi's bindings, its threads on Web Workers. Served cross-origin
+     isolated (browser_check --cross-origin-isolated): eight threads started
+     from this page's thread, which polls rather than waits, and an async
+     export's result. Served without: load() must
+     refuse it, saying the page needs to be cross-origin isolated, and
+     canRunThreads() say false. Sets window.__threadsTest once passed;
+     throws on a failure (browser_check fails the run). -->
+<meta charset="utf-8">
+<title>threads</title>
+<pre id="log"></pre>
+<script type="module">
+  import { load } from "./threads_bridge.js";
+  import { canRunThreads } from "./swift_ffi_runtime.js";
+
+  const log = (line) => { document.getElementById("log").textContent += line + "\n"; console.log(line); };
+  const expect = (condition, what) => {
+    if (!condition) throw new Error(`threads_page: ${what}`);
+    log(`ok   ${what}`);
+  };
+  const bytes = await (await fetch("./threads_bridge.wasm")).arrayBuffer();
+
+  if (!crossOriginIsolated) {
+    expect(canRunThreads() === false, "canRunThreads() is false on a page that isn't cross-origin isolated");
+    let refused = null;
+    try {
+      await load(bytes);
+    } catch (error) {
+      refused = String(error && error.message);
+    }
+    expect(refused !== null, "load() refuses a threaded reactor there");
+    expect(refused.includes("cross-origin isolated") && refused.includes("Cross-Origin-Embedder-Policy"),
+           `its error says why (${refused})`);
+    window.__threadsTest = "not isolated";
+  } else {
+    expect(canRunThreads(), "canRunThreads() on a cross-origin isolated page");
+    const bridge = await load(bytes);
+    const count = 8;
+    const iterations = 200000;
+    const started = performance.now();
+    expect(bridge.startThreads(count, iterations) === count, `${count} threads started`);
+    // The page's thread never waits for them: it looks again later.
+    while (bridge.finishedThreads() < count) {
+      if (performance.now() - started > 30000) throw new Error(`threads_page: ${bridge.finishedThreads()} of ${count} threads finished in 30 s`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(bridge.threadsTotal() === bridge.expectedTotal(count, iterations), `their sums (${bridge.threadsTotal()})`);
+    const sum = await bridge.parallelSum(32);
+    expect(sum === 496 * (1000 * 999 / 2), `an async export's task group (${sum})`);
+    // A second round on the workers the first one left waiting.
+    expect(bridge.startThreads(count, 1000) === count, "a second round of threads started");
+    while (bridge.finishedThreads() < count) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(bridge.threadsTotal() === bridge.expectedTotal(count, 1000), "the second round's sums");
+    // The page's thread allocating while threads do (malloc's lock): a
+    // wait there would trap (no Atomics.wait on a page's thread).
+    expect(bridge.startAllocators(4) === 4, "4 allocating threads started");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    let contention = "no trap";
+    try {
+      for (let round = 0; round < 50; round++) bridge.allocateHere(20000);
+    } catch (error) {
+      contention = `trapped: ${error && error.message}`;
+    }
+    bridge.stopAllocators();
+    log(`note the page's thread allocating beside 4 allocating threads: ${contention}`);
+    window.__threadsTest = "isolated";
+  }
+</script>

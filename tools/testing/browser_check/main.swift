@@ -8,6 +8,7 @@
 //   browser_check --site <dir> [--chrome <path>] [--width 1280] [--height 800]
 //                 [--until "<js>"] [--timeout 60] [--settle 2]
 //                 [--flag=<chrome flag>]… [--allow-errors] [--hold]
+//                 [--cross-origin-isolated[=<embedder policy>]]
 //                 [--geolocation <latitude>,<longitude>[,<accuracy>]]
 //                 --page "<path and query>=<out.png>" [--page …]
 //
@@ -28,6 +29,10 @@
 // is removed unanswered: the test's driver moves the page's scene. Each run's Chrome has a profile of its own,
 // removed after: a page starts with nothing kept (its IndexedDB, its
 // localStorage), as ISOMER_FRESH's default has the other launchers start.
+//
+// `--cross-origin-isolated` serves the site with COOP same-origin and COEP
+// credentialless (or the embedder policy given: require-corp), as a page
+// with threads (a shared memory, SharedArrayBuffer) needs.
 //
 // For comparing two renderings of a site (the web's DOM renderer against
 // React's, story by story): `--dom` also writes each page's DOM beside its
@@ -63,6 +68,9 @@ struct Options {
     /// `--geolocation <latitude>,<longitude>[,<accuracy>]`: the site's
     /// pages are allowed the user's location, and it is this one.
     var geolocation: [Double]? = nil
+    /// `--cross-origin-isolated[=<embedder policy>]`: COOP and COEP on
+    /// every answer.
+    var embedderPolicy: String? = nil
 
     static func parse(_ arguments: [String]) -> Options {
         var options = Options()
@@ -74,6 +82,11 @@ struct Options {
         while let argument = rest.popFirst() {
             if argument.hasPrefix("--flag=") {
                 options.flags.append(String(argument.dropFirst("--flag=".count)))
+                continue
+            }
+            if argument == "--cross-origin-isolated" || argument.hasPrefix("--cross-origin-isolated=") {
+                let policy = argument.dropFirst("--cross-origin-isolated".count).drop(while: { $0 == "=" })
+                options.embedderPolicy = policy.isEmpty ? "credentialless" : String(policy)
                 continue
             }
             switch argument {
@@ -123,7 +136,9 @@ enum Held {
 signal(SIGTERM) { _ in Held.stopping = 1 }
 signal(SIGINT) { _ in Held.stopping = 1 }
 let options = Options.parse(Array(CommandLine.arguments.dropFirst()))
-let server = SiteServer(root: URL(fileURLWithPath: options.site))
+let server = SiteServer(
+    root: URL(fileURLWithPath: options.site),
+    headers: options.embedderPolicy.map { SiteServer.crossOriginIsolation(embedder: $0) } ?? [])
 server.start()
 let profile = FileManager.default.temporaryDirectory.appendingPathComponent("browser-check-\(getpid())").path
 try? FileManager.default.createDirectory(atPath: profile, withIntermediateDirectories: true)

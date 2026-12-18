@@ -179,6 +179,22 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   the DOM renderer (`borderRadius: 50%` on the frame); SwiftUI draws the
   largest circle that fits, centred. A circle *mask* is right
   (`maskClipPath`'s `circle()`).
+- **Threads in the browser (0.72): a wait on the page's thread throws**
+  (docs/web_threads.md). A threaded reactor's guest code on the page's
+  thread (its exports, main-actor jobs) takes wasi-libc's and Swift's
+  runtime's locks; contended, musl waits with `memory.atomic.wait32`, which a
+  page's thread refuses ("Atomics.wait cannot be called in this context").
+  Seen in the test page: `pthread_detach` of a thread that had already
+  ended (it joins it). The fix is the threads SDK's: wasi-libc's
+  `__wasilibc_futex_wait` (every futex wait goes through it) returning at
+  once, a spurious wake its callers retry, on a thread marked unable to
+  block, which the host marks through an export
+  (`__wasilibc_thread_cannot_block`, called by swift_ffi's `load()` on the
+  page's thread when the module has it). Until then: start threads
+  detached, never join or wait on the page's thread.
+- Threaded `isomer_web_app`s (a whole app built for wasm32-wasip1-threads,
+  its page choosing by `canRunThreads()`), and a service worker that adds
+  COOP and COEP on hosts that can't set headers (GitHub Pages).
 - Browsers cannot speak gRPC: a web client goes through gRPC-Web and a
   proxy (Envoy).
 - **`URLSession` on the web is the browser's `fetch`**
