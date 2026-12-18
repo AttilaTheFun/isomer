@@ -433,13 +433,16 @@ if has web; then
     # browser: a threaded WASI command and a threaded reactor in headless
     # Chrome, their threads Web Workers, the page served cross-origin isolated
     # (and a page served without, which refuses the reactor), docs/web_threads.md.
+    # And C++ calling Swift through its generated header, built with the plain
+    # and the threads SDK and run in headless Chrome, docs/cxx_interop.md.
     # CoreLocation and its provider for the web, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
     results+=($?)
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
         //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_engines:wasmkit_modules_test \
-        //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all
+        //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
+        //isomer/tests/wasm_reverse_cxx:all
     results+=($?)
 fi
 if has linux; then
