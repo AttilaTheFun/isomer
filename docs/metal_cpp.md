@@ -124,6 +124,12 @@ runtime to link (`__cxa_begin_catch`). The plain wasm SDKs have none: compile C+
 them with `-fno-exceptions`, or register the `…_wasm-exceptions` SDK (README, "Isomer's
 Swift SDKs") where the code needs exceptions.
 
+## Your C++ calling your Swift
+
+C++ over metal-cpp inside a Swift app can call the app's Swift through Swift's
+generated C++ header, on wasm too: docs/cxx_interop.md (the build, what crosses,
+exceptions and threads, and why these headers use a C ABI instead).
+
 ## Shaders off Apple: source, not .metallib
 
 A precompiled `.metallib` is Apple's GPU code and can't be loaded off Apple's

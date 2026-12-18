@@ -64,10 +64,9 @@ public func maybeHalf(_ value: Int) -> Int? {
     value.isMultiple(of: 2) ? value / 2 : nil
 }
 
-// Left out of the header (C++ can't call them; the header says nothing of
-// the first three): a closure parameter, an async function, a throwing
-// one, and a main-actor-isolated one ("actor-isolated global function
-// 'onMain()' can not be exposed to C++").
+// Left out of the header, which says why in a comment for each ("// Unavailable
+// in C++: …"): a closure parameter, an async function, a throwing one, and a
+// main-actor-isolated one.
 public func apply(_ value: Int, _ transform: (Int) -> Int) -> Int {
     transform(value)
 }
