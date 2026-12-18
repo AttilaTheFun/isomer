@@ -728,6 +728,10 @@ const THREAD_STARTING = 5; // workers asked for, not yet waiting
 const THREAD_ENDED = 6; // the program ended: no thread starts again
 const THREAD_QUEUE = 8;
 const THREAD_QUEUE_CAPACITY = 1024;
+// What a threads SDK's wasi-libc may export to mark the calling thread as
+// one that can't block (a page's): its futex waits spin there instead of
+// `memory.atomic.wait32`, which a page's thread refuses.
+const PAGE_THREAD_EXPORT = "__wasilibc_thread_cannot_block";
 // The highest thread id WASI Threads allows.
 const THREAD_MAX_ID = 0x1fffffff;
 
@@ -832,11 +836,15 @@ export class WasiThreads {
   }
 
   /** The module's whole import object, whose calls the workers' threads
-   * make here, once it is instantiated on this thread (or before the
-   * program's `_start` runs in a worker); then `poolSize` workers start
-   * waiting for threads. */
-  attach(importObject) {
+   * make here, once it is instantiated on this thread (`instance`; or
+   * before the program's `_start` runs in a worker); then `poolSize`
+   * workers start waiting for threads. A page's thread can't block: an
+   * SDK whose wasi-libc can spin rather than wait on a thread so marked
+   * exports PAGE_THREAD_EXPORT, which marks `instance`'s thread here. */
+  attach(importObject, instance = null) {
     this.#importObject = importObject;
+    const markThread = instance?.exports?.[PAGE_THREAD_EXPORT];
+    if (typeof markThread === "function") markThread();
     for (let i = 0; i < this.#poolSize; i++) {
       lockThreads(this.#control);
       this.#control[THREAD_STARTING] += 1;

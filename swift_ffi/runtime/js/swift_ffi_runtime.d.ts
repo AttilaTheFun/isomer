@@ -201,7 +201,7 @@ export declare class WasiThreads {
   readonly memory: WebAssembly.Memory;
   readonly imports: WebAssembly.Imports;
   readonly ended: boolean;
-  attach(importObject: WebAssembly.Imports): void;
+  attach(importObject: WebAssembly.Imports, instance?: WebAssembly.Instance | null): void;
   runInWorker(entry?: string): Promise<number>;
   terminate(): void;
 }

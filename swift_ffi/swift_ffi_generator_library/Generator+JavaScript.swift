@@ -893,7 +893,7 @@ extension Generator {
               }
               const instance = await WebAssembly.instantiate(module, imports);
               memory = instance.exports.memory;
-              threads?.attach(imports);
+              threads?.attach(imports, instance);
               instance.exports._initialize();
               runtime = new Runtime(instance.exports);
               runtime.threads = threads;
