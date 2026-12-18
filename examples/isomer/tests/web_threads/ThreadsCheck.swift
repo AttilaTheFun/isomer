@@ -11,8 +11,10 @@ import Darwin
 // Threads in a WASI command (wasm32-unknown-wasip1-threads), run in headless
 // Chrome on Web Workers (wasi_run_browser, served cross-origin isolated):
 // eight POSIX threads that each sum a range, contend on an atomic and a
-// mutex, one of them sleeping, all joined; then a task group on the
-// Concurrency pool. Each line prints "ok" or what differed, then "ok".
+// mutex, one of them sleeping, all joined; then Swift's tasks on threads, a
+// task group on a task executor over four POSIX threads (Swift's default
+// executor runs every task on one thread there). Each line prints "ok" or
+// what differed, then "ok".
 
 let threadCount = 8
 let iterations = 50_000
@@ -66,9 +68,79 @@ func threadMain(_ argument: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer
     return nil
 }
 
+/// A mutex and a condition, for the pool and for waiting on the pool.
+final class Condition: @unchecked Sendable {
+    private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
+    private let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
+    init() {
+        pthread_mutex_init(mutex, nil)
+        pthread_cond_init(condition, nil)
+    }
+    func lock() { pthread_mutex_lock(mutex) }
+    func unlock() { pthread_mutex_unlock(mutex) }
+    func wait() { pthread_cond_wait(condition, mutex) }
+    func signal() { pthread_cond_signal(condition) }
+}
+
+/// A task executor over POSIX threads: the tasks that prefer it run on them.
+final class ThreadPool: TaskExecutor, @unchecked Sendable {
+    private let ready = Condition()
+    private var jobs: [UnownedJob] = []
+
+    init(threads: Int) {
+        for _ in 0..<threads {
+            var thread: pthread_t? = nil
+            let context = Unmanaged.passRetained(self).toOpaque()
+            let status = pthread_create(&thread, nil, { context in
+                Unmanaged<ThreadPool>.fromOpaque(context!).takeUnretainedValue().work()
+                return nil
+            }, context)
+            precondition(status == 0, "pthread_create: \(status)")
+        }
+    }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        ready.lock()
+        jobs.append(job)
+        ready.signal()
+        ready.unlock()
+    }
+
+    private func work() {
+        while true {
+            ready.lock()
+            while jobs.isEmpty { ready.wait() }
+            let job = jobs.removeFirst()
+            ready.unlock()
+            job.runSynchronously(on: asUnownedTaskExecutor())
+        }
+    }
+}
+
+/// A result handed from a pool thread to the program's thread, which waits
+/// for it (a command's `_start` runs in a worker of its own: it may block).
+final class Handoff: @unchecked Sendable {
+    private let condition = Condition()
+    private var value: (sum: Int, threads: Int)?
+    func put(_ result: (sum: Int, threads: Int)) {
+        condition.lock()
+        value = result
+        condition.signal()
+        condition.unlock()
+    }
+    func take() -> (sum: Int, threads: Int) {
+        condition.lock()
+        while value == nil { condition.wait() }
+        let result = value!
+        condition.unlock()
+        return result
+    }
+}
+
 @main
 struct ThreadsCheck {
-    static func main() async {
+    static func main() {
         let shared = Shared()
         var threads: [pthread_t?] = []
         for index in 0..<threadCount {
@@ -94,23 +166,32 @@ struct ThreadsCheck {
         let distinct = Set(shared.threadIDs + [currentThread()]).count
         check("threads of their own", "\(distinct)", "\(threadCount + 1)")
 
-        // Swift's Concurrency on the guest's pool (swiftlang/swift#92018).
-        let seen = Seen()
-        let total = await withTaskGroup(of: Int.self) { group in
-            for task in 0..<32 {
-                group.addTask {
-                    seen.threads.withLock { _ = $0.insert(currentThread()) }
-                    var sum = 0
-                    for k in 0..<1_000 { sum &+= task * k }
-                    return sum
+        // Swift's tasks on threads: a task group preferring a task executor
+        // over four POSIX threads, its result handed back to this thread.
+        let pool = ThreadPool(threads: 4)
+        let handoff = Handoff()
+        Task(executorPreference: pool) {
+            let seen = Seen()
+            let total = await withTaskGroup(of: Int.self) { group in
+                for task in 0..<32 {
+                    group.addTask {
+                        seen.threads.withLock { _ = $0.insert(currentThread()) }
+                        usleep(2_000)
+                        var sum = 0
+                        for k in 0..<1_000 { sum &+= task * k }
+                        return sum
+                    }
                 }
+                var sum = 0
+                for await part in group { sum += part }
+                return sum
             }
-            var sum = 0
-            for await part in group { sum += part }
-            return sum
+            handoff.put((total, seen.threads.withLock { $0.count }))
         }
-        check("a task group's sum", "\(total)", "\((0..<32).reduce(0, +) * (1_000 * 999 / 2))")
-        print("     (the task group ran on \(seen.threads.withLock { $0.count }) thread(s))")
+        let (total, poolThreads) = handoff.take()
+        check("a task group's sum, on a task executor", "\(total)", "\((0..<32).reduce(0, +) * (1_000 * 999 / 2))")
+        check("its tasks ran on more than one thread", "\(poolThreads > 1)", "true")
+        print("     (the task group ran on \(poolThreads) of the pool's 4 threads)")
         if failures == 0 { print("ok") }
     }
 }

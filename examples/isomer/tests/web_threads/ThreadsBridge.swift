@@ -11,8 +11,9 @@ import Darwin
 
 // A threaded reactor (wasm32-unknown-wasip1-threads) as a page loads it
 // through swift_ffi's bindings (threads_page.html): threads started from the
-// page's thread, which never waits for them (the page polls), and a task
-// group whose result comes back to the page from a guest thread.
+// page's thread, which never waits for them (the page polls), and an async
+// export (a task group; in a reactor Swift's tasks run on the page's
+// thread, swift_ffi's executor).
 
 final class Work: @unchecked Sendable {
     let finished = Atomic<Int>(0)
@@ -96,7 +97,7 @@ public func expectedTotal(_ count: Int, _ iterations: Int) -> Int {
     return total
 }
 
-/// A task group's sum, on the Concurrency pool's threads.
+/// A task group's sum, resolved on the page.
 @ExportedFunction
 public func parallelSum(_ tasks: Int) async -> Int {
     await withTaskGroup(of: Int.self) { group in

@@ -5,8 +5,17 @@ docs/hermetic_toolchains.md, "WebAssembly with threads") runs its threads in
 the browser from 0.72: a reactor loaded through swift_ffi's bindings
 (`load()`, which an `isomer_web_app`'s boot.js calls) and a WASI command run
 by `//tools/wasm/wasi_run_browser`. POSIX threads, Foundation's `Thread`,
-Swift's Concurrency on the SDK's pool of threads (swiftlang/swift#92018),
-atomics, `Mutex` and C++ `std::thread` all work as they do under WasmKit.
+Swift's tasks on a task executor over threads, atomics, `Mutex` and C++
+`std::thread` all work as they do under WasmKit.
+
+Swift's default executor doesn't spread tasks over threads there: in a
+reactor, tasks off the main actor run on the page's thread with the main
+actor's (swift_ffi's executor, 0.68), and in a command the threads
+runtime's default executor runs them all on the program's thread. Work
+meant for other threads goes to threads you start (pthreads, `Thread`) or to
+tasks that prefer a `TaskExecutor` over them
+(`Task(executorPreference: pool)`, `withTaskExecutorPreference`), as
+examples/isomer/tests/web_threads/ThreadsCheck.swift's `ThreadPool` does.
 
 ## How it runs
 
@@ -146,11 +155,13 @@ block; Emscripten's libc does the same on a page's thread): an open item
 
 - examples' `//isomer/tests/web_threads:threads_command_test`: a threaded
   WASI command in headless Chrome (wasi_run_browser): POSIX threads joined, an
-  atomic and a mutex contended, a sleep on a thread, a task group.
+  atomic and a mutex contended, a sleep on a thread, a task group on a task
+  executor over four threads.
 - `:threads_page_isolated_test`: a threaded reactor through swift_ffi's
   `load()` on a cross-origin isolated page: threads started from the page's
-  thread (which polls), an `async` export's task group answered from a guest
-  thread, a second round on the workers left waiting.
+  thread (which polls), an `async` export, a second round of threads on the
+  workers left waiting, and the page's thread allocating beside four
+  allocating threads (noted, not failed: see "Waits on the page's thread").
 - `:threads_page_not_isolated_test`: the same page served without the
   headers: `load()` refuses the reactor, saying why, and `canRunThreads()` is
   false.

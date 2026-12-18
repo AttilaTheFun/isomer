@@ -2,8 +2,8 @@
 <!-- A threaded reactor (wasm32-unknown-wasip1-threads) loaded through
      swift_ffi's bindings, its threads on Web Workers. Served cross-origin
      isolated (browser_check --cross-origin-isolated): eight threads started
-     from this page's thread, which polls rather than waits, and a task
-     group's sum returned from a guest thread. Served without: load() must
+     from this page's thread, which polls rather than waits, and an async
+     export's result. Served without: load() must
      refuse it, saying the page needs to be cross-origin isolated, and
      canRunThreads() say false. Sets window.__threadsTest once passed;
      throws on a failure (browser_check fails the run). -->
@@ -47,7 +47,7 @@
     }
     expect(bridge.threadsTotal() === bridge.expectedTotal(count, iterations), `their sums (${bridge.threadsTotal()})`);
     const sum = await bridge.parallelSum(32);
-    expect(sum === 496 * (1000 * 999 / 2), `a task group's sum from the guest's pool (${sum})`);
+    expect(sum === 496 * (1000 * 999 / 2), `an async export's task group (${sum})`);
     // A second round on the workers the first one left waiting.
     expect(bridge.startThreads(count, 1000) === count, "a second round of threads started");
     while (bridge.finishedThreads() < count) await new Promise((resolve) => setTimeout(resolve, 10));
