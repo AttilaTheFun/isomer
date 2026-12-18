@@ -158,7 +158,7 @@ common --lockfile_mode=off
 # Modules from the project's registry first (isomer's releases and the forks
 # it carries, rules_swift's among them, by version), then the Bazel Central
 # Registry.
-common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main
+common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/rules-swift-4.4.0.isomer.4
 common --registry=https://bcr.bazel.build
 
 # rules_swift_package_manager wraps every package target in a minimum-OS
