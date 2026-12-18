@@ -78,10 +78,10 @@ local_path_override(
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version comes from the project's registry
-# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.2, which
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.4, which
 # sorts above the 4.2.2 rules_applecross asks for, so it needs no override
 # (and takes `swift.android_sdk(url = …)`, below).
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
 
 # swift_ffi, swift_gpu and swift_map are part of the isomer module
 # (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
@@ -112,6 +112,8 @@ swift.toolchain(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    # Isomer's frameworks supplied by the toolchain, as on Android (below).
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 # The wasi-threads SDK beside it (wasm32-unknown-wasip1-threads): what a
 # reactor built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` compiles
@@ -129,6 +131,8 @@ swift.wasm_sdk(
     threads = True,
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "051c3cb2f7c0588e75c91b1490528e9f9d88df91c64dc084a7afc1cf9e539459",
+    # Isomer's frameworks supplied by the toolchain, as on Android (below).
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
