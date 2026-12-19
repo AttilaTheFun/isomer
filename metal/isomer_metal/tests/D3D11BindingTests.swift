@@ -88,6 +88,27 @@ import Testing
 }
 
 extension D3D11BindingTests {
+    @Test func lostDrawableKeepsOnlyPendingResources() {
+        let stream = RenderStream()
+        let upload = MetalCommand.createBuffer(id: 4, length: 16, storageMode: 0)
+        for present in [false, true] {
+            var writer = MetalCommandWriter()
+            writer.write(.acquireDrawable(surface: 1, texture: 3, pixelFormat: 80))
+            writer.write(upload)
+            if present { writer.write(.present(surface: 1, texture: 3)) }
+            var emitted: [MetalCommand] = []
+            #expect(throws: StreamError.invalidPass) {
+                try stream.perform(writer.bytes) { action in
+                    if case let .command(command) = action {
+                        if case .acquireDrawable = command { throw StreamError.invalidPass }
+                        emitted.append(command)
+                    }
+                }
+            }
+            #expect(emitted == [upload])
+        }
+    }
+
     @Test func renderStreamScopesResourcesAndArguments() throws {
         let programs = try MSLTranslator(source: metalDrawingShaders).translateAll(to: .hlsl)
         let stream = RenderStream()
