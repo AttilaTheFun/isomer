@@ -28,7 +28,11 @@ Isomer and draws with MetalRenderer. `direct_metal` uses a hand-written
 Metal pipeline with two text quads and a rounded button. UIKit provides
 font rasters and touch delivery. The direct path includes pipeline creation
 at startup and a new count texture on each change. It reuses the button
-label. All three use BenchHost and the same XCUITest coordinate taps.
+label. Both Metal paths rasterize changed text on the CPU and upload it.
+The comparison includes layout and tree processing as well as differences
+in texture handling. Both draw on demand. The direct view requests display
+on a change and the Isomer runtime schedules the renderer.
+All three use BenchHost and the same XCUITest coordinate taps.
 
 After obtaining the signed benchmark artifact containing all three builds,
 run from this directory on one iPhone in portrait, with light appearance,
