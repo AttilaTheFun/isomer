@@ -71,6 +71,12 @@ extension _PresentationModifier: _InternalPrimitiveView {
             if case .sheet = style { contentCtx.env.inSheet = true }
             // What is presented from a row is not in it.
             contentCtx.env.formRow = false
+            // A presented stack starts at its own root. The compact split's
+            // Back action belongs to the column underneath the presentation.
+            let runtime = Runtime.shared
+            let columnBack = runtime.compactSplitBack
+            runtime.compactSplitBack = nil
+            defer { runtime.compactSplitBack = columnBack }
             // This layer's slot comes BEFORE anything the content presents
             // (an alert inside a cover is registered while the content
             // builds, and must draw above the cover, not under it).

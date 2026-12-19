@@ -1601,6 +1601,13 @@ struct CompactSplitScreen: View {
             switch compactSplitCase {
             case 0: NavigationStack { Text("Page body").navigationTitle("Page") }
             case 1: CompactSplitPage()
+            case 3:
+                NavigationStack {
+                    Text("Page body").navigationTitle("Page")
+                        .sheet(isPresented: .constant(true)) {
+                            NavigationStack { Text("Diagnostics").navigationTitle("Build failed") }
+                        }
+                }
             default: CompactSplitPage().id(1)
             }
         }
@@ -1626,6 +1633,27 @@ func checkCompactSplitBack(_ previous: MockRenderer) {
         let back = flatNavbarParam(getRoot(byteBuffer: &buffer) as IsoFlat_Node, "back")
         expect(back == "1", "a drawn compact split's detail that is \(label) goes back to the sidebar (its bar's back: \(back ?? "no bar"))")
     }
+}
+
+/// The compact detail goes back to the sidebar. Its sheet has no previous page.
+@MainActor
+func checkCompactSplitSheet(_ previous: MockRenderer) {
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    let previousCase = compactSplitCase
+    defer {
+        compactSplitCase = previousCase
+        Renderer.bind(previous)
+    }
+    compactSplitCase = 3
+    Runtime.shared.installRootView { CompactSplitScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 800)
+    let bars = HostFrame(drawing.lastTree!).hostViews("navbar")
+    func back(_ title: String) -> String? {
+        bars.first { flatParam($0, "title") == title }.flatMap { flatParam($0, "back") }
+    }
+    expect(back("Page") == "1", "the detail keeps its column Back action")
+    expect(back("Build failed") == "0", "the sheet has its own navigation root")
 }
 
 /// Sub-pages of a chat (a fork, a side question): a split view's detail is
@@ -3119,6 +3147,7 @@ struct Main {
         checkStateReaders(mock)
         checkAPIAdditions(mock)
         checkCompactSplitBack(mock)
+        checkCompactSplitSheet(mock)
         checkSplitDetailPath(mock)
         checkDrawnSplitDetailPath(mock)
         checkFieldOnPathScreen(mock)
