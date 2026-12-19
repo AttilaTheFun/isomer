@@ -4,6 +4,7 @@
 // The direct Metal binding uses native textures and an existing command encoder.
 #if ISOMER_DIRECT_METAL || canImport(SwiftGPU)
 #if ISOMER_DIRECT_METAL
+import IsomerMetalDrawing
 import Metal
 private typealias RasterTexture = any MTLTexture
 private typealias DrawingPass = MetalDrawingPass

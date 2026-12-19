@@ -30,8 +30,6 @@ swift_library(
     srcs = [
         "MetalCompiledApp.swift",
         "@isomer//apple/libraries/gpu_tree_view:metal_surface",
-        "@isomer//shared/metal_renderer:drawing",
-        "@isomer//shared/metal_renderer:geometry",
         "@isomer//shared/renderers:srcs",
         "@isomer//shared/swift_ui_core:srcs",
     ],
@@ -42,6 +40,7 @@ swift_library(
     module_name = "IsoSwiftUICore",
     tags = ["manual"],
     deps = [
+        "@isomer//shared/metal_renderer:drawing",
         "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
         "@isomer//frameworks:for_core",
     ],

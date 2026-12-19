@@ -21,8 +21,6 @@ swift_library(
         "GPUTreeServicesHost.swift",
         "GPUTreeView.swift",
         "//apple/libraries/gpu_tree_view:metal_surface",
-        "//shared/metal_renderer:drawing",
-        "//shared/metal_renderer:geometry",
         "//shared/renderers:srcs",
         "//shared/swift_ui_core:srcs",
     ],
@@ -43,6 +41,7 @@ swift_library(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        "//shared/metal_renderer:drawing",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
         "//frameworks:for_core",
     ],

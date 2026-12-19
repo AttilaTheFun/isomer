@@ -1,3 +1,4 @@
+import IsomerMetalDrawing
 // The renderer's pixel checks (swift_gpu/tests/MetalBackendTests.swift, on
 // Apple's Metal) on Isomer's Metal over OpenGL ES 3.1, in a headless
 // context; exits non-zero if one fails. The same scenes and the same

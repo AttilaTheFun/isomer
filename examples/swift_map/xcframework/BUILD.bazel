@@ -9,8 +9,9 @@ swift_library(
     srcs = [
         "@isomer//swift_map/apple/libraries/swift_map:srcs",
         "@isomer//swift_map/swift_map/core:srcs",
-        "@isomer//shared/metal_renderer:apple_map",
+        "@isomer//shared/metal_renderer:apple_map_distribution",
     ],
+    copts = ["-DISOMER_MAP_DISTRIBUTION"],
     features = [
         "swift.enable_library_evolution",
         "swift.emit_swiftinterface",

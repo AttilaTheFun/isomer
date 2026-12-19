@@ -23,4 +23,5 @@ swift_library(
         "//shared/metal_renderer:apple_map",
     ],
     module_name = "SwiftMap",
+    deps = ["//shared/metal_renderer:drawing"],
 )

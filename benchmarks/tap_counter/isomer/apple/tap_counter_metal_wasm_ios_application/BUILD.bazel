@@ -24,8 +24,6 @@ swift_library(
     srcs = [
         "MetalWasmApp.swift",
         "@isomer//apple/libraries/gpu_tree_view:metal_surface",
-        "@isomer//shared/metal_renderer:drawing",
-        "@isomer//shared/metal_renderer:geometry",
         "@isomer//shared/renderers:srcs",
         "@isomer//shared/swift_ui_core:srcs",
         "@isomer//shared/no_process_host:srcs",
@@ -37,6 +35,7 @@ swift_library(
     module_name = "TapCounterMetalWasmIOS",
     tags = ["manual"],
     deps = [
+        "@isomer//shared/metal_renderer:drawing",
         "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
         "@isomer//frameworks:for_core",
         "@isomer//shared/wasm_host",

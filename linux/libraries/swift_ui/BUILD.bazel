@@ -129,6 +129,7 @@ swift_library(
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        "//shared/metal_renderer:drawing",
         ":core",
         "//shared/isomer_swift_ui",
         "//metal/gles",

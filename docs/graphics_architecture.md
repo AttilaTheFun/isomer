@@ -56,7 +56,7 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 | Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
 | Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
 
-On the web, [MetalCanvas.swift](../shared/metal_renderer/MetalCanvas.swift)
+On the web, [MetalCanvas.swift](../wasm/libraries/metal_canvas/MetalCanvas.swift)
 binds the layer to the shared [frame surface](../shared/metal_renderer/MetalFrameSurface.swift). The full-page renderer,
 DOM map canvas and standalone map all use it. The optional map engine
 provides geometry without linking a GPU library. [MapDrawing.swift](../swift_map/swift_map/renderer/MapDrawing.swift)
@@ -108,3 +108,18 @@ readback is asynchronous and needs its own check.
 
 The canvas reads display scale on every frame. A lost WebGPU device still
 requires host recreation. The executor has no automatic recovery path yet.
+
+## Drawing libraries
+
+The Bazel library `//shared/metal_renderer:drawing` owns the pipeline,
+pass, surface protocol and frame submission types. Hosts and checks import
+`IsomerMetalDrawing` within the Isomer package. Apple builds use system
+Metal. Other platforms link Isomer’s Metal. The fallback devices can depend
+on `//shared/metal_renderer:geometry` alone for rectangle expansion.
+SwiftGPU forwards its old geometry functions while those devices remain.
+
+The browser binding lives in `//wasm/libraries/metal_canvas`. It creates a
+layer for the selected canvas and supplies a drawable to the shared frame
+surface. Map scene sources still compile beside the optional map engine.
+The SwiftMap XCFramework embeds drawing and geometry sources because its
+distribution rule requires a single Swift module with no Swift dependencies.

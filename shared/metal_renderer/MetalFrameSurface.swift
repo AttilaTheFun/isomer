@@ -1,20 +1,20 @@
 // The binding supplies a drawable and its texture. A window may need to
 // composite native overlays after submission and before swapping buffers.
-import Metal
+package import Metal
 
-final class MetalFrameSurface: MetalRenderSurface {
-    var canDraw: Bool { true }
-    let pipelines: MetalDrawingPipelines
+package final class MetalFrameSurface: MetalRenderSurface {
+    package var canDraw: Bool { true }
+    package let pipelines: MetalDrawingPipelines
     private let queue: any MTLCommandQueue
     private let next: () -> (any MTLDrawable, any MTLTexture)?
     private let scale: (() -> Double)?
     private let swap: (() -> Void)?
     private var frame: (any MTLDrawable, any MTLCommandBuffer, any MTLRenderCommandEncoder)?
-    var displayScale: Double { scale?() ?? 1 }
+    package var displayScale: Double { scale?() ?? 1 }
     // Device loss requires recreating this surface and its renderer.
-    let deviceGeneration = 0
+    package let deviceGeneration = 0
 
-    init?(device: any MTLDevice, scale: (() -> Double)? = nil, swap: (() -> Void)? = nil,
+    package init?(device: any MTLDevice, scale: (() -> Double)? = nil, swap: (() -> Void)? = nil,
           next: @escaping () -> (any MTLDrawable, any MTLTexture)?) {
         guard let queue = device.makeCommandQueue(),
               let pipelines = MetalDrawingPipelines(device: device) else { return nil }
@@ -25,11 +25,11 @@ final class MetalFrameSurface: MetalRenderSurface {
         self.next = next
     }
 
-    func openPass(width: Double, height: Double) -> MetalDrawingPass? {
+    package func openPass(width: Double, height: Double) -> MetalDrawingPass? {
         beginFrame(clear: MTLClearColor(red: 0.98, green: 0.98, blue: 0.98, alpha: 1))
     }
 
-    func beginFrame(clear: MTLClearColor) -> MetalDrawingPass? {
+    package func beginFrame(clear: MTLClearColor) -> MetalDrawingPass? {
         precondition(frame == nil, "Unfinished Metal frame")
         guard let buffer = queue.makeCommandBuffer(),
               let (drawable, target) = next() else { return nil }
@@ -44,11 +44,11 @@ final class MetalFrameSurface: MetalRenderSurface {
                                 targetWidth: target.width, targetHeight: target.height)
     }
 
-    func finishDrawing() {
+    package func finishDrawing() {
         if swap != nil { submit() }
     }
 
-    func endFrame() {
+    package func endFrame() {
         submit()
         swap?()
     }
@@ -61,9 +61,9 @@ final class MetalFrameSurface: MetalRenderSurface {
         buffer.commit()
     }
 
-    func upload(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)? {
+    package func upload(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)? {
         pipelines.makeRGBA8Texture(width: width, height: height, rgba: rgba)
     }
 
-    func discard(_ texture: any MTLTexture) {}
+    package func discard(_ texture: any MTLTexture) {}
 }

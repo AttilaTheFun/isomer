@@ -25,6 +25,7 @@ cc_library(
 # its PCH is flaky on Windows); builds natively on the Windows host only.
 swift_library(
     name = "swift_gpu",
+    package_name = "isomer",
     srcs = [
         "D3D.swift",
         "DirectXGPUDevice.swift",
@@ -36,7 +37,7 @@ swift_library(
     ],
     module_name = "SwiftGPU",
     target_compatible_with = ["@platforms//os:windows"],
-    deps = [":sgpu_d3d11"],
+    deps = [":sgpu_d3d11", "//shared/metal_renderer:geometry"],
 )
 
 # Offscreen pixel checks mirroring //swift_gpu/tests:metal_backend_tests —

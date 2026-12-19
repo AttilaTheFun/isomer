@@ -1,3 +1,4 @@
+import IsomerMetalDrawing
 // Offscreen SwiftMap verification: fetches real OSM tiles for a fixed
 // camera, renders the frame into an offscreen Metal texture, and writes a
 // PNG. `bazel run //swift_map/apple/tools/map_snapshot -- /tmp/map.png [lat lon zoom

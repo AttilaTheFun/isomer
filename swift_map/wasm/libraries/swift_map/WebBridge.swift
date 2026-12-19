@@ -1,3 +1,5 @@
+import IsomerMetalCanvas
+import IsomerMetalDrawing
 // The web host bridge, expressed as a swift_ffi surface.
 //
 // JavaScript implements `MapWebHost` (a plain object literal) and passes it

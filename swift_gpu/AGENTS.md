@@ -29,7 +29,7 @@ pixel tests in this directory use those sources without a SwiftGPU dependency.
   GLSurfaceView owns EGL; every call happens on the GL thread;
   contextLost() rebuilds programs lazily and consumers must drop texture
   handles.
-- Web clients now use shared/metal_renderer/MetalCanvas.swift directly.
+- Web clients now use wasm/libraries/metal_canvas/MetalCanvas.swift directly.
   Connect the page's Metal executor before creating a surface.
 - drawRects expands instances on the CPU (expandRectInstances, 6
   stride-12 vertices per rect) so ES2 — no instancing — shares one path;
