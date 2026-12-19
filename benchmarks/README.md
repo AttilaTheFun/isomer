@@ -41,6 +41,12 @@ standard text size and unchanged display zoom.
     bazel run //tools/bench -- --platform ios --app tap_counter --compare isomer,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
     bazel run //tools/bench -- --platform ios --app tap_counter --compare direct_metal,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
 
+Install the signed app named in each side's instructions before running
+the test archives. Keep each pair's results in a separate directory. When
+importing with `--ios-results`, use the original `--rounds`, `--startups`,
+`--warmups` and `--runs`. The runner checks sample counts for every round
+before pooling them.
+
 The fixture has no time-dependent content. The harness requests English
 and en_US. Keep the build revision, phone model, OS, viewport, scale and
 sample counts with each result. The test attaches screenshots at count zero
