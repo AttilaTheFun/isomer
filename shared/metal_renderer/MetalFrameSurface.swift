@@ -2,18 +2,16 @@
 // composite native overlays after submission and before swapping buffers.
 import Metal
 
-package final class MetalRenderSurface {
+final class MetalFrameSurface: MetalRenderSurface {
+    var canDraw: Bool { true }
     let pipelines: MetalDrawingPipelines
     private let queue: any MTLCommandQueue
     private let next: () -> (any MTLDrawable, any MTLTexture)?
     private let scale: (() -> Double)?
     private let swap: (() -> Void)?
     private var frame: (any MTLDrawable, any MTLCommandBuffer, any MTLRenderCommandEncoder)?
-    private var fixedScale: Double = 1
-    package var displayScale: Double {
-        get { scale?() ?? fixedScale }
-        set { fixedScale = newValue }
-    }
+    var displayScale: Double { scale?() ?? 1 }
+    // Device loss requires recreating this surface and its renderer.
     let deviceGeneration = 0
 
     init?(device: any MTLDevice, scale: (() -> Double)? = nil, swap: (() -> Void)? = nil,
@@ -32,7 +30,8 @@ package final class MetalRenderSurface {
     }
 
     func beginFrame(clear: MTLClearColor) -> MetalDrawingPass? {
-        guard frame == nil, let buffer = queue.makeCommandBuffer(),
+        precondition(frame == nil, "Unfinished Metal frame")
+        guard let buffer = queue.makeCommandBuffer(),
               let (drawable, target) = next() else { return nil }
         let descriptor = MTLRenderPassDescriptor()
         descriptor.colorAttachments[0].texture = target

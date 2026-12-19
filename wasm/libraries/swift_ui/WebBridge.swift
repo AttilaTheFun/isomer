@@ -150,11 +150,9 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
         }
         // The self-drawing renderer: Metal draws every pixel; the JS host
         // keeps the services half (measurement, rasterization, IME, host views).
-        guard let surface = MetalRenderSurface() else {
+        guard let gpuRenderer = MetalRenderer.canvas(services: WasmHostBridge(), scale: { displayScale }) else {
             fatalError("Connect the WebGPU executor before starting the Metal renderer")
         }
-        surface.displayScale = displayScale
-        let gpuRenderer = MetalRenderer(services: WasmHostBridge(), surface: surface)
         _boundRendererName = "SwiftGPU"
         Renderer.bind(gpuRenderer)
         #if canImport(SwiftMap)
@@ -188,6 +186,7 @@ package func isoRender() {
 /// map node's fields back verbatim; `id` (the node's host-event id) keys the
 /// engine/tile state across frames, so camera moves reuse the loaded tiles.
 nonisolated(unsafe) var mapSurfaceRenderer: MetalRenderer?
+nonisolated(unsafe) private var reportedMissingMapDevice = false
 #endif
 
 /// Draw one frame of the `Map` host view at `width`×`height` points.
@@ -199,9 +198,14 @@ package func isoMapSurfaceRender(
 ) {
     #if canImport(SwiftMap)
     if mapSurfaceRenderer == nil {
-        guard let surface = MetalRenderSurface() else { return }
-        surface.displayScale = displayScale
-        mapSurfaceRenderer = MetalRenderer(services: WasmHostBridge(), surface: surface)
+        guard let renderer = MetalRenderer.canvas(services: WasmHostBridge(), scale: { displayScale }) else {
+            if !reportedMissingMapDevice {
+                _WebBridgeCalls.log("[map] No Metal device. Connect the WebGPU executor before drawing maps.")
+                reportedMissingMapDevice = true
+            }
+            return
+        }
+        mapSurfaceRenderer = renderer
     }
     guard let renderer = mapSurfaceRenderer else { return }
     renderer.beginFrame(width: width, height: height)

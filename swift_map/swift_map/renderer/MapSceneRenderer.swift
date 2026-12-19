@@ -12,7 +12,7 @@ import SwiftGPU
 
 public final class MapSceneRenderer {
     /// The map background where no tile has loaded yet (OSM land tone).
-    public static let clearColor = GPUColor(red: 0.949, green: 0.937, blue: 0.913)
+    public static let clearColor = GPUColor(red: MapBackground.red, green: MapBackground.green, blue: MapBackground.blue)
 
     private let device: GPUDevice
     private var textures: [String: GPUTexture] = [:]

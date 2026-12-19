@@ -196,7 +196,7 @@ final class CapturingRenderer: TreeRenderer {
 final class MetalCompiledViewController: UIViewController {
     static var shared: MetalCompiledViewController?
 
-    private var surfaceView: MetalTreeSurfaceView?
+    private var surfaceView: MetalKitSurfaceView?
     private var renderer: CapturingRenderer?
     private var started = false
 
@@ -219,13 +219,13 @@ final class MetalCompiledViewController: UIViewController {
         // layer of drawables and stalls the whole cell.
         UIApplication.shared.isIdleTimerDisabled = true
 
-        guard let surface = MetalRenderSurface() else { return }
+        guard let surface = MetalKitSurface() else { return }
         let gpuRenderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         let renderer = CapturingRenderer(inner: gpuRenderer)
         Renderer.bind(renderer)
         self.renderer = renderer
 
-        let surfaceView = MetalTreeSurfaceView(surface: surface)
+        let surfaceView = MetalKitSurfaceView(surface: surface)
         surfaceView.frame = view.bounds
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         surfaceView.onDraw = { [weak self] in

@@ -1,4 +1,4 @@
-// Synchronous offscreen readback for Apple Metal and synchronous GLES pixel tests.
+// Apple Metal and synchronous GLES only. WebGPU readback is asynchronous.
 import Metal
 
 extension MetalDrawingPipelines {
@@ -13,7 +13,11 @@ extension MetalDrawingPipelines {
             mipmapped: false
         )
         descriptor.usage = [.renderTarget]
+        #if os(macOS)
+        descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        #else
         descriptor.storageMode = .shared
+        #endif
         guard let target = device.makeTexture(descriptor: descriptor) else { return [] }
 
         let pass = MTLRenderPassDescriptor()
@@ -26,6 +30,13 @@ extension MetalDrawingPipelines {
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return [] }
         body(MetalDrawingPass(pipelines: self, encoder: encoder, targetWidth: width, targetHeight: height))
         encoder.endEncoding()
+        #if os(macOS)
+        if target.storageMode == .managed {
+            guard let blit = commandBuffer.makeBlitCommandEncoder() else { return [] }
+            blit.synchronize(resource: target)
+            blit.endEncoding()
+        }
+        #endif
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
         guard commandBuffer.status == .completed else { return [] }

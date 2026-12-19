@@ -13,5 +13,5 @@ exports_files(glob(["*.swift"]))
 
 filegroup(
     name = "srcs",
-    srcs = glob(["*.swift"]),
+    srcs = glob(["*.swift"]) + ["//swift_map/swift_map/renderer:MapBackground.swift"],
 )

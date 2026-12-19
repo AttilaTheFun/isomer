@@ -8,7 +8,7 @@ swift_binary(
         "main.swift",
         "//shared/metal_renderer:offscreen",
         "//shared/metal_renderer:MetalMapScene.swift",
-        "//swift_map/swift_map/renderer:MapDrawing.swift",
+        "//swift_map/swift_map/renderer:drawing",
     ],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     visibility = ["//visibility:public"],

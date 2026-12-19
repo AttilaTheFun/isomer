@@ -19,7 +19,7 @@ filegroup(
         "MetalMapScene.swift",
         ":drawing",
         ":geometry",
-        "//swift_map/swift_map/renderer:MapDrawing.swift",
+        "//swift_map/swift_map/renderer:drawing",
     ],
     visibility = ["//visibility:public"],
 )
@@ -45,7 +45,7 @@ filegroup(
         "MetalTreeSurface.swift",
         ":drawing",
         ":geometry",
-        "//swift_map/swift_map/renderer:MapDrawing.swift",
+        "//swift_map/swift_map/renderer:drawing",
     ],
     visibility = ["//visibility:public"],
 )

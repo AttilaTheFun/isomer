@@ -444,3 +444,25 @@ own changes, and this page gathers them.
 - **`wasi_run_browser` serves its page cross-origin isolated** and runs a
   threaded WASI command (a shared memory) on Web Workers; a test that ran
   one under `//tools/wasm/wasi_run` (WasmKit) can move to it.
+
+## From 0.72 to 0.73
+
+- In custom hosts, rename `SwiftGPURenderer` to `MetalRenderer` and
+  `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
+  Renderer selection flags and host entry points are unchanged.
+
+- The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
+  WebGPU. The wasm SwiftMap engine now provides geometry and frame data
+  only. The built-in map host owns drawing. Custom hosts must draw the
+  frame themselves because `MapSceneRenderer` is no longer exported.
+
+- Linux SwiftMap also supplies the engine only. Use the map host for
+  rendering, or draw its frames with Metal in your own SDL context.
+
+- The Apple `//swift_gpu/apple:swift_gpu` and `:srcs` targets are removed.
+  Replace `MetalGPUDevice`, `GPUSurfaceView` and `GPURenderPass` with
+  Metal's device, a MetalKit view and a render command encoder.
+- Apple SwiftMap no longer exports `MapSceneRenderer`. For hosted maps use
+  `MapView` or the existing `IsomerMapKit.Map` SwiftUI view. The host owns
+  drawing and texture storage. The internal Metal scene has no public
+  replacement API for drawing frames into a custom surface.

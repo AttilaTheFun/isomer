@@ -159,3 +159,17 @@ final class MetalDrawingPass {
         }
     }
 }
+
+// The binding owns presentation. MetalKit lends an already open pass,
+// while canvas and window hosts acquire their drawable on demand.
+protocol MetalRenderSurface: AnyObject {
+    var pipelines: MetalDrawingPipelines { get }
+    var canDraw: Bool { get }
+    var deviceGeneration: Int { get }
+    var displayScale: Double { get }
+    func openPass(width: Double, height: Double) -> MetalDrawingPass?
+    func finishDrawing()
+    func endFrame()
+    func upload(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)?
+    func discard(_ texture: any MTLTexture)
+}

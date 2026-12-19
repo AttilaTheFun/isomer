@@ -13,7 +13,7 @@ public typealias MapViewSuperclass = UIView
 public final class MapView: MapViewSuperclass {
     public let engine: MapEngine
     private let scene: MetalMapScene
-    private let surface: MetalTreeSurfaceView
+    private let surface: MetalKitSurfaceView
     private let fetcher: TileFetcher
     private let hostAdapter = HostAdapter()
     private let attributionLabel: PlatformLabel
@@ -84,18 +84,18 @@ public final class MapView: MapViewSuperclass {
         configuration: MapConfiguration = .standard,
         fetcher: TileFetcher = FoundationTileFetcher()
     ) {
-        guard let drawing = MetalRenderSurface() else {
+        guard let drawing = MetalKitSurface() else {
             fatalError("SwiftMap requires a GPU device")
         }
         engine = MapEngine(configuration: configuration)
         scene = MetalMapScene(pipelines: drawing.pipelines)
-        surface = MetalTreeSurfaceView(surface: drawing)
+        surface = MetalKitSurfaceView(surface: drawing)
         self.fetcher = fetcher
         attributionLabel = Self.makeAttributionLabel(text: configuration.attribution)
         calloutLabel = Self.makeCalloutLabel()
         super.init(frame: frameRect)
 
-        surface.clearColor = MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)
+        surface.clearColor = MetalMapScene.clearColor
         surface.frame = bounds
         #if canImport(AppKit)
         surface.autoresizingMask = [.width, .height]
@@ -107,6 +107,8 @@ public final class MapView: MapViewSuperclass {
         // Event-driven drawing: no frame loop; the engine invalidates.
         surface.onDraw = { [weak self] in
             guard let self, let pass = drawing.currentPass else { return }
+            // The engine projects logical points to clip space. Metal maps
+            // clip space to the full drawable, including the backing scale.
             let size = self.surface.bounds.size
             self.renderFrame(into: pass, width: Double(size.width), height: Double(size.height))
         }

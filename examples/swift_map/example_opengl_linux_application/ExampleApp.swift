@@ -30,7 +30,7 @@ import SwiftMap
 final class AppState {
     let engine = MapEngine()
     /// Made once the window's context is current (`main`).
-    var surface: MetalRenderSurface!
+    var surface: MetalFrameSurface!
     var scene: MetalMapScene?
     let fetcher = FoundationTileFetcher()
     var needsRender = true
@@ -82,7 +82,7 @@ enum ExampleApp {
         guard created != 0 else {
             fatalError("SDL window/GL context creation failed")
         }
-        state.surface = MetalRenderSurface(scale: { smw_scale() }, swap: { smw_swap() }) {
+        state.surface = MetalFrameSurface(scale: { smw_scale() }, swap: { smw_swap() }) {
             var width: Int32 = 0
             var height: Int32 = 0
             smw_size_px(&width, &height)
@@ -160,7 +160,7 @@ enum ExampleApp {
             state.needsRender = false
             smw_size_px(&widthPx, &heightPx)
             let frame = state.engine.buildFrame()
-            if let pass = state.surface.beginFrame(clear: MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)) {
+            if let pass = state.surface.beginFrame(clear: MetalMapScene.clearColor) {
                 scene.draw(frame: frame, into: pass)
                 if let attribution {
                     drawAttribution(attribution, into: pass, frame: frame)

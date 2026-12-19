@@ -1,7 +1,8 @@
 # SwiftGPU
 
 SwiftGPU is the compatibility layer for callers still using `GPUDevice` and
-`GPURenderPass`. New drawing code can use the portable
+`GPURenderPass`. Phase 5 retires this adapter once the remaining hosts
+use MetalRenderer directly. New drawing code can use the portable
 [Metal drawing sources](../shared/metal_renderer/MetalDrawing.swift) directly.
 The caller supplies an `MTLDevice` for pipeline creation and an active
 `MTLRenderCommandEncoder` per pass. It owns encoding completion and presentation.

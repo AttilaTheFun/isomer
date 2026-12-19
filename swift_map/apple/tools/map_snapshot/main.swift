@@ -117,7 +117,7 @@ print("frame has \(frame.quads.count) quads")
 let pixels = device.renderOffscreen(
     width: Int(width),
     height: Int(height),
-    clear: MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)
+    clear: MetalMapScene.clearColor
 ) { pass in
     scene.draw(frame: frame, into: pass)
 }

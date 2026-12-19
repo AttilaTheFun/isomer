@@ -14,6 +14,7 @@ public final class MetalGPUDevice: GPUDevice {
     let device: any MTLDevice
     let queue: any MTLCommandQueue
     let pipelines: MetalDrawingPipelines
+    private let emptyTexture: any MTLTexture
     var nextTextureID = 1
     /// The frame `beginFrame` opened.
     private var frameCommandBuffer: (any MTLCommandBuffer)?
@@ -22,9 +23,11 @@ public final class MetalGPUDevice: GPUDevice {
     public init?() {
         guard let metalDevice = MTLCreateSystemDefaultDevice(),
               let commandQueue = metalDevice.makeCommandQueue(),
-              let drawing = MetalDrawingPipelines(device: metalDevice) else {
+              let drawing = MetalDrawingPipelines(device: metalDevice),
+              let empty = drawing.makeRGBA8Texture(width: 1, height: 1, rgba: [0, 0, 0, 0]) else {
             return nil
         }
+        emptyTexture = empty
         pipelines = drawing
         device = metalDevice
         queue = commandQueue
@@ -33,7 +36,8 @@ public final class MetalGPUDevice: GPUDevice {
     // MARK: - GPUDevice
 
     public func makeTexture(width: Int, height: Int, rgba: [UInt8]) -> GPUTexture {
-        let native = pipelines.makeRGBA8Texture(width: width, height: height, rgba: rgba)!
+        // The legacy device protocol requires a texture even for an empty raster.
+        let native = pipelines.makeRGBA8Texture(width: width, height: height, rgba: rgba) ?? emptyTexture
         nextTextureID += 1
         return MetalTexture(id: nextTextureID, native: native)
     }
