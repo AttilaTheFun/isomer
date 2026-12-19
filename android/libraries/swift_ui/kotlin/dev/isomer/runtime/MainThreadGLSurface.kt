@@ -34,6 +34,7 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
     private val main = Handler(Looper.getMainLooper())
     private var glSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var frameScheduled = false
+    private var redrawAfterSwap = false
     private var paused = false
     private var windowWidth = 0
     private var windowHeight = 0
@@ -94,11 +95,20 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
         windowWidth = width
         windowHeight = height
         if (!makeCurrent()) return
+        // Some EGL drivers keep the old buffer until the first swap at
+        // the new size. An idle tree would otherwise stay scaled or clipped.
+        val display = EGL14.eglGetCurrentDisplay()
+        val size = IntArray(2)
+        val matches = EGL14.eglQuerySurface(display, glSurface, EGL14.EGL_WIDTH, size, 0) &&
+            EGL14.eglQuerySurface(display, glSurface, EGL14.EGL_HEIGHT, size, 1) &&
+            size[0] == width && size[1] == height
+        redrawAfterSwap = width > 0 && height > 0 && !matches
         renderer.onSurfaceChanged(null, width, height)
         requestRender()
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        redrawAfterSwap = false
         IsomerEGL.unregister(this)
         withWindows.remove(this)
         // The context stays (its programs and textures with it, for this
@@ -109,6 +119,7 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
     }
 
     override fun eglLost() {
+        redrawAfterSwap = false
         // Its display may be gone already, so destroying the surface may
         // fail; it is dropped all the same.
         IsomerEGL.destroySurface(glSurface)
@@ -131,7 +142,12 @@ class MainThreadGLSurface(context: Context, private val renderer: GLSurfaceView.
     private fun drawFrame() {
         if (paused || !makeCurrent()) return
         renderer.onDrawFrame(null)
-        IsomerEGL.swapBuffers(glSurface)
+        if (IsomerEGL.swapBuffers(glSurface) && redrawAfterSwap) {
+            // Only this surface needs another frame. Coalesce it with any
+            // pending animation and never loop on a persistent mismatch.
+            redrawAfterSwap = false
+            scheduleFrame()
+        }
     }
 
     private fun makeCurrent(): Boolean = IsomerEGL.makeCurrent(glSurface)
