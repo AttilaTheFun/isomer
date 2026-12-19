@@ -8,7 +8,7 @@ filegroup(
 
 filegroup(
     name = "drawing",
-    srcs = ["MetalDrawing.swift"],
+    srcs = ["DrawingShaders.swift", "MetalDrawing.swift"],
     visibility = ["//visibility:public"],
 )
 
@@ -36,7 +36,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-exports_files(["MetalTreeSurface.swift", "MetalMapScene.swift"])
+exports_files(["DrawingShaders.swift", "MetalTreeSurface.swift", "MetalMapScene.swift"])
 
 filegroup(
     name = "apple_map",

@@ -1,4 +1,4 @@
-// SwiftGPU's pixel checks (swift_gpu/tests/MetalBackendTests.swift, on
+// The renderer's pixel checks (swift_gpu/tests/MetalBackendTests.swift, on
 // Apple's Metal) on Isomer's Metal over OpenGL ES 3.1, in a headless
 // context; exits non-zero if one fails. The same scenes and the same
 // expected pixels.
@@ -6,7 +6,6 @@
 import IsomerMetal
 import IsomerMetalGLES
 import Metal
-import SwiftGPU
 
 #if canImport(Glibc)
 import Glibc
@@ -17,7 +16,7 @@ if let problem = makeHeadlessContext() {
     exit(1)
 }
 currentMetalBackend = GLESMetalBackend()
-guard let device = MetalGPUDevice() else {
+guard let metal = MTLCreateSystemDefaultDevice(), let device = MetalDrawingPipelines(device: metal) else {
     print("FAIL no Metal device")
     exit(1)
 }
@@ -38,6 +37,10 @@ func pixelTransform(_ size: Double) -> [Double] {
 }
 
 func pixel(_ pixels: [UInt8], _ width: Int, _ x: Int, _ y: Int) -> [UInt8] {
+    guard pixels.count == width * width * 4 else {
+        print("FAIL incomplete Metal readback for \(width)×\(width)")
+        exit(1)
+    }
     let base = (y * width + x) * 4
     return Array(pixels[base..<base + 4])
 }
@@ -45,7 +48,7 @@ func pixel(_ pixels: [UInt8], _ width: Int, _ x: Int, _ y: Int) -> [UInt8] {
 // A clear and a color triangle: 64x64 cleared blue, an opaque red triangle
 // over the top-left corner.
 do {
-    let pixels = device.renderOffscreen(width: 64, height: 64, clear: GPUColor(red: 0, green: 0, blue: 1)) { pass in
+    let pixels = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColor(red: 0, green: 0, blue: 1, alpha: 1)) { pass in
         pass.setTransform(pixelTransform(64))
         pass.drawColor(vertices: [
             0, 0, 1, 0, 0, 1,
@@ -62,11 +65,14 @@ do {
 
 // A textured quad: a 2x2 texture, green left and white right, over 32x32.
 do {
-    let texture = device.makeTexture(width: 2, height: 2, rgba: [
+    guard let texture = device.makeRGBA8Texture(width: 2, height: 2, rgba: [
         0, 255, 0, 255, 255, 255, 255, 255,
         0, 255, 0, 255, 255, 255, 255, 255,
-    ])
-    let pixels = device.renderOffscreen(width: 32, height: 32, clear: GPUColor(red: 0, green: 0, blue: 0)) { pass in
+    ]) else {
+        print("FAIL texture allocation")
+        exit(1)
+    }
+    let pixels = device.renderOffscreen(width: 32, height: 32, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
         pass.setTransform(pixelTransform(32))
         pass.drawTextured(vertices: [
             0, 0, 0, 0, 32, 0, 1, 0, 0, 32, 0, 1,
@@ -75,12 +81,11 @@ do {
     }
     expect("textured quad: left", pixel(pixels, 32, 2, 16) == [0, 255, 0, 255], "\(pixel(pixels, 32, 2, 16))")
     expect("textured quad: right", pixel(pixels, 32, 30, 16) == [255, 255, 255, 255], "\(pixel(pixels, 32, 30, 16))")
-    device.destroyTexture(texture)
 }
 
 // A rounded rectangle, and a fill clipped by a scissor.
 do {
-    let pixels = device.renderOffscreen(width: 64, height: 64, clear: GPUColor(red: 0, green: 0, blue: 0)) { pass in
+    let pixels = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
         pass.setTransform(pixelTransform(64))
         pass.drawRects(instances: [8, 8, 48, 48, 20, 0, 1, 1, 1, 1, 0])
         pass.setScissor(x: 0, y: 0, width: 32, height: 64)
@@ -95,7 +100,7 @@ do {
 
 // Blending: half-transparent white over black is mid gray.
 do {
-    let pixels = device.renderOffscreen(width: 8, height: 8, clear: GPUColor(red: 0, green: 0, blue: 0)) { pass in
+    let pixels = device.renderOffscreen(width: 8, height: 8, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
         pass.setTransform(pixelTransform(8))
         pass.drawColor(vertices: [
             0, 0, 1, 1, 1, 0.5,

@@ -16,7 +16,6 @@ swift_library(
     srcs = [
         "MetalWindowSurface.swift",
         "//swift_gpu/core:srcs",
-        "//swift_gpu/metal:offscreen",
         "//swift_gpu/metal:srcs",
     ] + select({
         # And the OpenGL ES 2 device, for a device without OpenGL ES 3.1

@@ -1,4 +1,4 @@
-// Synchronous offscreen readback for native Metal snapshots and pixel tests.
+// Synchronous offscreen readback for Apple Metal and synchronous GLES pixel tests.
 import Metal
 
 extension MetalDrawingPipelines {
