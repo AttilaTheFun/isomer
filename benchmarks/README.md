@@ -415,6 +415,9 @@ docs/host_updates.md ("Web measured") has the results.
 
 ### DOM and MetalRenderer in the same browser
 
+See the [paired SwiftShader runs and captures](results/drag-cards-swiftshader/README.md)
+for an example of software WebGPU and DOM results in both orders.
+
 Use the same optimized site for both paths. Supply the Chrome binary and
 the absolute site directory from the build above. An odd swipe count
 leaves the second card centered for the final capture.
