@@ -425,6 +425,7 @@ toolchain supplies on Android and the web:
 | Module | From |
 | --- | --- |
 | SwiftUI, PhotosUI, QuickLook, CoreTransferable, UniformTypeIdentifiers, ImageIO | `@isomer//:implicit_frameworks` (Isomer's: `//frameworks/implicit:android`, `:wasm`) |
+| MapKit, _MapKit_SwiftUI | Implicit modules linked with the app. Camera and region values need no location permission. |
 | CoreLocation, AVFoundation | `@isomer//:implicit_frameworks` too, linked by permission (below) |
 | Foundation, FoundationNetworking, FoundationEssentials, CoreGraphics, Combine, OSLog, `os` | the Swift SDK (Isomer's, since 0.56) |
 | Observation, Synchronization | Swift's standard library |

@@ -727,6 +727,9 @@ _framework_use_check = rule(
     doc = "Fails when `deps` use one of `frameworks` (each `<Module>=<what declares it>`), which the app doesn't declare; links nothing but its stamp.",
 )
 
+# Camera and region values link without requesting device location.
+_MAP_FRAMEWORKS = [Label("@isomer//frameworks/map_kit:overlay")]
+
 def _permission_frameworks(name, swift_library, bound_libraries, declared, rule, attribute, testonly, expect = []):
     """The link dependencies for `declared` (a dict of `location` and
     `microphone` to whether the app declares them): the declared frameworks,
@@ -736,7 +739,7 @@ def _permission_frameworks(name, swift_library, bound_libraries, declared, rule,
         framework.target
         for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())
         if framework.always or declared.get(permission)
-    ]
+    ] + _MAP_FRAMEWORKS
     undeclared = {
         framework.target: "%s=%s" % (framework.module, getattr(framework, attribute))
         for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())

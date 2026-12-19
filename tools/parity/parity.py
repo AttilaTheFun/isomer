@@ -94,6 +94,20 @@ MODULES = [
         "isomer_where": "`frameworks/uniform_type_identifiers` (module `UniformTypeIdentifiers`)",
     },
     {
+        "name": "MapKit",
+        "sources": ["frameworks/map_kit/base"],
+        "apple": [("MapKit", None)],
+        "isomer": ["MapKit"],
+        "isomer_where": "`frameworks/map_kit/base/Region.swift` (module `MapKit`)",
+    },
+    {
+        "name": "_MapKit_SwiftUI",
+        "sources": ["frameworks/map_kit/overlay"],
+        "apple": [("_MapKit_SwiftUI", None)],
+        "isomer": ["_MapKit_SwiftUI"],
+        "isomer_where": "`frameworks/map_kit/overlay/Camera.swift` (SwiftUI overlay)",
+    },
+    {
         "name": "PhotosUI",
         "sources": ["frameworks/photos_ui"],
         # The SwiftUI picker is PhotosUI's cross-import overlay with SwiftUI.
@@ -197,7 +211,7 @@ def isomer_graphs():
         + ["--@rules_swift//swift:copt=%s" % c for c in copts]
         + ["//wasm/libraries/swift_ui:swift_ui", "//metal/metal:metal",
            "//frameworks/core_transferable", "//frameworks/uniform_type_identifiers",
-           "//wasm/libraries/swift_ui:photos_ui",
+           "//wasm/libraries/swift_ui:photos_ui", "//frameworks/map_kit:overlay",
            # The Isomer umbrella and the Isomer* modules beneath it: what
            # Isomer adds beside Apple's (superset.md lists it).
            "//wasm/libraries/swift_ui:isomer"],

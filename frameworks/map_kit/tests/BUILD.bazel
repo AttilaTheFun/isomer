@@ -1,0 +1,16 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+swift_test(
+    name = "camera_test",
+    srcs = ["CameraTests.swift", "MapKitImport.swift"],
+    deps = [
+        "//:map_kit",
+    ] + select({
+        "@platforms//os:macos": [],
+        "@platforms//os:ios": [],
+        "@platforms//os:tvos": [],
+        "@platforms//os:watchos": [],
+        "@platforms//os:visionos": [],
+        "//conditions:default": ["//frameworks/map_kit:overlay"],
+    }),
+)

@@ -1,0 +1,26 @@
+load("//foundation:defs.bzl", "one_configuration")
+
+_PORTABLE = select({
+    "@platforms//os:macos": ["@platforms//:incompatible"],
+    "@platforms//os:ios": ["@platforms//:incompatible"],
+    "@platforms//os:tvos": ["@platforms//:incompatible"],
+    "@platforms//os:watchos": ["@platforms//:incompatible"],
+    "@platforms//os:visionos": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+one_configuration(
+    name = "map_kit",
+    actual = "@swiftpkg_isomer//:MapKit",
+    target_compatible_with = _PORTABLE,
+    visibility = ["//visibility:public"],
+)
+
+# Apple loads this module when both MapKit and SwiftUI are imported.
+# These first value types do not use any SwiftUI declarations.
+one_configuration(
+    name = "overlay",
+    actual = "@swiftpkg_isomer//:_MapKit_SwiftUI",
+    target_compatible_with = _PORTABLE,
+    visibility = ["//visibility:public"],
+)
