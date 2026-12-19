@@ -104,7 +104,7 @@ struct HttpTask {
 struct Renderer {
   HWND hwnd = nullptr;
   // D2D draws only offscreen now (iso_rasterize's WIC targets): drawing to
-  // the window is SwiftGPU's job (swift_gpu's D3D11 swapchain on this HWND).
+  // the window is MetalRenderer's job (Isomer Metal's D3D11 swapchain on this HWND).
   ID2D1Factory* d2dFactory = nullptr;
   IDWriteFactory* dwriteFactory = nullptr;
   IWICImagingFactory* wicFactory = nullptr;
@@ -568,8 +568,7 @@ void NotifyResize() {
   g.dpiScale = dpi / 96.0f;
   g.width = px / g.dpiScale;  // logical points
   g.height = py / g.dpiScale;
-  // The resize callback resizes the D3D11 swapchain (via iso_window_size_px)
-  // before the runtime lays out at the new logical size.
+  // Layout uses points. The next Metal drawable reads the new pixel size.
   if (g.resizeCb) g.resizeCb(g.width, g.height);
 }
 
@@ -721,7 +720,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       }
       break;
     case WM_ERASEBKGND:
-      // SwiftGPU paints the whole client every frame; skip the GDI erase so
+      // MetalRenderer paints the whole client every frame; skip the GDI erase so
       // the background brush never flashes through (a classic flicker source).
       return 1;
     case WM_SIZE:
@@ -1155,8 +1154,7 @@ void iso_window_create(double width, double height, const char* title) {
   AdjustWindowRectExForDpi(&rc, WS_OVERLAPPEDWINDOW, FALSE, 0, sysDpi);
   std::wstring wtitle = Widen(title, title ? static_cast<int>(strlen(title)) : 0);
 
-  // WS_CLIPCHILDREN so the Direct2D present (a BitBlt to the window DC) excludes
-  // any WebView child windows, which would otherwise be overpainted each frame.
+  // Native controls and web views live in child windows over the parent.
   g.hwnd = CreateWindowExW(
       0, wc.lpszClassName, wtitle.c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
       CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
@@ -1207,7 +1205,7 @@ int iso_pump_events(void) {
 void iso_frame_wait(void) { Sleep(8); }
 
 // The per-frame draw path lives in Swift now: MetalRenderer draws shapes
-// via swift_gpu's D3D11 backend and asks this host to *rasterize* text /
+// via Isomer Metal's D3D11 backend and asks this host to *rasterize* text /
 // gradients / shadows / images (iso_rasterize below). The old Direct2D
 // display-list replay (begin/end frame, fill/stroke/gradient/shadow/text/
 // image draws, clip + transform stacks) is deleted.
@@ -1360,7 +1358,7 @@ void iso_drain_fetches(void) {
 }
 
 // Downloaded (still encoded) image bytes, kept for iso_rasterize's WIC
-// decode — the SwiftGPU path uploads pixels itself instead of drawing the
+// decode — the MetalRenderer path uploads pixels itself instead of drawing the
 // D2D bitmaps.
 std::unordered_map<std::string, std::string> g_imageEncoded;
 
@@ -1403,10 +1401,10 @@ void iso_forget_image(const char* source, int source_len) {
   g_imageEncoded.erase(key);
 }
 
-// --- SwiftGPU rasterization -------------------------------------------------
-// The services half of the SwiftGPU renderer: produce premultiplied-RGBA
+// --- MetalRenderer rasterization -------------------------------------------------
+// The services half of the MetalRenderer: produce premultiplied-RGBA
 // pixels for text runs, gradients, shadows, and images. NO GPU calls here —
-// Swift draws the returned bytes through swift_gpu's D3D11 backend.
+// Swift draws the returned bytes through Isomer Metal's D3D11 backend.
 
 }  // extern "C" (the helpers below are C++; iso_rasterize reopens it)
 
