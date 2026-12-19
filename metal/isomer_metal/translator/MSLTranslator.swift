@@ -1,5 +1,5 @@
 // The shader translator's entry: Metal Shading Language source in, one WGSL
-// module (WebGPU's) or GLSL ES 3.10 shader (OpenGL ES 3.1's) per entry point
+// module, GLSL ES 3.10 shader or HLSL render shader per entry point
 // out: what `MTLDevice.makeLibrary(source:options:)` and
 // `MTLLibrary.makeFunction(name:)` need on the backend.
 //

@@ -39,6 +39,8 @@ public struct ShaderInlineSampler: Hashable, Sendable {
 
 public struct ShaderBinding: Hashable, Sendable {
     public var group: Int
+    /// For HLSL this is the slot within a register class. Key by stage,
+    /// register class (kind selects b, t or s) and slot together.
     public var binding: Int
     public var kind: ShaderBindingKind
     /// Metal's index for the resource (buffer(n), texture(n), sampler(n));
@@ -59,7 +61,7 @@ public struct TranslatedEntryPoint: Sendable {
     /// The function's name in the source.
     public var name: String
     /// Its name in the WGSL (the same unless it collided with a WGSL word);
-    /// `main` in GLSL.
+    /// `main` in GLSL and HLSL.
     public var entryName: String
     public var language: ShaderLanguage = .wgsl
     /// The translated shader, in `language`.
