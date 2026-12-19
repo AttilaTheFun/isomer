@@ -83,9 +83,9 @@ Wasm where available. On iOS, evaluate interpreted Wasm with stable code
 compiled ahead of time and a web view preview. Keep native builds available
 through local or remote workers.
 
-Evaluate rules_applecross for Apple builds, Juicebox for compatible macOS
-tools and reference previews, and Nimbus for remote execution. Prototype
-Unkernel separately to measure browser feasibility, memory and latency.
+Evaluate rules_applecross for Apple builds, a macOS compatibility layer
+for tools and reference previews, and a remote build and device service.
+Measure memory use and latency in a separate browser-hosted kernel prototype.
 Browser-hosted simulation remains an experiment. Keep signing credentials
 outside editable previews and verify distribution on the target device.
 
