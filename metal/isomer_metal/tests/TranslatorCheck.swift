@@ -773,6 +773,57 @@ func checkMaterialVariants() -> Int {
     return failed
 }
 
+// Run the renderer's six entry points through the Direct3D source path.
+// The native compiler and actual device binding are separate backend checks.
+private func checkHLSL() -> Int {
+    var failures = 0
+    do {
+        let translator = try MSLTranslator(source: swiftGPUShaders)
+        let programs = try translator.translateAll(to: .hlsl)
+        let expected = [
+            "tex_vs": ["register(t0)", "register(b1)", "SV_VertexID", "mul(msl_transform,", "SV_Position"],
+            "tex_fs": ["register(t32)", "register(s0)", "msl_tex.Sample(msl_s, msl_in.msl_uv)", "SV_Target0"],
+            "color_vs": ["TEXCOORD0", "msl_out.msl_color", "SV_Position"],
+            "color_fs": ["return msl_in.msl_color;", "SV_Target0"],
+            "rect_vs": ["TEXCOORD4", "msl_out.msl_halfSize", "SV_Position"],
+            "rect_fs": ["msl_sdRoundBox(", "smoothstep(", "abs(msl_d)", "msl_in.msl_color.rgb"],
+        ]
+        for (name, fragments) in expected {
+            guard let shader = programs.first(where: { $0.name == name }),
+                  shader.language == .hlsl, shader.entryName == "main" else {
+                print("FAIL HLSL missing \(name)")
+                failures += 1
+                continue
+            }
+            if CommandLine.arguments.contains("--print-hlsl") {
+                print("// ===== \(name) (\(shader.stage.rawValue))")
+                print(shader.source)
+            }
+            for fragment in fragments where !shader.source.contains(fragment) {
+                print("FAIL HLSL \(name) missing \(fragment)")
+                failures += 1
+            }
+            if name == "tex_fs" && (shader.bindings.map(\.metalIndex) != [0, 0]
+                || shader.bindings.map(\.binding) != [32, 0]) {
+                print("FAIL HLSL texture/sampler reflection")
+                failures += 1
+            }
+        }
+        let unsupported = try MSLTranslator(source: "kernel void k(uint i [[thread_position_in_grid]]) {}")
+        do {
+            _ = try unsupported.translateAll(to: .hlsl)
+            print("FAIL HLSL accepted a kernel")
+            failures += 1
+        } catch let error as MSLTranslationError {
+            if error.location == nil { failures += 1 }
+        }
+    } catch {
+        print("FAIL HLSL \(error)")
+        failures += 1
+    }
+    return failures
+}
+
 @main
 enum TranslatorCheck {
     static func main() {
@@ -829,6 +880,7 @@ enum TranslatorCheck {
         }
 
         failed += checkFunctionConstants()
+        failed += checkHLSL()
 
         if failed == 0 && !printWGSL && !printGLSL { print("ok") }
         if printWGSL && failed == 0 { print("// ok") }

@@ -130,3 +130,27 @@ stream where a benchmark shows it matters, rendering in a Worker through
   Metal on macOS as the reference.
 - The proof's renderer pictures stay the same when the renderer moves onto
   Metal (phase 3), and change only where a backend's rasterization does.
+
+## Direct3D shader bring-up
+
+[The HLSL generator](../metal/isomer_metal/translator/ShaderGenerator+HLSL.swift)
+lowers the renderer's vertex and fragment subset from the parsed MSL tree.
+Use `--print-hlsl` on `//metal/isomer_metal/tests:translator_check` to inspect
+the six entry points. Each program uses `main` and targets Shader Model 5.
+The [semantics](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics)
+are `SV_VertexID`, `SV_InstanceID`, `SV_Position`, ordered `TEXCOORDn`
+varyings and `SV_Target0`. Column-major transforms multiply column vectors.
+
+| Metal argument | HLSL register | Reflection kind |
+| --- | --- | --- |
+| Read-only device float array at n | t[n] | read-only-storage |
+| Constant float4x4 at n | b[n] | uniform |
+| Sampled float 2D texture at n | t[32 + n] | texture |
+| Sampler at n | s[n] | sampler |
+
+The register namespace depends on the resource kind. Keep each stage's
+bindings separate. The initial subset excludes compute, writable resources,
+vertex descriptors, global declarations and multiple color targets.
+The translator checks exercise source and reflection. Windows still uses
+the existing Direct3D device until compiled shader and pixel checks cover
+the command executor and presentation.

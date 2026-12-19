@@ -59,7 +59,7 @@ public struct TranslatedEntryPoint: Sendable {
     /// The function's name in the source.
     public var name: String
     /// Its name in the WGSL (the same unless it collided with a WGSL word);
-    /// `main` in GLSL.
+    /// `main` in GLSL and HLSL.
     public var entryName: String
     public var language: ShaderLanguage = .wgsl
     /// The translated shader, in `language`.
