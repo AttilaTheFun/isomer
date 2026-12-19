@@ -12,18 +12,16 @@ filegroup(
     ],
 )
 
-# The SwiftMap module for Apple platforms: the shared core engine, the
-# SwiftGPU-based MapSceneRenderer, and the MapView host (a plain view over
-# SwiftGPU's Metal surface). One module — the same shape consumers get from
-# the XCFramework distribution.
+# The native and distribution targets share the MetalKit surface and scene.
 swift_library(
     name = "swift_map",
+    package_name = "isomer",
     srcs = [
         "MapView.swift",
         "TileDecoder.swift",
         "//swift_map/swift_map/core:srcs",
-        "//swift_map/swift_map/renderer:srcs",
+        "//shared/metal_renderer:apple_map",
     ],
     module_name = "SwiftMap",
-    deps = ["//swift_gpu/apple:swift_gpu"],
+    deps = ["//shared/metal_renderer:drawing"],
 )

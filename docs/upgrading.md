@@ -389,8 +389,8 @@ own changes, and this page gathers them.
   named SwiftUI.
 - **QuickLook, CoreLocation and AVFoundation without a dependency** too, on
   Android and the web, where the toolchains register `implicit_deps`
-  (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation: linked by
-  permission"). `@isomer//:core_location` and `@isomer//:av_foundation` can
+  (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation: declared
+  by permission"). `@isomer//:core_location` and `@isomer//:av_foundation` can
   go from a library's `deps`; an Android app declares the permissions as
   before (`location = "fine"` or `"coarse"`, `microphone = True`), and that
   is now what links Isomer's CoreLocation and AVFoundation into it. An app
@@ -402,6 +402,18 @@ own changes, and this page gathers them.
   `@isomer//:swift_ui`, with nothing to declare. QuickLook's
   `quickLookPreview` builds on Android and the web (its preview isn't shown
   there yet).
+- **`canImport(QuickLook)`, `canImport(CoreLocation)` and
+  `canImport(AVFoundation)` no longer mean Apple's platforms.** With
+  `implicit_deps` registered, they're true on Android and the web too, as
+  `canImport(SwiftUI)` has been. So a library's code behind one of them now
+  compiles there. If that code needs something only Apple has, it fails to
+  build. That includes UIKit or AppKit, or a file of the library's own that
+  is guarded by `canImport(UIKit) || canImport(AppKit)`. For example, a
+  `.quickLookPreview` block calling a helper that's compiled only for
+  UIKit or AppKit fails with `cannot find '…' in scope`. Guard such code
+  by what it needs, `#if canImport(QuickLook) && canImport(UIKit)`, or
+  give the helper the same guard as its caller. Grep a package's sources
+  for these three before moving it to 0.72.
 - **Who can drop which dependency:**
   - A target built **only for Android** could drop `@isomer//:swift_ui`
     from 0.71, and one built **only for the web** can from 0.72, once
@@ -447,6 +459,31 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- **Android has wasm pages over one shared runtime**, as Apple's
+  `WasmPageView` has: the Kotlin `WasmPageHost` and the `WasmPage`
+  composable (docs/side_modules.md, "Pages over one runtime"). A compiled
+  app whose `"wasm:page"` representables used `WasmPages.register()` (a
+  runtime per page) can move to `WasmPages.registerShared(host = …)`. Its
+  pages then share one runtime module, launched once, and the module
+  bundles become side modules over it instead of reactors.
+  `WasmPages.register()` is unchanged.
+
 - In custom hosts, rename `SwiftGPURenderer` to `MetalRenderer` and
   `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
   Renderer selection flags and host entry points are unchanged.
+
+- The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
+  WebGPU. The wasm SwiftMap engine now provides geometry and frame data
+  only. The built-in map host owns drawing. Custom hosts must draw the
+  frame themselves because `MapSceneRenderer` is no longer exported.
+
+- Linux SwiftMap also supplies the engine only. Use the map host for
+  rendering, or draw its frames with Metal in your own SDL context.
+
+- The Apple `//swift_gpu/apple:swift_gpu` and `:srcs` targets are removed.
+  Replace `MetalGPUDevice`, `GPUSurfaceView` and `GPURenderPass` with
+  Metal's device, a MetalKit view and a render command encoder.
+- Apple SwiftMap no longer exports `MapSceneRenderer`. For hosted maps use
+  `MapView` or the existing `IsomerMapKit.Map` SwiftUI view. The host owns
+  drawing and texture storage. The internal Metal scene has no public
+  replacement API for drawing frames into a custom surface.

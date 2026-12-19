@@ -4,11 +4,10 @@ Isomer has two GPU layers today. `Metal` (metal/metal) is Apple's Metal
 API, a strict subset of it, off Apple's platforms: over WebGPU in a browser
 and OpenGL ES 3.1 on Android and Linux. SwiftGPU (swift_gpu) is a small API
 of Isomer's own (textures, textured quads, rounded rectangles, scissors).
-Its Metal device draws on Apple's Metal and on Isomer's (the web, Linux,
-Android); only Windows' Direct3D 11 device and Android's OpenGL ES 2
-fallback (a device with no 3.1) are devices of its own still.
-`MetalRenderer`, the renderer that draws SwiftUI itself, draws through
-SwiftGPU. SwiftMap also uses SwiftGPU. See the [graphics guide](graphics_architecture.md) for the current routes.
+The iOS tree view, iOS Metal tap counters, Linux and browser now draw directly
+through Metal. The Apple map views, snapshots and XCFramework use the same drawing sources.
+Android and Windows still consume SwiftGPU. See the [graphics guide](graphics_architecture.md)
+for the current routes.
 
 This plan makes `Metal` the one GPU API and removes SwiftGPU:
 
@@ -99,7 +98,7 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    no host has run since 0.38, is removed (its last commit is 14ef9b2), and
    with it `//swift_gpu/android`'s module.
 5. **Direct3D and direct Metal rendering.** The shared renderer is now named
-   `MetalRenderer`. It still consumes SwiftGPU device, texture and pass types.
+   `MetalRenderer`. The iOS tree view, Linux and web have migrated to direct Metal.
    Add HLSL generation and a Direct3D backend, then move Windows to Metal.
    Preserve Android fallback coverage when replacing the GLES 2 device.
    Move the renderer and map drawing to Metal devices, textures and command
@@ -129,3 +128,35 @@ stream where a benchmark shows it matters, rendering in a Worker through
   Metal on macOS as the reference.
 - The proof's renderer pictures stay the same when the renderer moves onto
   Metal (phase 3), and change only where a backend's rasterization does.
+
+## Direct3D shader bring-up
+
+[The HLSL generator](../metal/isomer_metal/translator/ShaderGenerator+HLSL.swift)
+lowers the renderer's vertex and fragment subset from the parsed MSL tree.
+Use `--print-hlsl` on `//metal/isomer_metal/tests:translator_check` to inspect
+the six entry points. The [golden programs](../metal/isomer_metal/tests/RendererHLSLGolden.swift)
+are compared in full by the portable translator test. Each program uses `main` and targets Shader Model 5.
+The [semantics](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics)
+are `SV_VertexID`, `SV_InstanceID`, `SV_Position`, `TEXCOORDn` varyings
+assigned by field name across one MSL library and `SV_Target0`. Column-major transforms multiply column vectors.
+
+| Metal argument | HLSL register | Reflection kind |
+| --- | --- | --- |
+| Read-only device float array at n | t[n] | read-only-storage |
+| Constant float4x4 at n | b[n] | uniform |
+| Sampled float 2D texture at n | t[32 + n] | texture |
+| Sampler at n | s[n] | sampler |
+
+The register namespace depends on the resource kind. Keep each stage's
+bindings separate. The initial subset excludes compute, writable resources,
+vertex descriptors, global declarations and multiple color targets.
+Use feature level 11_0 for vertex-stage structured buffers. Link stages from
+the same translation unit using the same vertex result and fragment
+`[[stage_in]]` struct. This preserves signature register order. Integer varyings use flat interpolation. Boolean
+varyings, half literals, matrix indexing, right-hand matrix operands, struct
+constructors, loops, ternaries and non-float textures are rejected.
+The translator checks exercise source and reflection. The Windows SDK build
+compiles all six generated programs with `fxc` through
+`//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). Windows still uses
+the existing Direct3D device until compiled shader and pixel checks cover
+the command executor and presentation.

@@ -2,19 +2,16 @@ load("@build_bazel_rules_apple//apple:apple.bzl", "apple_xcframework")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 # apple_xcframework requires ONE swift_library with no transitive Swift
-# deps, so the distribution compiles swift_map's and swift_gpu's sources
-# into a single resilient `SwiftMap` module (their `import SwiftGPU` lines
-# are canImport-guarded away in this build). Dev builds keep the real
-# module split.
+# deps. Compile the same drawing sources as the native map target.
 swift_library(
     name = "swift_map_distribution",
+    package_name = "isomer",
     srcs = [
         "@isomer//swift_map/apple/libraries/swift_map:srcs",
         "@isomer//swift_map/swift_map/core:srcs",
-        "@isomer//swift_map/swift_map/renderer:srcs",
-        "@isomer//swift_gpu/apple:srcs",
-        "@isomer//swift_gpu/core:srcs",
+        "@isomer//shared/metal_renderer:apple_map_distribution",
     ],
+    copts = ["-DISOMER_MAP_DISTRIBUTION"],
     features = [
         "swift.enable_library_evolution",
         "swift.emit_swiftinterface",

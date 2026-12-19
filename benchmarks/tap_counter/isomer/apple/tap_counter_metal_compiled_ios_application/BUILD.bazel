@@ -8,7 +8,7 @@ load("@isomer//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 # The compiled+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios):
 # the shared TapCounter.swift compiled natively against the SwiftUI
 # reimplementation core, drawn by the self-drawing MetalRenderer through
-# swift_gpu's Metal backend — the iOS analogue of Android's compiled+GPU cell
+# native Metal — the iOS analogue of Android's compiled+GPU cell
 # and the compiled twin of tap_counter_metal_wasm_ios_application. One shared
 # bundle id across the iOS cells — install one at a time. Bench mode: launch
 # with the ISO_BENCH=1 environment.
@@ -29,19 +29,20 @@ swift_library(
     package_name = "isomer",
     srcs = [
         "MetalCompiledApp.swift",
+        "@isomer//apple/libraries/gpu_tree_view:metal_surface",
         "@isomer//shared/renderers:srcs",
         "@isomer//shared/swift_ui_core:srcs",
     ],
     # The shared core spells its own types `SwiftUI.X` where a generic
     # parameter shadows the name (`Button where Label == SwiftUI.Label<…>`),
     # as Apple's interface does; this module is that SwiftUI under another name.
-    copts = ["-module-alias", "SwiftUI=IsoSwiftUICore"],
+    copts = ["-DISOMER_DIRECT_METAL", "-module-alias", "SwiftUI=IsoSwiftUICore"],
     module_name = "IsoSwiftUICore",
     tags = ["manual"],
     deps = [
+        "@isomer//shared/metal_renderer:drawing",
         "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
         "@isomer//frameworks:for_core",
-        "@isomer//swift_gpu/apple:swift_gpu",
     ],
     plugins = SWIFT_UI_MACROS_PLUGINS,
 )

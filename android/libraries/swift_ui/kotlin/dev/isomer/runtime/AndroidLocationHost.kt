@@ -78,18 +78,21 @@ class AndroidLocationHost(context: Context) : LocationHost {
         if (Build.VERSION.SDK_INT >= 28) manager.isLocationEnabled
         else manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
 
+    /** Said once, when the app first asks for the location or the permission
+     *  (not when the provider reads its state, which every app does as it
+     *  starts, CoreLocation being linked into each). */
+    private fun warnIfUndeclared() {
+        if (fineDeclared || coarseDeclared || warnedUndeclared) return
+        warnedUndeclared = true
+        android.util.Log.w(
+            "Isomer",
+            "CoreLocation: the app's manifest declares neither ACCESS_FINE_LOCATION nor ACCESS_COARSE_LOCATION, " +
+                "so location is restricted (isomer_android_application's `location`, or the app's own manifest)",
+        )
+    }
+
     override fun authorization(): Int {
-        if (!fineDeclared && !coarseDeclared) {
-            if (!warnedUndeclared) {
-                warnedUndeclared = true
-                android.util.Log.w(
-                    "Isomer",
-                    "CoreLocation: the app's manifest declares neither ACCESS_FINE_LOCATION nor ACCESS_COARSE_LOCATION, " +
-                        "so location is restricted (isomer_android_application's `location`, or the app's own manifest)",
-                )
-            }
-            return RESTRICTED
-        }
+        if (!fineDeclared && !coarseDeclared) return RESTRICTED
         val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
         val coarse = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
         if (fine || coarse) {
@@ -104,6 +107,7 @@ class AndroidLocationHost(context: Context) : LocationHost {
 
     override suspend fun requestAuthorization(always: Boolean): Int = suspendCoroutine { continuation ->
         main.post {
+            warnIfUndeclared()
             val current = authorization()
             val activity = NativeBridge.activity?.get() as? ComponentActivity
             if (current != NOT_DETERMINED || (activity == null && waiting.isEmpty())) {
@@ -203,6 +207,7 @@ class AndroidLocationHost(context: Context) : LocationHost {
     @SuppressLint("MissingPermission")
     override suspend fun requestLocation(desiredAccuracy: Double): LocationHostFix = suspendCoroutine { continuation ->
         main.post {
+            warnIfUndeclared()
             if (authorization() !in listOf(AUTHORIZED_WHEN_IN_USE, AUTHORIZED_ALWAYS)) {
                 continuation.resume(failure(DENIED_FAILURE))
                 return@post
@@ -252,6 +257,7 @@ class AndroidLocationHost(context: Context) : LocationHost {
     @SuppressLint("MissingPermission")
     override fun startUpdates(desiredAccuracy: Double, distanceFilter: Double) {
         main.post {
+            warnIfUndeclared()
             stopListening()
             val provider = provider(desiredAccuracy)
             // Not allowed, or location services off (as iOS's kCLErrorDenied):

@@ -13,17 +13,9 @@ contradicts the code, trust the code and update this file.
 
 ## What this repo is
 
-The GPU abstraction between swift_ffi and swift_map/isomer (see
-README for the layer diagram). Private repo github.com/AttilaTheFun/
-swift_gpu. THE rule this directory enforces: SwiftGPU's direct GPU calls
-live here — Metal in swift_gpu/metal (MetalGPUDevice: one source for
-Apple's Metal and, since 0.31, Isomer's) and swift_gpu/apple (the MTKView
-surface), Isomer's Metal on OpenGL ES 3.1 in swift_gpu/gles (Android and
-Linux; Android's OpenGL ES 2 fallback's GL symbols in swift_gpu/android),
-D3D in windows. In a
-browser the Metal device runs on Isomer's Metal (//metal), whose executor
-(metal/runtime/isomer_metal_webgpu.js) is the only navigator.gpu code.
-Only swift_map and isomer's MetalRenderer may `import SwiftGPU`.
+SwiftGPU still serves Android and Windows. Apple, Linux and browser hosts
+draw directly through the Metal sources in shared/metal_renderer. The Apple
+pixel tests in this directory use those sources without a SwiftGPU dependency.
 
 ## Hard-won gotchas
 
@@ -37,13 +29,8 @@ Only swift_map and isomer's MetalRenderer may `import SwiftGPU`.
   GLSurfaceView owns EGL; every call happens on the GL thread;
   contextLost() rebuilds programs lazily and consumers must drop texture
   handles.
-- The web (0.31): swift_gpu/wasm is MetalGPUDevice over Isomer's Metal
-  with MetalWebSurface drawing each frame into the page's canvas
-  (IsomerMetalLayer). Sites stage @isomer//metal/runtime:runtime_js and
-  call `(await createIsomerMetalHost(canvas)).connect(bridge)` before
-  starting (isomer_web_app's boot.js does). The GPU renderer's output is
-  pixel-identical to the WebGPU device it replaced (GPUWebHost,
-  swift_gpu_webgpu.js, now gone).
+- Web clients now use wasm/libraries/metal_canvas/MetalCanvas.swift directly.
+  Connect the page's Metal executor before creating a surface.
 - drawRects expands instances on the CPU (expandRectInstances, 6
   stride-12 vertices per rect) so ES2 — no instancing — shares one path;
   strokes grow the quad by border/2. Metal clamps scissors to the
@@ -60,7 +47,7 @@ Only swift_map and isomer's MetalRenderer may `import SwiftGPU`.
 
 bazel test //swift_gpu/tests:metal_backend_tests   # offscreen pixel asserts
 bazel build //swift_gpu/gles:swift_gpu --platforms=//tools/platforms:android_arm64
-bazel build //swift_gpu/wasm:swift_gpu --platforms=//tools/platforms:wasm32
+bazel build //wasm/libraries/swift_ui:gpu_renderer --platforms=//tools/platforms:wasm32
 bazel run //swift_gpu/windows:directx_backend_check  # on a Windows host
 Real-world verification rides the consumers: swift_map (map_snapshot /
 emulator / cdp.py) and isomer's example app under the swiftGPU

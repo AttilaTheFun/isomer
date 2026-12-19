@@ -42,10 +42,19 @@ the view's current pass. When investigating frame time, measure decoding
 separately from layout and GPU submission.
 
 `MetalRenderSurface` connects the renderer to the host's frame lifecycle.
-Its device and pass still come from SwiftGPU during the
-[Metal migration](metal_gpu_plan.md). The renderer batches adjacent rounded
+The iOS tree view, native Apple maps and Metal tap counters compile the direct Metal binding.
+[MetalKitSurfaceView](../shared/metal_renderer/MetalTreeSurface.swift)
+opens one encoder per drawable, lends it to the drawing walk and then ends
+encoding, presents and commits. The runtime brackets the drawing walk with
+`beginFrame` and `endFrame` once. The cache holds Metal textures directly.
+The web uses the same drawing pipelines with a CAMetalLayer bound to a
+WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
+Android and Windows still use SwiftGPU during the
+[migration](metal_gpu_plan.md).
+
+The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
-by content. A device generation change invalidates textures from the old device.
+by content and display scale. A device generation change invalidates textures from the old device.
 
 Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
 Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.

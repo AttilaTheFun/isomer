@@ -1,6 +1,6 @@
 load("@rules_swift//swift:swift.bzl", "swift_binary")
 
-# SwiftGPU's pixel checks (swift_gpu/tests' on Apple's Metal) on Isomer's
+# The renderer's pixel checks (swift_gpu/tests' on Apple's Metal) on Isomer's
 # Metal over OpenGL ES 3.1, in a headless context. Needs a GL driver with
 # EGL's surfaceless platform, so manual: on Linux with Mesa (libegl-dev,
 # libgles-dev, libegl-mesa0, libgl1-mesa-dri),
@@ -8,8 +8,10 @@ load("@rules_swift//swift:swift.bzl", "swift_binary")
 #   EGL_PLATFORM=surfaceless bazel run //swift_gpu/gles/tests:gles_swift_gpu_check
 swift_binary(
     name = "gles_swift_gpu_check",
+    package_name = "isomer",
     srcs = [
         "main.swift",
+        "//shared/metal_renderer:offscreen",
         "//metal/gles/tests:EGLHeadless.swift",
     ],
     copts = [
@@ -20,9 +22,9 @@ swift_binary(
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        "//shared/metal_renderer:drawing",
         "//metal/gles",
         "//metal/isomer_metal",
         "//metal/metal",
-        "//swift_gpu/gles:swift_gpu",
     ],
 )

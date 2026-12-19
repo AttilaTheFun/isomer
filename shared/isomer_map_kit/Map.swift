@@ -188,7 +188,7 @@ public struct Map {
             }
         } else {
             ZStack {
-                Color(red: 0.949, green: 0.937, blue: 0.913)
+                Color(red: MapBackground.red, green: MapBackground.green, blue: MapBackground.blue)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(spacing: 6) {
                     Text("SwiftMap")

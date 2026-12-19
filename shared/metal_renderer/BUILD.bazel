@@ -1,13 +1,67 @@
-# Compile these sources alongside their consumer. The fallback devices use
-# only the rectangle mesh and need no Metal module.
-filegroup(
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
+
+# Fallback devices expand the rectangle mesh without importing Metal.
+swift_library(
     name = "geometry",
+    package_name = "isomer",
     srcs = ["RectangleVertices.swift"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerRectangleGeometry",
+    visibility = ["//swift_gpu:__subpackages__"],
+)
+
+# External examples and benchmarks use the same package-scoped drawing types.
+swift_library(
+    name = "drawing",
+    package_name = "isomer",
+    srcs = ["DrawingShaders.swift", "MetalDrawing.swift", "MetalFrameSurface.swift"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMetalDrawing",
+    visibility = ["//visibility:public"],
+    deps = [":geometry"] + select({
+        "@platforms//os:ios": [],
+        "@platforms//os:macos": [],
+        "@platforms//os:tvos": [],
+        "@platforms//os:watchos": [],
+        "@platforms//os:visionos": [],
+        "//conditions:default": ["//metal/metal"],
+    }),
+)
+
+exports_files(["DrawingShaders.swift"], visibility = ["//metal/isomer_metal/tests:__pkg__"])
+exports_files(["MetalTreeSurface.swift"], visibility = ["//apple/libraries/gpu_tree_view:__pkg__"])
+exports_files(["MetalMapScene.swift"], visibility = ["//swift_map/apple/tools/map_snapshot:__pkg__"])
+
+# The optional engine can be either the host module or an imported SwiftMap.
+filegroup(
+    name = "scene",
+    srcs = ["MetalMapScene.swift", "//swift_map/swift_map/renderer:drawing"],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
-    name = "drawing",
-    srcs = ["MetalDrawing.swift"],
+    name = "window",
+    srcs = ["MetalWindow.swift", ":scene"],
     visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "apple_map",
+    srcs = ["MetalTreeSurface.swift", ":scene"],
+    visibility = ["//swift_map/apple/libraries/swift_map:__pkg__"],
+)
+
+# apple_xcframework requires one Swift module with no transitive Swift deps.
+# This is the sole distribution that embeds drawing and geometry sources.
+filegroup(
+    name = "apple_map_distribution",
+    srcs = [":apple_map", "DrawingShaders.swift", "MetalDrawing.swift", "RectangleVertices.swift"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "offscreen",
+    srcs = ["MetalReadback.swift"],
+    visibility = ["//swift_gpu:__subpackages__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
 )

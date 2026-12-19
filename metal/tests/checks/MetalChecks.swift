@@ -1,3 +1,4 @@
+import IsomerMetalDrawing
 // Isomer's Metal end to end, on whichever backend the platform connected:
 // a compute kernel whose results come back to the CPU, an offscreen render
 // read back pixel by pixel, a texture written with replace(region:) and
@@ -274,6 +275,13 @@ private func checkRenderer(_ device: any MTLDevice, _ queue: any MTLCommandQueue
     }
     expect(pipelines.makeRGBA8Texture(width: 2, height: 1, rgba: [0, 0, 0, 0]) == nil,
            "renderer rejects short texture uploads")
+    guard let texture = pipelines.makeRGBA8Texture(width: 2, height: 2, rgba: [
+        0, 0, 255, 255, 0, 0, 255, 255,
+        0, 0, 255, 255, 0, 0, 255, 255,
+    ]) else {
+        expect(false, "renderer texture allocation")
+        return
+    }
     let targetDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 32, height: 32, mipmapped: false)
     targetDescriptor.usage = .renderTarget
     let target = device.makeTexture(descriptor: targetDescriptor)!
@@ -287,6 +295,13 @@ private func checkRenderer(_ device: any MTLDevice, _ queue: any MTLCommandQueue
     let drawing = MetalDrawingPass(pipelines: pipelines, encoder: encoder, targetWidth: 32, targetHeight: 32)
     drawing.setTransform([2.0 / 32, 0, 0, 0, 0, -2.0 / 32, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1])
     drawing.clearScissor()
+    drawing.drawColor(vertices: [
+        24, 0, 1, 0, 0, 1, 32, 0, 1, 0, 0, 1, 32, 8, 1, 0, 0, 1,
+    ])
+    drawing.drawTextured(vertices: [
+        0, 24, 0, 0, 8, 24, 1, 0, 0, 32, 0, 1,
+        8, 24, 1, 0, 8, 32, 1, 1, 0, 32, 0, 1,
+    ], texture: texture)
     drawing.drawRects(instances: [8, 8, 16, 16, 2, 0, 0, 1, 0, 1, 0])
     encoder.endEncoding()
     let blit = commandBuffer.makeBlitCommandEncoder()!
@@ -295,7 +310,9 @@ private func checkRenderer(_ device: any MTLDevice, _ queue: any MTLCommandQueue
     begin()
     commandBuffer.addCompletedHandler { _ in
         let pixels = readPixels(target)
-        // BGRA: green is [0, 255, 0, 255] either way round.
+        // The target returns BGRA bytes.
+        expect(pixel(pixels, 32, 30, 2) == [0, 0, 255, 255], "renderer triangle: red")
+        expect(pixel(pixels, 32, 3, 28) == [255, 0, 0, 255], "renderer texture: blue")
         expect(pixel(pixels, 32, 16, 16) == [0, 255, 0, 255], "renderer rect: inside green", "\(pixel(pixels, 32, 16, 16))")
         expect(pixel(pixels, 32, 2, 2) == [255, 255, 255, 255], "renderer rect: outside white", "\(pixel(pixels, 32, 2, 2))")
         end()

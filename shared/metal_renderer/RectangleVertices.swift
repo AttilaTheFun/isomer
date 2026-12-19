@@ -1,11 +1,11 @@
 /// The number of floats per `drawRects` instance.
-public let gpuRectInstanceStride = 11
+package let gpuRectInstanceStride = 11
 
 /// Expand `drawRects` instances (stride 11) into stride-12 triangle
 /// vertices (6 per rect) every backend feeds its SDF shader:
 /// pos(2), local(2), halfSize(2), radius(1), border(1), color(4).
 /// Strokes are centered on the edge, so the quad grows by border/2.
-public func expandRectInstances(_ instances: [Float]) -> [Float] {
+package func expandRectInstances(_ instances: [Float]) -> [Float] {
     var vertices: [Float] = []
     vertices.reserveCapacity((instances.count / gpuRectInstanceStride) * 6 * 12)
     var index = 0

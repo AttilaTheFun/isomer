@@ -1,20 +1,10 @@
 package(default_visibility = ["//visibility:public"])
 
 # The Metal backend's device and render pass, portable across Apple's Metal
-# and Isomer's: compiled into each platform's `SwiftGPU` module with what
-# that platform adds (swift_gpu/apple's MTKView surface, swift_gpu/wasm's
-# canvas surface).
+# and Isomer's: compiled into the Android `SwiftGPU` module alongside its window surface.
 filegroup(
     name = "srcs",
     srcs = [
         "MetalGPUDevice.swift",
-        "//shared/metal_renderer:drawing",
     ],
-)
-
-# Offscreen render-to-bytes (tests, snapshots): where a texture's bytes can be
-# read at once, Apple's Metal and Isomer's on OpenGL ES (not the browser's).
-filegroup(
-    name = "offscreen",
-    srcs = ["MetalOffscreen.swift"],
 )

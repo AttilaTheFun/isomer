@@ -23,98 +23,7 @@ struct Failure {
     var error: String
 }
 
-let swiftGPUShaders = """
-#include <metal_stdlib>
-using namespace metal;
-
-struct TexVSOut {
-    float4 position [[position]];
-    float2 uv;
-};
-
-vertex TexVSOut tex_vs(
-    uint vid [[vertex_id]],
-    const device float *verts [[buffer(0)]],
-    constant float4x4 &transform [[buffer(1)]]
-) {
-    uint base = vid * 4;
-    TexVSOut out;
-    out.position = transform * float4(verts[base], verts[base + 1], 0.0, 1.0);
-    out.uv = float2(verts[base + 2], verts[base + 3]);
-    return out;
-}
-
-fragment float4 tex_fs(
-    TexVSOut in [[stage_in]],
-    texture2d<float> tex [[texture(0)]],
-    sampler s [[sampler(0)]]
-) {
-    return tex.sample(s, in.uv);
-}
-
-struct ColorVSOut {
-    float4 position [[position]];
-    float4 color;
-};
-
-vertex ColorVSOut color_vs(
-    uint vid [[vertex_id]],
-    const device float *verts [[buffer(0)]],
-    constant float4x4 &transform [[buffer(1)]]
-) {
-    uint base = vid * 6;
-    ColorVSOut out;
-    out.position = transform * float4(verts[base], verts[base + 1], 0.0, 1.0);
-    out.color = float4(verts[base + 2], verts[base + 3], verts[base + 4], verts[base + 5]);
-    return out;
-}
-
-fragment float4 color_fs(ColorVSOut in [[stage_in]]) {
-    return in.color;
-}
-
-struct RectVSOut {
-    float4 position [[position]];
-    float2 local;
-    float2 halfSize;
-    float radius;
-    float border;
-    float4 color;
-};
-
-vertex RectVSOut rect_vs(
-    uint vid [[vertex_id]],
-    const device float *verts [[buffer(0)]],
-    constant float4x4 &transform [[buffer(1)]]
-) {
-    uint base = vid * 12;
-    RectVSOut out;
-    out.position = transform * float4(verts[base], verts[base + 1], 0.0, 1.0);
-    out.local = float2(verts[base + 2], verts[base + 3]);
-    out.halfSize = float2(verts[base + 4], verts[base + 5]);
-    out.radius = verts[base + 6];
-    out.border = verts[base + 7];
-    out.color = float4(verts[base + 8], verts[base + 9], verts[base + 10], verts[base + 11]);
-    return out;
-}
-
-float sdRoundBox(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + float2(r);
-    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
-
-fragment float4 rect_fs(RectVSOut in [[stage_in]]) {
-    float r = min(in.radius, min(in.halfSize.x, in.halfSize.y));
-    float d = sdRoundBox(in.local, in.halfSize, r);
-    float alpha;
-    if (in.border > 0.0) {
-        alpha = 1.0 - smoothstep(-0.75, 0.75, fabs(d) - in.border * 0.5);
-    } else {
-        alpha = 1.0 - smoothstep(-0.75, 0.75, d);
-    }
-    return float4(in.color.rgb, in.color.a * alpha);
-}
-"""
+let swiftGPUShaders = metalDrawingShaders
 
 let cases: [Case] = [
     // An invariant position (preserveInvariance): WGSL's @invariant,
@@ -773,9 +682,99 @@ func checkMaterialVariants() -> Int {
     return failed
 }
 
+// Run the renderer's six entry points through the Direct3D source path.
+// The native compiler and actual device binding are separate backend checks.
+private func checkHLSL() -> Int {
+    var failures = 0
+    do {
+        let translator = try MSLTranslator(source: swiftGPUShaders)
+        let programs = try translator.translateAll(to: .hlsl)
+        for name in rendererHLSLGolden.keys.sorted() {
+            guard let shader = programs.first(where: { $0.name == name }),
+                  shader.language == .hlsl, shader.entryName == "main" else {
+                print("FAIL HLSL missing \(name)")
+                failures += 1
+                continue
+            }
+            if CommandLine.arguments.contains("--print-hlsl") {
+                print("// ===== \(name) (\(shader.stage.rawValue))")
+                print(shader.source)
+            }
+            if shader.source != rendererHLSLGolden[name] {
+                print("FAIL HLSL \(name) differs from RendererHLSLGolden.swift")
+                print(shader.source)
+                failures += 1
+            }
+            if name == "tex_fs" && (shader.bindings.map(\.metalIndex) != [0, 0]
+                || shader.bindings.map(\.binding) != [32, 0]) {
+                print("FAIL HLSL texture/sampler reflection")
+                failures += 1
+            }
+        }
+        let varyingSource = """
+        struct V { float4 p [[position]]; uint id; float2 uv; };
+        vertex V vert(uint i [[vertex_id]]) {
+            V v; v.p = float4(1.0); v.id = i; v.uv = float2(0.0); return v;
+        }
+        """
+        let matched = varyingSource + "\nfragment float4 frag(V f [[stage_in]]) { return float4(f.uv, 0.0, 1.0); }"
+        let fields = try MSLTranslator(source: matched).translateAll(to: .hlsl)
+        if fields.count != 2 || !fields.allSatisfy({ $0.source.contains("nointerpolation uint msl_id : TEXCOORD0;\n    float2 msl_uv : TEXCOORD1;") }) {
+            print("FAIL HLSL varying linkage")
+            failures += 1
+        }
+        let reordered = varyingSource + "\nstruct F { float2 uv; uint id; };\nfragment float4 frag(F f [[stage_in]]) { return float4(f.uv, 0.0, 1.0); }"
+        do {
+            _ = try MSLTranslator(source: reordered).translateAll(to: .hlsl)
+            print("FAIL HLSL accepted a reordered fragment signature")
+            failures += 1
+        } catch let error as MSLTranslationError {
+            if error.location == nil || !error.description.contains("stage_in") {
+                print("FAIL unexpected linkage diagnostic: \(error)")
+                failures += 1
+            }
+        }
+        for expr in ["m[3]", "float4(1.0) * m", "float4(0.5h)"] {
+            let source = "vertex float4 v(constant float4x4 &m [[buffer(0)]]) {\nreturn \(expr); }"
+            do {
+                _ = try MSLTranslator(source: source).translateAll(to: .hlsl)
+                print("FAIL HLSL accepted \(expr)")
+                failures += 1
+            } catch let error as MSLTranslationError {
+                if error.location?.line != 2 {
+                    print("FAIL wrong location for \(expr): \(error)")
+                    failures += 1
+                }
+            }
+        }
+        let unsupported = try MSLTranslator(source: "kernel void k(uint i [[thread_position_in_grid]]) {}")
+        do {
+            _ = try unsupported.translateAll(to: .hlsl)
+            print("FAIL HLSL accepted a kernel")
+            failures += 1
+        } catch let error as MSLTranslationError {
+            if error.location == nil { failures += 1 }
+        }
+    } catch {
+        print("FAIL HLSL \(error)")
+        failures += 1
+    }
+    return failures
+}
+
 @main
 enum TranslatorCheck {
     static func main() {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--emit-hlsl" {
+            do {
+                let shaders = try MSLTranslator(source: swiftGPUShaders).translateAll(to: .hlsl)
+                guard let shader = shaders.first(where: { $0.name == CommandLine.arguments[2] }) else {
+                    fatalError("Unknown renderer shader")
+                }
+                print(shader.source)
+                return
+            } catch { fatalError("Renderer translation failed: \(error)") }
+        }
         let printWGSL = CommandLine.arguments.contains("--print")
         let printGLSL = CommandLine.arguments.contains("--print-glsl")
         var failed = 0
@@ -829,6 +828,7 @@ enum TranslatorCheck {
         }
 
         failed += checkFunctionConstants()
+        failed += checkHLSL()
 
         if failed == 0 && !printWGSL && !printGLSL { print("ok") }
         if printWGSL && failed == 0 { print("// ok") }

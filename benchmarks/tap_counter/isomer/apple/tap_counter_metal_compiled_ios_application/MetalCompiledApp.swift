@@ -2,7 +2,7 @@
 // the SAME shared TapCounter.swift, compiled natively against the SwiftUI
 // *reimplementation* core (this module — named "SwiftUI" so the shared source's
 // `import SwiftUI` resolves here, exactly like the Android/wasm core modules),
-// drawn by the self-drawing `MetalRenderer` through swift_gpu's METAL
+// drawn by the self-drawing `MetalRenderer` through native Metal's
 // backend. The iOS analogue of Android's compiled+GPU cell, and the compiled
 // twin of tap_counter_metal_wasm_ios_application (same shell, no WasmKit: the
 // core runs in-process, events and trees never cross a boundary).
@@ -15,7 +15,8 @@
 // UIKit only — this module IS the reimplementation, whose type names
 // (View/Text/Color…) would clash with the real SwiftUI if it were imported.
 
-import SwiftGPU
+import Metal
+import MetalKit
 import UIKit
 public import IsomerSwiftUI
 
@@ -47,26 +48,6 @@ final class MetalCompiledAppDelegate: UIResponder, UIApplicationDelegate {
         self.window = window
         return true
     }
-}
-
-// MARK: - Metal surface adapter (GPUSurfaceView callback → pull model)
-
-final class AppleMetalSurface: MetalRenderSurface {
-    let gpuDevice: MetalGPUDevice
-    var displayScale: Double = Double(UIScreen.main.scale)
-    var currentPass: GPURenderPass?
-
-    init(device: MetalGPUDevice) {
-        gpuDevice = device
-    }
-
-    var device: GPUDevice { gpuDevice }
-
-    func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        currentPass
-    }
-
-    func endFrame() {}
 }
 
 // MARK: - Host services (measurement + rasterization on UIKit/CoreGraphics)
@@ -215,8 +196,7 @@ final class CapturingRenderer: TreeRenderer {
 final class MetalCompiledViewController: UIViewController {
     static var shared: MetalCompiledViewController?
 
-    private var surfaceView: GPUSurfaceView?
-    private var surface: AppleMetalSurface?
+    private var surfaceView: MetalKitSurfaceView?
     private var renderer: CapturingRenderer?
     private var started = false
 
@@ -239,20 +219,17 @@ final class MetalCompiledViewController: UIViewController {
         // layer of drawables and stalls the whole cell.
         UIApplication.shared.isIdleTimerDisabled = true
 
-        guard let device = MetalGPUDevice() else { return }
-        let surface = AppleMetalSurface(device: device)
+        guard let surface = MetalKitSurface() else { return }
         let gpuRenderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         let renderer = CapturingRenderer(inner: gpuRenderer)
         Renderer.bind(renderer)
-        self.surface = surface
         self.renderer = renderer
 
-        let surfaceView = device.makeSurfaceView()
-        surfaceView.clear = GPUColor(red: 0.98, green: 0.98, blue: 0.98)
+        let surfaceView = MetalKitSurfaceView(surface: surface)
         surfaceView.frame = view.bounds
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        surfaceView.onDraw = { [weak self] pass, width, height in
-            self?.drawFrame(pass: pass, width: width, height: height)
+        surfaceView.onDraw = { [weak self] in
+            self?.drawFrame()
         }
         view.addSubview(surfaceView)
         self.surfaceView = surfaceView
@@ -283,14 +260,12 @@ final class MetalCompiledViewController: UIViewController {
     }
 
     func scheduleRender() {
-        surfaceView?.setNeedsRender()
+        surfaceView?.setNeedsDisplay()
     }
 
-    private func drawFrame(pass: GPURenderPass, width: Double, height: Double) {
-        guard let surface, let renderer else { return }
-        surface.currentPass = pass
+    private func drawFrame() {
+        guard renderer != nil else { return }
         Runtime.shared.renderFrame()
-        surface.currentPass = nil
     }
 
     // MARK: Touch → runtime (hit-tests the drawn tree's tap regions)

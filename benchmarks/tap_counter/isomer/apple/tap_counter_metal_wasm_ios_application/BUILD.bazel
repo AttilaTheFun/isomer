@@ -7,7 +7,7 @@ load("@isomer//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 
 # The wasm+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios),
 # mostly a curiosity: the shared TapCounter.swift as a wasm reactor, drawn by
-# the self-drawing MetalRenderer through swift_gpu's Metal backend (the
+# the self-drawing MetalRenderer through native Metal (the
 # iOS analogue of the desktop wasm hosts; WasmKit runs the reactor). ONE
 # module compiles the reimplementation core + renderers + the UIKit host —
 # no real-SwiftUI import, so the core's View/Text/Color names can't clash.
@@ -23,6 +23,7 @@ swift_library(
     package_name = "isomer",
     srcs = [
         "MetalWasmApp.swift",
+        "@isomer//apple/libraries/gpu_tree_view:metal_surface",
         "@isomer//shared/renderers:srcs",
         "@isomer//shared/swift_ui_core:srcs",
         "@isomer//shared/no_process_host:srcs",
@@ -30,15 +31,15 @@ swift_library(
     # The shared core spells its own types `SwiftUI.X` where a generic
     # parameter shadows the name (`Button where Label == SwiftUI.Label<…>`),
     # as Apple's interface does; this module is that SwiftUI under another name.
-    copts = ["-module-alias", "SwiftUI=TapCounterMetalWasmIOS"],
+    copts = ["-DISOMER_DIRECT_METAL", "-module-alias", "SwiftUI=TapCounterMetalWasmIOS"],
     module_name = "TapCounterMetalWasmIOS",
     tags = ["manual"],
     deps = [
+        "@isomer//shared/metal_renderer:drawing",
         "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
         "@isomer//frameworks:for_core",
         "@isomer//shared/wasm_host",
         "@isomer//shared/wasm_host:wasmkit_runtime",
-        "@isomer//swift_gpu/apple:swift_gpu",
     ],
     plugins = SWIFT_UI_MACROS_PLUGINS,
 )

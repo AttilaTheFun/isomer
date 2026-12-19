@@ -35,7 +35,7 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
   calculates polygon coverage on the CPU and uploads a texture. Rounded
   rectangles use the signed-distance shader instead. Rounded clipping still
   uses a rectangular scissor.
-* For a missing tile follow [MapSceneRenderer](../swift_map/swift_map/renderer/MapSceneRenderer.swift).
+* For a missing tile follow [MetalMapScene](../shared/metal_renderer/MetalMapScene.swift) and [MapDrawing](../swift_map/swift_map/renderer/MapDrawing.swift).
   It draws tiles and overlay geometry in map coordinates, then switches to the
   screen transform for markers. Check the texture cache after context loss.
 * For shader errors start at `makeLibrary(source:options:)` and the
@@ -48,18 +48,37 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 
 | Host | Current route |
 | --- | --- |
-| Apple native | SwiftGPU MetalGPUDevice → system Metal |
+| Apple GPU tree view and iOS Metal tap counters | MetalKitSurfaceView → system Metal |
+| Apple standalone SwiftMap | MetalKitSurfaceView → system Metal |
 | Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
 | Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
-| Linux | MetalGPUDevice → Isomer Metal → GLES 3.1 |
-| Browser | MetalGPUDevice → Isomer Metal → WebGPU executor |
+| Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
+| Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
 | Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
+
+On the web, [MetalCanvas.swift](../wasm/libraries/metal_canvas/MetalCanvas.swift)
+binds the layer to the shared [frame surface](../shared/metal_renderer/MetalFrameSurface.swift). The full-page renderer,
+DOM map canvas and standalone map all use it. The optional map engine
+provides geometry without linking a GPU library. [MapDrawing.swift](../swift_map/swift_map/renderer/MapDrawing.swift)
+applies the same tile UVs and paint order to direct and legacy passes.
+The driver still reports the historical `SwiftGPU` label for compatibility.
+
+Linux binds the same frame surface to the SDL window with
+[MetalWindow.swift](../shared/metal_renderer/MetalWindow.swift). The host
+reports the current pixel size at drawable acquisition. `finishDrawing()`
+submits before native overlays. `endFrame()` submits if necessary and
+swaps once. The standalone map draws its attribution in the same pass.
 
 The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
 Native Apple Metal already works. Executing a wasm guest's Isomer Metal
 stream on Apple Metal is a separate backend project. Vulkan is prospective.
 
 ## Verification entry points
+
+* [Apple snapshots](../swift_map/apple/tools/map_snapshot/main.swift) and
+  [pixel tests](../swift_gpu/tests/MetalBackendTests.swift) share the
+  [offscreen Metal path](../shared/metal_renderer/MetalReadback.swift).
+  A live tile fetch can change over time. Use fixed textures for pixel assertions.
 
 * [Metal checks](../metal/tests/checks/MetalChecks.swift) exercise compute,
   pixel readback, texture sampling and renderer pipelines on GLES and WebGPU.
@@ -70,3 +89,37 @@ stream on Apple Metal is a separate backend project. Vulkan is prospective.
   [iOS tap counter](../benchmarks/tap_counter/isomer/apple) includes compiled
   and wasm Metal targets. The [runner](../benchmarks/tools/bench/Model.swift)
   currently identifies subjects by app and framework, without a renderer axis.
+
+## Checking a drawing change
+
+[DrawingShaders.swift](../shared/metal_renderer/DrawingShaders.swift) supplies
+the MSL to the renderer and to `//metal/isomer_metal/tests:translator_test`.
+That test checks generated source. For pixel coverage, the Apple
+[Metal tests](../swift_gpu/tests/MetalBackendTests.swift) and the Linux
+[GLES checks](../swift_gpu/gles/tests/main.swift) draw the same four scenes
+through the production pipelines and synchronous readback. They cover a
+triangle over a clear, texture sampling, rounded corners with scissoring
+and alpha blending.
+
+On a Linux lease with Mesa and EGL, run
+`EGL_PLATFORM=surfaceless bazel run //swift_gpu/gles/tests:gles_swift_gpu_check`.
+The PR build compiles the binary. Running it requires a driver. Browser
+readback is asynchronous and needs its own check.
+
+The canvas reads display scale on every frame. A lost WebGPU device still
+requires host recreation. The executor has no automatic recovery path yet.
+
+## Drawing libraries
+
+The Bazel library `//shared/metal_renderer:drawing` owns the pipeline,
+pass, surface protocol and frame submission types. Hosts and checks import
+`IsomerMetalDrawing` within the Isomer package. Apple builds use system
+Metal. Other platforms link Isomer’s Metal. The fallback devices can depend
+on `//shared/metal_renderer:geometry` alone for rectangle expansion.
+SwiftGPU forwards its old geometry functions while those devices remain.
+
+The browser binding lives in `//wasm/libraries/metal_canvas`. It creates a
+layer for the selected canvas and supplies a drawable to the shared frame
+surface. Map scene sources still compile beside the optional map engine.
+The SwiftMap XCFramework embeds drawing and geometry sources because its
+distribution rule requires a single Swift module with no Swift dependencies.

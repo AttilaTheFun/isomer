@@ -223,6 +223,37 @@ public final class WasmPageHost {
         }
     }
 
+    /// The app's export `name` called in the runtime: what an async
+    /// dependency answered by a host of another language (Kotlin's network
+    /// hosts call `swift_ffi_async_resume`), its `scalars` then `payload`
+    /// copied into the guest as a trailing (pointer, length), or (0, 0) for
+    /// none. Then the guest's jobs run, and every open page draws a frame if
+    /// it has one (the answer may resume any page's task). When no guest code
+    /// runs elsewhere (another page's module loading): then, or once it has.
+    /// Dropped when no runtime runs.
+    public func callExport(_ name: String, scalars: [Int32], payload: [UInt8]) {
+        guard let engine else { return }
+        let launch = launches
+        engine.whenQuiet { [weak self] in
+            guard let self, launch == self.launches, let engine = self.engine else { return }
+            var arguments = scalars.map { WasmScalar.i32($0) }
+            do {
+                if payload.isEmpty {
+                    arguments += [.i32(0), .i32(0)]
+                } else {
+                    let pointer = try engine.call("swift_ffi_alloc", [.i32(Int32(payload.count))])?.u32Value ?? 0
+                    engine.writeBytes(pointer, payload)
+                    arguments += [.i32(Int32(bitPattern: pointer)), .i32(Int32(payload.count))]
+                }
+                _ = try engine.call(name, arguments)
+            } catch {
+                self.log("\(name): \(error)")
+            }
+            engine.pumpGuestJobs()
+            for handle in self.pages.keys { self.render(handle) }
+        }
+    }
+
     // MARK: -
 
     /// A call into the page's feature, when no guest code runs elsewhere

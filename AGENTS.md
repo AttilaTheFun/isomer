@@ -569,14 +569,12 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   right, tilt/rotate pad bottom left, pan pad bottom right, SF landmark
   markers + the Golden Gate Park polygon).
 - **`metal/`**: Isomer's Metal (0.31; see "Apple's frameworks off Apple").
-  In a browser SwiftGPU runs on it: navigator.gpu is touched only by
+  In a browser MetalRenderer runs on it: navigator.gpu is touched only by
   metal/runtime/isomer_metal_webgpu.js.
 - **`swift_gpu/`**: the
-  GPU abstraction. Its Metal backend (swift_gpu/metal/MetalGPUDevice.swift)
-  is one source for Apple's Metal (swift_gpu/apple adds the MTKView
-  surface) and Isomer's (swift_gpu/wasm adds MetalWebSurface over
-  IsomerMetalLayer); GL and D3D calls stay in its android, linux and
-  windows backends. isomer's single
+  compatibility layer for Android and Windows. Apple UI and maps use
+  shared/metal_renderer/MetalTreeSurface.swift. Linux and the web share
+  MetalFrameSurface.swift. The GLES 2 and D3D11 fallback devices still live in swift_gpu. isomer's single
   self-drawing renderer is `MetalRenderer`
   (shared/renderers/MetalRenderer.swift — one of only two
   `import SwiftGPU` sites outside swift_gpu and swift_map, canImport-guarded): shapes via

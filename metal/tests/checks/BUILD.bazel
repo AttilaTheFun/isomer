@@ -8,11 +8,9 @@ swift_library(
     package_name = "isomer",
     srcs = [
         "MetalChecks.swift",
-        "//shared/metal_renderer:drawing",
-        "//shared/metal_renderer:geometry",
     ],
     module_name = "MetalChecks",
     tags = ["manual"],
     visibility = ["//metal:__subpackages__"],
-    deps = ["//metal/metal"],
+    deps = ["//shared/metal_renderer:drawing", "//metal/metal"],
 )

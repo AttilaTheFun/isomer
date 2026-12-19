@@ -5,7 +5,10 @@ load("@rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
 # The runtime module and the two side modules are also an app's pages
 # (//isomer/apple/wasm_pages_ios_application: wasm pages over one runtime).
-package(default_visibility = ["//isomer/apple/wasm_pages_ios_application:__pkg__"])
+package(default_visibility = [
+    "//isomer/android/wasm_pages_android_application:__pkg__",
+    "//isomer/apple/wasm_pages_ios_application:__pkg__",
+])
 
 # The Storybook's app as a feature over one runtime module
 # (docs/side_modules.md): the runtime is what its reactor links but the app
