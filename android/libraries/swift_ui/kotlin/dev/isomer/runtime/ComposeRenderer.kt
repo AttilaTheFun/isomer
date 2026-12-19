@@ -1190,16 +1190,33 @@ fun IsoNode(
     // `.ignoresSafeArea()` where the screen pushed the page in: the view
     // extends under the bars there, and nothing inside it does again.
     val safeExtension = LocalSafeExtension.current
-    if (j.view == "navsplit") android.util.Log.d("Isomer", "[nav-transition] split IsoNode: extension none=${safeExtension.isNone} select=${j.params.str("select")}")
-    if (!safeExtension.isNone) {
-        val ignores = j.params.str("safeArea") == "ignore"
-        if (ignores || !passesSafeExtension(j)) {
-            CompositionLocalProvider(LocalSafeExtension provides SafeExtension.None) {
-                IsoNode(n, if (ignores) extra.extendedInto(safeExtension) else extra, boundedW, boundedH)
-            }
-            return
+    val ignores = j.params.str("safeArea") == "ignore"
+    val drop = !safeExtension.isNone && (ignores || !passesSafeExtension(j))
+    val bodyExtra = if (drop && ignores) extra.extendedInto(safeExtension) else extra
+    if (n.children.isNotEmpty() || j.kind == "hostView") {
+        // A container keeps one shape whether or not the screen's extension
+        // reaches it: that changes with what the screen shows (a split's
+        // column, a stack's top), and a body composed in another place
+        // would be composed anew, its state lost (a split's or a stack's,
+        // their transitions'), at every such change.
+        CompositionLocalProvider(LocalSafeExtension provides (if (drop) SafeExtension.None else safeExtension)) {
+            IsoNodeBody(n, bodyExtra, boundedW, boundedH)
         }
+    } else if (drop) {
+        CompositionLocalProvider(LocalSafeExtension provides SafeExtension.None) {
+            IsoNodeBody(n, bodyExtra, boundedW, boundedH)
+        }
+    } else {
+        IsoNodeBody(n, bodyExtra, boundedW, boundedH)
     }
+}
+
+/** A node drawn: what `IsoNode` composes once the text selection and the
+ *  screen's safe-area extension around it are settled. */
+@Composable
+private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: Boolean) {
+    val events = LocalIsoEvents.current
+    val j = n.attrs
     var m = baseModifier(n, extra, events, LocalOverflowAlignment.current)
     // `.id(_:)` inside a scroll: where a ScrollViewProxy request finds it.
     val vid = j.params.str("vid") ?: ""
@@ -2540,11 +2557,6 @@ private fun stackDepth(pane: UNode?): Int {
 @Composable
 private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val events = LocalIsoEvents.current
-    val compositeKey = androidx.compose.runtime.currentCompositeKeyHash
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        android.util.Log.d("Isomer", "[nav-transition] split entered $compositeKey")
-        onDispose { android.util.Log.d("Isomer", "[nav-transition] split left $compositeKey") }
-    }
     BoxWithConstraints(m.fillMaxSize()) {
         if (maxWidth < 700.dp) {
             // The compact split: one column at a time. The guest decides
@@ -2560,10 +2572,7 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // Starts where the guest wants it: a selection made before the
             // split first composed (restored, or set at launch) arrives as
             // the tick already seen, so only this shows it.
-            var pane by remember {
-                android.util.Log.d("Isomer", "[nav-transition] split composed: key=${node.attrs.key} hash=${node.hashCode()} parentKeyHash=$compositeKey")
-                mutableStateOf(target.coerceIn(0, node.children.size - 1))
-            }
+            var pane by remember { mutableStateOf(target.coerceIn(0, node.children.size - 1)) }
             val seenTick = remember { arrayOf(tick) }
             fun go(next: Int) {
                 if (next == pane || next < 0 || next >= node.children.size) return
