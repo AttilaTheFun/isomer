@@ -27,6 +27,20 @@ isomer_compiled_feature(
     deps = [":feature_lib"],
 )
 
+# Unlike an application link, a Swift dependency runs the module aspect.
+# Compile this client against both the native catalog and the feature.
+swift_library(
+    name = "host_import_check",
+    testonly = True,
+    srcs = ["HostImportCheck.swift"],
+    module_name = "StorybookHostImportCheck",
+    tags = ["manual"],
+    deps = [
+        ":feature",
+        "//isomer/storybook",
+    ],
+)
+
 filegroup(
     name = "host",
     srcs = [

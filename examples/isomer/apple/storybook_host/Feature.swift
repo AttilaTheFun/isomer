@@ -2,6 +2,10 @@
 import Storybook
 import SwiftUI
 
+#if !ISOMER_SWIFTUI
+#error("The linked Storybook feature requires Isomer's SwiftUI")
+#endif
+
 @main
 struct StorybookMetalFeature: App {
     var body: some Scene {
