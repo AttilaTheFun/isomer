@@ -53,30 +53,7 @@ public final class MapSceneRenderer {
     /// shapes (both under the frame matrix), then billboarded markers
     /// (under the plain screen matrix).
     public func draw(frame: MapFrame, into pass: GPURenderPass) {
-        pass.setTransform(frame.matrix)
-
-        for quad in frame.quads {
-            guard let texture = textures[quad.textureKey] else { continue }
-            let x0 = Float(quad.x)
-            let y0 = Float(quad.y)
-            let x1 = Float(quad.x + quad.size)
-            let y1 = Float(quad.y + quad.size)
-            let u0 = Float(quad.u)
-            let v0 = Float(quad.v)
-            let u1 = Float(quad.u + quad.uvSize)
-            let v1 = Float(quad.v + quad.uvSize)
-            pass.drawTextured(vertices: [
-                x0, y0, u0, v0, x1, y0, u1, v0, x0, y1, u0, v1,
-                x1, y0, u1, v0, x1, y1, u1, v1, x0, y1, u0, v1,
-            ], texture: texture)
-        }
-
-        if !frame.shapeVertices.isEmpty {
-            pass.drawColor(vertices: frame.shapeVertices.map { Float($0) })
-        }
-        if !frame.markVertices.isEmpty {
-            pass.setTransform(frame.screenMatrix)
-            pass.drawColor(vertices: frame.markVertices.map { Float($0) })
-        }
+        drawMapFrame(frame, textures: textures, setTransform: pass.setTransform,
+                     drawTextured: pass.drawTextured, drawColor: pass.drawColor)
     }
 }

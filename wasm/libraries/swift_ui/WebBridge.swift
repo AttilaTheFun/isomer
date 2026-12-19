@@ -12,10 +12,7 @@ package import IsomerFFI
 internal import IsomerNetworkHost
 internal import IsomerLocationHost
 
-#if canImport(SwiftGPU)
-import SwiftGPU
 import IsomerGPURenderer
-#endif
 
 @ExportedStruct
 package struct TextMetrics {
@@ -39,7 +36,7 @@ package struct ImageInfoValue {
 package protocol WebHost {
     func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double) -> TextMetrics
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
-    // Drawing is MetalRenderer's job (it draws every pixel through swift_gpu's
+    // Drawing is MetalRenderer's job (it draws every pixel through Isomer's
     // WebGPU backend); the host only supplies the services below. The old
     // host-canvas drawing methods were removed with HostDrawnRenderer.
     func syncHostViews(viewsJSON: String)
@@ -48,7 +45,7 @@ package protocol WebHost {
     func scheduleRender()
     func setColorScheme(dark: Bool)
     func now() -> Double
-    /// Rasterize content for the SwiftGPU renderer (spec JSON in, [w u32]
+    /// Rasterize content for the Metal renderer (spec JSON in, [w u32]
     /// [h u32][RGBA8...] out; empty when unavailable).
     func rasterize(spec: String) -> [UInt8]
     func log(message: String)
@@ -91,33 +88,8 @@ func _application_main(
     _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> Int32
 
-#if canImport(SwiftGPU)
-/// The SwiftGPU surface for the web: SwiftGPU's Metal device over Isomer's
-/// Metal, drawing into the page's canvas (the page connects Isomer's Metal
-/// executor with `metalHost.connect(bridge)` before `isoStart`).
-final class WebGPURendererSurface: MetalRenderSurface {
-    private lazy var surface: MetalWebSurface = {
-        guard let surface = MetalWebSurface() else {
-            fatalError("no Metal device: the page connects Isomer's Metal executor before drawing")
-        }
-        return surface
-    }()
-    var displayScale: Double = 1
-    var device: GPUDevice { surface.device }
 
-    func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        surface.beginFrame(clear: clear)
-    }
-
-    func endFrame() {
-        surface.endFrame()
-    }
-}
-
-nonisolated(unsafe) var gpuSurface: WebGPURendererSurface?
-#endif
-
-/// Device pixels per point, for the SwiftGPU renderer's scissor clips.
+/// Device pixels per point, for the Metal renderer's scissor clips.
 nonisolated(unsafe) var displayScale: Double = 1
 
 @ExportedFunction
@@ -165,7 +137,7 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
         if renderer == "dom" || renderer == "react" {
             _boundRendererName = "DOM"
             Renderer.bind(DOMRenderer { webHost?.renderTree(tree: $0) })
-            #if canImport(SwiftGPU) && canImport(SwiftMap)
+            #if canImport(SwiftMap)
             // The component system renders the tree as DOM, but the `Map` host
             // view still draws real SwiftMap tiles: the tree carries the map
             // node, and the page calls `isoMapSurfaceRender` to draw it into a
@@ -176,13 +148,11 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
             _isoDriveAttach("Web", "DOM")
             return
         }
-        #if canImport(SwiftGPU)
-        // The self-drawing renderer: SwiftGPU draws every pixel; the JS host
+        // The self-drawing renderer: Metal draws every pixel; the JS host
         // keeps the services half (measurement, rasterization, IME, host views).
-        let surface = WebGPURendererSurface()
-        surface.displayScale = displayScale
-        gpuSurface = surface
-        let gpuRenderer = MetalRenderer(services: WasmHostBridge(), surface: surface)
+        guard let gpuRenderer = MetalRenderer.canvas(services: WasmHostBridge(), scale: { displayScale }) else {
+            fatalError("Connect the WebGPU executor before starting the Metal renderer")
+        }
         _boundRendererName = "SwiftGPU"
         Renderer.bind(gpuRenderer)
         #if canImport(SwiftMap)
@@ -190,9 +160,7 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
         #endif
         Runtime.shared.start(host: gpuRenderer, width: width, height: height)
         _isoDriveAttach("Web", "SwiftGPU")
-        #else
-        #error("HostDrawnRenderer has been removed; SwiftGPU is now the only self-drawing renderer. Link swift_gpu (WebGPU) for web — see docs/renderer_layers.md")
-        #endif
+
     }
 }
 
@@ -211,13 +179,14 @@ package func isoRender() {
     }
 }
 
-#if canImport(SwiftGPU) && canImport(SwiftMap)
-/// The DOMRenderer path's map surface: one SwiftGPU renderer reserved for
+#if canImport(SwiftMap)
+/// The DOMRenderer path's map surface: one Metal renderer reserved for
 /// `Map` host views, drawing into the page's WebGPU canvas (which the page
 /// positions inside the map's DOM element). The page passes the serialized
 /// map node's fields back verbatim; `id` (the node's host-event id) keys the
 /// engine/tile state across frames, so camera moves reuse the loaded tiles.
 nonisolated(unsafe) var mapSurfaceRenderer: MetalRenderer?
+nonisolated(unsafe) private var reportedMissingMapDevice = false
 #endif
 
 /// Draw one frame of the `Map` host view at `width`×`height` points.
@@ -227,11 +196,16 @@ package func isoMapSurfaceRender(
     id: String, camera: String, annotations: String, polygons: String,
     polylines: String, width: Double, height: Double
 ) {
-    #if canImport(SwiftGPU) && canImport(SwiftMap)
+    #if canImport(SwiftMap)
     if mapSurfaceRenderer == nil {
-        let surface = WebGPURendererSurface()
-        surface.displayScale = displayScale
-        mapSurfaceRenderer = MetalRenderer(services: WasmHostBridge(), surface: surface)
+        guard let renderer = MetalRenderer.canvas(services: WasmHostBridge(), scale: { displayScale }) else {
+            if !reportedMissingMapDevice {
+                _WebBridgeCalls.log("[map] No Metal device. Connect the WebGPU executor before drawing maps.")
+                reportedMissingMapDevice = true
+            }
+            return
+        }
+        mapSurfaceRenderer = renderer
     }
     guard let renderer = mapSurfaceRenderer else { return }
     renderer.beginFrame(width: width, height: height)

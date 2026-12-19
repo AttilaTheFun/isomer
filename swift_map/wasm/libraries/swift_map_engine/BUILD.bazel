@@ -3,6 +3,7 @@ load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 
 package(default_visibility = ["//visibility:public"])
 
+# Core only. The host supplies drawing and texture storage.
 # The SwiftMap module WITHOUT the swift_ffi host bridge, for consumers that
 # embed the engine behind their own bridge (isomer's MetalRenderer
 # draws `Map` nodes through it; tiles ride the consumer's image services).
@@ -14,9 +15,7 @@ swift_library(
     name = "engine",
     srcs = [
         "//swift_map/swift_map/core:srcs",
-        "//swift_map/swift_map/renderer:srcs",
     ],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "SwiftMap",
-    deps = ["//swift_gpu/wasm:swift_gpu"],
 )

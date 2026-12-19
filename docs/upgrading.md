@@ -450,3 +450,8 @@ own changes, and this page gathers them.
 - In custom hosts, rename `SwiftGPURenderer` to `MetalRenderer` and
   `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
   Renderer selection flags and host entry points are unchanged.
+
+- The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
+  WebGPU. The wasm SwiftMap engine now provides geometry and frame data
+  only. The built-in map host owns drawing. Custom hosts must draw the
+  frame themselves because `MapSceneRenderer` is no longer exported.

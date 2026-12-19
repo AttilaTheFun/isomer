@@ -6,3 +6,5 @@ filegroup(
     name = "srcs",
     srcs = glob(["*.swift"]),
 )
+
+exports_files(["MapDrawing.swift"])

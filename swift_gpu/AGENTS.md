@@ -37,13 +37,8 @@ Only swift_map and isomer's MetalRenderer may `import SwiftGPU`.
   GLSurfaceView owns EGL; every call happens on the GL thread;
   contextLost() rebuilds programs lazily and consumers must drop texture
   handles.
-- The web (0.31): swift_gpu/wasm is MetalGPUDevice over Isomer's Metal
-  with MetalWebSurface drawing each frame into the page's canvas
-  (IsomerMetalLayer). Sites stage @isomer//metal/runtime:runtime_js and
-  call `(await createIsomerMetalHost(canvas)).connect(bridge)` before
-  starting (isomer_web_app's boot.js does). The GPU renderer's output is
-  pixel-identical to the WebGPU device it replaced (GPUWebHost,
-  swift_gpu_webgpu.js, now gone).
+- Web clients now use shared/metal_renderer/MetalCanvas.swift directly.
+  Connect the page's Metal executor before creating a surface.
 - drawRects expands instances on the CPU (expandRectInstances, 6
   stride-12 vertices per rect) so ES2 — no instancing — shares one path;
   strokes grow the quad by border/2. Metal clamps scissors to the
@@ -60,7 +55,7 @@ Only swift_map and isomer's MetalRenderer may `import SwiftGPU`.
 
 bazel test //swift_gpu/tests:metal_backend_tests   # offscreen pixel asserts
 bazel build //swift_gpu/gles:swift_gpu --platforms=//tools/platforms:android_arm64
-bazel build //swift_gpu/wasm:swift_gpu --platforms=//tools/platforms:wasm32
+bazel build //wasm/libraries/swift_ui:gpu_renderer --platforms=//tools/platforms:wasm32
 bazel run //swift_gpu/windows:directx_backend_check  # on a Windows host
 Real-world verification rides the consumers: swift_map (map_snapshot /
 emulator / cdp.py) and isomer's example app under the swiftGPU

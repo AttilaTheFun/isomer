@@ -23,7 +23,7 @@ its own GPU backend, map engine and image decoder among the deps.
 
 | | core + renderers | host files | GPU backend | other deps |
 |---|---|---|---|---|
-| wasm | all renderers | WasmHost, WebBridge | swift_gpu/wasm | ImageIO (shared), isomer_network_host, swift_ffi, map engine flag |
+| wasm | all renderers | WasmHost, WebBridge | shared/metal_renderer | ImageIO (shared), isomer_network_host, swift_ffi, map engine flag |
 | Android | all renderers | AndroidHost, AndroidBridge, application_main.c | swift_gpu/gles | the same as wasm |
 | Linux | all renderers | LinuxHost (+ the C renderer) | swift_gpu/gles | ImageIO (Linux), FileWrapper.swift, map engine flag |
 | Windows | all renderers | WindowsHost (+ renderer.cpp) | swift_gpu/windows | ImageIO (Windows), FileWrapper.swift, map engine flag |

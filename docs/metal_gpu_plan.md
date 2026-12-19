@@ -4,11 +4,10 @@ Isomer has two GPU layers today. `Metal` (metal/metal) is Apple's Metal
 API, a strict subset of it, off Apple's platforms: over WebGPU in a browser
 and OpenGL ES 3.1 on Android and Linux. SwiftGPU (swift_gpu) is a small API
 of Isomer's own (textures, textured quads, rounded rectangles, scissors).
-Its Metal device draws on Apple's Metal and on Isomer's (the web, Linux,
-Android); only Windows' Direct3D 11 device and Android's OpenGL ES 2
-fallback (a device with no 3.1) are devices of its own still.
-`MetalRenderer`, the renderer that draws SwiftUI itself, draws through
-SwiftGPU. SwiftMap also uses SwiftGPU. See the [graphics guide](graphics_architecture.md) for the current routes.
+The iOS tree view, iOS Metal tap counters and browser now draw directly
+through Metal. The remaining SwiftGPU clients include native map hosts,
+Linux, Android and Windows. See the [graphics guide](graphics_architecture.md)
+for the current routes.
 
 This plan makes `Metal` the one GPU API and removes SwiftGPU:
 
@@ -99,7 +98,7 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    no host has run since 0.38, is removed (its last commit is 14ef9b2), and
    with it `//swift_gpu/android`'s module.
 5. **Direct3D and direct Metal rendering.** The shared renderer is now named
-   `MetalRenderer`. It still consumes SwiftGPU device, texture and pass types.
+   `MetalRenderer`. The iOS tree view and web have migrated to direct Metal.
    Add HLSL generation and a Direct3D backend, then move Windows to Metal.
    Preserve Android fallback coverage when replacing the GLES 2 device.
    Move the renderer and map drawing to Metal devices, textures and command

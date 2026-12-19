@@ -3,7 +3,7 @@
 // Isomer's Metal on OpenGL ES 3.1. A frame is drawn into a drawable the
 // window's size and copied into the window's default framebuffer when it is
 // presented; the host swaps the window's buffers after (and may draw over
-// the frame first). The counterpart of swift_gpu/wasm's canvas surface.
+// the frame first). The counterpart of the web's MetalCanvas.swift.
 
 import IsomerMetal
 import IsomerMetalGLES
