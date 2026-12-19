@@ -1154,6 +1154,7 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.usesDrawnSymbols = true
         ctx.inputs = layoutInputsEpoch
         return ctx
     }

@@ -8,6 +8,7 @@ internal import IsomerSwiftUI
 struct LayoutContext {
     let measureText: (String, Font, CGFloat?) -> CGSize
     let imageInfo: (String, Bool) -> ImageStatus
+    var usesDrawnSymbols = false
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
     var parentAxis: StackAxis = .vertical
     /// The layout pass this context is for, each context made a pass of its
@@ -191,6 +192,11 @@ private func measureUnremembered(_ node: RenderNode, proposal: ProposedSize, ctx
 private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: LayoutContext) -> CGSize {
     switch node.kind {
     case .text(let string):
+        if ctx.usesDrawnSymbols, node.symbolIsImage, let name = node.symbolName,
+           let symbol = DrawnSymbol(rawValue: name) {
+            let scale = node.hostHints.first { $0.0 == "imageScale" }?.1
+            return symbol.size(fontSize: node.font.size, scale: scale)
+        }
         // Half-point of slack on the wrap width: a stack shrinks to a text's
         // measured width and then re-measures the text at exactly that width, so
         // sub-pixel rounding in the host's font metrics (logical⇄device round

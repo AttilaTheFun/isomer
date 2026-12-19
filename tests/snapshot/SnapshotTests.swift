@@ -66,35 +66,46 @@ struct SnapshotRunner {
         func row(_ icon: some View) -> RecordingHost {
             let host = RecordingHost()
             renderViewOnce(HStack(spacing: 4) {
+                Image(systemName: "plus")
                 icon.foregroundColor(.red)
                 Text("Bluetooth")
-                Image(systemName: "plus")
             }, width: 240, height: 60, host: host)
             return host
         }
         let glyph = "\u{1F4E1}"
         let reference = row(Text(glyph))
-        let actual = row(Image(systemName: "antenna.radiowaves.left.and.right"))
-        guard let frame = reference.textFrames[glyph], reference.strokes.isEmpty,
-              actual.textFrames[glyph] == nil, actual.textFrames["+"] != nil,
-              let label = reference.textFrames["Bluetooth"], actual.textFrames["Bluetooth"] == label,
-              actual.strokes.count == 1, let stroke = actual.strokes.first,
-              stroke.tint == reference.textTints[glyph], stroke.width > 0 else {
-            failures += 1
-            print("FAIL antenna: expected one tinted path, unchanged label and fallback plus")
-            return
-        }
-        let radius = CGFloat(stroke.width / 2)
-        let half = min(frame.width, frame.height) / 2
-        let xs = stroke.points.map { $0.x }, ys = stroke.points.map { $0.y }
-        guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
-              abs(left - radius - (frame.midX - half)) < 0.001,
-              abs(right + radius - (frame.midX + half)) < 0.001,
-              abs(top - radius - (frame.midY - half)) < 0.001,
-              abs(bottom + radius - (frame.midY + half)) < 0.001 else {
-            failures += 1
-            print("FAIL antenna: path and stroke must fit the centred glyph square")
-            return
+        // macOS SwiftUI at 1×, in points. The plus still uses text metrics.
+        let cases: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
+            (13, .small, 13, 12), (13, .medium, 16, 14), (13, .large, 19, 18),
+            (17, .small, 17, 15), (17, .medium, 20, 18), (17, .large, 27, 24),
+            (24, .small, 24, 22), (24, .medium, 29, 26), (24, .large, 38, 34),
+        ]
+        for (size, scale, width, height) in cases {
+            let actual = row(Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: size)).imageScale(scale))
+            guard reference.strokes.isEmpty, actual.textFrames[glyph] == nil,
+                  let plus = actual.textFrames["+"], let label = actual.textFrames["Bluetooth"],
+                  label.height == reference.textFrames["Bluetooth"]?.height,
+                  actual.strokes.count == 1, let stroke = actual.strokes.first,
+                  stroke.tint == reference.textTints[glyph], stroke.width > 0 else {
+                failures += 1
+                print("FAIL antenna: expected one tinted path, unchanged text height and fallback plus")
+                continue
+            }
+            // Subtract the two four-point gaps. The centred path fills the
+            // shorter dimension of the image, including the round caps.
+            let advance = label.minX - plus.maxX - 8
+            let xs = stroke.points.map { $0.x }, ys = stroke.points.map { $0.y }
+            guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
+                  abs(advance - width) < 1.001, abs(advance - advance.rounded()) < 0.001,
+                  abs(bottom - top + CGFloat(stroke.width) - height) < 1.001,
+                  abs((right - left) - (bottom - top)) < 0.001,
+                  abs(left + right - plus.maxX - label.minX) < 0.001,
+                  abs(top + bottom - 2 * label.midY) < 0.001 else {
+                failures += 1
+                print("FAIL antenna frame at \(size) pt, \(scale), advance \(advance)")
+                continue
+            }
         }
     }
 
