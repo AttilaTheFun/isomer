@@ -6,5 +6,12 @@ swift_test(
     deps = [
         "//:core_location",
         "//:map_kit",
-    ],
+    ] + select({
+        "@platforms//os:macos": [],
+        "@platforms//os:ios": [],
+        "@platforms//os:tvos": [],
+        "@platforms//os:watchos": [],
+        "@platforms//os:visionos": [],
+        "//conditions:default": ["//frameworks/map_kit:overlay"],
+    }),
 )

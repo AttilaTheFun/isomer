@@ -1,7 +1,9 @@
 import CoreLocation
 import MapKit
-#if canImport(SwiftUI)
+#if canImport(Darwin)
 import SwiftUI
+#else
+import _MapKit_SwiftUI
 #endif
 import Testing
 

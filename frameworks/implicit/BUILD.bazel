@@ -50,6 +50,8 @@ implicit_frameworks(
             "//frameworks/av_foundation",
             "//frameworks/core_location",
             "//frameworks/core_transferable",
+            "//frameworks/map_kit",
+            "//frameworks/map_kit:overlay",
             "//frameworks/quick_look",
             "//frameworks/uniform_type_identifiers",
         ],
@@ -73,6 +75,8 @@ implicit_frameworks(
             "//frameworks/av_foundation",
             "//frameworks/core_location",
             "//frameworks/core_transferable",
+            "//frameworks/map_kit",
+            "//frameworks/map_kit:overlay",
             "//frameworks/quick_look",
             "//frameworks/uniform_type_identifiers",
         ],
@@ -83,4 +87,3 @@ implicit_frameworks(
 # and Windows build with the host's Swift toolchain, which has to stay
 # without them (TODO.md).
 implicit_frameworks(name = "none")
-

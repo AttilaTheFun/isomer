@@ -1,19 +1,46 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//foundation:defs.bzl", "one_configuration")
 load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 
+_PORTABLE = select({
+    "@platforms//os:macos": ["@platforms//:incompatible"],
+    "@platforms//os:ios": ["@platforms//:incompatible"],
+    "@platforms//os:tvos": ["@platforms//:incompatible"],
+    "@platforms//os:watchos": ["@platforms//:incompatible"],
+    "@platforms//os:visionos": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
 swift_library(
-    name = "map_kit",
-    srcs = ["Camera.swift"],
+    name = "regions",
+    srcs = ["base/Region.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "MapKit",
-    target_compatible_with = select({
-        "@platforms//os:macos": ["@platforms//:incompatible"],
-        "@platforms//os:ios": ["@platforms//:incompatible"],
-        "@platforms//os:tvos": ["@platforms//:incompatible"],
-        "@platforms//os:watchos": ["@platforms//:incompatible"],
-        "@platforms//os:visionos": ["@platforms//:incompatible"],
-        "//conditions:default": [],
-    }),
+    target_compatible_with = _PORTABLE,
+    deps = ["//frameworks/core_location"],
+)
+
+one_configuration(
+    name = "map_kit",
+    actual = ":regions",
+    target_compatible_with = _PORTABLE,
     visibility = ["//visibility:public"],
-    deps = ["//:core_location"],
+)
+
+# Apple loads this module when both MapKit and SwiftUI are imported.
+# These first value types do not use any SwiftUI declarations.
+swift_library(
+    name = "camera_values",
+    srcs = ["overlay/Camera.swift"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "_MapKit_SwiftUI",
+    target_compatible_with = _PORTABLE,
+    deps = [":map_kit", "//frameworks/core_location"],
+)
+
+one_configuration(
+    name = "overlay",
+    actual = ":camera_values",
+    target_compatible_with = _PORTABLE,
+    visibility = ["//visibility:public"],
 )
