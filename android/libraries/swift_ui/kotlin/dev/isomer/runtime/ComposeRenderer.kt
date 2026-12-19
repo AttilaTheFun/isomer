@@ -2575,6 +2575,9 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // runtime's back, which pops the innermost stack.
             BackHandler(enabled = pane > 0 && stackDepth(node.children.getOrNull(pane)) == 0) { go(pane - 1) }
             val paneIsStack = node.children.getOrNull(pane)?.attrs?.view == "navstack"
+            // A move between columns is a push or a pop, animated as a
+            // stack's is.
+            NavTransition("pane$pane", pane) {
             Column(Modifier.fillMaxSize()) {
                 if (pane > 0 && !paneIsStack) {
                     Text(
@@ -2608,6 +2611,7 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                         }
                     }
                 }
+            }
             }
         } else {
             Row(Modifier.fillMaxSize()) {
