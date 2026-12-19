@@ -1202,7 +1202,9 @@ int iso_pump_events(void) {
   return 1;
 }
 
-void iso_frame_wait(void) { Sleep(8); }
+void iso_frame_wait(void) {
+  MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+}
 
 // The per-frame draw path lives in Swift now: MetalRenderer draws shapes
 // via Isomer Metal's D3D11 backend and asks this host to *rasterize* text /
