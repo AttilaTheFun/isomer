@@ -462,8 +462,9 @@ dependency named.
   `CLLocation`, need none: a map shows coordinates without the app
   declaring a location, as on iOS, where only the manager needs the
   Info.plist key. Without the permission the manager reports location
-  services as restricted. Linking it costs about 75 KB of an arm64 app's
-  stripped Swift library.
+  services as restricted. Linking it costs about 40 KB of an optimized
+  arm64 app (CoreLocation's code and data; its provider, IsomerCoreLocation,
+  was linked already).
 - **AVFoundation** links only where the app declares the microphone.
 
 An app whose libraries use the manager or AVFoundation without declaring
