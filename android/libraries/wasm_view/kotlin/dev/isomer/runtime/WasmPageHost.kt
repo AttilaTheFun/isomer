@@ -132,6 +132,7 @@ class WasmPageHost(
         /** Compose state: the composable's effects follow it. */
         var isOpen by mutableStateOf(false)
             private set
+        private var opening = false
 
         /** Opens [page] at [width] × [height] points; its frames to [frames].
          *  Null when it's open, else why not. */
@@ -141,6 +142,10 @@ class WasmPageHost(
         ): String? {
             setupFailure?.let { return it }
             if (handle == 0L) return "the page host was let go"
+            // Once: the composable's effect may start again (its size went
+            // to zero and back in a transition) while the first open waits.
+            if (opening || isOpen) return null
+            opening = true
             pages[request] = frames
             early.remove(request)?.forEach(frames)
             prepareModule(page, context)
@@ -150,6 +155,7 @@ class WasmPageHost(
                     width, height, dark, hClass, vClass,
                 )
             }
+            opening = false
             if (failure.isNotEmpty()) {
                 pages.remove(request)
                 return failure
