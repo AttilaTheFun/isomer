@@ -1,114 +1,66 @@
 # Pluggable renderers
 
-A renderer takes the resolved `RenderNode` tree and figures out how to
-visualize it. Every renderer implements the same API, defined in
-`shared/swift_ui_core/Renderer.swift`:
+For framework boundaries and GPU backend selection see the
+[graphics architecture guide](graphics_architecture.md).
 
-```swift
-public protocol TreeRenderer: AnyObject {
-    /// Visualize the resolved view tree (called on every rendered frame).
-    func render(tree: RenderNode)
-}
-```
+## Follow a frame
 
-That is the whole API: the core builds ONE canonical tree (chrome as
-semantic host-view nodes) per frame and hands it over — it neither knows nor
-can ask what kind of renderer is bound. The platform bridge constructs a
-concrete renderer and installs it with `Renderer.bind(_:)` before
-`Runtime.start`; the concrete renderers live in `shared/renderers/`
-(pluggable — outside the core), and `tests/renderer` exercises the contract
-with a `MockRenderer`.
+1. A platform bridge calls `Renderer.bind(_:)` before `Runtime.start`.
+   [Renderer.swift](../shared/swift_ui_core/Renderer.swift) defines the
+   package-scoped `TreeRenderer` protocol. Its capabilities include integration
+   modes, semantic navigation, retained navigation levels and lazy row spans.
+2. [Runtime.renderFrame()](../shared/swift_ui_core/Runtime.swift) resolves the
+   view hierarchy and calls `Renderer.current.render(tree:)` on the main actor.
+   The argument is a pre-layout `RenderNode`. The runtime retains the tree
+   for reuse and schedules more frames while animations are active.
+3. The bound renderer either sends a patch to a component host or draws the
+   tree through the runtime's shared layout and drawing walk.
 
-On the self-drawing path, `Runtime.drawTree` expands the semantic chrome
-nodes into their drawn implementations before layout
-(`shared/swift_ui_core/ChromeExpansion.swift`): nav/tab bars, search
-fields, toggles, pickers, menus, date pickers, media placeholders, and
-SVG/GIF images all round-trip through the same specs the component systems
-consume. Every host pumps frames (`scheduleRender` →
-requestAnimationFrame / Choreographer / GL continuation), so transitions
-and implicit animations run identically under every renderer.
+## Component hosts
 
-## The renderers
+[ComponentSystemRenderer](../shared/renderers/Renderers.swift) is the base
+for DOMRenderer, JetpackComposeRenderer and SwiftUIRenderer. It calls
+[TreeEncoder.encodePatch](../shared/renderers/TreeEncoder.swift), installs
+event handlers and sends bytes to the host. The wire schema is
+[tree.proto](../shared/wire/tree.proto). The host owns component layout and
+drawing. Events return by node ID. The encoder keeps handlers for retained
+subtrees even when a patch omits them.
 
-**Component-system renderers** serialize the logical tree (stacks, text,
-buttons, images, lists — with modifiers, before layout) to JSON and hand it
-to a native counterpart, which owns layout and drawing with its component
-library. Events (taps, edits) come back by node id through the existing
-event exports; state changes produce a new tree. They all subclass
-`ComponentSystemRenderer`, which takes the `send` closure that delivers the
-JSON:
+## GPU hosts
 
-```swift
-Renderer.bind(DOMRenderer { webHost?.renderTree(tree: $0) })          // web
-Renderer.bind(JetpackComposeRenderer { androidHost?.renderTree(treeJSON: $0) }) // android
-// SwiftUIRenderer (real SwiftUI on Apple platforms, e.g. driven from wasm)
-// is the same shape.
-```
+[MetalRenderer](../shared/renderers/MetalRenderer.swift) accepts the local
+tree directly. It supports whole surfaces (`.app`) and requests drawn chrome.
+It calls `Runtime.drawTree(root:)`, which shares `layoutTree(root:)` with
+the headless renderer. Drawing calls return to MetalRenderer through
+`HostBridge`. The wrapped services host handles text measurement, input,
+image loading and native overlays.
 
-**`SwiftGPURenderer`** renders everything in Swift through SwiftGPU: it asks
-the runtime for the layout+draw walk (`Runtime.drawTree`), implements the
-drawing half of `HostBridge` itself (SDF rects, host-rasterized text/
-gradients/shadows/images as textures, scissor clips), and forwards the
-services half (measurement, rasterization, IME, files, host views) to the
-platform bridge it wraps. The pluggable *GPU backends* (Metal, WebGPU,
-OpenGL ES, …) live one layer down, in swift_gpu — isomer only picks
-the surface (docs/metal_gpu_plan.md replaces SwiftGPU with Metal and its
-backends, and this renderer with a MetalRenderer):
+A remote tree has an extra step. For example, Apple's
+[GPUTreeView](../apple/libraries/gpu_tree_view/GPUTreeView.swift) applies
+queued patches with `FlatTreeDecoder` before drawing the latest tree into
+the view's current pass. When investigating frame time, measure decoding
+separately from layout and GPU submission.
 
-```swift
-let renderer = SwiftGPURenderer(services: WasmHostBridge(), surface: surface)
-Renderer.bind(renderer)
-Runtime.shared.start(host: renderer, ...)
-```
+`MetalRenderSurface` connects the renderer to the host's frame lifecycle.
+Its device and pass still come from SwiftGPU during the
+[Metal migration](metal_gpu_plan.md). The renderer batches adjacent rounded
+rectangles, flushes before changes of drawing state and caches raster textures
+by content. A device generation change invalidates textures from the old device.
 
-`SwiftGPURenderer` is the **only** self-drawing renderer. The former
-`HostDrawnRenderer` (a host-rasterizer fallback that ran the same
-layout+draw walk but emitted the draw list through the platform
-`HostBridge`) has been removed — every self-drawing platform links
-swift_gpu. The initial/default binding is the core-private `NullRenderer`
-(logs once), so a platform that forgets to bind is loud, not a crash.
-
-Custom renderers: conform to `TreeRenderer` directly (self-drawing), or
-subclass `ComponentSystemRenderer` with your own `send`, and `Renderer.bind`
-it. Isomer itself keeps at most two per platform (2026-10-15): SwiftUI
-and Metal on Apple, Compose and OpenGL on Android, DOM and WebGPU on the
-web, DirectX on Windows and OpenGL on Linux.
-
-## Mechanics
-
-- `shared/swift_ui_core/Renderer.swift`: the `TreeRenderer` protocol,
-  `ComponentSystemRenderer` + the concrete subclasses,
-  `Renderer.bind`/`current`/`usesNativeComponents`/`usesDrawnChrome`, and
-  `TreeSerializer` (RenderNode → JSON: kind, props, children, stable node
-  ids derived from structural paths; `tapAction`/`onChange` registered in an
-  id→closure table the event exports dispatch into).
-- `Runtime.renderFrame()` resolves views into the `RenderNode` tree and
-  calls `Renderer.current.render(tree:)`. Component-system renderers
-  serialize via `Runtime.serializedTree(root:)` (then
-  `fireTreeAppearances()`); self-drawing renderers call
-  `Runtime.drawTree(root:)` for the layout + draw walk.
-- Platform wiring: the host bridges have a `renderTree(treeJSON: String)`
-  method on their swift_ffi host interfaces; each consumer implements it
-  (DOM interpreter in dom_renderer.js, run by Isomer's DOM core
-  dom_core.js since 0.49, no React; Compose interpreter in Kotlin). The
-  renderer is chosen by the consumer at start (the `renderer: String`
-  parameter of `isoStart`/`nativeStart`).
-- `Renderer.usesDrawnChrome` (= `!usesNativeComponents`): self-drawing
-  renderers draw *all* chrome (nav/tab bars, search fields, pickers, press
-  feedback) into the display list so every GPU backend looks and feels the
-  same; component-system renderers get the chrome as tree nodes and build
-  it from their platform's native components instead.
+Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
+Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
+Windows uses Direct3D and Linux uses OpenGL ES.
 
 ## Run targets (macOS)
 
 Component-system renderers are the default run targets; each has a
-SwiftGPU-drawn twin:
+MetalRenderer counterpart:
 
 ```sh
 bazel run //isomer/web/storybook_web_application            # DOM (browser)
-bazel run //isomer/web/example_full_webgpu_web_application           # SwiftGPU/WebGPU (browser)
+bazel run //isomer/web/example_full_webgpu_web_application           # MetalRenderer/WebGPU (browser)
 bazel run //isomer/electron/example_full_react_electron_application  # DOM (Electron)
-bazel run //isomer/electron/example_full_webgpu_electron_application # SwiftGPU/WebGPU (Electron)
+bazel run //isomer/electron/example_full_webgpu_electron_application # MetalRenderer/WebGPU (Electron)
 bazel run //isomer/android/storybook_android_application # Jetpack Compose (emulator)
 ```
 
@@ -121,10 +73,10 @@ an example run target — see [adoption_levels.md](adoption_levels.md).
 
 | Renderer | Platform | Status |
 | --- | --- | --- |
-| SwiftGPURenderer (WebGPU backend) | web | verified headless via CDP |
-| SwiftGPURenderer (OpenGL ES backend) | android | verified on emulator |
-| SwiftGPURenderer (OpenGL backend, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
-| SwiftGPURenderer (D3D11 backend) | windows | verified on a Windows host: catalog + real SwiftMap tiles; SwiftGPU is required (no host-drawn fallback) |
+| MetalRenderer (WebGPU backend) | web | verified headless via CDP |
+| MetalRenderer (OpenGL ES backend) | android | verified on emulator |
+| MetalRenderer (Isomer Metal on OpenGL ES 3.1, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
+| MetalRenderer (D3D11 backend) | windows | verified on a Windows host: catalog + real SwiftMap tiles; SwiftGPU is required (no host-drawn fallback) |
 | DOMRenderer | web | web-native components (inputs/selects/modals), verified headless via CDP |
 | JetpackComposeRenderer | android | Material 3 (TopAppBar/NavigationBar/Switch/DropdownMenu/ModalBottomSheet), verified on the emulator |
 | SwiftUIRenderer | apple | real SwiftUI (`IsomerTreeView`, //apple/libraries/swift_ui_tree); verified via the wasm hot-reload host (below) |

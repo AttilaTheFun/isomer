@@ -8,7 +8,7 @@ import javax.microedition.khronos.opengles.GL10
  * Thin GLSurfaceView.Renderer that drives the Swift render loop, called on
  * the main thread by MainThreadGLSurface (the runtime is main-actor
  * isolated). The
- * SwiftGPURenderer draws every pixel in Swift through swift_gpu's OpenGL ES
+ * MetalRenderer draws every pixel in Swift through swift_gpu's OpenGL ES
  * backend during `nativeRender()`; this class only owns the GL surface
  * lifecycle and pumps frames.
  *

@@ -1,4 +1,4 @@
-// The services half of the web SwiftGPURenderer: text
+// The services half of the web MetalRenderer: text
 // measurement and CPU rasterization (text runs, gradients, shadows,
 // images) via 2D canvas. NO GPU code here — Swift draws the returned RGBA
 // through swift_gpu; this only produces pixels and metrics.
@@ -191,8 +191,8 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
       return { state: entry.state, width: entry.width, height: entry.height };
     },
 
-    /// The SwiftGPURenderer's raster callback; spec kinds mirror
-    /// shared/swift_ui_core/SwiftGPURenderer.swift.
+    /// The MetalRenderer's raster callback; spec kinds mirror
+    /// shared/renderers/MetalRenderer.swift.
     rasterize(specJSON) {
       const spec = JSON.parse(specJSON);
       if (spec.kind === "text") {

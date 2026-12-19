@@ -65,7 +65,7 @@ the core sources have no backend dependency, and each platform package
 compiles core + its device (Metal, GLES, WebGPU) into its `SwiftGPU`
 module. A third-party backend follows the same shape: implement `GPUDevice`
 against `@isomer//swift_gpu/core:srcs` and hand the device to
-`SwiftGPURenderer` through the renderer surface — the renderer never
+`MetalRenderer` through the renderer surface — the renderer never
 constructs a device itself.
 
 ## Renderer

@@ -51,7 +51,7 @@ struct WindowsHostBridge: HostBridge {
         }
     }
 
-    // Drawing is SwiftGPURenderer's job — it wraps this bridge, draws every
+    // Drawing is MetalRenderer's job — it wraps this bridge, draws every
     // pixel through swift_gpu's D3D11 backend, and only calls the services half
     // below. The HostBridge drawing methods default to no-ops in the core, so
     // this bridge no longer implements them.
@@ -230,7 +230,7 @@ import IsomerGPURenderer
 /// The SwiftGPU surface for Windows: swift_gpu's D3D11 device over the
 /// host's HWND. The host owns the window and sizing; the backend owns the
 /// swapchain (resized from the WM_SIZE callback below).
-final class DirectXRendererSurface: SwiftGPURendererSurface {
+final class DirectXRendererSurface: MetalRenderSurface {
     let gpuDevice: DirectXGPUDevice
     var device: GPUDevice { gpuDevice }
     var displayScale: Double { iso_window_scale() }
@@ -265,7 +265,7 @@ final class DirectXRendererSurface: SwiftGPURendererSurface {
 nonisolated(unsafe) var windowsGPUSurface: DirectXRendererSurface?
 #endif
 
-/// The runtime host: the self-drawing SwiftGPURenderer over D3D11 wrapping
+/// The runtime host: the self-drawing MetalRenderer over D3D11 wrapping
 /// the services bridge. SwiftGPU is the only self-drawing renderer; a D3D11
 /// device is required (there is no longer a Direct2D draw-list fallback).
 package func windowsMakeHost() -> HostBridge {
@@ -281,7 +281,7 @@ package func windowsMakeHost() -> HostBridge {
     Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
     #endif
     windowsGPUSurface = surface
-    let renderer = SwiftGPURenderer(services: WindowsHostBridge(), surface: surface)
+    let renderer = MetalRenderer(services: WindowsHostBridge(), surface: surface)
     Renderer.bind(renderer)
     return renderer
     #else

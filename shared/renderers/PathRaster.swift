@@ -1,5 +1,5 @@
 // Coverage of a path of lines, in device pixels, for the renderers that draw
-// an app's `Path` themselves (SwiftGPURenderer: its rects, rounded rects and
+// an app's `Path` themselves (MetalRenderer: its rects, rounded rects and
 // ellipses go through the SDF rect pipeline; a polygon has no pipeline of
 // its own, so it is covered here and drawn as a texture). Plain Swift with
 // no math library (wasm's Foundation has none): square roots only.

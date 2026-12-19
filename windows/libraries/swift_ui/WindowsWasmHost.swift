@@ -6,7 +6,7 @@
 // ships a `tree.proto` Patch per frame — the only wire format — applied to the
 // retained decoded tree (`FlatTreeDecoder.applyPatch`; the first patch
 // carries the full tree), and the result draws through the same
-// `SwiftGPURenderer` the compiled cell uses. Input hit-tests the decoded tree;
+// `MetalRenderer` the compiled cell uses. Input hit-tests the decoded tree;
 // a tap echoes the node id back into the reactor. The D3D11 peer of
 // `LinuxWasmHost.swift`; compiled only into the `swift_ui_wasm` module so the
 // compiled Windows app never links an interpreter. (WasmKit checks a

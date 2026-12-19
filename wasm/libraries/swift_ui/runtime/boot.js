@@ -16,7 +16,7 @@ import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
-// (default) binds the self-drawing SwiftGPURenderer; "dom" ("react", its
+// (default) binds the self-drawing MetalRenderer; "dom" ("react", its
 // name until 0.51, still works) binds the DOMRenderer, which mounts the
 // serialized view tree as DOM components and owns layout itself.
 // The DOM renderer by its name or its name until 0.51 ("react").
@@ -94,7 +94,7 @@ export async function boot({
   // finds them from its first instruction.
   const filesOpening = openAppFiles(appFilesKey(bundleIdentifier, bundle ? undefined : wasmURL));
   let appFiles = null;
-  // SwiftGPURenderer: Swift draws through Isomer's Metal, whose executor
+  // MetalRenderer: Swift draws through Isomer's Metal, whose executor
   // runs it on WebGPU; this page supplies measurement + rasterization.
   let gpuHost = null;
   let raster = null;
@@ -470,7 +470,7 @@ export async function boot({
   // Native host views: app-authored representables (`html:<type>`, the
   // UIViewRepresentable analogue) positioned over the canvas, reconciled each
   // frame by id. Framework chrome (navbar/tabbar/search/picker/menu/date/
-  // media) is drawn at the GPU layer under the SwiftGPURenderer and built
+  // media) is drawn at the GPU layer under the MetalRenderer and built
   // from React components under the DOMRenderer — no DOM widgets here.
   const hostViews = new Map(); // id -> { el, kind }
   let darkMode = false;
@@ -544,7 +544,7 @@ export async function boot({
       // Image pixels are treated as logical points at 1x.
       return raster.imageInfo(source, isRemote);
     },
-    // Drawing happens in Swift (SwiftGPURenderer through swift_gpu's WebGPU
+    // Drawing happens in Swift (MetalRenderer through swift_gpu's WebGPU
     // backend); the host only supplies the services below.
     syncHostViews(viewsJSON) { syncHostViews(viewsJSON); },
     rasterize(spec) {

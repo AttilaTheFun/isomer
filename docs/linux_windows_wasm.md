@@ -19,7 +19,7 @@ the Linux and Windows desktop hosts that Android already uses, and give each a
 Unlike Apple/Android (which carry a `compiled`/`wasm` axis) and web/electron
 (which carry a `react`/`webgpu` axis), Linux and Windows expose only the
 `full`/`partial` axis — the renderer is fixed (OpenGL on Linux, DirectX on
-Windows), both drawn by the self-drawing `SwiftGPURenderer`.
+Windows), both drawn by the self-drawing `MetalRenderer`.
 
 ## Why this can't be built from a macOS host
 
@@ -78,10 +78,10 @@ this repo, so on a macOS host these targets are cleanly *skipped*. Everything in
    bundle under the now-enabled Linux WAMR engine — the "same interpreter as
    Android" story — drive `WasmFeatureRuntime` (`//shared/wasm_host:wasm_host`)
    with e.g. `//isomer/wasm/example_full_feature:example_full.wasm`, feed
-   each emitted `tree.fbs` frame into the existing `SwiftGPURenderer` +
+   each emitted `tree.fbs` frame into the existing `MetalRenderer` +
    SDL2/Win32 loop (see `linux/libraries/swift_ui/LinuxHost.swift`), and route
    input back through `iso_hot_event`. This is the desktop analogue of Apple's
-   `WasmView` host, minus SwiftUI — the render sink is `SwiftGPURenderer`, which
+   `WasmView` host, minus SwiftUI — the render sink is `MetalRenderer`, which
    already runs on both OSes. (Linux/Windows carry only the `full`/`partial`
    axis, so this is a delivery mode of the same cells, not new matrix targets.)
 

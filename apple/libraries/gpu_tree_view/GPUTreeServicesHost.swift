@@ -69,7 +69,7 @@ final class GPUTreeServicesHost: HostBridge {
         return .loading
     }
 
-    /// Rasterize SwiftGPURenderer specs ([w u32][h u32][premultiplied RGBA8…]).
+    /// Rasterize MetalRenderer specs ([w u32][h u32][premultiplied RGBA8…]).
     func rasterize(_ spec: String) -> [UInt8] {
         guard let data = spec.data(using: .utf8),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
