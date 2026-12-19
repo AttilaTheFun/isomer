@@ -153,7 +153,8 @@ The register namespace depends on the resource kind. Keep each stage's
 bindings separate. The initial subset excludes compute, writable resources,
 vertex descriptors, global declarations and multiple color targets.
 Use feature level 11_0 for vertex-stage structured buffers. Link stages from
-the same translation unit. Integer varyings use flat interpolation. Boolean
+the same translation unit using the same vertex result and fragment
+`[[stage_in]]` struct. This preserves signature register order. Integer varyings use flat interpolation. Boolean
 varyings, half literals, matrix indexing, right-hand matrix operands, struct
 constructors, loops, ternaries and non-float textures are rejected.
 The translator checks exercise source and reflection. The Windows SDK build

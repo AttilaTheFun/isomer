@@ -804,13 +804,26 @@ private func checkHLSL() -> Int {
         }
         let varyingSource = """
         struct V { float4 p [[position]]; uint id; float2 uv; };
-        struct F { float2 uv; uint id; };
-        fragment float4 frag(F f [[stage_in]]) { return float4(f.uv, 0.0, 1.0); }
+        vertex V vert(uint i [[vertex_id]]) {
+            V v; v.p = float4(1.0); v.id = i; v.uv = float2(0.0); return v;
+        }
         """
-        let fields = try MSLTranslator(source: varyingSource).translateAll(to: .hlsl)[0].source
-        if !fields.contains("struct msl_F {\n    float2 msl_uv : TEXCOORD1;\n    nointerpolation uint msl_id : TEXCOORD0;") {
+        let matched = varyingSource + "\nfragment float4 frag(V f [[stage_in]]) { return float4(f.uv, 0.0, 1.0); }"
+        let fields = try MSLTranslator(source: matched).translateAll(to: .hlsl)
+        if fields.count != 2 || !fields.allSatisfy({ $0.source.contains("nointerpolation uint msl_id : TEXCOORD0;\n    float2 msl_uv : TEXCOORD1;") }) {
             print("FAIL HLSL varying linkage")
             failures += 1
+        }
+        let reordered = varyingSource + "\nstruct F { float2 uv; uint id; };\nfragment float4 frag(F f [[stage_in]]) { return float4(f.uv, 0.0, 1.0); }"
+        do {
+            _ = try MSLTranslator(source: reordered).translateAll(to: .hlsl)
+            print("FAIL HLSL accepted a reordered fragment signature")
+            failures += 1
+        } catch let error as MSLTranslationError {
+            if error.location == nil || !error.description.contains("stage_in") {
+                print("FAIL unexpected linkage diagnostic: \(error)")
+                failures += 1
+            }
         }
         for expr in ["m[3]", "float4(1.0) * m", "float4(0.5h)"] {
             let source = "vertex float4 v(constant float4x4 &m [[buffer(0)]]) {\nreturn \(expr); }"
@@ -819,7 +832,10 @@ private func checkHLSL() -> Int {
                 print("FAIL HLSL accepted \(expr)")
                 failures += 1
             } catch let error as MSLTranslationError {
-                if error.location?.line != 2 { failures += 1 }
+                if error.location?.line != 2 {
+                    print("FAIL wrong location for \(expr): \(error)")
+                    failures += 1
+                }
             }
         }
         let unsupported = try MSLTranslator(source: "kernel void k(uint i [[thread_position_in_grid]]) {}")

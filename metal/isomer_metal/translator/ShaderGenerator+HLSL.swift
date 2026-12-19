@@ -44,7 +44,7 @@ private final class HLSLRenderShader {
         }
         var lines = [String]()
         // Both stages in this library share one name-to-semantic table.
-        // A fragment struct can reorder or omit a vertex output.
+        // Stage linkage also requires the same signature register order.
         var varyings = [String: Int]()
         for structure in unit.structs {
             lines.append("struct \(identifier(structure.name)) {")
@@ -111,6 +111,9 @@ private final class HLSLRenderShader {
         case "instance_id" where stage == .vertex && p.type.name == "uint":
             return "uint \(name) : SV_InstanceID"
         case "stage_in" where stage == .fragment && unit.structs.contains(where: { $0.name == p.type.name }):
+            guard unit.functions.contains(where: { $0.stage == .vertex && $0.returnType.name == p.type.name }) else {
+                throw MSLTranslationError("HLSL stage_in must match a vertex output struct in this library", at: p.location)
+            }
             return "\(identifier(p.type.name)) \(name)"
         default: break
         }
