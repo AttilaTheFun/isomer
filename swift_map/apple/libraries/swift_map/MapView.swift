@@ -1,15 +1,6 @@
-// The imperative SwiftMap entry point on Apple platforms: a plain
-// NSView/UIView hosting a SwiftGPU render surface — used like an MKMapView
-// (create it, set `camera`, add to the hierarchy). Event-driven: it draws
-// only when the engine invalidates (gesture, tile arrival, camera set).
-// No graphics API appears here: rendering goes through SwiftGPU's
-// MetalGPUDevice and the shared MapSceneRenderer.
-
-// canImport: the XCFramework distribution compiles SwiftGPU's sources into
-// this module (apple_xcframework forbids transitive swift_library deps).
-#if canImport(SwiftGPU)
-import SwiftGPU
-#endif
+// A native map view over the same event-driven MetalKit surface as the UI renderer.
+import Metal
+import MetalKit
 
 #if canImport(AppKit)
 import AppKit
@@ -21,9 +12,8 @@ public typealias MapViewSuperclass = UIView
 
 public final class MapView: MapViewSuperclass {
     public let engine: MapEngine
-    private let device: MetalGPUDevice
-    private let scene: MapSceneRenderer
-    private let surface: GPUSurfaceView
+    private let scene: MetalMapScene
+    private let surface: MetalTreeSurfaceView
     private let fetcher: TileFetcher
     private let hostAdapter = HostAdapter()
     private let attributionLabel: PlatformLabel
@@ -94,19 +84,18 @@ public final class MapView: MapViewSuperclass {
         configuration: MapConfiguration = .standard,
         fetcher: TileFetcher = FoundationTileFetcher()
     ) {
-        guard let gpuDevice = MetalGPUDevice() else {
+        guard let drawing = MetalRenderSurface() else {
             fatalError("SwiftMap requires a GPU device")
         }
         engine = MapEngine(configuration: configuration)
-        device = gpuDevice
-        scene = MapSceneRenderer(device: gpuDevice)
-        surface = gpuDevice.makeSurfaceView()
+        scene = MetalMapScene(pipelines: drawing.pipelines)
+        surface = MetalTreeSurfaceView(surface: drawing)
         self.fetcher = fetcher
         attributionLabel = Self.makeAttributionLabel(text: configuration.attribution)
         calloutLabel = Self.makeCalloutLabel()
         super.init(frame: frameRect)
 
-        surface.clear = MapSceneRenderer.clearColor
+        surface.clearColor = MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)
         surface.frame = bounds
         #if canImport(AppKit)
         surface.autoresizingMask = [.width, .height]
@@ -116,8 +105,10 @@ public final class MapView: MapViewSuperclass {
         surface.isUserInteractionEnabled = false
         #endif
         // Event-driven drawing: no frame loop; the engine invalidates.
-        surface.onDraw = { [weak self] pass, width, height in
-            self?.renderFrame(into: pass, width: width, height: height)
+        surface.onDraw = { [weak self] in
+            guard let self, let pass = drawing.currentPass else { return }
+            let size = self.surface.bounds.size
+            self.renderFrame(into: pass, width: Double(size.width), height: Double(size.height))
         }
         addSubview(surface)
 
@@ -136,7 +127,7 @@ public final class MapView: MapViewSuperclass {
 
     // MARK: - Drawing
 
-    private func renderFrame(into pass: GPURenderPass, width: Double, height: Double) {
+    private func renderFrame(into pass: MetalDrawingPass, width: Double, height: Double) {
         engine.resize(width: width, height: height)
         let frame = engine.buildFrame()
         scene.draw(frame: frame, into: pass)
@@ -167,7 +158,7 @@ public final class MapView: MapViewSuperclass {
     }
 
     fileprivate func scheduleRedraw() {
-        surface.setNeedsRender()
+        surface.requestDraw()
         scheduleCameraNotification()
     }
 
@@ -178,13 +169,12 @@ public final class MapView: MapViewSuperclass {
             let decoded = bytes.flatMap { TileDecoder.decodeRGBA($0) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let decoded {
-                    self.scene.setTexture(
+                if let decoded, self.scene.setTexture(
                         rgba: decoded.rgba,
                         width: decoded.width,
                         height: decoded.height,
                         forKey: key.id
-                    )
+                    ) {
                     self.engine.tileLoaded(key: key)
                 } else {
                     self.engine.tileFailed(key: key)

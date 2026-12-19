@@ -1,8 +1,12 @@
-// A single event-driven MetalKit surface for the tree host and benchmark apps.
+// A single event-driven MetalKit surface for the tree host, maps and benchmark apps.
 // The view owns the frame. A tree walk borrows the pass only during onDraw.
 import Metal
 import MetalKit
+#if canImport(AppKit)
+import AppKit
+#else
 import UIKit
+#endif
 
 package final class MetalRenderSurface {
     let pipelines: MetalDrawingPipelines
@@ -46,6 +50,14 @@ final class MetalTreeSurfaceView: MTKView {
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func requestDraw() {
+        #if canImport(AppKit)
+        needsDisplay = true
+        #else
+        setNeedsDisplay()
+        #endif
+    }
 
     override func draw(_ rect: CoreGraphics.CGRect) {
         guard let onDraw, bounds.width > 0, bounds.height > 0,

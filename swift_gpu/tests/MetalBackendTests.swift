@@ -1,14 +1,15 @@
-import SwiftGPU
+import Metal
 import XCTest
 
 final class MetalBackendTests: XCTestCase {
     func testOffscreenClearAndColorTriangle() throws {
-        guard let device = MetalGPUDevice() else {
+        guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")
         }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
         // 64x64, cleared blue, with an opaque red triangle covering the
         // top-left corner. The transform maps pixel space to NDC.
-        let pixels = device.renderOffscreen(width: 64, height: 64, clear: GPUColor(red: 0, green: 0, blue: 1)) { pass in
+        let pixels = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColor(red: 0, green: 0, blue: 1, alpha: 1)) { pass in
             pass.setTransform([
                 2.0 / 64, 0, 0, 0,
                 0, -2.0 / 64, 0, 0,
@@ -32,16 +33,17 @@ final class MetalBackendTests: XCTestCase {
     }
 
     func testTexturedQuadSamplesTexture() throws {
-        guard let device = MetalGPUDevice() else {
+        guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")
         }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
         // A 2x2 texture: green left column, white right column, magnified
         // over a 32x32 quad.
-        let texture = device.makeTexture(width: 2, height: 2, rgba: [
+        let texture = try XCTUnwrap(device.makeRGBA8Texture(width: 2, height: 2, rgba: [
             0, 255, 0, 255, 255, 255, 255, 255,
             0, 255, 0, 255, 255, 255, 255, 255,
-        ])
-        let pixels = device.renderOffscreen(width: 32, height: 32, clear: GPUColor(red: 0, green: 0, blue: 0)) { pass in
+        ]))
+        let pixels = device.renderOffscreen(width: 32, height: 32, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
             pass.setTransform([
                 2.0 / 32, 0, 0, 0,
                 0, -2.0 / 32, 0, 0,
@@ -60,14 +62,14 @@ final class MetalBackendTests: XCTestCase {
         }
         XCTAssertEqual(pixel(2, 16), [0, 255, 0, 255])       // left = green
         XCTAssertEqual(pixel(30, 16), [255, 255, 255, 255])  // right = white
-        device.destroyTexture(texture)
     }
 
     func testRoundedRectAndScissor() throws {
-        guard let device = MetalGPUDevice() else {
+        guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")
         }
-        let pixels = device.renderOffscreen(width: 64, height: 64, clear: GPUColor(red: 0, green: 0, blue: 0)) { pass in
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
+        let pixels = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
             pass.setTransform([
                 2.0 / 64, 0, 0, 0,
                 0, -2.0 / 64, 0, 0,
@@ -96,11 +98,12 @@ final class MetalBackendTests: XCTestCase {
     }
 
     func testBlendedColorOverClear() throws {
-        guard let device = MetalGPUDevice() else {
+        guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")
         }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
         // 50%-alpha white over black must blend to mid gray.
-        let pixels = device.renderOffscreen(width: 8, height: 8, clear: GPUColor(red: 0, green: 0, blue: 0)) { pass in
+        let pixels = device.renderOffscreen(width: 8, height: 8, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
             pass.setTransform([
                 2.0 / 8, 0, 0, 0,
                 0, -2.0 / 8, 0, 0,

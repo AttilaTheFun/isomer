@@ -572,10 +572,9 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   In a browser MetalRenderer runs on it: navigator.gpu is touched only by
   metal/runtime/isomer_metal_webgpu.js.
 - **`swift_gpu/`**: the
-  GPU abstraction. Its Metal backend (swift_gpu/metal/MetalGPUDevice.swift)
-  is one source for Apple's Metal (swift_gpu/apple adds the MTKView
-  surface) and Isomer's on GLES. The web uses shared/metal_renderer/MetalCanvas.swift
-  directly. The GLES 2 and D3D11 fallback devices still live in swift_gpu. isomer's single
+  compatibility layer for Android and Windows. Apple UI and maps use
+  shared/metal_renderer/MetalTreeSurface.swift. Linux and the web share
+  MetalFrameSurface.swift. The GLES 2 and D3D11 fallback devices still live in swift_gpu. isomer's single
   self-drawing renderer is `MetalRenderer`
   (shared/renderers/MetalRenderer.swift — one of only two
   `import SwiftGPU` sites outside swift_gpu and swift_map, canImport-guarded): shapes via

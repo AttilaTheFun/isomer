@@ -35,7 +35,7 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
   calculates polygon coverage on the CPU and uploads a texture. Rounded
   rectangles use the signed-distance shader instead. Rounded clipping still
   uses a rectangular scissor.
-* For a missing tile follow [MapSceneRenderer](../swift_map/swift_map/renderer/MapSceneRenderer.swift).
+* For a missing tile follow [MetalMapScene](../shared/metal_renderer/MetalMapScene.swift) and [MapDrawing](../swift_map/swift_map/renderer/MapDrawing.swift).
   It draws tiles and overlay geometry in map coordinates, then switches to the
   screen transform for markers. Check the texture cache after context loss.
 * For shader errors start at `makeLibrary(source:options:)` and the
@@ -49,7 +49,7 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 | Host | Current route |
 | --- | --- |
 | Apple GPU tree view and iOS Metal tap counters | MetalTreeSurfaceView → system Metal |
-| Apple standalone SwiftMap | SwiftGPU MetalGPUDevice → system Metal |
+| Apple standalone SwiftMap | MetalTreeSurfaceView → system Metal |
 | Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
 | Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
 | Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
@@ -74,6 +74,11 @@ Native Apple Metal already works. Executing a wasm guest's Isomer Metal
 stream on Apple Metal is a separate backend project. Vulkan is prospective.
 
 ## Verification entry points
+
+* [Apple snapshots](../swift_map/apple/tools/map_snapshot/main.swift) and
+  [pixel tests](../swift_gpu/tests/MetalBackendTests.swift) share the
+  [offscreen Metal path](../shared/metal_renderer/MetalReadback.swift).
+  A live tile fetch can change over time. Use fixed textures for pixel assertions.
 
 * [Metal checks](../metal/tests/checks/MetalChecks.swift) exercise compute,
   pixel readback, texture sampling and renderer pipelines on GLES and WebGPU.

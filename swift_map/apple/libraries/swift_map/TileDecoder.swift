@@ -1,5 +1,5 @@
 // Image decode on Apple platforms: raw PNG/JPEG bytes -> tightly packed
-// straight-alpha RGBA8, ready for GPUDevice.makeTexture. (Network bytes come
+// straight-alpha RGBA8, ready for Metal texture upload. (Network bytes come
 // from the injected TileFetcher; no GPU API appears here.)
 
 import CoreGraphics
