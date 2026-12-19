@@ -461,11 +461,13 @@ export async function boot({
 
   // A fresh control per focus prevents a delayed blur or focus from
   // affecting the next field. Set password mode before assigning its value.
+  let disposed = false;
   let textOverlay = null;
   function hideTextOverlay() {
     const input = textOverlay;
     if (!input) return;
-    textOverlay = window.__isoTextOverlay = null;
+    textOverlay = null;
+    if (window.__isoTextOverlay === input) window.__isoTextOverlay = null;
     input.value = "";
     input.remove();
   }
@@ -475,6 +477,7 @@ export async function boot({
     textOverlay.style.color = darkMode ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)";
   }
   function showTextOverlay(text, x, y, w, h, fontSize, secure, multiline, mono) {
+    if (disposed) return;
     hideTextOverlay();
     const editor = multiline && !secure;
     const input = document.createElement(editor ? "textarea" : "input");
@@ -511,7 +514,10 @@ export async function boot({
       bridge.isoTextEnded();
     });
     document.body.appendChild(input);
-    requestAnimationFrame(() => { if (input === textOverlay) input.focus(); });
+    // A programmatic focus can also start outside a pointer handler.
+    requestAnimationFrame(() => {
+      if (input === textOverlay && document.activeElement !== input) input.focus();
+    });
   }
 
   // Native host views: app-authored representables (`html:<type>`, the
@@ -551,26 +557,50 @@ export async function boot({
       if (document.activeElement !== el && el.value !== spec.value) el.value = spec.value;
     }
   }
+  function removeHostView(id, entry) {
+    hostViews.delete(id);
+    entry.detach?.();
+    entry.el.remove();
+  }
   function syncHostViews(json) {
+    if (disposed) return;
+    if (json === "[]" && !hostViews.size) return;
     const specs = JSON.parse(json);
-    const seen = new Set();
+    // Unmount first. A replacement with a new id may reuse the same
+    // named surface, and its old owner must not detach it afterwards.
+    const next = new Map(specs.map(spec => [spec.id, spec]));
+    for (const [id, entry] of hostViews) {
+      const spec = next.get(id);
+      if (!spec || spec.kind !== entry.kind || (entry.kind === "surface" && spec.value !== entry.name)) {
+        removeHostView(id, entry);
+      }
+    }
     const bounds = canvas.getBoundingClientRect();
     for (const spec of specs) {
-      seen.add(spec.id);
       let entry = hostViews.get(spec.id);
-      if (!entry || entry.kind !== spec.kind) {
-        if (entry) entry.el.remove();
+      if (!entry) {
         entry = { el: makeHostView(spec), kind: spec.kind };
+        if (spec.kind === "surface") entry.name = spec.value;
         hostViews.set(spec.id, entry);
       }
       updateHostView(entry, spec, bounds);
-    }
-    for (const [id, entry] of hostViews) {
-      if (!seen.has(id)) {
-        entry.el.remove();
-        hostViews.delete(id);
+      // Match the DOM renderer's page-owned surface contract. Mount only
+      // after layout, so the guest can measure the container immediately.
+      if (spec.kind === "surface" && !entry.detach && window.isoSurfaceMount) {
+        const mount = window.isoSurfaceMount;
+        Object.assign(entry.el.style, { display: "flex", flexDirection: "column", overflow: "hidden" });
+        const send = value => {
+          if (hostViews.get(spec.id) === entry) sendHostEvent(spec.id, value);
+        };
+        entry.detach = () => mount(entry.name, null, send);
+        mount(entry.name, entry.el, send);
       }
     }
+  }
+  function disposeOverlays() {
+    disposed = true;
+    hideTextOverlay();
+    for (const [id, entry] of hostViews) removeHostView(id, entry);
   }
   window.__isoHostViews = hostViews; // for headless smoke tests
 
@@ -770,7 +800,11 @@ export async function boot({
     bridge.isoPointerEvent(2, ...localPoint(event));
   });
   canvas.addEventListener("pointerup", (event) => {
+    const previous = textOverlay;
     bridge.isoPointerEvent(1, ...localPoint(event));
+    // Focus after the Swift call returns so blur handlers can reenter the
+    // bridge, but still inside the tap that authorizes a software keyboard.
+    if (textOverlay && textOverlay !== previous) textOverlay.focus();
   });
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
@@ -781,7 +815,7 @@ export async function boot({
     bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
   });
 
-  return { bridge };
+  return { bridge, disposeOverlays };
 }
 
 // Incremental adoption (Level 3): mount a Isomer surface inside an
@@ -801,7 +835,7 @@ export async function mountIsomer(container, { wasmURL, bundle, renderer = "webG
   canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none";
   container.appendChild(canvas);
 
-  const result = await boot({
+  const { disposeOverlays, ...result } = await boot({
     canvas, wasmURL: bundle ? undefined : (wasmURL || "./app.wasm"),
     bundle, rendererName: renderer, embedded: true, dependencies, wasi, bundleIdentifier, fetch, WebSocket,
   });
@@ -818,6 +852,8 @@ export async function mountIsomer(container, { wasmURL, bundle, renderer = "webG
   }
 
   result.unmount = () => {
+    // Native controls and guest surfaces live outside the canvas container.
+    disposeOverlays?.();
     if (result.disconnect) result.disconnect();
     if (result.container) result.container.remove();
     canvas.remove();
