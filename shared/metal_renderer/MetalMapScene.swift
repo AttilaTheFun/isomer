@@ -1,3 +1,5 @@
+// During migration the standalone map includes these sources directly.
+// The UI renderer imports the engine only when the host selects it.
 #if !ISOMER_GPU_RENDERER_MODULE || canImport(SwiftMap)
 import Metal
 #if ISOMER_GPU_RENDERER_MODULE

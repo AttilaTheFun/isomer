@@ -211,7 +211,7 @@ package func linuxMakeHost() -> HostBridge {
     #if canImport(SwiftMap)
     Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
     #endif
-    guard let surface = MetalRenderSurface(
+    guard let renderer = MetalRenderer.window(services: LinuxHostBridge(),
         scale: { iso_window_scale() }, swap: { iso_end_frame() },
         size: {
             var width = 0.0, height = 0.0
@@ -219,7 +219,6 @@ package func linuxMakeHost() -> HostBridge {
             return width > 0 && height > 0 ? (Int(width), Int(height)) : nil
         }
     ) else { fatalError("Cannot create a Metal surface on the current GLES 3.1 context") }
-    let renderer = MetalRenderer(services: LinuxHostBridge(), surface: surface)
     Renderer.bind(renderer)
     return renderer
 }

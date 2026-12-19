@@ -40,6 +40,7 @@ swift_library(
     srcs = [
         "//shared/renderers:MetalRenderer.swift",
         "//shared/metal_renderer:canvas",
+        "CanvasRenderer.swift",
     ],
     copts = _WASM_COPTS + ["-DISOMER_GPU_RENDERER_MODULE", "-DISOMER_DIRECT_METAL"] + LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerGPURenderer",

@@ -198,7 +198,7 @@ final class MetalServicesHost: HostBridge {
 final class MetalWasmViewController: UIViewController {
     static var shared: MetalWasmViewController?
 
-    private var surfaceView: MetalTreeSurfaceView?
+    private var surfaceView: MetalKitSurfaceView?
     private var renderer: MetalRenderer?
     private var started = false
 
@@ -222,12 +222,12 @@ final class MetalWasmViewController: UIViewController {
         // layer of drawables and stalls the whole cell.
         UIApplication.shared.isIdleTimerDisabled = true
 
-        guard let surface = MetalRenderSurface() else { return }
+        guard let surface = MetalKitSurface() else { return }
         let renderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         Renderer.bind(renderer)
         self.renderer = renderer
 
-        let surfaceView = MetalTreeSurfaceView(surface: surface)
+        let surfaceView = MetalKitSurfaceView(surface: surface)
         surfaceView.frame = view.bounds
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         surfaceView.onDraw = { [weak self] in

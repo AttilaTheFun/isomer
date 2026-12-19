@@ -4,12 +4,14 @@ import Metal
 import MetalKit
 import UIKit
 
-package final class MetalRenderSurface {
+final class MetalKitSurface: MetalRenderSurface {
+    var canDraw: Bool { currentPass != nil }
     let pipelines: MetalDrawingPipelines
     let queue: any MTLCommandQueue
     var currentPass: MetalDrawingPass?
     var displayScale: Double = 1
-    let deviceGeneration = 0
+    // Replacing the device requires rebuilding the pipelines and advancing this generation.
+    private(set) var deviceGeneration = 0
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -31,13 +33,16 @@ package final class MetalRenderSurface {
     func discard(_ texture: any MTLTexture) {}
 }
 
-final class MetalTreeSurfaceView: MTKView {
-    private let surface: MetalRenderSurface
+final class MetalKitSurfaceView: MTKView {
+    private let surface: MetalKitSurface
     var onDraw: (() -> Void)?
 
-    init(surface: MetalRenderSurface) {
+    init(surface: MetalKitSurface) {
         self.surface = surface
         super.init(frame: .zero, device: surface.pipelines.device)
+        #if canImport(UIKit) && !canImport(AppKit)
+        surface.displayScale = Double(traitCollection.displayScale)
+        #endif
         colorPixelFormat = .bgra8Unorm
         clearColor = MTLClearColor(red: 0.98, green: 0.98, blue: 0.98, alpha: 1)
         isPaused = true

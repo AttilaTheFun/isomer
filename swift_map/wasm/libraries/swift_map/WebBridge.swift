@@ -33,7 +33,7 @@ public protocol MapWebHost {
 /// retains the JavaScript object for as long as Swift holds this reference.
 nonisolated(unsafe) var webHost: (any MapWebHost)?
 nonisolated(unsafe) var engine: MapEngine?
-nonisolated(unsafe) var gpuSurface: MetalRenderSurface?
+nonisolated(unsafe) var gpuSurface: MetalFrameSurface?
 nonisolated(unsafe) var scene: MetalMapScene?
 
 final class WebEngineHost: MapEngineHost {
@@ -55,7 +55,7 @@ final class WebEngineHost: MapEngineHost {
 @ExportedFunction
 public func smStart(host: any MapWebHost, width: Double, height: Double, latitude: Double, longitude: Double, zoom: Double, bearing: Double, tilt: Double) {
     webHost = host
-    guard let surface = MetalRenderSurface() else {
+    guard let surface = MetalFrameSurface() else {
         host.log(message: "no Metal device: connect Isomer's Metal executor before smStart")
         return
     }

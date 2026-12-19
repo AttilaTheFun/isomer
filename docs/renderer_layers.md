@@ -43,7 +43,7 @@ separately from layout and GPU submission.
 
 `MetalRenderSurface` connects the renderer to the host's frame lifecycle.
 The iOS tree view and Metal tap counters compile the direct Metal binding.
-[MetalTreeSurfaceView](../apple/libraries/gpu_tree_view/MetalTreeSurface.swift)
+[MetalKitSurfaceView](../apple/libraries/gpu_tree_view/MetalTreeSurface.swift)
 opens one encoder per drawable, lends it to the drawing walk and then ends
 encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.
@@ -54,18 +54,22 @@ Android and Windows still use SwiftGPU during the
 
 The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
-by content. A device generation change invalidates textures from the old device.
+by content and display scale. A device generation change invalidates textures from the old device.
+
+Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
+Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
+Windows uses Direct3D and Linux uses OpenGL ES.
 
 ## Run targets (macOS)
 
 Component-system renderers are the default run targets; each has a
-GPU-drawn twin:
+MetalRenderer counterpart:
 
 ```sh
 bazel run //isomer/web/storybook_web_application            # DOM (browser)
-bazel run //isomer/web/example_full_webgpu_web_application           # Metal/WebGPU (browser)
+bazel run //isomer/web/example_full_webgpu_web_application           # MetalRenderer/WebGPU (browser)
 bazel run //isomer/electron/example_full_react_electron_application  # DOM (Electron)
-bazel run //isomer/electron/example_full_webgpu_electron_application # Metal/WebGPU (Electron)
+bazel run //isomer/electron/example_full_webgpu_electron_application # MetalRenderer/WebGPU (Electron)
 bazel run //isomer/android/storybook_android_application # Jetpack Compose (emulator)
 ```
 
@@ -80,7 +84,7 @@ an example run target — see [adoption_levels.md](adoption_levels.md).
 | --- | --- | --- |
 | MetalRenderer (WebGPU backend) | web | verified headless via CDP |
 | MetalRenderer (OpenGL ES backend) | android | verified on emulator |
-| MetalRenderer (Metal on GLES, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
+| MetalRenderer (Isomer Metal on OpenGL ES 3.1, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
 | MetalRenderer (D3D11 backend) | windows | verified on a Windows host: catalog + real SwiftMap tiles; SwiftGPU is required (no host-drawn fallback) |
 | DOMRenderer | web | web-native components (inputs/selects/modals), verified headless via CDP |
 | JetpackComposeRenderer | android | Material 3 (TopAppBar/NavigationBar/Switch/DropdownMenu/ModalBottomSheet), verified on the emulator |
