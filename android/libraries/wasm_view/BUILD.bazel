@@ -16,7 +16,10 @@ package(default_visibility = ["//visibility:public"])
 swift_library(
     name = "engine",
     package_name = "isomer",
-    srcs = ["engine/WasmKitEngine.swift"],
+    srcs = [
+        "engine/WasmKitEngine.swift",
+        "engine/WasmPagesEngine.swift",
+    ],
     copts = [
         # @_extern for libdispatch's main-queue hooks.
         "-enable-experimental-feature",
