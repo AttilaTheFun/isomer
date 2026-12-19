@@ -169,6 +169,18 @@ interpreted:
   view (widgets, watchOS, background work).
 - **On a website**, interpreted is the page's own wasm, as today.
 
+### Sharing services in a compiled Apple feature
+
+For a SwiftUI-independent service that must have one instance in the app,
+use `compiled_feature_host_library` from `@isomer//apple/compiled:defs.bzl`.
+Set `actual` to the library that the host links directly. The feature
+depends on the wrapper. It restores the host's Swift compiler options and
+module mapping before building that dependency.
+
+Isomer uses this for SwiftFFI. Its C entry points must resolve to the same
+runtime that holds closure handles and pending asynchronous calls. Giving
+the Swift module another name would leave the C exports duplicated.
+
 ## The setting
 
 `--@isomer//:mode=compiled|webview|remote` (a string flag at isomer's root,
