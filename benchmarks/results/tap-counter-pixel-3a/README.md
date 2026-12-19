@@ -41,6 +41,21 @@ Its button moves 16 px right as the count widens. MetalRenderer keeps
 the button centered on white. Its label and button edges appear softer.
 These captures document differences and do not update reference images.
 
+### Compose centering follow-up
+
+The paired runs above predate [the Compose alignment change](https://github.com/AttilaTheFun/isomer/pull/620).
+A [separate layout check](centered-compose.json) at 65c90df used the same
+phone, display settings, locale and mask. Compare the [centered Compose
+capture](centered-compose-0.png) with [MetalRenderer](metal-0.png) at
+count zero. The detected left edges now agree at x = 388 px. Compose's
+top edge is 2 px higher and its bottom edge is 6 px higher. The background
+and text rendering still differ.
+
+The Compose button stayed at the same bounds through [count four](centered-compose-4.png).
+This short check included one warmup and three measured taps. It did
+not reach a two-digit count or repeat the paired timing experiment.
+The timing table and original captures above remain unchanged.
+
 ## Reproduction
 
 Use Android 12 (SP2A.220505.008), portrait 1080 × 2220, 440 dpi, font
