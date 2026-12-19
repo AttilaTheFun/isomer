@@ -174,3 +174,18 @@ are exact. Blending is disabled
 so the test can inspect fragment alpha directly. The app still uses its
 existing Direct3D device. The command executor and swapchain presentation
 need separate coverage before switching the host.
+
+The [native D3D11 executor](../metal/d3d11/native/Executor.cpp) owns one
+device and immediate context per backend. Windowed devices use a BGRA8
+flip-discard swapchain. Presentation resizes to match the drawable, copies
+the completed texture to the current back buffer and presents it. The
+hardware device falls back to WARP when feature level 11_0 is unavailable.
+Each stage and constant slot reuses a dynamic matrix buffer with discard
+mapping. A single structured upload can feed multiple vertex offsets.
+
+The Windows pixel action also drives this native interface on WARP with a
+hidden window. It checks both renderer blend conventions, scissor boundaries,
+shader lifetime, readback and two presentations after a resize. The straight
+half-alpha blend allows one RGB step for the UNORM tie. This checks the
+native calls directly. A Swift Metal submission through the command reader
+and a visible window smoke test are separate integration checks.

@@ -4,6 +4,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include "metal/d3d11/native/Buffers.h"
+#include "metal/d3d11/native/Executor.h"
 #include "metal/d3d11/native/Shaders.h"
 
 #include <cstdio>
@@ -180,11 +181,63 @@ bool Run(char** argv, bool compileSource) {
   return ok;
 }
 
+// Run the native executor on an unshown HWND. Its first frame is larger
+// than the window so the first presentation also exercises ResizeBuffers.
+bool RunExecutor(char** paths) {
+  HWND window = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 16, 16,
+                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  if (!window) Check(E_FAIL, "test window");
+  auto* d = iso_d3d_create(window, 1);
+  if (!d) Check(E_FAIL, "executor WARP swapchain");
+  for (int i = 0; i < 4; ++i) {
+    const auto bytes = ReadShader(paths[i]);
+    Check(iso_d3d_shader(d, i, i % 2, bytes.data(), int(bytes.size())), paths[i]);
+  }
+  Check(iso_d3d_pipeline(d, 4, 0, 1, 1), "premultiplied pipeline");
+  Check(iso_d3d_pipeline(d, 5, 2, 3, 4), "straight pipeline");
+  for (int i = 0; i < 4; ++i) iso_d3d_destroy(d, i);
+  Check(iso_d3d_texture(d, 6, 32, 32, 80), "BGRA target");
+  Check(iso_d3d_texture(d, 7, 1, 1, 70), "RGBA source");
+  const BYTE texel[] = {0, 128, 0, 128};
+  if (SUCCEEDED(iso_d3d_write(d, 7, 0, 0, 1, 1, 4, texel, 3)))
+    Check(E_FAIL, "short texture upload accepted");
+  Check(iso_d3d_write(d, 7, 0, 0, 1, 1, 4, texel, 4), "upload");
+  const float matrix[] = {1.f/16,0,0,0, 0,-1.f/16,0,0, 0,0,0,0, -1,1,0,1};
+  const float vertices[] = {0,0,0,0, 32,0,1,0, 0,32,0,1,
+                            0,0,1,0,0,0.5f, 32,0,1,0,0,0.5f, 0,32,1,0,0,0.5f};
+  Check(iso_d3d_buffer(d, -2, vertices, sizeof(vertices)), "inline vertices");
+  Check(iso_d3d_begin(d, 6, 32, 32, 1, 0, 0, 1, 1), "pass");
+  for (int i = 0; i < 2; ++i) {
+    Check(iso_d3d_use(d, 4 + i), "pipeline");
+    Check(iso_d3d_constant(d, 0, 1, matrix, sizeof(matrix)), "transform");
+    Check(iso_d3d_storage(d, 0, 0, -2, i * 48), "vertex slice");
+    if (!i) {
+      Check(iso_d3d_sample(d, 1, 32, 7), "sampled texture");
+      Check(iso_d3d_sampler(d, 1, 0), "linear sampler");
+    }
+    iso_d3d_scissor(d, i * 8, 0, (i + 1) * 8, 32);
+    iso_d3d_draw(d, 0, 3, 1, 0);
+  }
+  iso_d3d_end(d);
+  BYTE pixels[32 * 32 * 4] = {};
+  Check(iso_d3d_read(d, 6, pixels, sizeof(pixels)), "executor readback");
+  D3D11_MAPPED_SUBRESOURCE image = {pixels, 32 * 4, 0};
+  bool ok = Pixel(image, 2, 2, 0, 128, 127, 255, "premultiplied green");
+  ok &= Pixel(image, 10, 2, 128, 0, 127, 255, "straight red", 1);
+  ok &= Pixel(image, 18, 2, 0, 0, 255, 255, "scissor");
+  Check(iso_d3d_present(d, 6), "resized present");
+  Check(iso_d3d_present(d, 6), "second present");
+  iso_d3d_release(d);
+  DestroyWindow(window);
+  return ok;
+}
+
 int main(int argc, char** argv) {
   if (argc != 13) return 2;
   // Separate devices and targets prevent the first run masking a missing
   // state change or draw in the second.
   bool ok = Run(argv, false);
   ok &= Run(argv + 6, true);
+  ok &= RunExecutor(argv + 7);
   return ok ? 0 : 1;
 }
