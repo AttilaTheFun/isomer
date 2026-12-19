@@ -19,7 +19,6 @@ swift_library(
     deps = [
         "//swift_ffi/swift_ffi",
         "//metal/metal",
-        "//metal/isomer_metal",
         "//metal/gles",
         "//metal/gles2:renderer_backend",
         "//shared/metal_renderer:drawing",

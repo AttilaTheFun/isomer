@@ -12,7 +12,6 @@
 
 import IsomerFFI
 
-import IsomerMetal
 import IsomerMetalGLES
 import IsomerGLES2Renderer
 import IsomerMetalDrawing
@@ -68,12 +67,11 @@ public func smStart(host: any MapAndroidHost, width: Double, height: Double, lat
     // A new context (MapSurfaceView restarts for each): new devices for it.
     let device: any MTLDevice
     if GLESMetalBackend.isSupported {
-        currentMetalBackend = GLESMetalBackend(surfaces: .window(size: windowSize))
-        guard let made = MTLCreateSystemDefaultDevice() else { fatalError("No GLES Metal device") }
-        device = made
+        // MapSurfaceView owns a separate EGL context. Its device must never
+        // replace the default backend used by an IsomerView in the same app.
+        device = _isomerPrivateDevice(backend: GLESMetalBackend(surfaces: .window(size: windowSize)))
         host.log(message: "SwiftMap on Metal (OpenGL ES 3.1)")
     } else {
-        currentMetalBackend = nil
         device = makeGLES2RendererDevice { _ in windowSize() }
         host.log(message: "SwiftMap on OpenGL ES 2")
     }

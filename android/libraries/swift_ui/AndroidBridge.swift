@@ -419,7 +419,7 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         GLESRendererSurface.shared.check()
         let surface = GLESRendererSurface.shared
         let gpuRenderer = MetalRenderer(services: AndroidHostBridge(), surface: surface)
-        _boundRendererName = "SwiftGPU" // Historical driver label.
+        _boundRendererName = "SwiftGPU" // TODO: Rename alongside the drive matrix label.
         androidLog("MetalRenderer on \(surface.backendName)")
         Renderer.bind(gpuRenderer)
         #if canImport(SwiftMap)

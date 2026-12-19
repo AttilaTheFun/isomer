@@ -130,7 +130,8 @@ The [GLES 2 drawing library](../metal/gles2/GLES2Drawing.swift) owns the
 three fixed programs and their vertex attributes. MetalDrawingPass expands rectangle vertices before upload. The Android UI host
 uses one device per EGL context and acquires drawables by window ID. A new
 context generation replaces the pipelines and invalidates raster and map
-textures. The standalone map rebuilds its scene when its GL thread restarts. This path supports renderer content on devices
+textures. The standalone map uses a private device on both GLES paths. Its own
+EGL context can restart without replacing the app’s default Metal backend. This path supports renderer content on devices
 without the storage buffers needed for general GLSL ES 3.10 translation.
 
 Linux PR checks run this test with Mesa. To repeat it in a lease, exercise the programs on an RGBA8 pbuffer
