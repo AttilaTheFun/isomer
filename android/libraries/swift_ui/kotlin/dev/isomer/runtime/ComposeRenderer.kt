@@ -213,6 +213,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -2118,9 +2124,77 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val levels = rememberSaveable(saver = NavLevelStates.Saver) { NavLevelStates(HashMap()) }
     val slots = remember(levels) { NavLevelSlots(levels) }
     val hidden = hiddenNavLevels(node)
+    val p = node.attrs.params
+    val levelKey = p.str("levelKeys").ifEmpty { "level" + p.str("depth") }.substringAfterLast('\u001E')
     Box(m.fillMaxSize()) {
-        IsoNavStackShown(node, Modifier.fillMaxSize(), bw, bh, levels, slots)
+        NavTransition(levelKey, p.str("depth").toIntOrNull() ?: 0) {
+            IsoNavStackShown(node, Modifier.fillMaxSize(), bw, bh, levels, slots)
+        }
         slots.Hidden(hidden.keys, hidden.nodes, bw, bh)
+    }
+}
+
+/** Where a stack's transition stands: the layer each frame records into,
+ *  the one holding the outgoing level's last frame while one runs (-1:
+ *  none), and which way it goes. */
+private class NavTransitionState {
+    var key: String? = null
+    var depth = 0
+    var recording = 0
+    var outgoing = -1
+    var forward = true
+    var pending = false
+}
+
+/** A push or a pop animated as an Android app's are, without delaying the
+ *  frame that carries the change (#547). The stack (bar and top level)
+ *  draws through one of two graphics layers, each frame recording into it;
+ *  when the top level changes, the layer holding the last frame is the
+ *  outgoing level, frozen, and recording goes on in the other. For 250 ms
+ *  the outgoing frame slides 30 dp back and fades out while the incoming
+ *  stack, composed and laid out in that same frame as before, slides in
+ *  from 30 dp the other way and fades in (twice as fast, so the change shows
+ *  at once). A pop runs it the other way. */
+@Composable
+private fun NavTransition(key: String, depth: Int, content: @Composable () -> Unit) {
+    val layers = arrayOf(rememberGraphicsLayer(), rememberGraphicsLayer())
+    val state = remember { NavTransitionState() }
+    val progress = remember { Animatable(1f) }
+    if (state.key != key) {
+        if (state.key != null) {
+            state.forward = depth >= state.depth
+            state.outgoing = state.recording
+            state.recording = 1 - state.recording
+            state.pending = true
+        }
+        state.key = key
+        state.depth = depth
+    }
+    LaunchedEffect(key) {
+        if (!state.pending) return@LaunchedEffect
+        state.pending = false
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
+        state.outgoing = -1
+    }
+    Box(Modifier.fillMaxSize().drawWithContent {
+        val current = layers[state.recording]
+        current.record { this@drawWithContent.drawContent() }
+        val fraction = progress.value
+        val out = state.outgoing
+        if (out < 0 || fraction >= 1f) {
+            current.alpha = 1f
+            drawLayer(current)
+            return@drawWithContent
+        }
+        val shift = 30.dp.toPx() * (if (state.forward) 1f else -1f)
+        val outgoing = layers[out]
+        outgoing.alpha = 1f - fraction
+        translate(left = -shift * fraction) { drawLayer(outgoing) }
+        current.alpha = (fraction * 2f).coerceAtMost(1f)
+        translate(left = shift * (1f - fraction)) { drawLayer(current) }
+    }) {
+        content()
     }
 }
 
