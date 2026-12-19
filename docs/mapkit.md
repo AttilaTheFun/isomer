@@ -1,11 +1,13 @@
 # MapKit
 
-This draft is Bazel-only. Apple clients use the SDK. Android and wasm
-toolchains supply the MapKit and _MapKit_SwiftUI modules for compilation.
-Only region and span belong to MapKit. The camera types live in the SwiftUI
-overlay. Until automatic cross-import loading is verified off Apple, import
-`_MapKit_SwiftUI` explicitly there. For Linux tests the overlay target is
-`//frameworks/map_kit:overlay`.
+Apple clients use the SDK. Off Apple, SwiftPM and Bazel share the same
+`MapKit` and `_MapKit_SwiftUI` targets. Android and wasm toolchains expose
+both modules for compilation. Region and span belong to MapKit. Camera
+values belong to the SwiftUI overlay.
+
+The example below shows the Apple imports. Automatic overlay loading off
+Apple still needs verification. The portable camera test imports the
+overlay explicitly until the cross-import works.
 
 The web SDK links the overlay. Android currently links it with CoreLocation
 in apps that already declare location use. Camera values need no location
@@ -16,9 +18,6 @@ coordinate linking is still needed for those Android apps.
 import CoreLocation
 import MapKit
 import SwiftUI
-#if !canImport(Darwin)
-import _MapKit_SwiftUI
-#endif
 
 let center = CLLocationCoordinate2D(latitude: 37.8, longitude: -122.43)
 let camera = MapCamera(centerCoordinate: center, distance: 5000)

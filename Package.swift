@@ -51,6 +51,8 @@ let package = Package(
         // Core Location off Apple, and the provider beneath it.
         .library(name: "CoreLocation", targets: ["CoreLocation"]),
         .library(name: "IsomerCoreLocation", targets: ["IsomerCoreLocation"]),
+        .library(name: "MapKit", targets: ["MapKit"]),
+        .library(name: "_MapKit_SwiftUI", targets: ["_MapKit_SwiftUI"]),
         .library(name: "AVFoundation", targets: ["AVFoundation"]),
         .library(name: "IsomerAVFoundation", targets: ["IsomerAVFoundation"]),
         // On Apple platforms: what Isomer adds to Apple's frameworks (below).
@@ -150,6 +152,23 @@ let package = Package(
             dependencies: ["IsomerCoreLocation"],
             path: "frameworks/core_location",
             exclude: ["BUILD.bazel", "tests"]
+        ),
+        // Region values and SwiftUI camera requests belong to separate modules.
+        // Apple clients use the SDK's MapKit and cross-import overlay.
+        .target(
+            name: "MapKit",
+            dependencies: [
+                .target(name: "CoreLocation", condition: .when(platforms: offApple)),
+            ],
+            path: "frameworks/map_kit/base"
+        ),
+        .target(
+            name: "_MapKit_SwiftUI",
+            dependencies: [
+                .target(name: "CoreLocation", condition: .when(platforms: offApple)),
+                .target(name: "MapKit", condition: .when(platforms: offApple)),
+            ],
+            path: "frameworks/map_kit/overlay"
         ),
         // AVFoundation's audio input under Apple's name
         // (frameworks/av_foundation), over the microphone a platform's

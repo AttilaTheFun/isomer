@@ -710,16 +710,17 @@ _framework_use_check = rule(
     doc = "Fails when `deps` use one of `frameworks` (each `<Module>=<what declares it>`), which the app doesn't declare; links nothing but its stamp.",
 )
 
+# MapKit currently links with CoreLocation. Keep its selection independent
+# so coordinate-only clients can link it once the permission check is split.
+_MAP_FRAMEWORKS = [Label("@isomer//frameworks/map_kit:overlay")]
+
 def _permission_frameworks(name, swift_library, bound_libraries, declared, rule, attribute, testonly, expect = []):
     """The link dependencies for `declared` (a dict of `location` and
     `microphone` to whether the app declares them): the declared frameworks,
     and a check that the app's libraries use none of the others (that they
     use exactly `expect`, in a test)."""
     link = [_PERMISSION_FRAMEWORKS[permission].target for permission in sorted(declared) if declared[permission]]
-    # Camera and region values use CoreLocation coordinates. Keep this link
-    # with its existing provider until the value types can link independently.
-    if declared.get("location"):
-        link.append(Label("@isomer//frameworks/map_kit:overlay"))
+    link += _MAP_FRAMEWORKS if declared.get("location") else []
     undeclared = {
         framework.target: "%s=%s" % (framework.module, getattr(framework, attribute))
         for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())
