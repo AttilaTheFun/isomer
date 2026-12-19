@@ -41,7 +41,7 @@ final class TreeTextInput: NSObject {
         input.text = text
         input.font = UIFont.systemFont(ofSize: fontSize)
         input.addTarget(self, action: #selector(changed(_:)), for: .editingChanged)
-        input.addTarget(self, action: #selector(submitted(_:)), for: .editingDidEndOnExit)
+        input.delegate = self
         input.addTarget(self, action: #selector(ended(_:)), for: .editingDidEnd)
         #endif
         field = input
@@ -74,8 +74,8 @@ final class TreeTextInput: NSObject {
         guard let input = field else { return }
         field = nil
         path = nil
-        #if os(macOS)
         input.delegate = nil
+        #if os(macOS)
         if input.currentEditor() != nil { input.window?.makeFirstResponder(nil) }
         #else
         input.resignFirstResponder()
@@ -98,16 +98,21 @@ final class TreeTextInput: NSObject {
         if input === field { Runtime.run(in: root) { root.textChanged(input.text ?? "") } }
     }
 
-    @objc private func submitted(_ input: UITextField) {
-        if input === field { Runtime.run(in: root) { root.textSubmitted() } }
-    }
-
     @objc private func ended(_ input: UITextField) { lostFocus(input) }
     #endif
 }
 
 #if os(macOS)
 extension TreeTextInput: NSTextFieldDelegate {
+    // Handle Return while the field is still focused. End-editing alone
+    // also fires when clicking away and must never submit the form.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === field, commandSelector == #selector(NSResponder.insertNewline(_:)),
+              !textView.hasMarkedText() else { return false }
+        Runtime.run(in: root) { root.textSubmitted() }
+        return true
+    }
+
     func controlTextDidChange(_ notification: Notification) {
         guard let input = notification.object as? NSTextField, input === field else { return }
         Runtime.run(in: root) { root.textChanged(input.stringValue) }
@@ -116,6 +121,15 @@ extension TreeTextInput: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let input = notification.object as? NSTextField else { return }
         lostFocus(input)
+    }
+}
+#else
+extension TreeTextInput: UITextFieldDelegate {
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        guard textField === field, textField.markedTextRange == nil else { return true }
+        Runtime.run(in: root) { root.textSubmitted() }
+        // The runtime dismisses the editor before dispatching the action.
+        return false
     }
 }
 #endif
