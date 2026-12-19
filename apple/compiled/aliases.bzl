@@ -4,7 +4,6 @@ FEATURE_ALIASES = {
     "CoreTransferable": "IsomerCompiledCoreTransferable",
     "HotBridge": "IsomerCompiledHotBridge",
     "Isomer": "IsomerCompiledIsomer",
-    "IsomerFFI": "IsomerCompiledFFI",
     "IsomerFoundation": "IsomerCompiledFoundationHost",
     "IsomerMapKit": "IsomerCompiledIsomerMapKit",
     "IsomerNetworkHost": "IsomerCompiledNetworkHost",
