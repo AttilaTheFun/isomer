@@ -13,7 +13,7 @@ swift_library(
         "@platforms//os:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    visibility = ["//swift_gpu/gles:__pkg__", "//metal/gles2:__subpackages__"],
+    visibility = ["//metal/gles2:__subpackages__"],
 )
 
 swift_library(

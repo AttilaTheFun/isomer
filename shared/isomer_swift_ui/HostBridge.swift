@@ -120,15 +120,15 @@ public protocol HostBridge {
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double)
     func endTextInput()
 
-    /// Rasterize content for the SwiftGPU renderer: `spec` is a JSON object
+    /// Rasterize content for MetalRenderer: `spec` is a JSON object
     /// ({kind: "text"|"gradient"|"shadow"|"image", …}); the host returns
-    /// [width u32 LE][height u32 LE][PREMULTIPLIED RGBA8…] (SwiftGPU's
+    /// [width u32 LE][height u32 LE][PREMULTIPLIED RGBA8…] (MetalRenderer's
     /// textured pipeline blends premultiplied), or empty when unavailable
     /// (e.g. an image still loading). Default: empty.
     func rasterize(_ spec: String) -> [UInt8]
 
     /// Draw a host view's content inline, right at its z-position in the
-    /// display list (the SwiftGPU renderer draws SwiftMap tile scenes for
+    /// display list (MetalRenderer draws SwiftMap tile scenes for
     /// kind "map" this way). Return false — the default — to draw the
     /// placeholder and reconcile the view through the native host-view sync
     /// instead.
@@ -184,7 +184,7 @@ extension HostBridge {
         return ProcessInfo.processInfo.environment[String(key.dropFirst(4))]
     }
     // The drawing half. Only a self-drawing renderer (Isomer's
-    // `MetalRenderer`) implements these, over swift_gpu. The service
+    // `MetalRenderer`) implements these, over Metal. The service
     // bridges (Windows, Linux, wasm, Android) are wrapped by it for their
     // services alone and never receive a draw call, so they inherit these
     // no-ops instead of carrying dead stubs.

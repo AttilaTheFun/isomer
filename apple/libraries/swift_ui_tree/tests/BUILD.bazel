@@ -8,7 +8,7 @@ swift_test(
     srcs = ["SiblingIDTests.swift"],
     # The xctest bundle resolves XCTest dylibs through the
     # /var/db/xcode_select_link symlink, which not every machine has; point
-    # rpath at the standard Xcode install (as swift_gpu's tests do).
+    # rpath at the standard Xcode install (as Isomer Metal's tests do).
     linkopts = [
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",

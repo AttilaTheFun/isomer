@@ -260,7 +260,7 @@ export async function boot({
     }
     // DOM-path `Map` host views: the wasm module draws real SwiftMap tiles
     // (when swift_map is linked, `--config=map`) into the page canvas through
-    // swift_gpu's WebGPU executor; the canvas is parked INSIDE the map
+    // Isomer Metal's WebGPU executor; the canvas is parked INSIDE the map
     // element so later ZStack layers (the map's DOM controls) stack above
     // it. One live map surface at a time — matching the one page canvas.
     mapSurface = {
@@ -544,7 +544,7 @@ export async function boot({
       // Image pixels are treated as logical points at 1x.
       return raster.imageInfo(source, isRemote);
     },
-    // Drawing happens in Swift (MetalRenderer through swift_gpu's WebGPU
+    // Drawing happens in Swift (MetalRenderer through Isomer Metal's WebGPU
     // backend); the host only supplies the services below.
     syncHostViews(viewsJSON) { syncHostViews(viewsJSON); },
     rasterize(spec) {

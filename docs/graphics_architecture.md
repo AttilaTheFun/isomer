@@ -75,14 +75,14 @@ reports the client size in pixels at drawable acquisition and the DPI scale
 for rasterization. Direct3D resizes its swapchain at presentation. Native
 controls and web views remain child windows. The driver label stays `DirectX`.
 
-The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
+The [migration plan](metal_gpu_plan.md) records the retirement of SwiftGPU.
 Native Apple Metal already works. Executing a wasm guest's Isomer Metal
 stream on Apple Metal is a separate backend project. Vulkan is prospective.
 
 ## Verification entry points
 
 * [Apple snapshots](../swift_map/apple/tools/map_snapshot/main.swift) and
-  [pixel tests](../swift_gpu/tests/MetalBackendTests.swift) share the
+  [pixel tests](../shared/metal_renderer/tests/MetalBackendTests.swift) share the
   [offscreen Metal path](../shared/metal_renderer/MetalReadback.swift).
   A live tile fetch can change over time. Use fixed textures for pixel assertions.
 
@@ -101,15 +101,16 @@ stream on Apple Metal is a separate backend project. Vulkan is prospective.
 [DrawingShaders.swift](../shared/metal_renderer/DrawingShaders.swift) supplies
 the MSL to the renderer and to `//metal/isomer_metal/tests:translator_test`.
 That test checks generated source. For pixel coverage, the Apple
-[Metal tests](../swift_gpu/tests/MetalBackendTests.swift) and the Linux
-[GLES checks](../swift_gpu/gles/tests/main.swift) draw the same four scenes
+[Metal tests](../shared/metal_renderer/tests/MetalBackendTests.swift) and the Linux
+[GLES checks](../metal/gles/tests/renderer/main.swift) draw the same four scenes
 through the production pipelines and synchronous readback. They cover a
 triangle over a clear, texture sampling, rounded corners with scissoring
 and alpha blending.
 
 On a Linux lease with Mesa and EGL, run
-`EGL_PLATFORM=surfaceless bazel run //swift_gpu/gles/tests:gles_swift_gpu_check`.
-The PR build compiles the binary. Running it requires a driver. Browser
+`EGL_PLATFORM=surfaceless bazel run //metal/gles/tests/renderer:pixels`.
+Linux CI runs this check on Mesa. The [shared pixel cases](../shared/metal_renderer/tests/RendererPixels.swift)
+also run on Windows through the D3D11 WARP device. Browser
 readback is asynchronous and needs its own check.
 
 The canvas reads display scale on every frame. A lost WebGPU device still
@@ -120,9 +121,8 @@ requires host recreation. The executor has no automatic recovery path yet.
 The Bazel library `//shared/metal_renderer:drawing` owns the pipeline,
 pass, surface protocol and frame submission types. Hosts and checks import
 `IsomerMetalDrawing` within the Isomer package. Apple builds use system
-Metal. Other platforms link Isomer’s Metal. The fallback devices can depend
-on `//shared/metal_renderer:geometry` alone for rectangle expansion.
-SwiftGPU forwards its old geometry functions while those devices remain.
+Metal. Other platforms link Isomer’s Metal. The drawing library and the GLES 2 check share
+`//shared/metal_renderer:geometry` for rectangle expansion.
 
 The browser binding lives in `//wasm/libraries/metal_canvas`. It creates a
 layer for the selected canvas and supplies a drawable to the shared frame

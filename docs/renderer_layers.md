@@ -50,8 +50,7 @@ encoding, presents and commits. The runtime brackets the drawing walk with
 The web uses the same drawing pipelines with a CAMetalLayer bound to a
 WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
 Windows uses the Direct3D 11 backend of Isomer Metal.
-Android still uses SwiftGPU during the
-[migration](metal_gpu_plan.md).
+Android uses Metal over GLES 3.1 with a private GLES 2 fallback.
 
 The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
@@ -75,7 +74,7 @@ bazel run //isomer/android/storybook_android_application # Jetpack Compose (emul
 ```
 
 On Android, Compose is the only supported app renderer. The self-drawing
-SwiftGPU/OpenGL-ES renderer still builds and runs as a library (launch any
+MetalRenderer on OpenGL ES still builds and runs as a library (launch any
 Android app with `--es renderer openGL`), but it is deliberately not wired as
 an example run target — see [adoption_levels.md](adoption_levels.md).
 

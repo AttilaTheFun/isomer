@@ -491,6 +491,13 @@ own changes, and this page gathers them.
   `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
   Renderer selection flags and host entry points are unchanged.
 
+- The remaining `//swift_gpu/...` targets and the `SwiftGPU` module are
+  removed. Replace `GPUDevice` and `GPURenderPass` with Metal devices and
+  render command encoders. Android retains its renderer-only GLES 2
+  fallback. Windows uses Direct3D 11 with WARP as a fallback. Android
+  and Windows map clients should use the built-in map hosts or draw
+  engine frames themselves. Neither exports `MapSceneRenderer`.
+
 - The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
   WebGPU. The wasm SwiftMap engine now provides geometry and frame data
   only. The built-in map host owns drawing. Custom hosts must draw the

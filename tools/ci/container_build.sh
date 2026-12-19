@@ -475,12 +475,14 @@ if has linux; then
     # here does), mixed mode on Linux (its thread on corelibs Foundation),
     # and the metal-cpp check (its C ABI, headers and C++, built here and
     # run by hand, as the Metal checks on OpenGL ES are).
-    bazel build //metal/gles2/tests:pixels //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
+    bazel build //metal/gles2/tests:pixels //metal/gles/tests/renderer:pixels //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
         //metal/cpp/tests:gles_metal_cpp_check
     results+=($?)
     # Exercise the private fallback and all six production shader entries
     # on Mesa without a display. Cache population remains build-only.
     if [ "$mode" != all ]; then
+        EGL_PLATFORM=surfaceless bazel run //metal/gles/tests/renderer:pixels
+        results+=($?)
         EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
         results+=($?)
     fi

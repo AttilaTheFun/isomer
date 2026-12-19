@@ -1,9 +1,0 @@
-package(default_visibility = ["//visibility:public"])
-
-# The OpenGL ES 2 device, compiled into Android's //swift_gpu/gles module:
-# the fallback where OpenGL ES 3.1 is missing (API 23 allows such devices).
-# It has no module of its own since the GPU reactor, its other user, was
-# removed (docs/metal_gpu_plan.md, phase 4).
-exports_files([
-    "GLESGPUDevice.swift",
-])
