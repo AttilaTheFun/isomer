@@ -60,8 +60,12 @@ require a startup sample per launch and a latency, work and idle sample
 per tap including warmups. A missed presentation fails the run. Check the
 displayed count, compare matching images at native resolution excluding
 system bars, and review differences before accepting any reference.
-Use the harness's presented-frame latency for these comparisons. The older
-manual `ISO_BENCH` cells end at command submission and use a different clock.
+The latency estimate runs from touch end to the next display refresh
+after the first submission following the app's report. The test logs
+`BENCH metalClock [1]` for Metal presentation requests and `[0]` for Core
+Animation commits. Both Metal counters require the presentation clock.
+The estimate excludes subsequent display composition. The older manual
+`ISO_BENCH` cells end at command submission and use a different clock.
 
 The runner builds each app optimized (each framework's own release build),
 installs it on the phone Nimbus lends, measures, and writes

@@ -154,6 +154,14 @@ final class BenchUITests: XCTestCase {
         let completed = samples["count.tap"] as? Int ?? 0
         let finalViewport = capture(completed)
         if rendererCounter {
+            let metalClock = samples["metalClock"] as? [Double] ?? []
+            report("metalClock", metalClock)
+            if bundle.hasSuffix(".metalrenderer") || bundle.hasSuffix(".directmetal") {
+                guard metalClock == [1] else {
+                    XCTFail("Expected a drawable presentation clock for \(bundle)")
+                    return
+                }
+            }
             XCTAssertEqual(viewport.count, 3, "Missing counter screenshot geometry")
             XCTAssertEqual(finalViewport, viewport, "Counter viewport changed during the run")
             // BenchHost appends work even if no presentation was observed.
