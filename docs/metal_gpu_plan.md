@@ -138,8 +138,8 @@ lowers the renderer's vertex and fragment subset from the parsed MSL tree.
 Use `--print-hlsl` on `//metal/isomer_metal/tests:translator_check` to inspect
 the six entry points. Each program uses `main` and targets Shader Model 5.
 The [semantics](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics)
-are `SV_VertexID`, `SV_InstanceID`, `SV_Position`, ordered `TEXCOORDn`
-varyings and `SV_Target0`. Column-major transforms multiply column vectors.
+are `SV_VertexID`, `SV_InstanceID`, `SV_Position`, `TEXCOORDn` varyings
+assigned by field name across one MSL library and `SV_Target0`. Column-major transforms multiply column vectors.
 
 | Metal argument | HLSL register | Reflection kind |
 | --- | --- | --- |
@@ -151,6 +151,12 @@ varyings and `SV_Target0`. Column-major transforms multiply column vectors.
 The register namespace depends on the resource kind. Keep each stage's
 bindings separate. The initial subset excludes compute, writable resources,
 vertex descriptors, global declarations and multiple color targets.
-The translator checks exercise source and reflection. Windows still uses
+Use feature level 11_0 for vertex-stage structured buffers. Link stages from
+the same translation unit. Integer varyings use flat interpolation. Boolean
+varyings, half literals, matrix indexing, right-hand matrix operands, struct
+constructors, loops, ternaries and non-float textures are rejected.
+The translator checks exercise source and reflection. The Windows SDK build
+compiles all six generated programs with `fxc` through
+`//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). Windows still uses
 the existing Direct3D device until compiled shader and pixel checks cover
 the command executor and presentation.

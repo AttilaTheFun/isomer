@@ -809,6 +809,26 @@ private func checkHLSL() -> Int {
                 failures += 1
             }
         }
+        let varyingSource = """
+        struct V { float4 p [[position]]; uint id; float2 uv; };
+        struct F { float2 uv; uint id; };
+        fragment float4 frag(F f [[stage_in]]) { return float4(f.uv, 0.0, 1.0); }
+        """
+        let fields = try MSLTranslator(source: varyingSource).translateAll(to: .hlsl)[0].source
+        if !fields.contains("struct msl_F {\n    float2 msl_uv : TEXCOORD1;\n    nointerpolation uint msl_id : TEXCOORD0;") {
+            print("FAIL HLSL varying linkage")
+            failures += 1
+        }
+        for expr in ["m[3]", "float4(1.0) * m", "float4(0.5h)"] {
+            let source = "vertex float4 v(constant float4x4 &m [[buffer(0)]]) {\nreturn \(expr); }"
+            do {
+                _ = try MSLTranslator(source: source).translateAll(to: .hlsl)
+                print("FAIL HLSL accepted \(expr)")
+                failures += 1
+            } catch let error as MSLTranslationError {
+                if error.location?.line != 2 { failures += 1 }
+            }
+        }
         let unsupported = try MSLTranslator(source: "kernel void k(uint i [[thread_position_in_grid]]) {}")
         do {
             _ = try unsupported.translateAll(to: .hlsl)
@@ -827,6 +847,16 @@ private func checkHLSL() -> Int {
 @main
 enum TranslatorCheck {
     static func main() {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--emit-hlsl" {
+            do {
+                let shaders = try MSLTranslator(source: swiftGPUShaders).translateAll(to: .hlsl)
+                guard let shader = shaders.first(where: { $0.name == CommandLine.arguments[2] }) else {
+                    fatalError("Unknown renderer shader")
+                }
+                print(shader.source)
+                return
+            } catch { fatalError("Renderer translation failed: \(error)") }
+        }
         let printWGSL = CommandLine.arguments.contains("--print")
         let printGLSL = CommandLine.arguments.contains("--print-glsl")
         var failed = 0

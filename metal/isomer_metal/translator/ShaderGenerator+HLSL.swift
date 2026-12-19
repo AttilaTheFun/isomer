@@ -43,17 +43,20 @@ private final class HLSLRenderShader {
             throw MSLTranslationError("HLSL global declarations are unsupported", at: global.location)
         }
         var lines = [String]()
+        // Both stages in this library share one name-to-semantic table.
+        // A fragment struct can reorder or omit a vertex output.
+        var varyings = [String: Int]()
         for structure in unit.structs {
-            var varying = 0
             lines.append("struct \(identifier(structure.name)) {")
             for field in structure.fields {
-                guard field.arraySize == nil, field.attributes.allSatisfy({ $0.name == "position" }) else {
+                guard field.arraySize == nil, field.type.name != "bool", field.attributes.allSatisfy({ $0.name == "position" }) else {
                     throw MSLTranslationError("unsupported HLSL varying", at: field.location)
                 }
                 let semantic: String
                 if field.attributes.isEmpty {
-                    semantic = "TEXCOORD\(varying)"
-                    varying += 1
+                    let index = varyings[field.name] ?? varyings.count
+                    varyings[field.name] = index
+                    semantic = "TEXCOORD\(index)"
                 } else {
                     semantic = "SV_Position"
                 }
@@ -61,7 +64,8 @@ private final class HLSLRenderShader {
                 let name = field.name
                 let emitted = isSwizzle(name) ? name : identifier(name)
                 fields.insert(name)
-                lines.append("    \(try typeName(field.type, field.location)) \(emitted) : \(semantic);")
+                let interpolation = ["int", "uint"].contains(field.type.name) ? "nointerpolation " : ""
+                lines.append("    \(interpolation)\(try typeName(field.type, field.location)) \(emitted) : \(semantic);")
             }
             lines.append("};")
         }
@@ -165,7 +169,21 @@ private final class HLSLRenderShader {
             let tail = try no.map { " else " + (try statement(.block([$0]))) } ?? ""
             return "if (\(try expression(condition))) " + (try statement(.block([yes]))) + tail
         case .empty: return ";"
-        default: throw MSLTranslationError("unsupported HLSL statement", at: entry.location)
+        case .whileStmt(let e, _), .doWhile(_, let e), .switchStmt(let e, _):
+            throw MSLTranslationError("unsupported HLSL control flow", at: e.location)
+        case .forStmt(let initial, let condition, let step, _):
+            let location: MSLSourceLocation?
+            switch initial {
+            case .declaration(let vars)?: location = vars.first?.location
+            case .expression(let e)?: location = e.location
+            default: location = nil
+            }
+            throw MSLTranslationError("unsupported HLSL loop", at: location ?? condition?.location ?? step?.location ?? entry.location)
+        case .returnStmt(nil, let location):
+            throw MSLTranslationError("missing HLSL result", at: location)
+        // The AST carries no location on these three keywords.
+        case .breakStmt, .continueStmt, .discard:
+            throw MSLTranslationError("unsupported HLSL statement", at: entry.location)
         }
     }
 
@@ -177,19 +195,24 @@ private final class HLSLRenderShader {
         let error = MSLTranslationError("unsupported HLSL expression", at: e.location)
         switch e.kind {
         case .identifier(let n): return identifier(n)
-        case .integer(let x), .float(let x): return x
+        case .integer(let x), .float(let x):
+            guard x.last != "h", x.last != "H" else { throw error }
+            return x
         case .bool(let b): return b ? "true" : "false"
         case .member(let base, let member):
             guard fields.contains(member) || isSwizzle(member) else { throw error }
             return "\(try expression(base)).\(isSwizzle(member) ? member : identifier(member))"
         case .index(let base, let index):
+            if case .identifier(let n) = base.kind, matrices.contains(n) { throw error }
             return "\(try expression(base))[\(try expression(index))]"
         case .construct(let type, let args, _):
+            guard !unit.structs.contains(where: { $0.name == type.name }) else { throw error }
             let t = try typeName(type, e.location)
             let values = try args.map { try expression($0) }
             if values.count == 1 { return "((\(t))(\(values[0])))" }
             return "\(t)(\(values.joined(separator: ", ")))"
         case .binary(let op, let a, let b):
+            if case .identifier(let n) = b.kind, matrices.contains(n) { throw error }
             let lhs = try expression(a), rhs = try expression(b)
             if op == "*", case .identifier(let n) = a.kind, matrices.contains(n) {
                 return "mul(\(lhs), \(rhs))"
