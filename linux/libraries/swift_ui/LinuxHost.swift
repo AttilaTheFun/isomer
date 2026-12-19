@@ -52,12 +52,12 @@ struct LinuxHostBridge: HostBridge {
     }
 
     // Drawing is MetalRenderer's job — it wraps this bridge, draws every
-    // pixel through swift_gpu's GL backend, and only calls the services half.
+    // pixel through Isomer Metal on GLES, and only calls the services half.
     // The HostBridge drawing methods default to no-ops in the core, so this
     // bridge no longer implements them. (The C renderer keeps its drawQuad
     // vocabulary only for the native-control cards and popups it draws itself.)
 
-    // The SwiftGPU renderer's raster service: text via SDL2_ttf, gradients
+    // The Metal renderer's raster service: text via SDL2_ttf, gradients
     // and shadows on the CPU, images from the retained stb decodes —
     // [w u32 LE][h u32 LE][premultiplied RGBA], empty when unavailable.
     func rasterize(_ spec: String) -> [UInt8] {
@@ -203,65 +203,24 @@ func linuxControlChanged(
     Runtime.shared.hostViewEvent(id: decode(id, idLen), value: decode(value, valueLen))
 }
 
-#if canImport(SwiftGPU)
 import IsomerGPURenderer
-import SwiftGPU
 
-/// The SwiftGPU surface for Linux: swift_gpu's Metal device over Isomer's
-/// Metal on OpenGL ES 3.1 (MetalWindowSurface), in the host's SDL2 window
-/// and its ES 3.1 context (created in iso_window_create; current on the main
-/// thread for the app's whole life). The frame is copied into the window
-/// when the tree is drawn (`finishDrawing`), before the C renderer draws its
-/// controls' cards over it; iso_end_frame (which also evicts stale text
-/// textures) swaps the window's buffers after.
-final class LinuxMetalSurface: MetalRenderSurface {
-    let window: MetalWindowSurface
-    var device: GPUDevice { window.device }
-    var displayScale: Double { iso_window_scale() }
-
-    init() {
-        guard let window = MetalWindowSurface(size: {
-            var widthPx: Double = 0
-            var heightPx: Double = 0
-            iso_window_size_px(&widthPx, &heightPx)
-            return widthPx > 0 && heightPx > 0 ? (Int(widthPx), Int(heightPx)) : nil
-        }) else {
-            fatalError("Isomer's Metal on OpenGL ES 3.1 has no device: the window has no ES 3.1 context")
-        }
-        self.window = window
-    }
-
-    func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        // The drawable is the window's size each frame: resizes need no hook.
-        window.beginFrame(clear: clear)
-    }
-
-    func finishDrawing() {
-        window.present()
-    }
-
-    func endFrame() {
-        window.present()
-        iso_end_frame()  // text-cache eviction + SDL_GL_SwapWindow
-    }
-}
-#endif
-
-/// The runtime host: the self-drawing MetalRenderer over Metal on OpenGL
-/// ES, wrapping the services bridge. SwiftGPU is the only self-drawing
-/// renderer; linking swift_gpu (//swift_gpu/gles) for Linux is required.
+/// Submit before the host draws control cards. Swap once after native drawing.
 package func linuxMakeHost() -> HostBridge {
     PlatformBridges.current = LinuxPlatformBridge()
-    #if canImport(SwiftGPU)
     #if canImport(SwiftMap)
     Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
     #endif
-    let renderer = MetalRenderer(services: LinuxHostBridge(), surface: LinuxMetalSurface())
+    guard let renderer = MetalRenderer.window(services: LinuxHostBridge(),
+        scale: { iso_window_scale() }, swap: { iso_end_frame() },
+        size: {
+            var width = 0.0, height = 0.0
+            iso_window_size_px(&width, &height)
+            return width > 0 && height > 0 ? (Int(width), Int(height)) : nil
+        }
+    ) else { fatalError("Cannot create a Metal surface on the current GLES 3.1 context") }
     Renderer.bind(renderer)
     return renderer
-    #else
-    #error("HostDrawnRenderer has been removed; SwiftGPU is now the only self-drawing renderer. Link swift_gpu (//swift_gpu/gles) for Linux — see docs/renderer_layers.md")
-    #endif
 }
 
 /// Owns the native window and the render loop. `@main` on Linux calls

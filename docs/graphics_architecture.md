@@ -52,16 +52,22 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 | Apple standalone SwiftMap | SwiftGPU MetalGPUDevice → system Metal |
 | Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
 | Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
-| Linux | MetalGPUDevice → Isomer Metal → GLES 3.1 |
+| Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
 | Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
 | Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
 
 On the web, [MetalCanvas.swift](../shared/metal_renderer/MetalCanvas.swift)
-owns the layer, command queue and current drawable. The full-page renderer,
+binds the layer to the shared [frame surface](../shared/metal_renderer/MetalFrameSurface.swift). The full-page renderer,
 DOM map canvas and standalone map all use it. The optional map engine
 provides geometry without linking a GPU library. [MapDrawing.swift](../swift_map/swift_map/renderer/MapDrawing.swift)
 applies the same tile UVs and paint order to direct and legacy passes.
 The driver still reports the historical `SwiftGPU` label for compatibility.
+
+Linux binds the same frame surface to the SDL window with
+[MetalWindow.swift](../shared/metal_renderer/MetalWindow.swift). The host
+reports the current pixel size at drawable acquisition. `finishDrawing()`
+submits before native overlays. `endFrame()` submits if necessary and
+swaps once. The standalone map draws its attribution in the same pass.
 
 The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
 Native Apple Metal already works. Executing a wasm guest's Isomer Metal

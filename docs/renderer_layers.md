@@ -48,7 +48,8 @@ opens one encoder per drawable, lends it to the drawing walk and then ends
 encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.
 The web uses the same drawing pipelines with a CAMetalLayer bound to a
-WebGPU canvas. Android, Linux and Windows still use SwiftGPU during the
+WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
+Android and Windows still use SwiftGPU during the
 [migration](metal_gpu_plan.md).
 
 The renderer batches adjacent rounded

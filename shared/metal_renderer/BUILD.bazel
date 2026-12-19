@@ -13,13 +13,25 @@ filegroup(
 )
 
 filegroup(
-    name = "canvas",
+    name = "frame",
     srcs = [
-        "MetalCanvas.swift",
+        "MetalFrameSurface.swift",
         "MetalMapScene.swift",
         ":drawing",
         ":geometry",
         "//swift_map/swift_map/renderer:MapDrawing.swift",
     ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "canvas",
+    srcs = ["MetalCanvas.swift", ":frame"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "window",
+    srcs = ["MetalWindow.swift", ":frame"],
     visibility = ["//visibility:public"],
 )

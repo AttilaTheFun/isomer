@@ -1,11 +1,6 @@
-// SwiftMap on Linux: an SDL2 window (host.c) hosting swift_gpu's Metal
-// device over Isomer's Metal on OpenGL ES 3.1 (MetalWindowSurface). The engine and MapSceneRenderer are the same code every platform
-// runs; this file is only the host half — input routing, URLSession tile
-// fetch, stb decode, and the attribution overlay the OSM tile policy
-// requires. Drag pans, the scroll wheel zooms about the cursor.
-
+// The SDL window owns the GLES context and swaps after the Metal pass.
 import Foundation
-import SwiftGPU
+import Metal
 import SwiftMap
 
 // host.c (SDL window + events + attribution raster)
@@ -35,9 +30,8 @@ import SwiftMap
 final class AppState {
     let engine = MapEngine()
     /// Made once the window's context is current (`main`).
-    var surface: MetalWindowSurface!
-    var device: MetalGPUDevice { surface.device }
-    var scene: MapSceneRenderer?
+    var surface: MetalFrameSurface!
+    var scene: MetalMapScene?
     let fetcher = FoundationTileFetcher()
     var needsRender = true
 
@@ -88,7 +82,7 @@ enum ExampleApp {
         guard created != 0 else {
             fatalError("SDL window/GL context creation failed")
         }
-        state.surface = MetalWindowSurface {
+        state.surface = MetalFrameSurface(scale: { smw_scale() }, swap: { smw_swap() }) {
             var width: Int32 = 0
             var height: Int32 = 0
             smw_size_px(&width, &height)
@@ -98,7 +92,7 @@ enum ExampleApp {
             fatalError("Isomer's Metal on OpenGL ES 3.1 has no device")
         }
 
-        state.scene = MapSceneRenderer(device: state.device)
+        state.scene = MetalMapScene(pipelines: state.surface.pipelines)
         state.engine.host = Host()
         var widthPx: Int32 = 0
         var heightPx: Int32 = 0
@@ -123,7 +117,7 @@ enum ExampleApp {
 
         // The attribution overlay (rasterized once; premultiplied for the
         // textured pipeline's blending contract).
-        var attribution: (texture: GPUTexture, width: Double, height: Double)?
+        var attribution: (texture: any MTLTexture, width: Double, height: Double)?
         var attributionWidth: Int32 = 0
         var attributionHeight: Int32 = 0
         if let pixels = "© OpenStreetMap contributors".withCString({
@@ -139,12 +133,11 @@ enum ExampleApp {
                 rgba[i + 1] = UInt8(Int(rgba[i + 1]) * alpha / 255)
                 rgba[i + 2] = UInt8(Int(rgba[i + 2]) * alpha / 255)
             }
-            attribution = (
-                state.device.makeTexture(
-                    width: Int(attributionWidth), height: Int(attributionHeight), rgba: rgba),
-                Double(attributionWidth) / smw_scale(),
-                Double(attributionHeight) / smw_scale()
-            )
+            if let texture = state.surface.upload(
+                width: Int(attributionWidth), height: Int(attributionHeight), rgba: rgba
+            ) {
+                attribution = (texture, Double(attributionWidth) / smw_scale(), Double(attributionHeight) / smw_scale())
+            }
         }
 
         while smw_poll(state.needsRender ? 0 : 32) != 0 {
@@ -154,9 +147,8 @@ enum ExampleApp {
             state.inbox.removeAll()
             state.inboxLock.unlock()
             for tile in arrived {
-                if let rgba = tile.rgba {
-                    state.scene?.setTexture(
-                        rgba: rgba, width: tile.width, height: tile.height, forKey: tile.key.id)
+                if let rgba = tile.rgba, state.scene?.setTexture(
+                        rgba: rgba, width: tile.width, height: tile.height, forKey: tile.key.id) == true {
                     state.engine.tileLoaded(key: tile.key)
                 } else {
                     state.engine.tileFailed(key: tile.key)
@@ -168,21 +160,20 @@ enum ExampleApp {
             state.needsRender = false
             smw_size_px(&widthPx, &heightPx)
             let frame = state.engine.buildFrame()
-            if let pass = state.surface.beginFrame(clear: MapSceneRenderer.clearColor) {
+            if let pass = state.surface.beginFrame(clear: MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)) {
                 scene.draw(frame: frame, into: pass)
                 if let attribution {
                     drawAttribution(attribution, into: pass, frame: frame)
                 }
-                state.surface.present()
+                state.surface.endFrame()
             }
-            smw_swap()
         }
     }
 
     /// A white plaque + the rasterized text, bottom-left over the map.
     static func drawAttribution(
-        _ attribution: (texture: GPUTexture, width: Double, height: Double),
-        into pass: GPURenderPass, frame: MapFrame
+        _ attribution: (texture: any MTLTexture, width: Double, height: Double),
+        into pass: MetalDrawingPass, frame: MapFrame
     ) {
         pass.setTransform(frame.screenMatrix)
         let pad = 4.0
