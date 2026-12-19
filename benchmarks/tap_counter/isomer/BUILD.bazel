@@ -70,9 +70,11 @@ xcode_provisioning_profile(
     tags = ["manual"],
 )
 
+IOS_COUNTER_PREFIX = "com.LoganShire.Isomer.Benchmarks.tapcounter."
+
 ios_application(
     name = "tap_counter_ios",
-    bundle_id = "com.LoganShire.Isomer.Benchmarks.tapcounter.isomer",
+    bundle_id = IOS_COUNTER_PREFIX + "isomer",
     families = ["iphone"],
     infoplists = ["//host/ios:Info.plist"],
     minimum_os_version = "17.0",
@@ -85,4 +87,65 @@ ios_application(
     }),
     visibility = ["//visibility:public"],
     deps = [":ios_swift"],
+)
+
+# The same UI source and bench signals as SwiftUI, compiled against the
+# Isomer core with its interactive MetalKit host. No manual-draw flags.
+swift_library(
+    name = "renderer_swift",
+    srcs = [
+        "TapCounter.swift",
+        "//host/isomer:apple_signals_srcs",
+        "//host/isomer:signals_srcs",
+    ],
+    copts = ["-parse-as-library", "-module-alias", "SwiftUI=IsoSwiftUICore"],
+    module_name = "TapCounterRenderer",
+    tags = ["manual"],
+    deps = [
+        "//host/ios:bench_host",
+        "//tap_counter/isomer/apple/tap_counter_metal_compiled_ios_application:core_lib",
+        "@isomer//swift_ffi/swift_ffi",
+    ],
+)
+
+swift_library(
+    name = "direct_swift",
+    srcs = ["DirectMetal.swift"],
+    module_name = "TapCounterDirectMetal",
+    tags = ["manual"],
+    deps = ["//host/ios:bench_host"],
+)
+
+ios_application(
+    name = "tap_counter_metal_renderer_ios",
+    bundle_id = IOS_COUNTER_PREFIX + "metalrenderer",
+    families = ["iphone"],
+    infoplists = ["//host/ios:Info.plist"],
+    minimum_os_version = "17.0",
+    provisioning_profile = select({
+        # CI's build for its `bench-sign` job (--config=ci_device), signed
+        # there with the team's profile for the lab's iPhone.
+        "//tools/ci_device": "//tools/ci_device:ci_placeholder_profile",
+        "@apple_support//constraints:device": ":_development_profile",
+        "//conditions:default": None,
+    }),
+    visibility = ["//visibility:public"],
+    deps = [":renderer_swift"],
+)
+
+ios_application(
+    name = "tap_counter_direct_metal_ios",
+    bundle_id = IOS_COUNTER_PREFIX + "directmetal",
+    families = ["iphone"],
+    infoplists = ["//host/ios:Info.plist"],
+    minimum_os_version = "17.0",
+    provisioning_profile = select({
+        # CI's build for its `bench-sign` job (--config=ci_device), signed
+        # there with the team's profile for the lab's iPhone.
+        "//tools/ci_device": "//tools/ci_device:ci_placeholder_profile",
+        "@apple_support//constraints:device": ":_development_profile",
+        "//conditions:default": None,
+    }),
+    visibility = ["//visibility:public"],
+    deps = [":direct_swift"],
 )

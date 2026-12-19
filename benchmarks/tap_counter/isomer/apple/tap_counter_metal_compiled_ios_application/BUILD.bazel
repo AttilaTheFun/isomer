@@ -25,6 +25,7 @@ BUNDLE_ID = "com.LoganShire.IsomerExamples"
 # the Windows/Linux hosts.
 swift_library(
     name = "core_lib",
+    visibility = ["//tap_counter/isomer:__pkg__"],
     # Isomer's own sources: its package, for the runtime's `package` plumbing.
     package_name = "isomer",
     srcs = [
