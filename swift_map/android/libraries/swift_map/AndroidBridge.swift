@@ -14,7 +14,7 @@ import IsomerFFI
 
 import IsomerMetalGLES
 import IsomerGLES2Renderer
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 
 /// The Kotlin side: EGL surface + input + fetch/decode + native-text
