@@ -25,7 +25,13 @@ enum Framework: String, CaseIterable, Codable {
 
     var idPart: String { rawValue.replacingOccurrences(of: "_", with: "") }
 
-    var appleCounterOnly: Bool { self == .metalRenderer || self == .directMetal }
+    func supports(_ app: AppName, on platform: Platform) -> Bool {
+        switch self {
+        case .metalRenderer: app == .tapCounter
+        case .directMetal: platform == .ios && app == .tapCounter
+        default: true
+        }
+    }
 
     var title: String {
         switch self {

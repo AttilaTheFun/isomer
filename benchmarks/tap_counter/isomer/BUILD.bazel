@@ -39,6 +39,17 @@ isomer_android_app(
     visibility = ["//visibility:public"],
 )
 
+isomer_android_app(
+    name = "tap_counter_metal_renderer_android",
+    default_renderer = "openGL",
+    label = "Tap Counter (MetalRenderer)",
+    package = "dev.isomer.bench.tapcounter.metalrenderer",
+    services_installer = "dev.isomer.bench.BenchSignalsInstaller.install(this)",
+    services_kt = "//host/isomer:android_kotlin",
+    swift_library = ":android_swift",
+    visibility = ["//visibility:public"],
+)
+
 swift_library(
     name = "ios_swift",
     srcs = [

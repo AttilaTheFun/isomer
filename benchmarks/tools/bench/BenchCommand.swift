@@ -19,7 +19,7 @@ struct BenchCommand: ParsableCommand {
 
     @Option(help: "android or ios.") var platform: String = "android"
     @Option(help: "tap_counter, contacts or all.") var app: String = "all"
-    @Option(help: "isomer, react_native, valdi, flutter, kotlin_multiplatform, metal_renderer, direct_metal or all. The Metal cells require the iOS tap counter.") var framework: String = "all"
+    @Option(help: "isomer, react_native, valdi, flutter, kotlin_multiplatform, metal_renderer, direct_metal or all. MetalRenderer supports the tap counter on either platform. Direct Metal requires iOS.") var framework: String = "all"
     @Option(help: "The Android phone's adb serial (the one attached when omitted).") var serial: String?
     @Option(help: "The iPhone Nimbus lends, by its name in Device Utility (`nimbus status` lists device/<name>).") var iphone: String?
     @Option(help: "Build the iPhone's apps and the tests' bundle unsigned into this folder, for CI's bench-sign job to sign (on a Mac), and stop.") var iosUnsignedOut: String?
@@ -44,9 +44,9 @@ struct BenchCommand: ParsableCommand {
         guard let platform = Platform(rawValue: platform) else { throw ValidationError("--platform: android or ios") }
         let apps = app == "all" ? AppName.allCases : [try parse(AppName.self, app, "--app")]
         let frameworks = framework == "all" ? Framework.allCases : [try parse(Framework.self, framework, "--framework")]
-        if framework != "all", frameworks.contains(where: { $0.appleCounterOnly }),
-           platform != .ios || apps != [.tapCounter] {
-            throw ValidationError("Metal cells require --platform ios --app tap_counter")
+        if framework != "all", let selected = frameworks.first,
+           apps.contains(where: { !selected.supports($0, on: platform) }) {
+            throw ValidationError("Use --app tap_counter for Metal cells and --platform ios for direct_metal")
         }
         let builder = Builder(root: root)
         if platform == .ios, let out = iosUnsignedOut {
@@ -67,7 +67,7 @@ struct BenchCommand: ParsableCommand {
         let phone = platform == .ios && !sizeOnly ? iphone.flatMap { LeasedIPhone(name: $0) } : nil
 
         for app in apps {
-            for framework in frameworks where !framework.appleCounterOnly || (platform == .ios && app == .tapCounter) {
+            for framework in frameworks where framework.supports(app, on: platform) {
                 let subject = Subject(app: app, framework: framework)
                 var measurement = Measurement()
                 do {
@@ -131,8 +131,8 @@ struct BenchCommand: ParsableCommand {
         let names = pair.split(separator: ",").map(String.init)
         guard names.count == 2 else { throw ValidationError("--compare: two frameworks, A,B") }
         let a = try parse(Framework.self, names[0], "--compare"), b = try parse(Framework.self, names[1], "--compare")
-        if (a.appleCounterOnly || b.appleCounterOnly), platform != .ios || apps != [.tapCounter] {
-            throw ValidationError("Metal comparisons require --platform ios --app tap_counter")
+        if apps.contains(where: { !a.supports($0, on: platform) || !b.supports($0, on: platform) }) {
+            throw ValidationError("Use --app tap_counter for Metal cells and --platform ios for direct_metal")
         }
         if platform == .ios {
             try iPhoneComparisons(a: a, b: b, apps: apps, root: builder.root, date: date, into: &results)
@@ -212,7 +212,7 @@ struct BenchCommand: ParsableCommand {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         try Builder.prepareMac()
         for app in apps {
-            for framework in frameworks where !framework.appleCounterOnly || app == .tapCounter {
+            for framework in frameworks where framework.supports(app, on: .ios) {
                 let subject = Subject(app: app, framework: framework)
                 let built = try builder.build(subject, for: .ios)
                 let destination = "\(out)/bench-\(framework.idPart)-\(app.idPart).ipa"
