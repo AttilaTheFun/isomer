@@ -1,19 +1,17 @@
-// MetalRenderer uses SwiftGPU devices during phase 5, including Windows D3D11 and Android GLES 2.
-// The SwiftGPU renderer: ONE self-drawing `TreeRenderer` for every
-// platform, replacing the per-platform WebGPU/OpenGL/Direct2D
-// implementations. It wraps the platform's `HostBridge` (the "services"
-// half: text measurement, rasterization, IME, files, host views) and
-// implements the drawing half itself through SwiftGPU — shapes with the
-// SDF rect pipeline, text/images/gradients/shadows as host-rasterized
-// RGBA textures, clips as scissors.
-//
-// This file is (with the map's MapSceneRenderer in swift_map) the only
-// `import SwiftGPU` in the ecosystem; it only compiles on platforms whose
-// bridge links swift_gpu (canImport is false elsewhere).
-
-#if canImport(SwiftGPU)
-
+// Remove ISOMER_DIRECT_METAL and the SwiftGPU adapter together when the
+// remaining hosts (including Android GLES 2 and Windows D3D11) migrate.
+// Shared drawing walk. The host supplies the active pass and raster services.
+// The direct Metal binding uses native textures and an existing command encoder.
+#if ISOMER_DIRECT_METAL || canImport(SwiftGPU)
+#if ISOMER_DIRECT_METAL
+import Metal
+private typealias RasterTexture = any MTLTexture
+private typealias DrawingPass = MetalDrawingPass
+#else
 import SwiftGPU
+private typealias RasterTexture = GPUTexture
+private typealias DrawingPass = GPURenderPass
+#endif
 package import IsomerSwiftUI
 #if ISOMER_GPU_RENDERER_MODULE
 // Its own module (IsomerGPURenderer) over a platform's SwiftUI; compiled
@@ -24,10 +22,11 @@ package import SwiftUI
 #if os(WASI) && canImport(Metal)
 import Metal
 #endif
-#if canImport(SwiftMap)
+#if !ISOMER_DIRECT_METAL && canImport(SwiftMap)
 import SwiftMap
 #endif
 
+#if !ISOMER_DIRECT_METAL
 /// The device half each platform bridge supplies (MetalGPUDevice over
 /// Isomer's Metal on wasm, GLESGPUDevice on Android) plus its per-frame
 /// scale factor.
@@ -53,7 +52,18 @@ package protocol MetalRenderSurface: AnyObject {
 extension MetalRenderSurface {
     package func finishDrawing() {}
     package var deviceGeneration: Int { 0 }
+
+    fileprivate func openPass(width: Double, height: Double) -> GPURenderPass? {
+        beginFrame(clear: GPUColor(red: 0.98, green: 0.98, blue: 0.98), width: width, height: height)
+    }
+
+    fileprivate func upload(width: Int, height: Int, rgba: [UInt8]) -> GPUTexture? {
+        device.makeTexture(width: width, height: height, rgba: rgba)
+    }
+
+    fileprivate func discard(_ texture: GPUTexture) { device.destroyTexture(texture) }
 }
+#endif
 
 package final class MetalRenderer: HostBridge, TreeRenderer {
     // MARK: - TreeRenderer
@@ -68,17 +78,21 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public let semanticNavigation = false
 
     /// Self-drawing: lay the tree out and draw every pixel through
-    /// SwiftGPU (chrome included), via the runtime's layout+draw walk —
+    /// the current pass (chrome included), via the runtime's layout+draw walk —
     /// which arrives back here through the HostBridge drawing surface.
     @MainActor
     public func render(tree: RenderNode) {
+        #if ISOMER_DIRECT_METAL
+        // Runtime starts synchronously, before MetalKit lends the first pass.
+        guard surface.canDraw else { return }
+        #endif
         Runtime.shared.drawTree(root: tree)
     }
 
     private let services: HostBridge
     private let surface: MetalRenderSurface
 
-    private var pass: GPURenderPass?
+    private var pass: DrawingPass?
     private var frameWidth: Double = 0
     private var frameHeight: Double = 0
 
@@ -98,22 +112,34 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     // cache over budget until a later frame needs less), where evicting in
     // the order they were made had such a frame rasterize every one again,
     // every frame.
-    private var rasterCache: [RasterKey: CachedRaster] = [:]
+    private struct ScaledRasterKey: Hashable {
+        let content: RasterKey
+        let scale: Double
+    }
+    private var rasterCache: [ScaledRasterKey: CachedRaster] = [:]
     /// The surface's device the cache's textures are from.
     private var deviceGeneration = 0
     private let rasterBudget = 512
     private var frameNumber = 0
 
-    #if canImport(SwiftMap)
+    #if !ISOMER_DIRECT_METAL && canImport(SwiftMap)
     // One SwiftMap engine + scene per `Map` node (keyed by the node's
     // identity path); tiles ride the services bridge's image machinery.
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
+    #if ISOMER_DIRECT_METAL
+    init(services: HostBridge, surface: MetalRenderSurface) {
+        self.services = services
+        self.surface = surface
+    }
+    #else
     public init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
+
+    #endif
 
     // MARK: - Frame lifecycle
 
@@ -130,11 +156,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         transformStack = []
         clipStack = []
         pendingRects = []
-        pass = surface.beginFrame(
-            clear: GPUColor(red: 0.98, green: 0.98, blue: 0.98),
-            width: width,
-            height: height
-        )
+        pass = surface.openPass(width: width, height: height)
         pass?.setTransform(currentMatrix())
     }
 
@@ -364,7 +386,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let key = RasterKey.path(hasher.finalize())
         flushRects()
         guard let pass else { return }
-        let texture = cachedRaster(key) ?? {
+        func rasterizePath() -> RasterTexture? {
             // The points in device pixels, from the raster's corner.
             let rings = subpaths.map { $0.map { (Double($0.x) - minX) * scale } }
             let ringsY = subpaths.map { $0.map { (Double($0.y) - minY) * scale } }
@@ -396,10 +418,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
                 rgba[i * 4 + 2] = UInt8(min(255, max(0, (b * 255).rounded())))
                 rgba[i * 4 + 3] = UInt8(min(255, max(0, (a * 255).rounded())))
             }
-            let made = surface.device.makeTexture(width: width, height: height, rgba: rgba)
+            guard let made = surface.upload(width: width, height: height, rgba: rgba) else { return nil }
             keepRaster(made, key: key)
             return made
-        }()
+        }
+        guard let texture = cachedRaster(key) ?? rasterizePath() else { return }
         let rect = CGRect(x: minX, y: minY, width: Double(width) / scale, height: Double(height) / scale)
         pass.drawTextured(vertices: quadVertices(rect), texture: texture)
     }
@@ -416,7 +439,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// `recolor`: a template's, the raster's alpha filled with that colour
     /// (the colour part of `key`). `spec`, the host's JSON, is made only
     /// when the raster isn't cached.
-    private func rasterTexture(key: RasterKey, spec: () -> String, recolor: HostColor? = nil) -> GPUTexture? {
+    private func rasterTexture(key: RasterKey, spec: () -> String, recolor: HostColor? = nil) -> RasterTexture? {
         if let cached = cachedRaster(key) {
             return cached
         }
@@ -424,7 +447,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard payload.count > 8 else { return nil }
         let width = Int(payload[0]) | Int(payload[1]) << 8 | Int(payload[2]) << 16 | Int(payload[3]) << 24
         let height = Int(payload[4]) | Int(payload[5]) << 8 | Int(payload[6]) << 16 | Int(payload[7]) << 24
-        guard width > 0, height > 0, payload.count >= 8 + width * height * 4 else { return nil }
+        guard width > 0, height > 0, height <= (payload.count - 8) / 4 / width else { return nil }
         var rgba = Array(payload[8..<(8 + width * height * 4)])
         if let tint = recolor {
             // Premultiplied: each pixel's colour is the tint at its alpha.
@@ -436,14 +459,15 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
                 rgba[i + 3] = UInt8(min(255, (alpha * 255).rounded()))
             }
         }
-        let texture = surface.device.makeTexture(width: width, height: height, rgba: rgba)
+        guard let texture = surface.upload(width: width, height: height, rgba: rgba) else { return nil }
         keepRaster(texture, key: key)
         return texture
     }
 
     /// A cached raster's texture, marked as drawn this frame.
-    private func cachedRaster(_ key: RasterKey) -> GPUTexture? {
-        guard let index = rasterCache.index(forKey: key) else { return nil }
+    private func cachedRaster(_ key: RasterKey) -> RasterTexture? {
+        let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
+        guard let index = rasterCache.index(forKey: scaled) else { return nil }
         rasterCache.values[index].lastUsed = frameNumber
         return rasterCache.values[index].texture
     }
@@ -451,14 +475,14 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// Caches a raster's texture. Beyond the budget, evicts the least
     /// recently drawn down to three quarters of it (so a run of misses
     /// doesn't sort the cache for each), sparing what this frame drew.
-    private func keepRaster(_ texture: GPUTexture, key: RasterKey) {
-        rasterCache[key] = CachedRaster(texture: texture, lastUsed: frameNumber)
+    private func keepRaster(_ texture: RasterTexture, key: RasterKey) {
+        rasterCache[ScaledRasterKey(content: key, scale: surface.displayScale)] = CachedRaster(texture: texture, lastUsed: frameNumber)
         guard rasterCache.count > rasterBudget else { return }
         let stale = rasterCache.filter { $0.value.lastUsed != frameNumber }
             .sorted { $0.value.lastUsed < $1.value.lastUsed }
         for (key, entry) in stale.prefix(rasterCache.count - rasterBudget * 3 / 4) {
             rasterCache.removeValue(forKey: key)
-            surface.device.destroyTexture(entry.texture)
+            surface.discard(entry.texture)
         }
     }
 
@@ -492,6 +516,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         // The tree is drawn: the host's own drawing goes over it.
         flushRects()
         surface.finishDrawing()
+        pass = nil
         services.beginHostViewSync()
     }
     public func syncWebView(id: String, url: String, frame: CGRect) { services.syncWebView(id: id, url: url, frame: frame) }
@@ -520,7 +545,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
             return drawMetalView(token: value, rect: rect)
         }
         #endif
-        #if canImport(SwiftMap)
+        #if !ISOMER_DIRECT_METAL && canImport(SwiftMap)
         guard kind == "map" else { return false }
         drawMap(id: id, cameraCSV: value, params: params, rect: rect)
         return true
@@ -559,7 +584,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
     #endif
 
-    #if canImport(SwiftMap)
+    #if !ISOMER_DIRECT_METAL && canImport(SwiftMap)
     private func drawMap(id: String, cameraCSV: String, params: [String: String], rect: CGRect) {
         guard let pass, rect.width > 1, rect.height > 1 else { return }
         flushRects()
@@ -624,7 +649,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     #endif
 }
 
-#if canImport(SwiftMap)
+#if !ISOMER_DIRECT_METAL && canImport(SwiftMap)
 
 /// The engine-host half of one `Map` node: SwiftMap decides what to fetch
 /// and when to redraw; tiles are fetched and decoded through the services
@@ -775,7 +800,7 @@ private enum RasterKey: Hashable {
 }
 
 private struct CachedRaster {
-    var texture: GPUTexture
+    var texture: RasterTexture
     var lastUsed: Int
 }
 

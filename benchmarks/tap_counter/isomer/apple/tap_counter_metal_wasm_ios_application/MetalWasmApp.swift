@@ -1,6 +1,6 @@
 // The wasm+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios),
 // mostly a curiosity: the SAME shared TapCounter.swift as a wasm reactor,
-// drawn by the self-drawing `MetalRenderer` through swift_gpu's METAL
+// drawn by the self-drawing `MetalRenderer` through native Metal's
 // backend — the iOS analogue of the desktop wasm hosts. The wiring mirrors
 // LinuxWasmHost: the reactor runs on WasmKit under the shared feature
 // runtime (WasmFeatureRuntime over WasmKitRuntime) and emits tree.proto, the
@@ -14,7 +14,8 @@
 import Foundation
 import IsomerWasmHost
 import IsomerWasmKitRuntime
-import SwiftGPU
+import Metal
+import MetalKit
 import UIKit
 public import IsomerSwiftUI
 
@@ -67,29 +68,6 @@ final class MetalWasmCell {
     func sendEvent(id: String, value: String) {
         core?.send(id: id, value: value)
     }
-}
-
-// MARK: - Metal surface adapter
-
-/// Bridges the callback-style `GPUSurfaceView` (a pass per `draw`) to the
-/// `MetalRenderSurface` pull model: the view controller stashes the
-/// frame's pass here before running the render, and `beginFrame` hands it out.
-final class AppleMetalSurface: MetalRenderSurface {
-    let gpuDevice: MetalGPUDevice
-    var displayScale: Double = Double(UIScreen.main.scale)
-    var currentPass: GPURenderPass?
-
-    init(device: MetalGPUDevice) {
-        gpuDevice = device
-    }
-
-    var device: GPUDevice { gpuDevice }
-
-    func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        currentPass
-    }
-
-    func endFrame() {}
 }
 
 // MARK: - Host services (measurement + rasterization on UIKit/CoreGraphics)
@@ -220,8 +198,7 @@ final class MetalServicesHost: HostBridge {
 final class MetalWasmViewController: UIViewController {
     static var shared: MetalWasmViewController?
 
-    private var surfaceView: GPUSurfaceView?
-    private var surface: AppleMetalSurface?
+    private var surfaceView: MetalKitSurfaceView?
     private var renderer: MetalRenderer?
     private var started = false
 
@@ -245,19 +222,16 @@ final class MetalWasmViewController: UIViewController {
         // layer of drawables and stalls the whole cell.
         UIApplication.shared.isIdleTimerDisabled = true
 
-        guard let device = MetalGPUDevice() else { return }
-        let surface = AppleMetalSurface(device: device)
+        guard let surface = MetalKitSurface() else { return }
         let renderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         Renderer.bind(renderer)
-        self.surface = surface
         self.renderer = renderer
 
-        let surfaceView = device.makeSurfaceView()
-        surfaceView.clear = GPUColor(red: 0.98, green: 0.98, blue: 0.98)
+        let surfaceView = MetalKitSurfaceView(surface: surface)
         surfaceView.frame = view.bounds
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        surfaceView.onDraw = { [weak self] pass, width, height in
-            self?.drawFrame(pass: pass, width: width, height: height)
+        surfaceView.onDraw = { [weak self] in
+            self?.drawFrame()
         }
         view.addSubview(surfaceView)
         self.surfaceView = surfaceView
@@ -315,11 +289,11 @@ final class MetalWasmViewController: UIViewController {
     }
 
     func scheduleRender() {
-        surfaceView?.setNeedsRender()
+        surfaceView?.setNeedsDisplay()
     }
 
-    private func drawFrame(pass: GPURenderPass, width: Double, height: Double) {
-        guard let cell = MetalWasmCell.shared, let surface, let renderer else { return }
+    private func drawFrame() {
+        guard let cell = MetalWasmCell.shared, let renderer else { return }
         if !cell.pendingBytes.isEmpty {
             let queued = cell.pendingBytes
             cell.pendingBytes = []
@@ -328,11 +302,7 @@ final class MetalWasmViewController: UIViewController {
             }
         }
         guard let tree = cell.latestTree else { return }
-        surface.currentPass = pass
-        renderer.beginFrame(width: width, height: height)
         renderer.render(tree: tree)
-        renderer.endFrame()
-        surface.currentPass = nil
     }
 
     // MARK: Touch → runtime (hit-tests the drawn tree's tap regions)

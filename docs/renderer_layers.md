@@ -42,8 +42,12 @@ the view's current pass. When investigating frame time, measure decoding
 separately from layout and GPU submission.
 
 `MetalRenderSurface` connects the renderer to the host's frame lifecycle.
-Its device and pass still come from SwiftGPU during the
-[Metal migration](metal_gpu_plan.md). The renderer batches adjacent rounded
+The iOS tree view and Metal tap counters compile the direct Metal binding.
+[MetalTreeSurfaceView](../apple/libraries/gpu_tree_view/MetalTreeSurface.swift)
+opens one encoder per drawable, lends it to the drawing walk and then ends
+encoding, presents and commits. The runtime brackets the drawing walk with
+`beginFrame` and `endFrame` once. The cache holds Metal textures directly.
+Other hosts still use SwiftGPU during the [migration](metal_gpu_plan.md). The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content. A device generation change invalidates textures from the old device.
 
