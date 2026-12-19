@@ -4,8 +4,8 @@
 // clash with real SwiftUI: importers use a scoped import
 // (`import class IsomerGPUTreeView.GPUTreeView`) so nothing else leaks.
 //
-// One at a time: the core's `Runtime.shared` is a process singleton, so a
-// second live GPUTreeView would share its layout state.
+// Each view drives its own root. A project presented above another GPU
+// tree must leave the underlying tree's renderer, layout and focus alone.
 
 import Foundation
 import Metal
@@ -29,7 +29,8 @@ public final class GPUTreeView: GPUTreeViewBase {
     private var latestTree: RenderNode?
     private var pendingBytes: [[UInt8]] = []
     private var started = false
-    private let editor = TreeTextInput()
+    private let root = Runtime()
+    private lazy var editor = TreeTextInput(root: root)
 
     public override init(frame: CoreFoundation.CGRect) {
         super.init(frame: frame)
@@ -48,7 +49,7 @@ public final class GPUTreeView: GPUTreeViewBase {
         services.displayScale = { [weak surface] in surface?.displayScale ?? 1 }
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
         let renderer = MetalRenderer(services: services, surface: surface)
-        Renderer.bind(renderer)
+        Runtime.run(in: root) { Renderer.bind(renderer) }
         self.renderer = renderer
         decoder = FlatTreeDecoder { [weak self] id, value in self?.onEvent?(id, value) }
 
@@ -60,7 +61,8 @@ public final class GPUTreeView: GPUTreeViewBase {
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         #endif
         surfaceView.onDraw = { [weak self] in
-            self?.drawFrame()
+            guard let self else { return }
+            Runtime.run(in: self.root) { self.drawFrame() }
         }
         addSubview(surfaceView)
         self.surfaceView = surfaceView
@@ -84,13 +86,14 @@ public final class GPUTreeView: GPUTreeViewBase {
         guard let renderer else { return }
         let width = Double(bounds.width), height = Double(bounds.height)
         guard width > 0, height > 0 else { return }
-        if !started {
-            started = true
-            // The runtime is only the layout/draw walker here; the tree
-            // comes from the feature's patches.
-            Runtime.shared.start(host: renderer, width: width, height: height)
-        } else {
-            Runtime.shared.resize(width: width, height: height)
+        Runtime.run(in: root) {
+            if !started {
+                started = true
+                // The feature supplies the tree. This root lays it out and draws it.
+                root.start(host: renderer, width: width, height: height)
+            } else {
+                root.resize(width: width, height: height)
+            }
         }
         scheduleRender()
     }
@@ -105,7 +108,7 @@ public final class GPUTreeView: GPUTreeViewBase {
     /// The host's appearance: the runtime's palette (window background,
     /// chrome) must match the scheme the feature resolved its colors in.
     public func setColorScheme(dark: Bool) {
-        Runtime.shared.setSystemColorScheme(dark: dark)
+        Runtime.run(in: root) { root.setSystemColorScheme(dark: dark) }
         surfaceView?.clearColor = dark
             ? MTLClearColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1)
             : MTLClearColor(red: 0.98, green: 0.98, blue: 0.98, alpha: 1)
@@ -156,9 +159,9 @@ public final class GPUTreeView: GPUTreeViewBase {
             }
             return nil
         }
-        guard let path = Runtime.shared.focusedFieldPath, let tree = latestTree,
+        guard let path = root.focusedFieldPath, let tree = latestTree,
               let field = findField(tree, path: path) else {
-            Runtime.shared.textInputEnded()
+            Runtime.run(in: root) { root.textInputEnded() }
             return
         }
         editor.begin(in: self, text: text, rect: rect, fontSize: fontSize,
@@ -181,16 +184,18 @@ public final class GPUTreeView: GPUTreeViewBase {
 
     private func forward(_ event: NSEvent, kind: Int) {
         let point = convert(event.locationInWindow, from: nil)
-        Runtime.shared.pointerEvent(kind: kind, x: point.x, y: point.y)
+        Runtime.run(in: root) { root.pointerEvent(kind: kind, x: point.x, y: point.y) }
         scheduleRender()
     }
 
     public override func scrollWheel(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
-        Runtime.shared.wheelEvent(x: point.x, y: point.y,
-                                  deltaX: -event.scrollingDeltaX * unit,
-                                  deltaY: -event.scrollingDeltaY * unit)
+        Runtime.run(in: root) {
+            root.wheelEvent(x: point.x, y: point.y,
+                            deltaX: -event.scrollingDeltaX * unit,
+                            deltaY: -event.scrollingDeltaY * unit)
+        }
         scheduleRender()
     }
     #else
@@ -203,7 +208,7 @@ public final class GPUTreeView: GPUTreeViewBase {
     private func forward(_ touches: Set<UITouch>, kind: Int) {
         guard let touch = touches.first else { return }
         let point = touch.location(in: self)
-        Runtime.shared.pointerEvent(kind: kind, x: Double(point.x), y: Double(point.y))
+        Runtime.run(in: root) { root.pointerEvent(kind: kind, x: Double(point.x), y: Double(point.y)) }
         scheduleRender()
     }
     #endif

@@ -11,6 +11,15 @@ private typealias Field = UITextField
 
 @MainActor
 final class TreeTextInput: NSObject {
+    // Delegate callbacks arrive outside the draw or pointer call that
+    // started editing, potentially while another view is current.
+    private let root: Runtime
+
+    init(root: Runtime) {
+        self.root = root
+        super.init()
+    }
+
     private var field: Field?
     private var path: String?
 
@@ -54,7 +63,7 @@ final class TreeTextInput: NSObject {
     }
 
     func updateFrame() {
-        guard let path, let field = Runtime.shared.textFieldRegions.first(where: { $0.path == path })
+        guard let path, let field = root.textFieldRegions.first(where: { $0.path == path })
         else { return }
         place(in: field.rect)
     }
@@ -81,16 +90,16 @@ final class TreeTextInput: NSObject {
     private func lostFocus(_ input: Field) {
         guard input === field else { return }
         end()
-        Runtime.shared.textInputEnded()
+        Runtime.run(in: root) { root.textInputEnded() }
     }
 
     #if !os(macOS)
     @objc private func changed(_ input: UITextField) {
-        if input === field { Runtime.shared.textChanged(input.text ?? "") }
+        if input === field { Runtime.run(in: root) { root.textChanged(input.text ?? "") } }
     }
 
     @objc private func submitted(_ input: UITextField) {
-        if input === field { Runtime.shared.textSubmitted() }
+        if input === field { Runtime.run(in: root) { root.textSubmitted() } }
     }
 
     @objc private func ended(_ input: UITextField) { lostFocus(input) }
@@ -101,7 +110,7 @@ final class TreeTextInput: NSObject {
 extension TreeTextInput: NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
         guard let input = notification.object as? NSTextField, input === field else { return }
-        Runtime.shared.textChanged(input.stringValue)
+        Runtime.run(in: root) { root.textChanged(input.stringValue) }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
