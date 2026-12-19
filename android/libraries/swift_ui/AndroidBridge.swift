@@ -564,7 +564,7 @@ package func nativeTextChanged(text: String) -> Bool {
 
 @ExportedFunction
 package func nativeTextSubmitted() -> Bool {
-    Runtime.shared.textSubmitted()
+    Runtime.shared.textSubmitted(endEditing: true)
     return AndroidHostState.shared.renderScheduled
 }
 

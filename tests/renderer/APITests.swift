@@ -138,11 +138,12 @@ func checkDrawnInput(_ mock: MockRenderer) {
     host.onInput = { secure, multiline, mono in
         observed.append("\(secure)/\(multiline)/\(mono)")
     }
-    var submissions = 0
+    var events: [String] = []
+    host.onEndInput = { events.append("end") }
     let runtime = Runtime.shared
     runtime.installRootView {
         VStack(spacing: 0) {
-            SecureField("Key", text: .constant("example")).onSubmit { submissions += 1 }
+            SecureField("Key", text: .constant("example")).onSubmit { events.append("submit") }
             TextEditor(text: .constant("code")).font(.system(size: 13, design: .monospaced))
         }
     }
@@ -157,11 +158,14 @@ func checkDrawnInput(_ mock: MockRenderer) {
     }
     tap(15)
     tap(100)
-    expect(submissions == 0, "moving focus never submits the old field")
+    expect(events == ["end"], "moving focus never submits the old field")
     tap(15)
+    events.removeAll()
     runtime.textSubmitted()
+    expect(events == ["submit"], "desktop Return keeps the editor focused")
+    runtime.textSubmitted(endEditing: true)
     runtime.textSubmitted()
-    expect(submissions == 1, "only the focused field submits, once")
+    expect(events == ["submit", "submit", "end"], "Done submits before ending focus and a stale Return does nothing")
     expect(observed == ["true/false/false", "false/true/true", "true/false/false"],
            "secure and multiline traits follow focus (\(observed))")
 }

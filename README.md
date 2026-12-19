@@ -2153,8 +2153,9 @@ pointer from down).
 Windows and web hosts configure a native editor before assigning its value.
 Custom hosts that display an editor should implement this overload to mask
 secure fields. Its default forwards to the original three-argument method.
-Edits stream back via `Runtime.textChanged(_:)`. A single-line Return ends
-editing and runs the field's submit action. Moving focus only ends editing.
+Edits stream back via `Runtime.textChanged(_:)`. Return submits while the
+field is focused. Android Done and the SDL input host then end editing,
+while the browser and Win32 keep the caret. Moving focus alone never submits.
 An unfocused `TextEditor` draws a clipped preview from the top of its frame.
 
 *Image loading* — the runtime never touches the network: `Image("name")` /

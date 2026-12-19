@@ -2249,12 +2249,15 @@ package final class Runtime {
     }
 
     public func textSubmitted() {
+        textSubmitted(endEditing: false)
+    }
+
+    /// Return keeps the editor on desktop and web. A host whose Done
+    /// action closes the keyboard asks to end this same session afterward.
+    package func textSubmitted(endEditing: Bool) {
         guard let path = focusedFieldPath else { return }
-        // Take the latest action after a patch. End the old session before
-        // the action can move focus to another field.
-        let submit = textFieldRegions.last(where: { $0.path == path })?.submit
-        blurTextInput()
-        submit?()
+        textFieldRegions.last(where: { $0.path == path })?.submit?()
+        if endEditing, focusedFieldPath == path { blurTextInput() }
     }
 
     /// The native input ended on the host side (e.g. it lost focus).
