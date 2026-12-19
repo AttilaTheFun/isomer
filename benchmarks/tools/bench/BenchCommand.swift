@@ -202,6 +202,13 @@ struct BenchCommand: ParsableCommand {
                     // An interrupted XCUITest still produces a readable archive.
                     // Validate each side before pooling can hide a short round.
                     if app == .tapCounter && [a, b].contains(where: { $0 == .metalRenderer || $0 == .directMetal }) {
+                        guard let viewport = sample.counterViewport, viewport.count == 3,
+                              viewport.allSatisfy({ $0.isFinite && $0 > 0 }) else {
+                            throw ValidationError("\(zip) lacks matching initial and final captures for \(bench.subject.bundleID)")
+                        }
+                        if let first = pooled[0].counterViewport, first != viewport {
+                            throw ValidationError("\(zip) changed the counter viewport from \(first) to \(viewport)")
+                        }
                         let counts = [sample.tapLatencyMs, sample.tapWorkMs, sample.tapIdleMsPerS].map { $0?.count ?? 0 }
                         guard sample.startupMs.count == startups, counts.allSatisfy({ $0 == runs }) else {
                             throw ValidationError("\(zip) has \(sample.startupMs.count) launches and \(counts) " +

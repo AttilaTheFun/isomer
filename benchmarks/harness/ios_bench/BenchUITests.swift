@@ -130,15 +130,21 @@ final class BenchUITests: XCTestCase {
         let target = point(app, button.frame)
         // Capture only outside the timed interactions. Keep both fixtures
         // with the run so a missed or stale count is visible in the report.
-        func capture(_ count: Int) {
+        func capture(_ count: Int) -> [Double] {
             let shot = app.screenshot()
             let image = XCTAttachment(screenshot: shot)
             image.name = "\(bundle)-count-\(count)"
             image.lifetime = .keepAlways
             add(image)
-            report("viewport", [app.frame.width, app.frame.height, shot.image.scale])
+            let frame = app.frame
+            // The screenshot can be decoded as a 1x UIImage even when the
+            // display uses several physical pixels per point.
+            guard let pixels = shot.image.cgImage, frame.width > 0, frame.height > 0 else { return [] }
+            let scale = Double(pixels.width) / Double(frame.width)
+            guard abs(Double(pixels.height) - Double(frame.height) * scale) <= 1 else { return [] }
+            return [Double(frame.width), Double(frame.height), scale]
         }
-        capture(0)
+        let viewport = capture(0)
         for _ in 0..<(warmups + runs) {
             target.tap()
             Thread.sleep(forTimeInterval: settle)
@@ -146,8 +152,10 @@ final class BenchUITests: XCTestCase {
         let expected = warmups + runs
         let samples = results(app, after: expected, of: "tap")
         let completed = samples["count.tap"] as? Int ?? 0
-        capture(completed)
+        let finalViewport = capture(completed)
         if rendererCounter {
+            XCTAssertEqual(viewport.count, 3, "Missing counter screenshot geometry")
+            XCTAssertEqual(finalViewport, viewport, "Counter viewport changed during the run")
             // BenchHost appends work even if no presentation was observed.
             // Dropping warmups from a shorter latency array shifts the sample.
             XCTAssertEqual(completed, expected, "Missing counter reports")
@@ -155,6 +163,11 @@ final class BenchUITests: XCTestCase {
                 let values = samples["tap.\(metric)"] as? [Double] ?? []
                 XCTAssertEqual(values.count, expected, "Incomplete tap.\(metric) before removing warmups")
             }
+        }
+        // Bind the two screenshots to the tested app, even if the result
+        // archive is later renamed for a different comparison round.
+        if finalViewport == viewport {
+            report("viewport.\(bundle)", viewport)
         }
         reportInteraction(samples, "tap")
     }

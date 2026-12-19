@@ -45,7 +45,11 @@ Install the signed app named in each side's instructions before running
 the test archives. Keep each pair's results in a separate directory. When
 importing with `--ios-results`, use the original `--rounds`, `--startups`,
 `--warmups` and `--runs`. The runner checks sample counts for every round
-before pooling them.
+before pooling them. Metal comparisons also check the tested bundle ID
+and require the same viewport and screenshot scale across both captures,
+both apps and every round. The pooled JSON keeps these as `counterViewport`
+(width and height in points, then image scale). Use the matching test runner
+when collecting new samples. Earlier archives lack the bundle-specific record.
 
 The fixture has no time-dependent content. The harness requests English
 and en_US. Keep the build revision, phone model, OS, viewport, scale and
