@@ -1,5 +1,5 @@
 // The "full x wasm" cell of the Apple matrix: the WHOLE shared example app,
-// delivered as a wasm bundle and rendered full-screen with real SwiftUI. Where
+// delivered as a wasm bundle and rendered with SwiftUI or MetalRenderer. Where
 // example_partial_wasm embeds one small FEATURE bundle inside host chrome, this
 // hosts the entire multi-tab `@main App` (//isomer/wasm/example_full_feature)
 // with no native chrome at all — the wasm bundle owns the whole window. It is
@@ -16,29 +16,56 @@ import ApplePlatformServices
 import Foundation
 import SwiftUI
 import IsomerWasmView
+import Metal
 
 
 @main
 struct FullWasmHostApp: App {
     @StateObject private var model: WasmViewModel
+    private static let preference = "dev.isomer.storybook.graphics.nextRenderer"
+    @AppStorage(FullWasmHostApp.preference) private var nextRenderer = "component"
+    private let hasMetal = MTLCreateSystemDefaultDevice() != nil
+    private let useMetal: Bool
 
     init() {
+        let selected = ProcessInfo.processInfo.environment["ISO_STORYBOOK_RENDERER"]
+            ?? UserDefaults.standard.string(forKey: Self.preference)
+        useMetal = hasMetal && selected == "metal"
         registerBridgedViews()
         let model = WasmViewModel()
         _model = StateObject(wrappedValue: model)
     }
 
     var body: some Scene {
-        WindowGroup("Isomer — Full (wasm)") {
+        Window("Isomer — Full (wasm)", id: "storybook") {
             // Full-screen: the wasm app is the entire UI, no host banner.
             WasmView(
                 model: model,
                 provider: AppBundleProvider(resource: "example_full"),
                 ffiModulePrefix: platformServicesFFIPrefix,
-                dependencies: applePlatformDependencies(namespace: "example_full_wasm_macos"))
+                dependencies: applePlatformDependencies(namespace: "example_full_wasm_macos"),
+                renderer: useMetal ? .gpu : .swiftUI)
                 .ignoresSafeArea()
         }
         .defaultSize(width: 960, height: 760)
+
+        Settings {
+            Form {
+                LabeledContent("Running with", value: useMetal ? "MetalRenderer" : "SwiftUI")
+                if hasMetal {
+                    Picker("Next launch", selection: $nextRenderer) {
+                        Text("SwiftUI").tag("component")
+                        Text("MetalRenderer").tag("metal")
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("storybook-renderer")
+                    Text("Quit and reopen Storybook to apply your choice.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding()
+            .frame(width: 400)
+        }
     }
 }
 

@@ -9,8 +9,8 @@ filegroup(
     srcs = ["//shared/metal_renderer:MetalTreeSurface.swift"],
 )
 
-# GPUTreeView: the self-drawing MetalRenderer as a UIView
-# that draws a wasm feature's tree.proto patches — the iOS "GPU" renderer for
+# GPUTreeView: the self-drawing MetalRenderer in a native view
+# that draws a wasm feature's tree.proto patches — the Apple GPU renderer for
 # WasmView, next to the real-SwiftUI IsomerTreeView. Compiles the
 # reimplementation core, so importers must use a scoped import
 # (`import class IsomerGPUTreeView.GPUTreeView`) beside real SwiftUI.
@@ -38,6 +38,7 @@ swift_library(
     module_name = "IsomerGPUTreeView",
     target_compatible_with = select({
         "@platforms//os:ios": [],
+        "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [

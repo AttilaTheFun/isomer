@@ -28,8 +28,8 @@ import class IsomerGPUTreeView.GPUTreeView
 #endif
 
 /// How a WasmView draws the feature's tree: real SwiftUI (`IsomerTreeView`,
-/// the platform's component-system renderer) or the self-drawing SwiftGPU
-/// renderer over Metal (`GPUTreeView`, iOS; falls back to SwiftUI elsewhere).
+/// the platform's component-system renderer) or the MetalRenderer
+/// (`GPUTreeView` on iOS and macOS).
 public enum WasmViewRenderer: Sendable {
     case swiftUI
     case gpu
@@ -235,11 +235,17 @@ public struct WasmView: View {
 #if ISO_GPU_TREE_VIEW
 /// The GPU renderer inside SwiftUI: the model's raw patches feed the
 /// `GPUTreeView`, whose events go back through the model.
-struct GPUTreeHost: UIViewRepresentable {
+#if os(macOS)
+private typealias GPUTreeRepresentable = NSViewRepresentable
+#else
+private typealias GPUTreeRepresentable = UIViewRepresentable
+#endif
+
+private struct GPUTreeHost: GPUTreeRepresentable {
     let model: WasmViewModel
     @Environment(\.colorScheme) private var colorScheme
 
-    func makeUIView(context: Context) -> GPUTreeView {
+    private func makeTree() -> GPUTreeView {
         let view = GPUTreeView(frame: .zero)
         view.onEvent = { [weak model] id, value in model?.send(id: id, value: value) }
         model.onPatch = { [weak view] bytes in view?.apply(patch: bytes) }
@@ -248,6 +254,19 @@ struct GPUTreeHost: UIViewRepresentable {
         return view
     }
 
+    #if os(macOS)
+    func makeNSView(context: Context) -> GPUTreeView { makeTree() }
+
+    func updateNSView(_ view: GPUTreeView, context: Context) {
+        view.setColorScheme(dark: colorScheme == .dark)
+    }
+
+    static func dismantleNSView(_ view: GPUTreeView, coordinator: ()) {
+        view.onEvent = nil
+    }
+    #else
+    func makeUIView(context: Context) -> GPUTreeView { makeTree() }
+
     func updateUIView(_ uiView: GPUTreeView, context: Context) {
         uiView.setColorScheme(dark: colorScheme == .dark)
     }
@@ -255,5 +274,6 @@ struct GPUTreeHost: UIViewRepresentable {
     static func dismantleUIView(_ uiView: GPUTreeView, coordinator: ()) {
         uiView.onEvent = nil
     }
+    #endif
 }
 #endif
