@@ -184,7 +184,7 @@ func linuxTextChanged(_ utf8: UnsafePointer<CChar>?, _ len: Int32) {
 }
 
 func linuxTextSubmit() {
-    Runtime.shared.textSubmitted()
+    Runtime.shared.textSubmitted(endEditing: true)
 }
 
 // MARK: - Native control change callback
