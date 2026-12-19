@@ -48,7 +48,7 @@ object IsomerRuntime {
     /**
      * Boot the Swift runtime under the JetpackComposeRenderer.
      * Idempotent — the first embedding surface wires everything up. The GL
-     * (SwiftGPU-drawn) path boots via `IsomerView` instead, on surface
+     * (drawn) path boots via `IsomerView` instead, on surface
      * creation.
      */
     fun startCompose(activity: Activity, embedded: Boolean = true) {

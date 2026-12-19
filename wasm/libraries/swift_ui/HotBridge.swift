@@ -302,7 +302,7 @@ public func iso_hot_resize(_ width: Double, _ height: Double) {
 
 /// Host configuration channel, callable before `iso_hot_start`. Keys:
 /// `navigation` = `drawn` (the host renders with a self-drawing renderer —
-/// SwiftGPU — and wants pre-expanded drawn chrome instead of `navstack` /
+/// MetalRenderer — and wants pre-expanded drawn chrome instead of `navstack` /
 /// `navsplit` host views) or `semantic` (the default: component-system
 /// hosts map navigation to their platform's own containers); `maps` =
 /// `drawn` (the host draws `map` host views with SwiftMap, so `Map` is the

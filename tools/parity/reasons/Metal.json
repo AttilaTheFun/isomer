@@ -474,7 +474,7 @@
   "additions": "Isomer's Metal declares what Apple's has elsewhere or on macOS only: `CFTimeInterval` (CoreFoundation's), `MTLStorageMode.managed` with `didModifyRange(_:)` and the blit encoder's `synchronize` (macOS's), and `MTLRenderPipelineError`/`MTLLibraryError` as plain Swift errors. `_IsomerSurfaceDrawable` and `_isomerNextDrawable` are the hook IsomerMetalWeb's canvas layer uses, behind `@_spi(Isomer)`.",
   "semantics": {
     "intro": [
-      "Each backend runs the same command stream, and these differ by backend. On WebGPU the GPU's work finishes later, on the page's event loop. On OpenGL ES 3.1 a command buffer's work is done, and its completed handlers have run, by the time `commit()` returns: the backend performs the stream on the GL context's thread and waits for it (`glFinish`). Where an Android device has only OpenGL ES 2, there is no Metal device: `MTLCreateSystemDefaultDevice()` returns nil, and SwiftUI draws through SwiftGPU's OpenGL ES 2 device (docs/metal_gpu_plan.md)."
+      "Each backend runs the same command stream, and these differ by backend. On WebGPU the GPU's work finishes later, on the page's event loop. On OpenGL ES 3.1 a command buffer's work is done, and its completed handlers have run, by the time `commit()` returns: the backend performs the stream on the GL context's thread and waits for it (`glFinish`). Where an Android device has only OpenGL ES 2, there is no system Metal device: `MTLCreateSystemDefaultDevice()` returns nil, and SwiftUI draws through a private renderer-only OpenGL ES 2 device (docs/metal_gpu_plan.md)."
     ],
     "backends": [
       "WebGPU",
@@ -505,7 +505,7 @@
       {
         "title": "Drawables (`nextDrawable()`)",
         "WebGPU": "`CAMetalLayer.nextDrawable()` never waits. It hands out one drawable a surface (a canvas) for each of the page's tasks, and answers nil for another; a drawable used after its task is refused. The browser shows the canvas when the task ends. `allowsNextDrawableTimeout` changes nothing.",
-        "OpenGL ES 3.1": "Never waits either. On Android it hands out one drawable a view each Choreographer frame. A drawable is a texture the size of the surface; presenting it copies it into the window, and the host swaps the window's buffers. On Linux, `CAMetalLayer` has no host and gives no drawables; Linux's window draws through SwiftGPU's `MetalWindowSurface`, one drawable a frame."
+        "OpenGL ES 3.1": "Never waits either. On Android it hands out one drawable a view each Choreographer frame. A drawable is a texture the size of the surface; presenting it copies it into the window, and the host swaps the window's buffers. On Linux, `CAMetalLayer` has no host and gives no drawables; Linux's window draws through `MetalFrameSurface`, one drawable a frame."
       },
       {
         "title": "Replacing a texture's bytes (`replace(region:…)`)",

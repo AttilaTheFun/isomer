@@ -22,7 +22,7 @@ object NativeBridge {
     /**
      * Run `work` on the runtime's thread (the main thread, under either
      * renderer), then render a frame (the GL surface's next one under the
-     * SwiftGPU renderer) —
+     * MetalRenderer) —
      * the delivery shape for any async host completion (e.g. an injected
      * dependency's callback). Generic: no service knowledge lives here.
      */
@@ -308,7 +308,7 @@ object NativeBridge {
 
     const val LINE_HEIGHT = HostServices.LINE_HEIGHT
 
-    // Text measurement + SwiftGPU rasterization moved to HostServices (pure
+    // Text measurement + MetalRenderer rasterization moved to HostServices (pure
     // Kotlin) so the wasm GPU cell — which carries no compiled Swift, hence no
     // SwiftUIBridge — shares them. These forward for existing call sites.
 
@@ -326,7 +326,7 @@ object NativeBridge {
 
     // MARK: Images — the cache lives in HostServices (shared with the
     // interpreter's Swift-free wasm path). These forward for the native GL /
-    // SwiftGPU raster call sites.
+    // MetalRenderer raster call sites.
 
     fun bitmapFor(source: String): Bitmap? = HostServices.bitmapFor(source)
 
