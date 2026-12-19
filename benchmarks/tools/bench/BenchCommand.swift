@@ -140,6 +140,9 @@ struct BenchCommand: ParsableCommand {
         }
         for app in apps {
             let sides = [Subject(app: app, framework: a), Subject(app: app, framework: b)]
+            // Keep both frame histories so we can see whether either app
+            // continues drawing after the counter updates.
+            let traceFrames = (a == .isomer && b == .metalRenderer) || (a == .metalRenderer && b == .isomer)
             let harness = try androidResults == nil ? harnessAPK(builder) : ""
             let benches = sides.map { AndroidBench(adb: Adb(serial: serial), subject: $0, harness: harness) }
             if androidResults == nil {
@@ -156,7 +159,8 @@ struct BenchCommand: ParsableCommand {
                     let measured = if let androidResults {
                         try bench.read(from: androidResults, tag: tag)
                     } else {
-                        try bench.measure(runs: runs, warmups: warmups, startups: startups, scenarios: nil, tag: tag)
+                        try bench.measure(runs: runs, warmups: warmups, startups: startups, scenarios: nil,
+                                          tag: tag, keepFrames: traceFrames)
                     }
                     pooled[index].append(measured)
                 }
