@@ -2539,6 +2539,11 @@ private fun stackDepth(pane: UNode?): Int {
 @Composable
 private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val events = LocalIsoEvents.current
+    val compositeKey = androidx.compose.runtime.currentCompositeKeyHash
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        android.util.Log.d("Isomer", "[nav-transition] split entered $compositeKey")
+        onDispose { android.util.Log.d("Isomer", "[nav-transition] split left $compositeKey") }
+    }
     BoxWithConstraints(m.fillMaxSize()) {
         if (maxWidth < 700.dp) {
             // The compact split: one column at a time. The guest decides
@@ -2554,7 +2559,10 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // Starts where the guest wants it: a selection made before the
             // split first composed (restored, or set at launch) arrives as
             // the tick already seen, so only this shows it.
-            var pane by remember { mutableStateOf(target.coerceIn(0, node.children.size - 1)) }
+            var pane by remember {
+                android.util.Log.d("Isomer", "[nav-transition] split composed: key=${node.attrs.key} hash=${node.hashCode()} parentKeyHash=$compositeKey")
+                mutableStateOf(target.coerceIn(0, node.children.size - 1))
+            }
             val seenTick = remember { arrayOf(tick) }
             fun go(next: Int) {
                 if (next == pane || next < 0 || next >= node.children.size) return
