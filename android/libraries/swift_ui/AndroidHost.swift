@@ -30,7 +30,7 @@ struct AndroidHostBridge: HostBridge {
     var state: AndroidHostState = .shared
     var host: any AndroidHost { androidHost! }
 
-    // Drawing is SwiftGPURenderer's job — it wraps this bridge, draws every
+    // Drawing is MetalRenderer's job — it wraps this bridge, draws every
     // pixel through swift_gpu's GLES backend, and only calls the services half
     // below. The HostBridge drawing methods default to no-ops in the core, so
     // this bridge no longer implements them.

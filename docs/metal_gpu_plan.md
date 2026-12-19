@@ -7,8 +7,8 @@ of Isomer's own (textures, textured quads, rounded rectangles, scissors).
 Its Metal device draws on Apple's Metal and on Isomer's (the web, Linux,
 Android); only Windows' Direct3D 11 device and Android's OpenGL ES 2
 fallback (a device with no 3.1) are devices of its own still.
-`SwiftGPURenderer`, the renderer that draws SwiftUI itself, draws through
-SwiftGPU, and SwiftMap through Metal everywhere but Windows.
+`MetalRenderer`, the renderer that draws SwiftUI itself, draws through
+SwiftGPU. SwiftMap also uses SwiftGPU. See the [graphics guide](graphics_architecture.md) for the current routes.
 
 This plan makes `Metal` the one GPU API and removes SwiftGPU:
 
@@ -98,15 +98,14 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    reactor, whose wasm guest called OpenGL ES 2 through imports and which
    no host has run since 0.38, is removed (its last commit is 14ef9b2), and
    with it `//swift_gpu/android`'s module.
-5. **DirectX, and MetalRenderer.** An HLSL generator and a Direct3D
-   backend, and Windows moves to Metal. Then SwiftGPU's Metal device,
-   `SwiftGPURenderer` and SwiftMap's scene renderer become one
-   `MetalRenderer` over an `MTLDevice` and a drawable (`MTKView` or a
-   `CAMetalLayer` on Apple's platforms, `IsomerMetalLayer` off them), and
-   swift_gpu is deleted. They move together, after Windows, so there is
-   never a second renderer: the renderer hands its device to the map, and
-   Windows (and Android's OpenGL ES 2 fallback) draw through SwiftGPU until
-   then.
+5. **Direct3D and direct Metal rendering.** The shared renderer is now named
+   `MetalRenderer`. It still consumes SwiftGPU device, texture and pass types.
+   Add HLSL generation and a Direct3D backend, then move Windows to Metal.
+   Preserve Android fallback coverage when replacing the GLES 2 device.
+   Move the renderer and map drawing to Metal devices, textures and command
+   encoders. Migrate offscreen snapshots, examples and benchmark hosts too.
+   Remove swift_gpu once the last consumer has moved. The proposed migration
+   puts map drawing behind MapKit while keeping SwiftUI independent of it.
 
 Done beside the phases: a Metal surface for code that isn't SwiftUI
 (QuartzCore's `CAMetalLayer` and `CAMetalDisplayLink` with

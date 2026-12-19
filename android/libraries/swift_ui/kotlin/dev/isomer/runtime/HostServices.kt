@@ -491,7 +491,7 @@ object HostServices {
 
     /** The SwiftGPU renderer's raster callback: spec JSON in,
      * [w u32 LE][h u32 LE][premultiplied RGBA8...] out (Android bitmaps are
-     * premultiplied natively). Kinds mirror SwiftGPURenderer.swift. */
+     * premultiplied natively). Kinds mirror MetalRenderer.swift. */
     fun rasterizeSpec(spec: String): ByteArray {
         val json = org.json.JSONObject(spec)
         val scale = density

@@ -6,7 +6,7 @@ runs it standalone), installs, launches, and streams logcat. All commands below
 also take a real device via plain `adb` (`ANDROID_SERIAL=<serial>`).
 
 Android has **two pluggable renderers** — the Jetpack **Compose** interpreter
-(the platform's component system) and the self-drawing **SwiftGPURenderer**
+(the platform's component system) and the self-drawing **MetalRenderer**
 (OpenGL ES bound at the SwiftGPU level). Compose draws under **both
 runtimes** (compiled Swift `.so`, or a wasm reactor under WasmKit); the GPU
 renderer draws compiled Swift (its wasm cell, `WasmGpuView` over WAMR, went

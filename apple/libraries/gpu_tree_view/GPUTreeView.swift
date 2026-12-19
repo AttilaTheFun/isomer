@@ -2,7 +2,7 @@
 // patches) with the self-drawing SwiftGPU renderer over Metal — the iOS
 // Playground's "Metal" renderer for a run, the alternative to real SwiftUI
 // (`IsomerTreeView`). This module compiles the SwiftUI *reimplementation*
-// core (Runtime / SwiftGPURenderer / the tree decoder), whose type names
+// core (Runtime / MetalRenderer / the tree decoder), whose type names
 // clash with real SwiftUI: importers use a scoped import
 // (`import class IsomerGPUTreeView.GPUTreeView`) so nothing else leaks.
 //
@@ -19,8 +19,8 @@ public final class GPUTreeView: UIView {
     public var onEvent: ((String, String) -> Void)?
 
     private var surfaceView: GPUSurfaceView?
-    private var surface: MetalRendererSurface?
-    private var renderer: SwiftGPURenderer?
+    private var surface: AppleMetalSurface?
+    private var renderer: MetalRenderer?
     private var decoder: FlatTreeDecoder?
     private var latestTree: RenderNode?
     private var pendingBytes: [[UInt8]] = []
@@ -40,8 +40,8 @@ public final class GPUTreeView: UIView {
         guard let device = MetalGPUDevice() else { NSLog("[gpu-tree] no Metal device"); return }
         let services = GPUTreeServicesHost()
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
-        let surface = MetalRendererSurface(device: device)
-        let renderer = SwiftGPURenderer(services: services, surface: surface)
+        let surface = AppleMetalSurface(device: device)
+        let renderer = MetalRenderer(services: services, surface: surface)
         Renderer.bind(renderer)
         self.surface = surface
         self.renderer = renderer
@@ -142,8 +142,8 @@ public final class GPUTreeView: UIView {
 }
 
 /// Bridges the callback-style `GPUSurfaceView` (a pass per `draw`) to the
-/// `SwiftGPURendererSurface` pull model.
-final class MetalRendererSurface: SwiftGPURendererSurface {
+/// `MetalRenderSurface` pull model.
+final class AppleMetalSurface: MetalRenderSurface {
     let gpuDevice: MetalGPUDevice
     var displayScale: Double = Double(UIScreen.main.scale)
     var currentPass: GPURenderPass?

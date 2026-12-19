@@ -7,7 +7,7 @@ load("@isomer//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 
 # The compiled+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios):
 # the shared TapCounter.swift compiled natively against the SwiftUI
-# reimplementation core, drawn by the self-drawing SwiftGPURenderer through
+# reimplementation core, drawn by the self-drawing MetalRenderer through
 # swift_gpu's Metal backend — the iOS analogue of Android's compiled+GPU cell
 # and the compiled twin of tap_counter_metal_wasm_ios_application. One shared
 # bundle id across the iOS cells — install one at a time. Bench mode: launch

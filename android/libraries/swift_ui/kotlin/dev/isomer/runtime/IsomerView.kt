@@ -22,7 +22,7 @@ import android.widget.FrameLayout
  * adoption. It owns the GL surface, renderer, touch routing, the IME-backed
  * text input, and the host-view overlay for app-authored representables.
  * All chrome (bars, lists, scrolling, press feedback) is drawn by the Swift
- * runtime into the GL surface — drawn entirely by the SwiftGPURenderer.
+ * runtime into the GL surface — drawn entirely by the MetalRenderer.
  *
  * Backed by the global runtime: two at once each draw the one app (its one
  * root, at the size the last one laid out) into their own window, on the

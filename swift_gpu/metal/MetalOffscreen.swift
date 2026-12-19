@@ -33,7 +33,7 @@ extension MetalGPUDevice {
 
         let commandBuffer = queue.makeCommandBuffer()!
         let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass)!
-        body(MetalRenderPass(device: self, encoder: encoder, targetWidth: width, targetHeight: height))
+        body(MetalDrawingPass(pipelines: pipelines, encoder: encoder, targetWidth: width, targetHeight: height))
         encoder.endEncoding()
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()

@@ -236,7 +236,7 @@ object NativeBridge {
     var treeSink: ((ByteArray) -> Unit)? = null
 
     /** Run a runtime entry point on the main thread, which owns the Swift
-     * runtime, and render the result (a GL frame under the SwiftGPURenderer). */
+     * runtime, and render the result (a GL frame under the MetalRenderer). */
     /** Runs the queued main-actor jobs and renders only if they changed
      * state: most jobs (a socket read, a sleep ending) change nothing on
      * screen, and a render per job kept a long transcript's main thread

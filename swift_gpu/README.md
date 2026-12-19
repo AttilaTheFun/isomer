@@ -1,24 +1,24 @@
 # SwiftGPU
 
-A friendly, abstracted GPU API for cross-platform Swift — the graphics
-layer of the stack:
+SwiftGPU is the compatibility layer for callers still using `GPUDevice` and
+`GPURenderPass`. New drawing code can use the portable
+[Metal drawing sources](../shared/metal_renderer/MetalDrawing.swift) directly.
+The caller supplies an `MTLDevice` for pipeline creation and an active
+`MTLRenderCommandEncoder` per pass. It owns encoding completion and presentation.
 
-```
-rules_swift  <  swift_ffi  <  swift_gpu  <  swift_map  <  isomer
-```
+The adapter in [MetalGPUDevice.swift](metal/MetalGPUDevice.swift) owns the
+queue, wraps textures for older clients and supplies frames. Both onscreen
+and offscreen frames use the same drawing implementation. The
+[backend pixel checks](../metal/tests/checks/MetalChecks.swift) compile it
+without SwiftGPU. See the [migration plan](../docs/metal_gpu_plan.md).
 
-One `SwiftGPU` module per platform wraps the native graphics API. Every
-direct GPU call in the ecosystem lives here (including the JS WebGPU
-executor); consumers program against `GPUDevice`/`GPURenderPass` and may
-not touch a graphics API themselves.
-
-| Platform | Backend | How |
-| -------- | ------- | --- |
-| iOS / macOS | Metal | direct (MTKView surface + offscreen render-to-bytes) |
-| Android | OpenGL ES 2 | direct C calls via `@_extern(c)` on the host's GL thread |
-| Web (wasm) | WebGPU | commands bridged via swift_ffi to `runtime/swift_gpu_webgpu.js` |
-| Windows | Direct3D 11 | flat C shim (`sgpu_d3d11.cpp`), Swift binds via `@_extern(c)` — see [swift_gpu/windows/](swift_gpu/windows/README.md) |
-| Linux | Metal | the Metal device over Isomer's Metal on OpenGL ES 3.1 ([swift_gpu/gles/](gles/BUILD.bazel)) |
+| Platform | Route |
+| --- | --- |
+| Apple | System Metal |
+| Android | Isomer Metal on GLES 3.1 or the GLES 2 fallback |
+| Web | Isomer Metal on WebGPU |
+| Windows | Direct3D 11 through the SwiftGPU C shim |
+| Linux | Isomer Metal on GLES 3.1 |
 
 ## The API (swift_gpu/core)
 
@@ -30,7 +30,7 @@ not touch a graphics API themselves.
   axis-aligned `setScissor`/`clearScissor`.
 
 Deliberately small: enough for tile scenes (swift_map) and UI draw
-lists (isomer's SwiftGPURenderer), growing by need rather than
+lists (isomer's MetalRenderer), growing by need rather than
 exposing raw pipeline objects.
 
 ## Bringing your own backend
@@ -45,14 +45,14 @@ compiles `//swift_gpu/core:srcs` together with its device into its own
 2. Compile `@isomer//swift_gpu/core:srcs` + your device into a
    `SwiftGPU` module for your platform.
 3. Hand your device to the consumer's renderer surface (isomer's
-   `SwiftGPURenderer` takes the device through its surface — it never
+   `MetalRenderer` takes the device through its surface — it never
    constructs one).
 
 ## Consumers
 
 - **swift_map** renders its map scenes through this API on all three
   platforms (one `MapSceneRenderer`).
-- **isomer**'s `SwiftGPURenderer` is the single low-level UI
+- **isomer**'s `MetalRenderer` is the single low-level UI
   renderer (shapes SDF-drawn; text/gradients/shadows/images rasterized
   by the platform host into textures).
 

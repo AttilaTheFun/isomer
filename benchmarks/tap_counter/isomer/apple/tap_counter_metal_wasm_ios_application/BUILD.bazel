@@ -7,7 +7,7 @@ load("@isomer//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 
 # The wasm+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios),
 # mostly a curiosity: the shared TapCounter.swift as a wasm reactor, drawn by
-# the self-drawing SwiftGPURenderer through swift_gpu's Metal backend (the
+# the self-drawing MetalRenderer through swift_gpu's Metal backend (the
 # iOS analogue of the desktop wasm hosts; WasmKit runs the reactor). ONE
 # module compiles the reimplementation core + renderers + the UIKit host —
 # no real-SwiftUI import, so the core's View/Text/Color names can't clash.
