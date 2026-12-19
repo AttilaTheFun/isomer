@@ -1,3 +1,4 @@
+// MetalRenderer uses SwiftGPU devices during phase 5, including Windows D3D11 and Android GLES 2.
 // The SwiftGPU renderer: ONE self-drawing `TreeRenderer` for every
 // platform, replacing the per-platform WebGPU/OpenGL/Direct2D
 // implementations. It wraps the platform's `HostBridge` (the "services"

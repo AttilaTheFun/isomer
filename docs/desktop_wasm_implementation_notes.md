@@ -35,7 +35,7 @@ Linux wasm app can hot-reload from one server simultaneously.
    event` + an `on_tree(bytes,len)` callback.
 3. The host **decodes `tree.fbs` → `RenderNode`** (new `FlatTreeDecoder`,
    inverse of `FlatTreeEncoder`) and renders it with the already-bound
-   `SwiftGPURenderer` over D3D11 (Windows) / GL (Linux).
+   `MetalRenderer` over D3D11 (Windows) / GL (Linux).
 4. Input: the host's `Runtime` hit-tests the decoded tree; decoded nodes carry
    synthesized `tapAction`/`textSet`/`onChange` closures that call
    `send(id, value)` → `iso_wamr_event` → the reactor re-renders → new `on_tree`.
@@ -44,7 +44,7 @@ Linux wasm app can hot-reload from one server simultaneously.
    handler table instead of a wasm reactor.
 
 The compiled cell is unchanged (the existing `example_full_{opengl,directx}_*`
-app: native Swift → `Runtime.renderFrame` → `SwiftGPURenderer`).
+app: native Swift → `Runtime.renderFrame` → `MetalRenderer`).
 
 ## Blockers (in priority order)
 

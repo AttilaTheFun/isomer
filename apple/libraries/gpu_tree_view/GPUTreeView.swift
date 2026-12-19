@@ -19,7 +19,7 @@ public final class GPUTreeView: UIView {
     public var onEvent: ((String, String) -> Void)?
 
     private var surfaceView: GPUSurfaceView?
-    private var surface: MetalRendererSurface?
+    private var surface: AppleMetalSurface?
     private var renderer: MetalRenderer?
     private var decoder: FlatTreeDecoder?
     private var latestTree: RenderNode?
@@ -40,7 +40,7 @@ public final class GPUTreeView: UIView {
         guard let device = MetalGPUDevice() else { NSLog("[gpu-tree] no Metal device"); return }
         let services = GPUTreeServicesHost()
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
-        let surface = MetalRendererSurface(device: device)
+        let surface = AppleMetalSurface(device: device)
         let renderer = MetalRenderer(services: services, surface: surface)
         Renderer.bind(renderer)
         self.surface = surface
@@ -143,7 +143,7 @@ public final class GPUTreeView: UIView {
 
 /// Bridges the callback-style `GPUSurfaceView` (a pass per `draw`) to the
 /// `MetalRenderSurface` pull model.
-final class MetalRendererSurface: MetalRenderSurface {
+final class AppleMetalSurface: MetalRenderSurface {
     let gpuDevice: MetalGPUDevice
     var displayScale: Double = Double(UIScreen.main.scale)
     var currentPass: GPURenderPass?
