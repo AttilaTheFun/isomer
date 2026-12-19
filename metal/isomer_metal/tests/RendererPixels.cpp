@@ -1,0 +1,173 @@
+// Link and run the actual fxc outputs on D3D11's software device. A shader
+// can compile in isolation even when its stage signature or slots are wrong.
+#define NOMINMAX
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+constexpr UINT size = 32;
+
+void Check(HRESULT hr, const char* operation) {
+  if (FAILED(hr)) {
+    std::fprintf(stderr, "%s failed: HRESULT 0x%08lx\n", operation, static_cast<unsigned long>(hr));
+    std::exit(1);
+  }
+}
+
+std::vector<char> Bytecode(const char* path) {
+  std::ifstream input(path, std::ios::binary);
+  std::vector<char> bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  if (bytes.empty()) {
+    std::fprintf(stderr, "No bytecode at %s\n", path);
+    std::exit(1);
+  }
+  return bytes;
+}
+
+struct Fixture {
+  ComPtr<ID3D11Device> device;
+  ComPtr<ID3D11DeviceContext> context;
+
+  template <size_t N>
+  void Draw(const char* vsPath, const char* psPath, const float (&vertices)[N], UINT stride) {
+    auto v = Bytecode(vsPath);
+    auto p = Bytecode(psPath);
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    Check(device->CreateVertexShader(v.data(), v.size(), nullptr, &vs), vsPath);
+    Check(device->CreatePixelShader(p.data(), p.size(), nullptr, &ps), psPath);
+    context->VSSetShader(vs.Get(), nullptr, 0);
+    context->PSSetShader(ps.Get(), nullptr, 0);
+
+    // The translated vertex shader pulls scalar floats at t0 using SV_VertexID.
+    D3D11_BUFFER_DESC desc = {};
+    desc.ByteWidth = sizeof(vertices);
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    desc.StructureByteStride = sizeof(float);
+    D3D11_SUBRESOURCE_DATA data = {vertices};
+    ComPtr<ID3D11Buffer> buffer;
+    Check(device->CreateBuffer(&desc, &data, &buffer), "vertex buffer");
+    D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
+    view.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    view.Buffer.NumElements = N;
+    ComPtr<ID3D11ShaderResourceView> srv;
+    Check(device->CreateShaderResourceView(buffer.Get(), &view, &srv), "vertex SRV");
+    context->VSSetShaderResources(0, 1, srv.GetAddressOf());
+    context->Draw(static_cast<UINT>(N) / stride, 0);
+  }
+};
+
+bool Pixel(const D3D11_MAPPED_SUBRESOURCE& image, UINT x, UINT y,
+           int r, int g, int b, int a, const char* label, int rgbTolerance = 0) {
+  const auto* bgra = static_cast<const unsigned char*>(image.pData) + y * image.RowPitch + 4 * x;
+  if (std::abs(bgra[2] - r) <= rgbTolerance && std::abs(bgra[1] - g) <= rgbTolerance &&
+      std::abs(bgra[0] - b) <= rgbTolerance && bgra[3] == a) return true;
+  std::fprintf(stderr, "%s (%u,%u): RGBA %d,%d,%d,%d expected %d,%d,%d,%d\n",
+               label, x, y, bgra[2], bgra[1], bgra[0], bgra[3], r, g, b, a);
+  return false;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 7) return 2;
+  Fixture gpu;
+  const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+  Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1,
+                          D3D11_SDK_VERSION, &gpu.device, nullptr, &gpu.context), "WARP device");
+  auto* device = gpu.device.Get();
+  auto* context = gpu.context.Get();
+  D3D11_TEXTURE2D_DESC desc = {};
+  desc.Width = desc.Height = size;
+  desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+  ComPtr<ID3D11Texture2D> target;
+  ComPtr<ID3D11RenderTargetView> rtv;
+  Check(device->CreateTexture2D(&desc, nullptr, &target), "target");
+  Check(device->CreateRenderTargetView(target.Get(), nullptr, &rtv), "target view");
+  context->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
+  const float clear[] = {0, 0, 0, 0};
+  context->ClearRenderTargetView(rtv.Get(), clear);
+  const D3D11_VIEWPORT viewport = {0, 0, size, size, 0, 1};
+  context->RSSetViewports(1, &viewport);
+  context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+  const float transform[] = {2.f / size, 0, 0, 0, 0, -2.f / size, 0, 0,
+                             0, 0, 0, 0, -1, 1, 0, 1};
+  D3D11_BUFFER_DESC cb = {};
+  cb.ByteWidth = sizeof(transform);
+  cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  D3D11_SUBRESOURCE_DATA matrix = {transform};
+  ComPtr<ID3D11Buffer> constants;
+  Check(device->CreateBuffer(&cb, &matrix, &constants), "transform");
+  context->VSSetConstantBuffers(1, 1, constants.GetAddressOf());
+
+  D3D11_TEXTURE2D_DESC source = desc;
+  source.Width = source.Height = 2;
+  source.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  source.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  const unsigned char rgba[] = {0,0,255,255, 255,255,0,255, 255,0,255,255, 0,255,255,255};
+  D3D11_SUBRESOURCE_DATA texels = {rgba, 8, 0};
+  ComPtr<ID3D11Texture2D> texture;
+  ComPtr<ID3D11ShaderResourceView> srv;
+  Check(device->CreateTexture2D(&source, &texels, &texture), "texture");
+  Check(device->CreateShaderResourceView(texture.Get(), nullptr, &srv), "texture SRV");
+  context->PSSetShaderResources(32, 1, srv.GetAddressOf());
+  D3D11_SAMPLER_DESC sampling = {};
+  sampling.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+  sampling.AddressU = sampling.AddressV = sampling.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+  sampling.ComparisonFunc = D3D11_COMPARISON_NEVER;
+  sampling.MaxAnisotropy = 1;
+  ComPtr<ID3D11SamplerState> sampler;
+  Check(device->CreateSamplerState(&sampling, &sampler), "sampler");
+  context->PSSetSamplers(0, 1, sampler.GetAddressOf());
+
+  const float textured[] = {0,0,0,0, 16,0,1,0, 0,16,0,1, 16,0,1,0, 16,16,1,1, 0,16,0,1};
+  const float color[] = {16,0,1,0,0,1, 32,0,1,0,0,1, 16,16,1,0,0,1};
+  // position, local offset, half size, radius, border, straight RGBA.
+  const float rect[] = {
+       0, 16, -8, -8, 8, 8, 6, 0, 0, 1, 0, 1,
+      16, 16,  8, -8, 8, 8, 6, 0, 0, 1, 0, 1,
+       0, 32, -8,  8, 8, 8, 6, 0, 0, 1, 0, 1,
+      16, 16,  8, -8, 8, 8, 6, 0, 0, 1, 0, 1,
+      16, 32,  8,  8, 8, 8, 6, 0, 0, 1, 0, 1,
+       0, 32, -8,  8, 8, 8, 6, 0, 0, 1, 0, 1,
+  };
+  gpu.Draw(argv[1], argv[2], textured, 4);
+  gpu.Draw(argv[3], argv[4], color, 6);
+  gpu.Draw(argv[5], argv[6], rect, 12);
+
+  context->OMSetRenderTargets(0, nullptr, nullptr);
+  desc.Usage = D3D11_USAGE_STAGING;
+  desc.BindFlags = 0;
+  desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+  ComPtr<ID3D11Texture2D> staging;
+  Check(device->CreateTexture2D(&desc, nullptr, &staging), "staging texture");
+  context->CopyResource(staging.Get(), target.Get());
+  D3D11_MAPPED_SUBRESOURCE image = {};
+  Check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &image), "readback");
+  bool ok = Pixel(image, 1, 1, 0, 0, 255, 255, "texture top left");
+  // At x = 7.5 the two top texels mix with a right weight of 7/16.
+  // WARP returned 111 for 255 * 7/16, which rounds to 112. Only the
+  // interpolated RGB channels may differ by one UNORM step.
+  ok &= Pixel(image, 7, 1, 112, 112, 143, 255, "linear sampler", 1);
+  ok &= Pixel(image, 14, 14, 0, 255, 255, 255, "texture bottom right");
+  ok &= Pixel(image, 19, 3, 255, 0, 0, 255, "color triangle");
+  ok &= Pixel(image, 8, 24, 0, 255, 0, 255, "rectangle interior");
+  // No blending: the shader writes green even where its SDF coverage is zero.
+  ok &= Pixel(image, 0, 16, 0, 255, 0, 0, "rounded corner");
+  ok &= Pixel(image, 30, 30, 0, 0, 0, 0, "clear");
+  context->Unmap(staging.Get(), 0);
+  if (ok) std::puts("D3D11 WARP: six translated renderer shaders passed pixel checks");
+  return ok ? 0 : 1;
+}

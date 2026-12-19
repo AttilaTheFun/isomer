@@ -6,10 +6,15 @@ jobs:
     steps:
       - shell: powershell
         run: |
-          ipconfig /all
+          $ErrorActionPreference = 'Continue'
           "HTTPS_PROXY=$env:HTTPS_PROXY"
           "listed (github.com), via the proxy: " + (curl.exe -sS -o NUL -w "%{http_code}" https://github.com)
-          "unlisted (example.com), via the proxy: " + (curl.exe -sS -o NUL -w "%{http_code}" https://example.com)
-          "no proxy at all: " + (curl.exe --noproxy "*" -sS -m 10 -o NUL -w "%{http_code}" https://github.com 2>&1)
-          "DNS of its own: " + ((Resolve-DnsName example.com -ErrorAction SilentlyContinue) -ne $null)
-          netsh winhttp show proxy
+          "unlisted (example.com), via the proxy: " + (curl.exe -sS -o NUL -w "%{http_code}" https://example.com 2>&1)
+          "git: " + (git --version 2>&1)
+          "pwsh: " + (pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()' 2>&1)
+          "bazelisk: " + ((Get-Command bazelisk, bazel -ErrorAction SilentlyContinue | Select-Object -First 1).Source)
+          "swift: " + ((swift --version 2>&1) -join ' ')
+          "SDKROOT: $env:SDKROOT"
+          "VS: " + ((& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products * -latest -property installationVersion) 2>&1)
+          "C: free GB: " + [math]::Round((Get-PSDrive C).Free / 1GB)
+          exit 0
