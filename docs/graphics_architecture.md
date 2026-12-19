@@ -17,15 +17,40 @@ or conformances. Keep provider registration outside these interfaces.
 | CoreLocation | Location requests and authorization | [IsomerCoreLocation](../shared/isomer_core_location/LocationProvider.swift) installs the host provider. |
 | Metal | GPU rendering and compute | [IsomerMetal](../metal/isomer_metal/backend/MetalBackend.swift) supplies the backend off Apple platforms. |
 | SwiftUI | View construction, state, layout and rendering | [IsomerSwiftUI](../shared/isomer_swift_ui/IsomerRuntime.swift) connects the host. The package binds a renderer. |
-| MapKit (proposed migration) | SwiftUI map content and interaction | Use SwiftUI, Metal, CoreGraphics and CoreLocation. Backend selection stays in those dependencies. |
+| [MapKit](mapkit.md) | Region values, camera state and SwiftUI maps | The SwiftUI overlay sends a map node to the bound renderer. MapKit has no provider registry. |
 
-The current map API is still [IsomerMapKit](../shared/isomer_map_kit/Map.swift)
-with a [separate Apple implementation](../apple/libraries/isomer_map_kit/Map.swift).
-Its camera and annotation initializer differs from Apple's generic
-[Map](https://developer.apple.com/documentation/mapkit/map). The proposed migration moves
-callers to verified MapKit signatures before retiring IsomerMapKit and SwiftMap.
-Keep tile selection, projection, camera math and texture caching internal.
-MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
+Apple apps use the SDK. Elsewhere, [MapKit](../frameworks/map_kit/base/Region.swift)
+defines regions and spans over CoreLocation. The `_MapKit_SwiftUI` overlay
+adds [camera values](../frameworks/map_kit/overlay/Camera.swift) and
+[Map](../frameworks/map_kit/overlay/Map.swift). SwiftUI can build without
+MapKit. For a bound camera, follow `Map(position:)` through
+[Viewport.swift](../frameworks/map_kit/overlay/Viewport.swift) to the
+renderer’s map node. The host needs a map engine to display tiles.
+
+The [legacy IsomerMapKit view](../shared/isomer_map_kit/Map.swift) and its
+[Apple implementation](../apple/libraries/isomer_map_kit/Map.swift) still
+serve zoom-based cameras and annotations. Retiring these and SwiftMap
+depends on covering their remaining callers and reviewing the migration.
+
+## How MetalRenderer draws text
+
+[Layout.swift](../shared/swift_ui_core/Layout.swift) asks the host to
+measure text in points. For drawing, [MetalRenderer](../shared/renderers/MetalRenderer.swift)
+looks up a texture for the string, font size, weight, wrap width, color
+and display scale. A cache hit can reuse the texture at a different position.
+Changing the string, as the tap counter does, can require a fresh raster.
+
+On a miss, [HostBridge.rasterize](../shared/isomer_swift_ui/HostBridge.swift)
+returns the pixel width and height followed by premultiplied RGBA8 pixels.
+The renderer uploads the result and draws a textured quad at its natural
+size in points, clipping overflow. The [textured pipeline](../shared/metal_renderer/MetalDrawing.swift)
+uses a source RGB blend factor of one because the pixel colors already
+include alpha. A device generation change clears the texture cache.
+
+For a wrapping mismatch, compare the font and width used by the host for
+measurement and rasterization. For blurry text, compare the raster’s pixel
+size with the display scale. When profiling, separate layout, host raster
+time and texture upload from GPU drawing.
 
 ## Where a pixel comes from
 
