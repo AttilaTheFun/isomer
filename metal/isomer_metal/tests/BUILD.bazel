@@ -9,7 +9,7 @@ load("//tools/platforms:transition.bzl", "transition_binary")
 swift_binary(
     name = "translator_check",
     package_name = "isomer",
-    srcs = ["TranslatorCheck.swift"],
+    srcs = ["TranslatorCheck.swift", "RendererHLSLGolden.swift"],
     # The parser recurses: more than wasm-ld's default stack.
     linkopts = select({
         "@platforms//cpu:wasm32": [
@@ -49,4 +49,32 @@ swift_test(
     name = "command_reader_test",
     srcs = ["CommandReaderTests.swift"],
     deps = ["//metal/isomer_metal"],
+)
+
+# Compile the emitted source with the same Shader Model 5 compiler that
+# supplies Direct3D 11 bytecode. The Windows SDK is installed on the runner.
+_RENDER_SHADERS = ["tex_vs", "tex_fs", "color_vs", "color_fs", "rect_vs", "rect_fs"]
+
+[
+    genrule(
+        name = "compile_" + shader,
+        outs = [shader + ".hlsl", shader + ".cso"],
+        cmd_bat = (
+            # cmd /S /C strips the outer quotes when the command starts with one.
+            'call "$(location :translator_check)" --emit-hlsl {name} > "$(@D)\\{name}.hlsl" && ' +
+            '"%ISOMER_FXC%" /nologo /T {profile} /E main /Fo "$(@D)\\{name}.cso" "$(@D)\\{name}.hlsl"'
+        ).format(name = shader, profile = "vs_5_0" if shader.endswith("_vs") else "ps_5_0"),
+        tags = ["manual", "no-remote"],
+        target_compatible_with = ["@platforms//os:windows"],
+        tools = [":translator_check"],
+    )
+    for shader in _RENDER_SHADERS
+]
+
+filegroup(
+    name = "renderer_sm5",
+    srcs = [":compile_" + shader for shader in _RENDER_SHADERS],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//visibility:public"],
 )
