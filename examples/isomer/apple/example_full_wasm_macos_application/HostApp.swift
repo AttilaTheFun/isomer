@@ -45,7 +45,7 @@ struct FullWasmHostApp: App {
                 ffiModulePrefix: platformServicesFFIPrefix,
                 dependencies: applePlatformDependencies(namespace: "example_full_wasm_macos"),
                 renderer: useMetal ? .gpu : .swiftUI)
-                .ignoresSafeArea()
+                .ignoresSafeArea(edges: useMetal ? .bottom : .all)
         }
         .defaultSize(width: 960, height: 760)
 
