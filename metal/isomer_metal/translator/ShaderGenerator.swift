@@ -18,6 +18,8 @@ public enum ShaderLanguage: String, Hashable, Sendable {
     case wgsl
     /// OpenGL ES 3.10's (`#version 310 es`).
     case glsl
+    /// Direct3D 11 render shaders.
+    case hlsl
 }
 
 final class ShaderGenerator {
@@ -143,6 +145,7 @@ final class ShaderGenerator {
     // MARK: Module
 
     func generate() throws -> TranslatedEntryPoint {
+        if language == .hlsl { return try generateHLSL() }
         if language == .glsl { return try generateGLSL() }
         let entryCode = try emitEntry()
         var lines: [String] = []
