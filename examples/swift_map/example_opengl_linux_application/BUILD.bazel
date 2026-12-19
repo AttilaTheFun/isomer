@@ -33,6 +33,7 @@ swift_binary(
     module_name = "ExampleApplication",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        "@isomer//shared/metal_renderer:drawing",
         ":host",
         "@isomer//swift_map/linux/libraries/swift_map",
         "@isomer//swift_map/shared/stb_decode",

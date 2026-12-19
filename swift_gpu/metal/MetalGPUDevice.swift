@@ -1,5 +1,6 @@
 // Transitional SwiftGPU adapter. The shared drawing code takes only Metal types.
 import Metal
+package import IsomerMetalDrawing
 
 final class MetalTexture: GPUTexture {
     let native: any MTLTexture
@@ -108,7 +109,7 @@ public final class MetalGPUDevice: GPUDevice {
 }
 
 extension MetalDrawingPass: GPURenderPass {
-    func drawTextured(vertices: [Float], texture: GPUTexture) {
+    package func drawTextured(vertices: [Float], texture: GPUTexture) {
         guard let texture = texture as? MetalTexture else { return }
         drawTextured(vertices: vertices, texture: texture.native)
     }

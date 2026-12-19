@@ -39,13 +39,15 @@ swift_library(
     package_name = "isomer",
     srcs = [
         "//shared/renderers:MetalRenderer.swift",
-        "//shared/metal_renderer:canvas",
+        "//shared/metal_renderer:scene",
         "CanvasRenderer.swift",
     ],
     copts = _WASM_COPTS + ["-DISOMER_GPU_RENDERER_MODULE", "-DISOMER_DIRECT_METAL"] + LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:wasi"],
     deps = [
+        "//shared/metal_renderer:drawing",
+        "//wasm/libraries/metal_canvas",
         ":core",
         "//shared/isomer_swift_ui",
         "//metal/metal",

@@ -1,3 +1,4 @@
+import IsomerMetalDrawing
 // Isomer's Metal end to end, on whichever backend the platform connected:
 // a compute kernel whose results come back to the CPU, an offscreen render
 // read back pixel by pixel, a texture written with replace(region:) and

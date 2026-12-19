@@ -2,6 +2,9 @@
 // The UI renderer imports the engine only when the host selects it.
 #if !ISOMER_GPU_RENDERER_MODULE || canImport(SwiftMap)
 import Metal
+#if !ISOMER_MAP_DISTRIBUTION
+import IsomerMetalDrawing
+#endif
 #if ISOMER_GPU_RENDERER_MODULE
 import SwiftMap
 #endif

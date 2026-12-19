@@ -37,6 +37,8 @@ swift_library(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        "//shared/metal_renderer:geometry",
+        "//shared/metal_renderer:drawing",
         "//metal/gles",
         "//metal/isomer_metal",
         "//metal/metal",

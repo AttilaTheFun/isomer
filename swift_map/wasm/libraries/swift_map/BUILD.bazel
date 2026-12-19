@@ -12,11 +12,13 @@ swift_library(
     srcs = [
         "WebBridge.swift",
         "//swift_map/swift_map/core:srcs",
-        "//shared/metal_renderer:canvas",
+        "//shared/metal_renderer:scene",
     ],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "SwiftMap",
     deps = [
+        "//shared/metal_renderer:drawing",
+        "//wasm/libraries/metal_canvas",
         "//swift_ffi/swift_ffi",
         "//metal/metal",
         "//metal/quartz_core",

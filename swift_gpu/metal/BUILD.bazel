@@ -6,6 +6,5 @@ filegroup(
     name = "srcs",
     srcs = [
         "MetalGPUDevice.swift",
-        "//shared/metal_renderer:drawing",
     ],
 )

@@ -17,7 +17,7 @@ without SwiftGPU. See the [migration plan](../docs/metal_gpu_plan.md).
 | --- | --- |
 | Apple | Migrated to the shared [MetalKit surface](../shared/metal_renderer/MetalTreeSurface.swift) |
 | Android | Isomer Metal on GLES 3.1 or the GLES 2 fallback |
-| Web | Migrated to [direct Metal](../shared/metal_renderer/MetalCanvas.swift) |
+| Web | Migrated to [direct Metal](../wasm/libraries/metal_canvas/MetalCanvas.swift) |
 | Windows | Direct3D 11 through the SwiftGPU C shim |
 | Linux | UI and maps use [direct Metal](../shared/metal_renderer/MetalWindow.swift). The headless GLES checks use the same drawing pipelines directly. |
 

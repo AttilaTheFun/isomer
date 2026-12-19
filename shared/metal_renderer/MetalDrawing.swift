@@ -1,15 +1,18 @@
 // Drawing shared by UI and map surfaces. The caller owns the command buffer,
 // opens the encoder and decides when to present. All resources use its device.
-import Metal
+package import Metal
+#if !ISOMER_MAP_DISTRIBUTION
+import IsomerRectangleGeometry
+#endif
 
-final class MetalDrawingPipelines {
-    let device: any MTLDevice
+package final class MetalDrawingPipelines {
+    package let device: any MTLDevice
     let texturedPipeline: any MTLRenderPipelineState
     let colorPipeline: any MTLRenderPipelineState
     let rectPipeline: any MTLRenderPipelineState
     let sampler: any MTLSamplerState
 
-    init?(device metalDevice: any MTLDevice) {
+    package init?(device metalDevice: any MTLDevice) {
         guard let library = try? metalDevice.makeLibrary(source: metalDrawingShaders, options: nil) else {
             return nil
         }
@@ -65,7 +68,7 @@ final class MetalDrawingPipelines {
         sampler = samplerState
     }
 
-    func makeRGBA8Texture(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)? {
+    package func makeRGBA8Texture(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)? {
         guard width > 0, height > 0, width <= Int.max / 4,
               height <= rgba.count / (width * 4) else { return nil }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -87,7 +90,7 @@ final class MetalDrawingPipelines {
     }
 }
 
-final class MetalDrawingPass {
+package final class MetalDrawingPass {
     private let pipelines: MetalDrawingPipelines
     private let encoder: any MTLRenderCommandEncoder
     private let targetWidth: Int
@@ -96,18 +99,18 @@ final class MetalDrawingPass {
         1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
     ]
 
-    init(pipelines: MetalDrawingPipelines, encoder: any MTLRenderCommandEncoder, targetWidth: Int, targetHeight: Int) {
+    package init(pipelines: MetalDrawingPipelines, encoder: any MTLRenderCommandEncoder, targetWidth: Int, targetHeight: Int) {
         self.pipelines = pipelines
         self.encoder = encoder
         self.targetWidth = targetWidth
         self.targetHeight = targetHeight
     }
 
-    func setTransform(_ matrix: [Double]) {
+    package func setTransform(_ matrix: [Double]) {
         transform = matrix.map { Float($0) }
     }
 
-    func drawTextured(vertices: [Float], texture: any MTLTexture) {
+    package func drawTextured(vertices: [Float], texture: any MTLTexture) {
         guard vertices.count >= 12 else { return }
         encoder.setRenderPipelineState(pipelines.texturedPipeline)
         setVertexData(vertices)
@@ -116,14 +119,14 @@ final class MetalDrawingPass {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 4)
     }
 
-    func drawColor(vertices: [Float]) {
+    package func drawColor(vertices: [Float]) {
         guard vertices.count >= 18 else { return }
         encoder.setRenderPipelineState(pipelines.colorPipeline)
         setVertexData(vertices)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 6)
     }
 
-    func drawRects(instances: [Float]) {
+    package func drawRects(instances: [Float]) {
         let vertices = expandRectInstances(instances)
         guard !vertices.isEmpty else { return }
         encoder.setRenderPipelineState(pipelines.rectPipeline)
@@ -131,7 +134,7 @@ final class MetalDrawingPass {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 12)
     }
 
-    func setScissor(x: Int, y: Int, width: Int, height: Int) {
+    package func setScissor(x: Int, y: Int, width: Int, height: Int) {
         // Metal validates the scissor against the attachment bounds.
         let clampedX = max(0, min(x, targetWidth))
         let clampedY = max(0, min(y, targetHeight))
@@ -140,7 +143,7 @@ final class MetalDrawingPass {
         encoder.setScissorRect(MTLScissorRect(x: clampedX, y: clampedY, width: clampedW, height: clampedH))
     }
 
-    func clearScissor() {
+    package func clearScissor() {
         encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
     }
 
@@ -162,7 +165,7 @@ final class MetalDrawingPass {
 
 // The binding owns presentation. MetalKit lends an already open pass,
 // while canvas and window hosts acquire their drawable on demand.
-protocol MetalRenderSurface: AnyObject {
+package protocol MetalRenderSurface: AnyObject {
     var pipelines: MetalDrawingPipelines { get }
     var canDraw: Bool { get }
     var deviceGeneration: Int { get }

@@ -1,3 +1,5 @@
+import IsomerMetalCanvas
+import IsomerMetalDrawing
 package import IsomerSwiftUI
 
 extension MetalRenderer {
