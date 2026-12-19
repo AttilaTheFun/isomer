@@ -1,11 +1,16 @@
-import CoreLocation
-import MapKit
 #if canImport(Darwin)
+import MapKit
 import SwiftUI
 #else
 import _MapKit_SwiftUI
 #endif
 import Testing
+
+@Test func mapKitExposesCoreLocationCoordinates() {
+    let region = regionFromMapKitImport()
+    #expect(region.center.latitude == 37.8)
+    #expect(region.center.longitude == -122.43)
+}
 
 @available(iOS 17, macOS 14, tvOS 17, watchOS 10, *)
 @Test func cameraPositionKeepsItsFraming() throws {

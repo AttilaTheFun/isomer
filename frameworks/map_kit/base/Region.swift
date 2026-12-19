@@ -1,6 +1,6 @@
 // Camera requests retain their geographic units until the view knows its
 // viewport. Tile zoom and projection belong to the renderer.
-public import CoreLocation
+@_exported public import CoreLocation
 
 public struct MKCoordinateSpan: Sendable {
     public var latitudeDelta: CLLocationDegrees

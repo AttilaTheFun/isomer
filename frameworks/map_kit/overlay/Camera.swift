@@ -1,5 +1,4 @@
-public import CoreLocation
-public import MapKit
+@_exported public import MapKit
 
 private func sameCenter(_ lhs: CLLocationCoordinate2D, _ rhs: CLLocationCoordinate2D) -> Bool {
     lhs.latitude == rhs.latitude && lhs.longitude == rhs.longitude

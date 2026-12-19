@@ -3,7 +3,8 @@
 Apple clients use the SDK. Off Apple, SwiftPM and Bazel share the same
 `MapKit` and `_MapKit_SwiftUI` targets. Android and wasm toolchains expose
 both modules for compilation. Region and span belong to MapKit. Camera
-values belong to the SwiftUI overlay.
+values belong to the SwiftUI overlay. `import MapKit` also exposes
+CoreLocation coordinates. The overlay re-exports MapKit.
 
 The example below shows the Apple imports. Automatic overlay loading off
 Apple still needs verification. The portable camera test imports the
@@ -15,7 +16,6 @@ fix. Avoid requesting a permission just to display a map. Independent
 coordinate linking is still needed for those Android apps.
 
 ```swift
-import CoreLocation
 import MapKit
 import SwiftUI
 
