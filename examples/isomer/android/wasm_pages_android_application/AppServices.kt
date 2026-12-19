@@ -8,7 +8,7 @@ import dev.isomer.platform.PlatformServicesWasm
 
 object WasmPagesAppServices {
     fun install() {
-        WasmPages.registerShared { context ->
+        WasmPages.registerShared(host = { context ->
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             WasmPageHost(
                 context,
@@ -16,6 +16,6 @@ object WasmPagesAppServices {
                 ffiPrefix = PlatformServicesWasm.FFI_PREFIX,
                 dependencies = PlatformServicesWasm.all(main, "wasm_pages_android", context),
             )
-        }
+        })
     }
 }
