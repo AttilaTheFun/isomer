@@ -112,6 +112,7 @@ struct SnapshotRunner {
             let back = frame()
             guard rest == 0, half > 0, full > half, back == 0,
                   host.strokes.count == 4, let gear = host.strokes.first,
+                  abs(gear.width * 10 - 20) < 0.001,
                   host.strokes.allSatisfy({ $0.points == gear.points && $0.tint == gear.tint }),
                   let left = gear.points.map({ $0.x }).min(), let right = gear.points.map({ $0.x }).max(),
                   let top = gear.points.map({ $0.y }).min(), let bottom = gear.points.map({ $0.y }).max() else {
@@ -142,6 +143,25 @@ struct SnapshotRunner {
         }
         let glyph = "\u{1F4E1}"
         let reference = row(Text(glyph))
+        // Native SwiftUI gearshape frames at 1×. The bar item above pins
+        // the 17 pt medium case exactly. Allow one point at other sizes.
+        let gears: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
+            (13, .small, 13, 13), (13, .medium, 16, 16), (13, .large, 20, 20),
+            (17, .small, 17, 17), (17, .medium, 20, 20), (17, .large, 27, 27),
+            (24, .small, 24, 24), (24, .medium, 30, 30), (24, .large, 39, 38),
+        ]
+        for (size, scale, width, height) in gears {
+            let actual = row(Image(systemName: "gearshape").font(.system(size: size)).imageScale(scale))
+            // The path's stroke is one tenth of the shorter dimension.
+            guard let plus = actual.textFrames["+"], let label = actual.textFrames["Bluetooth"],
+                  let stroke = actual.strokes.first, actual.strokes.count == 1,
+                  abs(label.minX - plus.maxX - 8 - width) < 1.001,
+                  abs(CGFloat(stroke.width) * 10 - height) < 1.001 else {
+                failures += 1
+                print("FAIL gear frame at \(size) pt, \(scale)")
+                continue
+            }
+        }
         // macOS SwiftUI at 1×, in points. The plus still uses text metrics.
         let cases: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
             (13, .small, 13, 12), (13, .medium, 16, 14), (13, .large, 19, 18),

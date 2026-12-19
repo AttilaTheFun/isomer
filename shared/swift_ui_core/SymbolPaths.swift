@@ -11,7 +11,9 @@ enum DrawnSymbol: String {
         let factors: (CGFloat, CGFloat)
         switch self {
         case .gearshape:
-            let side: CGFloat = scale == "small" ? 0.9 : scale == "large" ? 1.4 : 1.1
+            // The 17 pt toolbar uses a 20 pt medium gear. A 1.20 ratio
+            // rounds to that size and stays within a point at 13 and 24.
+            let side: CGFloat = scale == "small" ? 1 : scale == "large" ? 1.58 : 1.20
             factors = (side, side)
         case .antenna:
             switch scale {
