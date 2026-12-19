@@ -33,7 +33,8 @@
     boot({
       canvas: document.getElementById("canvas"),
       wasmURL: "./app.wasm",
-      rendererName: new URLSearchParams(location.search).get("renderer") || "dom",
+      rendererName: new URLSearchParams(location.search).get("renderer") || undefined,
+      rendererPreferenceKey: "dev.isomer.storybook.graphics.nextRenderer",
       dependencies,
     }).then((result) => {
       // Dev hooks for headless-browser smoke tests, renderer-agnostic (real
