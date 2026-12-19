@@ -23,7 +23,7 @@ Linux; Android's OpenGL ES 2 fallback's GL symbols in swift_gpu/android),
 D3D in windows. In a
 browser the Metal device runs on Isomer's Metal (//metal), whose executor
 (metal/runtime/isomer_metal_webgpu.js) is the only navigator.gpu code.
-Only swift_map and isomer's SwiftGPURenderer may `import SwiftGPU`.
+Only swift_map and isomer's MetalRenderer may `import SwiftGPU`.
 
 ## Hard-won gotchas
 

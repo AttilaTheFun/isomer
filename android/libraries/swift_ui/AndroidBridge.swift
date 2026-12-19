@@ -39,7 +39,7 @@ package struct ImageInfoValue {
     public let height: Double
 }
 
-/// The Kotlin side of the host bridge. Under the SwiftGPURenderer drawing —
+/// The Kotlin side of the host bridge. Under the MetalRenderer drawing —
 /// chrome included — stays in Swift (`nativeRender` returns an empty draw
 /// list); measurement, app-authored representables (`syncHostViews`), and
 /// services call up. Under the JetpackComposeRenderer the serialized tree
@@ -58,7 +58,7 @@ package protocol AndroidHost {
     /// [h u32][premultiplied RGBA8...] out; empty when unavailable).
     func rasterize(spec: String) -> [UInt8]
     /// JetpackComposeRenderer path: render the serialized view tree (the
-    /// tree.proto message) as composables. Unused under the SwiftGPURenderer.
+    /// tree.proto message) as composables. Unused under the MetalRenderer.
     func renderTree(tree: [UInt8])
     /// An encoded picture's bytes for `source` (`IsomerImages`), decoded off
     /// the main thread; empty bytes forget it.
@@ -198,7 +198,7 @@ final class GLESViewSurface {
 /// (`drawing`), on the process's devices. Each IsomerView has its own window
 /// and draws the one app into it; two at once share the devices, the Metal
 /// backend and its resources, each frame copied into its own window.
-final class GLESRendererSurface: SwiftGPURendererSurface {
+final class GLESRendererSurface: MetalRenderSurface {
     static let shared = GLESRendererSurface()
 
     private(set) var views: [Int32: GLESViewSurface] = [:]
@@ -483,7 +483,7 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         // keeps the services half (measurement, raster, IME, host views).
         AndroidGL.shared.check()
         let surface = GLESRendererSurface.shared
-        let gpuRenderer = SwiftGPURenderer(services: AndroidHostBridge(), surface: surface)
+        let gpuRenderer = MetalRenderer(services: AndroidHostBridge(), surface: surface)
         _boundRendererName = "SwiftGPU"
         androidLog("SwiftGPU on \(surface.backendName)")
         Renderer.bind(gpuRenderer)

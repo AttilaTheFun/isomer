@@ -620,23 +620,35 @@ def _without(deps, own):
 
 # CoreLocation and AVFoundation are the Android Swift toolchain's implicit
 # frameworks (@isomer//:implicit_frameworks), so any library imports them
-# with no dependency named; an app links them only when it declares their
-# permission (`location`, `microphone`), as an iOS app declares it in its
-# Info.plist. Each: its module, its target, and what declares it on an app
-# (and on an `isomer_android_library`, whose embedding app's own manifest
-# declares the permission).
+# with no dependency named. An app declares their permission (`location`,
+# `microphone`) as an iOS app declares it in its Info.plist. Each: its
+# module, its target, and what declares it on an app (and on an
+# `isomer_android_library`, whose embedding app's own manifest declares the
+# permission).
+#
+# AVFoundation links only where the microphone is declared. CoreLocation
+# links into every app (`always`): only its manager needs the permission
+# (`gate`, a demangled declaration and those it prefixes, so
+# CLLocationManagerDelegate too). Its values, CLLocationCoordinate2D and
+# CLLocation, need none, so a map shows coordinates without the app
+# declaring a location. Without the permission its manager reports location
+# services as restricted.
 _PERMISSION_FRAMEWORKS = {
     "location": struct(
         module = "CoreLocation",
         target = Label("@isomer//frameworks/core_location"),
         app = 'location = "fine" (or "coarse")',
         library = "location = True",
+        always = True,
+        gate = "CoreLocation.CLLocationManager",
     ),
     "microphone": struct(
         module = "AVFoundation",
         target = Label("@isomer//frameworks/av_foundation"),
         app = "microphone = True",
         library = "microphone = True",
+        always = False,
+        gate = None,
     ),
 }
 
@@ -653,6 +665,8 @@ def _framework_use_check_impl(ctx):
     args.add("--rule", ctx.attr.rule)
     for framework, declared_by in ctx.attr.frameworks.items():
         args.add("--framework", declared_by)
+    for module, declaration in ctx.attr.gates.items():
+        args.add("--gate", "%s=%s" % (module, declaration))
     inputs = []
     for dep in ctx.attr.deps:
         if CcInfo not in dep:
@@ -700,6 +714,9 @@ _framework_use_check = rule(
         # check must stop on, when it passes instead.
         "expect": attr.string_list(),
         "frameworks": attr.label_keyed_string_dict(providers = [CcInfo]),
+        # A framework's module to the declaration whose uses alone count
+        # (CoreLocation to CoreLocation.CLLocationManager).
+        "gates": attr.string_dict(),
         "rule": attr.string(mandatory = True),
         "_checker": attr.label(
             default = Label("@isomer//tools/framework_use_check"),
@@ -710,8 +727,7 @@ _framework_use_check = rule(
     doc = "Fails when `deps` use one of `frameworks` (each `<Module>=<what declares it>`), which the app doesn't declare; links nothing but its stamp.",
 )
 
-# MapKit currently links with CoreLocation. Keep its selection independent
-# so coordinate-only clients can link it once the permission check is split.
+# Camera and region values link without requesting device location.
 _MAP_FRAMEWORKS = [Label("@isomer//frameworks/map_kit:overlay")]
 
 def _permission_frameworks(name, swift_library, bound_libraries, declared, rule, attribute, testonly, expect = []):
@@ -719,12 +735,20 @@ def _permission_frameworks(name, swift_library, bound_libraries, declared, rule,
     `microphone` to whether the app declares them): the declared frameworks,
     and a check that the app's libraries use none of the others (that they
     use exactly `expect`, in a test)."""
-    link = [_PERMISSION_FRAMEWORKS[permission].target for permission in sorted(declared) if declared[permission]]
-    link += _MAP_FRAMEWORKS if declared.get("location") else []
+    link = [
+        framework.target
+        for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())
+        if framework.always or declared.get(permission)
+    ] + _MAP_FRAMEWORKS
     undeclared = {
         framework.target: "%s=%s" % (framework.module, getattr(framework, attribute))
         for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())
         if not declared.get(permission)
+    }
+    gates = {
+        framework.module: framework.gate
+        for permission, framework in sorted(_PERMISSION_FRAMEWORKS.items())
+        if not declared.get(permission) and framework.gate
     }
     if not undeclared:
         return link
@@ -734,6 +758,7 @@ def _permission_frameworks(name, swift_library, bound_libraries, declared, rule,
         rule = rule,
         deps = [swift_library] + bound_libraries,
         frameworks = undeclared,
+        gates = gates,
         expect = expect,
         tags = ["manual"],
         testonly = testonly,
@@ -800,12 +825,13 @@ def isomer_android_library(name, swift_library, extra_kotlin_srcs = [], extra_de
     there.
 
     `location = True` says the embedding app's manifest declares the
-    location permissions, and links Isomer's CoreLocation;
-    `microphone = True` says it declares RECORD_AUDIO, and links Isomer's
-    AVFoundation. Both frameworks are the Android toolchain's implicit
-    frameworks, so the app's libraries import them with no dependency
-    named; without its attribute, a library that uses one stops the build
-    before linking, naming the attribute (docs/hermetic_toolchains.md).
+    location permissions, which CLLocationManager needs (CoreLocation
+    itself links always); `microphone = True` says it declares
+    RECORD_AUDIO, and links Isomer's AVFoundation. Both frameworks are the
+    Android toolchain's implicit frameworks, so the app's libraries import
+    them with no dependency named; without its attribute, a library that
+    uses the manager or AVFoundation stops the build before linking,
+    naming the attribute (docs/hermetic_toolchains.md).
 
     `libcxx` is the C++ runtime the app's library links: `"shared"` (the
     NDK's libc++_shared.so, which `<name>_native` carries), `"static"`, or
@@ -1124,8 +1150,8 @@ def isomer_android_app(
     ACCESS_NETWORK_STATE, for Foundation's URLSession (and libwebrtc, whose
     NetworkMonitor aborts the process from a native thread without the
     latter — a bare SIGABRT in jvm.cc with no Java stack); naming them
-    again is harmless. `location` declares what CoreLocation needs, and
-    links Isomer's CoreLocation: "fine" (ACCESS_FINE_LOCATION, with
+    again is harmless. `location` declares what CLLocationManager needs
+    (CoreLocation itself links into every app): "fine" (ACCESS_FINE_LOCATION, with
     ACCESS_COARSE_LOCATION beside it, so the user may choose an approximate
     location) or "coarse" (ACCESS_COARSE_LOCATION alone, for a
     `desiredAccuracy` of a kilometer or more). `location_background = True`
@@ -1237,7 +1263,7 @@ def isomer_android_app(
 
     Both Android renderers ship in the one APK and are chosen at launch:
     `--es renderer jetpackCompose` (the Compose interpreter) or `openGL` (the
-    self-drawing SwiftGPURenderer). See android/README.md +
+    self-drawing MetalRenderer). See android/README.md +
     docs/renderer_layers.md.
     """
     # What the targets users build and run take; the rest are manual.

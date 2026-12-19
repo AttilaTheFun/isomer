@@ -1,0 +1,13 @@
+# Compile these sources alongside their consumer. The fallback devices use
+# only the rectangle mesh and need no Metal module.
+filegroup(
+    name = "geometry",
+    srcs = ["RectangleVertices.swift"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "drawing",
+    srcs = ["MetalDrawing.swift"],
+    visibility = ["//visibility:public"],
+)

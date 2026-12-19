@@ -6,7 +6,10 @@ package(default_visibility = ["//visibility:public"])
 # canvas surface).
 filegroup(
     name = "srcs",
-    srcs = ["MetalGPUDevice.swift"],
+    srcs = [
+        "MetalGPUDevice.swift",
+        "//shared/metal_renderer:drawing",
+    ],
 )
 
 # Offscreen render-to-bytes (tests, snapshots): where a texture's bytes can be

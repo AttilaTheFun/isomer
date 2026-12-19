@@ -444,3 +444,9 @@ own changes, and this page gathers them.
 - **`wasi_run_browser` serves its page cross-origin isolated** and runs a
   threaded WASI command (a shared memory) on Web Workers; a test that ran
   one under `//tools/wasm/wasi_run` (WasmKit) can move to it.
+
+## From 0.72 to 0.73
+
+- In custom hosts, rename `SwiftGPURenderer` to `MetalRenderer` and
+  `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
+  Renderer selection flags and host entry points are unchanged.

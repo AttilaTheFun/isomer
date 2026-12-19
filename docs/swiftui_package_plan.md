@@ -68,7 +68,7 @@ reactor's no-plugin build is the likeliest to stay its own).
    today), so the Kotlin and JavaScript runtimes follow the bridges' new
    module names.
 4. **Renderers out of SwiftUI** (the GPU renderer: done, #121; the component
-   renderers stay in SwiftUI, the same on every platform). SwiftGPURenderer becomes a module over
+   renderers stay in SwiftUI, the same on every platform). MetalRenderer becomes a module over
    SwiftUI and SwiftGPU's interface, its backend the host's to link; the
    component renderers (React, Compose: their Swift side) and the tree
    renderers likewise, so SwiftUI has no GPU dependency and the headless and

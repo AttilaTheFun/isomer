@@ -184,7 +184,7 @@ extension HostBridge {
         return ProcessInfo.processInfo.environment[String(key.dropFirst(4))]
     }
     // The drawing half. Only a self-drawing renderer (Isomer's
-    // `SwiftGPURenderer`) implements these, over swift_gpu. The service
+    // `MetalRenderer`) implements these, over swift_gpu. The service
     // bridges (Windows, Linux, wasm, Android) are wrapped by it for their
     // services alone and never receive a draw call, so they inherit these
     // no-ops instead of carrying dead stubs.

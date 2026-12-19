@@ -10,10 +10,12 @@ The example below shows the Apple imports. Automatic overlay loading off
 Apple still needs verification. The portable camera test imports the
 overlay explicitly until the cross-import works.
 
-The web SDK links the overlay. Android currently links it with CoreLocation
-in apps that already declare location use. Camera values need no location
-fix. Avoid requesting a permission just to display a map. Independent
-coordinate linking is still needed for those Android apps.
+The web and Android SDKs link the overlay and its MapKit dependency.
+Camera and region values need no Android location permission. Declare
+`location` only when using CoreLocation’s location manager. The
+[places app](../examples/isomer/tests/implicit_frameworks/MapApp.swift)
+uses MapKit regions without a location declaration or a MapKit dependency
+in its build rule.
 
 ```swift
 import MapKit

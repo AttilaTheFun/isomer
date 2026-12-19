@@ -379,15 +379,17 @@ if has android; then
         //isomer/tests/implicit_frameworks:implicit_frameworks_test \
         //isomer/tests/implicit_frameworks:undeclared_frameworks_test \
         //isomer/tests/implicit_frameworks:undeclared_microphone_test \
-        //isomer/tests/implicit_frameworks:frameworks_unused_test
+        //isomer/tests/implicit_frameworks:frameworks_unused_test \
+        //isomer/tests/implicit_frameworks:coordinates_need_no_permission_test \
+        //isomer/tests/implicit_frameworks:places_permissions_test
     results+=($?)
-    # An Android app whose libraries use CoreLocation without declaring
+    # An Android app whose libraries use CLLocationManager without declaring
     # location: the build must stop before linking, naming the attribute.
     location_log="$(bazel build //isomer/tests/implicit_frameworks:location_undeclared_android_application_apk 2>&1)"
-    if printf "%s" "$location_log" | grep -q "uses CoreLocation, which it doesn.t declare. Set .location = "; then
+    if printf "%s" "$location_log" | grep -q "uses CoreLocation.CLLocationManager, which needs a permission it doesn.t declare. Set .location = "; then
         results+=(0)
     else
-        echo "container_build.sh: an app using CoreLocation without location did not stop naming the attribute:" >&2
+        echo "container_build.sh: an app using CLLocationManager without location did not stop naming the attribute:" >&2
         printf "%s\n" "$location_log" | tail -20 >&2
         results+=(1)
     fi

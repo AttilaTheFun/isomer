@@ -6,7 +6,11 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 swift_library(
     name = "checks",
     package_name = "isomer",
-    srcs = ["MetalChecks.swift"],
+    srcs = [
+        "MetalChecks.swift",
+        "//shared/metal_renderer:drawing",
+        "//shared/metal_renderer:geometry",
+    ],
     module_name = "MetalChecks",
     tags = ["manual"],
     visibility = ["//metal:__subpackages__"],
