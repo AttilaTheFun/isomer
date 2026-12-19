@@ -447,6 +447,15 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- **Android has wasm pages over one shared runtime**, as Apple's
+  `WasmPageView` has: the Kotlin `WasmPageHost` and the `WasmPage`
+  composable (docs/side_modules.md, "Pages over one runtime"). A compiled
+  app whose `"wasm:page"` representables used `WasmPages.register()` (a
+  runtime per page) can move to `WasmPages.registerShared(host = …)`. Its
+  pages then share one runtime module, launched once, and the module
+  bundles become side modules over it instead of reactors.
+  `WasmPages.register()` is unchanged.
+
 - In custom hosts, rename `SwiftGPURenderer` to `MetalRenderer` and
   `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
   Renderer selection flags and host entry points are unchanged.

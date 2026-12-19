@@ -145,8 +145,22 @@ An app whose screens are native SwiftUI pages and wasm pages interleaved
 (one navigation stack, a sheet over a page) runs every wasm page over one
 runtime module: `WasmPageHost` (shared/wasm_host) owns the engine, and each
 page is a side module of its own, started as a feature with a root of its
-own (`iso_hot_feature_start`, docs/roadmap.md's "a root per feature"). On
-Apple platforms `WasmPageView` shows one.
+own (`iso_hot_feature_start`, docs/roadmap.md's "a root per feature").
+
+- **On Apple platforms**, `WasmPageView(host:page:)` shows a page, on a
+  `WasmPageHost.apple(runtimeModule:)`.
+- **On Android**, the `WasmPage(host, page)` composable shows one, on a
+  Kotlin `WasmPageHost(context, runtimeModule, ffiPrefix, dependencies)`
+  (android/libraries/wasm_view, from 0.73). It runs the same Swift
+  `WasmPageHost` through the app's engine, interpreted on WasmKit.
+  Foundation's networking joins the dependencies as in `WasmView`. A
+  compiled app draws its `"wasm:page"` representables so with
+  `WasmPages.registerShared(host = { context -> WasmPageHost(…) })`, in
+  place of `WasmPages.register()`, whose pages each launch a runtime of
+  their own. examples/isomer/android/wasm_pages_android_application is the
+  Android counterpart of the iOS pages app. Each page's log line,
+  `[wasm-pages] page N open: …`, says how many launches and modules the
+  host has made.
 
 - **Opening a page** loads its side module, or reuses it when the same
   page (the same bytes) was opened before, and starts it; **closing** it
