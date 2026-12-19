@@ -104,8 +104,8 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    Preserve Android fallback coverage when replacing the GLES 2 device.
    Move the renderer and map drawing to Metal devices, textures and command
    encoders. Migrate offscreen snapshots, examples and benchmark hosts too.
-   Remove swift_gpu once the last consumer has moved. Map drawing belongs
-   behind MapKit so that SwiftUI does not depend on MapKit.
+   Remove swift_gpu once the last consumer has moved. The proposed migration
+   puts map drawing behind MapKit while keeping SwiftUI independent of it.
 
 Done beside the phases: a Metal surface for code that isn't SwiftUI
 (QuartzCore's `CAMetalLayer` and `CAMetalDisplayLink` with

@@ -19,7 +19,7 @@ public final class GPUTreeView: UIView {
     /// Events the drawn tree raises (taps, edits) — forward to the feature.
     public var onEvent: ((String, String) -> Void)?
 
-    private var surfaceView: MetalTreeSurfaceView?
+    private var surfaceView: MetalKitSurfaceView?
     private var renderer: MetalRenderer?
     private var decoder: FlatTreeDecoder?
     private var latestTree: RenderNode?
@@ -37,7 +37,7 @@ public final class GPUTreeView: UIView {
     }
 
     private func setUp() {
-        guard let surface = MetalRenderSurface() else { NSLog("[gpu-tree] no Metal device"); return }
+        guard let surface = MetalKitSurface() else { NSLog("[gpu-tree] no Metal device"); return }
         let services = GPUTreeServicesHost()
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
         let renderer = MetalRenderer(services: services, surface: surface)
@@ -45,7 +45,7 @@ public final class GPUTreeView: UIView {
         self.renderer = renderer
         decoder = FlatTreeDecoder { [weak self] id, value in self?.onEvent?(id, value) }
 
-        let surfaceView = MetalTreeSurfaceView(surface: surface)
+        let surfaceView = MetalKitSurfaceView(surface: surface)
         surfaceView.frame = bounds
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         surfaceView.onDraw = { [weak self] in

@@ -1,5 +1,9 @@
 # Benchmarks
 
+Starting with 0.73, the compiled and wasm iOS Metal tap counters draw
+through MetalKit directly. Earlier measurements include the SwiftGPU
+adapter and a second frame setup. Record a fresh baseline for each cell.
+
 Performance of the shared Isomer app across its delivery modes, and — via a
 purpose-built, behavior-identical **"Tap me" counter** — head-to-head with
 React Native and Valdi. Organized by **platform**; within each platform a table

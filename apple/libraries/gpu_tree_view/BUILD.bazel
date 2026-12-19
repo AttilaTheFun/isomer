@@ -4,6 +4,7 @@ load("//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 package(default_visibility = ["//visibility:public"])
 
 filegroup(
+    # The tap-counter clients live in a separate Bazel module.
     name = "metal_surface",
     srcs = ["MetalTreeSurface.swift"],
 )
