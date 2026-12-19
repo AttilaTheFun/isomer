@@ -8,7 +8,7 @@
 // URLSession threads and are drained on the main thread each loop turn.
 
 import Foundation
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import IsomerMetalWindow
 import SwiftMap
 import WinSDK

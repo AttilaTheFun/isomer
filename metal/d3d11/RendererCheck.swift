@@ -2,7 +2,7 @@
 // native D3D11 calls together on the Windows software device.
 import IsomerMetal
 import IsomerMetalD3D11
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 
 @main

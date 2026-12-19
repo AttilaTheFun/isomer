@@ -1,5 +1,5 @@
 // Same renderer inputs and RGBA expectations on WARP and headless GLES.
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 
 enum RendererPixels {
