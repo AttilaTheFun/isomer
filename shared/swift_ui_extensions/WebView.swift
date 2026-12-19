@@ -141,11 +141,13 @@ public final class WebPage {
 
     /// Loads a request (only its URL travels to the host: its method,
     /// headers and body are the default GET's).
+    @available(iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, *)
     @discardableResult
     public func load(_ request: URLRequest) -> some AsyncSequence<NavigationEvent, any Error> {
         load(request.url)
     }
 
+    @available(iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, *)
     @discardableResult
     public func load(_ url: URL?) -> some AsyncSequence<NavigationEvent, any Error> {
         let events = begin()
@@ -157,6 +159,7 @@ public final class WebPage {
         return events
     }
 
+    @available(iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, *)
     @discardableResult
     public func load(html: String, baseURL: URL = URL(string: "about:blank")!) -> some AsyncSequence<NavigationEvent, any Error> {
         let events = begin()
@@ -166,6 +169,7 @@ public final class WebPage {
 
     /// Goes to an item of `backForwardList`: back or forward through the
     /// history, as many steps as it is from the current one.
+    @available(iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, *)
     @discardableResult
     public func load(_ item: BackForwardList.Item) -> some AsyncSequence<NavigationEvent, any Error> {
         let events = begin()
@@ -184,6 +188,7 @@ public final class WebPage {
         return events
     }
 
+    @available(iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, *)
     @discardableResult
     public func reload(fromOrigin: Bool = false) -> some AsyncSequence<NavigationEvent, any Error> {
         let events = begin()
