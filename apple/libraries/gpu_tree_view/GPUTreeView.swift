@@ -47,6 +47,8 @@ public final class GPUTreeView: GPUTreeViewBase {
         let services = GPUTreeServicesHost()
         services.treeView = self
         services.displayScale = { [weak surface] in surface?.displayScale ?? 1 }
+        // A completion only requests this surface. Its draw callback below
+        // reenters the owning root even without an inherited task context.
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
         let renderer = MetalRenderer(services: services, surface: surface)
         Runtime.run(in: root) { Renderer.bind(renderer) }

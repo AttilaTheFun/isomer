@@ -128,7 +128,9 @@ extension TreeTextInput: UITextFieldDelegate {
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         guard textField === field, textField.markedTextRange == nil else { return true }
         Runtime.run(in: root) { root.textSubmitted() }
-        // The runtime dismisses the editor before dispatching the action.
+        // Return dismisses on iOS. The action may have already replaced
+        // this field, in which case its successor keeps focus.
+        if textField === field { lostFocus(textField) }
         return false
     }
 }
