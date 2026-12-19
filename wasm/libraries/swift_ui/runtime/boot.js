@@ -465,7 +465,8 @@ export async function boot({
   function hideTextOverlay() {
     const input = textOverlay;
     if (!input) return;
-    textOverlay = window.__isoTextOverlay = null;
+    textOverlay = null;
+    if (window.__isoTextOverlay === input) window.__isoTextOverlay = null;
     input.value = "";
     input.remove();
   }
@@ -511,7 +512,10 @@ export async function boot({
       bridge.isoTextEnded();
     });
     document.body.appendChild(input);
-    requestAnimationFrame(() => { if (input === textOverlay) input.focus(); });
+    // A programmatic focus can also start outside a pointer handler.
+    requestAnimationFrame(() => {
+      if (input === textOverlay && document.activeElement !== input) input.focus();
+    });
   }
 
   // Native host views: app-authored representables (`html:<type>`, the
@@ -770,7 +774,11 @@ export async function boot({
     bridge.isoPointerEvent(2, ...localPoint(event));
   });
   canvas.addEventListener("pointerup", (event) => {
+    const previous = textOverlay;
     bridge.isoPointerEvent(1, ...localPoint(event));
+    // Focus after the Swift call returns so blur handlers can reenter the
+    // bridge, but still inside the tap that authorizes a software keyboard.
+    if (textOverlay && textOverlay !== previous) textOverlay.focus();
   });
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
@@ -781,7 +789,7 @@ export async function boot({
     bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
   });
 
-  return { bridge };
+  return { bridge, dismissEditor: hideTextOverlay };
 }
 
 // Incremental adoption (Level 3): mount a Isomer surface inside an
@@ -801,7 +809,7 @@ export async function mountIsomer(container, { wasmURL, bundle, renderer = "webG
   canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none";
   container.appendChild(canvas);
 
-  const result = await boot({
+  const { dismissEditor, ...result } = await boot({
     canvas, wasmURL: bundle ? undefined : (wasmURL || "./app.wasm"),
     bundle, rendererName: renderer, embedded: true, dependencies, wasi, bundleIdentifier, fetch, WebSocket,
   });
@@ -818,6 +826,8 @@ export async function mountIsomer(container, { wasmURL, bundle, renderer = "webG
   }
 
   result.unmount = () => {
+    // The editor lives in document.body, outside the canvas container.
+    dismissEditor?.();
     if (result.disconnect) result.disconnect();
     if (result.container) result.container.remove();
     canvas.remove();

@@ -35,6 +35,11 @@ the headless renderer. Drawing calls return to MetalRenderer through
 `HostBridge`. The wrapped services host handles text measurement, input,
 image loading and native overlays.
 
+On the web, a tap on a drawn field creates an HTML input or textarea.
+The host focuses it before the pointer event returns so a mobile browser
+can open its keyboard. When replacing an embedded bundle, call the mounted
+surface's `unmount()` to clear and remove its editor along with the canvas.
+
 A remote tree has an extra step. For example, Apple's
 [GPUTreeView](../apple/libraries/gpu_tree_view/GPUTreeView.swift) applies
 queued patches with `FlatTreeDecoder` before drawing the latest tree into
