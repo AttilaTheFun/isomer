@@ -2147,11 +2147,15 @@ carry down/move/up so the runtime can disambiguate taps from drag-scrolls
 and slider drags (taps fire on up within a 6 pt slop; sliders capture the
 pointer from down).
 
-*Text input* — `TextField` never fakes a keyboard: on focus the runtime
-calls `beginTextInput`, and the host overlays its native editor (a DOM
-`<input>` on web/Electron, an `EditText` + soft keyboard on Android, nothing
-on Apple). Edits stream back via `Runtime.textChanged(_:)`, Enter triggers
-`textSubmitted`, and focus loss ends the session from either side.
+*Text input* — When a drawn field gains focus, the runtime calls
+`beginTextInput` with secure, multiline and monospaced traits. Android,
+Windows and web hosts configure a native editor before assigning its value.
+Custom hosts that display an editor should implement this overload to mask
+secure fields. Its default forwards to the original three-argument method.
+Edits stream back via `Runtime.textChanged(_:)`. Return submits while the
+field is focused. Android Done and the SDL input host then end editing,
+while the browser and Win32 keep the caret. Moving focus alone never submits.
+An unfocused `TextEditor` draws a clipped preview from the top of its frame.
 
 *Image loading* — the runtime never touches the network: `Image("name")` /
 `AsyncImage(url:)` resolve to an opaque source string and each host loads +
