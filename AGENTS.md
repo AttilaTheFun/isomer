@@ -331,7 +331,7 @@ its own asset.
   platform's *native components* and should feel native to that platform —
   Material on Android, web-idiomatic on the web — even where that differs
   from iOS.
-- **The self-drawing `SwiftGPURenderer`** draws *everything* — chrome
+- **The self-drawing `MetalRenderer`** draws *everything* — chrome
   included — at the GPU layer (WebGPU, OpenGL ES, Metal backends via
   swift_gpu), so every GPU backend looks and feels the same. The only native bridges there are
   app-authored representables and the invisible IME-capture text input.
@@ -546,7 +546,7 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   clash; Isomer's own MapKit, a strict subset of Apple's, is to replace it,
   TODO.md): on Apple the real Metal-rendered map
   (apple/libraries/isomer_map_kit/Map.swift, with a two-way MapCamera binding
-  incl. bearing/tilt); on every SwiftGPURenderer
+  incl. bearing/tilt); on every MetalRenderer
   platform (web/Android/Windows/Linux) the renderer draws real SwiftMap
   tile scenes inline (a "map" hostView node claimed via
   `HostBridge.drawHostView`; the engine's tiles ride the existing
@@ -577,8 +577,8 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   surface) and Isomer's (swift_gpu/wasm adds MetalWebSurface over
   IsomerMetalLayer); GL and D3D calls stay in its android, linux and
   windows backends. isomer's single
-  self-drawing renderer is `SwiftGPURenderer`
-  (shared/swift_ui_core/SwiftGPURenderer.swift — one of only two
+  self-drawing renderer is `MetalRenderer`
+  (shared/renderers/MetalRenderer.swift — one of only two
   `import SwiftGPU` sites outside swift_gpu and swift_map, canImport-guarded): shapes via
   the SDF rect pipeline, text/gradients/shadows/images host-rasterized
   through `HostBridge.rasterize(spec) -> [UInt8]` ([w u32][h u32]
@@ -612,7 +612,7 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   SDL context, swift_gpu/gles; SDL2_ttf / CPU /
   stb rasters; the C renderer keeps its mini GL pipeline solely for the
   drawn control cards + popups) are migrated too — all five
-  reimplementation platforms render through the one SwiftGPURenderer.
+  reimplementation platforms render through the one MetalRenderer.
   Backend pixel checks: swift_gpu's directx_backend_check (Windows) /
   //swift_gpu/gles/tests:gles_swift_gpu_check (Linux, headless EGL with
   EGL_PLATFORM=surfaceless; Mesa's llvmpipe will do).
@@ -1314,7 +1314,7 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
     host view, its own canvas under the DOM renderer (a surface of the
     page's one executor, a frame per animation frame through
     `isoMetalViewFrame`), composited into the frame under the GPU renderer
-    (`SwiftGPURenderer.metalViewFrame`). examples/{shared,web,apple}/
+    (`MetalRenderer.metalViewFrame`). examples/{shared,web,apple}/
     metal_triangle_* is the example.
   - Tests: `//metal/isomer_metal/tests:translator_test` (under WasmKit);
     `tools/metal/validate_wgsl.js` compiles the translator's output with

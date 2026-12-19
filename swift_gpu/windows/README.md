@@ -87,11 +87,11 @@ public final class DirectXGPUDevice: GPUDevice {
 ## After the backend: migrate the consumers
 
 1. `isomer/windows` — replace the Direct2D draw path in
-   `renderer.cpp` with the SwiftGPURenderer flow: WindowsHost implements
+   `renderer.cpp` with the MetalRenderer flow: WindowsHost implements
    `rasterize(spec) -> [UInt8]` (DirectWrite for text, GDI+/WIC or D2D
    *offscreen* for gradients/shadows/images — rasterization is not a GPU
    call, so D2D-to-bitmap here is fine), the bridge wraps the host in
-   `SwiftGPURenderer` for low-level bindings (copy the Android wiring in
+   `MetalRenderer` for low-level bindings (copy the Android wiring in
    `isomer/android/libraries/swift_ui/AndroidBridge.swift`,
    including the surface-size globals and the wantsRender continuation
    gotcha), and the legacy draw-list path is deleted. Only the *draw*

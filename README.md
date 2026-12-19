@@ -62,7 +62,7 @@ subset behaves exactly as Apple ships it. Android, Web, Windows, and Linux run
 the shared SwiftUI **reimplementation** (`shared/swift_ui_core`) and aim to match
 that behavior as closely as each renderer can — native components under the
 component-system renderers (Compose, DOM), everything drawn through
-SwiftGPU under the self-drawing `SwiftGPURenderer`. See
+SwiftGPU under the self-drawing `MetalRenderer`. See
 [docs/renderer_layers.md](docs/renderer_layers.md).
 
 Windows has two ways to run: the **native** target (built on a Windows
@@ -178,7 +178,7 @@ bazel run //isomer/shared/example_application:run_all
 A **full** application is entirely SwiftUI: one `@main App`, with the
 platform entry points generated around it. It runs under a **component-system
 renderer** (native components: real SwiftUI on Apple, Jetpack Compose on
-Android, DOM on web) or the self-drawing **`SwiftGPURenderer`** (everything
+Android, DOM on web) or the self-drawing **`MetalRenderer`** (everything
 drawn at the GPU layer — identical across backends). See
 [docs/renderer_layers.md](docs/renderer_layers.md) and
 [docs/adoption_levels.md](docs/adoption_levels.md).

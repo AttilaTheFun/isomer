@@ -1,5 +1,5 @@
 // Decodes a `tree.proto` message (produced by `FlatTreeEncoder`) back into a
-// `RenderNode` tree so a self-drawing renderer (`SwiftGPURenderer`) can draw a
+// `RenderNode` tree so a self-drawing renderer (`MetalRenderer`) can draw a
 // wasm-delivered UI. The exact inverse of `FlatTreeEncoder`: it reads the same
 // `IsoFlat_Node` accessors Apple's `IsomerTreeView` reads, but rebuilds
 // `RenderNode`s instead of SwiftUI views. Interactive nodes get synthesized

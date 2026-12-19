@@ -2,7 +2,7 @@
 // the SAME shared TapCounter.swift, compiled natively against the SwiftUI
 // *reimplementation* core (this module — named "SwiftUI" so the shared source's
 // `import SwiftUI` resolves here, exactly like the Android/wasm core modules),
-// drawn by the self-drawing `SwiftGPURenderer` through swift_gpu's METAL
+// drawn by the self-drawing `MetalRenderer` through swift_gpu's METAL
 // backend. The iOS analogue of Android's compiled+GPU cell, and the compiled
 // twin of tap_counter_metal_wasm_ios_application (same shell, no WasmKit: the
 // core runs in-process, events and trees never cross a boundary).
@@ -51,7 +51,7 @@ final class MetalCompiledAppDelegate: UIResponder, UIApplicationDelegate {
 
 // MARK: - Metal surface adapter (GPUSurfaceView callback → pull model)
 
-final class MetalRendererSurface: SwiftGPURendererSurface {
+final class MetalRendererSurface: MetalRenderSurface {
     let gpuDevice: MetalGPUDevice
     var displayScale: Double = Double(UIScreen.main.scale)
     var currentPass: GPURenderPass?
@@ -99,7 +99,7 @@ final class MetalServicesHost: HostBridge {
 
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .loading }
 
-    /// Rasterize SwiftGPURenderer specs ([w u32][h u32][premultiplied RGBA8…]).
+    /// Rasterize MetalRenderer specs ([w u32][h u32][premultiplied RGBA8…]).
     func rasterize(_ spec: String) -> [UInt8] {
         guard let data = spec.data(using: .utf8),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -194,10 +194,10 @@ final class MetalServicesHost: HostBridge {
 // MARK: - Tree capture (bench needs the frame's tree; render is pass-through)
 
 final class CapturingRenderer: TreeRenderer {
-    let inner: SwiftGPURenderer
+    let inner: MetalRenderer
     var lastTree: RenderNode?
 
-    init(inner: SwiftGPURenderer) {
+    init(inner: MetalRenderer) {
         self.inner = inner
     }
 
@@ -241,7 +241,7 @@ final class MetalCompiledViewController: UIViewController {
 
         guard let device = MetalGPUDevice() else { return }
         let surface = MetalRendererSurface(device: device)
-        let gpuRenderer = SwiftGPURenderer(services: MetalServicesHost(), surface: surface)
+        let gpuRenderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         let renderer = CapturingRenderer(inner: gpuRenderer)
         Renderer.bind(renderer)
         self.surface = surface

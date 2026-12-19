@@ -117,14 +117,14 @@ one_configuration(
     target_compatible_with = ["@platforms//os:linux"],
 )
 
-# The GPU renderer (SwiftGPURenderer.swift, which draws everything through
+# The GPU renderer (MetalRenderer.swift, which draws everything through
 # swift_gpu's OpenGL backend): a module of its own over the SwiftUI above, which
 # the host plugs in. With a SwiftMap engine (the map engine flag:
 # //shared/BUILD.bazel), `Map` draws real tiles.
 swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
-    srcs = ["//shared/renderers:SwiftGPURenderer.swift"],
+    srcs = ["//shared/renderers:MetalRenderer.swift"],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:linux"],

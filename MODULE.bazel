@@ -388,7 +388,7 @@ bazel_dep(name = "rules_nodejs", version = "6.7.5", dev_dependency = True)
 bazel_dep(name = "protobuf", version = "27.0")
 
 # swift_map (//swift_map/...) backs the SwiftUI `Map` view on Apple (Metal) and
-# on every SwiftGPURenderer platform; the platform SwiftUI modules reference
+# on every MetalRenderer platform; the platform SwiftUI modules reference
 # it behind `//shared:map` (`--config=map`) and every SwiftMap use is
 # `#if canImport(SwiftMap)`-gated, so an application that shows no map links
 # none of it. swift_gpu (//swift_gpu/...) is the GPU abstraction behind the

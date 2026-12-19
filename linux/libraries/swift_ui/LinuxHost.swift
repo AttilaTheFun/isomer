@@ -51,7 +51,7 @@ struct LinuxHostBridge: HostBridge {
         }
     }
 
-    // Drawing is SwiftGPURenderer's job — it wraps this bridge, draws every
+    // Drawing is MetalRenderer's job — it wraps this bridge, draws every
     // pixel through swift_gpu's GL backend, and only calls the services half.
     // The HostBridge drawing methods default to no-ops in the core, so this
     // bridge no longer implements them. (The C renderer keeps its drawQuad
@@ -214,7 +214,7 @@ import SwiftGPU
 /// when the tree is drawn (`finishDrawing`), before the C renderer draws its
 /// controls' cards over it; iso_end_frame (which also evicts stale text
 /// textures) swaps the window's buffers after.
-final class MetalRendererSurface: SwiftGPURendererSurface {
+final class MetalRendererSurface: MetalRenderSurface {
     let window: MetalWindowSurface
     var device: GPUDevice { window.device }
     var displayScale: Double { iso_window_scale() }
@@ -247,7 +247,7 @@ final class MetalRendererSurface: SwiftGPURendererSurface {
 }
 #endif
 
-/// The runtime host: the self-drawing SwiftGPURenderer over Metal on OpenGL
+/// The runtime host: the self-drawing MetalRenderer over Metal on OpenGL
 /// ES, wrapping the services bridge. SwiftGPU is the only self-drawing
 /// renderer; linking swift_gpu (//swift_gpu/gles) for Linux is required.
 package func linuxMakeHost() -> HostBridge {
@@ -256,7 +256,7 @@ package func linuxMakeHost() -> HostBridge {
     #if canImport(SwiftMap)
     Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
     #endif
-    let renderer = SwiftGPURenderer(services: LinuxHostBridge(), surface: MetalRendererSurface())
+    let renderer = MetalRenderer(services: LinuxHostBridge(), surface: MetalRendererSurface())
     Renderer.bind(renderer)
     return renderer
     #else

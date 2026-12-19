@@ -31,7 +31,7 @@ package struct ImageInfoValue {
     public let height: Double
 }
 
-/// The browser side of the host bridge. Under the SwiftGPURenderer drawing
+/// The browser side of the host bridge. Under the MetalRenderer drawing
 /// stays in Swift and this object supplies services (measurement,
 /// rasterization, IME, host views); under the DOMRenderer it receives the
 /// serialized tree through `renderTree`.
@@ -39,7 +39,7 @@ package struct ImageInfoValue {
 package protocol WebHost {
     func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double) -> TextMetrics
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
-    // Drawing is SwiftGPURenderer's job (it draws every pixel through swift_gpu's
+    // Drawing is MetalRenderer's job (it draws every pixel through swift_gpu's
     // WebGPU backend); the host only supplies the services below. The old
     // host-canvas drawing methods were removed with HostDrawnRenderer.
     func syncHostViews(viewsJSON: String)
@@ -56,7 +56,7 @@ package protocol WebHost {
     func platformCommand(key: String, value: String)
     func epochMillis() -> Double
     /// DOMRenderer path: render the serialized view tree (the tree.proto
-    /// protobuf) as React components. Unused under the SwiftGPURenderer.
+    /// protobuf) as React components. Unused under the MetalRenderer.
     func renderTree(tree: [UInt8])
     /// An encoded picture's bytes for `source` (`IsomerImages`): the browser
     /// keeps them as a Blob and draws it by its object URL; empty bytes
@@ -95,7 +95,7 @@ func _application_main(
 /// The SwiftGPU surface for the web: SwiftGPU's Metal device over Isomer's
 /// Metal, drawing into the page's canvas (the page connects Isomer's Metal
 /// executor with `metalHost.connect(bridge)` before `isoStart`).
-final class WebGPURendererSurface: SwiftGPURendererSurface {
+final class WebGPURendererSurface: MetalRenderSurface {
     private lazy var surface: MetalWebSurface = {
         guard let surface = MetalWebSurface() else {
             fatalError("no Metal device: the page connects Isomer's Metal executor before drawing")
@@ -182,7 +182,7 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
         let surface = WebGPURendererSurface()
         surface.displayScale = displayScale
         gpuSurface = surface
-        let gpuRenderer = SwiftGPURenderer(services: WasmHostBridge(), surface: surface)
+        let gpuRenderer = MetalRenderer(services: WasmHostBridge(), surface: surface)
         _boundRendererName = "SwiftGPU"
         Renderer.bind(gpuRenderer)
         #if canImport(SwiftMap)
@@ -217,7 +217,7 @@ package func isoRender() {
 /// positions inside the map's DOM element). The page passes the serialized
 /// map node's fields back verbatim; `id` (the node's host-event id) keys the
 /// engine/tile state across frames, so camera moves reuse the loaded tiles.
-nonisolated(unsafe) var mapSurfaceRenderer: SwiftGPURenderer?
+nonisolated(unsafe) var mapSurfaceRenderer: MetalRenderer?
 #endif
 
 /// Draw one frame of the `Map` host view at `width`×`height` points.
@@ -231,7 +231,7 @@ package func isoMapSurfaceRender(
     if mapSurfaceRenderer == nil {
         let surface = WebGPURendererSurface()
         surface.displayScale = displayScale
-        mapSurfaceRenderer = SwiftGPURenderer(services: WasmHostBridge(), surface: surface)
+        mapSurfaceRenderer = MetalRenderer(services: WasmHostBridge(), surface: surface)
     }
     guard let renderer = mapSurfaceRenderer else { return }
     renderer.beginFrame(width: width, height: height)

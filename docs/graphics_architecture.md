@@ -1,0 +1,72 @@
+# Graphics architecture
+
+Start with the API the application calls. For a SwiftUI frame, follow
+[renderer selection and layout](renderer_layers.md). For a custom Metal
+command buffer, start at [Device.swift](../metal/metal/Device.swift).
+Both paths can reach the same GPU backend.
+
+## Framework boundaries
+
+Apple-named modules expose subsets of Apple's Swift interfaces. Check the
+[interface reports](parity/superset.md) when adding declarations, signatures
+or conformances. Keep provider registration outside these interfaces.
+
+| Framework | Responsibility | Implementation boundary |
+| --- | --- | --- |
+| CoreGraphics | Portable CPU geometry, colors and paths | No GPU or provider required. CPU drawing belongs here as coverage grows. |
+| CoreLocation | Location requests and authorization | [IsomerCoreLocation](../shared/isomer_core_location/LocationProvider.swift) installs the host provider. |
+| Metal | GPU rendering and compute | [IsomerMetal](../metal/isomer_metal/backend/MetalBackend.swift) supplies the backend off Apple platforms. |
+| SwiftUI | View construction, state, layout and rendering | [IsomerSwiftUI](../shared/isomer_swift_ui/IsomerRuntime.swift) connects the host. The package binds a renderer. |
+| MapKit (target) | SwiftUI map content and interaction | Use SwiftUI, Metal, CoreGraphics and CoreLocation. Backend selection stays in those dependencies. |
+
+The current map API is still [IsomerMapKit](../shared/isomer_map_kit/Map.swift)
+with a [separate Apple implementation](../apple/libraries/isomer_map_kit/Map.swift).
+Its camera and annotation initializer differs from Apple's generic
+[Map](https://developer.apple.com/documentation/mapkit/map). Migrate callers
+to verified MapKit signatures before retiring that module and SwiftMap.
+Keep tile selection, projection, camera math and texture caching internal.
+MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
+
+## Where a pixel comes from
+
+* For a curved path inspect [CGPath](../core_graphics/Path.swift), conversion
+  and subdivision in [Shapes.swift](../shared/swift_ui_core/Shapes.swift),
+  then [PathRaster](../shared/renderers/PathRaster.swift). Today the renderer
+  calculates polygon coverage on the CPU and uploads a texture. Rounded
+  rectangles use the signed-distance shader instead. Rounded clipping still
+  uses a rectangular scissor.
+* For a missing tile follow [MapSceneRenderer](../swift_map/swift_map/renderer/MapSceneRenderer.swift).
+  It draws tiles and overlay geometry in map coordinates, then switches to the
+  screen transform for markers. Check the texture cache after context loss.
+* For shader errors start at `makeLibrary(source:options:)` and the
+  [MSL translator](../metal/isomer_metal/translator). For missing writes or
+  stale readbacks inspect [commit()](../metal/metal/CommandBuffer.swift).
+  It joins pending resource operations and encoder commands, submits the
+  stream to the backend and applies readbacks before completion handlers.
+
+## Identify the active device
+
+| Host | Current route |
+| --- | --- |
+| Apple native | SwiftGPU MetalGPUDevice → system Metal |
+| Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
+| Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
+| Linux | MetalGPUDevice → Isomer Metal → GLES 3.1 |
+| Browser | MetalGPUDevice → Isomer Metal → WebGPU executor |
+| Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
+
+The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
+Native Apple Metal already works. Executing a wasm guest's Isomer Metal
+stream on Apple Metal is a separate backend project. Vulkan is prospective.
+
+## Verification entry points
+
+* [Metal checks](../metal/tests/checks/MetalChecks.swift) exercise compute,
+  pixel readback, texture sampling and renderer pipelines on GLES and WebGPU.
+* [Renderer tests](../tests/renderer) exercise the runtime contract.
+  [iOS parity](../tests/parity-ios) provides comparison machinery. Identify
+  which renderer each fixture uses before attributing a difference.
+* [Benchmarks](../benchmarks/README.md) has its own Bazel module. The
+  [iOS tap counter](../benchmarks/tap_counter/isomer/apple) includes compiled
+  and wasm Metal targets. The [runner](../benchmarks/tools/bench/Model.swift)
+  currently identifies subjects by app and framework, without a renderer axis.

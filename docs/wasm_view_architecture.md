@@ -332,7 +332,7 @@ heap) rather than code.
     apps migrated (hot-reload is now a provider mode).
   - *IntegrationMode / SwiftGPU-app-only — DONE* (280b7db).
     `TreeRenderer.supportedModes`; component-system renderers embed OR fill,
-    `SwiftGPURenderer` is `[.app]`. `installRootView` (the
+    `MetalRenderer` is `[.app]`. `installRootView` (the
     `IsomerHostingController` embedded path) sets `.embedded`; `@main App`
     (`installApp`) stays `.app`; `Runtime.start` enforces it.
   - *Swap WasmView DI to the generalized transport — DONE* (8aa9aa6). The DI is

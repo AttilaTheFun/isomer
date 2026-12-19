@@ -1,14 +1,14 @@
 // The wasm+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios),
 // mostly a curiosity: the SAME shared TapCounter.swift as a wasm reactor,
-// drawn by the self-drawing `SwiftGPURenderer` through swift_gpu's METAL
+// drawn by the self-drawing `MetalRenderer` through swift_gpu's METAL
 // backend — the iOS analogue of the desktop wasm hosts. The wiring mirrors
 // LinuxWasmHost: the reactor runs on WasmKit under the shared feature
 // runtime (WasmFeatureRuntime over WasmKitRuntime) and emits tree.proto, the
-// host decodes it and SwiftGPURenderer lays out + draws every pixel into an
+// host decodes it and MetalRenderer lays out + draws every pixel into an
 // MTKView pass.
 //
 // UIKit only — this module compiles the SwiftUI *reimplementation* core
-// (Runtime/Renderer/SwiftGPURenderer), whose type names (View/Text/Color…)
+// (Runtime/Renderer/MetalRenderer), whose type names (View/Text/Color…)
 // would clash with the real SwiftUI if both were imported.
 
 import Foundation
@@ -72,9 +72,9 @@ final class MetalWasmCell {
 // MARK: - Metal surface adapter
 
 /// Bridges the callback-style `GPUSurfaceView` (a pass per `draw`) to the
-/// `SwiftGPURendererSurface` pull model: the view controller stashes the
+/// `MetalRenderSurface` pull model: the view controller stashes the
 /// frame's pass here before running the render, and `beginFrame` hands it out.
-final class MetalRendererSurface: SwiftGPURendererSurface {
+final class MetalRendererSurface: MetalRenderSurface {
     let gpuDevice: MetalGPUDevice
     var displayScale: Double = Double(UIScreen.main.scale)
     var currentPass: GPURenderPass?
@@ -122,7 +122,7 @@ final class MetalServicesHost: HostBridge {
 
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .loading }
 
-    /// Rasterize SwiftGPURenderer specs ([w u32][h u32][premultiplied RGBA8…]).
+    /// Rasterize MetalRenderer specs ([w u32][h u32][premultiplied RGBA8…]).
     func rasterize(_ spec: String) -> [UInt8] {
         guard let data = spec.data(using: .utf8),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -222,7 +222,7 @@ final class MetalWasmViewController: UIViewController {
 
     private var surfaceView: GPUSurfaceView?
     private var surface: MetalRendererSurface?
-    private var renderer: SwiftGPURenderer?
+    private var renderer: MetalRenderer?
     private var started = false
 
     // Bench mode (-bench): the self-drawn analogue of //harness/ios/in_app,
@@ -247,7 +247,7 @@ final class MetalWasmViewController: UIViewController {
 
         guard let device = MetalGPUDevice() else { return }
         let surface = MetalRendererSurface(device: device)
-        let renderer = SwiftGPURenderer(services: MetalServicesHost(), surface: surface)
+        let renderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         Renderer.bind(renderer)
         self.surface = surface
         self.renderer = renderer

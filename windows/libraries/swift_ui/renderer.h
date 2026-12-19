@@ -53,7 +53,7 @@ int iso_pump_events(void);
 void iso_frame_wait(void);
 
 // --- Text + image services -----------------------------------------------
-// Drawing happens in Swift (SwiftGPURenderer over swift_gpu's D3D11 backend);
+// Drawing happens in Swift (MetalRenderer over swift_gpu's D3D11 backend);
 // this host only measures text and reports image status/dimensions. Pixels
 // come from iso_rasterize below.
 

@@ -1511,7 +1511,7 @@ package final class Runtime {
 
     /// Lay the tree out and draw it through the platform `HostBridge`'s
     /// draw-command surface — the self-drawing renderer's path
-    /// (SwiftGPURenderer). Also reconciles native host views, hit-test
+    /// (MetalRenderer). Also reconciles native host views, hit-test
     /// regions, lifecycle, and continued-animation scheduling.
     @MainActor
     public func drawTree(root: RenderNode) {
