@@ -213,6 +213,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -2459,6 +2462,16 @@ private fun IsoNavStackShown(
     }
 }
 
+/** A compact split's moves between columns: the column shown, the one a
+ *  move left (-1: none), which way it went, and how many moves there have
+ *  been (each one's transition is keyed by it). */
+private class PaneMoves(var shown: Int) {
+    var leaving = -1
+    var onward = true
+    var started = 0
+    val settled = androidx.compose.runtime.mutableIntStateOf(0)
+}
+
 /** How many screens a pane's navigation stack has pushed (0 for a pane
  *  that is not a stack), looking through the boxes modifiers make. */
 private fun stackDepth(pane: UNode?): Int {
@@ -2515,38 +2528,96 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // collapsed split does: this handler steps aside for the
             // runtime's back, which pops the innermost stack.
             BackHandler(enabled = pane > 0 && stackDepth(node.children.getOrNull(pane)) == 0) { go(pane - 1) }
-            val paneIsStack = node.children.getOrNull(pane)?.attrs?.view == "navstack"
-            Column(Modifier.fillMaxSize()) {
-                if (pane > 0 && !paneIsStack) {
-                    Text(
-                        "\u2039 Back",
+            // One column of the split, as it's shown: its own back row
+            // when it isn't a stack (whose bar shows the way back), on its
+            // content's ground (a grouped list's container tone, under its
+            // title too; the page's otherwise).
+            @Composable
+            fun SplitColumn(index: Int) {
+                val child = node.children.getOrNull(index) ?: return
+                val paneIsStack = child.attrs.view == "navstack"
+                Column(Modifier.fillMaxSize()) {
+                    if (index > 0 && !paneIsStack) {
+                        Text(
+                            "\u2039 Back",
+                            Modifier
+                                .clickable { go(index - 1) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 16.sp,
+                        )
+                    }
+                    val ground = paneGround(child)
+                    Box(
                         Modifier
-                            .clickable { go(pane - 1) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 16.sp,
-                    )
-                }
-                // The pane on its content's ground: a grouped list's
-                // container tone (under its title too), the page's otherwise.
-                val ground = paneGround(node.children.getOrNull(pane))
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(ground)
-                ) {
-                    node.children.getOrNull(pane)?.let {
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .background(ground)
+                    ) {
                         // The pane's own bar shows the way back; a content-sized
                         // root sits in the middle, as SwiftUI places it.
                         CompositionLocalProvider(
-                            LocalSplitBack provides (if (pane > 0) ({ go(pane - 1) }) else null),
+                            LocalSplitBack provides (if (index > 0) ({ go(index - 1) }) else null),
                             LocalGround provides ground,
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                IsoNode(it, if (it.attrs.expandH || it.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
+                                IsoNode(child, if (child.attrs.expandH || child.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
                             }
                         }
+                    }
+                }
+            }
+            // A move between columns is a push (onward) or a pop (back),
+            // animated as an Android app's are (#547): for 250 ms the column
+            // left stays composed (its state and scroll kept), sliding 30 dp
+            // back and fading out, while the column shown slides in from
+            // 30 dp the other way and fades in, over it going onward and
+            // under it going back. The column shown is composed and laid out
+            // in the frame the move happens in, so the change isn't late.
+            val moves = remember { PaneMoves(pane) }
+            if (moves.shown != pane) {
+                moves.leaving = moves.shown
+                moves.onward = pane > moves.shown
+                moves.shown = pane
+                moves.started++
+            }
+            val progress = remember(moves.started) { Animatable(if (moves.started == 0) 1f else 0f) }
+            LaunchedEffect(moves.started) {
+                if (moves.started == 0) return@LaunchedEffect
+                progress.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
+                moves.leaving = -1
+                moves.settled.intValue++
+            }
+            moves.settled.intValue
+            val leaving = moves.leaving.takeIf { it >= 0 && it != pane }
+            val shift = with(LocalDensity.current) { 30.dp.toPx() } * (if (moves.onward) 1f else -1f)
+            val order = when {
+                leaving == null -> listOf(pane)
+                moves.onward -> listOf(leaving, pane)
+                else -> listOf(pane, leaving)
+            }
+            Box(Modifier.fillMaxSize()) {
+                for (index in order) key(index) {
+                    val isLeaving = index == leaving
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val fraction = progress.value
+                                if (isLeaving) {
+                                    translationX = -shift * fraction
+                                    alpha = 1f - fraction
+                                } else if (fraction < 1f) {
+                                    translationX = shift * (1f - fraction)
+                                    alpha = (fraction * 2f).coerceAtMost(1f)
+                                }
+                            }
+                            // The column left takes no touches while it goes.
+                            .then(if (isLeaving) Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                            } else Modifier)
+                    ) {
+                        SplitColumn(index)
                     }
                 }
             }
