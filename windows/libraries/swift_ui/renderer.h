@@ -79,10 +79,10 @@ void iso_set_text_submit_callback(iso_text_submit_callback cb);
 
 // Show the overlay over the field at (x, y, w, h) (logical points) seeded with
 // `text`; hide it again on end. The overlay insets to the drawn field's text
-// box (8pt horizontal, one `font_size` line centered vertically).
+// box (8pt horizontal, single lines centered, editors aligned to the top).
 void iso_begin_text_input(const char* text, int text_len,
                           double x, double y, double w, double h,
-                          double font_size);
+                          double font_size, int secure, int multiline, int monospaced);
 void iso_end_text_input(void);
 
 // Effective color scheme; styles the native overlays (text input colors).
