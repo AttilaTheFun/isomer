@@ -4,5 +4,5 @@ package(default_visibility = ["//visibility:public"])
 # together with their backend.
 filegroup(
     name = "srcs",
-    srcs = glob(["*.swift"]),
+    srcs = glob(["*.swift"]) + ["//shared/metal_renderer:geometry"],
 )
