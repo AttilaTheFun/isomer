@@ -72,6 +72,7 @@ struct TextFieldRegion {
     let fontSize: Double
     let secure: Bool
     let multiline: Bool
+    let textEditor: Bool
     let monospaced: Bool
     let submit: (() -> Void)?
 }
@@ -2252,6 +2253,16 @@ package final class Runtime {
         textSubmitted(endEditing: false)
     }
 
+    /// A host sharing a multiline control between TextField and TextEditor
+    /// can consume Return for a vertical field even without a submit handler.
+    package func submitVerticalField() -> Bool {
+        guard let path = focusedFieldPath,
+              let field = textFieldRegions.last(where: { $0.path == path }),
+              field.multiline, !field.textEditor else { return false }
+        field.submit?()
+        return true
+    }
+
     /// Return keeps the editor on desktop and web. A host whose Done
     /// action closes the keyboard asks to end this same session afterward.
     package func textSubmitted(endEditing: Bool) {
@@ -2576,7 +2587,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if let path = node.identityPath, let get = node.textGet, let set = node.textSet {
             pass.textFieldRegions.append(TextFieldRegion(
                 rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
-                secure: node.secureEntry, multiline: multiline, monospaced: node.font.design == .monospaced,
+                secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor,
+                monospaced: node.font.design == .monospaced,
                 submit: node.textSubmit
             ))
         }

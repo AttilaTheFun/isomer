@@ -168,6 +168,31 @@ func checkDrawnInput(_ mock: MockRenderer) {
     expect(events == ["submit", "submit", "end"], "Done submits before ending focus and a stale Return does nothing")
     expect(observed == ["true/false/false", "false/true/true", "true/false/false"],
            "secure and multiline traits follow focus (\(observed))")
+
+    runtime.installRootView {
+        VStack(spacing: 0) {
+            TextField("Send", text: .constant("a"), axis: .vertical)
+                .onSubmit { events.append("send") }.frame(height: 40)
+            TextField("Message", text: .constant("b"), axis: .vertical).frame(height: 40)
+            TextEditor(text: .constant("notes")).frame(height: 80)
+        }
+    }
+    runtime.start(host: host, width: 200, height: 160)
+    let fields = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in fields.handlers[id]?(value) }
+    runtime.drawTree(root: reader.applyPatch(bytes: fields.encodePatch(root: mock.lastTree!), to: nil))
+    tap(20)
+    events.removeAll()
+    let handled = runtime.submitVerticalField()
+    expect(handled && events == ["send"], "vertical Return submits once and keeps focus")
+    tap(60)
+    events.removeAll()
+    let consumed = runtime.submitVerticalField()
+    expect(consumed && events.isEmpty, "a vertical field without a handler consumes Return")
+    tap(120)
+    let inserted = !runtime.submitVerticalField()
+    expect(inserted, "TextEditor leaves newline insertion to its host")
+    runtime.textInputEnded()
 }
 
 // MARK: TextField(_:text:selection:)

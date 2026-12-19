@@ -193,6 +193,15 @@ final class TreeTextInput: NSObject {
 
 #if os(macOS)
 extension TreeTextInput: NSTextViewDelegate {
+    func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        // Option-Return (insertNewlineIgnoringFieldEditor:) and TextEditor
+        // both keep AppKit's normal newline insertion.
+        guard textView === editor, commandSelector == #selector(NSResponder.insertNewline(_:)),
+              !textView.hasMarkedText(), NSApp.currentEvent?.modifierFlags.contains(.option) != true
+        else { return false }
+        return Runtime.run(in: root) { root.submitVerticalField() }
+    }
+
     func textDidChange(_ notification: Notification) {
         guard let input = notification.object as? NSTextView, input === editor else { return }
         Runtime.run(in: root) { root.textChanged(input.string) }
