@@ -459,6 +459,11 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- Android’s SwiftMap engine now provides geometry and frame data only.
+  The Android modules no longer export `MapSceneRenderer`. Use the map
+  host or SwiftUI `Map` for drawing. The `openGL` launch override still
+  selects MetalRenderer on both GLES 3.1 and GLES 2.
+
 - For MapKit camera types on Android and the web, use rules_swift
   `4.4.0.isomer.5`. Add
   `cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],`

@@ -11,13 +11,18 @@ swift_library(
     srcs = [
         "AndroidBridge.swift",
         "//swift_map/swift_map/core:srcs",
-        "//swift_map/swift_map/renderer:srcs",
+        "//shared/metal_renderer:scene",
     ],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "SwiftMap",
+    package_name = "isomer",
     deps = [
         "//swift_ffi/swift_ffi",
-        "//swift_gpu/gles:swift_gpu",
+        "//metal/metal",
+        "//metal/isomer_metal",
+        "//metal/gles",
+        "//metal/gles2:renderer_backend",
+        "//shared/metal_renderer:drawing",
     ],
 )
 

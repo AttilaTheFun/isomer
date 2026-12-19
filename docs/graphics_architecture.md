@@ -50,8 +50,8 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 | --- | --- |
 | Apple GPU tree view and iOS Metal tap counters | MetalKitSurfaceView → system Metal |
 | Apple standalone SwiftMap | MetalKitSurfaceView → system Metal |
-| Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
-| Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
+| Android with GLES 3.1 | MetalFrameSurface → Isomer Metal → GLES 3.1 |
+| Android fallback | MetalFrameSurface → private GLES 2 renderer device |
 | Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
 | Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
 | Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
@@ -127,9 +127,10 @@ distribution rule requires a single Swift module with no Swift dependencies.
 ### Checking Android's OpenGL ES 2 fallback
 
 The [GLES 2 drawing library](../metal/gles2/GLES2Drawing.swift) owns the
-three fixed programs and their vertex attributes. The current Android
-adapter supplies already expanded rectangle vertices. A new EGL context
-gets a new drawing instance. This path supports renderer content on devices
+three fixed programs and their vertex attributes. MetalDrawingPass expands rectangle vertices before upload. The Android UI host
+uses one device per EGL context and acquires drawables by window ID. A new
+context generation replaces the pipelines and invalidates raster and map
+textures. The standalone map rebuilds its scene when its GL thread restarts. This path supports renderer content on devices
 without the storage buffers needed for general GLSL ES 3.10 translation.
 
 In a Linux lease with Mesa, exercise the programs on an RGBA8 pbuffer
