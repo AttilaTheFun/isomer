@@ -2467,6 +2467,10 @@ private fun IsoNavStackShown(
  *  been (each one's transition is keyed by it). */
 private class PaneMoves(var shown: Int) {
     var leaving = -1
+    /** The column the move left, as it was last shown. */
+    var leavingNode: UNode? = null
+    /** The column shown, as this composition has it. */
+    var shownNode: UNode? = null
     var onward = true
     var started = 0
     val settled = androidx.compose.runtime.mutableIntStateOf(0)
@@ -2533,8 +2537,8 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // content's ground (a grouped list's container tone, under its
             // title too; the page's otherwise).
             @Composable
-            fun SplitColumn(index: Int) {
-                val child = node.children.getOrNull(index) ?: return
+            fun SplitColumn(index: Int, shown: UNode? = null) {
+                val child = shown ?: node.children.getOrNull(index) ?: return
                 val paneIsStack = child.attrs.view == "navstack"
                 Column(Modifier.fillMaxSize()) {
                     if (index > 0 && !paneIsStack) {
@@ -2577,15 +2581,21 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             val moves = remember { PaneMoves(pane) }
             if (moves.shown != pane) {
                 moves.leaving = moves.shown
+                // As it was last shown: the move may change what it holds
+                // (a selection cleared going back), as SwiftUI's split keeps
+                // the column it leaves as it was while it goes.
+                moves.leavingNode = moves.shownNode ?: node.children.getOrNull(moves.shown)
                 moves.onward = pane > moves.shown
                 moves.shown = pane
                 moves.started++
             }
+            moves.shownNode = node.children.getOrNull(pane)
             val progress = remember(moves.started) { Animatable(if (moves.started == 0) 1f else 0f) }
             LaunchedEffect(moves.started) {
                 if (moves.started == 0) return@LaunchedEffect
                 progress.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
                 moves.leaving = -1
+                moves.leavingNode = null
                 moves.settled.intValue++
             }
             moves.settled.intValue
@@ -2617,7 +2627,7 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                                 awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                             } else Modifier)
                     ) {
-                        SplitColumn(index)
+                        SplitColumn(index, if (isLeaving) moves.leavingNode else null)
                     }
                 }
             }
