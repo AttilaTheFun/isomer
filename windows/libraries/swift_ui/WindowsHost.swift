@@ -224,6 +224,21 @@ func windowsControlChanged(
 }
 
 import IsomerGPURenderer
+import IsomerMetal
+import IsomerMetalD3D11
+
+/// Only a visible Present(1, 0) paces the loop. A missing drawable,
+/// skipped frame, occluded window or failed draw still needs a wait.
+package func windowsRenderFrame(_ draw: () -> Void) {
+    let backend = currentMetalBackend as? D3D11MetalBackend
+    let before = backend?.presentedFrames
+    draw()
+    if backend?.presentedFrames == before {
+        iso_frame_wait()
+    } else {
+        DesktopBench.shared?.framePresented()
+    }
+}
 
 /// Native controls have their own child windows. The renderer presents
 /// the parent window once at endFrame after reconciling those controls.
@@ -284,15 +299,18 @@ enum WindowsApp {
             DispatchQueue.main.async { withUTF8Pointer(source) { iso_forget_image($0, $1) } }
         }
         let host = windowsMakeHost()
-        MainActor.assumeIsolated { Runtime.shared.start(host: host, width: width, height: height) }
+        windowsRenderFrame {
+            MainActor.assumeIsolated { Runtime.shared.start(host: host, width: width, height: height) }
+        }
         _isoDriveAttach("Windows", "DirectX")
         while iso_pump_events() != 0 {
             isoRunMainQueue()
             iso_drain_fetches()
             iso_drain_images()
             DesktopBench.shared?.tick()
-            MainActor.assumeIsolated { Runtime.shared.renderFrame() }
-            DesktopBench.shared?.framePresented()
+            windowsRenderFrame {
+                MainActor.assumeIsolated { Runtime.shared.renderFrame() }
+            }
         }
     }
 }

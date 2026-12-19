@@ -176,11 +176,10 @@ package enum WindowsWasmLoop {
                 }
             }
             DesktopBench.shared?.tick()
-            if let tree = cell.latestTree {
-                MainActor.assumeIsolated { Renderer.current.render(tree: tree) }
-                DesktopBench.shared?.framePresented()
-            } else {
-                iso_frame_wait()
+            windowsRenderFrame {
+                if let tree = cell.latestTree {
+                    MainActor.assumeIsolated { Renderer.current.render(tree: tree) }
+                }
             }
         }
 

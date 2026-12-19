@@ -19,6 +19,10 @@ Swift) and `//isomer/windows/tap_counter_native_windows_application`
 wasm loader with a tap-counter reactor path. All three self-drive under
 `ISO_BENCH=1` (see `DesktopBench`).
 
+The compiled and wasm loops count only visible presentations in DesktopBench.
+When a frame is skipped, fails or is occluded, the host waits eight milliseconds
+to avoid spinning. Repeated submission errors log at counts 1, 2, 4, 8 and so on.
+
 MetalRenderer is the only renderer on Windows (there is no `partial` GPU cell — the
 partial adoption model doesn't apply to a self-drawing GPU renderer). See the
 main [README](../README.md#native-windows-target) for what the app itself does,

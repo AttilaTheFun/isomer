@@ -57,6 +57,7 @@ enum RendererCheck {
             expect(8, 24, [0, 255, 0, 255])
             expect(24, 24, [255, 255, 255, 255])
         }
+        guard backend.presentedFrames == 0 else { fatalError("Offscreen or failed work counted as presented") }
         print("Direct3D 11 WARP passed MetalRenderer recovery and pixel checks")
     }
 }
