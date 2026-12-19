@@ -1,4 +1,4 @@
-// Synchronous offscreen readback for native Metal snapshots and pixel tests.
+// Apple Metal and synchronous GLES only. WebGPU readback is asynchronous.
 import Metal
 
 extension MetalDrawingPipelines {

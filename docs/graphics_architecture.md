@@ -90,5 +90,21 @@ stream on Apple Metal is a separate backend project. Vulkan is prospective.
   and wasm Metal targets. The [runner](../benchmarks/tools/bench/Model.swift)
   currently identifies subjects by app and framework, without a renderer axis.
 
+## Checking a drawing change
+
+[DrawingShaders.swift](../shared/metal_renderer/DrawingShaders.swift) supplies
+the MSL to the renderer and to `//metal/isomer_metal/tests:translator_test`.
+That test checks generated source. For pixel coverage, the Apple
+[Metal tests](../swift_gpu/tests/MetalBackendTests.swift) and the Linux
+[GLES checks](../swift_gpu/gles/tests/main.swift) draw the same four scenes
+through the production pipelines and synchronous readback. They cover a
+triangle over a clear, texture sampling, rounded corners with scissoring
+and alpha blending.
+
+On a Linux lease with Mesa and EGL, run
+`EGL_PLATFORM=surfaceless bazel run //swift_gpu/gles/tests:gles_swift_gpu_check`.
+The PR build compiles the binary. Running it requires a driver. Browser
+readback is asynchronous and needs its own check.
+
 The canvas reads display scale on every frame. A lost WebGPU device still
 requires host recreation. The executor has no automatic recovery path yet.
