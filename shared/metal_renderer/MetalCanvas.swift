@@ -4,57 +4,15 @@ import IsomerMetalWeb
 import Metal
 import QuartzCore
 
-package final class MetalRenderSurface {
-    let pipelines: MetalDrawingPipelines
-    private let queue: any MTLCommandQueue
-    private let layer: CAMetalLayer
-    private var frame: (any CAMetalDrawable, any MTLCommandBuffer, any MTLRenderCommandEncoder)?
-    package var displayScale: Double = 1
-    let deviceGeneration = 0
-
-    package init?(surface: Int32 = 1) {
-        guard let device = MTLCreateSystemDefaultDevice(),
-              let queue = device.makeCommandQueue(),
-              let pipelines = MetalDrawingPipelines(device: device) else { return nil }
-        self.pipelines = pipelines
-        self.queue = queue
-        layer = CAMetalLayer(surface: surface)
+extension MetalRenderSurface {
+    package convenience init?(surface: Int32 = 1) {
+        guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+        let layer = CAMetalLayer(surface: surface)
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
+        self.init(device: device) {
+            guard let drawable = layer.nextDrawable() else { return nil }
+            return (drawable, drawable.texture)
+        }
     }
-
-    func openPass(width: Double, height: Double) -> MetalDrawingPass? {
-        beginFrame(clear: MTLClearColor(red: 0.98, green: 0.98, blue: 0.98, alpha: 1))
-    }
-
-    func beginFrame(clear: MTLClearColor) -> MetalDrawingPass? {
-        guard frame == nil, let buffer = queue.makeCommandBuffer(),
-              let drawable = layer.nextDrawable() else { return nil }
-        let target = drawable.texture
-        let descriptor = MTLRenderPassDescriptor()
-        descriptor.colorAttachments[0].texture = target
-        descriptor.colorAttachments[0].loadAction = .clear
-        descriptor.colorAttachments[0].storeAction = .store
-        descriptor.colorAttachments[0].clearColor = clear
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: descriptor) else { return nil }
-        frame = (drawable, buffer, encoder)
-        return MetalDrawingPass(pipelines: pipelines, encoder: encoder,
-                                targetWidth: target.width, targetHeight: target.height)
-    }
-
-    func finishDrawing() {}
-
-    func endFrame() {
-        guard let (drawable, buffer, encoder) = frame else { return }
-        frame = nil
-        encoder.endEncoding()
-        buffer.present(drawable)
-        buffer.commit()
-    }
-
-    func upload(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)? {
-        pipelines.makeRGBA8Texture(width: width, height: height, rgba: rgba)
-    }
-
-    func discard(_ texture: any MTLTexture) {}
 }

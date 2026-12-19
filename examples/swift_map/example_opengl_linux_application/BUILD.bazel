@@ -5,7 +5,7 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 package(default_visibility = ["//visibility:public"])
 
 # The SDL2 window/input/attribution host half (rendering is Swift through
-# swift_gpu's GL backend). System SDL2 + SDL2_ttf, like isomer's
+# Isomer Metal on GLES). System SDL2 + SDL2_ttf, like isomer's
 # Linux target — both ship on essentially every desktop distro.
 cc_library(
     name = "host",
@@ -19,13 +19,14 @@ cc_library(
     alwayslink = True,
 )
 
-# SwiftMap as a native Linux executable: SDL2 window over swift_gpu's
-# desktop GL backend; tiles via URLSession (FoundationNetworking) + stb.
+# SwiftMap as a native Linux executable: SDL2 window over Metal on GLES; tiles via URLSession (FoundationNetworking) + stb.
 swift_binary(
     name = "example_opengl_linux_application_bin",
-    srcs = ["ExampleApp.swift"],
+    package_name = "isomer",
+    srcs = ["ExampleApp.swift", "@isomer//shared/metal_renderer:window"],
     copts = [
         "-parse-as-library",
+        "-DISOMER_GPU_RENDERER_MODULE",
         "-enable-experimental-feature",
         "Extern",  # smw_* / sm_decode_rgba bind against :host / stb_decode
     ],
@@ -35,7 +36,9 @@ swift_binary(
         ":host",
         "@isomer//swift_map/linux/libraries/swift_map",
         "@isomer//swift_map/shared/stb_decode",
-        "@isomer//swift_gpu/gles:swift_gpu",
+        "@isomer//metal/metal",
+        "@isomer//metal/gles",
+        "@isomer//metal/isomer_metal",
     ],
 )
 

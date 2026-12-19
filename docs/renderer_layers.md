@@ -48,7 +48,8 @@ opens one encoder per drawable, lends it to the drawing walk and then ends
 encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.
 The web uses the same drawing pipelines with a CAMetalLayer bound to a
-WebGPU canvas. Android, Linux and Windows still use SwiftGPU during the
+WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
+Android and Windows still use SwiftGPU during the
 [migration](metal_gpu_plan.md).
 
 The renderer batches adjacent rounded
@@ -79,7 +80,7 @@ an example run target — see [adoption_levels.md](adoption_levels.md).
 | --- | --- | --- |
 | MetalRenderer (WebGPU backend) | web | verified headless via CDP |
 | MetalRenderer (OpenGL ES backend) | android | verified on emulator |
-| MetalRenderer (OpenGL backend, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
+| MetalRenderer (Metal on GLES, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
 | MetalRenderer (D3D11 backend) | windows | verified on a Windows host: catalog + real SwiftMap tiles; SwiftGPU is required (no host-drawn fallback) |
 | DOMRenderer | web | web-native components (inputs/selects/modals), verified headless via CDP |
 | JetpackComposeRenderer | android | Material 3 (TopAppBar/NavigationBar/Switch/DropdownMenu/ModalBottomSheet), verified on the emulator |

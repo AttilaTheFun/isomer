@@ -1,5 +1,5 @@
 // The Linux **wasm delivery cell**: the same shell as `LinuxApp` (SDL2 window +
-// GL SwiftGPU renderer + on-demand loop), but the UI is not compiled into this
+// GL Metal renderer + on-demand loop), but the UI is not compiled into this
 // binary — it runs as an `iso_hot` reactor on WasmKit, the Swift interpreter,
 // through the same platform-free core every native host drives
 // (`WasmFeatureRuntime` over `WasmKitRuntime`, //shared/wasm_host). Each
@@ -22,10 +22,7 @@ import IsomerURLSessionNetwork
 import IsomerWasmKitRuntime
 import SwiftFFIWasmHost
 
-#if canImport(SwiftGPU)
-import SwiftGPU
 import IsomerGPURenderer
-#endif
 
 /// `ISO_WASM_TRACE` in the environment: each frame the reactor hands up,
 /// each scheduled render, and each tree drawn, printed.
@@ -111,7 +108,7 @@ package enum LinuxWasmLoop {
         let cell = LinuxWasmCell()
         LinuxWasmCell.shared = cell
 
-        // Bind the self-drawing SwiftGPU host so `drawTree` has a renderer.
+        // Bind the self-drawing Metal host so `drawTree` has a renderer.
         // No native app is installed; `start`'s `renderFrame` is a clean no-op.
         MainActor.assumeIsolated { Runtime.shared.start(host: linuxMakeHost(), width: width, height: height) }
 
@@ -126,7 +123,7 @@ package enum LinuxWasmLoop {
                 // Foundation's networking (URLSession) beneath the host's
                 // own, fresh for each reactor, as Apple's WasmView does.
                 core.dependencies = isomerNetworkDependencies().merging(dependencies) { _, own in own }
-                // This host draws the whole tree with SwiftGPU, navigation
+                // This host draws the whole tree with Metal, navigation
                 // chrome included (as Apple's WasmView does for its GPU
                 // renderer).
                 core.drawnNavigation = true

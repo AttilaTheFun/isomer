@@ -18,7 +18,7 @@ without SwiftGPU. See the [migration plan](../docs/metal_gpu_plan.md).
 | Android | Isomer Metal on GLES 3.1 or the GLES 2 fallback |
 | Web | Migrated to [direct Metal](../shared/metal_renderer/MetalCanvas.swift) |
 | Windows | Direct3D 11 through the SwiftGPU C shim |
-| Linux | Isomer Metal on GLES 3.1 |
+| Linux | UI and maps use [direct Metal](../shared/metal_renderer/MetalWindow.swift). The GLES compatibility checks still exercise SwiftGPU. |
 
 ## The API (swift_gpu/core)
 
