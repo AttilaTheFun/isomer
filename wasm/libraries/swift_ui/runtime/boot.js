@@ -96,8 +96,7 @@ export async function boot({
       const storage = window.localStorage;
       const saved = storage.getItem(rendererPreferenceKey);
       if (await navigator.gpu?.requestAdapter()) {
-        const useMetal = saved === "metal" || (saved !== "component" && rendererName && !isDOMRenderer(rendererName));
-        preference = { storage, next: useMetal ? "MetalRenderer" : "DOM" };
+        preference = { storage, next: saved === "metal" ? "MetalRenderer" : "DOM" };
       }
     } catch (error) {
       console.warn("Renderer settings unavailable", error);

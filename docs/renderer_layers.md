@@ -89,8 +89,8 @@ without the override to verify the saved choice survives. A saved GPU choice
 falls back to DOM when WebGPU is unavailable.
 
 A full web app opts in by passing an app-specific `rendererPreferenceKey`
-to `boot`. For opted-in pages `rendererName` supplies the initial default
-and the `renderer` query parameter overrides it for one launch.
+to `boot`. Opted-in pages start with DOM until the user saves a choice.
+The `renderer` query parameter overrides it for one launch.
 Android stores the choice in the app's private preferences. The hosts expose
 `ISOMER_COMPONENT_RENDERER`, `ISOMER_RENDERER_ACTIVE` and `ISOMER_RENDERER_NEXT`
 to Swift and accept a `nextRenderer` platform command with `metal` or
