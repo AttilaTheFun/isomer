@@ -3,6 +3,7 @@
 // programs select the three fixed ES 2 attribute layouts. The EGL host
 // makes the window current and swaps after the render callback.
 import Foundation
+import IsomerGLES2Drawing
 import IsomerMetal
 package import Metal
 
