@@ -196,7 +196,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -2203,10 +2202,6 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Alpha per draw, not through an offscreen layer:
-                        // two full screens composited offscreen each frame
-                        // cost the first changed frame a vsync on a Pixel 3a.
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
                         val fraction = progress.value
                         if (isLeaving) {
                             translationX = -shift * fraction
@@ -2712,7 +2707,6 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                compositingStrategy = CompositingStrategy.ModulateAlpha
                                 val fraction = progress.value
                                 if (isLeaving) {
                                     translationX = -shift * fraction
