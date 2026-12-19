@@ -389,8 +389,8 @@ own changes, and this page gathers them.
   named SwiftUI.
 - **QuickLook, CoreLocation and AVFoundation without a dependency** too, on
   Android and the web, where the toolchains register `implicit_deps`
-  (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation: linked by
-  permission"). `@isomer//:core_location` and `@isomer//:av_foundation` can
+  (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation: declared
+  by permission"). `@isomer//:core_location` and `@isomer//:av_foundation` can
   go from a library's `deps`; an Android app declares the permissions as
   before (`location = "fine"` or `"coarse"`, `microphone = True`), and that
   is now what links Isomer's CoreLocation and AVFoundation into it. An app
@@ -402,6 +402,18 @@ own changes, and this page gathers them.
   `@isomer//:swift_ui`, with nothing to declare. QuickLook's
   `quickLookPreview` builds on Android and the web (its preview isn't shown
   there yet).
+- **`canImport(QuickLook)`, `canImport(CoreLocation)` and
+  `canImport(AVFoundation)` no longer mean Apple's platforms.** With
+  `implicit_deps` registered, they're true on Android and the web too, as
+  `canImport(SwiftUI)` has been. So a library's code behind one of them now
+  compiles there. If that code needs something only Apple has, it fails to
+  build. That includes UIKit or AppKit, or a file of the library's own that
+  is guarded by `canImport(UIKit) || canImport(AppKit)`. For example, a
+  `.quickLookPreview` block calling a helper that's compiled only for
+  UIKit or AppKit fails with `cannot find '…' in scope`. Guard such code
+  by what it needs, `#if canImport(QuickLook) && canImport(UIKit)`, or
+  give the helper the same guard as its caller. Grep a package's sources
+  for these three before moving it to 0.72.
 - **Who can drop which dependency:**
   - A target built **only for Android** could drop `@isomer//:swift_ui`
     from 0.71, and one built **only for the web** can from 0.72, once
