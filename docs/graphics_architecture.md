@@ -133,7 +133,7 @@ context generation replaces the pipelines and invalidates raster and map
 textures. The standalone map rebuilds its scene when its GL thread restarts. This path supports renderer content on devices
 without the storage buffers needed for general GLSL ES 3.10 translation.
 
-In a Linux lease with Mesa, exercise the programs on an RGBA8 pbuffer
+Linux PR checks run this test with Mesa. To repeat it in a lease, exercise the programs on an RGBA8 pbuffer
 with an ES 2 context. The check reads textured and coloured triangles,
 the centre and corner of a rounded rectangle, the scissor boundary and
 the next frame's clear.
