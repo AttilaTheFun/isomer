@@ -74,7 +74,7 @@ final class MetalWasmCell {
 /// Bridges the callback-style `GPUSurfaceView` (a pass per `draw`) to the
 /// `MetalRenderSurface` pull model: the view controller stashes the
 /// frame's pass here before running the render, and `beginFrame` hands it out.
-final class MetalRendererSurface: MetalRenderSurface {
+final class AppleMetalSurface: MetalRenderSurface {
     let gpuDevice: MetalGPUDevice
     var displayScale: Double = Double(UIScreen.main.scale)
     var currentPass: GPURenderPass?
@@ -221,7 +221,7 @@ final class MetalWasmViewController: UIViewController {
     static var shared: MetalWasmViewController?
 
     private var surfaceView: GPUSurfaceView?
-    private var surface: MetalRendererSurface?
+    private var surface: AppleMetalSurface?
     private var renderer: MetalRenderer?
     private var started = false
 
@@ -246,7 +246,7 @@ final class MetalWasmViewController: UIViewController {
         UIApplication.shared.isIdleTimerDisabled = true
 
         guard let device = MetalGPUDevice() else { return }
-        let surface = MetalRendererSurface(device: device)
+        let surface = AppleMetalSurface(device: device)
         let renderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         Renderer.bind(renderer)
         self.surface = surface

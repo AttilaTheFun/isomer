@@ -214,7 +214,7 @@ import SwiftGPU
 /// when the tree is drawn (`finishDrawing`), before the C renderer draws its
 /// controls' cards over it; iso_end_frame (which also evicts stale text
 /// textures) swaps the window's buffers after.
-final class MetalRendererSurface: MetalRenderSurface {
+final class LinuxMetalSurface: MetalRenderSurface {
     let window: MetalWindowSurface
     var device: GPUDevice { window.device }
     var displayScale: Double { iso_window_scale() }
@@ -256,7 +256,7 @@ package func linuxMakeHost() -> HostBridge {
     #if canImport(SwiftMap)
     Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
     #endif
-    let renderer = MetalRenderer(services: LinuxHostBridge(), surface: MetalRendererSurface())
+    let renderer = MetalRenderer(services: LinuxHostBridge(), surface: LinuxMetalSurface())
     Renderer.bind(renderer)
     return renderer
     #else

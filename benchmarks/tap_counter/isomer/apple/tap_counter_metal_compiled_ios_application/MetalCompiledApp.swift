@@ -51,7 +51,7 @@ final class MetalCompiledAppDelegate: UIResponder, UIApplicationDelegate {
 
 // MARK: - Metal surface adapter (GPUSurfaceView callback → pull model)
 
-final class MetalRendererSurface: MetalRenderSurface {
+final class AppleMetalSurface: MetalRenderSurface {
     let gpuDevice: MetalGPUDevice
     var displayScale: Double = Double(UIScreen.main.scale)
     var currentPass: GPURenderPass?
@@ -216,7 +216,7 @@ final class MetalCompiledViewController: UIViewController {
     static var shared: MetalCompiledViewController?
 
     private var surfaceView: GPUSurfaceView?
-    private var surface: MetalRendererSurface?
+    private var surface: AppleMetalSurface?
     private var renderer: CapturingRenderer?
     private var started = false
 
@@ -240,7 +240,7 @@ final class MetalCompiledViewController: UIViewController {
         UIApplication.shared.isIdleTimerDisabled = true
 
         guard let device = MetalGPUDevice() else { return }
-        let surface = MetalRendererSurface(device: device)
+        let surface = AppleMetalSurface(device: device)
         let gpuRenderer = MetalRenderer(services: MetalServicesHost(), surface: surface)
         let renderer = CapturingRenderer(inner: gpuRenderer)
         Renderer.bind(renderer)
