@@ -95,7 +95,7 @@ struct SnapshotRunner {
                 print("FAIL no navigation tree")
                 return
             }
-            func frame() -> Int {
+            @MainActor func frame() -> Int {
                 let start = host.lines.count
                 runtime.drawTree(root: tree)
                 let title = host.lines.dropFirst(start).first {
