@@ -1,0 +1,49 @@
+load("@isomer_android//:defs.bzl", "flat_assets", "isomer_android_app")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# Wasm pages among native ones over one shared runtime (docs/side_modules.md,
+# "Pages over one runtime"), Android's counterpart of
+# wasm_pages_ios_application: a native list pushes the Storybook (a wasm
+# page) or a native page, which pushes the corpus (another wasm page); the
+# Storybook's page presents the corpus as a sheet over it. Every wasm page
+# is a side module started on one WasmPageHost over the Storybook's runtime
+# module, launched once (WasmPages.registerShared). Logcat's
+# "[wasm-pages] page N open" lines say how many launches and modules the
+# host has made. `bazel run` installs and launches it.
+
+swift_library(
+    name = "app_swift",
+    srcs = ["WasmPagesApp.swift"],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "WasmPagesApp",
+    tags = ["manual"],  # only meaningful through the android transition
+    deps = [
+        "@isomer//android/libraries/swift_ui",
+        "@isomer//android/libraries/swift_ui:isomer",
+    ],
+)
+
+# assets/: the runtime module and the two pages' side modules.
+flat_assets(
+    name = "app_assets",
+    srcs = [
+        "//isomer/tests/side_modules:corpus_side",
+        "//isomer/tests/side_modules:storybook_runtime.wasm",
+        "//isomer/tests/side_modules:storybook_side",
+    ],
+)
+
+isomer_android_app(
+    name = "wasm_pages_android_application",
+    assets = ":app_assets",
+    label = "Wasm Pages",
+    package = "dev.isomer.wasmpages",
+    services_installer = "dev.isomer.runtime.WasmPagesAppServices.install()",
+    services_kt = [
+        "AppServices.kt",
+        "//isomer/android/platform_services_wasm:srcs",
+    ],
+    swift_library = ":app_swift",
+    wasm_view = True,
+)
