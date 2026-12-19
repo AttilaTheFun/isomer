@@ -1190,6 +1190,7 @@ fun IsoNode(
     // `.ignoresSafeArea()` where the screen pushed the page in: the view
     // extends under the bars there, and nothing inside it does again.
     val safeExtension = LocalSafeExtension.current
+    if (j.view == "navsplit") android.util.Log.d("Isomer", "[nav-transition] split IsoNode: extension none=${safeExtension.isNone} select=${j.params.str("select")}")
     if (!safeExtension.isNone) {
         val ignores = j.params.str("safeArea") == "ignore"
         if (ignores || !passesSafeExtension(j)) {
