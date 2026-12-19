@@ -459,6 +459,13 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- For MapKit camera types on Android and the web, use rules_swift
+  `4.4.0.isomer.5`. Add
+  `cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],`
+  beside `implicit_deps` in `swift.android_sdk` and every `swift.wasm_sdk`
+  registration, including the threads SDK. Files that import both MapKit
+  and SwiftUI then see [MapCamera and MapCameraPosition](mapkit.md).
+
 - **Android has wasm pages over one shared runtime**, as Apple's
   `WasmPageView` has: the Kotlin `WasmPageHost` and the `WasmPage`
   composable (docs/side_modules.md, "Pages over one runtime"). A compiled

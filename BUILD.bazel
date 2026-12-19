@@ -171,6 +171,20 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# MapKit camera and region values. Native Apple clients use the SDK.
+alias(
+    name = "map_kit",
+    actual = select({
+        "@platforms//os:macos": ":system_framework",
+        "@platforms//os:ios": ":system_framework",
+        "@platforms//os:tvos": ":system_framework",
+        "@platforms//os:watchos": ":system_framework",
+        "@platforms//os:visionos": ":system_framework",
+        "//conditions:default": "//frameworks/map_kit",
+    }),
+    visibility = ["//visibility:public"],
+)
+
 # AVFoundation: Apple's on Apple platforms, Isomer's audio input elsewhere
 # (frameworks/av_foundation), over the microphone the platform's runtime
 # installs. On Android and the web also among the toolchain's implicit

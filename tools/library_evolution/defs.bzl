@@ -80,10 +80,12 @@ _PACKAGE_TARGETS = [
     "IsomerSwiftUI",
     "IsomerWebSocketTransport",
     "IsomerWire",
+    "MapKit",
     "PhotosUI",
     "QuickLook",
     "SwiftUI",
     "UniformTypeIdentifiers",
+    "_MapKit_SwiftUI",
 ]
 
 # `@swiftpkg_isomer` is visible to isomer (its MODULE.bazel's use_repo), and
