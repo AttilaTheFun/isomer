@@ -15,15 +15,18 @@ builds against Apple's CoreLocation.
 On Android and the web, where the app's Swift toolchains register Isomer's
 implicit frameworks (from 0.72), a library imports CoreLocation with no
 dependency named, as against Apple's SDK; naming `@isomer//:core_location`
-still works. On Android the app declares the permission it needs:
-`isomer_android_app(location = "fine")` (or `"coarse"`), which also links
-Isomer's CoreLocation, or, in an app that embeds Isomer, the entries in its
-own manifest with `isomer_android_library(location = True)` ("On Android",
+still works. Every Android and web app links it. Its values
+(`CLLocationCoordinate2D`, `CLLocation` and its distances) need no
+permission, so a map can show coordinates without the app declaring a
+location, as on iOS. An app that uses `CLLocationManager` declares the
+permission it needs on Android: `isomer_android_app(location = "fine")` (or
+`"coarse"`), or, in an app that embeds Isomer, the entries in its own
+manifest with `isomer_android_library(location = True)` ("On Android",
 below), which `isomer_android_permissions_test` checks in the built APK. An
-app whose libraries use CoreLocation without it stops before linking, naming
+app whose libraries use the manager without it stops before linking, naming
 the attribute (docs/hermetic_toolchains.md, "CoreLocation and AVFoundation:
-linked by permission"). A web app links it always: the browser asks the
-user.
+declared by permission"). On the web there is nothing to declare: the
+browser asks the user.
 
 ## What's there
 
