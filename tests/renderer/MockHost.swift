@@ -43,6 +43,11 @@ final class StubHost: HostBridge {
     func syncHostViews(_ viewsJSON: String) {}
     func endFrame() {}
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+    var onInput: ((Bool, Bool, Bool) -> Void)?
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool) {
+        onInput?(secure, multiline, monospaced)
+    }
     func endTextInput() {}
     /// How often the runtime asked for a frame (`Runtime.requestFrame`).
     private(set) var scheduledRenders = 0

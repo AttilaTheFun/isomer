@@ -118,6 +118,9 @@ public protocol HostBridge {
     /// EditText + IME on Android). The host reports edits back as text
     /// events.
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double)
+    /// Set password masking before assigning text. Secure entry takes precedence over multiline.
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool)
     func endTextInput()
 
     /// Rasterize content for the SwiftGPU renderer: `spec` is a JSON object
@@ -169,6 +172,13 @@ public protocol HostBridge {
 }
 
 extension HostBridge {
+    // Existing hosts keep their input implementation. Hosts displaying a
+    // native editor must implement the trait-aware overload to mask secrets.
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool) {
+        beginTextInput(text, in: rect, fontSize: fontSize)
+    }
+
     public func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }

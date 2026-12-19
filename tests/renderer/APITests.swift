@@ -131,6 +131,41 @@ func checkDecodedFields(_ mock: MockRenderer) {
     expect(submitted == 1, "Return on a decoded field reaches the original submit action once")
 }
 
+@MainActor
+func checkDrawnInput(_ mock: MockRenderer) {
+    let host = StubHost()
+    var observed: [String] = []
+    host.onInput = { secure, multiline, mono in
+        observed.append("\(secure)/\(multiline)/\(mono)")
+    }
+    var submissions = 0
+    let runtime = Runtime.shared
+    runtime.installRootView {
+        VStack(spacing: 0) {
+            SecureField("Key", text: .constant("example")).onSubmit { submissions += 1 }
+            TextEditor(text: .constant("code")).font(.system(size: 13, design: .monospaced))
+        }
+    }
+    runtime.start(host: host, width: 200, height: 160)
+    let source = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    let tree = decoder.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    runtime.drawTree(root: tree)
+    func tap(_ y: Double) {
+        runtime.pointerEvent(kind: 0, x: 50, y: y)
+        runtime.pointerEvent(kind: 1, x: 50, y: y)
+    }
+    tap(15)
+    tap(100)
+    expect(submissions == 0, "moving focus never submits the old field")
+    tap(15)
+    runtime.textSubmitted()
+    runtime.textSubmitted()
+    expect(submissions == 1, "only the focused field submits, once")
+    expect(observed == ["true/false/false", "false/true/true", "true/false/false"],
+           "secure and multiline traits follow focus (\(observed))")
+}
+
 // MARK: TextField(_:text:selection:)
 
 nonisolated(unsafe) var composerText = ""
@@ -741,6 +776,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkContentShape(mock)
     checkFieldAppFont(mock)
     checkDecodedFields(mock)
+    checkDrawnInput(mock)
     checkItemSheet(mock)
     checkBindingForEach(mock)
     checkRowTraitsInModifier(mock)
