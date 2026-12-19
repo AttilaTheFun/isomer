@@ -138,6 +138,51 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//isomer/windows/storybook_windows_application' '//isomer/headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
+      # A GUI smoke's apps (Isomer Metal's D3D11 drawing): kept for a day, and
+      # never what decides this job.
+      - name: The Windows apps, staged for a GUI smoke
+        if: success()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          tools/ci/windows_build.ps1 build '//swift_map/example_directx_windows_application'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $stage = Join-Path $env:RUNNER_TEMP 'windows-gui'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          $out = Resolve-Path examples\bazel-out
+          foreach ($app in @('isomer\windows\storybook_windows_application\storybook_windows_application',
+                             'swift_map\example_directx_windows_application\example_directx_windows_application')) {
+            $exe = Get-ChildItem "$out\*\bin\$app.exe" | Where-Object { $_.FullName -notmatch '-ST-' } | Select-Object -First 1
+            if (-not $exe) { throw "no $app.exe" }
+            Copy-Item $exe.FullName $stage
+            $name = $exe.Name
+            $manifest = "$($exe.FullName).runfiles_manifest"
+            if (Test-Path $manifest) {
+              $lines = foreach ($line in Get-Content $manifest) {
+                $rpath, $real = $line -split ' ', 2
+                if (-not $real -or -not (Test-Path $real -PathType Leaf)) { continue }
+                $to = Join-Path $stage "runfiles\$rpath"
+                New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+                Copy-Item $real $to
+                "$rpath {ROOT}\runfiles\$($rpath -replace '/', '\')"
+              }
+              Set-Content "$stage\$name.runfiles_manifest.template" $lines
+            }
+          }
+          $swift = $env:SDKROOT -replace '\\Platforms\\.*$', ''
+          $runtime = Get-ChildItem -Directory "$swift\Runtimes" | Sort-Object Name | Select-Object -Last 1
+          Copy-Item "$($runtime.FullName)\usr\bin\*.dll" $stage
+          $crt = Get-ChildItem -Directory "$env:VCToolsRedistDir\arm64\Microsoft.VC*.CRT" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($crt) { Copy-Item "$($crt.FullName)\*.dll" $stage }
+          Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "staged $($_.Count) files, $([math]::Round($_.Sum / 1MB)) MB" }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        continue-on-error: true
+        with:
+          name: windows-gui
+          path: ${{ runner.temp }}/windows-gui
+          retention-days: 1
+          if-no-files-found: error
 
   # --- main ----------------------------------------------------------------
 

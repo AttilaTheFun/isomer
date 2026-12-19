@@ -54,7 +54,7 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 | Android fallback | MetalFrameSurface → private GLES 2 renderer device |
 | Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
 | Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
-| Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
+| Windows | MetalFrameSurface → Isomer Metal → Direct3D 11 |
 
 On the web, [MetalCanvas.swift](../wasm/libraries/metal_canvas/MetalCanvas.swift)
 binds the layer to the shared [frame surface](../shared/metal_renderer/MetalFrameSurface.swift). The full-page renderer,
@@ -68,6 +68,12 @@ Linux binds the same frame surface to the SDL window with
 reports the current pixel size at drawable acquisition. `finishDrawing()`
 submits before native overlays. `endFrame()` submits if necessary and
 swaps once. The standalone map draws its attribution in the same pass.
+
+Windows uses [MetalWindow.swift](../windows/libraries/swift_ui/MetalWindow.swift)
+for compiled SwiftUI, wasm delivery and the map example. The Win32 host
+reports the client size in pixels at drawable acquisition and the DPI scale
+for rasterization. Direct3D resizes its swapchain at presentation. Native
+controls and web views remain child windows. The driver label stays `DirectX`.
 
 The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
 Native Apple Metal already works. Executing a wasm guest's Isomer Metal

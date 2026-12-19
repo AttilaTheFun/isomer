@@ -464,6 +464,13 @@ own changes, and this page gathers them.
   host or SwiftUI `Map` for drawing. The `openGL` launch override still
   selects MetalRenderer on both GLES 3.1 and GLES 2.
 
+- Windows apps keep the same host entry points and `DirectX` driver label.
+  MetalRenderer now uses Isomer Metal on Direct3D 11 with a WARP fallback.
+  The Windows SwiftMap module supplies the geometry engine only. It no
+  longer exports `MapSceneRenderer`. Use SwiftUI's hosted map or see the
+  [Win32 example](../examples/swift_map/example_directx_windows_application/ExampleApp.swift)
+  for drawing the engine's frames with the shared Metal sources.
+
 - For MapKit camera types on Android and the web, use rules_swift
   `4.4.0.isomer.5`. Add
   `cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],`

@@ -63,5 +63,5 @@ filegroup(
 filegroup(
     name = "offscreen",
     srcs = ["MetalReadback.swift"],
-    visibility = ["//swift_gpu:__subpackages__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
+    visibility = ["//metal/d3d11:__pkg__", "//swift_gpu:__subpackages__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
 )

@@ -2,11 +2,11 @@
 
 Isomer has two GPU layers today. `Metal` (metal/metal) is Apple's Metal
 API, a strict subset of it, off Apple's platforms: over WebGPU in a browser
-and OpenGL ES 3.1 on Android and Linux. SwiftGPU (swift_gpu) is a small API
+and OpenGL ES 3.1 on Android and Linux, with Direct3D 11 on Windows. SwiftGPU (swift_gpu) is a small API
 of Isomer's own (textures, textured quads, rounded rectangles, scissors).
 The iOS tree view, iOS Metal tap counters, Linux and browser now draw directly
 through Metal. The Apple map views, snapshots and XCFramework use the same drawing sources.
-Android and Windows still consume SwiftGPU. See the [graphics guide](graphics_architecture.md)
+Android still consumes SwiftGPU. See the [graphics guide](graphics_architecture.md)
 for the current routes.
 
 This plan makes `Metal` the one GPU API and removes SwiftGPU:
@@ -56,11 +56,9 @@ Metal     Apple's Metal (Apple's platforms)
     OpenGL ES 2 where a device has no 3.1;
   - SwiftMap on Metal;
   - the GPU reactor removed.
-- SwiftGPU's Metal device is one source for Apple's Metal and Isomer's: the
-  web's, Linux's and Android's renderers draw through it. Windows (and
-  Android's OpenGL ES 2 fallback) still draw through SwiftGPU's own devices,
-  until phase 5.
-- Phase 5 (DirectX, then one `MetalRenderer`) is what's left, with the
+- Android uses SwiftGPU's Metal adapter and its OpenGL ES 2 fallback.
+  Windows, Linux, the web and the Apple GPU hosts use Metal directly.
+- Phase 5 (one `MetalRenderer`) is in progress, with the
   items after it, as needed. metal-cpp's API over Isomer's Metal has begun
   (docs/metal_cpp.md).
 
@@ -99,7 +97,7 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    with it `//swift_gpu/android`'s module.
 5. **Direct3D and direct Metal rendering.** The shared renderer is now named
    `MetalRenderer`. The iOS tree view, Linux and web have migrated to direct Metal.
-   Add HLSL generation and a Direct3D backend, then move Windows to Metal.
+   The Windows hosts use HLSL generation and the Direct3D 11 backend.
    Preserve Android fallback coverage when replacing the GLES 2 device.
    Move the renderer and map drawing to Metal devices, textures and command
    encoders. Migrate offscreen snapshots, examples and benchmark hosts too.
@@ -160,11 +158,71 @@ compiles all six generated programs with `fxc` through
 `//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). The plain Windows CI
 build runs `//metal/isomer_metal/tests:renderer_sm5_pixels`, which takes
 those six bytecode files in pairs and draws into a 32×32 BGRA8 texture on
-D3D11 WARP at feature level 11_0. Readback checks the transform, vertex
+D3D11 WARP at feature level 11_0. It runs the same checks on a fresh
+device using the [runtime shader compiler](../metal/d3d11/native/Shaders.cpp)
+to compile the generated HLSL directly. Both paths use the same shader
+creation and binding code. The [buffer helpers](../metal/d3d11/native/Buffers.cpp)
+bind vertices at byte offset 12 via a structured view and copy the matrix at
+offset 256 into a dedicated D3D11.0 constant buffer. The test also rejects
+misaligned offsets and truncated data. Readback checks the transform, vertex
 fetch, interpolated texture coordinates, linear sampling, triangle color,
 rounded-rectangle coverage and untouched background. Only the interpolated
 RGB sample allows a one-step UNORM difference. Alpha and all other pixels
 are exact. Blending is disabled
-so the test can inspect fragment alpha directly. The app still uses its
-existing Direct3D device. The command executor and swapchain presentation
-need separate coverage before switching the host.
+so the test can inspect fragment alpha directly. The Windows hosts and
+the standalone map use the same backend through MetalFrameSurface.
+
+The [native D3D11 executor](../metal/d3d11/native/Executor.cpp) owns one
+device and immediate context per backend. Windowed devices use a BGRA8
+flip-discard swapchain. Presentation resizes to match the drawable, copies
+the completed texture to the current back buffer and presents it. The
+hardware device falls back to WARP when feature level 11_0 is unavailable.
+Each stage and constant slot reuses a dynamic matrix buffer with discard
+mapping. A single structured upload can feed multiple vertex offsets.
+
+The Windows pixel action also drives this native interface on WARP with a
+hidden window. It checks both renderer blend conventions, scissor boundaries,
+shader lifetime, readback and two presentations after a resize. The straight
+half-alpha blend allows one RGB step for the UNORM tie. This checks the
+native calls directly. A Swift Metal submission through the command reader
+and a visible window smoke test are separate integration checks.
+
+[Direct3D argument binding](../metal/d3d11/Bindings.swift) decodes the HLSL
+reflection in each shader creation command. One table per render encoder
+retains Metal arguments across pipeline changes. At draw time the shader
+selects just the slots it reads. Buffer offsets stay in bytes, including
+offsets into the command buffer's inline data arena. Unbinding a resource
+removes it from the table so a later draw cannot reuse it accidentally.
+
+The active shader determines buffer alignment. Direct constant ranges
+start at multiples of 256 bytes (16 constants), matching the Metal
+encoder's inline arena. Structured float buffers start at multiples of
+four bytes. Binding rejects other offsets before passing them to the
+native register callback. No offset is rounded down.
+
+`//metal/isomer_metal/tests:command_reader_test` exercises the register
+mapping with the six production shaders through the wire format. This
+covers the Swift side of binding and recovery after a failed draw.
+
+[RenderStream](../metal/d3d11/RenderStream.swift) decodes the renderer's
+single-sample BGRA8 passes. Pipeline creation retains each stage's binding
+layout even after the shader handle is released. The executor must retain
+the corresponding native shaders with the pipeline. Each draw resolves
+both stages before issuing the draw. Starting another pass clears the
+argument table. Unsupported pipeline states and commands throw. The
+portable stream test records the resulting actions across submissions,
+including pipeline changes and presentation.
+
+[D3D11MetalBackend](../metal/d3d11/D3D11MetalBackend.swift) connects the
+stream to the immediate context. IsomerDevice.makeID assigns a single
+namespace to shaders, pipelines and data resources. Pipelines retain their
+native shader references. A failed submission clears context bindings and
+discards its remaining commands and inline bytes. Earlier immediate draws
+cannot be rolled back. A completion waits for the GPU event on success.
+
+The plain Windows build runs `//metal/d3d11:renderer_pixels` through the
+Swift Metal API on WARP. It deliberately fails a draw without a pipeline
+and then renders two frames on that backend. Each uses all three production
+pipelines, both inline and separate buffers, scissoring and RGBA readback.
+This backend currently accepts the renderer subset only, including its
+float4x4 uniforms and linear clamp sampler. It has no compute support.
