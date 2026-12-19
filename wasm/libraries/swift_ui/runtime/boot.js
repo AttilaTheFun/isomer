@@ -459,39 +459,60 @@ export async function boot({
   }
 
 
-  // Native text input: a real DOM <input> positioned over the focused
-  // TextField (full IME/selection support for free).
-  const textOverlay = document.createElement("input");
-  textOverlay.type = "text";
-  textOverlay.style.cssText = [
-    "position:fixed", "display:none", "box-sizing:border-box",
-    "border:2px solid #0a84ff", "border-radius:6px", "padding:0 7px",
-    "outline:none", "background:#fff", "color:rgba(0,0,0,0.85)",
-    "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
-    "z-index:10",
-  ].join(";");
-  document.body.appendChild(textOverlay);
-  window.__isoTextOverlay = textOverlay; // used by headless smoke tests
-
-  let hidingTextOverlay = false;
+  // A fresh control per focus prevents a delayed blur or focus from
+  // affecting the next field. Set password mode before assigning its value.
+  let textOverlay = null;
   function hideTextOverlay() {
-    hidingTextOverlay = true;
-    textOverlay.style.display = "none";
-    textOverlay.blur();
-    hidingTextOverlay = false;
+    const input = textOverlay;
+    if (!input) return;
+    textOverlay = window.__isoTextOverlay = null;
+    input.value = "";
+    input.remove();
   }
-  textOverlay.addEventListener("input", () => bridge.isoTextChanged(textOverlay.value));
-  textOverlay.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      bridge.isoTextSubmitted();
+  function colorTextOverlay() {
+    if (!textOverlay) return;
+    textOverlay.style.background = darkMode ? "#1c1c1e" : "#fff";
+    textOverlay.style.color = darkMode ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)";
+  }
+  function showTextOverlay(text, x, y, w, h, fontSize, secure, multiline, mono) {
+    hideTextOverlay();
+    const editor = multiline && !secure;
+    const input = document.createElement(editor ? "textarea" : "input");
+    if (!editor) input.type = secure ? "password" : "text";
+    if (secure || mono) {
+      input.spellcheck = false;
+      input.autocapitalize = "off";
+      input.autocomplete = "off";
+      input.setAttribute("autocorrect", "off");
     }
-  });
-  textOverlay.addEventListener("blur", () => {
-    if (!hidingTextOverlay && textOverlay.style.display !== "none") {
-      textOverlay.style.display = "none";
+    const bounds = canvas.getBoundingClientRect();
+    Object.assign(input.style, {
+      position: "fixed", boxSizing: "border-box", resize: "none", zIndex: "10",
+      border: "2px solid #0a84ff", borderRadius: "6px", outline: "none",
+      padding: editor ? "6px 7px" : "0 7px",
+      fontFamily: mono ? "ui-monospace, monospace" : "system-ui, sans-serif",
+      fontSize: `${fontSize}px`, width: `${w}px`, height: `${h}px`,
+      left: `${bounds.left + x}px`, top: `${bounds.top + y}px`,
+    });
+    textOverlay = window.__isoTextOverlay = input;
+    colorTextOverlay();
+    input.value = text;
+    input.addEventListener("input", () => {
+      if (input === textOverlay) bridge.isoTextChanged(input.value);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (input === textOverlay && !editor && event.key === "Enter" && !event.isComposing) {
+        bridge.isoTextSubmitted();
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (input !== textOverlay) return;
+      hideTextOverlay();
       bridge.isoTextEnded();
-    }
-  });
+    });
+    document.body.appendChild(input);
+    requestAnimationFrame(() => { if (input === textOverlay) input.focus(); });
+  }
 
   // Native host views: app-authored representables (`html:<type>`, the
   // UIViewRepresentable analogue) positioned over the canvas, reconciled each
@@ -576,17 +597,7 @@ export async function boot({
     rasterize(spec) {
       return raster ? raster.rasterize(spec) : new Uint8Array(0);
     },
-    beginTextInput(text, x, y, w, h, fontSize) {
-      const bounds = canvas.getBoundingClientRect();
-      textOverlay.value = text;
-      textOverlay.style.left = `${bounds.left + x}px`;
-      textOverlay.style.top = `${bounds.top + y}px`;
-      textOverlay.style.width = `${w}px`;
-      textOverlay.style.height = `${h}px`;
-      textOverlay.style.fontSize = `${fontSize}px`;
-      textOverlay.style.display = "block";
-      requestAnimationFrame(() => textOverlay.focus());
-    },
+    beginTextInput: showTextOverlay,
     endTextInput() { hideTextOverlay(); },
     scheduleRender() { scheduleRender(); },
     setColorScheme(dark) {
@@ -599,8 +610,7 @@ export async function boot({
       // (light #ffffff / dark 0.07,0.07,0.08). Driven from here — not a CSS
       // media query — so an in-app .preferredColorScheme override matches too.
       document.body.style.background = darkMode ? "rgb(18, 18, 20)" : "#ffffff";
-      textOverlay.style.background = darkMode ? "#1c1c1e" : "#fff";
-      textOverlay.style.color = darkMode ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)";
+      colorTextOverlay();
     },
     now() { return performance.now() / 1000; },
     log(message) { console.log("[swiftui]", message); },

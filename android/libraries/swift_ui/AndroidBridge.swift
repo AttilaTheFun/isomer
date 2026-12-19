@@ -51,7 +51,8 @@ package protocol AndroidHost {
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     func openURL(url: String)
     func platformCommand(key: String, value: String)
-    func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double)
+    func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool)
     func endTextInput()
     func syncHostViews(viewsJSON: String)
     /// Rasterize content for the SwiftGPU renderer (spec JSON in, [w u32]
