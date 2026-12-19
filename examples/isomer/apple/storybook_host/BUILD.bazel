@@ -1,0 +1,40 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer//apple/compiled:defs.bzl", "isomer_compiled_feature")
+
+package(default_visibility = ["//isomer/apple:__subpackages__"])
+
+# Compile the same catalog under a distinct module name. Only its link
+# information reaches the app, which also imports the system SwiftUI build.
+swift_library(
+    name = "feature_lib",
+    srcs = [
+        "Feature.swift",
+        "Preference.swift",
+        "//isomer/storybook:catalog_sources",
+    ],
+    module_name = "StorybookMetalFeature",
+    tags = ["manual"],
+    deps = [
+        "@isomer//:foundation",
+        "@isomer//:isomer",
+        "@isomer//:isomer_map_kit",
+        "@isomer//:swift_ui",
+        "@isomer//apple/libraries/compiled_swift_ui:hot_bridge",
+    ],
+)
+
+isomer_compiled_feature(
+    name = "feature",
+    tags = ["manual"],
+    deps = [":feature_lib"],
+)
+
+filegroup(
+    name = "host",
+    srcs = [
+        "AppleStorybook.swift",
+        "MetalCatalog.swift",
+        "Preference.swift",
+        "//isomer/shared/example_application:services",
+    ],
+)

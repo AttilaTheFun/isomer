@@ -32,15 +32,18 @@ variant_infoplist(
 # SwiftUI for macOS.
 swift_library(
     name = "storybook_macos_application_lib",
-    srcs = ["//isomer/shared/example_application:srcs"],
+    srcs = ["//isomer/apple/storybook_host:host"],
     data = ["//isomer/shared/example_application:xcassets"],
     deps = [
         "//isomer/storybook",
+        "@isomer//apple/libraries/gpu_tree_view",
+        "@isomer//apple/libraries/native_runtime",
+        "@isomer//shared/wasm_host:wasm_host",
         "//isomer/shared/platform_services",
         "@isomer//apple/libraries/swift_ui",
         "@isomer//apple/libraries/swift_ui:isomer",
         # The build it is, its updates, crash reports and shake to report
-        # (ExampleApp.swift).
+        # (AppleStorybook.swift).
         "@swiftpkg_shireworks_kit//:ShireworksKit",
     ],
 )
@@ -65,7 +68,7 @@ macos_application(
     # names the bundle's Resources.
     resources = ["//isomer/storybook:fonts"],
     visibility = ["//visibility:public"],
-    deps = [":storybook_macos_application_lib"],
+    deps = [":storybook_macos_application_lib", "//isomer/apple/storybook_host:feature"],
 )
 
 # `bazel run //isomer/apple/storybook_macos_application:storybook_macos_application_project`

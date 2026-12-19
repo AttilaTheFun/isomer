@@ -22,12 +22,17 @@ genrule(
     tools = ["snippets.awk"],
 )
 
-swift_library(
-    name = "storybook",
+filegroup(
+    name = "catalog_sources",
     srcs = glob([
         "*.swift",
         "stories/*.swift",
     ]) + [":snippets"],
+)
+
+swift_library(
+    name = "storybook",
+    srcs = [":catalog_sources"],
     # The video story's clip, a bundle resource: an Apple app's bundle and
     # an APK's assets/bundle/ (Bundle.main's) take it from here.
     data = [":videos"],
