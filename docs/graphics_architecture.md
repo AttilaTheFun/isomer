@@ -140,3 +140,12 @@ the next frame's clear.
 ```sh
 EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
 ```
+
+The [renderer-only ES 2 backend](../metal/gles2/RendererBackend.swift)
+uses a private Metal device. Only the three renderer programs are supported.
+Their WGSL reflection supplies the entry names that select the fixed ES 2
+programs. The generated WGSL itself never runs. This is a binding for trusted
+renderer commands only. It does not provide application Metal support on
+ES 2 or change the process default device. The EGL host owns the current
+window and swaps after rendering. The pbuffer check also draws two frames
+through MetalFrameSurface, including a rectangle batch over 4 KiB.

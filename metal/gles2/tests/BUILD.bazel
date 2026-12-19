@@ -8,5 +8,11 @@ swift_binary(
     package_name = "isomer",
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:linux"],
-    deps = ["//metal/gles2:drawing", "//shared/metal_renderer:geometry"],
+    deps = [
+        "//metal/gles2:drawing",
+        "//metal/gles2:renderer_backend",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
+        "//shared/metal_renderer:geometry",
+    ],
 )

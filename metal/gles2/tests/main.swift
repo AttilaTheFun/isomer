@@ -52,3 +52,36 @@ gpu.beginFrame(width: 32, height: 32, red: 0, green: 0, blue: 0, alpha: 1)
 check(24, 24, [0, 0, 0, 255])
 gpu.destroyTexture(texture)
 print("OpenGL ES 2 fallback pixel checks passed")
+
+// Repeat the scene through the production renderer. The fixed programs
+// must be reachable through Metal without installing a general ES 2 device.
+import IsomerGLES2Renderer
+import IsomerMetalDrawing
+import Metal
+
+let device = makeGLES2RendererDevice { id in id == 1 ? (32, 32) : nil }
+guard MTLCreateSystemDefaultDevice() == nil,
+      let surface = MetalFrameSurface(device: device, next: {
+          guard let drawable = _isomerNextDrawable(device: device, surface: 1, pixelFormat: .bgra8Unorm)
+          else { return nil }
+          return (drawable, drawable.texture)
+      }),
+      let blue = surface.upload(width: 1, height: 1, rgba: [0, 0, 255, 255])
+else { fatalError("Private ES 2 surface failed") }
+for _ in 0..<2 {
+    guard let pass = surface.beginFrame(clear: MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+    else { fatalError("No ES 2 pass") }
+    pass.setTransform(matrix.map { Double($0) })
+    pass.drawTextured(vertices: [0,0,0,0, 16,0,1,0, 0,16,0,1], texture: blue)
+    pass.drawColor(vertices: [16,0,1,0,0,1, 32,0,1,0,0,1, 16,16,1,0,0,1])
+    pass.setScissor(x: 0, y: 16, width: 16, height: 16)
+    let rect: [Float] = [0,16,32,16,6,0,0,1,0,1,0]
+    pass.drawRects(instances: Array(repeating: rect, count: 16).flatMap { $0 })
+    surface.endFrame()
+    check(2, 2, [0, 0, 255, 255])
+    check(18, 2, [255, 0, 0, 255])
+    check(8, 24, [0, 255, 0, 255])
+    check(0, 16, [255, 255, 255, 255])
+    check(24, 24, [255, 255, 255, 255])
+}
+print("MetalRenderer on OpenGL ES 2 passed two frames")
