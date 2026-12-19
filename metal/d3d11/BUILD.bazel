@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# The platform-independent part of the D3D11 executor also runs in Linux CI.
+swift_library(
+    name = "bindings",
+    srcs = [
+        "Bindings.swift",
+        "RenderStream.swift",
+    ],
+    module_name = "IsomerD3D11Bindings",
+    package_name = "isomer",
+    visibility = ["//metal/isomer_metal/tests:__pkg__"],
+    deps = ["//metal/isomer_metal"],
+)

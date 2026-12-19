@@ -189,3 +189,31 @@ shader lifetime, readback and two presentations after a resize. The straight
 half-alpha blend allows one RGB step for the UNORM tie. This checks the
 native calls directly. A Swift Metal submission through the command reader
 and a visible window smoke test are separate integration checks.
+
+[Direct3D argument binding](../metal/d3d11/Bindings.swift) decodes the HLSL
+reflection in each shader creation command. One table per render encoder
+retains Metal arguments across pipeline changes. At draw time the shader
+selects just the slots it reads. Buffer offsets stay in bytes, including
+offsets into the command buffer's inline data arena. Unbinding a resource
+removes it from the table so a later draw cannot reuse it accidentally.
+
+The active shader determines buffer alignment. Direct constant ranges
+start at multiples of 256 bytes (16 constants), matching the Metal
+encoder's inline arena. Structured float buffers start at multiples of
+four bytes. Binding rejects other offsets before passing them to the
+native register callback. No offset is rounded down.
+
+`//metal/isomer_metal/tests:command_reader_test` exercises the register
+mapping with the six production shaders through the wire format. This
+covers the Swift side of binding. The WARP check binds resources directly
+until the Windows executor connects those slots to D3D11.
+
+[RenderStream](../metal/d3d11/RenderStream.swift) decodes the renderer's
+single-sample BGRA8 passes. Pipeline creation retains each stage's binding
+layout even after the shader handle is released. The executor must retain
+the corresponding native shaders with the pipeline. Each draw resolves
+both stages before issuing the draw. Starting another pass clears the
+argument table. Unsupported pipeline states and commands throw. The
+portable stream test records the resulting actions across submissions,
+including pipeline changes and presentation. Native execution of those
+actions remains to be connected.
