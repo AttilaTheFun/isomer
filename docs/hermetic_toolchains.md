@@ -439,14 +439,14 @@ that is the same build of SwiftUI as the toolchain's, linked once. QuickLook's
 `quickLookPreview` builds everywhere; Android's and the web's hosts don't
 present the preview yet.
 
-**CoreLocation and AVFoundation: linked by permission.** On iOS an app that
-uses the location or the microphone declares it in its Info.plist; on
+**CoreLocation and AVFoundation: declared by permission.** On iOS an app
+that uses the location or the microphone declares it in its Info.plist; on
 Android it declares it on its app, as before:
 
 ```starlark
 isomer_android_app(
     name = "app",
-    location = "fine",   # or "coarse": the location permissions, and CoreLocation linked
+    location = "fine",   # or "coarse": the location permissions, for CLLocationManager
     microphone = True,   # RECORD_AUDIO, and AVFoundation linked
     …
 )
@@ -455,19 +455,32 @@ isomer_android_app(
 (`isomer_android_aar` takes the same; `isomer_android_library(location =
 True, microphone = True)` says the embedding app's own manifest declares
 them.) Any library of the app's imports CoreLocation or AVFoundation with no
-dependency named, and the app links Isomer's where it declares the
-permission. An app whose libraries use one without declaring it stops
-before linking, at a check of its libraries' objects
-(`tools/framework_use_check`), not at the framework's undefined symbols:
+dependency named.
+
+- **CoreLocation** links into every app. Only `CLLocationManager` (and its
+  delegate) needs the permission. Its values, `CLLocationCoordinate2D` and
+  `CLLocation`, need none: a map shows coordinates without the app
+  declaring a location, as on iOS, where only the manager needs the
+  Info.plist key. Without the permission the manager reports location
+  services as restricted. Linking it costs about 40 KB of an optimized
+  arm64 app (CoreLocation's code and data; its provider, IsomerCoreLocation,
+  was linked already).
+- **AVFoundation** links only where the app declares the microphone.
+
+An app whose libraries use the manager or AVFoundation without declaring
+the permission stops before linking, at a check of its libraries' objects
+(`tools/framework_use_check`), not at run time or at the framework's
+undefined symbols:
 
 ```
-error: //app:app uses CoreLocation, which it doesn't declare. Set `location = "fine" (or "coarse")` on the app's isomer_android_app: it declares the permission and links Isomer's CoreLocation (docs/hermetic_toolchains.md). Used by:
-  //third_party/maps:maps
+error: //app:app uses CoreLocation.CLLocationManager, which needs a permission it doesn't declare. Set `location = "fine" (or "coarse")` on the app's isomer_android_app: it declares the permission (docs/hermetic_toolchains.md). Used by:
+  //third_party/tracker:tracker
 ```
 
 A library *uses* a framework when its objects refer to the framework's
-symbols; one that imports it and uses nothing of it (code behind
-`#if os(iOS)`, say) doesn't stop the build. On the web there is nothing to
+symbols (for CoreLocation, to the manager's, which the check demangles);
+one that imports it and uses nothing of it (code behind `#if os(iOS)`,
+say) doesn't stop the build. On the web there is nothing to
 declare: a browser asks the user when a page first asks for the location or
 the microphone, so `@isomer//:swift_ui` links both into every web app
 (CoreLocation over the browser's Geolocation; AVFoundation with no

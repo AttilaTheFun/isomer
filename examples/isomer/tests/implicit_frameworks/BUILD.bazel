@@ -1,7 +1,7 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@isomer//tools/platforms:transition.bzl", "transition_binary")
 load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
-load("@isomer_android//:defs.bzl", "isomer_android_app", "isomer_android_framework_use_test")
+load("@isomer_android//:defs.bzl", "isomer_android_app", "isomer_android_framework_use_test", "isomer_android_permissions_test")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 # Isomer's frameworks supplied by the Android and web Swift toolchains
@@ -31,12 +31,20 @@ transition_binary(
 
 # Third-party libraries that import CoreLocation, AVFoundation and QuickLook,
 # naming no dependency either: the toolchains supply those too. An Android
-# app links CoreLocation and AVFoundation where it declares their
-# permissions (`location`, `microphone`; the app below), a web app always.
+# app links CoreLocation always and AVFoundation where it declares the
+# microphone; it declares `location` where its libraries use
+# CLLocationManager (the apps below). A web app links both always.
 swift_library(
     name = "third_party_location",
     srcs = ["third_party/Whereabouts.swift"],
     module_name = "ThirdPartyWhereabouts",
+    tags = ["manual"],
+)
+
+swift_library(
+    name = "third_party_coordinates",
+    srcs = ["third_party/Coordinates.swift"],
+    module_name = "ThirdPartyCoordinates",
     tags = ["manual"],
 )
 
@@ -130,8 +138,51 @@ isomer_android_app(
     tags = ["manual"],
 )
 
+# An app whose library uses CoreLocation's values alone (coordinates and
+# distances, as a map does): it links with no `location` declared, and its
+# APK asks for no location permission.
+swift_library(
+    name = "places_app_swift",
+    srcs = ["MapApp.swift"],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "PlacesApp",
+    tags = ["manual"],
+    deps = [
+        ":third_party_coordinates",
+        "@isomer//:swift_ui",
+    ] + select({
+        "@platforms//os:android": ["@isomer//android/libraries/swift_ui"],
+        "//conditions:default": [],
+    }),
+)
+
+isomer_android_app(
+    name = "places_android_application",
+    package = "dev.isomer.places",
+    swift_library = ":places_app_swift",
+    tags = ["manual"],
+)
+
+isomer_android_framework_use_test(
+    name = "coordinates_need_no_permission_test",
+    swift_library = ":places_app_swift",
+)
+
+isomer_android_permissions_test(
+    name = "places_permissions_test",
+    size = "small",
+    apk = ":places_android_application_apk",
+    forbidden_permissions = [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+    ],
+    permissions = ["android.permission.INTERNET"],
+)
+
 # The same app without `location`: its build stops before linking, naming
-# CoreLocation, the library that uses it and the attribute to set
+# CLLocationManager, the library that uses it and the attribute to set
 # (tools/ci/container_build.sh builds it and checks the message).
 isomer_android_app(
     name = "location_undeclared_android_application",
@@ -187,6 +238,7 @@ build_test(
         ":both_android",
         ":both_wasm",
         ":implicit_frameworks_android_application_apk",
+        ":places_android_application_apk",
         ":implicit_frameworks_web_application_site",
     ],
 )
