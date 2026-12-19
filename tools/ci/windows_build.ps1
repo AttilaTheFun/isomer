@@ -158,7 +158,7 @@ try {
             ForEach-Object { Join-Path $sdkBin "$_\fxc.exe" } |
             Where-Object { Test-Path $_ } | Select-Object -First 1
         if (-not $env:ISOMER_FXC) { throw "windows_build: no fxc.exe under $sdkBin" }
-        $rest += @('--action_env=ISOMER_FXC', '@isomer//metal/isomer_metal/tests:renderer_sm5')
+        $rest += @('--action_env=ISOMER_FXC', '@isomer//metal/isomer_metal/tests:renderer_sm5_pixels')
         $rest += @('@isomer//windows/libraries/swift_ui_wasm:host', '@isomer//shared/wasm_host:mixed_runtime')
     }
     # swift.org's Swift for Windows is a build with assertions (Toolchains\

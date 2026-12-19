@@ -6,10 +6,13 @@ jobs:
     steps:
       - shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           ipconfig /all
           "HTTPS_PROXY=$env:HTTPS_PROXY"
           "listed (github.com), via the proxy: " + (curl.exe -sS -o NUL -w "%{http_code}" https://github.com)
-          "unlisted (example.com), via the proxy: " + (curl.exe -sS -o NUL -w "%{http_code}" https://example.com)
+          "unlisted (example.com), via the proxy: " + (curl.exe -sS -o NUL -w "%{http_code}" https://example.com 2>&1)
           "no proxy at all: " + (curl.exe --noproxy "*" -sS -m 10 -o NUL -w "%{http_code}" https://github.com 2>&1)
+          "IPv6, no proxy: " + (curl.exe -6 --noproxy "*" -sS -m 10 -o NUL -w "%{http_code}" "https://[2606:4700:4700::1111]" 2>&1)
           "DNS of its own: " + ((Resolve-DnsName example.com -ErrorAction SilentlyContinue) -ne $null)
-          netsh winhttp show proxy
+          route print
+          exit 0
