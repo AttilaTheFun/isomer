@@ -263,6 +263,7 @@ private struct GPUTreeHost: GPUTreeRepresentable {
 
     static func dismantleNSView(_ view: GPUTreeView, coordinator: ()) {
         view.onEvent = nil
+        view.reset()
     }
     #else
     func makeUIView(context: Context) -> GPUTreeView { makeTree() }
@@ -273,6 +274,7 @@ private struct GPUTreeHost: GPUTreeRepresentable {
 
     static func dismantleUIView(_ uiView: GPUTreeView, coordinator: ()) {
         uiView.onEvent = nil
+        uiView.reset()
     }
     #endif
 }

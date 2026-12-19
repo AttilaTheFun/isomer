@@ -20,6 +20,7 @@ swift_library(
     srcs = [
         "GPUTreeServicesHost.swift",
         "GPUTreeView.swift",
+        "TreeTextInput.swift",
         "//apple/libraries/gpu_tree_view:metal_surface",
         "//shared/renderers:srcs",
         "//shared/swift_ui_core:srcs",

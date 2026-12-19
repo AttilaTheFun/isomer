@@ -55,9 +55,13 @@ the same bundled Storybook reactor. For an isolated run set
 `ISO_STORYBOOK_RENDERER=metal` or `ISO_STORYBOOK_RENDERER=component`.
 The override leaves the saved choice unchanged.
 
-This host allows one live GPU tree. Text entry and embedded native views
-still need host services on the drawn path. The normal native Storybook
-target has a separate entry point.
+This host allows one live GPU tree. In `input.field`, edit the first field,
+move focus to the second, resize, then return to the first. The native editor
+should follow the focused frame and edits should survive blur. In
+`input.secure`, check masking during and after editing. AppKit and UIKit
+supply a field only while editing. MetalRenderer draws the unfocused field.
+Multiline editing and arbitrary embedded native views still need host
+support. The normal native Storybook target has a separate entry point.
 
 ## Identify the active device
 

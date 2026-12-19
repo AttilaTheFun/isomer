@@ -186,8 +186,17 @@ final class GPUTreeServicesHost: HostBridge {
     }
 
     func syncHostViews(_ viewsJSON: String) {}
-    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
-    func endTextInput() {}
+    weak var treeView: GPUTreeView?
+
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
+        MainActor.assumeIsolated {
+            treeView?.beginEditing(text: text, rect: rect, fontSize: fontSize)
+        }
+    }
+
+    func endTextInput() {
+        MainActor.assumeIsolated { treeView?.endEditingField() }
+    }
 
     var onScheduleRender: (() -> Void)?
 

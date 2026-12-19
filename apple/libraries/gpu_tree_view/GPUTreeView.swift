@@ -29,6 +29,7 @@ public final class GPUTreeView: GPUTreeViewBase {
     private var latestTree: RenderNode?
     private var pendingBytes: [[UInt8]] = []
     private var started = false
+    private let editor = TreeTextInput()
 
     public override init(frame: CoreFoundation.CGRect) {
         super.init(frame: frame)
@@ -43,6 +44,7 @@ public final class GPUTreeView: GPUTreeViewBase {
     private func setUp() {
         guard let surface = MetalKitSurface() else { NSLog("[gpu-tree] no Metal device"); return }
         let services = GPUTreeServicesHost()
+        services.treeView = self
         services.displayScale = { [weak surface] in surface?.displayScale ?? 1 }
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
         let renderer = MetalRenderer(services: services, surface: surface)
@@ -112,6 +114,7 @@ public final class GPUTreeView: GPUTreeViewBase {
 
     /// A reloaded feature starts from an empty tree.
     public func reset() {
+        editor.reset()
         pendingBytes = []
         latestTree = nil
         scheduleRender()
@@ -140,13 +143,36 @@ public final class GPUTreeView: GPUTreeViewBase {
             NSLog("[gpu-tree] tree:\n%@", dump(tree, 0))
         }
         renderer.render(tree: tree)
+        editor.updateFrame()
     }
+
+    func beginEditing(text: String, rect: CoreFoundation.CGRect, fontSize: Double) {
+        // The wire already carries the secure flag. Resolve it on the
+        // retained node before handing any text to a platform editor.
+        func findField(_ node: RenderNode, path: String) -> RenderNode? {
+            if case .textField = node.kind, node.identityPath == path { return node }
+            for child in node.children {
+                if let match = findField(child, path: path) { return match }
+            }
+            return nil
+        }
+        guard let path = Runtime.shared.focusedFieldPath, let tree = latestTree,
+              let field = findField(tree, path: path) else {
+            Runtime.shared.textInputEnded()
+            return
+        }
+        editor.begin(in: self, text: text, rect: rect, fontSize: fontSize,
+                     secure: field.secureEntry, path: path)
+    }
+
+    func endEditingField() { editor.end() }
 
     #if os(macOS)
     // The MTKView only displays pixels. Keep mouse handling on this
     // flipped parent so hit testing uses the tree's top-left origin.
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === surfaceView ? self : hit
     }
 
     public override func mouseDown(with event: NSEvent) { forward(event, kind: 0) }
