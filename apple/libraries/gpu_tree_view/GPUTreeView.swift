@@ -151,23 +151,11 @@ public final class GPUTreeView: GPUTreeViewBase {
         editor.updateFrame()
     }
 
-    func beginEditing(text: String, rect: CoreFoundation.CGRect, fontSize: Double) {
-        // The wire already carries the secure flag. Resolve it on the
-        // retained node before handing any text to a platform editor.
-        func findField(_ node: RenderNode, path: String) -> RenderNode? {
-            if case .textField = node.kind, node.identityPath == path { return node }
-            for child in node.children {
-                if let match = findField(child, path: path) { return match }
-            }
-            return nil
-        }
-        guard let path = root.focusedFieldPath, let tree = latestTree,
-              let field = findField(tree, path: path) else {
-            Runtime.run(in: root) { root.textInputEnded() }
-            return
-        }
+    func beginEditing(text: String, rect: CoreFoundation.CGRect, fontSize: Double,
+                      secure: Bool, multiline: Bool, monospaced: Bool) {
+        guard let path = root.focusedFieldPath else { return }
         editor.begin(in: self, text: text, rect: rect, fontSize: fontSize,
-                     secure: field.secureEntry, path: path)
+                     secure: secure, multiline: multiline, monospaced: monospaced, path: path)
     }
 
     func endEditingField() { editor.end() }
