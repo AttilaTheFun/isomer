@@ -96,9 +96,15 @@ struct WindowsHostBridge: HostBridge {
     func endHostViewSync() { iso_host_sync_end() }
 
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: false, multiline: false, monospaced: false)
+    }
+
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool) {
         withUTF8Pointer(text) { ptr, length in
             iso_begin_text_input(
-                ptr, length, rect.minX, rect.minY, rect.width, rect.height, fontSize)
+                ptr, length, rect.minX, rect.minY, rect.width, rect.height, fontSize,
+                secure ? 1 : 0, multiline ? 1 : 0, monospaced ? 1 : 0)
         }
     }
 
