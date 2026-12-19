@@ -88,19 +88,21 @@ export async function boot({
 } = {}) {
   // Only full apps opting into Settings consult storage. An explicit launch
   // override selects this run without changing the saved choice.
-  const explicitRenderer = rendererName;
+  const explicitRenderer = rendererPreferenceKey && !embedded
+    ? new URLSearchParams(location.search).get("renderer") || undefined : rendererName;
   let preference = null;
   if (rendererPreferenceKey && !embedded) {
     try {
       const storage = window.localStorage;
       const saved = storage.getItem(rendererPreferenceKey);
       if (await navigator.gpu?.requestAdapter()) {
-        preference = { storage, next: saved === "metal" ? "MetalRenderer" : "DOM" };
+        const useMetal = saved === "metal" || (saved !== "component" && rendererName && !isDOMRenderer(rendererName));
+        preference = { storage, next: useMetal ? "MetalRenderer" : "DOM" };
       }
     } catch (error) {
       console.warn("Renderer settings unavailable", error);
     }
-    rendererName ??= preference?.next === "MetalRenderer" ? "webGPU" : "dom";
+    rendererName = explicitRenderer ?? (preference?.next === "MetalRenderer" ? "webGPU" : "dom");
   }
   rendererName ??= "webGPU";
   let dom = isDOMRenderer(rendererName);

@@ -33,7 +33,7 @@
     boot({
       canvas: document.getElementById("canvas"),
       wasmURL: "./app.wasm",
-      rendererName: new URLSearchParams(location.search).get("renderer") || undefined,
+      rendererName: "dom",
       rendererPreferenceKey: "dev.isomer.storybook.graphics.nextRenderer",
       dependencies,
     }).then((result) => {
