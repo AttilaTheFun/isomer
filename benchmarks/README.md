@@ -440,7 +440,12 @@ proves display presentation. Main-thread work excludes GPU execution.
 The screenshots sit outside the timing window. On a Linux test host
 requiring explicit WebGPU enablement, append
 `--chrome-flag --enable-unsafe-webgpu --chrome-flag --enable-features=Vulkan`
-for both sites.
+for both sites. For a headless software run on Linux arm64, Chromium 156
+also needed `--chrome-flag --use-angle=swiftshader --chrome-flag --use-vulkan=swiftshader`
+to composite the canvas into screenshots. Use the same flags in both
+orders and label the results as SwiftShader. Inspect the captures before
+comparing them. A blank canvas despite queue submissions can indicate
+that screenshot compositing failed.
 
 The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
 Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
