@@ -50,15 +50,20 @@ _feature_transition = transition(
 
 def _isomer_compiled_feature_impl(ctx):
     return [
-        DefaultInfo(files = depset(transitive = [dep[DefaultInfo].files for dep in ctx.attr.deps])),
-        cc_common.merge_cc_infos(cc_infos = [dep[CcInfo] for dep in ctx.attr.deps]),
+        DefaultInfo(files = depset(transitive = [dep[DefaultInfo].files for dep in ctx.attr.libraries])),
+        # The host links the feature without importing its compile settings.
+        CcInfo(linking_context = cc_common.merge_cc_infos(
+            cc_infos = [dep[CcInfo] for dep in ctx.attr.libraries],
+        ).linking_context),
     ]
 
 _compiled_feature = rule(
     implementation = _isomer_compiled_feature_impl,
     attrs = {
         "mapping": attr.string(mandatory = True),
-        "deps": attr.label_list(
+        # rules_swift's Clang module aspect follows attributes named deps.
+        # Keep it from forwarding feature defines and module maps to the host.
+        "libraries": attr.label_list(
             cfg = _feature_transition,
             providers = [CcInfo],
             doc = "The feature's libraries, built against Isomer's frameworks.",
@@ -99,7 +104,7 @@ def isomer_compiled_feature(name, deps, module_aliases = {}, **kwargs):
         )
         mapping = str(native.package_relative_label(":" + mapping_name))
 
-    _compiled_feature(name = name, deps = deps, mapping = mapping, **kwargs)
+    _compiled_feature(name = name, libraries = deps, mapping = mapping, **kwargs)
 
 # A dependency shared across the boundary must be independent of SwiftUI.
 # Restore the incoming mapping and copts exactly, including user flags that

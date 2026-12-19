@@ -182,6 +182,10 @@ The compiled SwiftUI library exports the Swift condition `ISOMER_SWIFTUI`
 to its dependents. A library that bridges AppKit or UIKit can use it to
 pick the adapter for Isomer's views even when both native frameworks are
 available. The system SwiftUI host does not inherit the condition.
+On macOS, run `bazel build //isomer/apple/storybook_host:host_import_check`
+from `examples/` to compile a system SwiftUI client with a direct dependency
+on the linked feature. The client and feature check opposite values of the
+condition. Build the Storybook application separately to check the link.
 
 Include each shared UI dependency that also builds in both configurations.
 Aliases extend the standard framework mapping. Prefer one mapping per app.
