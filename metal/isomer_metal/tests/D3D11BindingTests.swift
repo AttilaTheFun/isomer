@@ -57,6 +57,24 @@ import Testing
         }
     }
 
+    @Test func bufferAlignmentDependsOnTheActiveShader() throws {
+        let programs = try MSLTranslator(source: metalDrawingShaders).translateAll(to: .hlsl)
+        let vertex = try #require(programs.first { $0.name == "color_vs" })
+        let shader = try ShaderBindings(reflectionJSON: vertex.reflectionJSON)
+        var encoder = RenderBindings()
+        try encoder.consume(.setBuffer(stage: 0, index: 0, buffer: 7, offset: 12))
+        try encoder.consume(.setBuffer(stage: 0, index: 1, buffer: 8, offset: 16))
+        #expect(throws: BindingError.misalignedBuffer(stage: 0, index: 1, offset: 16, alignment: 256)) {
+            try encoder.bind(shader) { _, _, _ in }
+        }
+        try encoder.consume(.setBuffer(stage: 0, index: 1, buffer: -2, offset: 256))
+        try encoder.bind(shader) { _, _, _ in }
+        try encoder.consume(.setBuffer(stage: 0, index: 0, buffer: 7, offset: 13))
+        #expect(throws: BindingError.misalignedBuffer(stage: 0, index: 0, offset: 13, alignment: 4)) {
+            try encoder.bind(shader) { _, _, _ in }
+        }
+    }
+
     @Test func invalidRegistersAndOffsetsFail() throws {
         let reflection = #"{"language":"hlsl","stage":"vertex","entry":"main","bindings":[{"group":0,"index":0,"binding":32,"kind":"read-only-storage"}]}"#
         #expect(throws: BindingError.invalidRegister(stage: 0, slot: 32)) {

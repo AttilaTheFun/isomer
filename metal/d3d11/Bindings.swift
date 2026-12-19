@@ -7,6 +7,7 @@ package enum BindingError: Error, Equatable {
     case unsupportedShader
     case invalidArgument(stage: Int32, index: Int32)
     case invalidRegister(stage: Int32, slot: Int32)
+    case misalignedBuffer(stage: Int32, index: Int32, offset: Int32, alignment: Int32)
     case missingArgument(stage: Int32, index: Int32, kind: ArgumentKind)
 }
 
@@ -122,6 +123,16 @@ package struct RenderBindings {
         for (argument, register) in shader.arguments {
             guard let value = values[argument] else {
                 throw BindingError.missingArgument(stage: argument.stage, index: argument.index, kind: argument.kind)
+            }
+            // The pipeline determines how a Metal buffer is interpreted.
+            // Constant ranges start on a 16-constant boundary (16 bytes
+            // each). The translator's StructuredBuffer<float> has stride 4.
+            if argument.kind == .buffer {
+                let alignment: Int32 = register.bank == .constant ? 256 : 4
+                guard value.offset.isMultiple(of: alignment) else {
+                    throw BindingError.misalignedBuffer(stage: argument.stage, index: argument.index,
+                                                        offset: value.offset, alignment: alignment)
+                }
             }
             try apply(register, value.id, value.offset)
         }
