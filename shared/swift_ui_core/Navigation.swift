@@ -1236,8 +1236,8 @@ struct DrawnNavBar {
     /// label's colour, padding and `.offset` (`style`) tint and move it.
     @MainActor
     @ViewBuilder private func itemLabel(_ label: String, symbol: String?) -> some View {
-        if symbol == "gearshape" {
-            Image(systemName: "gearshape")
+        if let symbol, DrawnSymbol(rawValue: symbol) != nil {
+            Image(systemName: symbol)
         } else {
             Text(label)
         }
