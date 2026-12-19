@@ -1,9 +1,8 @@
-// The SwiftGPU renderer's host services on UIKit/CoreGraphics: text
+// The Metal renderer's host services on UIKit/CoreGraphics: text
 // measurement and rasterization (text, gradients, shadows) — lifted from
 // the compiled Metal benchmark cell.
 
 import Foundation
-import SwiftGPU
 import UIKit
 public import IsomerSwiftUI
 

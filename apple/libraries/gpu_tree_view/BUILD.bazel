@@ -3,7 +3,12 @@ load("//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 
 package(default_visibility = ["//visibility:public"])
 
-# GPUTreeView: the self-drawing SwiftGPU renderer (over Metal) as a UIView
+filegroup(
+    name = "metal_surface",
+    srcs = ["MetalTreeSurface.swift"],
+)
+
+# GPUTreeView: the self-drawing MetalRenderer as a UIView
 # that draws a wasm feature's tree.proto patches — the iOS "GPU" renderer for
 # WasmView, next to the real-SwiftUI IsomerTreeView. Compiles the
 # reimplementation core, so importers must use a scoped import
@@ -14,6 +19,9 @@ swift_library(
     srcs = [
         "GPUTreeServicesHost.swift",
         "GPUTreeView.swift",
+        "//apple/libraries/gpu_tree_view:metal_surface",
+        "//shared/metal_renderer:drawing",
+        "//shared/metal_renderer:geometry",
         "//shared/renderers:srcs",
         "//shared/swift_ui_core:srcs",
     ],
@@ -23,6 +31,7 @@ swift_library(
     # A core beside Apple's SwiftUI, which never owns a process: App.main
     # hands it to no host (shared/swift_ui_core/App.swift).
     copts = [
+        "-DISOMER_DIRECT_METAL",
         "-module-alias",
         "SwiftUI=IsomerGPUTreeView",
         "-DISOMER_EMBEDDED_CORE",
@@ -35,7 +44,6 @@ swift_library(
     deps = [
         "//shared/isomer_swift_ui:beside_own_swift_ui",
         "//frameworks:for_core",
-        "//swift_gpu/apple:swift_gpu",
     ],
     plugins = SWIFT_UI_MACROS_PLUGINS,
 )

@@ -48,7 +48,8 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 
 | Host | Current route |
 | --- | --- |
-| Apple native | SwiftGPU MetalGPUDevice → system Metal |
+| Apple GPU tree view and iOS Metal tap counters | MetalTreeSurfaceView → system Metal |
+| Apple standalone SwiftMap | SwiftGPU MetalGPUDevice → system Metal |
 | Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
 | Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
 | Linux | MetalGPUDevice → Isomer Metal → GLES 3.1 |
