@@ -49,6 +49,7 @@ struct SnapshotRunner {
         }, 200, 44), GOLDEN_hstackSpacer)
 
         checkSymbolDrawing()
+        checkNarrowSymbolRow()
         checkLongTokenDoesntStretchColumn()
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
@@ -106,6 +107,26 @@ struct SnapshotRunner {
                 print("FAIL antenna frame at \(size) pt, \(scale), advance \(advance)")
                 continue
             }
+        }
+    }
+
+    // A tight Grid asks for each column's minimum width. The antenna
+    // needs its full 20 pt advance even when the adjacent word overflows.
+    @MainActor
+    static func checkNarrowSymbolRow() {
+        let host = RecordingHost()
+        renderViewOnce(Grid(horizontalSpacing: 4) {
+            GridRow {
+                Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 17))
+                Text("Bluetooth").font(.system(size: 17))
+            }
+        }, width: 80, height: 60, host: host)
+        guard let label = host.textFrames["Bluetooth"], let stroke = host.strokes.first,
+              let left = stroke.points.map({ $0.x }).min(), let right = stroke.points.map({ $0.x }).max(),
+              abs(label.minX - (left + right) / 2 - 14) < 0.001 else {
+            failures += 1
+            print("FAIL narrow grid: expected half the antenna advance plus four points before Bluetooth")
+            return
         }
     }
 
