@@ -160,7 +160,7 @@ enum ExampleApp {
             state.needsRender = false
             smw_size_px(&widthPx, &heightPx)
             let frame = state.engine.buildFrame()
-            if let pass = state.surface.beginFrame(clear: MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)) {
+            if let pass = state.surface.beginFrame(clear: MetalMapScene.clearColor) {
                 scene.draw(frame: frame, into: pass)
                 if let attribution {
                     drawAttribution(attribution, into: pass, frame: frame)

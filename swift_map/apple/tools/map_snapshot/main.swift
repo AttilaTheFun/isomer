@@ -7,7 +7,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import SwiftGPU
+import Metal
 import SwiftMap
 
 final class SnapshotHost: MapEngineHost {
@@ -33,10 +33,10 @@ let tilt = arguments.count > 6 ? Double(arguments[6])! : 0.0
 let width = 800.0
 let height = 600.0
 
-guard let device = MetalGPUDevice() else {
+guard let metal = MTLCreateSystemDefaultDevice(), let device = MetalDrawingPipelines(device: metal) else {
     fatalError("no GPU device")
 }
-let scene = MapSceneRenderer(device: device)
+let scene = MetalMapScene(pipelines: device)
 
 let engine = MapEngine()
 let host = SnapshotHost()
@@ -98,8 +98,8 @@ for request in host.pendingRequests {
         semaphore.signal()
     }
     semaphore.wait()
-    if let bytes = tileBytes, let decoded = TileDecoder.decodeRGBA(bytes) {
-        scene.setTexture(rgba: decoded.rgba, width: decoded.width, height: decoded.height, forKey: request.key.id)
+    if let bytes = tileBytes, let decoded = TileDecoder.decodeRGBA(bytes),
+       scene.setTexture(rgba: decoded.rgba, width: decoded.width, height: decoded.height, forKey: request.key.id) {
         engine.tileLoaded(key: request.key)
         loaded += 1
     } else {
@@ -113,14 +113,15 @@ print("loaded \(loaded)/\(host.pendingRequests.count) tiles")
 let frame = engine.buildFrame()
 print("frame has \(frame.quads.count) quads")
 
-// Render offscreen through SwiftGPU and write the PNG from RGBA bytes.
+// Render offscreen through Metal and write the PNG from RGBA bytes.
 let pixels = device.renderOffscreen(
     width: Int(width),
     height: Int(height),
-    clear: MapSceneRenderer.clearColor
+    clear: MetalMapScene.clearColor
 ) { pass in
     scene.draw(frame: frame, into: pass)
 }
+guard pixels.count == Int(width * height) * 4 else { fatalError("Metal snapshot failed") }
 let provider = CGDataProvider(data: Data(pixels) as CFData)!
 let image = CGImage(
     width: Int(width),

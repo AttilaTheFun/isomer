@@ -458,3 +458,11 @@ own changes, and this page gathers them.
 
 - Linux SwiftMap also supplies the engine only. Use the map host for
   rendering, or draw its frames with Metal in your own SDL context.
+
+- The Apple `//swift_gpu/apple:swift_gpu` and `:srcs` targets are removed.
+  Replace `MetalGPUDevice`, `GPUSurfaceView` and `GPURenderPass` with
+  Metal's device, a MetalKit view and a render command encoder.
+- Apple SwiftMap no longer exports `MapSceneRenderer`. For hosted maps use
+  `MapView` or the existing `IsomerMapKit.Map` SwiftUI view. The host owns
+  drawing and texture storage. The internal Metal scene has no public
+  replacement API for drawing frames into a custom surface.

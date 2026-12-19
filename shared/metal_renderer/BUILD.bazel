@@ -19,7 +19,7 @@ filegroup(
         "MetalMapScene.swift",
         ":drawing",
         ":geometry",
-        "//swift_map/swift_map/renderer:MapDrawing.swift",
+        "//swift_map/swift_map/renderer:drawing",
     ],
     visibility = ["//visibility:public"],
 )
@@ -33,5 +33,25 @@ filegroup(
 filegroup(
     name = "window",
     srcs = ["MetalWindow.swift", ":frame"],
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["MetalTreeSurface.swift", "MetalMapScene.swift"])
+
+filegroup(
+    name = "apple_map",
+    srcs = [
+        "MetalMapScene.swift",
+        "MetalTreeSurface.swift",
+        ":drawing",
+        ":geometry",
+        "//swift_map/swift_map/renderer:drawing",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "offscreen",
+    srcs = ["MetalReadback.swift", ":drawing", ":geometry"],
     visibility = ["//visibility:public"],
 )

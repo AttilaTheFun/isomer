@@ -5,8 +5,8 @@ API, a strict subset of it, off Apple's platforms: over WebGPU in a browser
 and OpenGL ES 3.1 on Android and Linux. SwiftGPU (swift_gpu) is a small API
 of Isomer's own (textures, textured quads, rounded rectangles, scissors).
 The iOS tree view, iOS Metal tap counters, Linux and browser now draw directly
-through Metal. The remaining SwiftGPU clients include native map hosts,
-Android and Windows. See the [graphics guide](graphics_architecture.md)
+through Metal. The Apple map views, snapshots and XCFramework use the same drawing sources.
+Android and Windows still consume SwiftGPU. See the [graphics guide](graphics_architecture.md)
 for the current routes.
 
 This plan makes `Metal` the one GPU API and removes SwiftGPU:

@@ -42,8 +42,8 @@ the view's current pass. When investigating frame time, measure decoding
 separately from layout and GPU submission.
 
 `MetalRenderSurface` connects the renderer to the host's frame lifecycle.
-The iOS tree view and Metal tap counters compile the direct Metal binding.
-[MetalKitSurfaceView](../apple/libraries/gpu_tree_view/MetalTreeSurface.swift)
+The iOS tree view, native Apple maps and Metal tap counters compile the direct Metal binding.
+[MetalKitSurfaceView](../shared/metal_renderer/MetalTreeSurface.swift)
 opens one encoder per drawable, lends it to the drawing walk and then ends
 encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.

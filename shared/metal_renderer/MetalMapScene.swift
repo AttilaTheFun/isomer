@@ -7,6 +7,10 @@ import SwiftMap
 #endif
 
 final class MetalMapScene {
+    static var clearColor: MTLClearColor {
+        MTLClearColor(red: MapBackground.red, green: MapBackground.green, blue: MapBackground.blue, alpha: 1)
+    }
+
     private let pipelines: MetalDrawingPipelines
     private var textures: [String: any MTLTexture] = [:]
 

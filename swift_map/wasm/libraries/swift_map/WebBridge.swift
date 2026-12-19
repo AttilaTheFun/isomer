@@ -74,7 +74,7 @@ public func smStart(host: any MapWebHost, width: Double, height: Double, latitud
 public func smRender() {
     guard let engine, let scene, let gpuSurface else { return }
     let frame = engine.buildFrame()
-    let clear = MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)
+    let clear = MetalMapScene.clearColor
     if let pass = gpuSurface.beginFrame(clear: clear) {
         scene.draw(frame: frame, into: pass)
         gpuSurface.endFrame()

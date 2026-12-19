@@ -9,7 +9,7 @@ rationale and for the consumer-migration steps.
 
 A `DirectXGPUDevice` (+ render pass) conforming to the SwiftGPU API in
 `//swift_gpu/core:GPUDevice.swift`, compiled as the `SwiftGPU` module for
-Windows (mirror `//swift_gpu/apple:swift_gpu` / `//swift_gpu/gles:
+Windows (mirror `//swift_gpu/gles:
 swift_gpu` — a `swift_library` named `swift_gpu`, `module_name =
 "SwiftGPU"`, srcs = this backend + `//swift_gpu/core:srcs`, constrained
 `target_compatible_with = ["@platforms//os:windows"]`).
@@ -38,7 +38,7 @@ Summary of the semantics the shaders/pipelines must reproduce:
   `expandRectInstances` from core (CPU expansion to stride-12 vertices,
   6 per rect: pos2, local2, halfSize2, radius, border, color4) and port
   the SDF fragment shader — the HLSL translation of `rect_fs` in
-  `swift_gpu/apple/MetalGPUDevice.swift` (sdRoundBox + smoothstep edges;
+  `shared/metal_renderer/MetalDrawing.swift` (sdRoundBox + smoothstep edges;
   border > 0 means a centered stroke). Blending as drawColor.
 - **setScissor/clearScissor** — device-pixel, top-left origin
   (D3D11 `RSSetScissorRects` is already top-left — no flip needed, unlike
