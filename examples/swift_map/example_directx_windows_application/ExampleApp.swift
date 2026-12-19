@@ -166,7 +166,7 @@ enum ExampleApp {
         guard let surface = MetalFrameSurface.windows(
             hwnd: UnsafeMutableRawPointer(hwnd), scale: { state.dpiScale }, size: {
                 var bounds = RECT()
-                guard GetClientRect(hwnd, &bounds) != 0 else { return nil }
+                guard GetClientRect(hwnd, &bounds) else { return nil }
                 return (Int(bounds.right - bounds.left), Int(bounds.bottom - bounds.top))
             })
         else {
