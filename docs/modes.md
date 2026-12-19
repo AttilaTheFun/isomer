@@ -169,6 +169,20 @@ interpreted:
   view (widgets, watchOS, background work).
 - **On a website**, interpreted is the page's own wasm, as today.
 
+### Sharing an Apple UI library with a compiled feature
+
+When both sides depend on the same SwiftUI library, give its feature
+build a distinct module name. The [Storybook host](../examples/isomer/apple/storybook_host/BUILD.bazel)
+passes `module_aliases = {"Storybook": "MetalStorybook"}` to
+`isomer_compiled_feature`. Both sides write `import Storybook`. The host
+links the system SwiftUI version and the feature links the same sources
+against Isomer's SwiftUI. This keeps the two sets of symbols distinct.
+
+Include each shared UI dependency that also builds in both configurations.
+Aliases extend the standard framework mapping. Each build owns its own
+static state, so pass shared data through the host boundary or a common
+store, as Storybook does with its next-launch preference.
+
 ## The setting
 
 `--@isomer//:mode=compiled|webview|remote` (a string flag at isomer's root,

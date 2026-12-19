@@ -1,4 +1,5 @@
 // The host starts this linked feature only for the Metal path.
+import Storybook
 import SwiftUI
 
 @main

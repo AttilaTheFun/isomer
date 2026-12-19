@@ -10,14 +10,11 @@ swift_library(
     srcs = [
         "Feature.swift",
         "Preference.swift",
-        "//isomer/storybook:catalog_sources",
     ],
     module_name = "StorybookMetalFeature",
     tags = ["manual"],
     deps = [
-        "@isomer//:foundation",
-        "@isomer//:isomer",
-        "@isomer//:isomer_map_kit",
+        "//isomer/storybook",
         "@isomer//:swift_ui",
         "@isomer//apple/libraries/compiled_swift_ui:hot_bridge",
     ],
@@ -25,6 +22,7 @@ swift_library(
 
 isomer_compiled_feature(
     name = "feature",
+    module_aliases = {"Storybook": "MetalStorybook"},
     tags = ["manual"],
     deps = [":feature_lib"],
 )

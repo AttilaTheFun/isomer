@@ -8,6 +8,7 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("@rules_swift//swift:swift_module_mapping.bzl", "swift_module_mapping")
+load(":aliases.bzl", "FEATURE_ALIASES")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -32,21 +33,5 @@ config_setting(
 # every importer is told so with `-module-alias`.)
 swift_module_mapping(
     name = "mapping",
-    aliases = {
-        "CoreTransferable": "IsomerCompiledCoreTransferable",
-        "HotBridge": "IsomerCompiledHotBridge",
-        "Isomer": "IsomerCompiledIsomer",
-        "IsomerFFI": "IsomerCompiledFFI",
-        "IsomerFoundation": "IsomerCompiledFoundationHost",
-        "IsomerMapKit": "IsomerCompiledIsomerMapKit",
-        "IsomerNetworkHost": "IsomerCompiledNetworkHost",
-        "IsomerSwiftUI": "IsomerCompiledIsomerSwiftUI",
-        "IsomerTreeMessages": "IsomerCompiledTreeMessages",
-        "Observation": "IsomerCompiledObservation",
-        "PhotosUI": "IsomerCompiledPhotosUI",
-        "QuickLook": "IsomerCompiledQuickLook",
-        "SwiftProtobuf": "IsomerCompiledSwiftProtobuf",
-        "SwiftUI": "IsomerCompiledSwiftUI",
-        "Synchronization": "IsomerCompiledSynchronization",
-    },
+    aliases = FEATURE_ALIASES,
 )
