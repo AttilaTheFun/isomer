@@ -33,10 +33,11 @@ config_setting(
 #
 # What is here is compiled against, never linked (defs.bzl): the app links
 # SwiftUI, PhotosUI and QuickLook through its Isomer SDK
-# (@isomer//:swift_ui), and CoreLocation and AVFoundation when it declares
-# their permissions (`location`, `microphone` on isomer_android_app), as an
-# iOS app declares them in its Info.plist; an app whose libraries use either
-# without it stops before linking, naming the attribute
+# (@isomer//:swift_ui), CoreLocation always, and AVFoundation when it
+# declares the microphone (`microphone` on isomer_android_app), as an iOS
+# app declares it in its Info.plist. An app whose libraries use
+# CLLocationManager without `location`, or AVFoundation without
+# `microphone`, stops before linking, naming the attribute
 # (//tools/framework_use_check).
 implicit_frameworks(
     name = "android",
