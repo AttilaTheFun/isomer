@@ -4,15 +4,18 @@ import IsomerMetalWeb
 import Metal
 import QuartzCore
 
-package final class MetalRenderSurface {
+final class WebCanvasSurface: MetalRenderSurface {
+    var canDraw: Bool { true }
     let pipelines: MetalDrawingPipelines
     private let queue: any MTLCommandQueue
     private let layer: CAMetalLayer
     private var frame: (any CAMetalDrawable, any MTLCommandBuffer, any MTLRenderCommandEncoder)?
-    package var displayScale: Double = 1
+    private let scale: () -> Double
+    var displayScale: Double { scale() }
     let deviceGeneration = 0
 
-    package init?(surface: Int32 = 1) {
+    init?(surface: Int32 = 1, scale: @escaping () -> Double = { 1 }) {
+        self.scale = scale
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),
               let pipelines = MetalDrawingPipelines(device: device) else { return nil }
@@ -28,7 +31,8 @@ package final class MetalRenderSurface {
     }
 
     func beginFrame(clear: MTLClearColor) -> MetalDrawingPass? {
-        guard frame == nil, let buffer = queue.makeCommandBuffer(),
+        precondition(frame == nil, "Unfinished canvas frame")
+        guard let buffer = queue.makeCommandBuffer(),
               let drawable = layer.nextDrawable() else { return nil }
         let target = drawable.texture
         let descriptor = MTLRenderPassDescriptor()
