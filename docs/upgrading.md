@@ -459,6 +459,11 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- For an unannotated map, replace `import IsomerMapKit` with `import MapKit`
+  alongside `import SwiftUI`. Change the binding to `MapCameraPosition` and
+  use `Map(position: $position)`. Frame a region or specify camera distance
+  in meters. See [MapKit](mapkit.md) for Linux and SwiftPM imports.
+
 - Windows apps keep the same host entry points and `DirectX` driver label.
   MetalRenderer now uses Isomer Metal on Direct3D 11 with a WARP fallback.
   The Windows SwiftMap module supplies the geometry engine only. It no
