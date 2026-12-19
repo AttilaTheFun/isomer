@@ -124,26 +124,36 @@ class BenchScenarios {
         if (compare) counterCapture(warmups + runs)
     }
 
-    // Both Isomer paths use the same visible geometry. The drawn button has
+    // The two layouts can place the button differently. The drawn button has
     // no Android accessibility node. Capture only outside the timing windows.
     private fun counterCapture(count: Int): Point {
         val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         val image = try {
-            checkNotNull(screenshot.copy(Bitmap.Config.ARGB_8888, false))
+            checkNotNull(screenshot.copy(Bitmap.Config.ARGB_8888, true))
         } finally {
             screenshot.recycle()
         }
         try {
+            // Remove the changing clock and notifications without shifting
+            // any coordinates. Leave the app pixels and system settings alone.
+            val resources = instrumentation.targetContext.resources
+            val statusBar = resources.getIdentifier("status_bar_height", "dimen", "android")
+            val mask = if (statusBar != 0) resources.getDimensionPixelSize(statusBar) else 0
+            val rows = if (mask > 0) mask else (32 * resources.displayMetrics.density).toInt()
+            check(rows in 1 until image.height) { "Unexpected status bar height: $rows" }
+            val row = IntArray(image.width) { Color.BLACK }
+            for (y in 0 until rows) image.setPixels(row, 0, image.width, 0, y, image.width, 1)
+            results.put("maskedTopPx", rows)
             val stem = if (tag == null) pkg else "$pkg.$tag"
             File(folder(), "$stem.count-$count.png").outputStream().use {
                 check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
             results.put("width", image.width).put("height", image.height)
             // The only indigo region in this fixture is the button (#5957D6).
+            // Changing the theme or button tint requires updating this matcher.
             // Skip system bars, and allow small differences in color conversion.
             val box = Rect()
-            val row = IntArray(image.width)
-            for (y in image.height / 10 until image.height * 9 / 10 step 2) {
+            for (y in maxOf(rows, image.height / 10) until image.height * 9 / 10 step 2) {
                 image.getPixels(row, 0, image.width, 0, y, image.width, 1)
                 for (x in row.indices step 2) {
                     val c = row[x]
@@ -155,7 +165,12 @@ class BenchScenarios {
             check(box.width() >= 40 && box.height() >= 16 && box.width() > box.height()) {
                 "Missing counter button in $pkg: $box"
             }
-            results.put("button", box.flattenToString())
+            if (count == 0) {
+                results.put("button", box.flattenToString())
+                results.put("tapPointPx", JSONArray(listOf(box.centerX(), box.centerY())))
+            } else {
+                results.put("finalButton", box.flattenToString())
+            }
             return Point(box.centerX(), box.centerY())
         } finally {
             image.recycle()
