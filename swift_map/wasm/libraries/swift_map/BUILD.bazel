@@ -8,16 +8,19 @@ package(default_visibility = ["//visibility:public"])
 # transition (see //swift_map/example_webgpu_web_application).
 swift_library(
     name = "swift_map",
+    package_name = "isomer",
     srcs = [
         "WebBridge.swift",
         "//swift_map/swift_map/core:srcs",
-        "//swift_map/swift_map/renderer:srcs",
+        "//shared/metal_renderer:canvas",
     ],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "SwiftMap",
     deps = [
         "//swift_ffi/swift_ffi",
-        "//swift_gpu/wasm:swift_gpu",
+        "//metal/metal",
+        "//metal/quartz_core",
+        "//metal/web",
     ],
 )
 

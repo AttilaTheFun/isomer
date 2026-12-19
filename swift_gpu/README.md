@@ -16,7 +16,7 @@ without SwiftGPU. See the [migration plan](../docs/metal_gpu_plan.md).
 | --- | --- |
 | Apple | System Metal |
 | Android | Isomer Metal on GLES 3.1 or the GLES 2 fallback |
-| Web | Isomer Metal on WebGPU |
+| Web | Migrated to [direct Metal](../shared/metal_renderer/MetalCanvas.swift) |
 | Windows | Direct3D 11 through the SwiftGPU C shim |
 | Linux | Isomer Metal on GLES 3.1 |
 
@@ -58,5 +58,4 @@ compiles `//swift_gpu/core:srcs` together with its device into its own
 
 Verification: `bazel test //swift_gpu/tests:metal_backend_tests` asserts
 pixels offscreen (clear/blend/texture-sampling/SDF-corners/scissor);
-cross-compiles: `bazel build //swift_gpu/{android,wasm}:swift_gpu
---platforms=//tools/platforms:{android_arm64,wasm32}`.
+the browser no longer builds SwiftGPU.

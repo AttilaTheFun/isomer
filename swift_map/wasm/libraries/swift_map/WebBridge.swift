@@ -3,17 +3,14 @@
 // JavaScript implements `MapWebHost` (a plain object literal) and passes it
 // into `smStart`; the engine calls back out through the generated foreign
 // proxy, and the page drives the map through the exported functions.
-// Rendering happens HERE, in Swift, through SwiftGPU over Isomer's Metal
+// Rendering happens HERE, in Swift, through Isomer's Metal
 // (connect Isomer's Metal executor, `metalHost.connect(bridge)`, before
 // `smStart`) — the page owns only the canvas, input, fetch + decode, and
 // callout text.
 
 import IsomerFFI
 
-// canImport-guarded like MapSceneRenderer, for single-module builds.
-#if canImport(SwiftGPU)
-import SwiftGPU
-#endif
+import Metal
 
 /// The browser side: canvas + input + fetch/decode + native-text callouts.
 /// No drawing — that moved into Swift (via Isomer's Metal executor).
@@ -36,8 +33,8 @@ public protocol MapWebHost {
 /// retains the JavaScript object for as long as Swift holds this reference.
 nonisolated(unsafe) var webHost: (any MapWebHost)?
 nonisolated(unsafe) var engine: MapEngine?
-nonisolated(unsafe) var gpuSurface: MetalWebSurface?
-nonisolated(unsafe) var scene: MapSceneRenderer?
+nonisolated(unsafe) var gpuSurface: MetalRenderSurface?
+nonisolated(unsafe) var scene: MetalMapScene?
 
 final class WebEngineHost: MapEngineHost {
     func requestTile(key: TileKey, url: String) {
@@ -58,12 +55,12 @@ final class WebEngineHost: MapEngineHost {
 @ExportedFunction
 public func smStart(host: any MapWebHost, width: Double, height: Double, latitude: Double, longitude: Double, zoom: Double, bearing: Double, tilt: Double) {
     webHost = host
-    guard let surface = MetalWebSurface() else {
+    guard let surface = MetalRenderSurface() else {
         host.log(message: "no Metal device: connect Isomer's Metal executor before smStart")
         return
     }
     gpuSurface = surface
-    scene = MapSceneRenderer(device: surface.device)
+    scene = MetalMapScene(pipelines: surface.pipelines)
     let mapEngine = MapEngine()
     mapEngine.host = WebEngineHost()
     engine = mapEngine
@@ -71,14 +68,16 @@ public func smStart(host: any MapWebHost, width: Double, height: Double, latitud
     mapEngine.camera = MapCamera(latitude: latitude, longitude: longitude, zoom: zoom, bearing: bearing, tilt: tilt)
 }
 
-/// Render the current frame through SwiftGPU, then hand the host the slim
+/// Render the current frame through Metal, then hand the host the slim
 /// per-frame info for callouts.
 @ExportedFunction
 public func smRender() {
     guard let engine, let scene, let gpuSurface else { return }
     let frame = engine.buildFrame()
-    gpuSurface.renderFrame(clear: MapSceneRenderer.clearColor) { pass in
+    let clear = MTLClearColor(red: 0.949, green: 0.937, blue: 0.913, alpha: 1)
+    if let pass = gpuSurface.beginFrame(clear: clear) {
         scene.draw(frame: frame, into: pass)
+        gpuSurface.endFrame()
     }
     webHost?.presentFrame(infoJSON: frame.infoJSON())
 }
@@ -160,7 +159,10 @@ public func smResize(width: Double, height: Double) {
 @ExportedFunction
 public func smTileLoaded(key: String, width: Int32, height: Int32, rgba: [UInt8]) {
     guard let tileKey = TileKey(id: key) else { return }
-    scene?.setTexture(rgba: rgba, width: Int(width), height: Int(height), forKey: key)
+    guard scene?.setTexture(rgba: rgba, width: Int(width), height: Int(height), forKey: key) == true else {
+        engine?.tileFailed(key: tileKey)
+        return
+    }
     engine?.tileLoaded(key: tileKey)
 }
 

@@ -47,20 +47,24 @@ The iOS tree view and Metal tap counters compile the direct Metal binding.
 opens one encoder per drawable, lends it to the drawing walk and then ends
 encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.
-Other hosts still use SwiftGPU during the [migration](metal_gpu_plan.md). The renderer batches adjacent rounded
+The web uses the same drawing pipelines with a CAMetalLayer bound to a
+WebGPU canvas. Android, Linux and Windows still use SwiftGPU during the
+[migration](metal_gpu_plan.md).
+
+The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content. A device generation change invalidates textures from the old device.
 
 ## Run targets (macOS)
 
 Component-system renderers are the default run targets; each has a
-SwiftGPU-drawn twin:
+GPU-drawn twin:
 
 ```sh
 bazel run //isomer/web/storybook_web_application            # DOM (browser)
-bazel run //isomer/web/example_full_webgpu_web_application           # SwiftGPU/WebGPU (browser)
+bazel run //isomer/web/example_full_webgpu_web_application           # Metal/WebGPU (browser)
 bazel run //isomer/electron/example_full_react_electron_application  # DOM (Electron)
-bazel run //isomer/electron/example_full_webgpu_electron_application # SwiftGPU/WebGPU (Electron)
+bazel run //isomer/electron/example_full_webgpu_electron_application # Metal/WebGPU (Electron)
 bazel run //isomer/android/storybook_android_application # Jetpack Compose (emulator)
 ```
 
