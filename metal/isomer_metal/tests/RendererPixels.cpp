@@ -1,8 +1,9 @@
-// Link and run the actual fxc outputs on D3D11's software device. A shader
+// Run fxc bytecode and runtime-compiled HLSL on D3D11's software device. A shader
 // can compile in isolation even when its stage signature or slots are wrong.
 #define NOMINMAX
 #include <d3d11.h>
 #include <wrl/client.h>
+#include "metal/d3d11/native/Shaders.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
+using isomer::d3d11::Shader;
 
 namespace {
 constexpr UINT size = 32;
@@ -22,11 +24,11 @@ void Check(HRESULT hr, const char* operation) {
   }
 }
 
-std::vector<char> Bytecode(const char* path) {
+std::vector<char> ReadShader(const char* path) {
   std::ifstream input(path, std::ios::binary);
   std::vector<char> bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
   if (bytes.empty()) {
-    std::fprintf(stderr, "No bytecode at %s\n", path);
+    std::fprintf(stderr, "No shader at %s\n", path);
     std::exit(1);
   }
   return bytes;
@@ -35,17 +37,22 @@ std::vector<char> Bytecode(const char* path) {
 struct Fixture {
   ComPtr<ID3D11Device> device;
   ComPtr<ID3D11DeviceContext> context;
+  bool compileSource = false;
+
+  void Bind(const char* path, Shader::Stage stage) {
+    const auto bytes = ReadShader(path);
+    Shader shader;
+    Check(compileSource
+              ? shader.Compile(device.Get(), stage, bytes.data(), bytes.size(), path)
+              : shader.Load(device.Get(), stage, bytes.data(), bytes.size()),
+          path);
+    shader.Bind(context.Get());
+  }
 
   template <size_t N>
   void Draw(const char* vsPath, const char* psPath, const float (&vertices)[N], UINT stride) {
-    auto v = Bytecode(vsPath);
-    auto p = Bytecode(psPath);
-    ComPtr<ID3D11VertexShader> vs;
-    ComPtr<ID3D11PixelShader> ps;
-    Check(device->CreateVertexShader(v.data(), v.size(), nullptr, &vs), vsPath);
-    Check(device->CreatePixelShader(p.data(), p.size(), nullptr, &ps), psPath);
-    context->VSSetShader(vs.Get(), nullptr, 0);
-    context->PSSetShader(ps.Get(), nullptr, 0);
+    Bind(vsPath, Shader::Stage::Vertex);
+    Bind(psPath, Shader::Stage::Fragment);
 
     // The translated vertex shader pulls scalar floats at t0 using SV_VertexID.
     D3D11_BUFFER_DESC desc = {};
@@ -78,9 +85,10 @@ bool Pixel(const D3D11_MAPPED_SUBRESOURCE& image, UINT x, UINT y,
 }
 }  // namespace
 
-int main(int argc, char** argv) {
-  if (argc != 7) return 2;
+bool Run(char** argv, bool compileSource) {
   Fixture gpu;
+  gpu.compileSource = compileSource;
+  std::fprintf(stderr, "D3D11 WARP: %s\n", compileSource ? "runtime HLSL" : "fxc bytecode");
   const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
   Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1,
                           D3D11_SDK_VERSION, &gpu.device, nullptr, &gpu.context), "WARP device");
@@ -169,5 +177,14 @@ int main(int argc, char** argv) {
   ok &= Pixel(image, 30, 30, 0, 0, 0, 0, "clear");
   context->Unmap(staging.Get(), 0);
   if (ok) std::puts("D3D11 WARP: six translated renderer shaders passed pixel checks");
+  return ok;
+}
+
+int main(int argc, char** argv) {
+  if (argc != 13) return 2;
+  // Separate devices and targets prevent the first run masking a missing
+  // state change or draw in the second.
+  bool ok = Run(argv, false);
+  ok &= Run(argv + 6, true);
   return ok ? 0 : 1;
 }
