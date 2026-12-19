@@ -478,6 +478,12 @@ if has linux; then
     bazel build //metal/gles2/tests:pixels //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
         //metal/cpp/tests:gles_metal_cpp_check
     results+=($?)
+    # Exercise the private fallback and all six production shader entries
+    # on Mesa without a display. Cache population remains build-only.
+    if [ "$mode" != all ]; then
+        EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
+        results+=($?)
+    fi
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
     # SwiftProtobuf flag on, which records the configuration it came from as
     # JSON: on every pull request, not only where Apple apps build. With a

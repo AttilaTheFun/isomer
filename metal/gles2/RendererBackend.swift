@@ -71,6 +71,8 @@ private final class RendererBackend: MetalBackend {
                         pass = active
                     }
                 } else if case let .beginRenderPass(colors, depth, stencil, w, h) = command {
+                    // MetalFrameSurface clears once and stores for EGL presentation.
+                    // Reject load passes until the fallback supports compositing.
                     guard colors.count == 1, let c = colors.first, drawables[c.texture] != nil,
                           c.load == 2, c.store == 1, c.resolveTexture == -1, depth.texture == -1,
                           stencil.texture == -1, w > 0, h > 0 else { throw Failure.pass }
@@ -111,6 +113,8 @@ private final class RendererBackend: MetalBackend {
             guard type == 2, format == 70, w > 0, h > 0, w <= 16384, h <= 16384,
                   depth == 1, layers == 1, levels == 1, samples == 1 else { throw Failure.unsupported }
             images[id] = (w, h)
+        // MetalDrawingPipelines uploads a new, tightly packed RGBA8 image
+        // in full. Partial atlas updates will require glTexSubImage2D.
         case let .writeTexture(id, level, slice, x, y, z, w, h, depth, pitch, _, bytes):
             guard let image = images[id], image == (w, h), x == 0, y == 0, z == 0, depth == 1,
                   level == 0, slice == 0, pitch == w * 4 else { throw Failure.range }
@@ -167,6 +171,8 @@ private final class RendererBackend: MetalBackend {
         case let .setScissor(x, y, w, h):
             guard x >= 0, y >= 0, w >= 0, h >= 0, y <= Int32.max - h else { throw Failure.range }
             gl.setScissor(x: x, y: y, width: w, height: h)
+        // MetalDrawingPass expands instances into triangle lists starting
+        // at vertex zero. Reject ranges into shared buffers for now.
         case let .draw(3, 0, count, 1, 0):
             guard let p = pass.program, count > 0 else { throw Failure.pass }
             let matrix = try floats(pass.matrix, count: 16)
