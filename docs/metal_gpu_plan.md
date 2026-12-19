@@ -162,7 +162,9 @@ build runs `//metal/isomer_metal/tests:renderer_sm5_pixels`, which takes
 those six bytecode files in pairs and draws into a 32×32 BGRA8 texture on
 D3D11 WARP at feature level 11_0. Readback checks the transform, vertex
 fetch, interpolated texture coordinates, linear sampling, triangle color,
-rounded-rectangle coverage and untouched background. Blending is disabled
+rounded-rectangle coverage and untouched background. Only the interpolated
+RGB sample allows a one-step UNORM difference. Alpha and all other pixels
+are exact. Blending is disabled
 so the test can inspect fragment alpha directly. The app still uses its
 existing Direct3D device. The command executor and swapchain presentation
 need separate coverage before switching the host.

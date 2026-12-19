@@ -68,9 +68,10 @@ struct Fixture {
 };
 
 bool Pixel(const D3D11_MAPPED_SUBRESOURCE& image, UINT x, UINT y,
-           int r, int g, int b, int a, const char* label) {
+           int r, int g, int b, int a, const char* label, int rgbTolerance = 0) {
   const auto* bgra = static_cast<const unsigned char*>(image.pData) + y * image.RowPitch + 4 * x;
-  if (bgra[2] == r && bgra[1] == g && bgra[0] == b && bgra[3] == a) return true;
+  if (std::abs(bgra[2] - r) <= rgbTolerance && std::abs(bgra[1] - g) <= rgbTolerance &&
+      std::abs(bgra[0] - b) <= rgbTolerance && bgra[3] == a) return true;
   std::fprintf(stderr, "%s (%u,%u): RGBA %d,%d,%d,%d expected %d,%d,%d,%d\n",
                label, x, y, bgra[2], bgra[1], bgra[0], bgra[3], r, g, b, a);
   return false;
@@ -157,7 +158,9 @@ int main(int argc, char** argv) {
   Check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &image), "readback");
   bool ok = Pixel(image, 1, 1, 0, 0, 255, 255, "texture top left");
   // At x = 7.5 the two top texels mix with a right weight of 7/16.
-  ok &= Pixel(image, 7, 1, 112, 112, 143, 255, "linear sampler");
+  // WARP returned 111 for 255 * 7/16, which rounds to 112. Only the
+  // interpolated RGB channels may differ by one UNORM step.
+  ok &= Pixel(image, 7, 1, 112, 112, 143, 255, "linear sampler", 1);
   ok &= Pixel(image, 14, 14, 0, 255, 255, 255, "texture bottom right");
   ok &= Pixel(image, 19, 3, 255, 0, 0, 255, "color triangle");
   ok &= Pixel(image, 8, 24, 0, 255, 0, 255, "rectangle interior");
