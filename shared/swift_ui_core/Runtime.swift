@@ -1169,6 +1169,7 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.usesDrawnSymbols = true
         ctx.inputs = layoutInputsEpoch
         return ctx
     }
@@ -2351,10 +2352,12 @@ func _drawOrder(_ children: [RenderNode]) -> [RenderNode] {
 private func _draw(_ node: RenderNode, pass: RenderPass) {
     // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
     // opacity is its own, drawn below).
-    if case .box = node.kind, node.opacity != 1 {
+    if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil {
         // (Drawn at 0 too: what it registers, its appearance among them,
         // is registered as it was when the opacity was its colours'.)
-        let saved = pass.pushOpacity(node.opacity)
+        let opacity = node.inlineTitleScrollPath.flatMap { Runtime.shared.scrollOffsets[$0] }
+            .map { DrawnNavBar.titleAlpha(offset: $0) } ?? node.opacity
+        let saved = pass.pushOpacity(opacity)
         defer { pass.popOpacity(saved) }
         _drawNode(node, pass: pass)
         return
@@ -2425,13 +2428,18 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // lines don't spill past the reserved height.
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
-        host.drawText(
-            string,
-            in: node.frame,
-            fontSize: node.font.size,
-            weight: node.font.weight.value,
-            color: node.color
-        )
+        if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
+            host.drawPath(path.lines, closed: Array(repeating: false, count: path.lines.count),
+                          fill: nil, stroke: node.color.hostColor, lineWidth: path.lineWidth)
+        } else {
+            host.drawText(
+                string,
+                in: node.frame,
+                fontSize: node.font.size,
+                weight: node.font.weight.value,
+                color: node.color
+            )
+        }
         if clipped { host.popClip() }
 
     case .shape(.path(let path), let fill, let stroke):
