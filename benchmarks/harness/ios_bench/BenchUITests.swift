@@ -21,6 +21,11 @@ final class BenchUITests: XCTestCase {
     /// After each interaction: past the host's quiet window (2 s after the report).
     private let settle: TimeInterval = 2.5
 
+    private var rendererCounter: Bool {
+        guard bundle.contains(".tapcounter."), let name = bundle.split(separator: ".").last else { return false }
+        return name == "isomer" || name == "metalrenderer" || name == "directmetal"
+    }
+
     private func application() -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: bundle)
         if bundle.contains(".tapcounter.") {
@@ -104,7 +109,11 @@ final class BenchUITests: XCTestCase {
             app.terminate()
             app.launch()
             let object = results(app)
-            times += object["startup"] as? [Double] ?? []
+            let launch = object["startup"] as? [Double] ?? []
+            if rendererCounter {
+                XCTAssertEqual(launch.count, 1, "Expected one startup sample per counter launch")
+            }
+            times += launch
             app.terminate()
             Thread.sleep(forTimeInterval: 1)
         }
@@ -134,8 +143,20 @@ final class BenchUITests: XCTestCase {
             target.tap()
             Thread.sleep(forTimeInterval: settle)
         }
-        reportInteraction(results(app, after: warmups + runs, of: "tap"), "tap")
-        capture(warmups + runs)
+        let expected = warmups + runs
+        let samples = results(app, after: expected, of: "tap")
+        let completed = samples["count.tap"] as? Int ?? 0
+        capture(completed)
+        if rendererCounter {
+            // BenchHost appends work even if no presentation was observed.
+            // Dropping warmups from a shorter latency array shifts the sample.
+            XCTAssertEqual(completed, expected, "Missing counter reports")
+            for metric in ["latency", "work", "idle"] {
+                let values = samples["tap.\(metric)"] as? [Double] ?? []
+                XCTAssertEqual(values.count, expected, "Incomplete tap.\(metric) before removing warmups")
+            }
+        }
+        reportInteraction(samples, "tap")
     }
 
     /// A contact opened and closed.

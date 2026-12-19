@@ -44,7 +44,10 @@ standard text size and unchanged display zoom.
 The fixture has no time-dependent content. The harness requests English
 and en_US. Keep the build revision, phone model, OS, viewport, scale and
 sample counts with each result. The test attaches screenshots at count zero
-and after all taps to each xcresult outside the timed intervals. Check the
+and after all taps to each xcresult outside the timed intervals. The final
+attachment uses the host's completed tap count. The three renderer cells
+require a startup sample per launch and a latency, work and idle sample
+per tap including warmups. A missed presentation fails the run. Check the
 displayed count, compare matching images at native resolution excluding
 system bars, and review differences before accepting any reference.
 Use the harness's presented-frame latency for these comparisons. The older
