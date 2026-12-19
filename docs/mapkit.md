@@ -6,9 +6,16 @@ both modules for compilation. Region and span belong to MapKit. Camera
 values belong to the SwiftUI overlay. `import MapKit` also exposes
 CoreLocation coordinates. The overlay re-exports MapKit.
 
-The example below shows the Apple imports. Automatic overlay loading off
-Apple still needs verification. The portable camera test imports the
-overlay explicitly until the cross-import works.
+On Android and wasm, register `@isomer//frameworks/map_kit:cross_import_overlays`
+on each Swift SDK as shown in [the toolchain guide](hermetic_toolchains.md#isomers-frameworks-without-a-dependency-071-the-web-072).
+With rules_swift 4.4.0.isomer.5 the two imports below load the camera
+types automatically. Importing MapKit alone exposes the region and span.
+
+Linux Bazel clients still depend on `//frameworks/map_kit:overlay` and
+import `_MapKit_SwiftUI` explicitly. Enabling the same toolchain setup on
+Linux produced duplicate symbols in apps that also link SwiftProtobuf
+directly. Standalone SwiftPM clients off Apple also need the explicit
+overlay import.
 
 The web and Android SDKs link the overlay and its MapKit dependency.
 Camera and region values need no Android location permission. Declare

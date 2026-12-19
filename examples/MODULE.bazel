@@ -90,10 +90,10 @@ local_path_override(
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version comes from the project's registry
-# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.4, which
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.5, which
 # sorts above the 4.2.2 rules_applecross asks for, so it needs no override
 # (and takes `swift.android_sdk(url = …)`, below).
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
 
 # swift_ffi, swift_gpu and swift_map are part of the isomer module
 # (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
@@ -126,6 +126,7 @@ swift.wasm_sdk(
     sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
     # Isomer's frameworks supplied by the toolchain, as on Android (below).
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 # The wasi-threads SDK beside it (wasm32-unknown-wasip1-threads): what a
 # reactor built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` compiles
@@ -145,6 +146,7 @@ swift.wasm_sdk(
     sha256 = "43e8978166fc4db958fbed255d005c00df5ddfb21543dd349c9ff0e4563a43b6",
     # Isomer's frameworks supplied by the toolchain, as on Android (below).
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
@@ -154,6 +156,7 @@ swift.android_sdk(
     # no dependency named (docs/hermetic_toolchains.md, "Isomer's frameworks
     # without a dependency").
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 use_repo(
     swift,

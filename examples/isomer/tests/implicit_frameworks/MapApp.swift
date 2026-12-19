@@ -1,6 +1,6 @@
 // An app that shows places but never asks where the device is: it declares
 // no location permission (its isomer_android_app sets no `location`), and
-// links CoreLocation coordinates and MapKit regions through the SDK.
+// links CoreLocation coordinates and MapKit camera values through the SDK.
 import MapKit
 import SwiftUI
 import ThirdPartyCoordinates
@@ -15,9 +15,13 @@ struct PlacesApp: App {
                            span: MKCoordinateSpan(latitudeDelta: 6, longitudeDelta: 3))
     }
 
+    var camera: MapCamera {
+        MapCamera(centerCoordinate: region.center, distance: 5000)
+    }
+
     var body: some Scene {
         WindowGroup {
-            Text("\(lisbon.name) to \(porto.name): \(Int(lisbon.distance(to: porto) / 1000)) km (center latitude \(region.center.latitude))")
+            Text("\(lisbon.name) to \(porto.name): \(Int(lisbon.distance(to: porto) / 1000)) km (center latitude \(camera.centerCoordinate.latitude))")
         }
     }
 }

@@ -16,7 +16,7 @@ isomer_apple are taken only by the apps that build those platforms
 
 | Module | Version | Why | Lower? |
 | --- | --- | --- | --- |
-| rules_swift | 4.4.0.isomer.4 | Swift everywhere: upstream 4.4.0 and the pull requests isomer needs until a release has them, from the project's registry (MODULE.bazel lists them) | no: the patches are the reason |
+| rules_swift | 4.4.0.isomer.5 | Swift everywhere: upstream 4.4.0 and the pull requests isomer needs until a release has them, from the project's registry (MODULE.bazel lists them) | no: the patches are the reason |
 | rules_swift_package_manager | 1.26.0 | Isomer's Swift package in the app's SwiftPM graph: 1.26.0 is the first release with #2639 (no Apple minimum OS versions off Apple), #2640 (cSettings' defines reach the Clang importer) and #2621 (Windows hosts) | no |
 | apple_support | 2.13.0 | rules_swift's own floor; declared before rules_cc so its C toolchain ranks above rules_cc's on a Mac | rules_swift's |
 | rules_cc | 0.2.18 | C in swift_ffi and the hosts' libraries | untested |
@@ -42,15 +42,16 @@ What these bring with them:
   `use_extension(…, "go_deps")` in its MODULE.bazel to
   `dev_dependency = True` (a `single_version_override` with `patches`).
   (A fix is proposed upstream.)
-- **Isomer's rules_swift (4.4.0.isomer.4)** is upstream's 4.4.0 with five
+- **Isomer's rules_swift (4.4.0.isomer.5)** is upstream's 4.4.0 with six
   changes, each a patch in the registry entry until a release has it
   (MODULE.bazel lists them): #1860 (a wasm32-unknown-wasip1-threads SDK),
   #1990 (a single-threaded and a threads wasm SDK side by side) and #1995
   (Swift/C++ interop on Android), all three open upstream; a toolchain's
   `implicit_deps` off Apple (docs/hermetic_toolchains.md, "Isomer's
-  frameworks without a dependency"), proposed upstream; and the worker's
+  frameworks without a dependency"), proposed upstream, cross-import
+  overlays for Android and wasm, and the worker's
   spawn on PATH (what rules_applejuice's worker needs). A root that
-  carries a rules_swift fork of its own merges those five into it, or adds what its fork has to this one:
+  carries a rules_swift fork of its own merges those six into it, or adds what its fork has to this one:
   Isomer moves to a plain rules_swift release once one has them all.
 - **No web or Apple tooling for an app that builds neither.** An Android app's
   graph (isomer and isomer_android, its AndroidX its own) has no

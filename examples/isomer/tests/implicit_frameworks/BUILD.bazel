@@ -8,11 +8,14 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 # (`swift.android_sdk(implicit_deps = ["@isomer//:implicit_frameworks"])` and
 # `swift.wasm_sdk(…)` in MODULE.bazel; docs/hermetic_toolchains.md,
 # "Isomer's frameworks without a dependency"): a third-party library that
-# imports Foundation and SwiftUI and names no dependency for them builds for
+# imports Foundation, MapKit and SwiftUI with no dependencies builds for
 # Android and the web, as it does against Apple's SDK.
 swift_library(
     name = "third_party",
-    srcs = ["third_party/Greeting.swift"],
+    srcs = [
+        "third_party/Camera.swift",
+        "third_party/Greeting.swift",
+    ],
     module_name = "ThirdPartyGreeting",
     tags = ["manual"],
 )

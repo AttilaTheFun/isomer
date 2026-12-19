@@ -931,7 +931,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.4.0.isomer.4, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.5, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
@@ -958,6 +958,7 @@ swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 ```
 
@@ -970,6 +971,10 @@ them: code that imports it, or checks `#if canImport(Isomer)`, names
 `@isomer//:isomer`. Leave `implicit_deps` out and every library that
 imports SwiftUI names `@isomer//:swift_ui`, as before.
 
+Since 0.73, `cross_import_overlays` loads the [MapKit camera types](docs/mapkit.md)
+when a file imports both MapKit and SwiftUI. Register it on Android and
+each wasm SDK, including the threads variant.
+
 If you build for the web:
 
 ```starlark
@@ -977,6 +982,7 @@ swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 ```
 
@@ -991,12 +997,14 @@ swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
     sha256 = "1b9021a97c5d656c022db985c9b8caa0f5f9f035ef1f00113146c3eb3b834415",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 # The web, formatting:
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
     sha256 = "ada4e7fd6a7fcb50443a6e274203e97862ea5fc186c7469174be810bcfe9a8dd",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 ```
 
@@ -1011,12 +1019,14 @@ swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
     sha256 = "0157e73dd78448a1e0e525ee620bf7d743bdae6c70973a66d61c490224ed0552",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 # The web, C++ exceptions and formatting:
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
     sha256 = "cdf26cea12d333afc705e479fcf1646e0f1175b196f0422c6d5a9d9c66b5598c",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 ```
 
@@ -1034,6 +1044,7 @@ swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "43e8978166fc4db958fbed255d005c00df5ddfb21543dd349c9ff0e4563a43b6",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 ```
 
@@ -1046,6 +1057,7 @@ swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
     sha256 = "b760eb8c7a852900642d859fa2839edc85de4a200daf106c3e05630cb75c2e62",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 ```
 
@@ -1379,7 +1391,7 @@ easy to miss:
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
   release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 at 0.68, 4.4.0.isomer.2 at
-  0.71, 4.4.0.isomer.4 since 0.72). The
+  0.71, 4.4.0.isomer.4 in 0.72, 4.4.0.isomer.5 since 0.73). The
   same goes for an override of one of rules_swift's own dependencies: an
   override below what the build asks for (bazel_features 1.54.0 for
   rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in

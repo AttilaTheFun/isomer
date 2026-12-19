@@ -1,4 +1,6 @@
+load("@rules_swift//swift:swift.bzl", "swift_cross_import_overlay", "swift_cross_import_overlay_group")
 load("//foundation:defs.bzl", "one_configuration")
+load(":defs.bzl", "module_name")
 
 _PORTABLE = select({
     "@platforms//os:macos": ["@platforms//:incompatible"],
@@ -22,5 +24,29 @@ one_configuration(
     name = "overlay",
     actual = "@swiftpkg_isomer//:_MapKit_SwiftUI",
     target_compatible_with = _PORTABLE,
+    visibility = ["//visibility:public"],
+)
+
+module_name(name = "map_kit_name")
+
+module_name(name = "swift_ui_name")
+
+swift_cross_import_overlay(
+    name = "swift_ui_cross_import_overlay",
+    bystanding_module = ":swift_ui_name",
+    bystanding_module_name = "SwiftUI",
+    declaring_module = ":map_kit_name",
+    declaring_module_name = "MapKit",
+    deps = [":overlay"],
+    swiftoverlay_file = "SwiftUI.swiftoverlay",
+)
+
+# The overlay cannot depend on itself through its own toolchain.
+swift_cross_import_overlay_group(
+    name = "cross_import_overlays",
+    overlays = select({
+        "//frameworks/implicit:building": [],
+        "//conditions:default": [":swift_ui_cross_import_overlay"],
+    }),
     visibility = ["//visibility:public"],
 )
