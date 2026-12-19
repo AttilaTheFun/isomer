@@ -178,6 +178,11 @@ passes `module_aliases = {"Storybook": "MetalStorybook"}` to
 links the system SwiftUI version and the feature links the same sources
 against Isomer's SwiftUI. This keeps the two sets of symbols distinct.
 
+The compiled SwiftUI library exports the Swift condition `ISOMER_SWIFTUI`
+to its dependents. A library that bridges AppKit or UIKit can use it to
+pick the adapter for Isomer's views even when both native frameworks are
+available. The system SwiftUI host does not inherit the condition.
+
 Include each shared UI dependency that also builds in both configurations.
 Aliases extend the standard framework mapping. Each build owns its own
 static state, so pass shared data through the host boundary or a common

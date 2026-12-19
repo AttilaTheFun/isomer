@@ -23,6 +23,10 @@ swift_library(
     # and what is Isomer's own is available on every OS the app supports
     # (no iOS 17 or 18 marks; what stands on Apple's newer types keeps them).
     copts = ["-DISOMER_COMPILED_FEATURE"],
+    # UI libraries in the feature can still import AppKit or UIKit, but
+    # their views must use adapters for this SwiftUI. The native host
+    # receives only linking information and never inherits this define.
+    defines = ["ISOMER_SWIFTUI"],
     srcs = [
         "//shared/renderers:srcs_no_gpu",
         "//shared/swift_ui_core:srcs",
