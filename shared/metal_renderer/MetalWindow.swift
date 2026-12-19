@@ -3,8 +3,10 @@ import IsomerMetal
 import IsomerMetalGLES
 import Metal
 
-extension MetalRenderSurface {
-    package convenience init?(
+// The SDL host owns one context and one window for its lifetime. This
+// binding installs the process backend and must only run once per host.
+extension MetalFrameSurface {
+    convenience init?(
         scale: @escaping () -> Double,
         swap: @escaping () -> Void,
         size: @escaping () -> (width: Int, height: Int)?

@@ -1,3 +1,5 @@
+// Remove ISOMER_DIRECT_METAL and the SwiftGPU adapter together when the
+// remaining hosts (including Android GLES 2 and Windows D3D11) migrate.
 // Shared drawing walk. The host supplies the active pass and raster services.
 // The direct Metal binding uses native textures and an existing command encoder.
 #if ISOMER_DIRECT_METAL || canImport(SwiftGPU)
@@ -77,6 +79,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// which arrives back here through the HostBridge drawing surface.
     @MainActor
     public func render(tree: RenderNode) {
+        #if ISOMER_DIRECT_METAL
+        // Runtime starts synchronously, before MetalKit lends the first pass.
+        guard surface.canDraw else { return }
+        #endif
         Runtime.shared.drawTree(root: tree)
     }
 
@@ -103,7 +109,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     // cache over budget until a later frame needs less), where evicting in
     // the order they were made had such a frame rasterize every one again,
     // every frame.
-    private var rasterCache: [RasterKey: CachedRaster] = [:]
+    private struct ScaledRasterKey: Hashable {
+        let content: RasterKey
+        let scale: Double
+    }
+    private var rasterCache: [ScaledRasterKey: CachedRaster] = [:]
     /// The surface's device the cache's textures are from.
     private var deviceGeneration = 0
     private let rasterBudget = 512
@@ -115,10 +125,18 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
+    #if ISOMER_DIRECT_METAL
+    init(services: HostBridge, surface: MetalRenderSurface) {
+        self.services = services
+        self.surface = surface
+    }
+    #else
     public init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
+
+    #endif
 
     // MARK: - Frame lifecycle
 
@@ -445,7 +463,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     /// A cached raster's texture, marked as drawn this frame.
     private func cachedRaster(_ key: RasterKey) -> RasterTexture? {
-        guard let index = rasterCache.index(forKey: key) else { return nil }
+        let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
+        guard let index = rasterCache.index(forKey: scaled) else { return nil }
         rasterCache.values[index].lastUsed = frameNumber
         return rasterCache.values[index].texture
     }
@@ -454,7 +473,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// recently drawn down to three quarters of it (so a run of misses
     /// doesn't sort the cache for each), sparing what this frame drew.
     private func keepRaster(_ texture: RasterTexture, key: RasterKey) {
-        rasterCache[key] = CachedRaster(texture: texture, lastUsed: frameNumber)
+        rasterCache[ScaledRasterKey(content: key, scale: surface.displayScale)] = CachedRaster(texture: texture, lastUsed: frameNumber)
         guard rasterCache.count > rasterBudget else { return }
         let stale = rasterCache.filter { $0.value.lastUsed != frameNumber }
             .sorted { $0.value.lastUsed < $1.value.lastUsed }
@@ -494,6 +513,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         // The tree is drawn: the host's own drawing goes over it.
         flushRects()
         surface.finishDrawing()
+        pass = nil
         services.beginHostViewSync()
     }
     public func syncWebView(id: String, url: String, frame: CGRect) { services.syncWebView(id: id, url: url, frame: frame) }

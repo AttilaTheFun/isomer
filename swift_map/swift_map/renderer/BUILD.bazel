@@ -7,4 +7,9 @@ filegroup(
     srcs = glob(["*.swift"]),
 )
 
-exports_files(["MapDrawing.swift"])
+exports_files(["MapDrawing.swift", "MapBackground.swift"])
+
+filegroup(
+    name = "drawing",
+    srcs = ["MapDrawing.swift", "MapBackground.swift"],
+)

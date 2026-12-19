@@ -17,13 +17,13 @@ or conformances. Keep provider registration outside these interfaces.
 | CoreLocation | Location requests and authorization | [IsomerCoreLocation](../shared/isomer_core_location/LocationProvider.swift) installs the host provider. |
 | Metal | GPU rendering and compute | [IsomerMetal](../metal/isomer_metal/backend/MetalBackend.swift) supplies the backend off Apple platforms. |
 | SwiftUI | View construction, state, layout and rendering | [IsomerSwiftUI](../shared/isomer_swift_ui/IsomerRuntime.swift) connects the host. The package binds a renderer. |
-| MapKit (target) | SwiftUI map content and interaction | Use SwiftUI, Metal, CoreGraphics and CoreLocation. Backend selection stays in those dependencies. |
+| MapKit (proposed migration) | SwiftUI map content and interaction | Use SwiftUI, Metal, CoreGraphics and CoreLocation. Backend selection stays in those dependencies. |
 
 The current map API is still [IsomerMapKit](../shared/isomer_map_kit/Map.swift)
 with a [separate Apple implementation](../apple/libraries/isomer_map_kit/Map.swift).
 Its camera and annotation initializer differs from Apple's generic
-[Map](https://developer.apple.com/documentation/mapkit/map). Migrate callers
-to verified MapKit signatures before retiring that module and SwiftMap.
+[Map](https://developer.apple.com/documentation/mapkit/map). The proposed migration moves
+callers to verified MapKit signatures before retiring IsomerMapKit and SwiftMap.
 Keep tile selection, projection, camera math and texture caching internal.
 MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 
@@ -48,8 +48,8 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 
 | Host | Current route |
 | --- | --- |
-| Apple GPU tree view and iOS Metal tap counters | MetalTreeSurfaceView → system Metal |
-| Apple standalone SwiftMap | MetalTreeSurfaceView → system Metal |
+| Apple GPU tree view and iOS Metal tap counters | MetalKitSurfaceView → system Metal |
+| Apple standalone SwiftMap | MetalKitSurfaceView → system Metal |
 | Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
 | Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
 | Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
@@ -83,9 +83,12 @@ stream on Apple Metal is a separate backend project. Vulkan is prospective.
 * [Metal checks](../metal/tests/checks/MetalChecks.swift) exercise compute,
   pixel readback, texture sampling and renderer pipelines on GLES and WebGPU.
 * [Renderer tests](../tests/renderer) exercise the runtime contract.
-  [iOS parity](../tests/parity-ios) provides comparison machinery. Identify
+  The [proof tool](../tools/proof) records Storybook’s iOS comparisons in `logs/parity-ios.txt`. Identify
   which renderer each fixture uses before attributing a difference.
 * [Benchmarks](../benchmarks/README.md) has its own Bazel module. The
   [iOS tap counter](../benchmarks/tap_counter/isomer/apple) includes compiled
   and wasm Metal targets. The [runner](../benchmarks/tools/bench/Model.swift)
   currently identifies subjects by app and framework, without a renderer axis.
+
+The canvas reads display scale on every frame. A lost WebGPU device still
+requires host recreation. The executor has no automatic recovery path yet.

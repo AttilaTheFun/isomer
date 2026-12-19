@@ -1,3 +1,5 @@
+// During migration the standalone map includes these sources directly.
+// The UI renderer imports the engine only when the host selects it.
 #if !ISOMER_GPU_RENDERER_MODULE || canImport(SwiftMap)
 import Metal
 #if ISOMER_GPU_RENDERER_MODULE
@@ -5,6 +7,10 @@ import SwiftMap
 #endif
 
 final class MetalMapScene {
+    static var clearColor: MTLClearColor {
+        MTLClearColor(red: MapBackground.red, green: MapBackground.green, blue: MapBackground.blue, alpha: 1)
+    }
+
     private let pipelines: MetalDrawingPipelines
     private var textures: [String: any MTLTexture] = [:]
 
