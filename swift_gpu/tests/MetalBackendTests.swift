@@ -22,8 +22,8 @@ final class MetalBackendTests: XCTestCase {
                 0, 64, 1, 0, 0, 1,
             ])
         }
-        XCTAssertEqual(pixels.count, 64 * 64 * 4)
 
+        guard pixels.count == 64 * 64 * 4 else { return XCTFail("Incomplete Metal readback") }
         func pixel(_ x: Int, _ y: Int) -> [UInt8] {
             let base = (y * 64 + x) * 4
             return Array(pixels[base..<base + 4])
@@ -56,6 +56,7 @@ final class MetalBackendTests: XCTestCase {
             ], texture: texture)
         }
 
+        guard pixels.count == 32 * 32 * 4 else { return XCTFail("Incomplete Metal readback") }
         func pixel(_ x: Int, _ y: Int) -> [UInt8] {
             let base = (y * 32 + x) * 4
             return Array(pixels[base..<base + 4])
@@ -87,6 +88,7 @@ final class MetalBackendTests: XCTestCase {
             ])
             pass.clearScissor()
         }
+        guard pixels.count == 64 * 64 * 4 else { return XCTFail("Incomplete Metal readback") }
         func pixel(_ x: Int, _ y: Int) -> [UInt8] {
             let base = (y * 64 + x) * 4
             return Array(pixels[base..<base + 4])
@@ -116,6 +118,7 @@ final class MetalBackendTests: XCTestCase {
                 0, 8, 1, 1, 1, 0.5,
             ])
         }
+        guard pixels.count == 8 * 8 * 4 else { return XCTFail("Incomplete Metal readback") }
         let base = (2 * 8 + 2) * 4
         XCTAssertEqual(Double(pixels[base]), 127.5, accuracy: 2)
         XCTAssertEqual(Double(pixels[base + 1]), 127.5, accuracy: 2)
