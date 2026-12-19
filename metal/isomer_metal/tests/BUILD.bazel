@@ -9,7 +9,7 @@ load("//tools/platforms:transition.bzl", "transition_binary")
 swift_binary(
     name = "translator_check",
     package_name = "isomer",
-    srcs = ["TranslatorCheck.swift"],
+    srcs = ["TranslatorCheck.swift", "RendererHLSLGolden.swift"],
     # The parser recurses: more than wasm-ld's default stack.
     linkopts = select({
         "@platforms//cpu:wasm32": [
@@ -61,7 +61,6 @@ _RENDER_SHADERS = ["tex_vs", "tex_fs", "color_vs", "color_fs", "rect_vs", "rect_
         outs = [shader + ".hlsl", shader + ".cso"],
         cmd_bat = (
             '"$(location :translator_check)" --emit-hlsl {name} > "$(@D)\\{name}.hlsl" && ' +
-            'type "$(@D)\\{name}.hlsl" && ' +
             '"%ISOMER_FXC%" /nologo /T {profile} /E main /Fo "$(@D)\\{name}.cso" "$(@D)\\{name}.hlsl"'
         ).format(name = shader, profile = "vs_5_0" if shader.endswith("_vs") else "ps_5_0"),
         tags = ["manual", "no-remote"],

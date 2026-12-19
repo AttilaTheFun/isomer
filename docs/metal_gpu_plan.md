@@ -136,7 +136,8 @@ stream where a benchmark shows it matters, rendering in a Worker through
 [The HLSL generator](../metal/isomer_metal/translator/ShaderGenerator+HLSL.swift)
 lowers the renderer's vertex and fragment subset from the parsed MSL tree.
 Use `--print-hlsl` on `//metal/isomer_metal/tests:translator_check` to inspect
-the six entry points. Each program uses `main` and targets Shader Model 5.
+the six entry points. The [golden programs](../metal/isomer_metal/tests/RendererHLSLGolden.swift)
+are compared in full by the portable translator test. Each program uses `main` and targets Shader Model 5.
 The [semantics](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics)
 are `SV_VertexID`, `SV_InstanceID`, `SV_Position`, `TEXCOORDn` varyings
 assigned by field name across one MSL library and `SV_Target0`. Column-major transforms multiply column vectors.

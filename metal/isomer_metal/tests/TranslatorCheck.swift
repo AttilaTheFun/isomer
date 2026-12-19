@@ -780,15 +780,7 @@ private func checkHLSL() -> Int {
     do {
         let translator = try MSLTranslator(source: swiftGPUShaders)
         let programs = try translator.translateAll(to: .hlsl)
-        let expected = [
-            "tex_vs": ["register(t0)", "register(b1)", "SV_VertexID", "mul(msl_transform,", "SV_Position"],
-            "tex_fs": ["register(t32)", "register(s0)", "msl_tex.Sample(msl_s, msl_in.msl_uv)", "SV_Target0"],
-            "color_vs": ["TEXCOORD0", "msl_out.msl_color", "SV_Position"],
-            "color_fs": ["return msl_in.msl_color;", "SV_Target0"],
-            "rect_vs": ["TEXCOORD4", "msl_out.msl_halfSize", "SV_Position"],
-            "rect_fs": ["msl_sdRoundBox(", "smoothstep(", "abs(msl_d)", "msl_in.msl_color.rgb"],
-        ]
-        for (name, fragments) in expected {
+        for name in rendererHLSLGolden.keys.sorted() {
             guard let shader = programs.first(where: { $0.name == name }),
                   shader.language == .hlsl, shader.entryName == "main" else {
                 print("FAIL HLSL missing \(name)")
@@ -799,8 +791,9 @@ private func checkHLSL() -> Int {
                 print("// ===== \(name) (\(shader.stage.rawValue))")
                 print(shader.source)
             }
-            for fragment in fragments where !shader.source.contains(fragment) {
-                print("FAIL HLSL \(name) missing \(fragment)")
+            if shader.source != rendererHLSLGolden[name] {
+                print("FAIL HLSL \(name) differs from RendererHLSLGolden.swift")
+                print(shader.source)
                 failures += 1
             }
             if name == "tex_fs" && (shader.bindings.map(\.metalIndex) != [0, 0]
