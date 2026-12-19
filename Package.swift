@@ -168,7 +168,6 @@ let package = Package(
                 .target(name: "CoreLocation", condition: .when(platforms: offApple)),
                 .target(name: "MapKit", condition: .when(platforms: offApple)),
                 .target(name: "SwiftUI", condition: .when(platforms: offApple)),
-                .target(name: "CoreGraphics", condition: .when(platforms: corelibsFoundation)),
             ],
             path: "frameworks/map_kit/overlay"
         ),

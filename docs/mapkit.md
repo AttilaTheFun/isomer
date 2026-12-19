@@ -75,6 +75,10 @@ annotation content are not implemented yet.
 
 Off Apple the view sends the existing map host node to the renderer. Enable
 the platform's map engine as in [examples/.bazelrc](../examples/.bazelrc).
+The portable view draws “© OpenStreetMap contributors” over the tiles to
+meet the map data’s attribution requirement. Keep that credit visible when
+adding overlays. Apple’s system Map handles its own attribution.
+
 Hosts without map drawing show an unavailable message. The legacy
 `IsomerMapKit.Map(camera:annotations:)` remains available for annotated
 maps and zoom-based cameras. Keep the two APIs in separate source files

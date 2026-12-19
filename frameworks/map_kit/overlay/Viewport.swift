@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 import MapKit
 
 // SwiftMap's Web Mercator projection uses 256-point tiles and a perspective
@@ -21,16 +21,16 @@ package struct MapViewport {
     }
 
     private func mercatorY(_ degrees: Double) -> Double {
-        let angle = CGFloat(latitude(degrees) * .pi / 180)
-        return (1 - Double(asinh(tan(angle))) / .pi) / 2
+        let angle = latitude(degrees) * .pi / 180
+        return (1 - asinh(tan(angle)) / .pi) / 2
     }
 
     private func metresAtZoomZero(_ lat: Double) -> Double {
-        2 * .pi * 6_378_137 * Double(cos(CGFloat(latitude(lat) * .pi / 180))) * (1.5 * height / 256)
+        2 * .pi * 6_378_137 * cos(latitude(lat) * .pi / 180) * (1.5 * height / 256)
     }
 
     private func zoom(_ camera: MapCamera) -> Double {
-        let level = Double(log2(CGFloat(metresAtZoomZero(camera.centerCoordinate.latitude) / max(0.001, camera.distance))))
+        let level = log2(metresAtZoomZero(camera.centerCoordinate.latitude) / max(0.001, camera.distance))
         return min(19, max(1, level))
     }
 
@@ -75,7 +75,7 @@ package struct MapViewport {
         guard values.count == fields.count, values.allSatisfy(\.isFinite) else { return nil }
         var camera = resolve(position)
         let oldZoom = zoom(camera)
-        let world = 256 * Double(exp2(CGFloat(oldZoom)))
+        let world = 256 * exp2(oldZoom)
         let dx: Double, dy: Double
         switch parts[0] {
         case "pan" where modes.contains(.pan) && values.count == 2:
@@ -83,29 +83,29 @@ package struct MapViewport {
             dy = -values[1]
         case "zoom" where modes.contains(.zoom) && values.count == 5:
             let level = min(19, max(1, oldZoom + values[0] / 100))
-            camera.distance = metresAtZoomZero(camera.centerCoordinate.latitude) / Double(exp2(CGFloat(level)))
+            camera.distance = metresAtZoomZero(camera.centerCoordinate.latitude) / exp2(level)
             camera = clamped(camera)
-            let factor = 1 - Double(exp2(CGFloat(oldZoom - zoom(camera))))
+            let factor = 1 - exp2(oldZoom - zoom(camera))
             guard factor != 0 else { return nil }
             // Invert the same perspective divide as the tile projection.
-            let pitch = CGFloat(camera.pitch * .pi / 180)
+            let pitch = camera.pitch * .pi / 180
             let y = values[2] - values[4] / 2
-            let denominator = Double(cos(pitch)) + y * Double(sin(pitch)) / (1.5 * height)
+            let denominator = cos(pitch) + y * sin(pitch) / (1.5 * height)
             guard denominator > 0 else { return nil }
             dy = factor * y / denominator
-            dx = factor * (values[1] - values[3] / 2) * Double(cos(pitch)) / denominator
+            dx = factor * (values[1] - values[3] / 2) * cos(pitch) / denominator
         default:
             return nil
         }
-        let angle = CGFloat(camera.heading * .pi / 180)
-        let c = Double(cos(angle)), s = Double(sin(angle))
+        let angle = camera.heading * .pi / 180
+        let c = cos(angle), s = sin(angle)
         let center = camera.centerCoordinate
         let y = min(1, max(0, mercatorY(center.latitude) + (s * dx + c * dy) / world))
-        let lat = Double(atan(sinh(CGFloat(.pi * (1 - 2 * y))))) * 180 / .pi
+        let lat = atan(sinh(Double.pi * (1 - 2 * y))) * 180 / .pi
         var lon = (center.longitude + 360 * (c * dx - s * dy) / world).truncatingRemainder(dividingBy: 360)
         if lon >= 180 { lon -= 360 }
         if lon < -180 { lon += 360 }
-        let scale = Double(exp2(CGFloat(zoom(camera))))
+        let scale = exp2(zoom(camera))
         camera.centerCoordinate = .init(latitude: lat, longitude: lon)
         camera.distance = metresAtZoomZero(lat) / scale
         return .userCamera(clamped(camera))
