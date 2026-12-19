@@ -36,7 +36,10 @@ final class StubHost: HostBridge {
     func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {}
     func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {}
     func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) {}
-    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {}
+    var onVisibleText: ((String) -> Void)?
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        if rect.width > 0 && rect.height > 0 { onVisibleText?(text) }
+    }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {}
     func pushClip(_ rect: CGRect, cornerRadius: Double) {}
     func popClip() {}
