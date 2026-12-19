@@ -30,7 +30,7 @@ MAP = {
     "sidebar.left": "panel-left", "sidebar.leading": "panel-left", "sidebar.right": "panel-right", "sidebar.trailing": "panel-right",
     "chart": "chart-line", "chart.pie": "chart-pie", "chart.bar": "chart-bar", "chart.line.uptrend.xyaxis": "trending-up",
     "shippingbox": "package", "arrow.clockwise": "rotate-cw", "arrow.counterclockwise": "rotate-ccw",
-    "arrow.triangle.2.circlepath": "refresh-cw", "creditcard": "credit-card", "doc": "file", "doc.text": "file-text",
+    "arrow.triangle.2.circlepath": "refresh-cw", "creditcard": "credit-card", "doc": "file", "doc.text": "file-text", "doc.text.magnifyingglass": "file-search",
     "doc.on.doc": "copy", "folder": "folder", "folder.badge.plus": "folder-plus", "lock": "lock", "lock.open": "lock-open",
     "key": "key", "globe": "globe", "globe.americas": "globe", "globe.europe.africa": "globe", "globe.asia.australia": "globe",
     "bolt": "zap", "flame": "flame", "drop": "droplet", "wifi": "wifi", "network": "network", "cpu": "cpu",
