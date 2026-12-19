@@ -2161,6 +2161,7 @@ private fun NavTransition(key: String, depth: Int, content: @Composable () -> Un
     val state = remember { NavTransitionState() }
     val progress = remember { Animatable(1f) }
     if (state.key != key) {
+        android.util.Log.d("Isomer", "[nav-transition] ${state.key}@${state.depth} -> $key@$depth")
         if (state.key != null) {
             state.forward = depth >= state.depth
             state.outgoing = state.recording
@@ -2174,7 +2175,9 @@ private fun NavTransition(key: String, depth: Int, content: @Composable () -> Un
         if (!state.pending) return@LaunchedEffect
         state.pending = false
         progress.snapTo(0f)
+        val started = System.nanoTime()
         progress.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
+        android.util.Log.d("Isomer", "[nav-transition] ran ${(System.nanoTime() - started) / 1_000_000} ms")
         state.outgoing = -1
     }
     Box(Modifier.fillMaxSize().drawWithContent {
