@@ -30,7 +30,7 @@ without SwiftGPU. See the [migration plan](../docs/metal_gpu_plan.md).
   axis-aligned `setScissor`/`clearScissor`.
 
 Deliberately small: enough for tile scenes (swift_map) and UI draw
-lists (isomer's SwiftGPURenderer), growing by need rather than
+lists (isomer's MetalRenderer), growing by need rather than
 exposing raw pipeline objects.
 
 ## Bringing your own backend
@@ -45,14 +45,14 @@ compiles `//swift_gpu/core:srcs` together with its device into its own
 2. Compile `@isomer//swift_gpu/core:srcs` + your device into a
    `SwiftGPU` module for your platform.
 3. Hand your device to the consumer's renderer surface (isomer's
-   `SwiftGPURenderer` takes the device through its surface — it never
+   `MetalRenderer` takes the device through its surface — it never
    constructs one).
 
 ## Consumers
 
 - **swift_map** renders its map scenes through this API on all three
   platforms (one `MapSceneRenderer`).
-- **isomer**'s `SwiftGPURenderer` is the single low-level UI
+- **isomer**'s `MetalRenderer` is the single low-level UI
   renderer (shapes SDF-drawn; text/gradients/shadows/images rasterized
   by the platform host into textures).
 

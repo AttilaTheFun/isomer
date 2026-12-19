@@ -5,7 +5,7 @@
 // (`WasmFeatureRuntime` over `WasmKitRuntime`, //shared/wasm_host). Each
 // frame the reactor serializes its `RenderNode` tree to `tree.proto`; this host
 // decodes it (`FlatTreeDecoder`) and draws it through the exact same
-// `SwiftGPURenderer` the compiled cell uses. Input hit-tests the decoded tree;
+// `MetalRenderer` the compiled cell uses. Input hit-tests the decoded tree;
 // a tap echoes the node's id back into the reactor, which re-renders and
 // pushes a fresh tree.
 //

@@ -49,7 +49,7 @@ one_configuration(
     target_compatible_with = ["@platforms//os:android"],
 )
 
-# The GPU renderer (SwiftGPURenderer.swift, which draws everything through
+# The GPU renderer (MetalRenderer.swift, which draws everything through
 # swift_gpu's Metal device over Isomer's Metal on OpenGL ES 3.1, or its
 # OpenGL ES 2 device where there is no 3.1): a module of its own over the SwiftUI above, which
 # the host plugs in. With a SwiftMap engine (the map engine flag:
@@ -57,7 +57,7 @@ one_configuration(
 swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
-    srcs = ["//shared/renderers:SwiftGPURenderer.swift"],
+    srcs = ["//shared/renderers:MetalRenderer.swift"],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"] + LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:android"],

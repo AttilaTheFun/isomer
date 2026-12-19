@@ -7,7 +7,7 @@
 // the page gives it a canvas, a surface of the page's Metal executor, and
 // asks for a frame each animation frame (`isoMetalViewFrame`); under the
 // GPU renderer the frame is drawn into a texture the renderer composites in
-// place (SwiftGPURenderer.metalViewFrame).
+// place (MetalRenderer.metalViewFrame).
 
 @_exported import IsomerMetal
 @_exported import IsomerMetalWeb
@@ -90,8 +90,8 @@ enum MetalViews {
 
     static func register(_ token: String, _ entry: Entry) {
         entries[token] = entry
-        if SwiftGPURenderer.metalViewFrame == nil {
-            SwiftGPURenderer.metalViewFrame = { token, width, height in
+        if MetalRenderer.metalViewFrame == nil {
+            MetalRenderer.metalViewFrame = { token, width, height in
                 MainActor.assumeIsolated { drawOffscreen(token, width: width, height: height) }
             }
         }

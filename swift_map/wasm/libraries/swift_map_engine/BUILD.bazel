@@ -4,7 +4,7 @@ load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 package(default_visibility = ["//visibility:public"])
 
 # The SwiftMap module WITHOUT the swift_ffi host bridge, for consumers that
-# embed the engine behind their own bridge (isomer's SwiftGPURenderer
+# embed the engine behind their own bridge (isomer's MetalRenderer
 # draws `Map` nodes through it; tiles ride the consumer's image services).
 # Its own package: this module and the bridge-carrying
 # //swift_map/wasm/libraries/swift_map:swift_map are both `SwiftMap.swiftmodule`, and

@@ -2007,7 +2007,7 @@ static int rasterShadow(const char *spec, int *outLen) {
   double corner = rnum(spec, "\"corner\":", 0), blur = rnum(spec, "\"blur\":", 0);
   double r = rnum(spec, "\"r\":", 0), gg = rnum(spec, "\"g\":", 0);
   double b = rnum(spec, "\"b\":", 0), a = rnum(spec, "\"a\":", 1);
-  double pad = blur * 2;  // matches SwiftGPURenderer's dest margin
+  double pad = blur * 2;  // matches MetalRenderer's dest margin
   int pw = (int)lround((w + pad * 2) * g.scale);
   int ph = (int)lround((h + pad * 2) * g.scale);
   if (pw < 1) pw = 1;

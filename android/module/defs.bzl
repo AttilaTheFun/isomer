@@ -1260,7 +1260,7 @@ def isomer_android_app(
 
     Both Android renderers ship in the one APK and are chosen at launch:
     `--es renderer jetpackCompose` (the Compose interpreter) or `openGL` (the
-    self-drawing SwiftGPURenderer). See android/README.md +
+    self-drawing MetalRenderer). See android/README.md +
     docs/renderer_layers.md.
     """
     # What the targets users build and run take; the rest are manual.

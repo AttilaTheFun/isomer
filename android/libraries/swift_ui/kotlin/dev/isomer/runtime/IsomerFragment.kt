@@ -2,7 +2,7 @@ package dev.isomer.runtime
 
 // Incremental adoption (Level 3) for classic View/Fragment host apps: a
 // Fragment hosting the Isomer surface — the Fragment analogue of
-// `UIHostingController`. Uses the self-drawing SwiftGPURenderer via
+// `UIHostingController`. Uses the self-drawing MetalRenderer via
 // `IsomerView`, which is self-contained inside any view hierarchy;
 // Compose host apps should use the `Isomer()` composable instead.
 

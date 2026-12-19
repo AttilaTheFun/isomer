@@ -1206,7 +1206,7 @@ int iso_pump_events(void) {
 
 void iso_frame_wait(void) { Sleep(8); }
 
-// The per-frame draw path lives in Swift now: SwiftGPURenderer draws shapes
+// The per-frame draw path lives in Swift now: MetalRenderer draws shapes
 // via swift_gpu's D3D11 backend and asks this host to *rasterize* text /
 // gradients / shadows / images (iso_rasterize below). The old Direct2D
 // display-list replay (begin/end frame, fill/stroke/gradient/shadow/text/
@@ -1427,7 +1427,7 @@ bool JsonBool(const std::string& j, const char* key, bool fallback) {
 }
 
 // Unescape the producer's escapes (\\ \" \n — see jsonEscapedGPU in
-// SwiftGPURenderer.swift). `afterValue` (optional) receives the index past
+// MetalRenderer.swift). `afterValue` (optional) receives the index past
 // the closing quote, so callers can search later keys AFTER the value —
 // user text may itself contain JSON-looking content like a literal "size":.
 std::string JsonString(const std::string& j, const char* key,
@@ -1711,7 +1711,7 @@ bool RasterizeShadowSpec(const std::string& spec, std::vector<unsigned char>& ou
   double r = JsonNumber(spec, "r", 0), gg = JsonNumber(spec, "g", 0);
   double b = JsonNumber(spec, "b", 0), a = JsonNumber(spec, "a", 1);
   double scale = g.dpiScale > 0 ? g.dpiScale : 1.0;
-  double pad = blur * 2;  // matches SwiftGPURenderer's dest margin
+  double pad = blur * 2;  // matches MetalRenderer's dest margin
   int px = static_cast<int>(lround((w + pad * 2) * scale));
   int py = static_cast<int>(lround((h + pad * 2) * scale));
   if (px < 1) px = 1;

@@ -1,3 +1,4 @@
+// MetalRenderer uses SwiftGPU devices during phase 5, including Windows D3D11 and Android GLES 2.
 // The SwiftGPU renderer: ONE self-drawing `TreeRenderer` for every
 // platform, replacing the per-platform WebGPU/OpenGL/Direct2D
 // implementations. It wraps the platform's `HostBridge` (the "services"
@@ -30,7 +31,7 @@ import SwiftMap
 /// The device half each platform bridge supplies (MetalGPUDevice over
 /// Isomer's Metal on wasm, GLESGPUDevice on Android) plus its per-frame
 /// scale factor.
-package protocol SwiftGPURendererSurface: AnyObject {
+package protocol MetalRenderSurface: AnyObject {
     /// Open a frame; the renderer draws into the returned pass.
     func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass?
     /// Present the frame opened by `beginFrame`.
@@ -49,12 +50,12 @@ package protocol SwiftGPURendererSurface: AnyObject {
     var displayScale: Double { get }
 }
 
-extension SwiftGPURendererSurface {
+extension MetalRenderSurface {
     package func finishDrawing() {}
     package var deviceGeneration: Int { 0 }
 }
 
-package final class SwiftGPURenderer: HostBridge, TreeRenderer {
+package final class MetalRenderer: HostBridge, TreeRenderer {
     // MARK: - TreeRenderer
 
     /// Self-drawing renderers own the entire surface, so they are app-only —
@@ -75,7 +76,7 @@ package final class SwiftGPURenderer: HostBridge, TreeRenderer {
     }
 
     private let services: HostBridge
-    private let surface: SwiftGPURendererSurface
+    private let surface: MetalRenderSurface
 
     private var pass: GPURenderPass?
     private var frameWidth: Double = 0
@@ -109,7 +110,7 @@ package final class SwiftGPURenderer: HostBridge, TreeRenderer {
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
-    public init(services: HostBridge, surface: SwiftGPURendererSurface) {
+    public init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
@@ -762,7 +763,7 @@ private func jsonEscapedGPU(_ text: String) -> String {
     return out
 }
 
-/// What a cached raster is of (`SwiftGPURenderer.rasterCache`): made on every
+/// What a cached raster is of (`MetalRenderer.rasterCache`): made on every
 /// draw, hits included, so a struct rather than the host's JSON spec.
 private enum RasterKey: Hashable {
     case text(String, size: Double, weight: Int, wrap: Double, color: HostColor)
