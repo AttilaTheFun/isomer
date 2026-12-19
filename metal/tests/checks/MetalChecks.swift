@@ -1,7 +1,7 @@
 // Isomer's Metal end to end, on whichever backend the platform connected:
 // a compute kernel whose results come back to the CPU, an offscreen render
 // read back pixel by pixel, a texture written with replace(region:) and
-// sampled, SwiftGPU's own shaders as pipelines. Each check reports "ok …"
+// sampled, the renderer's drawing pipelines. Each check reports "ok …"
 // or "FAIL …"; "done" ends the run, once every command buffer's completion
 // has reported. The web's check (metal/tests/web) runs them on WebGPU and
 // adds its canvas; OpenGL ES's (metal/gles/tests) runs them headless.
@@ -56,7 +56,7 @@ public func runMetalChecks(
         try checkCompute(device, queue)
         try checkRender(device, queue)
         try checkTexture(device, queue)
-        try checkSwiftGPUShaders(device, queue)
+        checkRenderer(device, queue)
         try also(device, queue)
     } catch {
         report("FAIL \(error)")
@@ -266,76 +266,14 @@ private func checkTexture(_ device: any MTLDevice, _ queue: any MTLCommandQueue)
     commandBuffer.commit()
 }
 
-private let swiftGPUShaders = """
-#include <metal_stdlib>
-using namespace metal;
-
-struct RectVSOut {
-    float4 position [[position]];
-    float2 local;
-    float2 halfSize;
-    float radius;
-    float border;
-    float4 color;
-};
-
-vertex RectVSOut rect_vs(
-    uint vid [[vertex_id]],
-    const device float *verts [[buffer(0)]],
-    constant float4x4 &transform [[buffer(1)]]
-) {
-    uint base = vid * 12;
-    RectVSOut out;
-    out.position = transform * float4(verts[base], verts[base + 1], 0.0, 1.0);
-    out.local = float2(verts[base + 2], verts[base + 3]);
-    out.halfSize = float2(verts[base + 4], verts[base + 5]);
-    out.radius = verts[base + 6];
-    out.border = verts[base + 7];
-    out.color = float4(verts[base + 8], verts[base + 9], verts[base + 10], verts[base + 11]);
-    return out;
-}
-
-float sdRoundBox(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + float2(r);
-    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
-
-fragment float4 rect_fs(RectVSOut in [[stage_in]]) {
-    float r = min(in.radius, min(in.halfSize.x, in.halfSize.y));
-    float d = sdRoundBox(in.local, in.halfSize, r);
-    float alpha;
-    if (in.border > 0.0) {
-        alpha = 1.0 - smoothstep(-0.75, 0.75, fabs(d) - in.border * 0.5);
-    } else {
-        alpha = 1.0 - smoothstep(-0.75, 0.75, d);
+/// Use the same pipelines, vertex layout and draw call as the renderer.
+private func checkRenderer(_ device: any MTLDevice, _ queue: any MTLCommandQueue) {
+    guard let pipelines = MetalDrawingPipelines(device: device) else {
+        expect(false, "renderer pipeline creation")
+        return
     }
-    return float4(in.color.rgb, in.color.a * alpha);
-}
-"""
-
-/// SwiftGPU's rounded-rect pipeline, as its Metal device makes it: a
-/// filled rect in the middle of a 32x32 target, read back.
-private func checkSwiftGPUShaders(_ device: any MTLDevice, _ queue: any MTLCommandQueue) throws {
-    let library = try device.makeLibrary(source: swiftGPUShaders, options: nil)
-    let descriptor = MTLRenderPipelineDescriptor()
-    descriptor.vertexFunction = library.makeFunction(name: "rect_vs")
-    descriptor.fragmentFunction = library.makeFunction(name: "rect_fs")
-    descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-    descriptor.colorAttachments[0].isBlendingEnabled = true
-    descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-    descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-    descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
-    descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-    let pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-
-    // One rect from (8, 8) to (24, 24) in pixels, radius 2, green; the
-    // transform takes pixels to clip space (y down).
-    let x: Float = 8, y: Float = 8, w: Float = 16, h: Float = 16
-    var vertices: [Float] = []
-    for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 0), (1, 1), (0, 1)] as [(Float, Float)] {
-        vertices += [x + cx * w, y + cy * h, (cx - 0.5) * w, (cy - 0.5) * h, w / 2, h / 2, 2, 0, 0, 1, 0, 1]
-    }
-    var transform: [Float] = [2.0 / 32, 0, 0, 0, 0, -2.0 / 32, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1]
+    expect(pipelines.makeRGBA8Texture(width: 2, height: 1, rgba: [0, 0, 0, 0]) == nil,
+           "renderer rejects short texture uploads")
     let targetDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 32, height: 32, mipmapped: false)
     targetDescriptor.usage = .renderTarget
     let target = device.makeTexture(descriptor: targetDescriptor)!
@@ -346,11 +284,10 @@ private func checkSwiftGPUShaders(_ device: any MTLDevice, _ queue: any MTLComma
     pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
     let commandBuffer = queue.makeCommandBuffer()!
     let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass)!
-    encoder.setRenderPipelineState(pipeline)
-    vertices.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 0) }
-    transform.withUnsafeMutableBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 1) }
-    encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: 32, height: 32))
-    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+    let drawing = MetalDrawingPass(pipelines: pipelines, encoder: encoder, targetWidth: 32, targetHeight: 32)
+    drawing.setTransform([2.0 / 32, 0, 0, 0, 0, -2.0 / 32, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1])
+    drawing.clearScissor()
+    drawing.drawRects(instances: [8, 8, 16, 16, 2, 0, 0, 1, 0, 1, 0])
     encoder.endEncoding()
     let blit = commandBuffer.makeBlitCommandEncoder()!
     blit.synchronize(resource: target)
@@ -359,8 +296,8 @@ private func checkSwiftGPUShaders(_ device: any MTLDevice, _ queue: any MTLComma
     commandBuffer.addCompletedHandler { _ in
         let pixels = readPixels(target)
         // BGRA: green is [0, 255, 0, 255] either way round.
-        expect(pixel(pixels, 32, 16, 16) == [0, 255, 0, 255], "SwiftGPU rect: inside green", "\(pixel(pixels, 32, 16, 16))")
-        expect(pixel(pixels, 32, 2, 2) == [255, 255, 255, 255], "SwiftGPU rect: outside white", "\(pixel(pixels, 32, 2, 2))")
+        expect(pixel(pixels, 32, 16, 16) == [0, 255, 0, 255], "renderer rect: inside green", "\(pixel(pixels, 32, 16, 16))")
+        expect(pixel(pixels, 32, 2, 2) == [255, 255, 255, 255], "renderer rect: outside white", "\(pixel(pixels, 32, 2, 2))")
         end()
     }
     commandBuffer.commit()
