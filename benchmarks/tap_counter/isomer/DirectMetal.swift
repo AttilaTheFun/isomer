@@ -33,12 +33,26 @@ final class DirectMetalApp: UIResponder, UIApplicationDelegate {
         BenchHost.shared.install()
         application.isIdleTimerDisabled = true
         let window = UIWindow(frame: UIScreen.main.bounds)
-        let controller = UIViewController()
-        controller.view = CounterView(frame: window.bounds, device: MTLCreateSystemDefaultDevice())
-        window.rootViewController = controller
+        window.rootViewController = CounterController()
         self.window = window
         window.makeKeyAndVisible()
         return true
+    }
+}
+
+// Give both Metal counters the same drawable area as the SwiftUI content.
+private final class CounterController: UIViewController {
+    private let counter = CounterView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .white
+        view.addSubview(counter)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        counter.frame = view.safeAreaLayoutGuide.layoutFrame
     }
 }
 
@@ -128,7 +142,7 @@ private final class CounterView: MTKView {
             label = raster("Tapped \(count) time\(count == 1 ? "" : "s")", font: .systemFont(ofSize: 20), color: .gray)
         }
         let label = self.label!, title = self.title!
-        let area = bounds.inset(by: safeAreaInsets)
+        let area = bounds
         let labelHeight = CGFloat(label.height) / scale
         let buttonHeight = CGFloat(title.height) / scale + 24
         let buttonWidth = CGFloat(title.width) / scale + 56

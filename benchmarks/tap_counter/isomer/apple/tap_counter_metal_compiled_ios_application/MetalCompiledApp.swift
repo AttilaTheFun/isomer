@@ -227,8 +227,6 @@ final class MetalCompiledViewController: UIViewController {
         self.renderer = renderer
 
         let surfaceView = MetalKitSurfaceView(surface: surface)
-        surfaceView.frame = view.bounds
-        surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         surfaceView.onDraw = { [weak self] in
             self?.drawFrame()
         }
@@ -245,8 +243,14 @@ final class MetalCompiledViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        guard let surfaceView else { return }
+        // The manual draw benchmark historically renders the full window.
+        // The interactive comparison matches SwiftUI and the direct counter.
+        surfaceView.frame = bench ? view.bounds : view.safeAreaLayoutGuide.layoutFrame
+        let size = surfaceView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
         guard !started else {
-            Runtime.shared.resize(width: Double(view.bounds.width), height: Double(view.bounds.height))
+            Runtime.shared.resize(width: Double(size.width), height: Double(size.height))
             return
         }
         started = true
@@ -255,7 +259,7 @@ final class MetalCompiledViewController: UIViewController {
         // first frame.
         guard let renderer else { return }
         Runtime.shared.start(
-            host: renderer.inner, width: Double(view.bounds.width), height: Double(view.bounds.height))
+            host: renderer.inner, width: Double(size.width), height: Double(size.height))
         scheduleRender()
         if bench { benchStart() }
     }
@@ -298,8 +302,8 @@ final class MetalCompiledViewController: UIViewController {
     }
 
     private func forward(_ touches: Set<UITouch>, kind: Int) {
-        guard let touch = touches.first else { return }
-        let point = touch.location(in: view)
+        guard let touch = touches.first, let surfaceView else { return }
+        let point = touch.location(in: surfaceView)
         Runtime.shared.pointerEvent(kind: kind, x: Double(point.x), y: Double(point.y))
         scheduleRender()
     }
