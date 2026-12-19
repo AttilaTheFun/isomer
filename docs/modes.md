@@ -184,7 +184,12 @@ pick the adapter for Isomer's views even when both native frameworks are
 available. The system SwiftUI host does not inherit the condition.
 
 Include each shared UI dependency that also builds in both configurations.
-Aliases extend the standard framework mapping. Each build owns its own
+Aliases extend the standard framework mapping. Prefer one mapping per app.
+Bazel builds the entire feature dependency graph, including the frameworks,
+in a separate configuration for each mapping target. Additional mappings
+increase build time and cache usage.
+
+Each build owns its own
 static state, so pass shared data through the host boundary or a common
 store, as Storybook does with its next-launch preference.
 
