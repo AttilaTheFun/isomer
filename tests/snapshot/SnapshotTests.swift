@@ -28,6 +28,12 @@ private func check(_ name: String, _ actual: String, _ expected: String) {
     }
 }
 
+private final class RetainedChromeRenderer: TreeRenderer {
+    let semanticNavigation = false
+    var tree: RenderNode?
+    func render(tree: RenderNode) { self.tree = tree }
+}
+
 @main
 struct SnapshotRunner {
     static func main() {
@@ -49,6 +55,7 @@ struct SnapshotRunner {
         }, 200, 44), GOLDEN_hstackSpacer)
 
         checkSymbolDrawing()
+        checkNavigationChrome()
         checkNarrowSymbolRow()
         checkLongTokenDoesntStretchColumn()
         checkFixedSizeTakesIdealWidth()
@@ -60,6 +67,66 @@ struct SnapshotRunner {
             exit(1)
         }
         print("OK: all snapshot checks passed")
+    }
+
+    // Scroll the same retained tree, as a GPU host does between patches.
+    @MainActor
+    static func checkNavigationChrome() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let renderer = RetainedChromeRenderer()
+            Renderer.bind(renderer)
+            let host = RecordingHost()
+            var taps = 0
+            runtime.installRootView {
+                NavigationStack {
+                    ScrollView { Color.blue.frame(height: 800) }
+                        .navigationTitle("Catalog")
+                        .toolbar {
+                            ToolbarItem(placement: .navigation) {
+                                Button { taps += 1 } label: { Label("Settings", systemImage: "gearshape") }
+                            }
+                        }
+                }
+            }
+            runtime.start(host: host, width: 320, height: 400)
+            guard let tree = renderer.tree else {
+                failures += 1
+                print("FAIL no navigation tree")
+                return
+            }
+            func frame() -> Int {
+                let start = host.lines.count
+                runtime.drawTree(root: tree)
+                let title = host.lines.dropFirst(start).first {
+                    $0.hasPrefix("text \"Catalog\"") && $0.contains(" s17 ")
+                }
+                return title.flatMap { Int($0.suffix(2), radix: 16) } ?? -1
+            }
+            let rest = frame()
+            runtime.wheelEvent(x: 150, y: 180, deltaX: 0, deltaY: 24)
+            let half = frame()
+            runtime.wheelEvent(x: 150, y: 180, deltaX: 0, deltaY: 24)
+            let full = frame()
+            runtime.wheelEvent(x: 150, y: 180, deltaX: 0, deltaY: -48)
+            let back = frame()
+            guard rest == 0, half > 0, full > half, back == 0,
+                  host.strokes.count == 4, let gear = host.strokes.first,
+                  host.strokes.allSatisfy({ $0.points == gear.points && $0.tint == gear.tint }),
+                  let left = gear.points.map({ $0.x }).min(), let right = gear.points.map({ $0.x }).max(),
+                  let top = gear.points.map({ $0.y }).min(), let bottom = gear.points.map({ $0.y }).max() else {
+                failures += 1
+                print("FAIL inline title alpha or gear changed during scroll: \(rest), \(half), \(full), \(back)\n\(host.output)")
+                return
+            }
+            for kind in [0, 1] {
+                runtime.pointerEvent(kind: kind, x: Double(left + right) / 2, y: Double(top + bottom) / 2)
+            }
+            if taps != 1 {
+                failures += 1
+                print("FAIL gear did not route exactly one toolbar tap")
+            }
+        }
     }
 
     @MainActor
