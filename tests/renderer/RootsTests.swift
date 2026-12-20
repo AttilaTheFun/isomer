@@ -96,6 +96,27 @@ func checkTwoRoots(_ mock: MockRenderer) {
     expect(findTextInTree(mock.lastTree!, "A 0") && !findTextInTree(mock.lastTree!, "A 1"),
            "root 0's state did not")
 
+    // A GPU view may send a tap synchronously to the compiled app. The
+    // decoded tree and the app share code, but have distinct current roots.
+    let appEncoder = FlatTreeEncoder()
+    _ = appEncoder.encode(root: mock.lastTree!)
+    guard let appTap = appEncoder.handlers.keys.first(where: { $0.hasSuffix(".tap") }) else {
+        expect(false, "the compiled app has a button")
+        return
+    }
+    Runtime.shared.installTreeHandlers(appEncoder.handlers)
+    Runtime.run(in: second) {
+        Runtime.run(in: .primary) {
+            Runtime.shared.hostViewEvent(id: appTap, value: "")
+            Runtime.shared.renderFrame()
+        }
+        expect(Runtime.shared === second && (Renderer.current as AnyObject) === secondMock,
+               "returning from an app event restores the drawing root")
+        Runtime.shared.renderFrame()
+    }
+    expect(findTextInTree(mock.lastTree!, "A 1") && findTextInTree(secondMock.lastTree!, "B 1"),
+           "a nested event updates only its destination")
+
     // A model both observe, changed outside either root's call: each root's
     // view rebuilds (each observation keeps the root that made it).
     model.value = 3

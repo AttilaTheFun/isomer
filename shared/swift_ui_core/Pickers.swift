@@ -8,7 +8,11 @@
 // with `Data(contentsOf: url)` everywhere, and `url.lastPathComponent` is
 // the file's name. Real SwiftUI is used on Apple.
 
+#if canImport(IsomerCoreTransferable)
+import IsomerCoreTransferable
+#else
 import CoreTransferable
+#endif
 import Foundation
 import UniformTypeIdentifiers
 

@@ -26,6 +26,9 @@ one_configuration(
     visibility = ["//visibility:public"],
 )
 
+# The SwiftUI overlay's sources, read by //tests/portable_macros.
+exports_files(glob(["overlay/*.swift"]))
+
 module_name(name = "map_kit_name")
 
 module_name(name = "swift_ui_name")

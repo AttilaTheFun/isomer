@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 /// The system clipboard's text: what a copy puts there and a paste reads,
 /// the same on every platform. Isomer's own: Apple's SwiftUI has none

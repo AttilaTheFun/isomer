@@ -1,0 +1,32 @@
+load("@rules_swift//swift:swift.bzl", "swift_library", "swift_test")
+
+# One host-built implementation, imported by its real name in the host
+# and by its public spelling in the feature. No configuration transition.
+swift_library(
+    name = "implementation",
+    testonly = True,
+    srcs = ["Implementation.swift"],
+    module_name = "ProbeSwiftUICore",
+)
+
+swift_library(
+    name = "feature",
+    testonly = True,
+    srcs = ["Feature.swift"],
+    copts = [
+        "-module-alias",
+        "SwiftUI=ProbeSwiftUICore",
+        "-DISOMER_SWIFTUI",
+    ],
+    module_name = "ProbeFeature",
+    deps = [":implementation"],
+)
+
+swift_test(
+    name = "feature_import_test",
+    srcs = ["HostTests.swift"],
+    deps = [
+        ":feature",
+        ":implementation",
+    ],
+)

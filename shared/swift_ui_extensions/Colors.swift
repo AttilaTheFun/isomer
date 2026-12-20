@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 extension Color {
     /// A scheme-adaptive color from two concrete colors: resolves to `light`

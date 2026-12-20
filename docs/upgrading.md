@@ -459,10 +459,49 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- Isomer's own SwiftUI and the frameworks beside it now build under their
+  own module names: `IsomerSwiftUICore`, `IsomerPhotosUI`, `IsomerQuickLook`,
+  `IsomerCoreTransferable`, and `IsomerPortable` and `IsomerPortableMapKit`
+  for the portable `Isomer` and `IsomerMapKit`. On the web, Android, Linux
+  and Windows, `SwiftUI`, `PhotosUI`, `QuickLook`, `CoreTransferable`,
+  `Isomer` and `IsomerMapKit` are now small modules that re-export them, so
+  app source, `SwiftUI.Text`-style qualification and Bazel labels are
+  unchanged. SwiftPM also offers the new names as products.
+- `String(reflecting:)` of an Isomer type now begins with the real module
+  name, for example `IsomerSwiftUICore.Text` instead of `SwiftUI.Text`.
+  Update code that compares those strings.
+
+- Apple compiled features now require iOS 17 or macOS 14. They use
+  Apple's Observation. The `compiled_observation` and
+  `compiled_synchronization` backports have been removed. When importing
+  Apple's Synchronization, check the availability of each API you use.
+  The portable WebPage load and reload methods require iOS 18 or macOS 15.
+- Declare each compiled feature library with `isomer_feature_library` and
+  set `entry_point = True` on the one containing `@main`. Pass those
+  libraries in `deps` to `isomer_compiled_feature`. Only feature targets
+  receive the framework aliases. Root aliases no longer switch with
+  `//apple/compiled:feature_on`. See [Build modes](modes.md).
+- If you load the SwiftUI macro plugin manually, change the module suffix
+  of `-load-plugin-executable` from `#SwiftUIMacros` to
+  `#IsomerSwiftUIMacros`. Use a matching SDK and plugin. The Bazel plugin
+  label is unchanged.
+
 - For an unannotated map, replace `import IsomerMapKit` with `import MapKit`
   alongside `import SwiftUI`. Change the binding to `MapCameraPosition` and
   use `Map(position: $position)`. Frame a region or specify camera distance
   in meters. See [MapKit](mapkit.md) for Linux and SwiftPM imports.
+
+- Android’s SwiftMap engine now provides geometry and frame data only.
+  The Android modules no longer export `MapSceneRenderer`. Use the map
+  host or SwiftUI `Map` for drawing. The `openGL` launch override still
+  selects MetalRenderer on both GLES 3.1 and GLES 2.
+
+- Windows apps keep the same host entry points and `DirectX` driver label.
+  MetalRenderer now uses Isomer Metal on Direct3D 11 with a WARP fallback.
+  The Windows SwiftMap module supplies the geometry engine only. It no
+  longer exports `MapSceneRenderer`. Use SwiftUI's hosted map or see the
+  [Win32 example](../examples/swift_map/example_directx_windows_application/ExampleApp.swift)
+  for drawing the engine's frames with the shared Metal sources.
 
 - For MapKit camera types on Android and the web, use rules_swift
   `4.4.0.isomer.5`. Add
@@ -483,6 +522,23 @@ own changes, and this page gathers them.
 - In custom hosts, rename `SwiftGPURenderer` to `MetalRenderer` and
   `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
   Renderer selection flags and host entry points are unchanged.
+
+- The remaining `//swift_gpu/...` targets and the `SwiftGPU` module are
+  removed. Replace `GPUDevice` and `GPURenderPass` with Metal devices and
+  render command encoders. Android retains its renderer-only GLES 2
+  fallback. Windows uses Direct3D 11 with WARP as a fallback. Android
+  and Windows map clients should use the built-in map hosts or draw
+  engine frames themselves. Neither exports `MapSceneRenderer`.
+
+  When building from a local Isomer checkout, Bazel may report
+  `Inconsistent filesystem operations` for the deleted `swift_gpu`
+  directory. From the checkout root, run the line for each affected
+  workspace to refresh the local Swift package, then retry the build.
+  ```sh
+  bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer
+  (cd examples && bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer)
+  (cd benchmarks && bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer)
+  ```
 
 - The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
   WebGPU. The wasm SwiftMap engine now provides geometry and frame data

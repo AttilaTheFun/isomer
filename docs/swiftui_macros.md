@@ -3,7 +3,10 @@
 Since the iOS 27 SDK, Apple's SwiftUI declares `@State` and `@Entry` as
 macros, implemented by Xcode's `SwiftUIMacros` plugin. Isomer's SwiftUI
 declares them the same way (`shared/swift_ui_core/Macros.swift`), and
-`//swift_ui_macros:SwiftUIMacros` implements them.
+`//swift_ui_macros:SwiftUIMacros` implements them. Its module name is
+`IsomerSwiftUIMacros` so the compiler can load it alongside the SDK's
+`SwiftUIMacros` when building Apple apps on Linux. The Xcode comparison
+target uses the SDK name because it expands Apple's declarations.
 
 ## How the plugin works
 
@@ -20,10 +23,16 @@ The @State part comes from the clean-room plugin in
 AttilaTheFun/rules_applecross (`tools/apple_tools/swiftui_macros`,
 Apache 2.0), with observers added. @Entry is new.
 
-The expansions name `SwiftUI` where Apple's name `SwiftUICore`. A core
-compiled under another module name (IsomerCore, IsomerGPUTreeView) aliases
-`SwiftUI` to itself, and so must the modules that use `@State` against it
-(`tests/renderer`).
+The expansions use the app's spelling, `SwiftUI`. On Apple, compiled
+features map that name to the host-built `IsomerSwiftUICore`. On other
+platforms the `SwiftUI` façade re-exports the core. Portable SDK sources
+use `@_PlainState` internally so they can import modules by their real names.
+
+If you load the plugin manually for a prebuilt Isomer module, update
+`-load-plugin-executable <path>#SwiftUIMacros` to
+`-load-plugin-executable <path>#IsomerSwiftUIMacros`. Use a plugin built
+with the same module name as the module's `#externalMacro` declarations.
+Bazel and SwiftPM select it automatically.
 
 | Macro | Notes |
 | --- | --- |

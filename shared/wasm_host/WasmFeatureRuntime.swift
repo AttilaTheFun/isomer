@@ -86,7 +86,7 @@ public final class WasmFeatureRuntime {
     /// one pump) is handled here via `renderScheduled`, so the host just needs to
     /// deliver the callback once.
     public var onScheduleRender: (() -> Void)?
-    /// The host draws the tree itself (SwiftGPU): the reactor is configured
+    /// The host draws the tree itself (MetalRenderer): the reactor is configured
     /// for drawn navigation chrome before it starts (`iso_hot_configure`).
     public var drawnNavigation = false
     /// The host draws `map` host views with SwiftMap: the reactor's `Map` is

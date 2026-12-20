@@ -48,8 +48,11 @@ struct Options {
     var swipes = 20
     var swipeMs = 600
     var distance = 300.0
-    var until = "window.__isoLastTree !== undefined || window.__benchReady === true"
+    var until = "window.__benchReady === true || (!window.__dragCards && window.__isoLastTree !== undefined)"
     var json = ""
+    var captures = ""
+    var chromeFlags: [String] = []
+    var revision = ""
 
     static func parse(_ arguments: [String]) -> Options {
         var options = Options()
@@ -79,6 +82,9 @@ struct Options {
             case "--swipe-ms": options.swipeMs = Int(value(argument)) ?? options.swipeMs
             case "--distance": options.distance = Double(value(argument)) ?? options.distance
             case "--until": options.until = value(argument)
+            case "--captures": options.captures = value(argument)
+            case "--chrome-flag": options.chromeFlags.append(value(argument))
+            case "--revision": options.revision = value(argument)
             case "--json": options.json = value(argument)
             default: fail("unknown argument \(argument)")
             }
@@ -100,7 +106,13 @@ let recorder = """
       const b = window.__bench = { frames: [], long: [], on: false, moved: 0, dirty: false };
       new MutationObserver(() => { b.dirty = true; })
         .observe(document.documentElement, { attributes: true, childList: true, characterData: true, subtree: true });
+      const gpu = window.__dragCards?.rendererName === "webGPU";
+      let submitted = window.__dragCards?.submissions;
       const tick = (t) => {
+        if (gpu) {
+          b.dirty = window.__dragCards.submissions !== submitted;
+          submitted = window.__dragCards.submissions;
+        }
         if (b.on) { b.frames.push(t); if (b.dirty) b.moved += 1; }
         b.dirty = false;
         requestAnimationFrame(tick);
@@ -140,10 +152,11 @@ struct Result {
     var frameMsPerPatch = 0.0
     var hostMsPerPatch = 0.0
     var treeNodes = 0
+    var environment: [String: Any] = [:]
 
     var json: [String: Any] {
         [
-            "name": name, "frames": frames, "frames_moved": moved, "interval_p50_ms": p50, "interval_p90_ms": p90, "interval_p99_ms": p99,
+            "environment": environment, "name": name, "frames": frames, "frames_moved": moved, "interval_p50_ms": p50, "interval_p90_ms": p90, "interval_p99_ms": p99,
             "janky_share": janky, "main_thread_ms_per_frame": taskPerFrame, "script_ms_per_frame": scriptPerFrame,
             "style_ms_per_frame": stylePerFrame, "layout_ms_per_frame": layoutPerFrame,
             "layouts_per_frame": layoutsPerFrame, "style_recalcs_per_frame": stylesPerFrame,
@@ -159,7 +172,7 @@ func run(_ site: Site, index: Int) -> Result {
     server.start()
     let profile = FileManager.default.temporaryDirectory.appendingPathComponent("drag-bench-\(getpid())-\(index)").path
     try? FileManager.default.createDirectory(atPath: profile, withIntermediateDirectories: true)
-    let chrome = Chrome(path: options.chrome, profile: profile, width: options.width, height: options.height, flags: [])
+    let chrome = Chrome(path: options.chrome, profile: profile, width: options.width, height: options.height, flags: options.chromeFlags)
     defer {
         chrome.stop()
         try? FileManager.default.removeItem(atPath: profile)
@@ -187,7 +200,19 @@ func run(_ site: Site, index: Int) -> Result {
         return object.compactMapValues { ($0 as? NSNumber)?.doubleValue }
     }
 
+    func capture(_ phase: String) {
+        guard !options.captures.isEmpty else { return }
+        let directory = URL(fileURLWithPath: options.captures, isDirectory: true)
+        guard let png = chrome.send("Page.captureScreenshot", ["format": "png"], session: session)?["data"] as? String,
+              let data = Data(base64Encoded: png), !data.isEmpty else { fail("Could not capture \(site.name)") }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent("\(index)-\(phase).png"), options: .atomic)
+        } catch { fail("Writing screenshot: \(error)") }
+    }
     chrome.send("Page.enable", session: session)
+    chrome.send("Emulation.setLocaleOverride", ["locale": "en_US"], session: session)
+    chrome.send("Emulation.setTimezoneOverride", ["timezoneId": "UTC"], session: session)
     chrome.send("Runtime.enable", session: session)
     chrome.send("Emulation.setDeviceMetricsOverride",
                 ["width": options.width, "height": options.height, "deviceScaleFactor": 1, "mobile": false], session: session)
@@ -207,6 +232,16 @@ func run(_ site: Site, index: Int) -> Result {
         (() => { const t = window.__isoLastTree; if (!t) return 0; let c = 0;
           const walk = (n) => { c += 1; (n.ch || []).forEach(walk); }; walk(JSON.parse(t)); return c; })()
         """) as? NSNumber)?.intValue ?? 0
+    capture("initial")
+    var environment = evaluate("""
+        ({ browser: navigator.userAgent, width: innerWidth, height: innerHeight,
+           scale: devicePixelRatio, locale: Intl.DateTimeFormat().resolvedOptions().locale,
+           renderer: window.__dragCards?.rendererName, startup_ms: window.__dragCards?.startupMs })
+        """) as? [String: Any] ?? [:]
+    environment["query"] = site.query
+    if let gpu = chrome.send("SystemInfo.getInfo")?["gpu"] as? [String: Any] {
+        environment["devices"] = gpu["devices"]
+    }
     _ = evaluate(recorder)
     chrome.send("Performance.enable", ["timeDomain": "timeTicks"], session: session)
     if options.throttle > 1 { chrome.send("Emulation.setCPUThrottlingRate", ["rate": options.throttle], session: session) }
@@ -252,6 +287,7 @@ func run(_ site: Site, index: Int) -> Result {
     let statsAfter = stats()
     chrome.send("Emulation.setCPUThrottlingRate", ["rate": 1], session: session)
 
+    capture("settled")
     let object = (try? JSONSerialization.jsonObject(with: Data(recorded.utf8)) as? [String: Any]) ?? [:]
     let times = (object["frames"] as? [NSNumber] ?? []).map(\.doubleValue)
     let long = (object["long"] as? [NSNumber] ?? []).map(\.doubleValue)
@@ -260,6 +296,7 @@ func run(_ site: Site, index: Int) -> Result {
     let sorted = intervals.sorted()
     var result = Result()
     result.name = site.name
+    result.environment = environment
     result.treeNodes = treeNodes
     result.frames = times.count
     result.p50 = percentile(sorted, 50)
@@ -267,6 +304,9 @@ func run(_ site: Site, index: Int) -> Result {
     result.p99 = percentile(sorted, 99)
     result.janky = intervals.isEmpty ? 0 : Double(intervals.filter { $0 > 25 }.count) / Double(intervals.count)
     result.moved = (object["moved"] as? NSNumber)?.intValue ?? 0
+    if environment["renderer"] != nil && (result.moved == 0 || intervals.isEmpty) {
+        fail("\(site.name): no renderer activity during the drag")
+    }
     let frames = Double(max(1, result.moved))
     func delta(_ name: String) -> Double { (after[name] ?? 0) - (before[name] ?? 0) }
     result.taskPerFrame = delta("TaskDuration") * 1000 / frames
@@ -306,7 +346,13 @@ for r in results {
     print("| \(r.name) | \(r.frames) (\(r.moved)) | \(format(r.p50, 1)) / \(format(r.p90, 1)) / \(format(r.p99, 1)) | \(format(r.janky * 100, 1))% | \(format(r.taskPerFrame)) | \(format(r.scriptPerFrame)) | \(format(r.stylePerFrame)) | \(format(r.layoutPerFrame)) | \(format(r.layoutsPerFrame)) | \(r.longTasks) (\(Int(r.longTotal)) ms) | \(r.treeNodes) | \(times) | \(ops) |")
 }
 if !options.json.isEmpty {
-    let data = try? JSONSerialization.data(withJSONObject: ["throttle": options.throttle, "results": results.map(\.json)],
-                                           options: [.prettyPrinted, .sortedKeys])
-    FileManager.default.createFile(atPath: options.json, contents: data)
+    let record: [String: Any] = [
+        "revision": options.revision, "chrome_flags": options.chromeFlags,
+        "swipes": options.swipes, "swipe_ms": options.swipeMs, "distance": options.distance,
+        "throttle": options.throttle, "results": results.map(\.json),
+    ]
+    do {
+        let data = try JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: URL(fileURLWithPath: options.json), options: .atomic)
+    } catch { fail("Writing results: \(error)") }
 }

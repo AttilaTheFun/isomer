@@ -11,7 +11,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 
 /**
- * The SwiftGPU renderer's surface: a SurfaceView whose OpenGL ES context is
+ * The MetalRenderer's surface: a SurfaceView whose OpenGL ES context is
  * current on the main thread, so the Swift runtime runs and draws there, as
  * it does under Compose. The runtime is main-actor isolated, as SwiftUI's
  * is; GLSurfaceView's own render thread can't run it (a main-actor check

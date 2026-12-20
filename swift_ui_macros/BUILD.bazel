@@ -13,16 +13,15 @@ package(
     ],
 )
 
-# SwiftUI's macros (@State and @Entry, and the helpers their expansions
-# use), expanded as Apple's SwiftUIMacros plugin expands them, naming
-# Isomer's SwiftUI module where Apple's name SwiftUICore. Every SwiftUI
-# library of Isomer's lists :SwiftUIMacros in its `plugins`; rules_swift then
-# loads it for every module that depends on one. docs/swiftui_macros.md.
+# The label :SwiftUIMacros provides the IsomerSwiftUIMacros module.
+# The distinct name avoids colliding with the Apple toolchain plugin.
+# Its @State and @Entry expansions refer to SwiftUI, as app code does.
+# See docs/swiftui_macros.md.
 # (xcode/ builds the same plugin naming SwiftUICore, for
 # compare_with_xcode.sh.)
 
 # The macros for the tests. The plugin compiles the same sources itself: the
-# compiler asks it for `SwiftUIMacros.StateMacro`, so the types must be the
+# compiler asks it for `IsomerSwiftUIMacros.StateMacro`, so the types must be the
 # plugin module's own.
 swift_library(
     name = "library",
@@ -52,7 +51,7 @@ filegroup(
 swift_compiler_plugin(
     name = "SwiftUIMacros",
     srcs = [":plugin_srcs"],
-    module_name = "SwiftUIMacros",
+    module_name = "IsomerSwiftUIMacros",
     visibility = ["//visibility:public"],
     deps = [
         "@swiftpkg_swift_syntax//:SwiftCompilerPlugin",

@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 // Platform identification.
 //

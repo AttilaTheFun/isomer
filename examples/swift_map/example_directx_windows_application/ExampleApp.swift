@@ -1,5 +1,5 @@
 // SwiftMap on Windows: a Win32 window (pure Swift via WinSDK) hosting
-// swift_gpu's Direct3D 11 backend. The engine and MapSceneRenderer are the
+// Isomer Metal's Direct3D 11 backend. The engine and MetalMapScene are the
 // same code every platform runs; this file is only the host half — window +
 // input, URLSession tile fetch, stb decode, and the attribution label the
 // OSM tile policy requires.
@@ -8,7 +8,8 @@
 // URLSession threads and are drained on the main thread each loop turn.
 
 import Foundation
-import SwiftGPU
+package import IsomerMetalDrawing
+import IsomerMetalWindow
 import SwiftMap
 import WinSDK
 
@@ -22,11 +23,21 @@ import WinSDK
 
 final class AppState {
     var engine = MapEngine()
-    var device: DirectXGPUDevice?
-    var scene: MapSceneRenderer?
+    var scene: MetalMapScene?
     let fetcher = FoundationTileFetcher()
     var needsRender = true
     var dpiScale = 1.0
+    var attribution: HWND?
+
+    func placeAttribution(clientWidth: Int32, clientHeight: Int32) {
+        guard let attribution, clientWidth > 0, clientHeight > 0 else { return }
+        let width = min(clientWidth, Int32(220 * dpiScale))
+        let height = min(clientHeight, Int32(20 * dpiScale))
+        let margin = Int32(8 * dpiScale)
+        let x = min(margin, clientWidth - width)
+        let y = max(0, clientHeight - height - margin)
+        SetWindowPos(attribution, nil, x, y, width, height, UINT(SWP_NOZORDER | SWP_NOACTIVATE))
+    }
 
     let inboxLock = NSLock()
     var inbox: [(key: TileKey, rgba: [UInt8]?, width: Int, height: Int)] = []
@@ -111,7 +122,8 @@ func windowProc(
         let widthPx = Int(client.right - client.left)
         let heightPx = Int(client.bottom - client.top)
         state.dpiScale = Double(GetDpiForWindow(hwnd)) / 96.0
-        state.device?.resize(widthPx: widthPx, heightPx: heightPx)
+        state.placeAttribution(clientWidth: client.right - client.left, clientHeight: client.bottom - client.top)
+        state.needsRender = true
         state.engine.resize(
             width: Double(widthPx) / state.dpiScale, height: Double(heightPx) / state.dpiScale)
         return 0
@@ -163,30 +175,33 @@ enum ExampleApp {
         let heightPx = Int(client.bottom - client.top)
         state.dpiScale = Double(GetDpiForWindow(hwnd)) / 96.0
 
-        guard let device = DirectXGPUDevice(
-            hwnd: UnsafeMutableRawPointer(hwnd), widthPx: widthPx, heightPx: heightPx)
+        guard let surface = MetalFrameSurface.windows(
+            hwnd: UnsafeMutableRawPointer(hwnd), scale: { state.dpiScale }, size: {
+                var bounds = RECT()
+                guard GetClientRect(hwnd, &bounds) else { return nil }
+                return (Int(bounds.right - bounds.left), Int(bounds.bottom - bounds.top))
+            })
         else {
             fatalError("SwiftMap requires a D3D11 device")
         }
-        state.device = device
-        state.scene = MapSceneRenderer(device: device)
+        state.scene = MetalMapScene(pipelines: surface.pipelines)
         state.engine.host = Host()
         state.engine.resize(
             width: Double(widthPx) / state.dpiScale, height: Double(heightPx) / state.dpiScale)
         state.engine.camera = MapCamera(latitude: 37.7749, longitude: -122.4194, zoom: 12)
 
-        // The attribution overlay the OSM tile policy requires: a native
-        // STATIC child label, bottom-left (repositioned is unnecessary for
-        // the example; it sits at a fixed offset).
-        _ = "© OpenStreetMap contributors".wide.withUnsafeBufferPointer { text in
+        // Keep the native credit inside the map as the client area changes.
+        state.attribution = "© OpenStreetMap contributors".wide.withUnsafeBufferPointer { text in
             "STATIC".wide.withUnsafeBufferPointer { staticClass in
                 CreateWindowExW(
                     0, staticClass.baseAddress, text.baseAddress,
                     DWORD(WS_CHILD) | DWORD(WS_VISIBLE),
-                    8, Int32(heightPx) - 28, Int32(220 * state.dpiScale), 20,
+                    0, 0, 0, 0,
                     hwnd, nil, instance, nil)
             }
         }
+
+        state.placeAttribution(clientWidth: client.right - client.left, clientHeight: client.bottom - client.top)
 
         var message = MSG()
         var running = true
@@ -205,9 +220,8 @@ enum ExampleApp {
             state.inbox.removeAll()
             state.inboxLock.unlock()
             for tile in arrived {
-                if let rgba = tile.rgba {
-                    state.scene?.setTexture(
-                        rgba: rgba, width: tile.width, height: tile.height, forKey: tile.key.id)
+                if let rgba = tile.rgba, state.scene?.setTexture(
+                    rgba: rgba, width: tile.width, height: tile.height, forKey: tile.key.id) == true {
                     state.engine.tileLoaded(key: tile.key)
                 } else {
                     state.engine.tileFailed(key: tile.key)
@@ -218,8 +232,9 @@ enum ExampleApp {
             if state.needsRender, let scene = state.scene {
                 state.needsRender = false
                 let frame = state.engine.buildFrame()
-                device.renderFrame(clear: MapSceneRenderer.clearColor) { pass in
+                if let pass = surface.beginFrame(clear: MetalMapScene.clearColor) {
                     scene.draw(frame: frame, into: pass)
+                    surface.endFrame()
                 }
             } else {
                 Sleep(8)

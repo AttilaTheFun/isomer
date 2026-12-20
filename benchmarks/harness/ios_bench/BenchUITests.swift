@@ -11,6 +11,36 @@
 
 import XCTest
 
+// The iPhone XS can capture 1124 × 2436 pixels for a 375 × 812 point
+// window. Inferring scale from the cropped width magnifies a one-pixel
+// difference into more than two pixels on the longer axis.
+private func counterViewport(width: Double, height: Double, pixelsWide: Int, pixelsHigh: Int) -> [Double] {
+    guard width > 0, height > 0, pixelsWide > 0, pixelsHigh > 0 else { return [] }
+    let scale = Double(pixelsWide) / width
+    for candidate in [scale.rounded(), scale] where candidate > 0 {
+        if abs(Double(pixelsWide) - width * candidate) <= 1,
+           abs(Double(pixelsHigh) - height * candidate) <= 1 {
+            return [width, height, candidate]
+        }
+    }
+    return []
+}
+
+final class CounterViewportTests: XCTestCase {
+    func testCapturedDimensions() {
+        // The physical XS frame, a full frame, and one pixel off either axis.
+        for (w, h) in [(1124, 2436), (1125, 2436), (1126, 2435)] {
+            XCTAssertEqual(counterViewport(width: 375, height: 812, pixelsWide: w, pixelsHigh: h),
+                           [375, 812, 3])
+        }
+        for (w, h) in [(1123, 2436), (1125, 2438), (0, 0)] {
+            XCTAssertTrue(counterViewport(width: 375, height: 812, pixelsWide: w, pixelsHigh: h).isEmpty)
+        }
+        XCTAssertEqual(counterViewport(width: 400, height: 800, pixelsWide: 1000, pixelsHigh: 2000),
+                       [400, 800, 2.5])
+    }
+}
+
 final class BenchUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var bundle: String { environment["BENCH_BUNDLE_ID"] ?? "" }
@@ -21,7 +51,18 @@ final class BenchUITests: XCTestCase {
     /// After each interaction: past the host's quiet window (2 s after the report).
     private let settle: TimeInterval = 2.5
 
-    private func application() -> XCUIApplication { XCUIApplication(bundleIdentifier: bundle) }
+    private var rendererCounter: Bool {
+        guard bundle.contains(".tapcounter."), let name = bundle.split(separator: ".").last else { return false }
+        return name == "isomer" || name == "metalrenderer" || name == "directmetal"
+    }
+
+    private func application() -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        if bundle.contains(".tapcounter.") {
+            app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        }
+        return app
+    }
 
     override func setUp() {
         continueAfterFailure = false
@@ -98,7 +139,11 @@ final class BenchUITests: XCTestCase {
             app.terminate()
             app.launch()
             let object = results(app)
-            times += object["startup"] as? [Double] ?? []
+            let launch = object["startup"] as? [Double] ?? []
+            if rendererCounter {
+                XCTAssertEqual(launch.count, 1, "Expected one startup sample per counter launch")
+            }
+            times += launch
             app.terminate()
             Thread.sleep(forTimeInterval: 1)
         }
@@ -113,11 +158,61 @@ final class BenchUITests: XCTestCase {
         let button = app.descendants(matching: .any)["Tap me"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         let target = point(app, button.frame)
+        // Capture only outside the timed interactions. Keep both fixtures
+        // with the run so a missed or stale count is visible in the report.
+        func capture(_ count: Int) -> [Double] {
+            let shot = app.screenshot()
+            let image = XCTAttachment(screenshot: shot)
+            image.name = "\(bundle)-count-\(count)"
+            image.lifetime = .keepAlways
+            add(image)
+            let frame = app.frame
+            // The screenshot can be decoded as a 1x UIImage even when the
+            // display uses several physical pixels per point.
+            let width = Double(frame.width), height = Double(frame.height)
+            let pixels = shot.image.cgImage
+            let w = pixels?.width ?? 0, h = pixels?.height ?? 0
+            let viewport = counterViewport(width: width, height: height, pixelsWide: w, pixelsHigh: h)
+            if viewport.isEmpty && rendererCounter {
+                let scale = width > 0 ? Double(w) / width : 0
+                XCTFail("Counter capture at count \(count) measured \(width) × \(height) pt, "
+                        + "\(w) × \(h) px, candidate scales \(scale.rounded()) and \(scale)")
+            }
+            return viewport
+        }
+        let viewport = capture(0)
         for _ in 0..<(warmups + runs) {
             target.tap()
             Thread.sleep(forTimeInterval: settle)
         }
-        reportInteraction(results(app, after: warmups + runs, of: "tap"), "tap")
+        let expected = warmups + runs
+        let samples = results(app, after: expected, of: "tap")
+        let completed = samples["count.tap"] as? Int ?? 0
+        let finalViewport = capture(completed)
+        if rendererCounter {
+            let metalClock = samples["metalClock"] as? [Double] ?? []
+            report("metalClock", metalClock)
+            if bundle.hasSuffix(".metalrenderer") || bundle.hasSuffix(".directmetal") {
+                guard metalClock == [1] else {
+                    XCTFail("Expected a drawable presentation clock for \(bundle)")
+                    return
+                }
+            }
+            XCTAssertEqual(finalViewport, viewport, "Counter viewport changed during the run")
+            // BenchHost appends work even if no presentation was observed.
+            // Dropping warmups from a shorter latency array shifts the sample.
+            XCTAssertEqual(completed, expected, "Missing counter reports")
+            for metric in ["latency", "work", "idle"] {
+                let values = samples["tap.\(metric)"] as? [Double] ?? []
+                XCTAssertEqual(values.count, expected, "Incomplete tap.\(metric) before removing warmups")
+            }
+        }
+        // Bind the two screenshots to the tested app, even if the result
+        // archive is later renamed for a different comparison round.
+        if finalViewport == viewport {
+            report("viewport.\(bundle)", viewport)
+        }
+        reportInteraction(samples, "tap")
     }
 
     /// A contact opened and closed.

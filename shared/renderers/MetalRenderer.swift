@@ -1,66 +1,18 @@
-// Remove ISOMER_DIRECT_METAL and the SwiftGPU adapter together when the
-// remaining hosts (including Android GLES 2 and Windows D3D11) migrate.
 // Shared drawing walk. The host supplies the active pass and raster services.
 // The direct Metal binding uses native textures and an existing command encoder.
-#if ISOMER_DIRECT_METAL || canImport(SwiftGPU)
-#if ISOMER_DIRECT_METAL
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 private typealias RasterTexture = any MTLTexture
 private typealias DrawingPass = MetalDrawingPass
-#else
-import SwiftGPU
-private typealias RasterTexture = GPUTexture
-private typealias DrawingPass = GPURenderPass
-#endif
 package import IsomerSwiftUI
 #if ISOMER_GPU_RENDERER_MODULE
 // Its own module (IsomerGPURenderer) over a platform's SwiftUI; compiled
 // into a core instead (the cores beside Apple's SwiftUI, the Playground's
 // GPU reactor), it is part of that core already.
-package import SwiftUI
+package import IsomerSwiftUICore
 #endif
 #if canImport(SwiftMap)
 import SwiftMap
-#endif
-
-#if !ISOMER_DIRECT_METAL
-/// The device half each platform bridge supplies (MetalGPUDevice over
-/// Isomer's Metal on wasm, GLESGPUDevice on Android) plus its per-frame
-/// scale factor.
-package protocol MetalRenderSurface: AnyObject {
-    /// Open a frame; the renderer draws into the returned pass.
-    func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass?
-    /// Present the frame opened by `beginFrame`.
-    func endFrame()
-    /// The frame's drawing is done: what the host draws itself over it
-    /// (its controls' cards, Linux's) comes next. A surface whose frame is
-    /// only performed when it ends (Metal's) performs and presents it here,
-    /// so the host's drawing lands on top; `endFrame` then only shows it.
-    func finishDrawing()
-    var device: GPUDevice { get }
-    /// Changes when `device` is a new one (the GL context was made again,
-    /// on Android): the renderer's cached textures were the old device's,
-    /// and are made again.
-    var deviceGeneration: Int { get }
-    /// Device pixels per logical point (for scissor rects).
-    var displayScale: Double { get }
-}
-
-extension MetalRenderSurface {
-    package func finishDrawing() {}
-    package var deviceGeneration: Int { 0 }
-
-    fileprivate func openPass(width: Double, height: Double) -> GPURenderPass? {
-        beginFrame(clear: GPUColor(red: 0.98, green: 0.98, blue: 0.98), width: width, height: height)
-    }
-
-    fileprivate func upload(width: Int, height: Int, rgba: [UInt8]) -> GPUTexture? {
-        device.makeTexture(width: width, height: height, rgba: rgba)
-    }
-
-    fileprivate func discard(_ texture: GPUTexture) { device.destroyTexture(texture) }
-}
 #endif
 
 package final class MetalRenderer: HostBridge, TreeRenderer {
@@ -80,10 +32,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// which arrives back here through the HostBridge drawing surface.
     @MainActor
     public func render(tree: RenderNode) {
-        #if ISOMER_DIRECT_METAL
         // Runtime starts synchronously, before MetalKit lends the first pass.
         guard surface.canDraw else { return }
-        #endif
         Runtime.shared.drawTree(root: tree)
     }
 
@@ -126,18 +76,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
-    #if ISOMER_DIRECT_METAL
-    init(services: HostBridge, surface: MetalRenderSurface) {
+    package init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
-    #else
-    public init(services: HostBridge, surface: MetalRenderSurface) {
-        self.services = services
-        self.surface = surface
-    }
-
-    #endif
 
     // MARK: - Frame lifecycle
 
@@ -148,6 +90,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         if surface.deviceGeneration != deviceGeneration {
             deviceGeneration = surface.deviceGeneration
             rasterCache = [:]
+            #if canImport(SwiftMap)
+            mapStates.removeAll()
+            #endif
         }
         frameWidth = width
         frameHeight = height
@@ -525,6 +470,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
         services.beginTextInput(text, in: rect, fontSize: fontSize)
     }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool) {
+        services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                                multiline: multiline, monospaced: monospaced)
+    }
     public func endTextInput() { services.endTextInput() }
     public func scheduleRender() { services.scheduleRender() }
     public func now() -> Double { services.now() }
@@ -538,7 +488,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public func drawHostView(
         id: String, kind: String, value: String, params: [String: String], in rect: CGRect
     ) -> Bool {
-        #if ISOMER_DIRECT_METAL && os(WASI)
+        #if os(WASI)
         if kind == "metal" {
             return drawMetalView(token: value, rect: rect)
         }
@@ -553,10 +503,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     // The web composites a MetalView's offscreen frame into the UI pass.
-    #if ISOMER_DIRECT_METAL && os(WASI)
+    #if os(WASI)
     /// Draws a `MetalView`'s frame (Isomer's module renders it into a
     /// texture on this device; `token` is the view's) into the node's rect.
-    /// Set by the Isomer module where SwiftGPU runs on Metal.
+    /// Set by the Isomer module for the WebGPU canvas.
     public nonisolated(unsafe) static var metalViewFrame: ((_ token: String, _ width: Int, _ height: Int) -> (any MTLTexture)?)?
 
     private func drawMetalView(token: String, rect: CGRect) -> Bool {
@@ -635,13 +585,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
             width: Int(max(clip.width, 0) * scale),
             height: Int(max(clip.height, 0) * scale)
         )
-        let region = RegionRenderPass(
-            pass: pass, targetWidth: frameWidth, targetHeight: frameHeight, rect: rect)
-        #if ISOMER_DIRECT_METAL
+        let region = RegionTransform(
+            targetWidth: frameWidth, targetHeight: frameHeight, rect: rect)
         state.scene.draw(frame: frame, into: pass, transform: region.transform)
-        #else
-        state.scene.draw(frame: frame, into: region)
-        #endif
 
         // Restore the UI renderer's state.
         applyScissor()
@@ -658,11 +604,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 /// `rasterize` returns the pixels — polled each frame until ready).
 private final class MapHostState: SwiftMap.MapEngineHost {
     let engine: SwiftMap.MapEngine
-    #if ISOMER_DIRECT_METAL
     let scene: MetalMapScene
-    #else
-    let scene: SwiftMap.MapSceneRenderer
-    #endif
     let services: HostBridge
     var pending: [SwiftMap.TileKey: String] = [:]
     var lastCameraCSV = ""
@@ -672,11 +614,7 @@ private final class MapHostState: SwiftMap.MapEngineHost {
 
     init(surface: MetalRenderSurface, services: HostBridge) {
         engine = SwiftMap.MapEngine()
-        #if ISOMER_DIRECT_METAL
         scene = MetalMapScene(pipelines: surface.pipelines)
-        #else
-        scene = SwiftMap.MapSceneRenderer(device: surface.device)
-        #endif
         self.services = services
         engine.host = self
     }
@@ -729,33 +667,27 @@ private final class MapHostState: SwiftMap.MapEngineHost {
                 }
                 pending[key] = nil
                 let rgba = Array(payload[8...])
-                #if ISOMER_DIRECT_METAL
                 guard scene.setTexture(rgba: rgba, width: width, height: height, forKey: key.id) else {
                     engine.tileFailed(key: key)
                     continue
                 }
-                #else
-                scene.setTexture(rgba: rgba, width: width, height: height, forKey: key.id)
-                #endif
                 engine.tileLoaded(key: key)
             }
         }
     }
 }
 
-/// Wraps the UI pass so SwiftMap's viewport-relative clip-space matrices
-/// land in one node's rect of the full render target: with `S` scaling NDC
+/// Remaps SwiftMap's viewport-relative clip-space matrices
+/// into one node's rect of the full render target: with `S` scaling NDC
 /// by (rect.w/W, rect.h/H) and translating to the rect's center, transforms
 /// become `S * M` (the `w` term keeps tilt perspective-correct).
-private final class RegionRenderPass {
-    let pass: DrawingPass
+private struct RegionTransform {
     private let scaleX: Double
     private let scaleY: Double
     private let offsetX: Double
     private let offsetY: Double
 
-    init(pass: DrawingPass, targetWidth: Double, targetHeight: Double, rect: CGRect) {
-        self.pass = pass
+    init(targetWidth: Double, targetHeight: Double, rect: CGRect) {
         let width = max(targetWidth, 1)
         let height = max(targetHeight, 1)
         scaleX = rect.width / width
@@ -778,23 +710,6 @@ private final class RegionRenderPass {
     }
 }
 
-#if !ISOMER_DIRECT_METAL
-extension RegionRenderPass: GPURenderPass {
-    func setTransform(_ matrix: [Double]) { pass.setTransform(transform(matrix)) }
-
-    func drawTextured(vertices: [Float], texture: GPUTexture) {
-        pass.drawTextured(vertices: vertices, texture: texture)
-    }
-
-    func drawColor(vertices: [Float]) { pass.drawColor(vertices: vertices) }
-    func drawRects(instances: [Float]) { pass.drawRects(instances: instances) }
-    func setScissor(x: Int, y: Int, width: Int, height: Int) {
-        pass.setScissor(x: x, y: y, width: width, height: height)
-    }
-    func clearScissor() { pass.clearScissor() }
-}
-#endif
-
 #endif
 
 private func jsonEscapedGPU(_ text: String) -> String {
@@ -804,6 +719,9 @@ private func jsonEscapedGPU(_ text: String) -> String {
         case "\\": out += "\\\\"
         case "\"": out += "\\\""
         case "\n": out += "\\n"
+        case "\r": out += "\\r"
+        case "\r\n": out += "\\r\\n"
+        case "\t": out += "\\t"
         default: out.append(character)
         }
     }
@@ -825,5 +743,3 @@ private struct CachedRaster {
     var texture: RasterTexture
     var lastUsed: Int
 }
-
-#endif

@@ -14,7 +14,7 @@
 // `LinuxHost.swift`'s bridge/surface/loop primitives (same module).
 
 import Foundation
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerLinuxHost
 internal import IsomerSwiftUI
 import IsomerWasmHost

@@ -1,5 +1,5 @@
 // The Windows **wasm delivery cell**: the same shell as `WindowsApp` (Win32
-// window + D3D11 SwiftGPU renderer + message loop), but the UI runs as an
+// window + MetalRenderer on D3D11 + message loop), but the UI runs as an
 // `iso_hot` reactor on WasmKit, the Swift interpreter, through the same
 // platform-free core every native host drives (`WasmFeatureRuntime` over
 // `WasmKitRuntime`, //shared/wasm_host) rather than compiled in. The reactor
@@ -14,18 +14,13 @@
 // threaded reactors.)
 
 import Foundation
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerWindowsHost
 internal import IsomerSwiftUI
 import IsomerWasmHost
 import IsomerURLSessionNetwork
 import IsomerWasmKitRuntime
 import SwiftFFIWasmHost
-
-#if canImport(SwiftGPU)
-import SwiftGPU
-import IsomerGPURenderer
-#endif
 
 /// The one running wasm cell. Everything here lives on the loop's (main)
 /// thread.
@@ -63,10 +58,9 @@ func windowsWasmPaint() {
     }
 }
 
-/// Resize: refresh the D3D swapchain + host layout size, then tell the reactor
+/// Resize: update host layout size, then tell the reactor
 /// so its size-dependent build (split vs. tab shell) re-runs.
 func windowsWasmResized(width: Double, height: Double) {
-    windowsRefreshGPUSurface()
     // The host loop runs on the main thread, where views live: say so to
     // the runtime, which is main-actor isolated as SwiftUI is.
     MainActor.assumeIsolated {
@@ -109,7 +103,7 @@ package enum WindowsWasmLoop {
         let cell = WindowsWasmCell()
         WindowsWasmCell.shared = cell
 
-        // Bind the self-drawing SwiftGPU/D3D11 host; no native app is installed,
+        // Bind the self-drawing MetalRenderer/D3D11 host; no native app is installed,
         // so `start`'s `renderFrame` is a clean no-op.
         MainActor.assumeIsolated { Runtime.shared.start(host: windowsMakeHost(), width: width, height: height) }
 
@@ -124,7 +118,7 @@ package enum WindowsWasmLoop {
                 // Foundation's networking (URLSession) beneath the host's
                 // own, fresh for each reactor, as Apple's WasmView does.
                 core.dependencies = isomerNetworkDependencies().merging(dependencies) { _, own in own }
-                // This host draws the whole tree with SwiftGPU, navigation
+                // This host draws the whole tree with MetalRenderer, navigation
                 // chrome included (as Apple's WasmView does for its GPU
                 // renderer).
                 core.drawnNavigation = true
@@ -143,7 +137,6 @@ package enum WindowsWasmLoop {
 
         cell.core = makeCore(wasmBytes, width: width, height: height)
 
-        let presentPaces = windowsPresentPaces
         var lastPollMs = iso_bridge_epoch_millis()
 
         while iso_pump_events() != 0 {
@@ -183,11 +176,11 @@ package enum WindowsWasmLoop {
                 }
             }
             DesktopBench.shared?.tick()
-            if let tree = cell.latestTree {
-                MainActor.assumeIsolated { Renderer.current.render(tree: tree) }
-                DesktopBench.shared?.framePresented()
+            windowsRenderFrame {
+                if let tree = cell.latestTree {
+                    MainActor.assumeIsolated { Renderer.current.render(tree: tree) }
+                }
             }
-            if !presentPaces { iso_frame_wait() }
         }
 
         MainActor.assumeIsolated { cell.core?.forceShutdown() }

@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 extension View {
     /// Runs `action` when the device is shaken while this view is shown: a

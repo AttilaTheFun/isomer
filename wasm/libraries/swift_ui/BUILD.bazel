@@ -42,7 +42,7 @@ swift_library(
         "//shared/metal_renderer:scene",
         "CanvasRenderer.swift",
     ],
-    copts = _WASM_COPTS + ["-DISOMER_GPU_RENDERER_MODULE", "-DISOMER_DIRECT_METAL"] + LIBRARY_EVOLUTION_COPTS,
+    copts = _WASM_COPTS + ["-DISOMER_GPU_RENDERER_MODULE"] + LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:wasi"],
     deps = [
@@ -132,7 +132,7 @@ swift_library_group(
 # What Isomer provides beyond Apple's SwiftUI API (see
 # //shared/swift_ui_extensions).
 swift_library(
-    name = "isomer",
+    name = "isomer_portable",
     package_name = "isomer",
     srcs = [
         "//shared/isomer:Bridge.swift",
@@ -141,7 +141,7 @@ swift_library(
         "//shared/swift_ui_extensions:srcs",
     ],
     copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
-    module_name = "Isomer",
+    module_name = "IsomerPortable",
     deps = [
         ":gpu_renderer",
         ":swift_ui",
@@ -156,19 +156,39 @@ swift_library(
     ],
 )
 
+# `Isomer` as an application imports it: the façade over IsomerPortable
+# (//shared/facades). Isomer's own modules import IsomerPortable.
+swift_library(
+    name = "isomer",
+    srcs = ["//shared/facades:Isomer"],
+    copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
+    module_name = "Isomer",
+    deps = [":isomer_portable"],
+)
+
 # IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
 # (shared/isomer_map_kit), a module of its own that the Isomer module
 # doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
 swift_library(
-    name = "isomer_map_kit",
+    name = "isomer_portable_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
     copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
-    module_name = "IsomerMapKit",
+    module_name = "IsomerPortableMapKit",
     deps = [
-        ":isomer",
+        ":isomer_portable",
         ":swift_ui",
     ],
+)
+
+# `IsomerMapKit` as an application imports it: the façade over
+# IsomerPortableMapKit (//shared/facades).
+swift_library(
+    name = "isomer_map_kit",
+    srcs = ["//shared/facades:IsomerMapKit"],
+    copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMapKit",
+    deps = [":isomer_portable_map_kit"],
 )
 
 # The framework-owned `iso_hot` reactor ABI over this SwiftUI: a reactor links
@@ -196,7 +216,11 @@ swift_library(
     }),
 )
 
-exports_files(["HotBridge.swift"])
+exports_files([
+    "HotBridge.swift",
+    # Read by //tests/portable_macros.
+    "MetalView.swift",
+])
 
 # Runtime JS sources, staged per-app by `isomer_web_app`
 # (tools/wasm/defs.bzl) so each app's bundle carries its own bindings.

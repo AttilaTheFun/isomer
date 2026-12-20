@@ -71,6 +71,12 @@ extension _PresentationModifier: _InternalPrimitiveView {
             if case .sheet = style { contentCtx.env.inSheet = true }
             // What is presented from a row is not in it.
             contentCtx.env.formRow = false
+            // A presented stack starts at its own root. The compact split's
+            // Back action belongs to the column underneath the presentation.
+            let runtime = Runtime.shared
+            let columnBack = runtime.compactSplitBack
+            runtime.compactSplitBack = nil
+            defer { runtime.compactSplitBack = columnBack }
             // This layer's slot comes BEFORE anything the content presents
             // (an alert inside a cover is registered while the content
             // builds, and must draw above the cover, not under it).
@@ -562,7 +568,11 @@ func buildPresentationNode(
     let scrimBox = RenderNode.box(child: scrim)
     scrimBox.expandsWidth = true
     scrimBox.expandsHeight = true
-    scrimBox.tapAction = presentation.dismiss
+    if presentation.content.presentationDismissDisabled {
+        scrimBox.blocksBackgroundTaps = true
+    } else {
+        scrimBox.tapAction = presentation.dismiss
+    }
     overlay.children.append(scrimBox)
 
     switch presentation.style {
@@ -584,11 +594,21 @@ func buildPresentationNode(
         let corner: CGFloat = 20
         let panel = RenderNode.box(child: presentation.content)
         panel.padding = EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20)
+        // Register the panel above the scrim and below its controls. Taps on
+        // labels and padding stay inside the sheet instead of dismissing it.
+        panel.blocksBackgroundTaps = true
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = corner
         panel.expandsWidth = true
         panel.minHeight = screen.height * 0.45
         panel.maxHeight = maxPanel
+        // Start at the smallest requested detent. The bottom corners
+        // extend below the screen and do not count toward visible height.
+        if let detents = presentation.content.presentationDetents, !detents.isEmpty {
+            let height = detents.split(separator: ",").contains("medium") ? screen.height / 2 : maxPanel
+            panel.minHeight = height + corner
+            panel.maxHeight = height + corner
+        }
         // Anchor the panel to the bottom (the flexible spacer above pushes it
         // down) and slide it up from below with `offsetY`: at rest it's pushed
         // down by `corner` so its bottom rounded corners sit just off-screen,

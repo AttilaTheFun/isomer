@@ -132,7 +132,7 @@ runs*:
 - **It renders real native components.** The UI tree is handed to a pluggable
   renderer — real SwiftUI on Apple, Jetpack Compose on Android,
   React/DOM on the web — so it *is* native UI, not a drawn emulation. (A
-  self-drawing SwiftGPU renderer exists for pixel-identical output where you want
+  self-drawing MetalRenderer exists for pixel-identical output where you want
   it.)
 - **It still ships out-of-band.** The same Swift app also compiles to a **wasm
   reactor delivered as data** — the `.wasm` itself, run by WasmKit's

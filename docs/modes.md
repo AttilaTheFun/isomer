@@ -169,6 +169,36 @@ interpreted:
   view (widgets, watchOS, background work).
 - **On a website**, interpreted is the page's own wasm, as today.
 
+### Sharing an Apple UI library with a compiled feature
+
+Use `isomer_feature_library` from `@isomer//apple/compiled:defs.bzl` for each
+app library that should use Isomer’s SwiftUI. Set `entry_point = True` on
+the one containing the feature’s `@main`. That target links HotBridge and
+exports `iso_feature_main`, leaving the host’s entry point available.
+Pass the entry library to `isomer_compiled_feature` to expose its link
+inputs to the host.
+
+The [Storybook catalog](../examples/isomer/storybook/BUILD.bazel) builds
+the same sources as `Storybook` with Apple’s SwiftUI and as `MetalStorybook`
+with Isomer’s. The [feature entry](../examples/isomer/apple/storybook_host/BUILD.bazel)
+sets `module_aliases = {"Storybook": "MetalStorybook"}`. Both clients write
+`import Storybook`. Each feature compile receives its own aliases and
+`ISOMER_SWIFTUI` condition. A library with an AppKit or UIKit adapter can
+use that condition to choose its portable adapter.
+
+Build `//isomer/apple/storybook_host:host_import_check` from `examples/`
+on macOS to check that the native client still sees system SwiftUI.
+Build the Storybook application separately to check the link.
+
+### Sharing services in a compiled Apple feature
+
+The host and feature depend directly on the same SwiftUI-independent
+services. The SDK builds once under its real module names. This keeps
+SwiftFFI’s C entry points, closure handles and pending calls together.
+Keep types from aliased frameworks out of shared service signatures.
+For example, Storybook shares a renderer preference as a value and
+builds its settings controls independently in each UI.
+
 ## The setting
 
 `--@isomer//:mode=compiled|webview|remote` (a string flag at isomer's root,

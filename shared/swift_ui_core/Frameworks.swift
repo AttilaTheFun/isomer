@@ -7,5 +7,12 @@
 // (2026-10-12). Copying and pasting text is the Isomer module's
 // `Clipboard`.
 
+// By its real name where Isomer builds it (IsomerCoreTransferable: off Apple,
+// and an Apple app's compiled feature); Apple's own on a Mac's headless and
+// terminal hosts, which build Isomer's SwiftUI over Apple's frameworks.
+#if canImport(IsomerCoreTransferable)
+@_exported import IsomerCoreTransferable
+#else
 @_exported import CoreTransferable
+#endif
 import UniformTypeIdentifiers

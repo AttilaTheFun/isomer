@@ -14,7 +14,7 @@
 
 #if !canImport(WASILibc)
 
-internal import SwiftUI
+internal import IsomerSwiftUICore
 
 /// One styled character cell.
 struct TerminalCell {

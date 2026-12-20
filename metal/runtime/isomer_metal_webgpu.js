@@ -1,7 +1,6 @@
 // Isomer's Metal on WebGPU: performs the command streams Isomer's `Metal`
 // module records (metal/isomer_metal/backend/MetalCommands.swift is the
-// format; keep the two in step). This and swift_gpu's executor are the
-// only code that touches navigator.gpu.
+// format; keep the two in step).
 //
 // Usage (before the app makes its Metal device):
 //   const metalHost = await createIsomerMetalHost(canvas);
