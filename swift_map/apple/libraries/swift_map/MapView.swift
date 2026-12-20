@@ -1,5 +1,5 @@
 #if !ISOMER_MAP_DISTRIBUTION
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 #endif
 // A native map view over the same event-driven MetalKit surface as the UI renderer.
 import Metal

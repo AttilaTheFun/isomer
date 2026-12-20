@@ -388,7 +388,7 @@ public struct Ellipse {
 /// lines (curves and arcs as runs of short lines), and rects, rounded
 /// rects and ellipses added whole. The host scales a custom shape's path
 /// from the unit square to the frame: SVG on the web, an android Path in
-/// Compose; the SwiftGPU renderer draws the whole shapes with its rect
+/// Compose; MetalRenderer draws the whole shapes with its rect
 /// pipeline and covers the lines itself (PathRaster).
 public struct Path: Equatable, Sendable {
     /// A path's parts as Apple's `Path.forEach` gives them.
