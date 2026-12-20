@@ -5,6 +5,12 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 # the Storybook library they show (//isomer/storybook): an app that
 # compiles :srcs depends on it.
 filegroup(
+    name = "services",
+    srcs = ["PlatformServicesInstall.swift", "//isomer/shared/platform_services:native_srcs"],
+    visibility = ["//isomer/apple:__subpackages__"],
+)
+
+filegroup(
     name = "srcs",
     srcs = glob(["*.swift"]) + ["//isomer/shared/platform_services:native_srcs"],
     visibility = ["//visibility:public"],

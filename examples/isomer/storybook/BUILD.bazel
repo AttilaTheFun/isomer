@@ -1,3 +1,4 @@
+load("@isomer//apple/compiled:defs.bzl", "isomer_feature_library")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 # The Storybook (examples/isomer/storybook/): every SwiftUI API Isomer implements,
@@ -22,12 +23,23 @@ genrule(
     tools = ["snippets.awk"],
 )
 
+_CATALOG = glob([
+    "*.swift",
+    "stories/*.swift",
+]) + [":snippets"]
+
+# The host and the feature share the catalog sources and generated snippets.
+# The app owns the videos once, through its native catalog or resources.
+isomer_feature_library(
+    name = "metal_storybook",
+    srcs = _CATALOG,
+    module_name = "MetalStorybook",
+    tags = ["manual"],
+)
+
 swift_library(
     name = "storybook",
-    srcs = glob([
-        "*.swift",
-        "stories/*.swift",
-    ]) + [":snippets"],
+    srcs = _CATALOG,
     # The video story's clip, a bundle resource: an Apple app's bundle and
     # an APK's assets/bundle/ (Bundle.main's) take it from here.
     data = [":videos"],

@@ -568,7 +568,11 @@ func buildPresentationNode(
     let scrimBox = RenderNode.box(child: scrim)
     scrimBox.expandsWidth = true
     scrimBox.expandsHeight = true
-    scrimBox.tapAction = presentation.dismiss
+    if presentation.content.presentationDismissDisabled {
+        scrimBox.blocksBackgroundTaps = true
+    } else {
+        scrimBox.tapAction = presentation.dismiss
+    }
     overlay.children.append(scrimBox)
 
     switch presentation.style {
@@ -598,6 +602,13 @@ func buildPresentationNode(
         panel.expandsWidth = true
         panel.minHeight = screen.height * 0.45
         panel.maxHeight = maxPanel
+        // Start at the smallest requested detent. The bottom corners
+        // extend below the screen and do not count toward visible height.
+        if let detents = presentation.content.presentationDetents, !detents.isEmpty {
+            let height = detents.split(separator: ",").contains("medium") ? screen.height / 2 : maxPanel
+            panel.minHeight = height + corner
+            panel.maxHeight = height + corner
+        }
         // Anchor the panel to the bottom (the flexible spacer above pushes it
         // down) and slide it up from below with `offsetY`: at rest it's pushed
         // down by `corner` so its bottom rounded corners sit just off-screen,

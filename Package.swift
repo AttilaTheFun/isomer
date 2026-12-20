@@ -200,7 +200,7 @@ let package = Package(
         // SwiftUI's macros, expanded as Apple's plugin expands them
         // (swift_ui_macros/).
         .macro(
-            name: "SwiftUIMacros",
+            name: "IsomerSwiftUIMacros",
             dependencies: [
                 .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
                 .product(name: "SwiftDiagnostics", package: "swift-syntax"),
@@ -218,7 +218,7 @@ let package = Package(
             name: "IsomerSwiftUICore",
             dependencies: [
                 "IsomerSwiftUI",
-                "SwiftUIMacros",
+                "IsomerSwiftUIMacros",
                 // Apple's frameworks of these names on a Mac (the headless
                 // and terminal hosts): Isomer's elsewhere.
                 .target(name: "IsomerCoreTransferable", condition: .when(platforms: offApple)),

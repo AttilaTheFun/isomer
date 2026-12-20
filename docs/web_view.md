@@ -5,6 +5,11 @@ platform, Apple's included. `WebView(url:)` shows a page. `WebView(_ page:)`
 shows a `WebPage`, WebKit's (iOS 26, macOS 26) in a subset: the same names
 and signatures, so code written against WebKit's builds against Isomer's.
 
+In a compiled Apple feature, the typed `AsyncSequence` returned by
+`WebPage.load` and `reload` requires iOS 18 or macOS 15. A feature that
+only displays a URL can still target iOS 17 or macOS 14. Native Apple
+hosts use the separate WKWebView implementation.
+
 ```swift
 import Isomer
 

@@ -1,13 +1,10 @@
 // GPUTreeView draws a feature's patch stream with MetalRenderer on iOS
-// and macOS, as an alternative to IsomerTreeView. This module compiles the SwiftUI *reimplementation*
-// core (Runtime / MetalRenderer / the tree decoder), whose type names
-// clash with real SwiftUI: importers use a scoped import
-// (`import class IsomerGPUTreeView.GPUTreeView`) so nothing else leaks.
-//
+// and macOS using the host-built portable core.
 // Each view drives its own root. A project presented above another GPU
 // tree must leave the underlying tree's renderer, layout and focus alone.
 
 import Foundation
+package import IsomerSwiftUICore
 import Metal
 import MetalKit
 #if os(macOS)
@@ -140,20 +137,15 @@ public final class GPUTreeView: GPUTreeViewBase {
         }
         guard let tree = latestTree else { return }
         if ProcessInfo.processInfo.environment["ISO_GPU_TREE_DEBUG"] != nil {
-            func dump(_ n: RenderNode, _ depth: Int) -> String {
-                var line = String(repeating: " ", count: depth * 2) + String(describing: n.kind).prefix(60) + " f=\(Int(n.frame.origin.x)),\(Int(n.frame.origin.y)) \(Int(n.frame.size.width))x\(Int(n.frame.size.height))"
-                if depth < 4 { for c in n.children.prefix(6) { line += "\n" + dump(c, depth + 1) } }
-                return line
-            }
-            NSLog("[gpu-tree] tree:\n%@", dump(tree, 0))
+            NSLog("[gpu-tree] tree:\n%@", tree.treeDescription())
         }
-        renderer.render(tree: tree)
+        renderer.render(tree: decoder.prepareForDrawing(tree))
         editor.updateFrame()
     }
 
     func beginEditing(text: String, rect: CoreFoundation.CGRect, fontSize: Double,
                       secure: Bool, multiline: Bool, monospaced: Bool) {
-        guard let path = root.focusedFieldPath else { return }
+        guard let path = root.editingPath else { return }
         editor.begin(in: self, text: text, rect: rect, fontSize: fontSize,
                      secure: secure, multiline: multiline, monospaced: monospaced, path: path)
     }

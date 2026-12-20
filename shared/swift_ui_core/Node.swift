@@ -220,6 +220,13 @@ package final class RenderNode {
     /// final magnification since it began.
     var magnifyChanged: ((CGFloat) -> Void)?
     var magnifyEnded: ((CGFloat) -> Void)?
+    // A wire presentation wraps one child. Resolve the child at draw time
+    // because a retained patch can replace it without replacing this node.
+    var decodedPresentation: ((RenderNode) -> PendingPresentation)?
+
+    // Only a decoded decoration has a wire position among layout children.
+    var decodedLayer: (kind: String, alignment: Alignment)?
+
     /// Presentation modifiers on a sheet's content: `.presentationDetents`
     /// ("medium,large"), `.presentationDragIndicator` ("visible"/"hidden"),
     /// `.interactiveDismissDisabled`.

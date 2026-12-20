@@ -1,7 +1,6 @@
 // The compiled+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios):
 // the SAME shared TapCounter.swift, compiled natively against the SwiftUI
-// *reimplementation* core (this module — named "SwiftUI" so the shared source's
-// `import SwiftUI` resolves here, exactly like the Android/wasm core modules),
+// portable core supplied by the Apple host SDK,
 // drawn by the self-drawing `MetalRenderer` through native Metal's
 // backend. The iOS analogue of Android's compiled+GPU cell, and the compiled
 // twin of tap_counter_metal_wasm_ios_application (same shell, no WasmKit: the
@@ -12,9 +11,9 @@
 // `IOSMetalApp.run()` → UIApplicationMain (never returns) — the same
 // owns-its-process pattern as the Windows/Linux hosts.
 //
-// UIKit only — this module IS the reimplementation, whose type names
-// (View/Text/Color…) would clash with the real SwiftUI if it were imported.
+// The UIKit host uses the portable SDK by its real name.
 
+package import IsomerSwiftUICore
 import Metal
 import MetalKit
 import UIKit
@@ -385,19 +384,11 @@ final class MetalCompiledViewController: UIViewController {
     }
 
     private func findText(_ node: RenderNode, prefix: String) -> String? {
-        if case .text(let string) = node.kind, string.hasPrefix(prefix) { return string }
-        for child in node.children {
-            if let found = findText(child, prefix: prefix) { return found }
-        }
-        return nil
+        node.firstText(where: { $0.hasPrefix(prefix) })?.text
     }
 
     private func findFrame(_ node: RenderNode, text: String) -> CGRect? {
-        if case .text(let string) = node.kind, string == text { return node.frame }
-        for child in node.children {
-            if let found = findFrame(child, text: text) { return found }
-        }
-        return nil
+        node.firstText(where: { $0 == text })?.frame
     }
 
     private static func msSinceProcessStart() -> Double {

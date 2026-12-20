@@ -37,15 +37,18 @@ variant_infoplist(
 # SwiftUI for iOS.
 swift_library(
     name = "storybook_ios_application_lib",
-    srcs = ["//isomer/shared/example_application:srcs"],
+    srcs = ["//isomer/apple/storybook_host:host"],
     data = ["//isomer/shared/example_application:xcassets"],
     deps = [
         "//isomer/storybook",
+        "@isomer//apple/libraries/gpu_tree_view",
+        "@isomer//apple/libraries/native_runtime",
+        "@isomer//shared/wasm_host:wasm_host",
         "//isomer/shared/platform_services",
         "@isomer//apple/libraries/swift_ui",
         "@isomer//apple/libraries/swift_ui:isomer",
         # The build it is, its updates, crash reports and shake to report
-        # (ExampleApp.swift).
+        # (AppleStorybook.swift).
         "@swiftpkg_shireworks_kit//:ShireworksKit",
     ],
 )
@@ -111,7 +114,7 @@ ios_application(
     # Font.custom's fonts (the text.custom story), named in UIAppFonts.
     resources = ["//isomer/storybook:fonts"],
     visibility = ["//visibility:public"],
-    deps = [":storybook_ios_application_lib"],
+    deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
 )
 
 # The Storybook as an experiment (Applications' Ad hoc section, the private
@@ -151,7 +154,7 @@ ios_application(
     }),
     resources = ["//isomer/storybook:fonts"],
     tags = ["manual"],
-    deps = [":storybook_ios_application_lib"],
+    deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
 )
 
 # Simulator-only variant: no provisioning profile, so it builds on machines
@@ -177,7 +180,7 @@ ios_application(
     resources = ["//isomer/storybook:fonts"],
     tags = ["manual"],
     visibility = ["//visibility:public"],
-    deps = [":storybook_ios_application_lib"],
+    deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
 )
 
 # `bazel run //isomer/apple/storybook_ios_application:storybook_ios_application_project`
@@ -219,5 +222,5 @@ ios_application(
     resources = ["//isomer/storybook:fonts"],
     tags = ["manual"],
     visibility = ["//visibility:public"],
-    deps = [":storybook_ios_application_lib"],
+    deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
 )
