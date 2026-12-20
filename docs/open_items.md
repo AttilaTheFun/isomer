@@ -159,7 +159,7 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   wasm feature's files and `@AppStorage` do not persist there; Apple's
   WasmView passes the app's container. The network transports are
   injected (WasmNetworkHosts.kt).
-- SwiftGPU on Android works as a library but is not an endorsed app path;
+- MetalRenderer on Android works as a library but is not an endorsed app path;
   Compose is the renderer.
 - **`Map` under Compose is its placeholder** (the Storybook's Map story
   shows it): only the GPU renderer draws SwiftMap's tiles on Android

@@ -2,7 +2,7 @@
 
 The native Linux build of the Isomer example app. Both cells run the same
 shared `examples/isomer/shared/example_application/ExampleApp.swift`, hosted in an **SDL2**
-window and drawn on the GPU through **SwiftGPU → OpenGL**. They differ only in
+window and drawn on the GPU through **MetalRenderer → OpenGL**. They differ only in
 how the SwiftUI is *delivered*:
 
 | Cell | Target | SwiftUI delivery |

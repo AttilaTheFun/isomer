@@ -932,7 +932,7 @@ package final class Runtime {
     @MainActor
     public func start(host: HostBridge, width: Double, height: Double) {
         layoutInputsChanged()
-        // A self-drawing renderer (SwiftGPU) owns the whole surface, so it
+        // A self-drawing renderer (MetalRenderer) owns the whole surface, so it
         // cannot be embedded in a host's view hierarchy; component-system
         // renderers support either mode. Fail loudly on a misconfiguration.
         precondition(
@@ -1169,6 +1169,7 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.usesDrawnSymbols = true
         ctx.inputs = layoutInputsEpoch
         return ctx
     }
@@ -2425,13 +2426,18 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // lines don't spill past the reserved height.
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
-        host.drawText(
-            string,
-            in: node.frame,
-            fontSize: node.font.size,
-            weight: node.font.weight.value,
-            color: node.color
-        )
+        if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
+            host.drawPath(path.lines, closed: Array(repeating: false, count: path.lines.count),
+                          fill: nil, stroke: node.color.hostColor, lineWidth: path.lineWidth)
+        } else {
+            host.drawText(
+                string,
+                in: node.frame,
+                fontSize: node.font.size,
+                weight: node.font.weight.value,
+                color: node.color
+            )
+        }
         if clipped { host.popClip() }
 
     case .shape(.path(let path), let fill, let stroke):
@@ -2526,7 +2532,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
 
     case .hostView(let spec):
         // A host may draw this view's content inline right here (SwiftMap
-        // tile scenes under the SwiftGPU renderer); otherwise draw a light
+        // tile scenes under the MetalRenderer); otherwise draw a light
         // placeholder behind the native widget so layout reads correctly
         // before the host-view sync materializes it. Claimed views still
         // register (their onChange takes gesture commands — see mapRegions)

@@ -35,6 +35,17 @@ the headless renderer. Drawing calls return to MetalRenderer through
 `HostBridge`. The wrapped services host handles text measurement, input,
 image loading and native overlays.
 
+On the web, a tap on a drawn field creates an HTML input or textarea.
+The host focuses it before the pointer event returns so a mobile browser
+can open its keyboard. When replacing an embedded bundle, call the mounted
+surface's `unmount()` to clear and remove its editor along with the canvas.
+
+Both browser renderers pass a page-owned `surface` to
+`window.isoSurfaceMount(name, element, send)`. The WebGPU host positions the
+element over the canvas before calling the hook. It keeps the element across
+frames and passes `null` on removal. A project runner can send `"stopped"`
+back through the active surface to dismiss its cover.
+
 A remote tree has an extra step. For example, Apple's
 [GPUTreeView](../apple/libraries/gpu_tree_view/GPUTreeView.swift) applies
 queued patches with `FlatTreeDecoder` before drawing the latest tree into
@@ -49,12 +60,19 @@ encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.
 The web uses the same drawing pipelines with a CAMetalLayer bound to a
 WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
-Android and Windows still use SwiftGPU during the
-[migration](metal_gpu_plan.md).
+Windows uses the Direct3D 11 backend of Isomer Metal.
+Android uses Metal over GLES 3.1 with a private GLES 2 fallback.
 
 The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content and display scale. A device generation change invalidates textures from the old device.
+
+In the draw walk, [SymbolPaths.swift](../shared/swift_ui_core/SymbolPaths.swift)
+supplies a tinted antenna for fonts missing the radio symbol. Drawn and headless
+layouts size this image from the font size and image scale. Its dimensions
+approximate SwiftUI's macOS frames at 13, 17 and 24 pt within one point.
+The path fits the centred square inside that frame. Other names keep their text fallback. Component
+renderers still receive the symbol name and choose their own artwork.
 
 Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
 Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
@@ -103,7 +121,7 @@ to Swift and accept a `nextRenderer` platform command with `metal` or
 | MetalRenderer (WebGPU backend) | web | verified headless via CDP |
 | MetalRenderer (OpenGL ES backend) | android | verified on emulator |
 | MetalRenderer (Isomer Metal on OpenGL ES 3.1, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
-| MetalRenderer (D3D11 backend) | windows | verified on a Windows host: catalog + real SwiftMap tiles; SwiftGPU is required (no host-drawn fallback) |
+| MetalRenderer (D3D11 backend) | windows | compiled and wasm hosts share the Win32 surface, with hardware or WARP |
 | DOMRenderer | web | web-native components (inputs/selects/modals), verified headless via CDP |
 | JetpackComposeRenderer | android | Material 3 (TopAppBar/NavigationBar/Switch/DropdownMenu/ModalBottomSheet), verified on the emulator |
 | SwiftUIRenderer | apple | real SwiftUI (`IsomerTreeView`, //apple/libraries/swift_ui_tree); verified via the wasm hot-reload host (below) |

@@ -2,7 +2,7 @@
 // (whose `@main` is the shared `ExampleApplication`), here the UI lives in an
 // `example_full.wasm` reactor: this .exe loads those bytes and hands them to
 // `WindowsWasmApp`, which runs them on WasmKit and draws the decoded tree
-// through SwiftGPU/D3D11. The reactor path is passed as the first argument —
+// through MetalRenderer/D3D11. The reactor path is passed as the first argument —
 // build it where the SwiftWasm toolchain runs (WSL/Linux/macOS:
 // `bazel build -c opt //isomer/wasm/example_full_feature:example_full.wasm`)
 // — or serve it via ISO_HOT_RELOAD_SERVER; there is no committed prebuilt.

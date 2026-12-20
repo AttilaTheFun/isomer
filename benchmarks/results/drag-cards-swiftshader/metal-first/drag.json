@@ -1,0 +1,110 @@
+{
+  "chrome_flags" : [
+    "--no-sandbox",
+    "--disable-gpu-sandbox",
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan",
+    "--use-angle=swiftshader",
+    "--use-vulkan=swiftshader",
+    "--force-color-profile=srgb"
+  ],
+  "distance" : 300,
+  "results" : [
+    {
+      "environment" : {
+        "browser" : "Mozilla\/5.0 (X11; Linux x86_64) AppleWebKit\/537.36 (KHTML, like Gecko) HeadlessChrome\/156.0.0.0 Safari\/537.36",
+        "devices" : [
+          {
+            "deviceId" : 65535,
+            "deviceString" : "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 16.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+            "driverVendor" : "SwANGLE",
+            "driverVersion" : "5.0.0",
+            "vendorId" : 65535,
+            "vendorString" : "Google Inc. (Google)"
+          }
+        ],
+        "height" : 600,
+        "locale" : "en-US",
+        "query" : "renderer=webGPU",
+        "renderer" : "webGPU",
+        "scale" : 1,
+        "startup_ms" : 1446.7000000001863,
+        "width" : 800
+      },
+      "frames" : 459,
+      "frames_moved" : 298,
+      "host_ms_per_patch" : 0,
+      "interval_p50_ms" : 33.29999999999927,
+      "interval_p90_ms" : 83.40000000000146,
+      "interval_p99_ms" : 200,
+      "janky_share" : 0.5262008733624454,
+      "layout_ms_per_frame" : 0,
+      "layouts_per_frame" : 0,
+      "long_tasks" : 122,
+      "long_tasks_ms" : 11099,
+      "main_thread_ms_per_frame" : 53.7211476510067,
+      "name" : "metal",
+      "nodes_rendered_per_patch" : 0,
+      "ops_per_patch" : {
+
+      },
+      "patches" : 0,
+      "runtime_frame_ms_per_patch" : 0,
+      "script_ms_per_frame" : 50.20457718120805,
+      "style_ms_per_frame" : 0,
+      "style_recalcs_per_frame" : 0,
+      "tree_nodes" : 0
+    },
+    {
+      "environment" : {
+        "browser" : "Mozilla\/5.0 (X11; Linux x86_64) AppleWebKit\/537.36 (KHTML, like Gecko) HeadlessChrome\/156.0.0.0 Safari\/537.36",
+        "devices" : [
+          {
+            "deviceId" : 65535,
+            "deviceString" : "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 16.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+            "driverVendor" : "SwANGLE",
+            "driverVersion" : "5.0.0",
+            "vendorId" : 65535,
+            "vendorString" : "Google Inc. (Google)"
+          }
+        ],
+        "height" : 600,
+        "locale" : "en-US",
+        "query" : "renderer=dom",
+        "renderer" : "dom",
+        "scale" : 1,
+        "startup_ms" : 2053.5999999996275,
+        "width" : 800
+      },
+      "frames" : 503,
+      "frames_moved" : 432,
+      "host_ms_per_patch" : 0.15665137614422572,
+      "interval_p50_ms" : 16.699999999999818,
+      "interval_p90_ms" : 16.799999999999272,
+      "interval_p99_ms" : 50,
+      "janky_share" : 0.045816733067729085,
+      "layout_ms_per_frame" : 0.000949074074074074,
+      "layouts_per_frame" : 0.009259259259259259,
+      "long_tasks" : 0,
+      "long_tasks_ms" : 0,
+      "main_thread_ms_per_frame" : 3.229143518518519,
+      "name" : "dom",
+      "nodes_rendered_per_patch" : 0.01834862385321101,
+      "ops_per_patch" : {
+        "layer" : 4.747706422018348,
+        "other" : 0.0022935779816513763,
+        "same" : 0
+      },
+      "patches" : 436,
+      "runtime_frame_ms_per_patch" : 0.775917431183689,
+      "script_ms_per_frame" : 1.1478194444444445,
+      "style_ms_per_frame" : 0.11165277777777778,
+      "style_recalcs_per_frame" : 1.0046296296296295,
+      "tree_nodes" : 228
+    }
+  ],
+  "revision" : "423259d4",
+  "swipe_ms" : 600,
+  "swipes" : 5,
+  "throttle" : 1
+}

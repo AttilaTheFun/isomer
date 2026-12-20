@@ -8,6 +8,7 @@ internal import IsomerSwiftUI
 struct LayoutContext {
     let measureText: (String, Font, CGFloat?) -> CGSize
     let imageInfo: (String, Bool) -> ImageStatus
+    var usesDrawnSymbols = false
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
     var parentAxis: StackAxis = .vertical
     /// The layout pass this context is for, each context made a pass of its
@@ -190,9 +191,17 @@ private func measureUnremembered(_ node: RenderNode, proposal: ProposedSize, ctx
     return size
 }
 
+private func drawnSymbolSize(_ node: RenderNode, ctx: LayoutContext) -> CGSize? {
+    guard ctx.usesDrawnSymbols, node.symbolIsImage, let name = node.symbolName,
+          let symbol = DrawnSymbol(rawValue: name) else { return nil }
+    let scale = node.hostHints.first { $0.0 == "imageScale" }?.1
+    return symbol.size(fontSize: node.font.size, scale: scale)
+}
+
 private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: LayoutContext) -> CGSize {
     switch node.kind {
     case .text(let string):
+        if let size = drawnSymbolSize(node, ctx: ctx) { return size }
         // Half-point of slack on the wrap width: a stack shrinks to a text's
         // measured width and then re-measures the text at exactly that width, so
         // sub-pixel rounding in the host's font metrics (logical⇄device round
@@ -670,8 +679,12 @@ private func narrowestWidth(_ node: RenderNode, ctx: LayoutContext) -> CGFloat {
     var width: CGFloat
     switch node.kind {
     case .text(let string):
-        width = string.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
-            .map { ctx.measureText(String($0), node.font, nil).width }.max() ?? 0
+        if let size = drawnSymbolSize(node, ctx: ctx) {
+            width = size.width
+        } else {
+            width = string.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
+                .map { ctx.measureText(String($0), node.font, nil).width }.max() ?? 0
+        }
     case .box:
         width = (node.children.first.map { narrowestWidth($0, ctx: ctx) } ?? 0) + node.padding.horizontal
     case .stack(.horizontal):
