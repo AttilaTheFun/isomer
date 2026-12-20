@@ -525,6 +525,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
         services.beginTextInput(text, in: rect, fontSize: fontSize)
     }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool) {
+        services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                                multiline: multiline, monospaced: monospaced)
+    }
     public func endTextInput() { services.endTextInput() }
     public func scheduleRender() { services.scheduleRender() }
     public func now() -> Double { services.now() }
@@ -804,6 +809,9 @@ private func jsonEscapedGPU(_ text: String) -> String {
         case "\\": out += "\\\\"
         case "\"": out += "\\\""
         case "\n": out += "\\n"
+        case "\r": out += "\\r"
+        case "\r\n": out += "\\r\\n"
+        case "\t": out += "\\t"
         default: out.append(character)
         }
     }

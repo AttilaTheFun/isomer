@@ -41,7 +41,7 @@ function copyText(text) {
 }
 
 export async function boot({
-  canvas, wasmURL, bundle, rendererName = "webGPU", embedded = false,
+  canvas, wasmURL, bundle, rendererName, rendererPreferenceKey, embedded = false,
   // Host-side swift_ffi dependency injection (docs/wasm_di.md): entries built
   // with the generated `Dependencies` builders, keyed by dictionary key. The
   // page owns every app-specific service; boot() passes the table to load()
@@ -86,7 +86,25 @@ export async function boot({
   // a page with a single-threaded build too picks by `canRunThreads()`.
   threads = {},
 } = {}) {
-  const dom = isDOMRenderer(rendererName);
+  // Only full apps opting into Settings consult storage. An explicit launch
+  // override selects this run without changing the saved choice.
+  const explicitRenderer = rendererPreferenceKey && !embedded
+    ? new URLSearchParams(location.search).get("renderer") || undefined : rendererName;
+  let preference = null;
+  if (rendererPreferenceKey && !embedded) {
+    try {
+      const storage = window.localStorage;
+      const saved = storage.getItem(rendererPreferenceKey);
+      if (await navigator.gpu?.requestAdapter()) {
+        preference = { storage, next: saved === "metal" ? "MetalRenderer" : "DOM" };
+      }
+    } catch (error) {
+      console.warn("Renderer settings unavailable", error);
+    }
+    rendererName = explicitRenderer ?? (preference?.next === "MetalRenderer" ? "webGPU" : "dom");
+  }
+  rendererName ??= "webGPU";
+  let dom = isDOMRenderer(rendererName);
   // `Font.custom`'s fonts, loaded while the rest starts and before the
   // first frame: text is measured and drawn with them from the start.
   const fontsLoading = fonts ? loadBundledFonts(fonts) : null;
@@ -99,13 +117,21 @@ export async function boot({
   let gpuHost = null;
   let raster = null;
   if (!dom) {
-    // Imported lazily: the DOMRenderer path never touches WebGPU, and a
+    // Imported lazily: DOM rendering does not need the executor, and a
     // static import would put the Metal executor on EVERY page's critical
     // module graph (an unresolved ES module import evaluates NOTHING —
     // rendering as a silent blank page when the file isn't served).
-    const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
-    gpuHost = await createIsomerMetalHost(canvas);
-    raster = createRasterHost({
+    try {
+      const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
+      gpuHost = await createIsomerMetalHost(canvas);
+    } catch (error) {
+      if (!preference || explicitRenderer != null) throw error;
+      console.warn("Saved WebGPU renderer unavailable, using DOM", error);
+      dom = true;
+      rendererName = "dom";
+      preference = null;
+    }
+    if (!dom) raster = createRasterHost({
       scale: window.devicePixelRatio || 1,
       invalidate: () => scheduleRender(),
     });
@@ -433,39 +459,60 @@ export async function boot({
   }
 
 
-  // Native text input: a real DOM <input> positioned over the focused
-  // TextField (full IME/selection support for free).
-  const textOverlay = document.createElement("input");
-  textOverlay.type = "text";
-  textOverlay.style.cssText = [
-    "position:fixed", "display:none", "box-sizing:border-box",
-    "border:2px solid #0a84ff", "border-radius:6px", "padding:0 7px",
-    "outline:none", "background:#fff", "color:rgba(0,0,0,0.85)",
-    "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
-    "z-index:10",
-  ].join(";");
-  document.body.appendChild(textOverlay);
-  window.__isoTextOverlay = textOverlay; // used by headless smoke tests
-
-  let hidingTextOverlay = false;
+  // A fresh control per focus prevents a delayed blur or focus from
+  // affecting the next field. Set password mode before assigning its value.
+  let textOverlay = null;
   function hideTextOverlay() {
-    hidingTextOverlay = true;
-    textOverlay.style.display = "none";
-    textOverlay.blur();
-    hidingTextOverlay = false;
+    const input = textOverlay;
+    if (!input) return;
+    textOverlay = window.__isoTextOverlay = null;
+    input.value = "";
+    input.remove();
   }
-  textOverlay.addEventListener("input", () => bridge.isoTextChanged(textOverlay.value));
-  textOverlay.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      bridge.isoTextSubmitted();
+  function colorTextOverlay() {
+    if (!textOverlay) return;
+    textOverlay.style.background = darkMode ? "#1c1c1e" : "#fff";
+    textOverlay.style.color = darkMode ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)";
+  }
+  function showTextOverlay(text, x, y, w, h, fontSize, secure, multiline, mono) {
+    hideTextOverlay();
+    const editor = multiline && !secure;
+    const input = document.createElement(editor ? "textarea" : "input");
+    if (!editor) input.type = secure ? "password" : "text";
+    if (secure || mono) {
+      input.spellcheck = false;
+      input.autocapitalize = "off";
+      input.autocomplete = "off";
+      input.setAttribute("autocorrect", "off");
     }
-  });
-  textOverlay.addEventListener("blur", () => {
-    if (!hidingTextOverlay && textOverlay.style.display !== "none") {
-      textOverlay.style.display = "none";
+    const bounds = canvas.getBoundingClientRect();
+    Object.assign(input.style, {
+      position: "fixed", boxSizing: "border-box", resize: "none", zIndex: "10",
+      border: "2px solid #0a84ff", borderRadius: "6px", outline: "none",
+      padding: editor ? "6px 7px" : "0 7px",
+      fontFamily: mono ? "ui-monospace, monospace" : "system-ui, sans-serif",
+      fontSize: `${fontSize}px`, width: `${w}px`, height: `${h}px`,
+      left: `${bounds.left + x}px`, top: `${bounds.top + y}px`,
+    });
+    textOverlay = window.__isoTextOverlay = input;
+    colorTextOverlay();
+    input.value = text;
+    input.addEventListener("input", () => {
+      if (input === textOverlay) bridge.isoTextChanged(input.value);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (input === textOverlay && !editor && event.key === "Enter" && !event.isComposing) {
+        bridge.isoTextSubmitted();
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (input !== textOverlay) return;
+      hideTextOverlay();
       bridge.isoTextEnded();
-    }
-  });
+    });
+    document.body.appendChild(input);
+    requestAnimationFrame(() => { if (input === textOverlay) input.focus(); });
+  }
 
   // Native host views: app-authored representables (`html:<type>`, the
   // UIViewRepresentable analogue) positioned over the canvas, reconciled each
@@ -550,17 +597,7 @@ export async function boot({
     rasterize(spec) {
       return raster ? raster.rasterize(spec) : new Uint8Array(0);
     },
-    beginTextInput(text, x, y, w, h, fontSize) {
-      const bounds = canvas.getBoundingClientRect();
-      textOverlay.value = text;
-      textOverlay.style.left = `${bounds.left + x}px`;
-      textOverlay.style.top = `${bounds.top + y}px`;
-      textOverlay.style.width = `${w}px`;
-      textOverlay.style.height = `${h}px`;
-      textOverlay.style.fontSize = `${fontSize}px`;
-      textOverlay.style.display = "block";
-      requestAnimationFrame(() => textOverlay.focus());
-    },
+    beginTextInput: showTextOverlay,
     endTextInput() { hideTextOverlay(); },
     scheduleRender() { scheduleRender(); },
     setColorScheme(dark) {
@@ -573,8 +610,7 @@ export async function boot({
       // (light #ffffff / dark 0.07,0.07,0.08). Driven from here — not a CSS
       // media query — so an in-app .preferredColorScheme override matches too.
       document.body.style.background = darkMode ? "rgb(18, 18, 20)" : "#ffffff";
-      textOverlay.style.background = darkMode ? "#1c1c1e" : "#fff";
-      textOverlay.style.color = darkMode ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)";
+      colorTextOverlay();
     },
     now() { return performance.now() / 1000; },
     log(message) { console.log("[swiftui]", message); },
@@ -600,6 +636,11 @@ export async function boot({
       }
       // An embedded surface must not reconfigure the host page.
       if (embedded) return;
+      if (key === "nextRenderer" && preference && (value === "component" || value === "metal")) {
+        try { preference.storage.setItem(rendererPreferenceKey, value); }
+        catch (error) { console.warn("Could not save renderer choice", error); }
+        return;
+      }
       if (key === "windowTitle") document.title = value;
       // A page hook for app-specific commands (`platformCommand("splash",
       // "demo:2048", on: .wasm)` → the page runs the demo).
@@ -645,6 +686,11 @@ export async function boot({
   const bundleInfo = { ISOMER_BUNDLE_IDENTIFIER: bundleIdentifier, ISOMER_BUNDLE_NAME: bundleName,
                        ISOMER_BUNDLE_SHORT_VERSION: bundleVersion, ISOMER_BUNDLE_VERSION: bundleBuild };
   const environment = { ...launchEnvironment, ...Object.fromEntries(Object.entries(bundleInfo).filter(([, value]) => value)) };
+  if (preference) {
+    environment.ISOMER_COMPONENT_RENDERER = "DOM";
+    environment.ISOMER_RENDERER_ACTIVE = dom ? "DOM" : "MetalRenderer";
+    environment.ISOMER_RENDERER_NEXT = preference.next;
+  }
   const wasiWithFiles = (getMemory, builtins) => ({
     ...files.wasi(getMemory, builtins, { environment }),
     ...(typeof wasi === "function" ? wasi(getMemory, builtins) : (wasi || {})),
