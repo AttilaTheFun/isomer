@@ -12,6 +12,7 @@ exports_files(
     ["EGLHeadless.swift"],
     visibility = [
         "//metal/cpp/tests:__pkg__",
+        "//metal/gles2/tests:__pkg__",
         "//swift_gpu/gles/tests:__pkg__",
     ],
 )

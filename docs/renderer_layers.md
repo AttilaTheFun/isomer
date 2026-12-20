@@ -67,6 +67,13 @@ The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content and display scale. A device generation change invalidates textures from the old device.
 
+In the draw walk, [SymbolPaths.swift](../shared/swift_ui_core/SymbolPaths.swift)
+supplies a tinted antenna for fonts missing the radio symbol. Drawn and headless
+layouts size this image from the font size and image scale. Its dimensions
+approximate SwiftUI's macOS frames at 13, 17 and 24 pt within one point.
+The path fits the centred square inside that frame. Other names keep their text fallback. Component
+renderers still receive the symbol name and choose their own artwork.
+
 Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
 Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
 Windows uses Direct3D and Linux uses OpenGL ES.

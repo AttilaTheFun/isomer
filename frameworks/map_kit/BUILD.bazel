@@ -19,7 +19,6 @@ one_configuration(
 )
 
 # Apple loads this module when both MapKit and SwiftUI are imported.
-# These first value types do not use any SwiftUI declarations.
 one_configuration(
     name = "overlay",
     actual = "@swiftpkg_isomer//:_MapKit_SwiftUI",
