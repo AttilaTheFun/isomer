@@ -201,15 +201,17 @@ float g_textEditFontScale = 0.0f;
 double g_textEditFontSize = 0.0;
 HBRUSH g_textEditBrush = nullptr;
 bool g_textEditBrushDark = false;
+bool g_textEditMultiline = false;
+bool g_textEditMono = false;
 bool g_textEditSyncing = false;  // suppress EN_CHANGE from programmatic sets
 
 // Subclass: Enter submits (a single-line EDIT otherwise just beeps).
 LRESULT CALLBACK TextEditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-  if (msg == WM_KEYDOWN && wParam == VK_RETURN) {
+  if (!g_textEditMultiline && msg == WM_KEYDOWN && wParam == VK_RETURN) {
     if (g.textSubmitCb) g.textSubmitCb();
     return 0;
   }
-  if (msg == WM_CHAR && (wParam == 0x0D || wParam == 0x1B)) return 0;  // no beep
+  if (msg == WM_CHAR && ((!g_textEditMultiline && wParam == 0x0D) || wParam == 0x1B)) return 0;  // no beep
   return CallWindowProcW(g_textEditBaseProc, hwnd, msg, wParam, lParam);
 }
 
@@ -219,6 +221,15 @@ void NotifyTextEditChanged() {
   std::wstring text(static_cast<size_t>(len) + 1, L'\0');
   GetWindowTextW(g_textEdit, &text[0], len + 1);
   text.resize(len);
+  if (g_textEditMultiline) {
+    // Win32 EDIT uses CRLF internally. Swift text bindings use LF.
+    size_t out = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+      if (text[i] == L'\r' && i + 1 < text.size() && text[i + 1] == L'\n') continue;
+      text[out++] = text[i];
+    }
+    text.resize(out);
+  }
   std::string utf8 = Narrow(text);
   g.textChangedCb(utf8.c_str(), static_cast<int>(utf8.size()));
 }
@@ -1285,23 +1296,33 @@ void iso_set_text_submit_callback(iso_text_submit_callback cb) { g.textSubmitCb 
 
 void iso_begin_text_input(const char* text, int text_len,
                           double x, double y, double w, double h,
-                          double font_size) {
+                          double font_size, int secure, int multiline, int monospaced) {
   if (!g.hwnd) return;
-  if (!g_textEdit) {
-    g_textEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | ES_LEFT,
+  // Creation-time styles keep password contents out of plain controls and
+  // prevent undo history from crossing fields.
+  iso_end_text_input();
+  g_textEditMultiline = multiline && !secure;
+  const DWORD style = g_textEditMultiline ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN
+                                         : ES_AUTOHSCROLL | (secure ? ES_PASSWORD : 0);
+  {
+    g_textEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | style | ES_LEFT,
                                  0, 0, 10, 10, g.hwnd, nullptr,
                                  GetModuleHandleW(nullptr), nullptr);
+    if (!g_textEdit) return;
+    if (g_textEditMultiline) SendMessageW(g_textEdit, EM_SETLIMITTEXT, 0, 0);
     g_textEditBaseProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
         g_textEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TextEditProc)));
     SendMessageW(g_textEdit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
   }
   if (!g_textEditFont || g_textEditFontScale != g.dpiScale ||
-      g_textEditFontSize != font_size) {
+      g_textEditFontSize != font_size || g_textEditMono != (monospaced != 0)) {
+    g_textEditMono = monospaced != 0;
     if (g_textEditFont) DeleteObject(g_textEditFont);
     LONG fh = -static_cast<LONG>(font_size * g.dpiScale + 0.5);
     g_textEditFont = CreateFontW(fh, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                 CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+                                 CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+                                 g_textEditMono ? L"Consolas" : L"Segoe UI");
     g_textEditFontScale = g.dpiScale;
     g_textEditFontSize = font_size;
   }
@@ -1309,7 +1330,7 @@ void iso_begin_text_input(const char* text, int text_len,
 
   // Align with the drawn field's text box: 8pt horizontal inset, one text
   // line (the drawn field uses fontSize * 1.3) centered vertically.
-  double lineH = font_size * 1.3;
+  double lineH = g_textEditMultiline && h > 16 ? h - 16 : font_size * 1.3;
   int px = static_cast<int>((x + 8) * g.dpiScale);
   int py = static_cast<int>((y + (h - lineH) / 2) * g.dpiScale);
   int pw = static_cast<int>((w - 16) * g.dpiScale);
@@ -1317,6 +1338,14 @@ void iso_begin_text_input(const char* text, int text_len,
 
   g_textEditSyncing = true;
   std::wstring wide = Widen(text, text_len);
+  if (g_textEditMultiline) {
+    std::wstring lines;
+    for (wchar_t c : wide) {
+      if (c == L'\n' && (lines.empty() || lines.back() != L'\r')) lines += L'\r';
+      lines += c;
+    }
+    wide.swap(lines);
+  }
   SetWindowTextW(g_textEdit, wide.c_str());
   g_textEditSyncing = false;
   SetWindowPos(g_textEdit, HWND_TOP, px, py, pw, ph, SWP_SHOWWINDOW);
@@ -1329,7 +1358,8 @@ void iso_begin_text_input(const char* text, int text_len,
 void iso_end_text_input(void) {
   if (!g_textEdit) return;
   if (GetFocus() == g_textEdit) SetFocus(g.hwnd);
-  ShowWindow(g_textEdit, SW_HIDE);
+  DestroyWindow(g_textEdit);
+  g_textEdit = nullptr;
 }
 
 void iso_set_color_scheme(int dark) { g.darkScheme = dark != 0; }
