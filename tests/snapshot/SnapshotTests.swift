@@ -8,6 +8,11 @@
 import Foundation
 import IsomerCore
 
+private final class SheetRenderer: TreeRenderer {
+    let semanticNavigation = false
+    func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+}
+
 private var failures = 0
 
 @MainActor
@@ -36,6 +41,93 @@ private final class RetainedChromeRenderer: TreeRenderer {
 
 @main
 struct SnapshotRunner {
+    @MainActor
+    static func checkSheetTaps() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var frames: [String: CGRect] = [:]
+            var panelFrame: CGRect?
+            host.onFill = { rect, radius in
+                if radius == 20 && rect.width >= (panelFrame?.width ?? 0) { panelFrame = rect }
+            }
+            host.onText = { frames[$0] = $1 }
+            Renderer.bind(SheetRenderer())
+            var showing = true
+            var choice = "metal"
+            runtime.installRootView {
+                Text("Behind").sheet(isPresented: Binding(get: { showing }, set: { showing = $0 })) {
+                    NavigationStack {
+                        Form {
+                            Section {
+                                Picker("Next launch", selection: Binding(get: { choice }, set: { choice = $0 })) {
+                                    Text("DOM").tag("component")
+                                    Text("MetalRenderer").tag("metal")
+                                }.pickerStyle(.segmented)
+                            } header: { Text("Renderer") }
+                            Section {
+                                Text("Static label")
+                                Text("Scroll marker")
+                                Text("End").frame(height: 1000)
+                            }
+                        }.navigationTitle("Settings")
+                    }
+                }
+            }
+            runtime.start(host: host, width: 1000, height: 800)
+            host.time = 1
+            runtime.renderFrame()
+            guard let title = frames["Settings"], let segment = frames["DOM"],
+                  let panel = panelFrame, panel.contains(segment) else {
+                failures += 1
+                print("FAIL sheet content missing: \(host.output)")
+                return
+            }
+            @MainActor func tap(_ x: Double, _ y: Double) {
+                for kind in [0, 1] { runtime.pointerEvent(kind: kind, x: x, y: y) }
+            }
+            tap(Double(title.midX), Double(title.midY))
+            if !showing { failures += 1; print("FAIL sheet title dismissed the sheet") }
+            tap(Double(panel.minX) + 5, Double(segment.midY))
+            if !showing || choice != "metal" {
+                failures += 1
+                print("FAIL sheet padding dismissed the sheet or changed the selection")
+            }
+            tap(Double(segment.midX), Double(segment.midY))
+            runtime.renderFrame()
+            if !showing || choice != "component" {
+                failures += 1
+                print("FAIL sheet segment did not select and stay open: \(choice), \(showing)")
+            }
+            // A pending panel tap must yield to the Form's scroll gesture.
+            if let label = frames["Static label"], let marker = frames["Scroll marker"] {
+                frames.removeAll()
+                let x = Double(label.midX)
+                let y = Double(label.midY)
+                runtime.pointerEvent(kind: 0, x: x, y: y)
+                runtime.pointerEvent(kind: 2, x: x, y: y - 40)
+                runtime.pointerEvent(kind: 1, x: x, y: y - 40)
+                runtime.renderFrame()
+                if !showing || choice != "component" || (frames["Scroll marker"]?.midY ?? marker.midY) >= marker.midY {
+                    failures += 1
+                    print("FAIL sheet drag from a static label did not scroll independently")
+                }
+            } else {
+                failures += 1
+                print("FAIL missing sheet scroll fixture")
+            }
+            let views = runtime.layoutPresentations().flatMap { laidOutViews($0) }
+            if views.contains(where: {
+                $0.kind == "button" && $0.label.contains("Settings") && $0.label.contains("DOM")
+            }) {
+                failures += 1
+                print("FAIL sheet panel exposed as a button")
+            }
+            tap(10, 10)
+            if showing { failures += 1; print("FAIL outside tap did not dismiss the sheet") }
+        }
+    }
+
     static func main() {
         check("textStack", snapshot(VStack(spacing: 8) {
             Text("Hello")
@@ -62,6 +154,7 @@ struct SnapshotRunner {
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
         checkEditorLayout()
+        checkSheetTaps()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")
