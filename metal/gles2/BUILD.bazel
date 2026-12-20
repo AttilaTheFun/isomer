@@ -1,0 +1,17 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
+
+swift_library(
+    name = "drawing",
+    srcs = ["GLES.swift", "GLES2Drawing.swift"],
+    copts = ["-enable-experimental-feature", "Extern"] + LIBRARY_EVOLUTION_COPTS,
+    linkopts = ["-lGLESv2"],
+    module_name = "IsomerGLES2Drawing",
+    package_name = "isomer",
+    target_compatible_with = select({
+        "@platforms//os:android": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//swift_gpu/gles:__pkg__", "//metal/gles2:__subpackages__"],
+)

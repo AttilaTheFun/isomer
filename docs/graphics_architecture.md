@@ -1,5 +1,7 @@
 # Graphics architecture
 
+See the [graphics and portable development roadmap](graphics_roadmap.md) for milestones M1–M6.
+
 Start with the API the application calls. For a SwiftUI frame, follow
 [renderer selection and layout](renderer_layers.md). For a custom Metal
 command buffer, start at [Device.swift](../metal/metal/Device.swift).
@@ -123,3 +125,20 @@ layer for the selected canvas and supplies a drawable to the shared frame
 surface. Map scene sources still compile beside the optional map engine.
 The SwiftMap XCFramework embeds drawing and geometry sources because its
 distribution rule requires a single Swift module with no Swift dependencies.
+
+### Checking Android's OpenGL ES 2 fallback
+
+The [GLES 2 drawing library](../metal/gles2/GLES2Drawing.swift) owns the
+three fixed programs and their vertex attributes. The current Android
+adapter supplies already expanded rectangle vertices. A new EGL context
+gets a new drawing instance. This path supports renderer content on devices
+without the storage buffers needed for general GLSL ES 3.10 translation.
+
+In a Linux lease with Mesa, exercise the programs on an RGBA8 pbuffer
+with an ES 2 context. The check reads textured and coloured triangles,
+the centre and corner of a rounded rectangle, the scissor boundary and
+the next frame's clear.
+
+```sh
+EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
+```
