@@ -116,6 +116,8 @@ struct Measurement: Codable {
     /// uncompressed .so files make APKs differ more on disk than on the wire).
     var downloadBytes: Int?
     var startupMs: [Double] = []
+    /// Counter screenshots' width and height in points, then image scale.
+    var counterViewport: [Double]?
     var tapLatencyMs: [Double]?
     var tapWorkMs: [Double]?
     var tapIdleMsPerS: [Double]?
@@ -154,6 +156,7 @@ struct Measurement: Codable {
     /// Another run's values appended to this one's (rounds of a comparison).
     mutating func append(_ other: Measurement) {
         startupMs += other.startupMs
+        counterViewport = counterViewport ?? other.counterViewport
         for interaction in Interaction.allCases {
             for path in [interaction.latency, interaction.work, interaction.idle] {
                 if let values = other[keyPath: path] { self[keyPath: path] = (self[keyPath: path] ?? []) + values }
