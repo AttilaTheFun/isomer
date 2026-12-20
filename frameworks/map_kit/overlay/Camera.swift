@@ -65,3 +65,27 @@ public struct MapCameraPosition: Equatable {
         }
     }
 }
+
+extension MapCameraPosition {
+    static func userCamera(_ value: MapCamera) -> Self {
+        Self(.camera(value), positionedByUser: true)
+    }
+}
+
+public struct MapCameraBounds {
+    let minimum: Double?
+    let maximum: Double?
+
+    public init(minimumDistance: Double? = nil, maximumDistance: Double? = nil) {
+        minimum = minimumDistance
+        maximum = maximumDistance
+    }
+}
+
+public struct MapInteractionModes: OptionSet {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let pan = Self(rawValue: 1)
+    public static let zoom = Self(rawValue: 2)
+    public static let all: Self = [.pan, .zoom]
+}

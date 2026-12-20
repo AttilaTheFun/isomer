@@ -459,6 +459,11 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- For an unannotated map, replace `import IsomerMapKit` with `import MapKit`
+  alongside `import SwiftUI`. Change the binding to `MapCameraPosition` and
+  use `Map(position: $position)`. Frame a region or specify camera distance
+  in meters. See [MapKit](mapkit.md) for Linux and SwiftPM imports.
+
 - For MapKit camera types on Android and the web, use rules_swift
   `4.4.0.isomer.5`. Add
   `cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],`
