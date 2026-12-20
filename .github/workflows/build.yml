@@ -138,6 +138,65 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           tools/ci/windows_build.ps1 build '--keep_going' '--@isomer//drive:headful' '//isomer/windows/storybook_windows_application' '//isomer/headless/storybook_headless_application:storybook_headful_windows_test'
           exit $LASTEXITCODE
+      # A GUI smoke's apps (Isomer Metal's D3D11 drawing): kept for a day, and
+      # never what decides this job.
+      - name: The Windows apps, staged for a GUI smoke
+        id: stage_windows_gui
+        if: success()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          tools/ci/windows_build.ps1 build '//isomer/windows/storybook_windows_application' '//swift_map/example_directx_windows_application'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $stage = Join-Path $env:RUNNER_TEMP 'windows-gui'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          $out = (Get-ChildItem -Directory "$env:ISOMER_BAZEL_ROOT\*\execroot\_main\bazel-out" | Select-Object -First 1).FullName
+          foreach ($app in @('isomer\windows\storybook_windows_application\storybook_windows_application',
+                             'swift_map\example_directx_windows_application\example_directx_windows_application')) {
+            $exe = Get-ChildItem "$out\*\bin\$app.exe" | Where-Object { $_.FullName -notmatch '-ST-' } | Select-Object -First 1
+            if (-not $exe) { throw "no $app.exe" }
+            Copy-Item $exe.FullName $stage
+            $name = $exe.Name
+            $manifest = "$($exe.FullName).runfiles_manifest"
+            if (Test-Path $manifest) {
+              $lines = foreach ($line in Get-Content $manifest) {
+                $rpath, $real = $line -split ' ', 2
+                if (-not $real -or -not (Test-Path -LiteralPath $real -PathType Leaf)) { continue }
+                $to = Join-Path $stage "runfiles\$name\$rpath"
+                New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+                Copy-Item -LiteralPath $real -Destination $to -Force
+                "$rpath {ROOT}\runfiles\$name\$($rpath -replace '/', '\')"
+              }
+              Set-Content "$stage\$name.runfiles_manifest.template" $lines
+            }
+          }
+          # windows_build.ps1 setup puts the installed Swift runtime on PATH.
+          $runtime = $env:Path.Split(';') | Where-Object {
+            $_ -match '\\Runtimes\\[^\\]+\\usr\\bin\\?$' -and
+              (Test-Path -LiteralPath (Join-Path $_ 'swiftCore.dll') -PathType Leaf)
+          } | Select-Object -First 1
+          if (-not $runtime) { throw 'No Swift runtime on PATH' }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+          if (-not $vs) { throw 'No ARM64 Visual Studio installation' }
+          $crt = Get-ChildItem -Directory "$vs\VC\Redist\MSVC\*\arm64\Microsoft.VC*.CRT" |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'msvcp140.dll') } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $crt) { throw 'No ARM64 MSVC redistributable CRT' }
+          Copy-Item "$runtime\*.dll" $stage -Force
+          Copy-Item "$($crt.FullName)\*.dll" $stage -Force
+          foreach ($dll in 'swiftCore.dll','Foundation.dll','swiftWinSDK.dll','MSVCP140.dll','VCRUNTIME140.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $stage $dll) -PathType Leaf)) { throw "Missing $dll" }
+          }
+          Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "staged $($_.Count) files, $([math]::Round($_.Sum / 1MB)) MB" }
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.stage_windows_gui.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: windows-gui
+          path: ${{ runner.temp }}/windows-gui
+          retention-days: 1
+          if-no-files-found: error
 
   # --- main ----------------------------------------------------------------
 
