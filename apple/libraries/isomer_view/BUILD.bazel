@@ -4,7 +4,7 @@ package(default_visibility = ["//visibility:public"])
 
 # `IsomerView` — the single Apple embedding point for a Isomer
 # feature, with two interchangeable engines behind one SwiftUI view:
-# `.compiled` (the feature built natively against IsomerCore, running
+# `.compiled` (the feature built natively against IsomerSwiftUICore, running
 # in-process) and `.wasm` (the same source as a `iso_hot` reactor bundle).
 # Both emit the same tree.proto Patch stream into the same `IsomerTreeView`,
 # so a host ships compiled by default and can override with a wasm bundle —
@@ -18,6 +18,7 @@ swift_library(
     ],
     module_name = "IsomerView",
     deps = [
+        "//apple/libraries/compiled_swift_ui:no_process_host",
         "//apple/libraries/swift_ui_tree",
         "//apple/libraries/isomer_core",
         "//apple/libraries/wasm_view",

@@ -32,13 +32,20 @@ final class StubHost: HostBridge {
     }
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
     func beginFrame(width: Double, height: Double) {}
-    func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {}
+    var onPanelLeft: ((Double) -> Void)?
+    func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        if cornerRadius == 20 { onPanelLeft?(Double(rect.minX)) }
+    }
     func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {}
     func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {}
     func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) {}
+    var onTextCenter: ((String, Double, Double) -> Void)?
     var onVisibleText: ((String) -> Void)?
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
-        if rect.width > 0 && rect.height > 0 { onVisibleText?(text) }
+        if rect.width > 0 && rect.height > 0 {
+            onVisibleText?(text)
+            onTextCenter?(text, Double(rect.midX), Double(rect.midY))
+        }
     }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {}
     func pushClip(_ rect: CGRect, cornerRadius: Double) {}

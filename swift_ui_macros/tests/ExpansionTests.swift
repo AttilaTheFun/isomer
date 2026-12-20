@@ -43,6 +43,9 @@ final class ExpansionTests: XCTestCase {
         )
     }
 
+    // SwiftSyntax keeps the source observer when printing the expanded
+    // syntax. Check the generated setter below. The compiler's behavior
+    // is covered by checkStateMacro, which expects exactly one callback.
     func testDidSetRunsAfterTheWrite() {
         assertMacroExpansion(
             """
@@ -55,13 +58,16 @@ final class ExpansionTests: XCTestCase {
             expandedSource: """
                 struct V {
                     var count: Int {
+                        didSet { print(count) }
                         @storageRestrictions(initializes: _count)
                         init(initialValue) {
                             _count = SwiftUI.State(initialValue: initialValue)
                         }
+
                         get {
                             _count.wrappedValue
                         }
+
                         nonmutating set {
                             _count.wrappedValue = newValue
                             ({

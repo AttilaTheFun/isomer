@@ -1499,7 +1499,12 @@ package final class Runtime {
                 found = true
             }
             if case .geometryReader = node.kind { found = true }
+            // A background reader measures its parent without affecting
+            // layout. Collect its report even when the layer is hidden.
+            for child in node.background where collect(child) { found = true }
             for child in node.children where collect(child) { found = true }
+            for child in node.overlay where collect(child) { found = true }
+            for child in node.mask where collect(child) { found = true }
             node.hasReports = found
             node.reportsCheckedAt = node.contentEpoch
             return found

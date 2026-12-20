@@ -55,7 +55,7 @@ LIBRARY_EVOLUTION_COPTS = select({
 })
 
 # isomer's Swift package's Swift targets (Package.swift), every one an app
-# may link (not the SwiftUIMacros plugin, the C target or the `iso` CLI).
+# may link (not the IsomerSwiftUIMacros plugin, the C target or the `iso` CLI).
 # rules_swift_package_manager names a target's swift_library
 # `<Target>.rspm.__impl` (`<Target>` is a group over it); rules_swift reads
 # per-module copts by the compiling target's own label. A target added to

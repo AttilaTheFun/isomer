@@ -9,8 +9,9 @@
 // `iso_hot_event` in the desktop wasm host, or to `encoder.handlers[id]` in a round-trip test).
 //
 // The visual transforms (`.offset`, `.scaleEffect`), `.position`, clipping,
-// a drag's handler and a scroll's phases round-trip; rotation, overlays,
-// masks (drawn unmasked) and minimum sizes do not yet (docs/desktop_wasm_implementation_notes.md, blocker 2).
+// a drag's handler and a scroll's phases round-trip. The drawn host places
+// backgrounds and overlays separately and clips masks to their frame.
+// Rotation remains unsupported (docs/desktop_wasm_implementation_notes.md, blocker 2).
 
 internal import IsomerSwiftUI
 
@@ -24,6 +25,28 @@ package final class FlatTreeDecoder {
 
     public init(send: @escaping (String, String) -> Void) {
         self.send = send
+    }
+
+    /// Prepare a host-owned frame without rebuilding the feature. Keep the
+    /// wire wrapper intact so the next patch still addresses the same paths.
+    @MainActor
+    package func prepareForDrawing(_ tree: RenderNode) -> RenderNode {
+        let runtime = Runtime.shared
+        if let host = runtime.host {
+            runtime.animationTime = host.now()
+            runtime.stepFling(now: runtime.animationTime)
+        }
+        runtime.pendingPresentations.removeAll(keepingCapacity: true)
+        guard case .stack(.depth) = tree.kind, tree.children.count > 1,
+              let base = tree.children.first else { return tree }
+        for layer in tree.children.dropFirst() {
+            guard let present = layer.decodedPresentation, let content = layer.children.first else {
+                runtime.pendingPresentations.removeAll(keepingCapacity: true)
+                return tree
+            }
+            runtime.pendingPresentations.append(present(content))
+        }
+        return base
     }
 
     /// Decodes a finished `tree.proto` buffer into a fresh `RenderNode` tree.
@@ -58,15 +81,15 @@ package final class FlatTreeDecoder {
                 // Reorder: the retained children by old index, -1 = the next insert.
                 var target = root
                 for segment in segments {
-                    guard let cursor = target, cursor.children.indices.contains(segment) else { target = nil; break }
+                    guard let cursor = target, cursor.wireChildren.indices.contains(segment) else { target = nil; break }
                     trail.append(cursor)
-                    target = cursor.children[segment]
+                    target = cursor.wireChildren[segment]
                 }
                 guard let target else { continue }
                 trail.append(target)
-                let old = target.children
+                let old = target.wireChildren
                 var inserted = 0
-                target.children = op.order.compactMap { index -> RenderNode? in
+                target.wireChildren = op.order.compactMap { index -> RenderNode? in
                     if index >= 0, Int(index) < old.count { return old[Int(index)] }
                     guard inserted < op.inserts.count else { return nil }
                     defer { inserted += 1 }
@@ -79,7 +102,7 @@ package final class FlatTreeDecoder {
             let decoded = node(flat)
             if segments.isEmpty {
                 // Root op: replace the whole tree (attrs-only keeps old children).
-                if op.attrsOnly { decoded.children = root?.children ?? [] }
+                if op.attrsOnly { decoded.wireChildren = root?.wireChildren ?? [] }
                 root = decoded
                 continue
             }
@@ -87,14 +110,18 @@ package final class FlatTreeDecoder {
             // desynced stream — drop the op rather than splice at a wrong spot.
             var parent = root
             for segment in segments.dropLast() {
-                guard let cursor = parent, cursor.children.indices.contains(segment) else { parent = nil; break }
+                guard let cursor = parent, cursor.wireChildren.indices.contains(segment) else { parent = nil; break }
                 trail.append(cursor)
-                parent = cursor.children[segment]
+                parent = cursor.wireChildren[segment]
             }
-            guard let parent, let leaf = segments.last, parent.children.indices.contains(leaf) else { continue }
+            guard let parent, let leaf = segments.last, parent.wireChildren.indices.contains(leaf) else { continue }
             trail.append(parent)
-            if op.attrsOnly { decoded.children = parent.children[leaf].children }
-            parent.children[leaf] = decoded
+            if op.attrsOnly { decoded.wireChildren = parent.wireChildren[leaf].wireChildren }
+            if parent.hasWireLayers || decoded.decodedLayer != nil {
+                parent.wireChildren[leaf] = decoded
+            } else {
+                parent.children[leaf] = decoded
+            }
             for ancestor in trail { ancestor.contentEpoch &+= 1 }
         }
         // Non-nil after the first (root) op; the empty box guards a degenerate
@@ -106,19 +133,29 @@ package final class FlatTreeDecoder {
     private func node(_ n: IsoFlat_Node) -> RenderNode {
         let out = RenderNode(kind: kind(n))
 
-        // Children (encoded for any kind that has them).
-        if !n.ch.isEmpty {
-            out.children = (0..<n.ch.count).map { node(n.ch[$0]) }
-        }
-
         // Text / control attributes.
-        switch n.kind {
+        attributes: switch n.kind {
         case .text:
             out.font = Font(
                 size: n.size.map { CGFloat($0) } ?? Font.body.size,
                 weight: Font.Weight(value: Int(n.weight ?? 400)))
             if let color = n.color { out.color = self.color(color) }
             out.lineLimit = n.lines.map { Int($0) }
+            for pair in n.params {
+                switch pair.key {
+                case "symbol": out.symbolName = pair.value
+                case "symbolImage": out.symbolIsImage = pair.value == "1"
+                case "symbol2": out.symbolSecondary = pair.value.flatMap(Self.hexColor)
+                default: break
+                }
+            }
+        case .spacer:
+            // Stacks assign an axis in the source tree. The encoder carries
+            // it in the growth flags. Without it the spacer is flexible on
+            // both axes when an enclosing stack measures the whole row.
+            if n.growW != n.growH {
+                out.spacerAxis = n.growW ? .horizontal : .vertical
+            }
         case .textfield:
             out.font = Font(size: n.size.map { CGFloat($0) } ?? Font.body.size)
             out.identityPath = n.id
@@ -168,6 +205,38 @@ package final class FlatTreeDecoder {
                 if kv.value.contains("h") { axes.insert(.horizontal) }
                 if kv.value.contains("v") { axes.insert(.vertical) }
                 out.fitsAxes = axes
+            }
+        case .presentation:
+            guard let id = n.dismiss else { break }
+            let route = self.send
+            var params: [String: String] = [:]
+            for pair in n.params { params[pair.key] = pair.value }
+            let style: PresentationStyle
+            switch n.style ?? .sheet {
+            case .sheet:
+                if let kind = params["request"] {
+                    guard let result = params["result"] else { break attributes }
+                    let options = n.params.filter { $0.key != "request" && $0.key != "result" }
+                    style = .request(kind: kind, params: options.map { ($0.key, $0.value) },
+                                     onResult: { route(result, $0) })
+                } else {
+                    style = params["cover"] == "1" ? .cover : .sheet
+                }
+            case .popover: style = .popover
+            case .alert: style = .alert(title: n.title ?? "", message: n.message ?? "")
+            }
+            out.decodedPresentation = { content in
+                // Modifiers travel on the wrapper, but the drawn host reads
+                // them from the current (possibly replaced) content.
+                content.presentationDetents = params["detents"]
+                content.presentationDragIndicator = params["grabber"].map { $0 == "0" ? "hidden" : "visible" }
+                content.presentationDismissDisabled = params["nodismiss"] == "1"
+                content.presentationSizing = params["sizing"]
+                content.presentationCompactAdaptation = params["compact"]
+                return PendingPresentation(
+                    id: params["popoverId"] ?? id, style: style, content: content,
+                    dismiss: { route(id, "") }, popoverAttachment: params["attach"],
+                    popoverArrowEdge: params["arrowEdge"])
             }
         case .slider:
             out.sliderFraction = n.num ?? 0
@@ -235,15 +304,23 @@ package final class FlatTreeDecoder {
         out.scaleEffect = CGFloat(n.scale ?? 1)
         for kv in n.params {
             switch kv.key {
+            // Finite frame limits travel separately from fixed dimensions.
+            // A capped scroll view must not consume the whole window.
+            case "minW": out.minWidth = Double(kv.value).map { CGFloat($0) }
+            case "maxW": out.maxWidth = Double(kv.value).map { CGFloat($0) }
+            case "minH": out.minHeight = Double(kv.value).map { CGFloat($0) }
+            case "maxH": out.maxHeight = Double(kv.value).map { CGFloat($0) }
             case "posX": out.positionX = Double(kv.value).map { CGFloat($0) }
             case "posY": out.positionY = Double(kv.value).map { CGFloat($0) }
             case "clip": out.clipsContent = kv.value == "1"
             // A template image's colour ("#rrggbbaa").
             case "template": out.imageTint = kv.value.flatMap(Self.hexColor)
-            // A `.mask` layer: kept in its place (patches address children
-            // by position) but not drawn; the masked view shows unmasked
-            // here for now.
-            case "layer" where kv.value == "mask": out.opacity = 0
+            case "layer":
+                guard let kind = kv.value, ["background", "overlay", "mask"].contains(kind) else { break }
+                let axes = n.params.first { $0.key == "layerAlign" }?.value?.split(separator: ",") ?? []
+                let h: HorizontalAlignment = axes.first == "start" ? .leading : axes.first == "end" ? .trailing : .center
+                let v: VerticalAlignment = axes.last == "start" ? .top : axes.last == "end" ? .bottom : .center
+                out.decodedLayer = (kind, Alignment(horizontal: h, vertical: v))
             // `onScrollPhaseChange` on a scroll: the phases this host's
             // drag, fling and wheel give it go back to the guest's scroll.
             case "phase":
@@ -271,6 +348,9 @@ package final class FlatTreeDecoder {
             out.dragGesture = gesture
         }
 
+        if !n.ch.isEmpty {
+            out.wireChildren = (0..<n.ch.count).map { node(n.ch[$0]) }
+        }
         return out
     }
 
@@ -312,8 +392,7 @@ package final class FlatTreeDecoder {
         case .progress:
             return .progress(n.num)
         case .presentation:
-            // v1: desktop-wasm has no native modal chrome; render the content
-            // inline as a depth stack (dismiss/style are dropped).
+            // Keep the wire layer addressable until prepareForDrawing.
             return .stack(.depth)
         }
     }
@@ -475,5 +554,44 @@ package final class FlatTreeDecoder {
             kind = .solid
         }
         return GradientPaint(kind: kind, stops: stops)
+    }
+}
+
+private extension RenderNode {
+    var hasWireLayers: Bool {
+        background.last?.decodedLayer != nil || !overlay.isEmpty || !mask.isEmpty
+    }
+
+    // The encoder prepends backgrounds and appends overlays and masks.
+    // Keep patch indices in that order. A folded fill has no wire index.
+    var wireChildren: [RenderNode] {
+        get {
+            guard hasWireLayers else { return children }
+            return background.filter { $0.decodedLayer != nil } + children + overlay + mask
+        }
+        set {
+            guard hasWireLayers || newValue.contains(where: { $0.decodedLayer != nil }) else {
+                children = newValue
+                return
+            }
+            background.removeAll { $0.decodedLayer != nil }
+            children.removeAll()
+            overlay.removeAll()
+            mask.removeAll()
+            for child in newValue {
+                guard let layer = child.decodedLayer else { children.append(child); continue }
+                switch layer.kind {
+                case "background":
+                    backgroundAlignment = layer.alignment
+                    background.append(child)
+                case "overlay":
+                    overlayAlignment = layer.alignment
+                    overlay.append(child)
+                default:
+                    maskAlignment = layer.alignment
+                    mask.append(child)
+                }
+            }
+        }
     }
 }
