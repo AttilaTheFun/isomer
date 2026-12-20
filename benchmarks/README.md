@@ -18,7 +18,37 @@ This is a Bazel module of its own (as `examples/` is), taking isomer by
     bazel run //tools/bench -- --platform android --app contacts --framework all
     bazel run //tools/bench -- --platform android --app contacts --compare isomer,kotlin_multiplatform --rounds 4 --runs 10
     bazel run //tools/bench -- --platform android --app contacts --compare isomer,isomer --rounds 4 --runs 10   # the noise floor
-    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer --iphone <name> --team <team id>
+    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer --iphone <name> --ios-signed <signed-directory>
+
+### Comparing iPhone rendering paths
+
+The iOS tap counter has three rendering paths. `isomer` builds the shared
+SwiftUI source against system SwiftUI. `metal_renderer` compiles it against
+Isomer and draws with MetalRenderer. `direct_metal` uses a hand-written
+Metal pipeline with two text quads and a rounded button. UIKit provides
+font rasters and touch delivery. The direct path includes pipeline creation
+at startup and a new count texture on each change. It reuses the button
+label. Both Metal paths rasterize changed text on the CPU and upload it.
+The comparison includes layout and tree processing as well as differences
+in texture handling. Both draw on demand. The direct view requests display
+on a change and the Isomer runtime schedules the renderer.
+All three use BenchHost and the same XCUITest coordinate taps.
+
+After obtaining the signed benchmark artifact containing all three builds,
+run from this directory on one iPhone in portrait, with light appearance,
+standard text size and unchanged display zoom.
+
+    bazel run //tools/bench -- --platform ios --app tap_counter --compare isomer,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
+    bazel run //tools/bench -- --platform ios --app tap_counter --compare direct_metal,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
+
+The fixture has no time-dependent content. The harness requests English
+and en_US. Keep the build revision, phone model, OS, viewport, scale and
+sample counts with each result. The test attaches screenshots at count zero
+and after all taps to each xcresult outside the timed intervals. Check the
+displayed count, compare matching images at native resolution excluding
+system bars, and review differences before accepting any reference.
+Use the harness's presented-frame latency for these comparisons. The older
+manual `ISO_BENCH` cells end at command submission and use a different clock.
 
 The runner builds each app optimized (each framework's own release build),
 installs it on the phone Nimbus lends, measures, and writes

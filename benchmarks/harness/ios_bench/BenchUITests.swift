@@ -21,7 +21,13 @@ final class BenchUITests: XCTestCase {
     /// After each interaction: past the host's quiet window (2 s after the report).
     private let settle: TimeInterval = 2.5
 
-    private func application() -> XCUIApplication { XCUIApplication(bundleIdentifier: bundle) }
+    private func application() -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        if bundle.contains(".tapcounter.") {
+            app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        }
+        return app
+    }
 
     override func setUp() {
         continueAfterFailure = false
@@ -113,11 +119,23 @@ final class BenchUITests: XCTestCase {
         let button = app.descendants(matching: .any)["Tap me"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         let target = point(app, button.frame)
+        // Capture only outside the timed interactions. Keep both fixtures
+        // with the run so a missed or stale count is visible in the report.
+        func capture(_ count: Int) {
+            let shot = app.screenshot()
+            let image = XCTAttachment(screenshot: shot)
+            image.name = "\(bundle)-count-\(count)"
+            image.lifetime = .keepAlways
+            add(image)
+            report("viewport", [app.frame.width, app.frame.height, shot.image.scale])
+        }
+        capture(0)
         for _ in 0..<(warmups + runs) {
             target.tap()
             Thread.sleep(forTimeInterval: settle)
         }
         reportInteraction(results(app, after: warmups + runs, of: "tap"), "tap")
+        capture(warmups + runs)
     }
 
     /// A contact opened and closed.

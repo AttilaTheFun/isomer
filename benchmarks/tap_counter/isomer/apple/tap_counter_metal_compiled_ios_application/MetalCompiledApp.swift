@@ -198,6 +198,7 @@ final class MetalCompiledViewController: UIViewController {
 
     private var surfaceView: MetalKitSurfaceView?
     private var renderer: CapturingRenderer?
+    private var accessibleButton: UIAccessibilityElement?
     private var started = false
 
     // Bench mode: twin of the wasm Metal cell's manual-draw harness — startup
@@ -264,8 +265,22 @@ final class MetalCompiledViewController: UIViewController {
     }
 
     private func drawFrame() {
-        guard renderer != nil else { return }
+        guard let renderer else { return }
         Runtime.shared.renderFrame()
+        // The cross-framework harness resolves the button once, then taps
+        // that point through the real event path for every sample.
+        if !bench, let surfaceView, let tree = renderer.lastTree,
+           let frame = findFrame(tree, text: "Tap me") {
+            let button = accessibleButton ?? UIAccessibilityElement(accessibilityContainer: surfaceView)
+            if accessibleButton == nil {
+                button.accessibilityLabel = "Tap me"
+                button.accessibilityTraits = .button
+                surfaceView.isAccessibilityElement = false
+                surfaceView.accessibilityElements = [button]
+                accessibleButton = button
+            }
+            button.accessibilityFrameInContainerSpace = frame
+        }
     }
 
     // MARK: Touch → runtime (hit-tests the drawn tree's tap regions)

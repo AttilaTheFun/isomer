@@ -24,6 +24,11 @@ struct Builder {
         try copyDatabase(subject)
         if subject.framework == .valdi { try copyBenchHost(into: directory) }
         switch (subject.framework, platform) {
+        case (.directMetal, .ios), (.metalRenderer, .ios):
+            return try bazelOutput("//tap_counter/isomer:tap_counter_\(subject.framework.rawValue)_ios",
+                                   flags: ["-c", "opt", "--config=ci_device"], suffix: ".ipa")
+        case (.directMetal, .android), (.metalRenderer, .android):
+            throw CommandFailed(command: subject.label, status: 1, output: "Requires the iOS tap counter")
         case (.isomer, .android):
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android_apk",
                                    flags: ["--config=android_release", "-c", "opt"], suffix: ".apk")
@@ -89,7 +94,7 @@ struct Builder {
         case .valdi: ["\(directory)/data/contacts.sqlite"]
         // (On iOS its Xcode project takes contacts/data's by path.)
         case .kotlinMultiplatform: ["\(directory)/androidApp/src/main/assets/contacts.sqlite"]
-        case .isomer: []
+        case .isomer, .directMetal, .metalRenderer: []
         }
         for place in places {
             try? FileManager.default.createDirectory(

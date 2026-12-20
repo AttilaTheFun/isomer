@@ -16,6 +16,8 @@ enum AppName: String, CaseIterable, Codable {
 
 enum Framework: String, CaseIterable, Codable {
     case isomer
+    case metalRenderer = "metal_renderer"
+    case directMetal = "direct_metal"
     case reactNative = "react_native"
     case valdi
     case flutter
@@ -23,9 +25,13 @@ enum Framework: String, CaseIterable, Codable {
 
     var idPart: String { rawValue.replacingOccurrences(of: "_", with: "") }
 
+    var appleCounterOnly: Bool { self == .metalRenderer || self == .directMetal }
+
     var title: String {
         switch self {
         case .isomer: "Isomer"
+        case .metalRenderer: "MetalRenderer"
+        case .directMetal: "Hand-written Metal"
         case .reactNative: "React Native"
         case .valdi: "Valdi"
         case .flutter: "Flutter"
