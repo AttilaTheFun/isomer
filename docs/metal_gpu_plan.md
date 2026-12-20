@@ -188,8 +188,11 @@ including pipeline changes and presentation.
 stream to the immediate context. IsomerDevice.makeID assigns a single
 namespace to shaders, pipelines and data resources. Pipelines retain their
 native shader references. A failed submission clears context bindings and
-discards its remaining commands and inline bytes. Earlier immediate draws
-cannot be rolled back. A completion waits for the GPU event on success.
+discards its remaining commands and inline bytes. If drawable acquisition
+fails, the backend first finishes the pending resource uploads that precede
+the pass. This keeps cached textures usable when the window returns.
+The WARP check reads back a texel uploaded after a failed acquisition in
+the following submission. Earlier immediate draws cannot be rolled back. A completion waits for the GPU event on success.
 
 The plain Windows build runs `//metal/d3d11:renderer_pixels` through the
 Swift Metal API on WARP. It deliberately fails a draw without a pipeline
