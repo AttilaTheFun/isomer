@@ -3,10 +3,12 @@
 #define NOMINMAX
 #include <d3d11.h>
 #include <wrl/client.h>
+#include "metal/d3d11/native/Buffers.h"
 #include "metal/d3d11/native/Shaders.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -55,20 +57,15 @@ struct Fixture {
     Bind(psPath, Shader::Stage::Fragment);
 
     // The translated vertex shader pulls scalar floats at t0 using SV_VertexID.
-    D3D11_BUFFER_DESC desc = {};
-    desc.ByteWidth = sizeof(vertices);
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-    desc.StructureByteStride = sizeof(float);
-    D3D11_SUBRESOURCE_DATA data = {vertices};
-    ComPtr<ID3D11Buffer> buffer;
-    Check(device->CreateBuffer(&desc, &data, &buffer), "vertex buffer");
-    D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
-    view.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-    view.Buffer.NumElements = N;
+    float arena[N + 3] = {};
+    std::memcpy(arena + 3, vertices, sizeof(vertices));
+    isomer::d3d11::FloatBuffer buffer;
+    Check(buffer.Upload(device.Get(), arena, sizeof(arena)), "vertex buffer");
     ComPtr<ID3D11ShaderResourceView> srv;
-    Check(device->CreateShaderResourceView(buffer.Get(), &view, &srv), "vertex SRV");
+    if (buffer.View(13, &srv) != E_INVALIDARG ||
+        buffer.View(sizeof(arena), &srv) != E_INVALIDARG)
+      Check(E_FAIL, "invalid vertex offset accepted");
+    Check(buffer.View(12, &srv), "vertex SRV");
     context->VSSetShaderResources(0, 1, srv.GetAddressOf());
     context->Draw(static_cast<UINT>(N) / stride, 0);
   }
@@ -112,12 +109,14 @@ bool Run(char** argv, bool compileSource) {
 
   const float transform[] = {2.f / size, 0, 0, 0, 0, -2.f / size, 0, 0,
                              0, 0, 0, 0, -1, 1, 0, 1};
-  D3D11_BUFFER_DESC cb = {};
-  cb.ByteWidth = sizeof(transform);
-  cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-  D3D11_SUBRESOURCE_DATA matrix = {transform};
+  BYTE arena[256 + sizeof(transform)] = {};
+  std::memcpy(arena + 256, transform, sizeof(transform));
   ComPtr<ID3D11Buffer> constants;
-  Check(device->CreateBuffer(&cb, &matrix, &constants), "transform");
+  using isomer::d3d11::ConstantSlice;
+  if (ConstantSlice(device, arena, sizeof(arena), 16, sizeof(transform), &constants) != E_INVALIDARG ||
+      ConstantSlice(device, arena, sizeof(arena) - 1, 256, sizeof(transform), &constants) != E_INVALIDARG)
+    Check(E_FAIL, "invalid constant slice accepted");
+  Check(ConstantSlice(device, arena, sizeof(arena), 256, sizeof(transform), &constants), "transform");
   context->VSSetConstantBuffers(1, 1, constants.GetAddressOf());
 
   D3D11_TEXTURE2D_DESC source = desc;
@@ -176,7 +175,8 @@ bool Run(char** argv, bool compileSource) {
   ok &= Pixel(image, 0, 16, 0, 255, 0, 0, "rounded corner");
   ok &= Pixel(image, 30, 30, 0, 0, 0, 0, "clear");
   context->Unmap(staging.Get(), 0);
-  if (ok) std::puts("D3D11 WARP: six translated renderer shaders passed pixel checks");
+  if (ok) std::printf("D3D11 WARP (%s): six translated renderer shaders passed pixel checks\n",
+                      compileSource ? "runtime HLSL" : "fxc bytecode");
   return ok;
 }
 

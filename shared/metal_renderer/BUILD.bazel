@@ -8,7 +8,7 @@ swift_library(
     srcs = ["RectangleVertices.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerRectangleGeometry",
-    visibility = ["//swift_gpu:__subpackages__"],
+    visibility = ["//metal/gles2/tests:__pkg__", "//swift_gpu:__subpackages__"],
 )
 
 # External examples and benchmarks use the same package-scoped drawing types.
