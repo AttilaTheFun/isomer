@@ -48,6 +48,7 @@ struct SnapshotRunner {
             Text("B")
         }, 200, 44), GOLDEN_hstackSpacer)
 
+        checkSymbolDrawing()
         checkLongTokenDoesntStretchColumn()
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
@@ -58,6 +59,43 @@ struct SnapshotRunner {
             exit(1)
         }
         print("OK: all snapshot checks passed")
+    }
+
+    @MainActor
+    static func checkSymbolDrawing() {
+        func row(_ icon: some View) -> RecordingHost {
+            let host = RecordingHost()
+            renderViewOnce(HStack(spacing: 4) {
+                icon.foregroundColor(.red)
+                Text("Bluetooth")
+                Image(systemName: "plus")
+            }, width: 240, height: 60, host: host)
+            return host
+        }
+        let glyph = "\u{1F4E1}"
+        let reference = row(Text(glyph))
+        let actual = row(Image(systemName: "antenna.radiowaves.left.and.right"))
+        guard let frame = reference.textFrames[glyph], reference.strokes.isEmpty,
+              actual.textFrames[glyph] == nil, actual.textFrames["+"] != nil,
+              let label = reference.textFrames["Bluetooth"], actual.textFrames["Bluetooth"] == label,
+              actual.strokes.count == 1, let stroke = actual.strokes.first,
+              stroke.tint == reference.textTints[glyph], stroke.width > 0 else {
+            failures += 1
+            print("FAIL antenna: expected one tinted path, unchanged label and fallback plus")
+            return
+        }
+        let radius = CGFloat(stroke.width / 2)
+        let half = min(frame.width, frame.height) / 2
+        let xs = stroke.points.map { $0.x }, ys = stroke.points.map { $0.y }
+        guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
+              abs(left - radius - (frame.midX - half)) < 0.001,
+              abs(right + radius - (frame.midX + half)) < 0.001,
+              abs(top - radius - (frame.midY - half)) < 0.001,
+              abs(bottom + radius - (frame.midY + half)) < 0.001 else {
+            failures += 1
+            print("FAIL antenna: path and stroke must fit the centred glyph square")
+            return
+        }
     }
 
     // `.fixedSize()` lays text out at its ideal width even where less is
