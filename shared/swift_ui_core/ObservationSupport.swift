@@ -25,17 +25,20 @@
 // `@Environment(Model.self)` / `.environment(model)` pass a model down the
 // tree by its type, and `@Bindable` makes bindings to its properties.
 //
-// In a feature compiled against Isomer's frameworks on an Apple platform
-// (ISOMER_COMPILED_FEATURE) Observation is Isomer's, available on every OS
-// the app supports: nothing here is marked iOS 17 there.
+// Where the Observation linked is Isomer's own (ISOMER_OWN_OBSERVATION: its
+// ThreadLocal.swift, on every OS the app supports) nothing here is marked
+// iOS 17, and its tracking scope is set aside as on wasm and Android. A core
+// built for Apple with the system's Observation (ISOMER_COMPILED_FEATURE
+// alone) is marked iOS 17 and never touches the runtime's private scope.
 
 #if canImport(Observation)
 import Observation
 #endif
 
-#if canImport(Observation) && (os(WASI) || os(Android) || ISOMER_COMPILED_FEATURE)
+#if canImport(Observation) && (os(WASI) || os(Android) || ISOMER_OWN_OBSERVATION)
 // The Observation runtime's tracking scope (its ThreadLocal.cpp, or Isomer's
-// ThreadLocal.swift in a compiled feature), as its own Swift reads it.
+// ThreadLocal.swift where Isomer's Observation is linked), as its own Swift
+// reads it.
 @_silgen_name("_swift_observation_tls_get")
 private func _observationScope() -> UnsafeMutableRawPointer?
 @_silgen_name("_swift_observation_tls_set")
@@ -49,8 +52,8 @@ func _trackingObservation<T>(at path: String, _ build: () -> T) -> T {
     // The root building the view: its view rebuilds, whichever root is
     // current where the property changes (a model two features share).
     let root = Runtime.shared
-    #if ISOMER_COMPILED_FEATURE
-    // Isomer's Observation (a compiled feature): on every OS the app runs on.
+    #if ISOMER_OWN_OBSERVATION
+    // Isomer's Observation: on every OS the app runs on.
     let enclosing = _observationScope()
     _setObservationScope(nil)
     defer { _setObservationScope(enclosing) }
@@ -90,14 +93,14 @@ private func _observedPropertyWillChange(at path: String, in root: Runtime?) {
 /// view's input that is one compares by identity, its properties being
 /// tracked where they are read.
 func _sameObservableInstance(_ a: Any, _ b: Any) -> Bool? {
-    #if !ISOMER_COMPILED_FEATURE
+    #if !ISOMER_OWN_OBSERVATION
     guard #available(macOS 14.0, iOS 17.0, tvOS 17.0, watchOS 10.0, *) else { return nil }
     #endif
     guard type(of: a) is AnyClass, a is any Observable, type(of: b) is AnyClass else { return nil }
     return (a as AnyObject) === (b as AnyObject)
 }
 
-#if !ISOMER_COMPILED_FEATURE
+#if !ISOMER_OWN_OBSERVATION
 @available(macOS 14.0, iOS 17.0, tvOS 17.0, watchOS 10.0, *)
 #endif
 extension Environment where Value: AnyObject & Observable {
@@ -113,7 +116,7 @@ extension Environment where Value: AnyObject & Observable {
     }
 }
 
-#if !ISOMER_COMPILED_FEATURE
+#if !ISOMER_OWN_OBSERVATION
 @available(macOS 14.0, iOS 17.0, tvOS 17.0, watchOS 10.0, *)
 #endif
 extension Environment {
@@ -124,7 +127,7 @@ extension Environment {
     }
 }
 
-#if !ISOMER_COMPILED_FEATURE
+#if !ISOMER_OWN_OBSERVATION
 @available(macOS 14.0, iOS 17.0, tvOS 17.0, watchOS 10.0, *)
 #endif
 extension View {
@@ -139,7 +142,7 @@ extension View {
 
 /// `@Bindable`: bindings to an `@Observable` model's properties
 /// (`$model.title`), for controls that take a `Binding`.
-#if !ISOMER_COMPILED_FEATURE
+#if !ISOMER_OWN_OBSERVATION
 @available(macOS 14.0, iOS 17.0, tvOS 17.0, watchOS 10.0, *)
 #endif
 @dynamicMemberLookup
