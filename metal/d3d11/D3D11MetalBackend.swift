@@ -27,6 +27,7 @@ package final class D3D11MetalBackend: MetalBackend {
     private var textureLengths: [Int32: Int] = [:]
     private var samplers = Set<Int32>()
     package private(set) var failures = 0
+    package private(set) var presentedFrames: UInt64 = 0
 
     package init?(window: UnsafeMutableRawPointer? = nil, forceWarp: Bool = false,
                   size: @escaping () -> (Int, Int)? = { nil }) {
@@ -52,7 +53,9 @@ package final class D3D11MetalBackend: MetalBackend {
             // undo earlier draws, so stop here without presenting this pass.
             iso_d3d_end(device)
             failures += 1
-            print("IsomerMetal (Direct3D 11): \(error)")
+            if failures.nonzeroBitCount == 1 {
+                print("IsomerMetal (Direct3D 11), submission failure #\(failures): \(error)")
+            }
             result = MetalReadback()
         }
         if buffers.removeValue(forKey: -2) != nil {
@@ -169,7 +172,10 @@ package final class D3D11MetalBackend: MetalBackend {
             reads.items.append(.init(id: id, slice: 0, level: 0, bytes: bytes))
         case let .present(surface, id):
             guard surface == 1 else { throw BackendError.resource(surface) }
-            try check(iso_d3d_present(device, id), "present")
+            let status = iso_d3d_present(device, id)
+            try check(status, "present")
+            // DXGI_STATUS_OCCLUDED succeeds without pacing the host loop.
+            if status == 0 { presentedFrames &+= 1 }
         default:
             throw BackendError.unsupported
         }

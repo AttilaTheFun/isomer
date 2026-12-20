@@ -18,7 +18,7 @@ without SwiftGPU. See the [migration plan](../docs/metal_gpu_plan.md).
 | Apple | Migrated to the shared [MetalKit surface](../shared/metal_renderer/MetalTreeSurface.swift) |
 | Android | Isomer Metal on GLES 3.1 or the GLES 2 fallback |
 | Web | Migrated to [direct Metal](../wasm/libraries/metal_canvas/MetalCanvas.swift) |
-| Windows | Direct3D 11 through the SwiftGPU C shim |
+| Windows | Migrated to [Isomer Metal on Direct3D 11](../metal/d3d11/D3D11MetalBackend.swift) |
 | Linux | UI and maps use [direct Metal](../shared/metal_renderer/MetalWindow.swift). The headless GLES checks use the same drawing pipelines directly. |
 
 ## The API (swift_gpu/core)
@@ -37,7 +37,7 @@ exposing raw pipeline objects.
 ## Remaining consumers
 
 Android uses the adapter for UI and map drawing while retaining the GLES 2
-fallback. Windows uses the Direct3D 11 shim. New GPU backends belong under
+fallback. New GPU backends belong under
 [IsomerMetal](../metal/isomer_metal/backend/MetalBackend.swift).
 
 The [graphics checks](../docs/graphics_architecture.md#checking-a-drawing-change)
