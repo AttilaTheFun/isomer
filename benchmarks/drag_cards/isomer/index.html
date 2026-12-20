@@ -14,15 +14,37 @@
 <body>
   <canvas id="canvas"></canvas>
   <script type="module">
-    // The drag repro (DragCards.swift) on the web under the DOM renderer:
+    // The drag repro (DragCards.swift) on the web under DOM or WebGPU:
     // what //tools/testing/drag_bench drags. It uses no platform services.
     import { boot } from "./runtime/boot.js";
 
+    const rendererName = new URLSearchParams(location.search).get("renderer") || "dom";
+    const benchmark = window.__dragCards = { rendererName, submissions: 0 };
+    if (rendererName === "webGPU" && window.GPUQueue) {
+      // The DOM observer cannot see canvas draws. Count successful submits
+      // only in this fixture, without adding a GPU fence to the timed path.
+      const submit = GPUQueue.prototype.submit;
+      GPUQueue.prototype.submit = function (...args) {
+        const result = submit.apply(this, args);
+        benchmark.submissions++;
+        return result;
+      };
+    }
     boot({
       canvas: document.getElementById("canvas"),
       wasmURL: "./app.wasm",
-      rendererName: new URLSearchParams(location.search).get("renderer") || "dom",
+      rendererName,
       dependencies: {},
+    }).then(({ container }) => {
+      const ready = () => {
+        const drawn = container ? container.childElementCount > 0 : benchmark.submissions > 0;
+        if (!drawn) return requestAnimationFrame(ready);
+        requestAnimationFrame(() => {
+          benchmark.startupMs = performance.now();
+          window.__benchReady = true;
+        });
+      };
+      requestAnimationFrame(ready);
     }).catch((error) => {
       console.error(error);
       const pre = document.createElement("pre");
