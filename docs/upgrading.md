@@ -459,6 +459,11 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- For an unannotated map, replace `import IsomerMapKit` with `import MapKit`
+  alongside `import SwiftUI`. Change the binding to `MapCameraPosition` and
+  use `Map(position: $position)`. Frame a region or specify camera distance
+  in meters. See [MapKit](mapkit.md) for Linux and SwiftPM imports.
+
 - Android’s SwiftMap engine now provides geometry and frame data only.
   The Android modules no longer export `MapSceneRenderer`. Use the map
   host or SwiftUI `Map` for drawing. The `openGL` launch override still
@@ -497,6 +502,16 @@ own changes, and this page gathers them.
   fallback. Windows uses Direct3D 11 with WARP as a fallback. Android
   and Windows map clients should use the built-in map hosts or draw
   engine frames themselves. Neither exports `MapSceneRenderer`.
+
+  When building from a local Isomer checkout, Bazel may report
+  `Inconsistent filesystem operations` for the deleted `swift_gpu`
+  directory. From the checkout root, run the line for each affected
+  workspace to refresh the local Swift package, then retry the build.
+  ```sh
+  bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer
+  (cd examples && bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer)
+  (cd benchmarks && bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer)
+  ```
 
 - The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
   WebGPU. The wasm SwiftMap engine now provides geometry and frame data

@@ -52,7 +52,8 @@ package protocol AndroidHost {
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     func openURL(url: String)
     func platformCommand(key: String, value: String)
-    func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double)
+    func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool)
     func endTextInput()
     func syncHostViews(viewsJSON: String)
     /// Rasterize content for MetalRenderer (spec JSON in, [w u32]
@@ -495,7 +496,7 @@ package func nativeTextChanged(text: String) -> Bool {
 
 @ExportedFunction
 package func nativeTextSubmitted() -> Bool {
-    Runtime.shared.textSubmitted()
+    Runtime.shared.textSubmitted(endEditing: true)
     return AndroidHostState.shared.renderScheduled
 }
 
