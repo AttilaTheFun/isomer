@@ -27,9 +27,10 @@ swift_interop_hint(
 )
 
 # C++ calling Swift: includes the generated header (the swift_library's
-# CcInfo carries it) and, through it, the Swift toolchain's swiftToCxx
-# headers (@isomer//swift_ffi/rules:swift_to_cxx: no wasm SDK has them). The
-# plain wasm SDK has no C++ exceptions.
+# CcInfo carries it) and, through it, the swiftToCxx headers, which Isomer's
+# wasm SDKs carry from isomer-6.4.2.11 (so no @isomer//swift_ffi/rules:
+# swift_to_cxx here: this build checks the SDK's). The plain wasm SDK has no
+# C++ exceptions.
 cc_library(
     name = "checks",
     srcs = ["checks.cpp"],
@@ -40,10 +41,7 @@ cc_library(
         "-fno-exceptions",
     ],
     tags = ["manual"],
-    deps = [
-        ":geometry",
-        "@isomer//swift_ffi/rules:swift_to_cxx",
-    ],
+    deps = [":geometry"],
 )
 
 # Swift calling the C++ (forward interop), which calls back into Swift.

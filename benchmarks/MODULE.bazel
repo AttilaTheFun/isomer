@@ -110,8 +110,8 @@ swift.toolchain(
 # (swift-6.4.2-RELEASE_<platform>-i18n.artifactbundle.tar.gz, with their
 # sha256 from the release's notes).
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "fefd72a074d43d5399e726882760ea457e07a59895737b2b8c20871b1b5009da",
     # Isomer's frameworks supplied by the toolchain, as on Android (below).
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
@@ -125,20 +125,20 @@ swift.wasm_sdk(
 # libc++abi and libunwind with threads and WebAssembly exceptions, and its
 # toolset's shared, imported and exported memory; from isomer-6.4.2.5,
 # emulated signals and CxxStdlib, the C++ standard library's Swift overlay.
-# Every bundle is isomer-6.4.2.9's (README, "Isomer's Swift SDKs isomer-6.4.2.9").
+# Every bundle is isomer-6.4.2.11's (README, "Isomer's Swift SDKs").
 # Plain: no ICU. Its programs run on WasmKit's WASI Threads (0.33's
 # threaded reactors, set aside from 0.41 until this SDK).
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.10/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "43e8978166fc4db958fbed255d005c00df5ddfb21543dd349c9ff0e4563a43b6",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "857d0814c342c90276fa58393cfea835200ed485faeb73c73d3de130a34dd459",
     # Isomer's frameworks supplied by the toolchain, as on Android (below).
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "5d6ca80c503fe96e75c284ef3b0481fe1511a4793af1467afd0a40fe5ac3c304",
     # Isomer's frameworks (SwiftUI and the frameworks beside it) supplied by
     # the toolchain, as Apple's SDK supplies them: a library imports them with
     # no dependency named (docs/hermetic_toolchains.md, "Isomer's frameworks

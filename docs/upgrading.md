@@ -459,6 +459,12 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- Isomer's Swift SDKs are isomer-6.4.2.11's. Move the Android and wasm
+  bundles you register to it (README, "Isomer's Swift SDKs", has each URL and
+  checksum). Its wasm bundles carry Swift's swiftToCxx headers, so C++ that
+  includes a Swift module's generated header no longer needs
+  `@isomer//swift_ffi/rules:swift_to_cxx`; it stays harmless if you keep it.
+
 - Isomer's own SwiftUI and the frameworks beside it now build under their
   own module names: `IsomerSwiftUICore`, `IsomerPhotosUI`, `IsomerQuickLook`,
   `IsomerCoreTransferable`, and `IsomerPortable` and `IsomerPortableMapKit`

@@ -35,7 +35,7 @@ cc_library(
     copts = ["-std=c++17", "-fno-exceptions"],  # the plain SDKs: no C++ exceptions
     deps = [
         ":geometry",
-        "@isomer//swift_ffi/rules:swift_to_cxx",  # the header's swiftToCxx headers (below)
+        "@isomer//swift_ffi/rules:swift_to_cxx",  # SDKs before isomer-6.4.2.11 only (below)
     ],
 )
 
@@ -93,14 +93,16 @@ int draw() {
 - **The generated header is included by its workspace path**
   (`<package>/<generated_header_name>`): the `swift_library`'s `CcInfo` carries
   it, and the output tree's root is on the include path.
-- **`@isomer//swift_ffi/rules:swift_to_cxx`**: the generated header includes
+- **The swiftToCxx headers:** the generated header includes
   `<swiftToCxx/_SwiftCxxInteroperability.h>`, which comes with the Swift
-  toolchain (`usr/lib/swift/swiftToCxx`), not with any Swift SDK. A host build
-  finds it beside its clang's resource directory; a wasm build's clang takes
-  its resource directory from the SDK, so the include fails ("unknown type name
-  'SWIFT_PRIVATE_ATTR'"). This target finds the toolchain's copy among the wasm
-  cc toolchain's files and puts it on the include path (nothing where the
-  toolchain has none).
+  toolchain (`usr/lib/swift/swiftToCxx`). A host build finds it beside its
+  clang's resource directory; a wasm build's clang takes its resource
+  directory from the SDK. Isomer's wasm SDKs carry the headers from
+  isomer-6.4.2.11, where that path finds them, so nothing more is needed.
+  With an older SDK the include fails ("unknown type name
+  'SWIFT_PRIVATE_ATTR'"): add `@isomer//swift_ffi/rules:swift_to_cxx`, which
+  finds the toolchain's copy among the wasm cc toolchain's files and puts it on
+  the include path (nothing where the toolchain has none).
 - **Names in C++:** a type's initializers are `T::init(…)`; a property is
   `getName()` (and `setName(…)` when it can be set), except a `Bool` named
   `is…`, which keeps its name (`isLeading()`); argument labels are dropped
