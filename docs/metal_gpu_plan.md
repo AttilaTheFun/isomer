@@ -193,6 +193,16 @@ mapping with the six production shaders through the wire format. This
 covers the Swift side of binding. The WARP check binds resources directly
 until the Windows executor connects those slots to D3D11.
 
+[RenderStream](../metal/d3d11/RenderStream.swift) decodes the renderer's
+single-sample BGRA8 passes. Pipeline creation retains each stage's binding
+layout even after the shader handle is released. The executor must retain
+the corresponding native shaders with the pipeline. Each draw resolves
+both stages before issuing the draw. Starting another pass clears the
+argument table. Unsupported pipeline states and commands throw. The
+portable stream test records the resulting actions across submissions,
+including pipeline changes and presentation. Native execution of those
+actions remains to be connected.
+
 The [native D3D11 executor](../metal/d3d11/native/Executor.cpp) owns one
 device and immediate context per backend. Windowed devices use a BGRA8
 flip-discard swapchain. Presentation resizes to match the drawable, copies
