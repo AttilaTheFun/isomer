@@ -22,3 +22,17 @@ cc_library(
         "//metal/isomer_metal/tests:__pkg__",
     ],
 )
+
+cc_library(
+    name = "executor",
+    srcs = ["Executor.cpp"],
+    hdrs = ["Executor.h"],
+    alwayslink = True,
+    linkopts = ["d3d11.lib", "dxgi.lib"],
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = [
+        "//metal/d3d11:__pkg__",
+        "//metal/isomer_metal/tests:__pkg__",
+    ],
+    deps = [":buffers", ":shaders"],
+)
