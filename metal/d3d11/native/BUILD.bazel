@@ -11,3 +11,14 @@ cc_library(
         "//metal/isomer_metal/tests:__pkg__",
     ],
 )
+
+cc_library(
+    name = "buffers",
+    srcs = ["Buffers.cpp"],
+    hdrs = ["Buffers.h"],
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = [
+        "//metal/d3d11:__pkg__",
+        "//metal/isomer_metal/tests:__pkg__",
+    ],
+)
