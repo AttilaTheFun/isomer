@@ -134,7 +134,7 @@ adapter supplies already expanded rectangle vertices. A new EGL context
 gets a new drawing instance. This path supports renderer content on devices
 without the storage buffers needed for general GLSL ES 3.10 translation.
 
-In a Linux lease with Mesa, exercise the programs on an RGBA8 pbuffer
+Linux PR checks run this test with Mesa. To repeat it in a lease, exercise the programs on an RGBA8 pbuffer
 with an ES 2 context. The check reads textured and coloured triangles,
 the centre and corner of a rounded rectangle, the scissor boundary and
 the next frame's clear.
@@ -142,3 +142,12 @@ the next frame's clear.
 ```sh
 EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
 ```
+
+The [renderer-only ES 2 backend](../metal/gles2/RendererBackend.swift)
+uses a private Metal device. Only the three renderer programs are supported.
+Their WGSL reflection supplies the entry names that select the fixed ES 2
+programs. The generated WGSL itself never runs. This is a binding for trusted
+renderer commands only. It does not provide application Metal support on
+ES 2 or change the process default device. The EGL host owns the current
+window and swaps after rendering. The pbuffer check also draws two frames
+through MetalFrameSurface, including a rectangle batch over 4 KiB.

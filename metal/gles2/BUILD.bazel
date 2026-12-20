@@ -15,3 +15,21 @@ swift_library(
     }),
     visibility = ["//swift_gpu/gles:__pkg__", "//metal/gles2:__subpackages__"],
 )
+
+swift_library(
+    name = "renderer_backend",
+    srcs = ["RendererBackend.swift"],
+    module_name = "IsomerGLES2Renderer",
+    package_name = "isomer",
+    target_compatible_with = select({
+        "@platforms//os:android": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = [
+        "//android/libraries/swift_ui:__pkg__",
+        "//metal/gles2/tests:__pkg__",
+        "//swift_map/android/libraries/swift_map:__pkg__",
+    ],
+    deps = [":drawing", "//metal/isomer_metal", "//metal/metal"],
+)
