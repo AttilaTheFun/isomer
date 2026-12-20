@@ -459,6 +459,33 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- Isomer's own SwiftUI and the frameworks beside it now build under their
+  own module names: `IsomerSwiftUICore`, `IsomerPhotosUI`, `IsomerQuickLook`,
+  `IsomerCoreTransferable`, and `IsomerPortable` and `IsomerPortableMapKit`
+  for the portable `Isomer` and `IsomerMapKit`. On the web, Android, Linux
+  and Windows, `SwiftUI`, `PhotosUI`, `QuickLook`, `CoreTransferable`,
+  `Isomer` and `IsomerMapKit` are now small modules that re-export them, so
+  app source, `SwiftUI.Text`-style qualification and Bazel labels are
+  unchanged. SwiftPM also offers the new names as products.
+- `String(reflecting:)` of an Isomer type now begins with the real module
+  name, for example `IsomerSwiftUICore.Text` instead of `SwiftUI.Text`.
+  Update code that compares those strings.
+
+- Apple compiled features now require iOS 17 or macOS 14. They use
+  Apple's Observation. The `compiled_observation` and
+  `compiled_synchronization` backports have been removed. When importing
+  Apple's Synchronization, check the availability of each API you use.
+  The portable WebPage load and reload methods require iOS 18 or macOS 15.
+- Declare each compiled feature library with `isomer_feature_library` and
+  set `entry_point = True` on the one containing `@main`. Pass those
+  libraries in `deps` to `isomer_compiled_feature`. Only feature targets
+  receive the framework aliases. Root aliases no longer switch with
+  `//apple/compiled:feature_on`. See [Build modes](modes.md).
+- If you load the SwiftUI macro plugin manually, change the module suffix
+  of `-load-plugin-executable` from `#SwiftUIMacros` to
+  `#IsomerSwiftUIMacros`. Use a matching SDK and plugin. The Bazel plugin
+  label is unchanged.
+
 - For an unannotated map, replace `import IsomerMapKit` with `import MapKit`
   alongside `import SwiftUI`. Change the binding to `MapCameraPosition` and
   use `Map(position: $position)`. Frame a region or specify camera distance

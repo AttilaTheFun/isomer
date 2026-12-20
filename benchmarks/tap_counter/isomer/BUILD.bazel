@@ -1,3 +1,4 @@
+load("@isomer//apple/compiled:defs.bzl", "isomer_feature_library")
 load("@build_bazel_rules_apple//apple:apple.bzl", "local_provisioning_profile")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
 load("@rules_swift//swift:swift.bzl", "swift_library")
@@ -108,14 +109,14 @@ ios_application(
 
 # The same UI source and bench signals as SwiftUI, compiled against the
 # Isomer core with its interactive MetalKit host. No manual-draw flags.
-swift_library(
+isomer_feature_library(
     name = "renderer_swift",
     srcs = [
         "TapCounter.swift",
         "//host/isomer:apple_signals_srcs",
         "//host/isomer:signals_srcs",
     ],
-    copts = ["-parse-as-library", "-module-alias", "SwiftUI=IsoSwiftUICore"],
+    copts = ["-parse-as-library"],
     module_name = "TapCounterRenderer",
     tags = ["manual"],
     deps = [

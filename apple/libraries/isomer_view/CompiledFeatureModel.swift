@@ -14,7 +14,7 @@
 // `renderFrame` at the END of the turn that mutated state, so the resulting
 // `@Published` tree lands in the same CA commit as any surrounding SwiftUI.
 //
-// This file deliberately does NOT import SwiftUI: `IsomerCore` reexports
+// This file deliberately does NOT import SwiftUI: `IsomerSwiftUICore` reexports
 // the reimplementation's own View/StateObject/ObservableObject names, which
 // collide with the real ones — the SwiftUI-facing half lives in
 // IsomerView.swift, which conversely never imports the core. The two meet
@@ -27,7 +27,7 @@ public import IsomerSwiftUI
 import protocol SwiftUI.ObservableObject
 import struct SwiftUI.Published
 import IsomerTree
-import IsomerCore
+import IsomerSwiftUICore
 
 #if canImport(UIKit)
 import UIKit
@@ -37,7 +37,7 @@ import AppKit
 
 /// The core's view protocol, re-exported so SwiftUI-side code can reference
 /// feature roots (`any IsomerCoreView`) without importing the core module.
-public typealias IsomerCoreView = IsomerCore.View
+public typealias IsomerCoreView = IsomerSwiftUICore.View
 
 @MainActor
 final class CompiledFeatureModel: ObservableObject {
@@ -45,6 +45,8 @@ final class CompiledFeatureModel: ObservableObject {
     /// `SwiftUIRenderer` emits (applied in arrival order, never coalesced).
     @Published private(set) var tree: PatchedNode?
 
+    // An embedded card may live beside a linked feature and its GPU view.
+    private lazy var runtime = IsomerSwiftUICore.Runtime()
     private var started = false
     private var renderScheduled = false
     private var inRender = false
@@ -55,15 +57,17 @@ final class CompiledFeatureModel: ObservableObject {
     func start(root: @escaping @MainActor () -> any IsomerCoreView, width: Double, height: Double) {
         guard !started else { return }
         started = true
-        IsomerCore.Runtime.shared.installRootView(root)  // .embedded integration
-        IsomerCore.Renderer.bind(IsomerCore.SwiftUIRenderer { [weak self] bytes in
-            guard let self else { return }
-            // Changed in place: published again only for a new root.
-            let root = FlatPatchTree.apply(patch: bytes, to: self.tree)
-            if root !== self.tree { self.tree = root }
-        })
-        IsomerCore.Runtime.shared.start(
-            host: EmbeddedCoreHost(model: self), width: width, height: height)
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.installRootView(root)  // .embedded integration
+            IsomerSwiftUICore.Renderer.bind(IsomerSwiftUICore.SwiftUIRenderer { [weak self] bytes in
+                guard let self else { return }
+                // Changed in place: published again only for a new root.
+                let root = FlatPatchTree.apply(patch: bytes, to: self.tree)
+                if root !== self.tree { self.tree = root }
+            })
+            runtime.start(
+                host: EmbeddedCoreHost(model: self), width: width, height: height)
+        }
         scheduleRender()
     }
 
@@ -71,29 +75,37 @@ final class CompiledFeatureModel: ObservableObject {
     /// runtime's `send` (a reactor's `iso_hot_event`).
     func send(id: String, value: String) {
         // The runtime asks for the render the event needs.
-        IsomerCore.Runtime.shared.hostViewEvent(id: id, value: value)
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.hostViewEvent(id: id, value: value)
+        }
     }
 
     func resize(width: Double, height: Double) {
         guard started else { return }
-        IsomerCore.Runtime.shared.resize(width: width, height: height)
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.resize(width: width, height: height)
+        }
     }
 
     /// The host app's appearance, forwarded into the in-process core so the
     /// compiled feature's adaptive palette matches (the wasm tier's peer of
     /// `iso_hot_set_color_scheme`).
     func setColorScheme(dark: Bool) {
-        IsomerCore.Runtime.shared.setSystemColorScheme(dark: dark)
-        IsomerCore.Runtime.shared.setNeedsRender()
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.setSystemColorScheme(dark: dark)
+            runtime.setNeedsRender()
+        }
     }
 
     /// The system's size classes (each 0 = none, 1 = compact, 2 = regular),
     /// into the in-process core (the wasm tier's `iso_hot_set_size_classes`).
     func setSizeClasses(horizontal: Int32, vertical: Int32) {
-        func sizeClass(_ value: Int32) -> IsomerCore.UserInterfaceSizeClass? {
+        func sizeClass(_ value: Int32) -> IsomerSwiftUICore.UserInterfaceSizeClass? {
             value == 1 ? .compact : value == 2 ? .regular : nil
         }
-        IsomerCore.Runtime.shared.setHostSizeClasses(horizontal: sizeClass(horizontal), vertical: sizeClass(vertical))
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.setHostSizeClasses(horizontal: sizeClass(horizontal), vertical: sizeClass(vertical))
+        }
     }
 
     func scheduleRender() {
@@ -116,7 +128,9 @@ final class CompiledFeatureModel: ObservableObject {
         guard renderScheduled, !inRender else { return }
         renderScheduled = false
         inRender = true
-        IsomerCore.Runtime.shared.renderFrame()
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.renderFrame()
+        }
         inRender = false
     }
 
@@ -145,7 +159,7 @@ private final class EmbeddedCoreHost: IsomerSwiftUI.HostBridge {
     // CoreFoundation types are qualified where UIKit needs the real ones.
     func measureText(
         _ text: String, fontSize: Double, weight: Int, wrapWidth: Double?
-    ) -> IsomerCore.CGSize {
+    ) -> IsomerSwiftUICore.CGSize {
         let bounds = CoreFoundation.CGSize(
             width: wrapWidth ?? Double.greatestFiniteMagnitude,
             height: Double.greatestFiniteMagnitude)
@@ -158,7 +172,7 @@ private final class EmbeddedCoreHost: IsomerSwiftUI.HostBridge {
             with: bounds, options: [.usesLineFragmentOrigin],
             attributes: [.font: font], context: nil)
         let lines = max(1.0, ((rect.height) / (fontSize * 1.2)).rounded())
-        return IsomerCore.CGSize(
+        return IsomerSwiftUICore.CGSize(
             width: ceil(rect.width), height: lines * fontSize * 1.3)
     }
 
@@ -166,7 +180,7 @@ private final class EmbeddedCoreHost: IsomerSwiftUI.HostBridge {
 
 
     func syncHostViews(_ viewsJSON: String) {}
-    func beginTextInput(_ text: String, in rect: IsomerCore.CGRect, fontSize: Double) {}
+    func beginTextInput(_ text: String, in rect: IsomerSwiftUICore.CGRect, fontSize: Double) {}
     func endTextInput() {}
     func rasterize(_ spec: String) -> [UInt8] { [] }
 

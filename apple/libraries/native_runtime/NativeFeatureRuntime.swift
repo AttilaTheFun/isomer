@@ -10,6 +10,7 @@
 
 import Foundation
 import IsoHotExports
+internal import class IsomerSwiftUICore.Runtime
 import IsomerWasmRuntime
 import SwiftFFIWasmHost
 
@@ -98,6 +99,13 @@ public final class NativeFeatureRuntime: WasmRuntime {
 
     @discardableResult
     public func call(_ name: String, _ args: [WasmScalar]) throws -> WasmScalar? {
+        // A drawn view sends events synchronously while its own root is
+        // current. The linked app owns the primary root, including any
+        // tasks an event starts. Restore the view's root on return.
+        try Runtime.run(in: .primary) { try callExport(name, args) }
+    }
+
+    private func callExport(_ name: String, _ args: [WasmScalar]) throws -> WasmScalar? {
         func f64(_ index: Int) -> Double { index < args.count ? args[index].f64Value : 0 }
         func i32(_ index: Int) -> Int32 { index < args.count ? args[index].i32Value : 0 }
         switch name {
@@ -154,5 +162,7 @@ public final class NativeFeatureRuntime: WasmRuntime {
         buffers[ptr] = buffer
     }
 
-    public func renderPending() { iso_hot_render_pending() }
+    public func renderPending() {
+        Runtime.run(in: .primary) { iso_hot_render_pending() }
+    }
 }

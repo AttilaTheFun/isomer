@@ -5,7 +5,7 @@
 // the binding back to nil.
 
 import Foundation
-import SwiftUI
+import IsomerSwiftUICore
 
 @available(iOS 14.0, macOS 11.0, *)
 extension View {

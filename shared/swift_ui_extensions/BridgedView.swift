@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 // Bridging a native view registered on the host into a feature's view tree.
 //

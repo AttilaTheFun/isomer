@@ -46,6 +46,7 @@ swift_library(
     }),
     deps = [
         ":iso_hot_exports",
+        "//apple/libraries/compiled_swift_ui:swift_ui",
         "//shared/wasm_host:wasm_runtime",
         "//swift_ffi/runtime/swift_wasm_host",
     ],

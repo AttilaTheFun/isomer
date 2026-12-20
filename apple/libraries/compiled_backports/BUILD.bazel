@@ -11,7 +11,8 @@ swift_library(
     srcs = glob(["*.swift"]),
     module_name = "IsomerCompiledBackports",
     target_compatible_with = select({
-        "//apple/compiled:feature_on": [],
+        "@platforms//os:ios": [],
+        "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
 )

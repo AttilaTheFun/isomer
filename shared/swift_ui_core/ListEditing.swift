@@ -133,7 +133,7 @@ struct _MovableRow: View {
     let count: Int
     let move: (IndexSet, Int) -> Void
     @Environment(\.editMode) private var editMode
-    @State private var dragged: CGFloat = 0
+    @_PlainState private var dragged: CGFloat = 0
 
     /// A list row's standard height, how far a drag goes per row.
     static let rowHeight: CGFloat = 44

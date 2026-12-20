@@ -61,15 +61,20 @@ extension Button where Label == Text {
 // `SwiftUI.Label`, as Apple's interface spells it: inside `Button` the name
 // is its generic parameter. (The cores built under another module name on
 // Apple platforms alias `SwiftUI` to themselves.)
-extension Button where Label == SwiftUI.Label<Text, Image> {
+/// `Label` the view, where an extension's generic parameter `Label` hides it.
+/// Not `IsomerSwiftUICore.Label`: these sources also compile into modules of
+/// other names (the GPU tree view's core).
+public typealias _LabelType<Title: View, Icon: View> = Label<Title, Icon>
+
+extension Button where Label == _LabelType<Text, Image> {
     public init<S: StringProtocol>(_ title: S, systemImage: String, action: @escaping @MainActor () -> Void) {
         let title = String(title)
-        self.init(action: action) { SwiftUI.Label(title, systemImage: systemImage) }
+        self.init(action: action) { _LabelType(title, systemImage: systemImage) }
     }
 
     public init<S: StringProtocol>(_ title: S, systemImage: String, role: ButtonRole?, action: @escaping @MainActor () -> Void) {
         let title = String(title)
-        self.init(role: role, action: action) { SwiftUI.Label(title, systemImage: systemImage) }
+        self.init(role: role, action: action) { _LabelType(title, systemImage: systemImage) }
     }
 }
 

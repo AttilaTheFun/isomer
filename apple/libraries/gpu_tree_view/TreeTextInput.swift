@@ -1,6 +1,7 @@
 // Runtime draws the field border and unfocused text. While focused, the
 // platform editor owns selection, composition, the caret and keyboard input.
 import Foundation
+package import IsomerSwiftUICore
 #if os(macOS)
 import AppKit
 private typealias Field = NSTextField
@@ -140,9 +141,8 @@ final class TreeTextInput: NSObject {
     }
 
     func updateFrame() {
-        guard let path, let field = root.textFieldRegions.first(where: { $0.path == path })
-        else { return }
-        place(in: field.rect)
+        guard let path, let frame = root.editorFrame(for: path) else { return }
+        place(in: frame)
     }
 
     // Remove the reference before resigning. Delegate callbacks can be

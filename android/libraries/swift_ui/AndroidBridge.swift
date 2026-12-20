@@ -8,7 +8,7 @@
 // (cached jmethodIDs, packed-jlong returns, version-script exports) that
 // previously carried the same surface.
 
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerSwiftUI
 import ImageIO
 package import IsomerFFI
