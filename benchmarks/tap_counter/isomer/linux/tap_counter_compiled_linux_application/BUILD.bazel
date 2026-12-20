@@ -6,7 +6,7 @@ package(default_visibility = ["//visibility:public"])
 # The COMPILED-Swift Linux cell of the counter benchmark: the shared
 # TapCounter.swift built natively into an x86_64 ELF over the same
 # `//isomer/linux/libraries/swift_ui` host the full example app uses (SDL2/X11 window +
-# SwiftGPU/GL). The peer of Android's `tap_counter_compiled_android_application`;
+# MetalRenderer/GL). The peer of Android's `tap_counter_compiled_android_application`;
 # baseline twin: `../tap_counter_native_linux_application` (GTK3, no Swift).
 # The wasm cells reuse the example wasm loader with a tap-counter reactor path —
 # see benchmarks/history.md#linux.

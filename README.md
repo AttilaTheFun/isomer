@@ -23,7 +23,7 @@ It is a set of pieces, and none of them requires the others:
 | Swift on every platform | Cross-compilation to WebAssembly, Android and Windows in Bazel | [rules_swift](https://github.com/bazelbuild/rules_swift) (upstream) |
 | Bridges to each platform's own language | Generated Kotlin, TypeScript and C bindings | [`swift_ffi/`](swift_ffi/) |
 | Apple's frameworks off Apple | `Foundation`, `CoreGraphics` and `Metal` with Apple's interfaces, written in Swift, for the web and Android (Foundation in Isomer's Swift SDKs; Metal: the web, on WebGPU, with Metal Shading Language translated to WGSL) | [isomer_hermetic_toolchains](https://github.com/AttilaTheFun/isomer_hermetic_toolchains), [`core_graphics/`](core_graphics/), [`metal/`](metal/), [docs/parity](docs/parity/) |
-| Graphics and maps | One GPU abstraction (Metal, WebGPU, OpenGL, Direct3D); an OpenStreetMap renderer on it | [`swift_gpu/`](swift_gpu/), [`swift_map/`](swift_map/) |
+| Graphics and maps | One GPU abstraction (Metal, WebGPU, OpenGL, Direct3D); an OpenStreetMap renderer on it | [`metal/`](metal/), [`swift_map/`](swift_map/) |
 
 Why Swift: it rules out whole kinds of bugs when the program is compiled
 (reference counting, optionals, checked concurrency) and it reads plainly.
@@ -62,7 +62,7 @@ subset behaves exactly as Apple ships it. Android, Web, Windows, and Linux run
 the shared SwiftUI **reimplementation** (`shared/swift_ui_core`) and aim to match
 that behavior as closely as each renderer can — native components under the
 component-system renderers (Compose, DOM), everything drawn through
-SwiftGPU under the self-drawing `MetalRenderer`. See
+Metal under the self-drawing `MetalRenderer`. See
 [docs/renderer_layers.md](docs/renderer_layers.md).
 
 Windows has two ways to run: the **native** target (built on a Windows
@@ -150,7 +150,7 @@ classic Metal API, with libraries made from Metal Shading Language source,
 which IsomerMetal translates to WGSL in Swift, and every command buffer run
 on the browser's WebGPU by `metal/runtime/isomer_metal_webgpu.js`. The
 self-drawing renderer and SwiftMap draw through it there, from the same
-SwiftGPU source that runs on Apple's Metal. `MetalView` (the Isomer module)
+Metal source that runs on Apple's Metal. `MetalView` (the Isomer module)
 is a view to draw into with Metal: an MTKView on Apple platforms, a canvas
 on the web (`examples/isomer/web/metal_triangle_web_application` and its iOS twin
 draw the same triangle from one source).
@@ -253,7 +253,7 @@ and it renders its bundled wasm (static). See
 
 Switching renderers without switching targets: any served web instance takes
 `?renderer=dom` (`react`, its name until 0.51, still works) / `?renderer=webGPU` in the URL. On Android, Compose is the
-only supported renderer (the self-drawing SwiftGPU renderer still works as a
+only supported renderer (the self-drawing MetalRenderer still works as a
 library — `--es renderer openGL` — but is not an endorsed app path).
 
 Full applications also wire the platform's app surface into SwiftUI — try
@@ -336,8 +336,8 @@ Everything is interactive on every target.
   APK, launches it, and tails logcat.
 * **Web** — `storybook_web_application` serves on `http://127.0.0.1:8080` and
   opens your default browser (`-- --no-open` to skip); the Electron targets
-  open the same site in a hermetic desktop window instead. The SwiftGPU
-  renderer needs a WebGPU-capable browser
+  open the same site in a hermetic desktop window instead. MetalRenderer
+  needs a WebGPU-capable browser
   (Chrome, Safari 18+). To run the same build on Windows, `bazel build
   …:example_windows_package`, copy the zip to a 64-bit Windows machine,
   unzip, and run `Isomer.exe`.
@@ -939,7 +939,7 @@ no wasm SDK, wasm toolchains, Windows SDK or rules_swift_package_manager
 Windows patch (0.40: isomer's targets for those platforms are only
 analyzed when built). That is the whole list: the bridge generator, the GPU layer and the map
 renderer are all part of this one module (`@isomer//swift_ffi/...`,
-`@isomer//swift_gpu/...`, `@isomer//swift_map/...`), so one commit pins all of
+`@isomer//metal/...`, `@isomer//swift_map/...`), so one commit pins all of
 them. SQLite (swift_sql, a Swift package: list it in the Package.swift
 your rules_swift_package_manager graph reads) left this module at 0.34; the
 examples use it. C compiled for wasm, swift_sql's included, needs
@@ -1979,8 +1979,7 @@ foundation/           Foundation's build settings and tests (Isomer's
                       AttilaTheFun/isomer_hermetic_toolchains)
 metal/                Isomer's Metal: the API, the MSL→WGSL translator, the
                       WebGPU backend and its JS executor
-swift_gpu/            the GPU abstraction: Metal (Apple's and Isomer's),
-                      OpenGL (ES), Direct3D
+shared/metal_renderer/ shared Metal pipelines and frame surfaces
 swift_map/            the OpenStreetMap renderer behind IsomerMapKit's `Map`
 examples/             the example applications: a Bazel module of their own,
                       consuming this one as an outside application does
@@ -2148,11 +2147,15 @@ carry down/move/up so the runtime can disambiguate taps from drag-scrolls
 and slider drags (taps fire on up within a 6 pt slop; sliders capture the
 pointer from down).
 
-*Text input* — `TextField` never fakes a keyboard: on focus the runtime
-calls `beginTextInput`, and the host overlays its native editor (a DOM
-`<input>` on web/Electron, an `EditText` + soft keyboard on Android, nothing
-on Apple). Edits stream back via `Runtime.textChanged(_:)`, Enter triggers
-`textSubmitted`, and focus loss ends the session from either side.
+*Text input* — When a drawn field gains focus, the runtime calls
+`beginTextInput` with secure, multiline and monospaced traits. Android,
+Windows and web hosts configure a native editor before assigning its value.
+Custom hosts that display an editor should implement this overload to mask
+secure fields. Its default forwards to the original three-argument method.
+Edits stream back via `Runtime.textChanged(_:)`. Return submits while the
+field is focused. Android Done and the SDL input host then end editing,
+while the browser and Win32 keep the caret. Moving focus alone never submits.
+An unfocused `TextEditor` draws a clipped preview from the top of its frame.
 
 *Image loading* — the runtime never touches the network: `Image("name")` /
 `AsyncImage(url:)` resolve to an opaque source string and each host loads +

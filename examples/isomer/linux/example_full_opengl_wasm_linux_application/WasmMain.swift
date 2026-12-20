@@ -2,7 +2,7 @@
 // (whose `@main` is the shared `ExampleApplication`), here the UI lives in an
 // `example_full.wasm` reactor: this binary loads those bytes and hands them to
 // `LinuxWasmApp`, which runs them on WasmKit and draws the decoded tree through
-// SwiftGPU. The reactor path is passed as the first argument (the
+// MetalRenderer. The reactor path is passed as the first argument (the
 // `run_linux_wasm.sh` wrapper resolves it from the runfiles tree).
 //
 // Hot reload: if `ISO_HOT_RELOAD_SERVER=http://host:port` is set, the initial
