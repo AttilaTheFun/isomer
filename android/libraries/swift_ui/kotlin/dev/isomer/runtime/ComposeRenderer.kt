@@ -4262,8 +4262,11 @@ internal fun SafeAreaScreen(content: UNode, body: @Composable () -> Unit) {
     val right = with(density) { sides.getRight(density, direction).toDp() }
     val top = takesEdge(content, true)
     val below = takesEdge(content, false)
+    // A root smaller than the screen sits in its middle, as SwiftUI centres
+    // a window's content (a VStack of a label and a button, say).
     Box(Modifier.fillMaxSize().background(pageGround()).absolutePadding(left = left, right = right)
-        .padding(top = if (top) 0.dp else status, bottom = if (below) 0.dp else bottom)) {
+        .padding(top = if (top) 0.dp else status, bottom = if (below) 0.dp else bottom),
+        contentAlignment = Alignment.Center) {
         CompositionLocalProvider(
             LocalSafeArea provides EdgeInsets(if (top) status else 0.dp, if (below) bottom else 0.dp),
             // The edges padded here are what a view ignoring the safe area
