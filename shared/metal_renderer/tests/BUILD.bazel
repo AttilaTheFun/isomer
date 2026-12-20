@@ -1,0 +1,20 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+exports_files(["RendererPixels.swift"], visibility = ["//metal/gles/tests/renderer:__pkg__", "//metal/d3d11:__pkg__"])
+
+swift_test(
+    name = "metal_backend_tests",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = ["//shared/metal_renderer:drawing"],
+    srcs = ["MetalBackendTests.swift", "//shared/metal_renderer:offscreen"],
+    # The xctest bundle resolves XCTest dylibs through the
+    # /var/db/xcode_select_link symlink, which not every machine has (and
+    # SIP strips DYLD_* under the bash test wrapper); point rpath at the
+    # standard Xcode install (see swift_map's tests for the history).
+    linkopts = [
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
+    ],
+)

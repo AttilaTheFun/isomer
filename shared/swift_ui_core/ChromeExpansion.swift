@@ -33,7 +33,7 @@ func expandDrawnChrome(_ node: RenderNode) {
                 )
                 continue
             default:
-                if let view = drawnChromeView(for: spec) {
+                if let view = drawnChromeView(for: spec, parent: node) {
                     node.children[index] = drawnSubtree(view, spec: spec, replacing: child)
                     // (Its layout kept from before is not its layout now.)
                     node.layoutMutations &+= 1
@@ -47,7 +47,7 @@ func expandDrawnChrome(_ node: RenderNode) {
 
 /// The drawn implementation of a semantic chrome spec, or nil for specs the
 /// host owns natively (maps via `drawHostView`, app-authored representables).
-private func drawnChromeView(for spec: HostViewSpec) -> (any View)? {
+private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode) -> (any View)? {
     let value = spec.value
     let onChange = spec.onChange
     switch spec.kind {
@@ -63,8 +63,19 @@ private func drawnChromeView(for spec: HostViewSpec) -> (any View)? {
                 .filter { $0.element == "1" }.map(\.offset))
         }
         let leading = split("leading"), trailing = split("trailingItems")
+        // The host may scroll a retained tree without another guest patch.
+        // The bar and its content are siblings in the navigation column.
+        let large = spec.params["large"] == "1"
+        let scroll = large ? parent.children.last.flatMap(firstVerticalScroll) : nil
+        let symbols = { (side: String) in
+            (spec.params[side + "Symbols"] ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        }
         return DrawnNavBar(
             title: spec.params["title"] ?? "",
+            inlineAlpha: large ? (Double(spec.params["inlineAlpha"] ?? "") ?? 1) : 1,
+            scrollPath: scroll.map { $0.identityPath ?? "" },
+            leadingSymbols: symbols("leading"),
+            trailingSymbols: symbols("trailing"),
             showsBack: spec.params["back"] == "1",
             leading: leading,
             trailing: trailing,
@@ -165,7 +176,7 @@ struct DrawnToggle {
 
 extension DrawnToggle: _InternalPrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        let trackColor: Color = on ? .green : Color(white: 0, opacity: 0.12)
+        let trackColor: Color = on ? .green : Color.dynamic(light: (0, 0, 0, 0.12), dark: (1, 1, 1, 0.20))
         let knobOffset: CGFloat = on ? 20 : 2
 
         let track = RenderNode(kind: .shape(.capsule, fill: trackColor, stroke: nil))

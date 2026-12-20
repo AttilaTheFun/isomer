@@ -37,7 +37,7 @@ int iso_window_create(double width, double height, const char* title);
 void iso_window_size(double* out_width, double* out_height);
 
 // Device-pixel drawable size and DPI scale (device px per logical point) —
-// the SwiftGPU surface's inputs (viewport sizing + scissor rects).
+// MetalRenderer surface's inputs (viewport sizing + scissor rects).
 void iso_window_size_px(double* out_width, double* out_height);
 double iso_window_scale(void);
 
@@ -51,13 +51,13 @@ int iso_pump_events(int timeout_ms);
 void iso_frame_wait(void);
 
 // --- Frame lifecycle ----------------------------------------------------
-// The runtime draws through SwiftGPU (Metal over OpenGL ES 3.1, its frame
+// The runtime draws through MetalRenderer (Metal over OpenGL ES 3.1, its frame
 // copied into the window as the tree is drawn); the host presents. iso_end_frame evicts stale text textures and swaps buffers.
 
 void iso_end_frame(void);
 
-// --- SwiftGPU rasterization ----------------------------------------------
-// The services half of the SwiftGPU renderer: rasterize a spec (JSON —
+// --- MetalRenderer rasterization ----------------------------------------------
+// The services half of the MetalRenderer: rasterize a spec (JSON —
 // {kind: "text"|"gradient"|"shadow"|"image", …}; see HostBridge.rasterize)
 // into [w u32 LE][h u32 LE][PREMULTIPLIED RGBA8…] at the window's DPI scale.
 // Returns a pointer valid until the next call (main thread only), or NULL

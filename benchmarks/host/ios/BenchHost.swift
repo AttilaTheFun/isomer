@@ -315,6 +315,7 @@ public final class BenchHost: NSObject {
         let layer = drawing(window.layer, depth: 0)
         if let layer, !(layer is CAMetalLayer) { FrameClock.wrapContents(of: type(of: layer)) }
         FrameClock.shared.drawsWithMetal = layer != nil
+        results["metalClock"] = [layer == nil ? 0 : 1]
         let how = layer.map { "\(type(of: $0))'s frames presented" } ?? "Core Animation commits"
         log.info("frames: \(how, privacy: .public)")
     }

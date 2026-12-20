@@ -2,7 +2,9 @@
 
 The native Windows build of the Isomer example app. Both cells run the
 same shared `examples/isomer/shared/example_application/ExampleApp.swift`, hosted in a Win32
-window and drawn on the GPU through **SwiftGPU → Direct3D 11 / Direct2D**. They
+window and drawn through **MetalRenderer → Isomer Metal → Direct3D 11**.
+DirectWrite and Direct2D rasterize content for texture upload. The device
+uses feature level 11_0 with WARP as the software fallback. Both cells
 differ only in how the SwiftUI is *delivered*:
 
 | Cell | Target | SwiftUI delivery |
@@ -17,7 +19,11 @@ Swift) and `//isomer/windows/tap_counter_native_windows_application`
 wasm loader with a tap-counter reactor path. All three self-drive under
 `ISO_BENCH=1` (see `DesktopBench`).
 
-DirectX is the only renderer on Windows (there is no `partial` GPU cell — the
+The compiled and wasm loops count only visible presentations in DesktopBench.
+When a frame is skipped, fails or is occluded, the host waits for input for
+up to eight milliseconds. Repeated submission errors log at counts 1, 2, 4, 8 and so on.
+
+MetalRenderer is the only renderer on Windows (there is no `partial` GPU cell — the
 partial adoption model doesn't apply to a self-drawing GPU renderer). See the
 main [README](../README.md#native-windows-target) for what the app itself does,
 and [docs/desktop_wasm_implementation_notes.md](../docs/desktop_wasm_implementation_notes.md)

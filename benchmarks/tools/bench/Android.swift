@@ -42,10 +42,12 @@ struct AndroidBench {
     /// the app's scenarios or `scenarios`), its results saved under `tag`.
     /// Started without waiting (a whole run takes minutes, longer than one
     /// adb call should), then its results file waited for.
-    func measure(runs: Int, warmups: Int, startups: Int, scenarios: [String]?, tag: String?) throws -> Measurement {
+    func measure(runs: Int, warmups: Int, startups: Int, scenarios: [String]?, tag: String?,
+                 keepFrames: Bool = false) throws -> Measurement {
         let file = "/sdcard/Android/media/dev.isomer.bench.harness/\(package)\(tag.map { ".\($0)" } ?? "").json"
         try adb.shell("rm -f \(file)")
         var extras = "-e package \(package) -e app \(subject.app.rawValue) -e runs \(runs) -e warmups \(warmups) -e startups \(startups)"
+        if keepFrames { extras += " -e frames true" }
         if let scenarios { extras += " -e scenarios \(scenarios.joined(separator: ","))" }
         if let tag { extras += " -e tag \(tag)" }
         try adb.shell("am instrument \(extras) -e class dev.isomer.bench.harness.BenchScenarios "
