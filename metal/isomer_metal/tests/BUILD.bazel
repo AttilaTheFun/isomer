@@ -1,3 +1,4 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 load("//tools/platforms:transition.bzl", "transition_binary")
@@ -49,8 +50,16 @@ sh_test(
 # writes reads back as written; a cut stream and an unknown opcode throw.
 swift_test(
     name = "command_reader_test",
-    srcs = ["CommandReaderTests.swift"],
-    deps = ["//metal/isomer_metal"],
+    package_name = "isomer",
+    srcs = [
+        "CommandReaderTests.swift",
+        "D3D11BindingTests.swift",
+        "//shared/metal_renderer:DrawingShaders.swift",
+    ],
+    deps = [
+        "//metal/d3d11:bindings",
+        "//metal/isomer_metal",
+    ],
 )
 
 # Compile the emitted source with the same Shader Model 5 compiler that
@@ -78,5 +87,36 @@ filegroup(
     srcs = [":compile_" + shader for shader in _RENDER_SHADERS],
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "renderer_pixels",
+    srcs = ["RendererPixels.cpp"],
+    deps = [
+        "//metal/d3d11/native:buffers",
+        "//metal/d3d11/native:executor",
+        "//metal/d3d11/native:shaders",
+    ],
+    linkopts = ["d3d11.lib", "user32.lib"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+# Pass matched vertex/fragment pairs, first bytecode and then source.
+_SHADER_FILES = [shader + extension for extension in [".cso", ".hlsl"] for shader in _RENDER_SHADERS]
+
+genrule(
+    name = "renderer_sm5_pixels",
+    srcs = _SHADER_FILES,
+    outs = ["renderer_sm5_pixels.ok"],
+    cmd_bat = (
+        'call "$(location :renderer_pixels)" ' +
+        " ".join(['"$(location :%s)"' % shader for shader in _SHADER_FILES]) +
+        ' && echo passed > "$@"'
+    ),
+    tags = ["manual", "no-remote"],
+    target_compatible_with = ["@platforms//os:windows"],
+    tools = [":renderer_pixels"],
     visibility = ["//visibility:public"],
 )

@@ -1,10 +1,10 @@
 // Remove ISOMER_DIRECT_METAL and the SwiftGPU adapter together when the
-// remaining hosts (including Android GLES 2 and Windows D3D11) migrate.
+// remaining Android hosts migrate, including the GLES 2 fallback.
 // Shared drawing walk. The host supplies the active pass and raster services.
 // The direct Metal binding uses native textures and an existing command encoder.
 #if ISOMER_DIRECT_METAL || canImport(SwiftGPU)
 #if ISOMER_DIRECT_METAL
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 private typealias RasterTexture = any MTLTexture
 private typealias DrawingPass = MetalDrawingPass
@@ -127,7 +127,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     #endif
 
     #if ISOMER_DIRECT_METAL
-    init(services: HostBridge, surface: MetalRenderSurface) {
+    package init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
@@ -148,6 +148,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         if surface.deviceGeneration != deviceGeneration {
             deviceGeneration = surface.deviceGeneration
             rasterCache = [:]
+            #if canImport(SwiftMap)
+            mapStates.removeAll()
+            #endif
         }
         frameWidth = width
         frameHeight = height
@@ -525,6 +528,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
         services.beginTextInput(text, in: rect, fontSize: fontSize)
     }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool) {
+        services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                                multiline: multiline, monospaced: monospaced)
+    }
     public func endTextInput() { services.endTextInput() }
     public func scheduleRender() { services.scheduleRender() }
     public func now() -> Double { services.now() }
@@ -804,6 +812,9 @@ private func jsonEscapedGPU(_ text: String) -> String {
         case "\\": out += "\\\\"
         case "\"": out += "\\\""
         case "\n": out += "\\n"
+        case "\r": out += "\\r"
+        case "\r\n": out += "\\r\\n"
+        case "\t": out += "\\t"
         default: out.append(character)
         }
     }
