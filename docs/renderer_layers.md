@@ -56,6 +56,11 @@ The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content and display scale. A device generation change invalidates textures from the old device.
 
+In the draw walk, [SymbolPaths.swift](../shared/swift_ui_core/SymbolPaths.swift)
+supplies a tinted antenna for fonts missing the radio symbol. It fits inside
+the measured glyph frame. Other names keep their text fallback. Component
+renderers still receive the symbol name and choose their own artwork.
+
 Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
 Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
 Windows uses Direct3D and Linux uses OpenGL ES.
