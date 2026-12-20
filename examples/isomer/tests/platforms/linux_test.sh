@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Linux Storybook (SDL2 and OpenGL, the SwiftGPU renderer) on each story,
+# The Linux Storybook (SDL2 and OpenGL, the MetalRenderer) on each story,
 # where it's built: under Xvfb with Mesa's software OpenGL (llvmpipe), as the
 # proof's Linux VM draws, or SDL's offscreen driver where there's no Xvfb.
 # One launch: the stories are switched through ISO_STORYBOOK_CONTROL (the

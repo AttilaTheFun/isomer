@@ -131,7 +131,8 @@ elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
     # build of Apple's tree renderer (apple/libraries/swift_ui_tree), which
     # nothing else here compiles.
     if has apple; then
-        apps+=(//isomer/apple/storybook_ios_application:storybook_ios_sim_application
+        apps+=(//isomer/apple/driver_probe_macos_application
+               //isomer/apple/storybook_ios_application:storybook_ios_sim_application
                //isomer/apple/storybook_isomer_ios_application
                //isomer/apple/storybook_macos_application:storybook_macos_application
                //isomer/headless/storybook_headless_application:storybook_headful_apple_runner
@@ -219,6 +220,16 @@ if [ $targets -eq 1 ]; then
     # into the execroot (a cycle, on a Mac, in the first release run of it).
     if has apple; then
         rm -f bazel-*
+        if [ $built -eq 0 ] && [[ $mode == pr || $mode == checks ]]; then
+            bazel test "${options[@]}" @isomer//tools/ci/apple_modules:tests &&
+                bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples \
+                    --experimental_convenience_symlinks=ignore "${options[@]}" || built=1
+            # This standalone Swift library has no app transition. On Linux
+            # the default target platform would exclude the Apple SDK.
+            bazel build --experimental_convenience_symlinks=ignore \
+                --platforms=@apple_support//platforms:macos_arm64 \
+                //isomer/apple/storybook_host:host_import_check || built=1
+        fi
         bazel build --nobuild --experimental_convenience_symlinks=ignore --features=swift.emit_symbol_graph \
             --@isomer//:swift_protobuf_in_app_configuration \
             //isomer/apple/storybook_macos_application:storybook_macos_application \
@@ -475,9 +486,17 @@ if has linux; then
     # here does), mixed mode on Linux (its thread on corelibs Foundation),
     # and the metal-cpp check (its C ABI, headers and C++, built here and
     # run by hand, as the Metal checks on OpenGL ES are).
-    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
+    bazel build //metal/gles2/tests:pixels //metal/gles/tests/renderer:pixels //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
         //metal/cpp/tests:gles_metal_cpp_check
     results+=($?)
+    # Exercise the private fallback and all six production shader entries
+    # on Mesa without a display. Cache population remains build-only.
+    if [ "$mode" != all ]; then
+        EGL_PLATFORM=surfaceless bazel run //metal/gles/tests/renderer:pixels
+        results+=($?)
+        EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
+        results+=($?)
+    fi
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
     # SwiftProtobuf flag on, which records the configuration it came from as
     # JSON: on every pull request, not only where Apple apps build. With a
@@ -491,7 +510,7 @@ if has linux; then
     # the Metal translator, and a program built out of band against a
     # wasm_sdk_bundle (the Playground SDK, the Swift SDK Foundation in it).
     run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/host_view_kinds:host_view_kinds_test \
-        //tests/hub:hub_test \
+        //tests/feature_import:feature_import_test //tests/hub:hub_test //tests/portable_macros:portable_macros_test //swift_ui_macros:tests \
         //foundation/tests:foundation_test //foundation/tests:internationalization_test \
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \

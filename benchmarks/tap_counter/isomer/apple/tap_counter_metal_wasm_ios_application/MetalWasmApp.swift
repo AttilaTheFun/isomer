@@ -7,10 +7,9 @@
 // host decodes it and MetalRenderer lays out + draws every pixel into an
 // MTKView pass.
 //
-// UIKit only — this module compiles the SwiftUI *reimplementation* core
-// (Runtime/Renderer/MetalRenderer), whose type names (View/Text/Color…)
-// would clash with the real SwiftUI if both were imported.
+// The UIKit host uses the portable SDK by its real name.
 
+package import IsomerSwiftUICore
 import Foundation
 import IsomerWasmHost
 import IsomerWasmKitRuntime
@@ -402,19 +401,11 @@ final class MetalWasmViewController: UIViewController {
     }
 
     private func findText(_ node: RenderNode, prefix: String) -> String? {
-        if case .text(let string) = node.kind, string.hasPrefix(prefix) { return string }
-        for child in node.children {
-            if let found = findText(child, prefix: prefix) { return found }
-        }
-        return nil
+        node.firstText(where: { $0.hasPrefix(prefix) })?.text
     }
 
     private func findFrame(_ node: RenderNode, text: String) -> CGRect? {
-        if case .text(let string) = node.kind, string == text { return node.frame }
-        for child in node.children {
-            if let found = findFrame(child, text: text) { return found }
-        }
-        return nil
+        node.firstText(where: { $0 == text })?.frame
     }
 
     private static func msSinceProcessStart() -> Double {

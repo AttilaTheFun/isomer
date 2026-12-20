@@ -1,5 +1,5 @@
 import Foundation
-import SwiftUI
+import IsomerSwiftUICore
 
 /// A picture of the app's window as it is on screen, a PNG: what an app
 /// attaches to a bug report. Isomer's own (Apple's SwiftUI has none): taken

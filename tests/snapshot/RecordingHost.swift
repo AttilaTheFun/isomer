@@ -6,6 +6,10 @@ import IsomerCore
 import IsomerSwiftUI
 
 final class RecordingHost: HostBridge {
+    var time = 0.0
+    func now() -> Double { time }
+    var onText: ((String, CGRect) -> Void)?
+    var onFill: ((CGRect, Double) -> Void)?
     private(set) var lines: [String] = []
 
     var output: String { lines.joined(separator: "\n") }
@@ -32,6 +36,7 @@ final class RecordingHost: HostBridge {
     func beginFrame(width: Double, height: Double) {}
 
     func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        onFill?(rect, cornerRadius)
         lines.append("fillRect \(r(rect)) r\(n(cornerRadius)) \(c(color))")
     }
 
@@ -47,8 +52,19 @@ final class RecordingHost: HostBridge {
         lines.append("shadow \(r(rect)) r\(n(cornerRadius)) blur\(n(radius)) d(\(n(x)),\(n(y))) \(c(color))")
     }
 
+    private(set) var textFrames: [String: CGRect] = [:]
+    private(set) var textTints: [String: String] = [:]
+    private(set) var strokes: [(points: [CGPoint], width: Double, tint: String, subpathCount: Int)] = []
+
+    func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        if let stroke { strokes.append((subpaths.flatMap { $0 }, lineWidth, c(stroke), subpaths.count)) }
+    }
+
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        textFrames[text] = rect
+        textTints[text] = c(color)
         lines.append("text \"\(text)\" \(r(rect)) s\(n(fontSize)) w\(weight) \(c(color))")
+        onText?(text, rect)
     }
 
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {

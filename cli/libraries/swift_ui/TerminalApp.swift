@@ -14,7 +14,7 @@
 #if !canImport(WASILibc)
 
 internal import IsomerSwiftUI
-internal import SwiftUI
+internal import IsomerSwiftUICore
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)

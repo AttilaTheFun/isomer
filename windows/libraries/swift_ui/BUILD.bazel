@@ -53,21 +53,35 @@ one_configuration(
     target_compatible_with = ["@platforms//os:windows"],
 )
 
-# The GPU renderer (MetalRenderer.swift, which draws everything through
-# swift_gpu's D3D11 backend): a module of its own over the SwiftUI above, which
-# the host plugs in. With a SwiftMap engine (the map engine flag:
-# //shared/BUILD.bazel), `Map` draws real tiles.
+# Win32 drawable binding shared with the standalone map example.
+swift_library(
+    name = "metal_window",
+    package_name = "isomer",
+    srcs = ["MetalWindow.swift"],
+    module_name = "IsomerMetalWindow",
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        "//metal/d3d11:backend",
+        "//metal/isomer_metal",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
+    ],
+)
+
+# The optional map engine supplies geometry for the same Metal pass.
 swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
-    srcs = ["//shared/renderers:MetalRenderer.swift"],
+    srcs = ["WindowRenderer.swift", "//shared/renderers:MetalRenderer.swift", "//shared/metal_renderer:scene"],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
         ":core",
         "//shared/isomer_swift_ui",
-        "//swift_gpu/windows:swift_gpu",
+        ":metal_window",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
         "//shared:map_engine_windows",
     ],
 )
@@ -90,12 +104,13 @@ swift_library(
         ":gpu_renderer",
         ":core",
         ":renderer",
+        "//metal/d3d11:backend",
+        "//metal/isomer_metal",
         # With --@isomer//drive:headful, the driver an app dials out with
         # (ISO_DRIVER); a no-op otherwise.
         "//drive:headful_driver",
         "//windows/libraries/image_io",
         "//shared/isomer_swift_ui",
-        "//swift_gpu/windows:swift_gpu",
         "//shared:map_engine_windows",
     ],
 )
@@ -123,14 +138,14 @@ exports_files([
 # What Isomer provides beyond Apple's SwiftUI API (see
 # //shared/swift_ui_extensions).
 swift_library(
-    name = "isomer",
+    name = "isomer_portable",
     package_name = "isomer",
     srcs = [
         "//shared/isomer:Bridge.swift",
         "//shared/isomer:Exports.swift",
         "//shared/swift_ui_extensions:srcs",
     ],
-    module_name = "Isomer",
+    module_name = "IsomerPortable",
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
         ":swift_ui",
@@ -139,19 +154,39 @@ swift_library(
     ],
 )
 
+# `Isomer` as an application imports it: the façade over IsomerPortable
+# (//shared/facades). Isomer's own modules import IsomerPortable.
+swift_library(
+    name = "isomer",
+    srcs = ["//shared/facades:Isomer"],
+    module_name = "Isomer",
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [":isomer_portable"],
+)
+
 # IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
 # (shared/isomer_map_kit), a module of its own that the Isomer module
 # doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
 swift_library(
-    name = "isomer_map_kit",
+    name = "isomer_portable_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
-    module_name = "IsomerMapKit",
+    module_name = "IsomerPortableMapKit",
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
-        ":isomer",
+        ":isomer_portable",
         ":swift_ui",
     ],
+)
+
+# `IsomerMapKit` as an application imports it: the façade over
+# IsomerPortableMapKit (//shared/facades).
+swift_library(
+    name = "isomer_map_kit",
+    srcs = ["//shared/facades:IsomerMapKit"],
+    module_name = "IsomerMapKit",
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [":isomer_portable_map_kit"],
 )
 
 # PhotosUI's SwiftUI photo picker, over this SwiftUI (//frameworks), as on

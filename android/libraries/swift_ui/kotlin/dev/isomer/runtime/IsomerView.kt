@@ -3,6 +3,7 @@ package dev.isomer.runtime
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -127,12 +128,8 @@ class IsomerView(context: Context) : FrameLayout(context) {
 
     private fun configureTextInput() {
         textInput.visibility = View.GONE
-        textInput.inputType = InputType.TYPE_CLASS_TEXT
-        textInput.imeOptions = EditorInfo.IME_ACTION_DONE
-        textInput.setSingleLine(true)
-        textInput.setPadding(dp(8), 0, dp(8), 0)
+        textInput.isSaveEnabled = false
         textInput.background = null
-        textInput.gravity = Gravity.CENTER_VERTICAL
         textInput.setTextColor(0xDD000000.toInt())
         textInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -158,7 +155,8 @@ class IsomerView(context: Context) : FrameLayout(context) {
     }
 
     private fun textInputBridge() = object : NativeBridge.TextInput {
-        override fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float) {
+        override fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float,
+                           secure: Boolean, multiline: Boolean, monospaced: Boolean) {
             post {
                 val density = NativeBridge.density
                 val params = LayoutParams((w * density).toInt(), (h * density).toInt())
@@ -167,6 +165,24 @@ class IsomerView(context: Context) : FrameLayout(context) {
                 textInput.layoutParams = params
                 textInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * density)
                 suppressWatcher = true
+                // Clear the previous value before changing the password transformation.
+                textInput.text.clear()
+                val editor = multiline && !secure
+                textInput.setSingleLine(!editor)
+                textInput.inputType = InputType.TYPE_CLASS_TEXT or when {
+                    secure -> InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    editor -> InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    else -> InputType.TYPE_TEXT_VARIATION_NORMAL
+                }
+                textInput.imeOptions = when {
+                    secure -> EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    editor -> EditorInfo.IME_ACTION_NONE
+                    else -> EditorInfo.IME_ACTION_DONE
+                }
+                textInput.typeface = if (monospaced) Typeface.MONOSPACE else Typeface.DEFAULT
+                textInput.gravity = Gravity.START or (if (editor) Gravity.TOP else Gravity.CENTER_VERTICAL)
+                val inset = if (editor) dp(8) else 0
+                textInput.setPadding(dp(8), inset, dp(8), inset)
                 textInput.setText(text)
                 textInput.setSelection(text.length)
                 suppressWatcher = false
@@ -180,6 +196,9 @@ class IsomerView(context: Context) : FrameLayout(context) {
             post {
                 imm().hideSoftInputFromWindow(textInput.windowToken, 0)
                 textInput.visibility = View.GONE
+                suppressWatcher = true
+                textInput.text.clear()
+                suppressWatcher = false
                 surface.requestFocus()
             }
         }

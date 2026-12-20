@@ -3,9 +3,13 @@
 // picker on Android), and the picked photos and videos come back as items
 // whose bytes are in files Foundation can read. Apple platforms use Apple's.
 
+#if canImport(IsomerCoreTransferable)
+import IsomerCoreTransferable
+#else
 import CoreTransferable
+#endif
 import Foundation
-import SwiftUI
+import IsomerSwiftUICore
 import UniformTypeIdentifiers
 
 /// Which photos a `.photosPicker` offers.

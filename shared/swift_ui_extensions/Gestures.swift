@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 extension View {
     /// A horizontal swipe gesture (row swipe-to-action). Reports the running and

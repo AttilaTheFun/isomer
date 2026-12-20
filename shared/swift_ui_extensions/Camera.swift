@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 extension View {
     /// A photo taken with the camera, as a file (nil when cancelled). Not a

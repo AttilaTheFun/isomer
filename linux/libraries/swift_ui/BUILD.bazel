@@ -125,7 +125,7 @@ swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
     srcs = ["WindowRenderer.swift", "//shared/renderers:MetalRenderer.swift", "//shared/metal_renderer:window"],
-    copts = ["-DISOMER_GPU_RENDERER_MODULE", "-DISOMER_DIRECT_METAL"],
+    copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
@@ -189,14 +189,14 @@ exports_files([
 # What Isomer provides beyond Apple's SwiftUI API (see
 # //shared/swift_ui_extensions).
 swift_library(
-    name = "isomer",
+    name = "isomer_portable",
     package_name = "isomer",
     srcs = [
         "//shared/isomer:Bridge.swift",
         "//shared/isomer:Exports.swift",
         "//shared/swift_ui_extensions:srcs",
     ],
-    module_name = "Isomer",
+    module_name = "IsomerPortable",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         ":swift_ui",
@@ -205,19 +205,39 @@ swift_library(
     ],
 )
 
+# `Isomer` as an application imports it: the façade over IsomerPortable
+# (//shared/facades). Isomer's own modules import IsomerPortable.
+swift_library(
+    name = "isomer",
+    srcs = ["//shared/facades:Isomer"],
+    module_name = "Isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":isomer_portable"],
+)
+
 # IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
 # (shared/isomer_map_kit), a module of its own that the Isomer module
 # doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
 swift_library(
-    name = "isomer_map_kit",
+    name = "isomer_portable_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
-    module_name = "IsomerMapKit",
+    module_name = "IsomerPortableMapKit",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        ":isomer",
+        ":isomer_portable",
         ":swift_ui",
     ],
+)
+
+# `IsomerMapKit` as an application imports it: the façade over
+# IsomerPortableMapKit (//shared/facades).
+swift_library(
+    name = "isomer_map_kit",
+    srcs = ["//shared/facades:IsomerMapKit"],
+    module_name = "IsomerMapKit",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":isomer_portable_map_kit"],
 )
 
 # PhotosUI's SwiftUI photo picker, over this SwiftUI (//frameworks), as on

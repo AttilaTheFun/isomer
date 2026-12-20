@@ -51,14 +51,14 @@ swift_library(
 )
 
 swift_library(
-    name = "isomer",
+    name = "isomer_portable",
     package_name = "isomer",
     srcs = [
         "//shared/isomer:Bridge.swift",
         "//shared/isomer:Exports.swift",
         "//shared/swift_ui_extensions:srcs",
     ],
-    module_name = "Isomer",
+    module_name = "IsomerPortable",
     deps = [
         ":swift_ui",
         "//swift_ffi/swift_ffi",
@@ -66,18 +66,36 @@ swift_library(
     ],
 )
 
+# `Isomer` as an application imports it: the façade over IsomerPortable
+# (//shared/facades). Isomer's own modules import IsomerPortable.
+swift_library(
+    name = "isomer",
+    srcs = ["//shared/facades:Isomer"],
+    module_name = "Isomer",
+    deps = [":isomer_portable"],
+)
+
 # IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
 # (shared/isomer_map_kit), a module of its own that the Isomer module
 # doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
 swift_library(
-    name = "isomer_map_kit",
+    name = "isomer_portable_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
-    module_name = "IsomerMapKit",
+    module_name = "IsomerPortableMapKit",
     deps = [
-        ":isomer",
+        ":isomer_portable",
         ":swift_ui",
     ],
+)
+
+# `IsomerMapKit` as an application imports it: the façade over
+# IsomerPortableMapKit (//shared/facades).
+swift_library(
+    name = "isomer_map_kit",
+    srcs = ["//shared/facades:IsomerMapKit"],
+    module_name = "IsomerMapKit",
+    deps = [":isomer_portable_map_kit"],
 )
 
 one_configuration(

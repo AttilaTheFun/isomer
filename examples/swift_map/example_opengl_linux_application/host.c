@@ -1,6 +1,6 @@
 // The SDL2 half of the native Linux SwiftMap example: window, core-3.3 GL
 // context, input events, buffer swap, and the attribution text raster the
-// OSM tile policy requires. Rendering happens in Swift through swift_gpu's
+// OSM tile policy requires. Rendering happens in Swift through Isomer Metal's
 // GL backend; this file only owns the surface (the same host/backend
 // division the Android GLSurfaceView uses).
 

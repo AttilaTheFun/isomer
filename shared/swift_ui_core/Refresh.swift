@@ -55,10 +55,10 @@ public struct ContentUnavailableView<Label: View, Description: View, Actions: Vi
     }
 }
 
-extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
+extension ContentUnavailableView where Label == _LabelType<Text, Image>, Description == Text?, Actions == EmptyView {
     public init<S: StringProtocol>(_ title: S, systemImage: String, description: Text? = nil) {
         let title = String(title)
-        self.label = SwiftUI.Label(title, systemImage: systemImage)
+        self.label = _LabelType(title, systemImage: systemImage)
         self.description = description
         self.actions = EmptyView()
     }

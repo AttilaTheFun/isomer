@@ -1,5 +1,4 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
-load("//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -9,41 +8,31 @@ filegroup(
     srcs = ["//shared/metal_renderer:MetalTreeSurface.swift"],
 )
 
-# GPUTreeView: the self-drawing MetalRenderer as a UIView
-# that draws a wasm feature's tree.proto patches — the iOS "GPU" renderer for
-# WasmView, next to the real-SwiftUI IsomerTreeView. Compiles the
-# reimplementation core, so importers must use a scoped import
-# (`import class IsomerGPUTreeView.GPUTreeView`) beside real SwiftUI.
+# The Apple host supplies the surface, editor and raster services. The
+# renderer uses the same portable core as the compiled feature and IsomerView.
 swift_library(
     name = "gpu_tree_view",
     package_name = "isomer",
     srcs = [
         "GPUTreeServicesHost.swift",
         "GPUTreeView.swift",
+        "TreeTextInput.swift",
         "//apple/libraries/gpu_tree_view:metal_surface",
-        "//shared/renderers:srcs",
-        "//shared/swift_ui_core:srcs",
+        "//shared/renderers:MetalRenderer.swift",
     ],
-    # The shared core spells its own types `SwiftUI.X` where a generic
-    # parameter shadows the name (`Button where Label == SwiftUI.Label<…>`),
-    # as Apple's interface does; this module is that SwiftUI under another name.
-    # A core beside Apple's SwiftUI, which never owns a process: App.main
-    # hands it to no host (shared/swift_ui_core/App.swift).
     copts = [
-        "-DISOMER_DIRECT_METAL",
-        "-module-alias",
-        "SwiftUI=IsomerGPUTreeView",
-        "-DISOMER_EMBEDDED_CORE",
+        "-DISOMER_GPU_RENDERER_MODULE",
     ],
     module_name = "IsomerGPUTreeView",
     target_compatible_with = select({
         "@platforms//os:ios": [],
+        "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        "//apple/libraries/compiled_swift_ui:no_process_host",
         "//shared/metal_renderer:drawing",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
-        "//frameworks:for_core",
+        "//apple/libraries/compiled_swift_ui:swift_ui",
     ],
-    plugins = SWIFT_UI_MACROS_PLUGINS,
 )

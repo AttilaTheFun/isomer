@@ -1,4 +1,4 @@
-public import SwiftUI
+public import IsomerSwiftUICore
 
 // Only the empty-content overloads are available until annotation content
 // can be lowered to the tile engine's overlay records.
@@ -59,7 +59,7 @@ public struct MapContentView<SelectionValue: Hashable, Content: MapContent>: Vie
 
 @MainActor @preconcurrency
 public struct Map<Content: View>: View {
-    @State private var localPosition: MapCameraPosition
+    @_PlainState private var localPosition: MapCameraPosition
     private let externalPosition: Binding<MapCameraPosition>?
     private let bounds: MapCameraBounds?
     private let modes: MapInteractionModes

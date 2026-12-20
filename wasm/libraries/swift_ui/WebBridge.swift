@@ -6,7 +6,7 @@
 // replaces the hand-written `@_extern(wasm, …)` imports, `@_cdecl` exports,
 // and staging-buffer plumbing that previously carried the same surface.
 
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerSwiftUI
 package import IsomerFFI
 internal import IsomerNetworkHost
@@ -40,7 +40,8 @@ package protocol WebHost {
     // WebGPU backend); the host only supplies the services below. The old
     // host-canvas drawing methods were removed with HostDrawnRenderer.
     func syncHostViews(viewsJSON: String)
-    func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double)
+    func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool)
     func endTextInput()
     func scheduleRender()
     func setColorScheme(dark: Bool)

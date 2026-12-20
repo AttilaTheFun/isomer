@@ -3,7 +3,7 @@
 // Values copy at the boundary — strings both ways, structs field-wise — so
 // there is no staging-buffer plumbing here.
 
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerSwiftUI
 
 struct WasmHostBridge: HostBridge {
@@ -36,9 +36,14 @@ struct WasmHostBridge: HostBridge {
     }
 
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: false, multiline: false, monospaced: false)
+    }
+
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool) {
         host.beginTextInput(
             text: text, x: rect.minX, y: rect.minY, width: rect.width, height: rect.height,
-            fontSize: fontSize)
+            fontSize: fontSize, secure: secure, multiline: multiline, monospaced: monospaced)
     }
 
     func endTextInput() {

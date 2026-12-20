@@ -49,22 +49,20 @@ one_configuration(
     target_compatible_with = ["@platforms//os:android"],
 )
 
-# The GPU renderer (MetalRenderer.swift, which draws everything through
-# swift_gpu's Metal device over Isomer's Metal on OpenGL ES 3.1, or its
-# OpenGL ES 2 device where there is no 3.1): a module of its own over the SwiftUI above, which
-# the host plugs in. With a SwiftMap engine (the map engine flag:
-# //shared/BUILD.bazel), `Map` draws real tiles.
+# MetalRenderer draws via GLES 3.1 or the private GLES 2 fallback.
+# The optional SwiftMap engine supplies geometry and tile requests.
 swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
-    srcs = ["//shared/renderers:MetalRenderer.swift"],
+    srcs = ["//shared/renderers:MetalRenderer.swift", "//shared/metal_renderer:scene"],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"] + LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:android"],
     deps = [
         ":core",
         "//shared/isomer_swift_ui",
-        "//swift_gpu/gles:swift_gpu",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
         "//shared:map_engine_android",
     ],
 )
@@ -100,7 +98,10 @@ swift_library(
         "//shared/isomer_location_host",
         "//shared/isomer_network_host",
         "//swift_ffi/swift_ffi",
-        "//swift_gpu/gles:swift_gpu",
+        "//metal/metal",
+        "//metal/isomer_metal",
+        "//metal/gles2:renderer_backend",
+        "//shared/metal_renderer:drawing",
         # The one Metal backend on the context (GLESContextBackend), and
         # its registry of views' windows.
         "//metal/gles",
@@ -152,7 +153,7 @@ swift_library_group(
 # What Isomer provides beyond Apple's SwiftUI API (see
 # //shared/swift_ui_extensions).
 swift_library(
-    name = "isomer",
+    name = "isomer_portable",
     package_name = "isomer",
     srcs = [
         "//shared/isomer:Bridge.swift",
@@ -160,7 +161,7 @@ swift_library(
         "//shared/swift_ui_extensions:srcs",
     ],
     copts = LIBRARY_EVOLUTION_COPTS,
-    module_name = "Isomer",
+    module_name = "IsomerPortable",
     target_compatible_with = ["@platforms//os:android"],
     deps = [
         ":swift_ui",
@@ -171,20 +172,42 @@ swift_library(
     ],
 )
 
+# `Isomer` as an application imports it: the façade over IsomerPortable
+# (//shared/facades). Isomer's own modules import IsomerPortable.
+swift_library(
+    name = "isomer",
+    srcs = ["//shared/facades:Isomer"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "Isomer",
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [":isomer_portable"],
+)
+
 # IsomerMapKit over this SwiftUI and Isomer module: Isomer's map view
 # (shared/isomer_map_kit), a module of its own that the Isomer module
 # doesn't re-export (@isomer//:isomer_map_kit; `import IsomerMapKit`).
 swift_library(
-    name = "isomer_map_kit",
+    name = "isomer_portable_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
     copts = LIBRARY_EVOLUTION_COPTS,
-    module_name = "IsomerMapKit",
+    module_name = "IsomerPortableMapKit",
     target_compatible_with = ["@platforms//os:android"],
     deps = [
-        ":isomer",
+        ":isomer_portable",
         ":swift_ui",
     ],
+)
+
+# `IsomerMapKit` as an application imports it: the façade over
+# IsomerPortableMapKit (//shared/facades).
+swift_library(
+    name = "isomer_map_kit",
+    srcs = ["//shared/facades:IsomerMapKit"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMapKit",
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [":isomer_portable_map_kit"],
 )
 
 # The reusable Android runtime host (dev.isomer.runtime): the JNI host
@@ -258,7 +281,7 @@ filegroup(
     ],
 )
 
-# Just the pure host services (image cache, scale, text measurement, SwiftGPU
+# Just the pure host services (image cache, scale, text measurement, MetalRenderer
 # rasterization), for a Compose-free app to compile next to
 # //android/libraries/wasm_view:engine_kotlin. (The wasm+GPU cell that did,
 # over WAMR's GLES shim, went with WAMR in 0.38.)
@@ -268,7 +291,7 @@ filegroup(
 )
 
 # The native compiled-Swift runtime glue: the SwiftUIBridge forwarders
-# (NativeBridge), the GL/SwiftGPU surface + renderer, the runtime lifecycle, and
+# (NativeBridge), the GL/MetalRenderer surface + renderer, the runtime lifecycle, and
 # the Level-3 embed surfaces. Depends on the interpreter + the generated
 # SwiftUIBridge bindings.
 filegroup(

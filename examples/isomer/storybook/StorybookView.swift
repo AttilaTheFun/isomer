@@ -12,6 +12,7 @@
 // through every page without a launch each.
 
 import Foundation
+import Isomer
 import SwiftUI
 #if canImport(Darwin)
 import Darwin
@@ -36,10 +37,21 @@ func launchEnvironment(_ name: String) -> String? {
 /// The Storybook: every story, by area.
 public struct StorybookView: View {
     @State private var selection: String?
+    @State private var settingsPresented = false
+    @State private var rendererChoice: String? = nil
+    private let component: String?
+    private let active: String?
+    private let saved: String?
+    private let saveRenderer: ((String) -> Void)?
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    public init() {
+    public init(componentRenderer: String? = nil, activeRenderer: String? = nil,
+                next: String? = nil, save: ((String) -> Void)? = nil) {
+        component = componentRenderer ?? launchEnvironment("ISOMER_COMPONENT_RENDERER")
+        active = activeRenderer ?? launchEnvironment("ISOMER_RENDERER_ACTIVE")
+        saved = next ?? launchEnvironment("ISOMER_RENDERER_NEXT")
+        saveRenderer = save
         if let id = launchEnvironment("ISO_STORYBOOK_STORY"), StoryCatalog.story(id) != nil {
             _selection = State(initialValue: id)
             _compactColumn = State(initialValue: .detail)
@@ -62,6 +74,16 @@ public struct StorybookView: View {
                 }
             }
             .navigationTitle("Storybook")
+            .toolbar {
+                if component != nil {
+                    ToolbarItem(placement: .navigation) {
+                        Button { settingsPresented = true } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
+                        .accessibilityIdentifier("storybook-settings")
+                    }
+                }
+            }
         } detail: {
             // The page has its own stack: a story may push a screen.
             NavigationStack {
@@ -77,6 +99,30 @@ public struct StorybookView: View {
                 }
             }
             .id(selection)
+        }
+        // Only a user change writes the preference. A launch override can
+        // select a different renderer without becoming the new default.
+        .platformCommand("nextRenderer", rendererChoice ?? "")
+        .sheet(isPresented: $settingsPresented) {
+            if let component, let active {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Settings").font(.title)
+                    Text("Running with \(active)")
+                    Picker("Renderer on next launch", selection: Binding(
+                        get: { rendererChoice ?? (saved == "MetalRenderer" || saved == "metal" ? "metal" : "component") },
+                        set: { rendererChoice = $0; saveRenderer?($0) }
+                    )) {
+                        Text(component).tag("component")
+                        Text("MetalRenderer").tag("metal")
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("storybook-renderer")
+                    Text("Reload the page or quit and reopen the app to apply your choice.")
+                        .foregroundColor(.secondary)
+                    Button("Done") { settingsPresented = false }
+                }
+                .padding()
+            }
         }
         .onAppear { openFirstStoryIfWide() }
         .onChange(of: sizeClass) { openFirstStoryIfWide() }

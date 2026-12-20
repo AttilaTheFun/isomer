@@ -260,6 +260,8 @@ struct IOSBench {
         let log = console.contains("BENCH ") ? console
             : try run(["xcrun", "xcresulttool", "get", "log", "--type", "action", "--path", path])
         measurement.startupMs = Self.benchValues(log, "startup")
+        let viewport = Self.benchValues(log, "viewport.\(subject.bundleID)")
+        if !viewport.isEmpty { measurement.counterViewport = viewport }
         for interaction in Interaction.allCases {
             let latency = Self.benchValues(log, "\(interaction.key).latency")
             let work = Self.benchValues(log, "\(interaction.key).work")

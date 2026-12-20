@@ -8,6 +8,11 @@
 import Foundation
 import IsomerCore
 
+private final class SheetRenderer: TreeRenderer {
+    let semanticNavigation = false
+    func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+}
+
 private var failures = 0
 
 @MainActor
@@ -28,8 +33,101 @@ private func check(_ name: String, _ actual: String, _ expected: String) {
     }
 }
 
+private final class RetainedChromeRenderer: TreeRenderer {
+    let semanticNavigation = false
+    var tree: RenderNode?
+    func render(tree: RenderNode) { self.tree = tree }
+}
+
 @main
 struct SnapshotRunner {
+    @MainActor
+    static func checkSheetTaps() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var frames: [String: CGRect] = [:]
+            var panelFrame: CGRect?
+            host.onFill = { rect, radius in
+                if radius == 20 && rect.width >= (panelFrame?.width ?? 0) { panelFrame = rect }
+            }
+            host.onText = { frames[$0] = $1 }
+            Renderer.bind(SheetRenderer())
+            var showing = true
+            var choice = "metal"
+            runtime.installRootView {
+                Text("Behind").sheet(isPresented: Binding(get: { showing }, set: { showing = $0 })) {
+                    NavigationStack {
+                        Form {
+                            Section {
+                                Picker("Next launch", selection: Binding(get: { choice }, set: { choice = $0 })) {
+                                    Text("DOM").tag("component")
+                                    Text("MetalRenderer").tag("metal")
+                                }.pickerStyle(.segmented)
+                            } header: { Text("Renderer") }
+                            Section {
+                                Text("Static label")
+                                Text("Scroll marker")
+                                Text("End").frame(height: 1000)
+                            }
+                        }.navigationTitle("Settings")
+                    }
+                }
+            }
+            runtime.start(host: host, width: 1000, height: 800)
+            host.time = 1
+            runtime.renderFrame()
+            guard let title = frames["Settings"], let segment = frames["DOM"],
+                  let panel = panelFrame, panel.contains(segment) else {
+                failures += 1
+                print("FAIL sheet content missing: \(host.output)")
+                return
+            }
+            @MainActor func tap(_ x: Double, _ y: Double) {
+                for kind in [0, 1] { runtime.pointerEvent(kind: kind, x: x, y: y) }
+            }
+            tap(Double(title.midX), Double(title.midY))
+            if !showing { failures += 1; print("FAIL sheet title dismissed the sheet") }
+            tap(Double(panel.minX) + 5, Double(segment.midY))
+            if !showing || choice != "metal" {
+                failures += 1
+                print("FAIL sheet padding dismissed the sheet or changed the selection")
+            }
+            tap(Double(segment.midX), Double(segment.midY))
+            runtime.renderFrame()
+            if !showing || choice != "component" {
+                failures += 1
+                print("FAIL sheet segment did not select and stay open: \(choice), \(showing)")
+            }
+            // A pending panel tap must yield to the Form's scroll gesture.
+            if let label = frames["Static label"], let marker = frames["Scroll marker"] {
+                frames.removeAll()
+                let x = Double(label.midX)
+                let y = Double(label.midY)
+                runtime.pointerEvent(kind: 0, x: x, y: y)
+                runtime.pointerEvent(kind: 2, x: x, y: y - 40)
+                runtime.pointerEvent(kind: 1, x: x, y: y - 40)
+                runtime.renderFrame()
+                if !showing || choice != "component" || (frames["Scroll marker"]?.midY ?? marker.midY) >= marker.midY {
+                    failures += 1
+                    print("FAIL sheet drag from a static label did not scroll independently")
+                }
+            } else {
+                failures += 1
+                print("FAIL missing sheet scroll fixture")
+            }
+            let views = runtime.layoutPresentations().flatMap { laidOutViews($0) }
+            if views.contains(where: {
+                $0.kind == "button" && $0.label.contains("Settings") && $0.label.contains("DOM")
+            }) {
+                failures += 1
+                print("FAIL sheet panel exposed as a button")
+            }
+            tap(10, 10)
+            if showing { failures += 1; print("FAIL outside tap did not dismiss the sheet") }
+        }
+    }
+
     static func main() {
         check("textStack", snapshot(VStack(spacing: 8) {
             Text("Hello")
@@ -42,22 +140,215 @@ struct SnapshotRunner {
         check("shapeInFrame", snapshot(
             Circle().fill(Color.red).frame(width: 40, height: 40), 100, 100), GOLDEN_shapeInFrame)
 
+        check("fadedMaterial", snapshot(
+            Capsule().fill(.thinMaterial).opacity(0.5), 100, 44),
+            "fillRect (0,0,100,44) r22 #ffffff5c")
+
+        check("linearGradient", snapshot(
+            Capsule().fill(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing)),
+            100, 44), "gradient (0,0,100,44) r22")
+
         check("hstackSpacer", snapshot(HStack {
             Text("A")
             Spacer()
             Text("B")
         }, 200, 44), GOLDEN_hstackSpacer)
 
+        checkSymbolDrawing()
+        checkNavigationChrome()
+        checkNarrowSymbolRow()
         checkLongTokenDoesntStretchColumn()
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
+        checkEditorLayout()
+        checkSheetTaps()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")
             exit(1)
         }
         print("OK: all snapshot checks passed")
+    }
+
+    // Scroll the same retained tree, as a GPU host does between patches.
+    @MainActor
+    static func checkNavigationChrome() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let renderer = RetainedChromeRenderer()
+            Renderer.bind(renderer)
+            let host = RecordingHost()
+            var taps = 0
+            runtime.installRootView {
+                NavigationStack {
+                    ScrollView { Color.blue.frame(height: 800) }
+                        .navigationTitle("Catalog")
+                        .toolbar {
+                            ToolbarItem(placement: .navigation) {
+                                Button { taps += 1 } label: { Label("Settings", systemImage: "gearshape") }
+                            }
+                        }
+                }
+            }
+            runtime.start(host: host, width: 320, height: 400)
+            guard let tree = renderer.tree else {
+                failures += 1
+                print("FAIL no navigation tree")
+                return
+            }
+            @MainActor func frame() -> Int {
+                let start = host.lines.count
+                runtime.drawTree(root: tree)
+                let title = host.lines.dropFirst(start).first {
+                    $0.hasPrefix("text \"Catalog\"") && $0.contains(" s17 ")
+                }
+                return title.flatMap { Int($0.suffix(2), radix: 16) } ?? -1
+            }
+            let rest = frame()
+            runtime.wheelEvent(x: 150, y: 180, deltaX: 0, deltaY: 24)
+            let half = frame()
+            runtime.wheelEvent(x: 150, y: 180, deltaX: 0, deltaY: 24)
+            let full = frame()
+            runtime.wheelEvent(x: 150, y: 180, deltaX: 0, deltaY: -48)
+            let back = frame()
+            guard rest == 0, half > 0, full > half, back == 0,
+                  host.strokes.count == 4, let gear = host.strokes.first,
+                  abs(gear.width * 10 - 20) < 0.001,
+                  host.strokes.allSatisfy({ $0.points == gear.points && $0.tint == gear.tint }),
+                  let left = gear.points.map({ $0.x }).min(), let right = gear.points.map({ $0.x }).max(),
+                  let top = gear.points.map({ $0.y }).min(), let bottom = gear.points.map({ $0.y }).max() else {
+                failures += 1
+                print("FAIL inline title alpha or gear changed during scroll: \(rest), \(half), \(full), \(back)\n\(host.output)")
+                return
+            }
+            for kind in [0, 1] {
+                runtime.pointerEvent(kind: kind, x: Double(left + right) / 2, y: Double(top + bottom) / 2)
+            }
+            if taps != 1 {
+                failures += 1
+                print("FAIL gear did not route exactly one toolbar tap")
+            }
+        }
+    }
+
+    @MainActor
+    static func checkSymbolDrawing() {
+        func row(_ icon: some View) -> RecordingHost {
+            let host = RecordingHost()
+            renderViewOnce(HStack(spacing: 4) {
+                Image(systemName: "plus")
+                icon.foregroundColor(.red)
+                Text("Bluetooth")
+            }, width: 240, height: 60, host: host)
+            return host
+        }
+        let glyph = "\u{1F4E1}"
+        let reference = row(Text(glyph))
+        // The project icon must draw as separate dashes, never the
+        // replacement character used for an unknown symbol.
+        let project = row(Image(systemName: "app.dashed").font(.system(size: 17)))
+        if project.textFrames["\u{FFFD}"] != nil || project.strokes.count != 1 ||
+            project.strokes.first?.subpathCount != 12 {
+            failures += 1
+            print("FAIL dashed project icon")
+        }
+        // Native SwiftUI gearshape frames at 1×. The bar item above pins
+        // the 17 pt medium case exactly. Allow one point at other sizes.
+        let gears: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
+            (13, .small, 13, 13), (13, .medium, 16, 16), (13, .large, 20, 20),
+            (17, .small, 17, 17), (17, .medium, 20, 20), (17, .large, 27, 27),
+            (24, .small, 24, 24), (24, .medium, 30, 30), (24, .large, 39, 38),
+        ]
+        for (size, scale, width, height) in gears {
+            let actual = row(Image(systemName: "gearshape").font(.system(size: size)).imageScale(scale))
+            // The path's stroke is one tenth of the shorter dimension.
+            guard let plus = actual.textFrames["+"], let label = actual.textFrames["Bluetooth"],
+                  let stroke = actual.strokes.first, actual.strokes.count == 1,
+                  abs(label.minX - plus.maxX - 8 - width) < 1.001,
+                  abs(CGFloat(stroke.width) * 10 - height) < 1.001 else {
+                failures += 1
+                print("FAIL gear frame at \(size) pt, \(scale)")
+                continue
+            }
+        }
+        // macOS SwiftUI at 1×, in points. The plus still uses text metrics.
+        let cases: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
+            (13, .small, 13, 12), (13, .medium, 16, 14), (13, .large, 19, 18),
+            (17, .small, 17, 15), (17, .medium, 20, 18), (17, .large, 27, 24),
+            (24, .small, 24, 22), (24, .medium, 29, 26), (24, .large, 38, 34),
+        ]
+        for (size, scale, width, height) in cases {
+            let actual = row(Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: size)).imageScale(scale))
+            guard reference.strokes.isEmpty, actual.textFrames[glyph] == nil,
+                  let plus = actual.textFrames["+"], let label = actual.textFrames["Bluetooth"],
+                  label.height == reference.textFrames["Bluetooth"]?.height,
+                  actual.strokes.count == 1, let stroke = actual.strokes.first,
+                  stroke.tint == reference.textTints[glyph], stroke.width > 0 else {
+                failures += 1
+                print("FAIL antenna: expected one tinted path, unchanged text height and fallback plus")
+                continue
+            }
+            // Subtract the two four-point gaps. The centred path fills the
+            // shorter dimension of the image, including the round caps.
+            let advance = label.minX - plus.maxX - 8
+            let xs = stroke.points.map { $0.x }, ys = stroke.points.map { $0.y }
+            guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
+                  abs(advance - width) < 1.001, abs(advance - advance.rounded()) < 0.001,
+                  abs(bottom - top + CGFloat(stroke.width) - height) < 1.001,
+                  abs((right - left) - (bottom - top)) < 0.001,
+                  abs(left + right - plus.maxX - label.minX) < 0.001,
+                  abs(top + bottom - 2 * label.midY) < 0.001 else {
+                failures += 1
+                print("FAIL antenna frame at \(size) pt, \(scale), advance \(advance)")
+                continue
+            }
+        }
+    }
+
+    // A tight Grid asks for each column's minimum width. The antenna
+    // needs its full 20 pt advance even when the adjacent word overflows.
+    @MainActor
+    static func checkNarrowSymbolRow() {
+        let host = RecordingHost()
+        renderViewOnce(Grid(horizontalSpacing: 4) {
+            GridRow {
+                Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 17))
+                Text("Bluetooth").font(.system(size: 17))
+            }
+        }, width: 80, height: 60, host: host)
+        guard let label = host.textFrames["Bluetooth"], let stroke = host.strokes.first,
+              let left = stroke.points.map({ $0.x }).min(), let right = stroke.points.map({ $0.x }).max(),
+              abs(label.minX - (left + right) / 2 - 14) < 0.001 else {
+            failures += 1
+            print("FAIL narrow grid: expected half the antenna advance plus four points before Bluetooth")
+            return
+        }
+    }
+
+    @MainActor
+    static func checkEditorLayout() {
+        let host = RecordingHost()
+        renderViewOnce(VStack(spacing: 4) {
+            Color.blue.frame(height: 20)
+            TextEditor(text: .constant("Notes"))
+        }, width: 200, height: 160, host: host)
+        let lines = host.lines
+        guard lines.contains(where: { $0.hasPrefix("fillRect (0,24,200,136) r6 ") }),
+              let clip = lines.firstIndex(of: "pushClip (8,31,184,122) r0"),
+              clip + 2 < lines.count,
+              lines[clip + 1].hasPrefix("text \"Notes\" (8,31,184,22.1) "),
+              lines[clip + 2] == "popClip" else {
+            failures += 1
+            print("FAIL editor should fill the remaining height and clip a top-aligned preview\n\(host.output)")
+            return
+        }
+        let field = snapshot(TextField("Field", text: .constant("")), 200, 160)
+        if !field.split(separator: "\n").contains(where: { $0.hasPrefix("fillRect ") && $0.contains(",200,36.1) r6 ") }) {
+            failures += 1
+            print("FAIL single-line field changed height\n\(field)")
+        }
     }
 
     // `.fixedSize()` lays text out at its ideal width even where less is

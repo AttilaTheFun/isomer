@@ -9,7 +9,7 @@
 import Foundation
 import ImageIO
 package import IsomerSwiftUI
-internal import SwiftUI
+internal import IsomerSwiftUICore
 
 package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, Int32) -> Void) {
     var copy = string
@@ -184,7 +184,7 @@ func linuxTextChanged(_ utf8: UnsafePointer<CChar>?, _ len: Int32) {
 }
 
 func linuxTextSubmit() {
-    Runtime.shared.textSubmitted()
+    Runtime.shared.textSubmitted(endEditing: true)
 }
 
 // MARK: - Native control change callback
