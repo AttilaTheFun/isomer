@@ -47,7 +47,17 @@ final class RecordingHost: HostBridge {
         lines.append("shadow \(r(rect)) r\(n(cornerRadius)) blur\(n(radius)) d(\(n(x)),\(n(y))) \(c(color))")
     }
 
+    private(set) var textFrames: [String: CGRect] = [:]
+    private(set) var textTints: [String: String] = [:]
+    private(set) var strokes: [(points: [CGPoint], width: Double, tint: String)] = []
+
+    func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        if let stroke { strokes.append((subpaths.flatMap { $0 }, lineWidth, c(stroke))) }
+    }
+
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        textFrames[text] = rect
+        textTints[text] = c(color)
         lines.append("text \"\(text)\" \(r(rect)) s\(n(fontSize)) w\(weight) \(c(color))")
     }
 
