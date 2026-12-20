@@ -71,6 +71,12 @@ extension _PresentationModifier: _InternalPrimitiveView {
             if case .sheet = style { contentCtx.env.inSheet = true }
             // What is presented from a row is not in it.
             contentCtx.env.formRow = false
+            // A presented stack starts at its own root. The compact split's
+            // Back action belongs to the column underneath the presentation.
+            let runtime = Runtime.shared
+            let columnBack = runtime.compactSplitBack
+            runtime.compactSplitBack = nil
+            defer { runtime.compactSplitBack = columnBack }
             // This layer's slot comes BEFORE anything the content presents
             // (an alert inside a cover is registered while the content
             // builds, and must draw above the cover, not under it).
@@ -584,6 +590,9 @@ func buildPresentationNode(
         let corner: CGFloat = 20
         let panel = RenderNode.box(child: presentation.content)
         panel.padding = EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20)
+        // Register the panel above the scrim and below its controls. Taps on
+        // labels and padding stay inside the sheet instead of dismissing it.
+        panel.blocksBackgroundTaps = true
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = corner
         panel.expandsWidth = true

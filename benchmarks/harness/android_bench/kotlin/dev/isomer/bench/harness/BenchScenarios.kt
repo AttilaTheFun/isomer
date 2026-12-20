@@ -17,6 +17,10 @@
 
 package dev.isomer.bench.harness
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Point
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -99,12 +103,78 @@ class BenchScenarios {
 
     private fun taps() {
         launch()
-        val button = findLabeled("Tap me")
-        val x = button.visibleCenter.x
-        val y = button.visibleCenter.y
+        val compare = pkg == "dev.isomer.bench.tapcounter.isomer" ||
+            pkg == "dev.isomer.bench.tapcounter.metalrenderer"
+        val center = if (compare) {
+            val layers = appLayers()
+            check(layers.isNotEmpty()) { "No active layer for $pkg" }
+            val surface = layers.any { "SurfaceView" in it }
+            check(surface == pkg.endsWith(".metalrenderer")) { "Unexpected renderer layers: $layers" }
+            results.put("renderer", if (surface) "MetalRenderer" else "Jetpack Compose")
+            results.put("layers", JSONArray(layers))
+            results.put("os", android.os.Build.FINGERPRINT)
+            results.put("fontScale", instrumentation.targetContext.resources.configuration.fontScale)
+            results.put("density", shell("wm density").trim())
+            results.put("locale", instrumentation.targetContext.resources.configuration.locales.toLanguageTags())
+            counterCapture(0)
+        } else findLabeled("Tap me").visibleCenter
         val tap = Recorder("tap")
-        repeat(warmups + runs) { tap.measure { device.click(x, y) } }
+        repeat(warmups + runs) { tap.measure { device.click(center.x, center.y) } }
         tap.save()
+        if (compare) counterCapture(warmups + runs)
+    }
+
+    // The two layouts can place the button differently. The drawn button has
+    // no Android accessibility node. Capture only outside the timing windows.
+    private fun counterCapture(count: Int): Point {
+        val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val image = try {
+            checkNotNull(screenshot.copy(Bitmap.Config.ARGB_8888, true))
+        } finally {
+            screenshot.recycle()
+        }
+        try {
+            // Remove the changing clock and notifications without shifting
+            // any coordinates. Leave the app pixels and system settings alone.
+            val resources = instrumentation.targetContext.resources
+            val statusBar = resources.getIdentifier("status_bar_height", "dimen", "android")
+            val mask = if (statusBar != 0) resources.getDimensionPixelSize(statusBar) else 0
+            val rows = if (mask > 0) mask else (32 * resources.displayMetrics.density).toInt()
+            check(rows in 1 until image.height) { "Unexpected status bar height: $rows" }
+            val row = IntArray(image.width) { Color.BLACK }
+            for (y in 0 until rows) image.setPixels(row, 0, image.width, 0, y, image.width, 1)
+            results.put("maskedTopPx", rows)
+            val stem = if (tag == null) pkg else "$pkg.$tag"
+            File(folder(), "$stem.count-$count.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            results.put("width", image.width).put("height", image.height)
+            // The only indigo region in this fixture is the button (#5957D6).
+            // Changing the theme or button tint requires updating this matcher.
+            // Skip system bars, and allow small differences in color conversion.
+            val box = Rect()
+            for (y in maxOf(rows, image.height / 10) until image.height * 9 / 10 step 2) {
+                image.getPixels(row, 0, image.width, 0, y, image.width, 1)
+                for (x in row.indices step 2) {
+                    val c = row[x]
+                    if (Color.red(c) in 77..101 && Color.green(c) in 75..99 && Color.blue(c) in 202..226) {
+                        box.union(x, y, x + 1, y + 1)
+                    }
+                }
+            }
+            check(box.width() >= 40 && box.height() >= 16 && box.width() > box.height()) {
+                "Missing counter button in $pkg: $box"
+            }
+            if (count == 0) {
+                results.put("button", box.flattenToString())
+                results.put("tapPointPx", JSONArray(listOf(box.centerX(), box.centerY())))
+            } else {
+                results.put("finalButton", box.flattenToString())
+            }
+            return Point(box.centerX(), box.centerY())
+        } finally {
+            image.recycle()
+        }
     }
 
     private fun navigation() {
@@ -194,10 +264,15 @@ class BenchScenarios {
         val frameLog = JSONArray()
         var missed = 0
         var done = 0
-        var layers = appLayers()
+        // Only the SurfaceView carries the drawn counter. Window updates
+        // such as system chrome must not count as a renderer presentation.
+        private fun contentLayers() = appLayers().filter {
+            pkg != "dev.isomer.bench.tapcounter.metalrenderer" || "SurfaceView" in it
+        }
+        var layers = contentLayers()
 
         fun measure(input: () -> Unit) {
-            if (layers.isEmpty()) layers = appLayers()
+            if (layers.isEmpty()) layers = contentLayers()
             clearFrames(layers)
             Thread.sleep(300)
             val before = System.nanoTime()

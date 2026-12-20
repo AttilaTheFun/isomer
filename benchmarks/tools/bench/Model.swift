@@ -16,6 +16,8 @@ enum AppName: String, CaseIterable, Codable {
 
 enum Framework: String, CaseIterable, Codable {
     case isomer
+    case metalRenderer = "metal_renderer"
+    case directMetal = "direct_metal"
     case reactNative = "react_native"
     case valdi
     case flutter
@@ -23,9 +25,19 @@ enum Framework: String, CaseIterable, Codable {
 
     var idPart: String { rawValue.replacingOccurrences(of: "_", with: "") }
 
+    func supports(_ app: AppName, on platform: Platform) -> Bool {
+        switch self {
+        case .metalRenderer: app == .tapCounter
+        case .directMetal: platform == .ios && app == .tapCounter
+        default: true
+        }
+    }
+
     var title: String {
         switch self {
         case .isomer: "Isomer"
+        case .metalRenderer: "MetalRenderer"
+        case .directMetal: "Hand-written Metal"
         case .reactNative: "React Native"
         case .valdi: "Valdi"
         case .flutter: "Flutter"
@@ -110,6 +122,8 @@ struct Measurement: Codable {
     /// uncompressed .so files make APKs differ more on disk than on the wire).
     var downloadBytes: Int?
     var startupMs: [Double] = []
+    /// Counter screenshots' width and height in points, then image scale.
+    var counterViewport: [Double]?
     var tapLatencyMs: [Double]?
     var tapWorkMs: [Double]?
     var tapIdleMsPerS: [Double]?
@@ -148,6 +162,7 @@ struct Measurement: Codable {
     /// Another run's values appended to this one's (rounds of a comparison).
     mutating func append(_ other: Measurement) {
         startupMs += other.startupMs
+        counterViewport = counterViewport ?? other.counterViewport
         for interaction in Interaction.allCases {
             for path in [interaction.latency, interaction.work, interaction.idle] {
                 if let values = other[keyPath: path] { self[keyPath: path] = (self[keyPath: path] ?? []) + values }

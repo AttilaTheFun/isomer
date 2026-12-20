@@ -8,6 +8,7 @@ internal import IsomerSwiftUI
 struct LayoutContext {
     let measureText: (String, Font, CGFloat?) -> CGSize
     let imageInfo: (String, Bool) -> ImageStatus
+    var usesDrawnSymbols = false
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
     var parentAxis: StackAxis = .vertical
     /// The layout pass this context is for, each context made a pass of its
@@ -48,7 +49,9 @@ func isFlexible(_ node: RenderNode, along axis: StackAxis) -> Bool {
     case .progress(let value):
         // Determinate bar stretches horizontally; spinner is fixed.
         return value != nil && axis == .horizontal
-    case .textField, .slider:
+    case .textField:
+        return node.textEditor || axis == .horizontal
+    case .slider:
         return axis == .horizontal
     case .image(_, _, let resizable, _):
         return resizable
@@ -188,9 +191,17 @@ private func measureUnremembered(_ node: RenderNode, proposal: ProposedSize, ctx
     return size
 }
 
+private func drawnSymbolSize(_ node: RenderNode, ctx: LayoutContext) -> CGSize? {
+    guard ctx.usesDrawnSymbols, node.symbolIsImage, let name = node.symbolName,
+          let symbol = DrawnSymbol(rawValue: name) else { return nil }
+    let scale = node.hostHints.first { $0.0 == "imageScale" }?.1
+    return symbol.size(fontSize: node.font.size, scale: scale)
+}
+
 private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: LayoutContext) -> CGSize {
     switch node.kind {
     case .text(let string):
+        if let size = drawnSymbolSize(node, ctx: ctx) { return size }
         // Half-point of slack on the wrap width: a stack shrinks to a text's
         // measured width and then re-measures the text at exactly that width, so
         // sub-pixel rounding in the host's font metrics (logical⇄device round
@@ -248,10 +259,19 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         return measureBox(node, proposal: proposal, ctx: ctx)
 
     case .textField:
-        return CGSize(
-            width: proposal.width ?? 200,
-            height: node.font.size * 1.3 + 14
-        )
+        let width = proposal.width ?? 200
+        let line = node.font.size * 1.3
+        if node.textEditor {
+            return CGSize(width: width, height: max(line + 14, proposal.height ?? 0))
+        }
+        if node.textAxis == .vertical, !node.secureEntry {
+            let range = node.lineRange ?? 1 ... 5
+            let height = ctx.measureText(node.textGet?() ?? "", node.font, max(1, width - 16)).height
+            let minimum = CGFloat(max(1, range.lowerBound)) * line
+            let maximum = CGFloat(max(1, range.upperBound)) * line
+            return CGSize(width: width, height: max(minimum, min(maximum, height)) + 14)
+        }
+        return CGSize(width: width, height: line + 14)
 
     case .slider:
         return CGSize(width: proposal.width ?? 180, height: 24)
@@ -659,8 +679,12 @@ private func narrowestWidth(_ node: RenderNode, ctx: LayoutContext) -> CGFloat {
     var width: CGFloat
     switch node.kind {
     case .text(let string):
-        width = string.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
-            .map { ctx.measureText(String($0), node.font, nil).width }.max() ?? 0
+        if let size = drawnSymbolSize(node, ctx: ctx) {
+            width = size.width
+        } else {
+            width = string.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
+                .map { ctx.measureText(String($0), node.font, nil).width }.max() ?? 0
+        }
     case .box:
         width = (node.children.first.map { narrowestWidth($0, ctx: ctx) } ?? 0) + node.padding.horizontal
     case .stack(.horizontal):

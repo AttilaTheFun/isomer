@@ -19,7 +19,7 @@ struct BenchCommand: ParsableCommand {
 
     @Option(help: "android or ios.") var platform: String = "android"
     @Option(help: "tap_counter, contacts or all.") var app: String = "all"
-    @Option(help: "isomer, react_native, valdi, flutter, kotlin_multiplatform or all.") var framework: String = "all"
+    @Option(help: "isomer, react_native, valdi, flutter, kotlin_multiplatform, metal_renderer, direct_metal or all. MetalRenderer supports the tap counter on either platform. Direct Metal requires iOS.") var framework: String = "all"
     @Option(help: "The Android phone's adb serial (the one attached when omitted).") var serial: String?
     @Option(help: "The iPhone Nimbus lends, by its name in Device Utility (`nimbus status` lists device/<name>).") var iphone: String?
     @Option(help: "Build the iPhone's apps and the tests' bundle unsigned into this folder, for CI's bench-sign job to sign (on a Mac), and stop.") var iosUnsignedOut: String?
@@ -44,6 +44,10 @@ struct BenchCommand: ParsableCommand {
         guard let platform = Platform(rawValue: platform) else { throw ValidationError("--platform: android or ios") }
         let apps = app == "all" ? AppName.allCases : [try parse(AppName.self, app, "--app")]
         let frameworks = framework == "all" ? Framework.allCases : [try parse(Framework.self, framework, "--framework")]
+        if framework != "all", let selected = frameworks.first,
+           apps.contains(where: { !selected.supports($0, on: platform) }) {
+            throw ValidationError("Use --app tap_counter for Metal cells and --platform ios for direct_metal")
+        }
         let builder = Builder(root: root)
         if platform == .ios, let out = iosUnsignedOut {
             try unsignedIPhoneBuilds(apps: apps, frameworks: frameworks, builder: builder, root: root, out: out)
@@ -63,7 +67,7 @@ struct BenchCommand: ParsableCommand {
         let phone = platform == .ios && !sizeOnly ? iphone.flatMap { LeasedIPhone(name: $0) } : nil
 
         for app in apps {
-            for framework in frameworks {
+            for framework in frameworks where framework.supports(app, on: platform) {
                 let subject = Subject(app: app, framework: framework)
                 var measurement = Measurement()
                 do {
@@ -127,12 +131,18 @@ struct BenchCommand: ParsableCommand {
         let names = pair.split(separator: ",").map(String.init)
         guard names.count == 2 else { throw ValidationError("--compare: two frameworks, A,B") }
         let a = try parse(Framework.self, names[0], "--compare"), b = try parse(Framework.self, names[1], "--compare")
+        if apps.contains(where: { !a.supports($0, on: platform) || !b.supports($0, on: platform) }) {
+            throw ValidationError("Use --app tap_counter for Metal cells and --platform ios for direct_metal")
+        }
         if platform == .ios {
             try iPhoneComparisons(a: a, b: b, apps: apps, root: builder.root, date: date, into: &results)
             return
         }
         for app in apps {
             let sides = [Subject(app: app, framework: a), Subject(app: app, framework: b)]
+            // Keep both frame histories so we can see whether either app
+            // continues drawing after the counter updates.
+            let traceFrames = (a == .isomer && b == .metalRenderer) || (a == .metalRenderer && b == .isomer)
             let harness = try androidResults == nil ? harnessAPK(builder) : ""
             let benches = sides.map { AndroidBench(adb: Adb(serial: serial), subject: $0, harness: harness) }
             if androidResults == nil {
@@ -149,7 +159,8 @@ struct BenchCommand: ParsableCommand {
                     let measured = if let androidResults {
                         try bench.read(from: androidResults, tag: tag)
                     } else {
-                        try bench.measure(runs: runs, warmups: warmups, startups: startups, scenarios: nil, tag: tag)
+                        try bench.measure(runs: runs, warmups: warmups, startups: startups, scenarios: nil,
+                                          tag: tag, keepFrames: traceFrames)
                     }
                     pooled[index].append(measured)
                 }
@@ -172,9 +183,14 @@ struct BenchCommand: ParsableCommand {
             let benches = [a, b].map { IOSBench(root: root, subject: Subject(app: app, framework: $0), signed: signed) }
             guard let iosResults else {
                 for bench in a == b ? [benches[0]] : benches {
+                    let ipa = try IOSBench.signedBuild(in: signed, bundleID: bench.subject.bundleID)
+                    guard FileManager.default.fileExists(atPath: ipa) else {
+                        throw ValidationError("Missing signed app for \(bench.subject.label) at \(ipa)")
+                    }
                     let zip = try bench.testsArchive(environment: iosEnvironment, name: "\(bench.stem)-compare")
                     log("""
-                        \(bench.subject.label): upload \(zip) as \(bench.stem)-compare.zip; for each round, xctest it \
+                        \(bench.subject.label): upload \(ipa) as \(bench.stem).ipa, then devicectl device install app @\(bench.stem).ipa
+                        upload \(zip) as \(bench.stem)-compare.zip; for each round, xctest it \
                         (only_testing \(bench.comparedTests.joined(separator: ","))) and keep its results as \
                         \(bench.stem).<a|b><round>-results.xcresult.zip in one directory, then run again with --ios-results <it>
                         """)
@@ -185,7 +201,25 @@ struct BenchCommand: ParsableCommand {
             for round in 1...rounds {
                 for (index, bench) in benches.enumerated() {
                     let tag = "\(index == 0 ? "a" : "b")\(round)"
-                    pooled[index].append(try bench.results("\(iosResults)/\(bench.stem).\(tag)-results.xcresult.zip"))
+                    let zip = "\(iosResults)/\(bench.stem).\(tag)-results.xcresult.zip"
+                    let sample = try bench.results(zip)
+                    // An interrupted XCUITest still produces a readable archive.
+                    // Validate each side before pooling can hide a short round.
+                    if app == .tapCounter && [a, b].contains(where: { $0 == .metalRenderer || $0 == .directMetal }) {
+                        guard let viewport = sample.counterViewport, viewport.count == 3,
+                              viewport.allSatisfy({ $0.isFinite && $0 > 0 }) else {
+                            throw ValidationError("\(zip) lacks matching initial and final captures for \(bench.subject.bundleID)")
+                        }
+                        if let first = pooled[0].counterViewport, first != viewport {
+                            throw ValidationError("\(zip) changed the counter viewport from \(first) to \(viewport)")
+                        }
+                        let counts = [sample.tapLatencyMs, sample.tapWorkMs, sample.tapIdleMsPerS].map { $0?.count ?? 0 }
+                        guard sample.startupMs.count == startups, counts.allSatisfy({ $0 == runs }) else {
+                            throw ValidationError("\(zip) has \(sample.startupMs.count) launches and \(counts) " +
+                                                  "latency/work/idle samples. Expected \(startups) launches and \(runs) of each.")
+                        }
+                    }
+                    pooled[index].append(sample)
                 }
             }
             let comparison = Comparison(app: app, a: a, b: b, date: date, rounds: rounds, aRuns: pooled[0], bRuns: pooled[1])
@@ -205,7 +239,7 @@ struct BenchCommand: ParsableCommand {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         try Builder.prepareMac()
         for app in apps {
-            for framework in frameworks {
+            for framework in frameworks where framework.supports(app, on: .ios) {
                 let subject = Subject(app: app, framework: framework)
                 let built = try builder.build(subject, for: .ios)
                 let destination = "\(out)/bench-\(framework.idPart)-\(app.idPart).ipa"

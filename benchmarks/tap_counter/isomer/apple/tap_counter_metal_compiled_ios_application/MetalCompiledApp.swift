@@ -36,17 +36,23 @@ public enum IOSMetalApp {
 }
 
 final class MetalCompiledAppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = CounterSceneDelegate.self
+        return configuration
+    }
+}
+
+final class CounterSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
-    func application(
-        _ application: UIApplication,
-        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
-    ) -> Bool {
-        let window = UIWindow(frame: UIScreen.main.bounds)
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
         window.rootViewController = MetalCompiledViewController()
-        window.makeKeyAndVisible()
         self.window = window
-        return true
+        window.makeKeyAndVisible()
     }
 }
 
@@ -198,6 +204,7 @@ final class MetalCompiledViewController: UIViewController {
 
     private var surfaceView: MetalKitSurfaceView?
     private var renderer: CapturingRenderer?
+    private var accessibleButton: UIAccessibilityElement?
     private var started = false
 
     // Bench mode: twin of the wasm Metal cell's manual-draw harness — startup
@@ -226,8 +233,6 @@ final class MetalCompiledViewController: UIViewController {
         self.renderer = renderer
 
         let surfaceView = MetalKitSurfaceView(surface: surface)
-        surfaceView.frame = view.bounds
-        surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         surfaceView.onDraw = { [weak self] in
             self?.drawFrame()
         }
@@ -244,8 +249,14 @@ final class MetalCompiledViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        guard let surfaceView else { return }
+        // The manual draw benchmark historically renders the full window.
+        // The interactive comparison matches SwiftUI and the direct counter.
+        surfaceView.frame = bench ? view.bounds : view.safeAreaLayoutGuide.layoutFrame
+        let size = surfaceView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
         guard !started else {
-            Runtime.shared.resize(width: Double(view.bounds.width), height: Double(view.bounds.height))
+            Runtime.shared.resize(width: Double(size.width), height: Double(size.height))
             return
         }
         started = true
@@ -254,7 +265,7 @@ final class MetalCompiledViewController: UIViewController {
         // first frame.
         guard let renderer else { return }
         Runtime.shared.start(
-            host: renderer.inner, width: Double(view.bounds.width), height: Double(view.bounds.height))
+            host: renderer.inner, width: Double(size.width), height: Double(size.height))
         scheduleRender()
         if bench { benchStart() }
     }
@@ -264,8 +275,22 @@ final class MetalCompiledViewController: UIViewController {
     }
 
     private func drawFrame() {
-        guard renderer != nil else { return }
+        guard let renderer else { return }
         Runtime.shared.renderFrame()
+        // The cross-framework harness resolves the button once, then taps
+        // that point through the real event path for every sample.
+        if !bench, let surfaceView, let tree = renderer.lastTree,
+           let frame = findFrame(tree, text: "Tap me") {
+            let button = accessibleButton ?? UIAccessibilityElement(accessibilityContainer: surfaceView)
+            if accessibleButton == nil {
+                button.accessibilityLabel = "Tap me"
+                button.accessibilityTraits = .button
+                surfaceView.isAccessibilityElement = false
+                surfaceView.accessibilityElements = [button]
+                accessibleButton = button
+            }
+            button.accessibilityFrameInContainerSpace = frame
+        }
     }
 
     // MARK: Touch → runtime (hit-tests the drawn tree's tap regions)
@@ -283,8 +308,8 @@ final class MetalCompiledViewController: UIViewController {
     }
 
     private func forward(_ touches: Set<UITouch>, kind: Int) {
-        guard let touch = touches.first else { return }
-        let point = touch.location(in: view)
+        guard let touch = touches.first, let surfaceView else { return }
+        let point = touch.location(in: surfaceView)
         Runtime.shared.pointerEvent(kind: kind, x: Double(point.x), y: Double(point.y))
         scheduleRender()
     }

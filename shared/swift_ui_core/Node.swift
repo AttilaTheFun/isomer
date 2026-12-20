@@ -132,6 +132,9 @@ package final class RenderNode {
     /// `.cornerRadius` wraps an `Image`/`AsyncImage`), so the host rounds and
     /// clips the image itself rather than relying on rounded scissor clipping.
     var imageCornerRadius: CGFloat = 0
+    // A retained navigation bar fades its title as the host scrolls, even
+    // when the feature sends no new tree. Only set on the drawn title box.
+    var inlineTitleScrollPath: String?
     var opacity: Double = 1
     /// Visual translation (`.offset`); shifts this node's subtree at layout
     /// time without affecting siblings.
@@ -194,6 +197,8 @@ package final class RenderNode {
     var rotation: Double = 0
     var scaleEffect: CGFloat = 1
     var tapAction: (() -> Void)?
+    /// Absorb taps behind this drawn container without giving it button semantics.
+    var blocksBackgroundTaps = false
     /// Taps `tapAction` waits for (`onTapGesture(count: 2)` is a double tap).
     var tapCount = 1
     /// `.contentShape` other than a rectangle, where a tap's press shows and
