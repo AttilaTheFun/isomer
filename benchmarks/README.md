@@ -56,6 +56,8 @@ even after the label has changed.
 
 ### Comparing iPhone rendering paths
 
+See the [iPhone XS comparison](results/tap-counter-iphone-xs/) for paired timings, captures and the dark appearance difference.
+
 The iOS tap counter has three rendering paths. `isomer` builds the shared
 SwiftUI source against system SwiftUI. `metal_renderer` compiles it against
 Isomer and draws with MetalRenderer. `direct_metal` uses a hand-written
