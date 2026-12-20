@@ -2352,10 +2352,12 @@ func _drawOrder(_ children: [RenderNode]) -> [RenderNode] {
 private func _draw(_ node: RenderNode, pass: RenderPass) {
     // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
     // opacity is its own, drawn below).
-    if case .box = node.kind, node.opacity != 1 {
+    if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil {
         // (Drawn at 0 too: what it registers, its appearance among them,
         // is registered as it was when the opacity was its colours'.)
-        let saved = pass.pushOpacity(node.opacity)
+        let opacity = node.inlineTitleScrollPath.flatMap { Runtime.shared.scrollOffsets[$0] }
+            .map { DrawnNavBar.titleAlpha(offset: $0) } ?? node.opacity
+        let saved = pass.pushOpacity(opacity)
         defer { pass.popOpacity(saved) }
         _drawNode(node, pass: pass)
         return
