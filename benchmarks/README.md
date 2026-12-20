@@ -34,9 +34,23 @@ The harness checks the active layers, finds the indigo button in each
 initial image and taps its center. For MetalRenderer it times presentations
 on the SurfaceView. The fixture has no clock or network inputs. Screenshots
 before warmup and after the last tap are outside the measurement windows.
+The saved images mask the clock and notifications without cropping. The JSON
+records the top mask height (`maskedTopPx`), initial button bounds (`button`),
+physical tap coordinates (`tapPointPx`) and settled bounds (`finalButton`).
+A change in label width can shift the stack, so inspect both bounds.
 Keep each round's JSON and PNGs with the checkout revision and backend
 startup log. Compare matching counts including warmups, excluding system
 bars. Check for missed taps before interpreting latency or CPU results.
+
+The Android runner requests per-layer frame timestamps for both sides of
+this pair, in either order. For direct instrumentation pass `-e frames true`.
+Use the raw `tapFrames` in each pulled JSON file. Each layer lists desired
+presentation, actual presentation and ready times in nanoseconds. Compare
+distinct presentation times after `report` to see how long each app keeps
+drawing. Tap latency ends at the first presentation queued after the report.
+CPU work includes all app threads from touch-down through one second after
+the report, with idle work subtracted. Animations during that second count
+even after the label has changed.
 
 ### Comparing iPhone rendering paths
 
