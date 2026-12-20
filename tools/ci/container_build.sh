@@ -157,6 +157,17 @@ elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
     fi
     has linux && apps+=(//isomer/linux/storybook_linux_application:storybook_linux_application)
     set -- --ios_multi_cpus=sim_arm64 ${apps[@]+"${apps[@]}"}
+    # Keep these paths in sync with the apps table in apple_modules/CheckAppleApp.swift.
+    # apple_modules reads the unstripped ObjcLink binaries with nm. A remote
+    # cache hit on the packaged apps can otherwise leave those inputs remote.
+    if has apple && [[ $mode == pr || $mode == checks ]]; then
+        for link in driver_probe_macos_application/driver_probe_macos_application \
+                    storybook_macos_application/storybook_macos_application \
+                    storybook_ios_application/storybook_ios_sim_application \
+                    storybook_isomer_ios_application/storybook_isomer_ios_application; do
+            set -- "--remote_download_regex=.*/bin/isomer/apple/${link}_bin$" "$@"
+        done
+    fi
 fi
 
 # The build in the examples' module, then (the checks) the tests in
