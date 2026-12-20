@@ -17,7 +17,7 @@
 internal import IsomerServing
 internal import IsomerSwiftUI
 internal import IsomerWire
-internal import SwiftUI
+internal import IsomerSwiftUICore
 import Foundation
 
 enum RemoteSession {

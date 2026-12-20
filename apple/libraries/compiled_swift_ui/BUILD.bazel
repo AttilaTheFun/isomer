@@ -4,29 +4,33 @@ load("//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
 
 package(default_visibility = ["//visibility:public"])
 
-# Isomer's SwiftUI for a feature compiled into an Apple app (apple/compiled):
-# the same core and component-system renderers as the wasm reactors' slim
-# module (//wasm/libraries/hot_swift_ui), named `SwiftUI`. Only in the
-# feature's configuration, where //apple/compiled:mapping compiles it as
-# IsomerCompiledSwiftUI and points the feature's `import SwiftUI` at it;
-# anywhere else the name is Apple's.
-_FEATURE_ONLY = select({
-    "//apple/compiled:feature_on": [],
+# The portable SDK and native host share the same build configuration.
+# Only feature libraries alias these real module names to Apple's names.
+_APPLE = select({
+    "@platforms//os:ios": [],
+    "@platforms//os:macos": [],
     "//conditions:default": ["@platforms//:incompatible"],
 })
+
+# A linked feature returns control to the existing host. The standalone
+# Metal counter supplies its own UIApplicationMain instead. Keep this shim
+# separate so each process links exactly one iso_process_host_run.
+swift_library(
+    name = "no_process_host",
+    srcs = ["//shared/no_process_host:srcs"],
+    module_name = "IsomerNoProcessHost",
+    target_compatible_with = _APPLE,
+)
 
 swift_library(
     name = "swift_ui",
     package_name = "isomer",
-    # A compiled feature: Observation is Isomer's here
-    # (//apple/libraries/compiled_observation), its tracking scope reachable,
-    # and what is Isomer's own is available on every OS the app supports
-    # (no iOS 17 or 18 marks; what stands on Apple's newer types keeps them).
+    # Select the portable adapters for Apple text attributes and RangeSet.
     copts = ["-DISOMER_COMPILED_FEATURE"],
     srcs = [
+        "TreeHostAccess.swift",
         "//shared/renderers:srcs_no_gpu",
         "//shared/swift_ui_core:srcs",
-        "//shared/no_process_host:srcs",
     ],
     # A compiled feature reads Apple's SwiftUI text attributes
     # (shared/swift_ui_core/AttributedText.swift): their symbols are SwiftUI's.
@@ -34,12 +38,11 @@ swift_library(
         "-framework",
         "SwiftUI",
     ],
-    module_name = "SwiftUI",
-    target_compatible_with = _FEATURE_ONLY,
+    module_name = "IsomerSwiftUICore",
+    target_compatible_with = _APPLE,
     deps = [
         ":core_transferable",
         "//apple/libraries/compiled_backports:backports",
-        "//apple/libraries/compiled_observation:observation",
         "//frameworks:for_core",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
     ],
@@ -54,8 +57,8 @@ swift_library(
     name = "core_transferable",
     package_name = "isomer",
     srcs = ["//frameworks/core_transferable:srcs"],
-    module_name = "CoreTransferable",
-    target_compatible_with = _FEATURE_ONLY,
+    module_name = "IsomerCoreTransferable",
+    target_compatible_with = _APPLE,
 )
 
 # PhotosUI's SwiftUI photo picker over this SwiftUI (//frameworks/photos_ui):
@@ -65,8 +68,8 @@ swift_library(
     name = "photos_ui",
     package_name = "isomer",
     srcs = ["//frameworks/photos_ui:srcs"],
-    module_name = "PhotosUI",
-    target_compatible_with = _FEATURE_ONLY,
+    module_name = "IsomerPhotosUI",
+    target_compatible_with = _APPLE,
     deps = [
         ":core_transferable",
         ":swift_ui",
@@ -79,8 +82,8 @@ swift_library(
     name = "quick_look",
     package_name = "isomer",
     srcs = ["//frameworks/quick_look:srcs"],
-    module_name = "QuickLook",
-    target_compatible_with = _FEATURE_ONLY,
+    module_name = "IsomerQuickLook",
+    target_compatible_with = _APPLE,
     deps = [":swift_ui"],
 )
 
@@ -96,8 +99,8 @@ swift_library(
         "//shared/isomer:Exports.swift",
         "//shared/swift_ui_extensions:srcs",
     ],
-    module_name = "Isomer",
-    target_compatible_with = _FEATURE_ONLY,
+    module_name = "IsomerPortable",
+    target_compatible_with = _APPLE,
     deps = [
         ":swift_ui",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
@@ -112,39 +115,22 @@ swift_library(
     name = "isomer_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
-    module_name = "IsomerMapKit",
-    target_compatible_with = _FEATURE_ONLY,
+    module_name = "IsomerPortableMapKit",
+    target_compatible_with = _APPLE,
     deps = [
         ":isomer",
         ":swift_ui",
     ],
 )
 
-# Where a feature's `import Foundation` and what comes with it come from
-# (@isomer//:foundation in the feature's configuration): Apple's Foundation,
-# with Isomer's Observation and Synchronization, which Apple's need iOS 17
-# and 18 for (the mapping names them where code says `Observation` and
-# `Synchronization`, Apple's Foundation's re-export of Observation included).
-swift_library_group(
-    name = "foundation",
-    target_compatible_with = _FEATURE_ONLY,
-    deps = [
-        "//apple/libraries/compiled_observation:observation",
-        "//apple/libraries/compiled_synchronization:synchronization",
-    ],
-)
-
-# What a feature builds against (@isomer//:swift_ui in the feature's
-# configuration): SwiftUI (with CoreTransferable), PhotosUI, QuickLook and the
-# Isomer module, as on wasm and Android (//wasm/libraries/swift_ui:sdk).
-# Foundation, CoreGraphics and UniformTypeIdentifiers stay Apple's;
-# Observation and Synchronization are Isomer's (:foundation).
+# One dependency supplies all six modules that feature source may import.
 swift_library_group(
     name = "sdk",
-    target_compatible_with = _FEATURE_ONLY,
+    target_compatible_with = _APPLE,
     deps = [
         ":core_transferable",
         ":isomer",
+        ":isomer_map_kit",
         ":photos_ui",
         ":quick_look",
         ":swift_ui",
@@ -164,9 +150,10 @@ swift_library(
         "Extern",
     ],
     module_name = "HotBridge",
-    target_compatible_with = _FEATURE_ONLY,
+    target_compatible_with = _APPLE,
     deps = [
         ":swift_ui",
+        ":no_process_host",
         "//apple/libraries/native_runtime:iso_hot_native",
     ],
 )

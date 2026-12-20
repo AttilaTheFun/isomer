@@ -93,6 +93,20 @@ bazel run //isomer/android/storybook_android_application # Jetpack Compose (emul
 
 ### Storybook renderer settings
 
+In the native Apple Storybook, open Storybook → Settings on macOS or the
+leading sidebar Settings button on iOS. Select SwiftUI or MetalRenderer,
+quit and reopen, and check the active renderer. Repeat in reverse. The
+process override `ISO_STORYBOOK_RENDERER=metal` or `component` takes
+precedence without writing the preference. A host without a Metal device
+uses SwiftUI. Story selection and control-file launch options still apply.
+
+The two Apple paths compile the same catalog sources. SwiftUI runs the
+native catalog directly. The Metal path links a separately named feature
+against Isomer's SwiftUI and feeds its patches to GPUTreeView through
+NativeFeatureRuntime. This needs no interpreter. The compiled feature
+owns one process-wide tree. On macOS the Metal path disables New Window.
+Native host views and platform services may differ from the SwiftUI path.
+
 Open Settings at the leading edge of the sidebar on Android or in a browser
 with storage and a WebGPU adapter. The sheet shows the current renderer and
 a separate choice for the next launch. Pick MetalRenderer, then reload the

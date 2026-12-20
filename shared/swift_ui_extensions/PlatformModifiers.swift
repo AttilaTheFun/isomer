@@ -1,4 +1,4 @@
-import SwiftUI
+import IsomerSwiftUICore
 
 // Platform-specific view modifiers: SwiftUI-shaped knobs for behaviors that
 // only exist on one platform. Each is a no-op everywhere else, so shared app

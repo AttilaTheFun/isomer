@@ -1,5 +1,5 @@
 import Foundation
-import SwiftUI
+import IsomerSwiftUICore
 
 /// Other apps on the device: which are installed and at what version,
 /// opening one, and installing one from a package file, as an app store

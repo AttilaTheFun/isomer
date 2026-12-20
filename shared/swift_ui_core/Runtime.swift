@@ -72,6 +72,7 @@ struct TextFieldRegion {
     let fontSize: Double
     let secure: Bool
     let multiline: Bool
+    let textEditor: Bool
     let monospaced: Bool
     let submit: (() -> Void)?
 }
@@ -96,6 +97,16 @@ final class RenderPass {
         alpha = saved
         host = alpha == 1 ? baseHost : _FadingHost(base: baseHost, alpha: alpha)
     }
+    func fill(_ paint: GradientPaint, in rect: CGRect, cornerRadius: Double) {
+        // Material and glass carry a single fallback tint. Gradient shaders
+        // need multiple stops. The fading host already scales solid colours.
+        if case .solid = paint.kind, let tint = paint.stops.first?.color {
+            host.fillRect(rect, cornerRadius: cornerRadius, color: tint)
+        } else {
+            host.fillGradient(rect, cornerRadius: cornerRadius, gradientJSON: paint.withOpacity(alpha).json())
+        }
+    }
+
     /// The images' statuses, asked of the host once a pass.
     private var imageStatuses: [_ImageInfoKey: ImageStatus] = [:]
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
@@ -1498,7 +1509,12 @@ package final class Runtime {
                 found = true
             }
             if case .geometryReader = node.kind { found = true }
+            // A background reader measures its parent without affecting
+            // layout. Collect its report even when the layer is hidden.
+            for child in node.background where collect(child) { found = true }
             for child in node.children where collect(child) { found = true }
+            for child in node.overlay where collect(child) { found = true }
+            for child in node.mask where collect(child) { found = true }
             node.hasReports = found
             node.reportsCheckedAt = node.contentEpoch
             return found
@@ -2253,6 +2269,16 @@ package final class Runtime {
         textSubmitted(endEditing: false)
     }
 
+    /// A host sharing a multiline control between TextField and TextEditor
+    /// can consume Return for a vertical field even without a submit handler.
+    package func submitVerticalField() -> Bool {
+        guard let path = focusedFieldPath,
+              let field = textFieldRegions.last(where: { $0.path == path }),
+              field.multiline, !field.textEditor else { return false }
+        field.submit?()
+        return true
+    }
+
     /// Return keeps the editor on desktop and web. A host whose Done
     /// action closes the keyboard asks to end this same session afterward.
     package func textSubmitted(endEditing: Bool) {
@@ -2384,13 +2410,14 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         for background in node.background {
             drawDecoration(background, radius: node.cornerRadius, pass: pass)
         }
-        if let action = node.tapAction {
+        if node.tapAction != nil || node.blocksBackgroundTaps {
             // Clip the hit region to the enclosing scroll viewport so overflow
             // rows aren't tappable and press feedback stays inside the column.
             let rect = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
             let id = node.identityPath ?? "tap@\(Int(node.frame.minX)),\(Int(node.frame.minY))"
             pass.tapRegions.append(TapRegion(
-                rect: rect, action: action, feedback: node.pressFeedback, id: id))
+                rect: rect, action: node.tapAction ?? {},
+                feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id))
         }
         if let gesture = node.dragGesture {
             pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture))
@@ -2515,11 +2542,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         host.fillRect(node.frame, cornerRadius: 0, color: node.color)
 
     case .gradient(let shape, let paint):
-        host.fillGradient(
-            node.frame,
-            cornerRadius: shapeRadius(shape, frame: node.frame),
-            gradientJSON: paint.withOpacity(pass.alpha).json()
-        )
+        pass.fill(paint, in: node.frame, cornerRadius: shapeRadius(shape, frame: node.frame))
 
     case .hostView(let spec):
         // A host may draw this view's content inline right here (SwiftMap
@@ -2584,7 +2607,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if let path = node.identityPath, let get = node.textGet, let set = node.textSet {
             pass.textFieldRegions.append(TextFieldRegion(
                 rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
-                secure: node.secureEntry, multiline: multiline, monospaced: node.font.design == .monospaced,
+                secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor,
+                monospaced: node.font.design == .monospaced,
                 submit: node.textSubmit
             ))
         }
@@ -2747,7 +2771,7 @@ private func drawDecoration(_ node: RenderNode, radius: CGFloat, pass: RenderPas
     }
     // A gradient background inherits the enclosing `.cornerRadius`.
     if radius > 0, case .gradient(.rectangle, let paint) = node.kind {
-        pass.host.fillGradient(node.frame, cornerRadius: radius, gradientJSON: paint.withOpacity(pass.alpha).json())
+        pass.fill(paint, in: node.frame, cornerRadius: radius)
         return
     }
     draw(node, pass: pass)

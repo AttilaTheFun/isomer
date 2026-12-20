@@ -14,7 +14,7 @@
 // threaded reactors.)
 
 import Foundation
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerWindowsHost
 internal import IsomerSwiftUI
 import IsomerWasmHost

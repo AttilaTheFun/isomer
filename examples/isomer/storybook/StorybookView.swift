@@ -39,13 +39,19 @@ public struct StorybookView: View {
     @State private var selection: String?
     @State private var settingsPresented = false
     @State private var rendererChoice: String? = nil
-    private let component = launchEnvironment("ISOMER_COMPONENT_RENDERER")
-    private let active = launchEnvironment("ISOMER_RENDERER_ACTIVE")
-    private let saved = launchEnvironment("ISOMER_RENDERER_NEXT")
+    private let component: String?
+    private let active: String?
+    private let saved: String?
+    private let saveRenderer: ((String) -> Void)?
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    public init() {
+    public init(componentRenderer: String? = nil, activeRenderer: String? = nil,
+                next: String? = nil, save: ((String) -> Void)? = nil) {
+        component = componentRenderer ?? launchEnvironment("ISOMER_COMPONENT_RENDERER")
+        active = activeRenderer ?? launchEnvironment("ISOMER_RENDERER_ACTIVE")
+        saved = next ?? launchEnvironment("ISOMER_RENDERER_NEXT")
+        saveRenderer = save
         if let id = launchEnvironment("ISO_STORYBOOK_STORY"), StoryCatalog.story(id) != nil {
             _selection = State(initialValue: id)
             _compactColumn = State(initialValue: .detail)
@@ -103,8 +109,8 @@ public struct StorybookView: View {
                     Text("Settings").font(.title)
                     Text("Running with \(active)")
                     Picker("Renderer on next launch", selection: Binding(
-                        get: { rendererChoice ?? (saved == "MetalRenderer" ? "metal" : "component") },
-                        set: { rendererChoice = $0 }
+                        get: { rendererChoice ?? (saved == "MetalRenderer" || saved == "metal" ? "metal" : "component") },
+                        set: { rendererChoice = $0; saveRenderer?($0) }
                     )) {
                         Text(component).tag("component")
                         Text("MetalRenderer").tag("metal")

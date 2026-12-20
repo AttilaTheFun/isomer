@@ -41,7 +41,7 @@ internal import IsomerSwiftUI
 internal import IsomerWebSocketTransport
 internal import IsomerWire
 internal import SwiftProtobuf
-internal import SwiftUI
+internal import IsomerSwiftUICore
 import Foundation
 #if canImport(Darwin)
 import Darwin

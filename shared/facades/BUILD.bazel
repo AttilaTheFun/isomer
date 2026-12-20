@@ -1,0 +1,22 @@
+# Apple's module names for an application off Apple, each a façade that
+# re-exports the Isomer module implementing it (docs/modes.md). Isomer's own
+# modules import the real names; the platforms' libraries/swift_ui build these
+# beside them. SwiftUI, PhotosUI, QuickLook and CoreTransferable are also the
+# Swift package's (Package.swift).
+
+package(default_visibility = ["//visibility:public"])
+
+[
+    filegroup(
+        name = name,
+        srcs = [name + "/" + name + ".swift"],
+    )
+    for name in [
+        "CoreTransferable",
+        "Isomer",
+        "IsomerMapKit",
+        "PhotosUI",
+        "QuickLook",
+        "SwiftUI",
+    ]
+]

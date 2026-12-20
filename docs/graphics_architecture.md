@@ -62,13 +62,21 @@ and edit a field in each. Scroll offsets, edits, focus and the drawable size
 must stay with the originating view. Close one and toggle a control in the
 other without reloading its feature.
 
-In `input.field`, edit the first field,
-move focus to the second, resize, then return to the first. The native editor
+In `input.field`, edit the first field, move focus to the second, resize,
+then return to the first. The native editor
 should follow the focused frame and edits should survive blur. In
 `input.secure`, check masking during and after editing. AppKit and UIKit
 supply a field only while editing. MetalRenderer draws the unfocused field.
-Multiline editing and arbitrary embedded native views still need host
-support. The normal native Storybook target has a separate entry point.
+In `input.multiline`, enter several lines and scroll the editor. AppKit
+uses a plain NSTextView inside an NSScrollView and UIKit uses UITextView.
+Return inserts a newline in TextEditor. In the Mac's expanding Message
+field, Return submits if a handler exists and otherwise does nothing.
+Option-Return inserts a newline without submitting. In the single-line `input.field` story,
+Return must update the greeting, keeping focus on macOS and dismissing the
+iOS keyboard. Use synthetic values when checking secure input.
+
+Arbitrary embedded native views still need host support. The normal native
+Storybook target has a separate entry point.
 
 ## Identify the active device
 

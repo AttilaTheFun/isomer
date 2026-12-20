@@ -3,14 +3,12 @@ load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@rules_xcodeproj//xcodeproj:defs.bzl", "xcode_provisioning_profile")
 load("@isomer_signing//:signing.bzl", "TEAM_ID")
-load("@isomer//swift_ui_macros:defs.bzl", "SWIFT_UI_MACROS_PLUGINS")
+
 
 # The wasm+METAL iOS cell of the counter benchmark (benchmarks/history.md#ios),
 # mostly a curiosity: the shared TapCounter.swift as a wasm reactor, drawn by
 # the self-drawing MetalRenderer through native Metal (the
-# iOS analogue of the desktop wasm hosts; WasmKit runs the reactor). ONE
-# module compiles the reimplementation core + renderers + the UIKit host —
-# no real-SwiftUI import, so the core's View/Text/Color names can't clash.
+# iOS analogue of the desktop wasm hosts. WasmKit runs the reactor).
 # Bench mode: launch with `-bench` (self-driving; the accessibility harness
 # can't see a self-drawn surface).
 
@@ -24,24 +22,19 @@ swift_library(
     srcs = [
         "MetalWasmApp.swift",
         "@isomer//apple/libraries/gpu_tree_view:metal_surface",
-        "@isomer//shared/renderers:srcs",
-        "@isomer//shared/swift_ui_core:srcs",
-        "@isomer//shared/no_process_host:srcs",
+        "@isomer//shared/renderers:MetalRenderer.swift",
     ],
-    # The shared core spells its own types `SwiftUI.X` where a generic
-    # parameter shadows the name (`Button where Label == SwiftUI.Label<…>`),
-    # as Apple's interface does; this module is that SwiftUI under another name.
-    copts = ["-module-alias", "SwiftUI=TapCounterMetalWasmIOS"],
+    copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "TapCounterMetalWasmIOS",
     tags = ["manual"],
     deps = [
         "@isomer//shared/metal_renderer:drawing",
         "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
-        "@isomer//frameworks:for_core",
+        "@isomer//apple/libraries/compiled_swift_ui:swift_ui",
+        "@isomer//apple/libraries/compiled_swift_ui:no_process_host",
         "@isomer//shared/wasm_host",
         "@isomer//shared/wasm_host:wasmkit_runtime",
     ],
-    plugins = SWIFT_UI_MACROS_PLUGINS,
 )
 
 local_provisioning_profile(
@@ -65,7 +58,10 @@ ios_application(
     infoplists = ["Info.plist"],
     # iOS 18: WasmView runs reactors on WasmKit (Swift's Synchronization).
     minimum_os_version = "18.0",
-    provisioning_profile = ":_development_profile",
+    provisioning_profile = select({
+        "@apple_support//constraints:simulator": None,
+        "//conditions:default": ":_development_profile",
+    }),
     resources = ["//tap_counter/isomer/wasm/tap_counter_feature:tap_counter_release.wasm"],
     visibility = ["//visibility:public"],
     deps = [":app_lib"],

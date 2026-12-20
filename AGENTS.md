@@ -980,74 +980,29 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
 
 ## Apple apps compiled against Isomer (0.32)
 
-An Apple app's Swift can be compiled natively against Isomer's frameworks
-instead of Apple's (2026-10-13: an A/B of the two on one source, and
-Isomer's frameworks where Apple's are too new for an older iOS; the blue
-Visor's iPhone app, com.LoganShire.VisorIsomer, was built this way, the red
-one with Apple's, until visor#225 removed Visor Isomer's iPhone apps on
-2026-11-04; Visor on Isomer is Android and the web now). `isomer_compiled_feature` (apple/compiled/defs.bzl) builds a
-feature's libraries in a configuration of their own: //apple/compiled:feature
-on (`@isomer//:swift_ui` is then //apple/libraries/compiled_swift_ui, the core
-named `SwiftUI`), rules_swift's module mapping //apple/compiled:mapping (every
-module that is Apple's name or that the host builds too is compiled under a
-name of its own, IsomerCompiledSwiftUI and so on, so the two sides link into
-one binary with nothing in common), and the app's `main` renamed
-`iso_feature_main`. The feature links
-//apple/libraries/compiled_swift_ui:hot_bridge, the reactor's HotBridge.swift
-compiled natively (its imports are the host's callbacks,
-apple/libraries/native_runtime/iso_hot_native.h); the host app registers
-`NativeFeatureRuntime` (the wasm engine seam over the C exports) and shows
-`WasmView(provider: CompiledFeatureProvider())`, so WasmView runs it as it
-runs a reactor. examples/isomer/apple/tap_counter_compiled_isomer_ios_application is
-the example (simulator: `--ios_multi_cpus=sim_arm64`); Visor's whole
-client was built so until 2026-11-04 (visor_isomer_compiled_ios). The
-features are iOS 16: SwiftUI, Observation and Synchronization are Isomer's
-there, Foundation still Apple's. (An app that shows one through WasmView is
-iOS 18 since 0.38, WasmView linking WasmKit: the example is.) What the feature's configuration has and what bit:
+Apple hosts build one portable SDK in their ordinary configuration.
+Compiled features require iOS 17 or macOS 14. The portable WebPage load
+and reload methods require iOS 18 or macOS 15.
 
-- **Observation and Synchronization are Isomer's** (since 2026-10-14),
-  so a feature runs below Apple's iOS 17 and 18: //apple/libraries/
-  compiled_observation is the toolchain's own open-source Observation
-  (swift-6.4.2-RELEASE sources; its README says what differs: a pthread
-  thread-local, no `Observations`), compiled_synchronization a `Mutex` of
-  Isomer's (all the feature libraries use of it). The mapping renames both,
-  so `import Observation` and Apple's Foundation's `@_exported import
-  Observation` name Isomer's; the binary weak-links Apple's (the host's
-  SwiftUI side reads it behind `#available`). `@isomer//:foundation` there
-  is a group of the two, so every library that depends on Foundation finds
-  them. `@Observable` expands with the toolchain's ObservationMacros plugin.
-- **ISOMER_COMPILED_FEATURE** (the compiled SwiftUI's copt): the core
-  calls its own Observation's tracking scope (as on wasm and Android), and
-  what is Isomer's own carries no iOS 17 or 18 marks (`#if
-  !ISOMER_COMPILED_FEATURE` around the `@available`). `TextSelection`'s
-  ranges are //apple/libraries/compiled_backports' `RangeSet` there (the
-  standard library's needs iOS 18).
-- **CoreTransferable is Isomer's** there too (compiled_swift_ui:
-  core_transferable, //frameworks/core_transferable's `Transferable` with
-  Data, URL, String and Never; Apple's needs iOS 16): the mapping renames
-  it, so SwiftUICore's import of it names Isomer's, and ShareLink,
-  SharePreview, `dropDestination` and PhotosUI's `loadTransferable` stand on
-  it.
-- **iOS 16 is the floor** (2026-10-14: stay at 16 rather than
-  override the standard library): below it a feature would need the
-  standard library's iOS 16 types (`Duration`, `Clock`, `Regex`) of Isomer's
-  own. The host side is iOS 18 / macOS 15 since 0.38: WasmView runs
-  reactors on WasmKit, which stands on Swift's Synchronization (Mutex,
-  Atomic), so the examples' wasm apps (example_full_wasm_ios_application,
-  iOS 15 until then) were raised to 18. The tree renderer itself still keeps newer APIs behind availability
-  checks from its iOS 15 days.
-- RSPM refuses a package to an app below the package's own minimum: an
-  app below it lowers the package's with a `patch_cmds` on its
-  configure_package (as the compiled blue Visor lowered AgentUI's, iOS 18
-  → 16).
+The SDK imports its dependencies by their real names. The native SwiftUI
+host, GPUTreeView, IsomerView and linked feature share the runtime code,
+wire types, SwiftFFI exports and SwiftProtobuf. Keep shared services free
+of aliased framework types in their public and package signatures.
 
-- `@isomer//:swift_ui` there is a group (compiled_swift_ui:sdk): SwiftUI,
-  PhotosUI, QuickLook (Isomer's `quickLookPreview`, frameworks/quick_look,
-  which the host answers with the system's preview: a request layer, as the
-  pickers are) and the Isomer module (`@isomer//:isomer` too). Apple's
-  PhotosUI and QuickLook would bring Apple's SwiftUI with them, so the
-  mapping renames those too. CoreTransferable and UniformTypeIdentifiers
-  stay Apple's.
+Use `isomer_feature_library` in apple/compiled/defs.bzl for each UI library
+compiled against Isomer. Only those compiles get the Apple names from
+apple/compiled/aliases.bzl and `ISOMER_SWIFTUI`. Set `entry_point = True`
+on the app library containing `@main`. HotBridge calls its
+`iso_feature_main` through the native render ABI. The host links the
+feature through `isomer_compiled_feature`, which returns only link inputs
+and files. Keep its rule attribute named `libraries` because rules_swift's
+Clang module aspect follows `deps`. See docs/modes.md and the
+examples/isomer/apple/storybook_host fixture.
+
+The linked app runs on `Runtime.primary`. GPU views and embedded features
+each own a root. Enter its context for events, resize and frame delivery.
+A synchronous event may cross from the drawn tree back into the app.
+
 - `canImport(UIKit)` is true there, so a library's Apple branches compile
   against Isomer: that is the A/B. Isomer's SwiftUI imports UIKit on iOS, as
   Apple's does (`keyboardType(_:)` takes UIKit's type), and UIKit loads

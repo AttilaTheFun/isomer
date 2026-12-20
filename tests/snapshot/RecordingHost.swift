@@ -6,6 +6,10 @@ import IsomerCore
 import IsomerSwiftUI
 
 final class RecordingHost: HostBridge {
+    var time = 0.0
+    func now() -> Double { time }
+    var onText: ((String, CGRect) -> Void)?
+    var onFill: ((CGRect, Double) -> Void)?
     private(set) var lines: [String] = []
 
     var output: String { lines.joined(separator: "\n") }
@@ -32,6 +36,7 @@ final class RecordingHost: HostBridge {
     func beginFrame(width: Double, height: Double) {}
 
     func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        onFill?(rect, cornerRadius)
         lines.append("fillRect \(r(rect)) r\(n(cornerRadius)) \(c(color))")
     }
 
@@ -59,6 +64,7 @@ final class RecordingHost: HostBridge {
         textFrames[text] = rect
         textTints[text] = c(color)
         lines.append("text \"\(text)\" \(r(rect)) s\(n(fontSize)) w\(weight) \(c(color))")
+        onText?(text, rect)
     }
 
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
