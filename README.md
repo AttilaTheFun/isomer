@@ -103,8 +103,8 @@ Isomer's map view (`Map`, `MapCamera`, `MapAnnotation`, `MapPolygon`,
 which `import Isomer` doesn't bring, so an app's own types of those names
 don't clash with it: depend on `@isomer//:isomer_map_kit` (the SwiftPM
 product `IsomerMapKit` on Apple platforms) and `import IsomerMapKit`, on
-every platform. The separate [MapKit subset](docs/mapkit.md) starts with
-camera and region values. The existing view still uses IsomerMapKit.
+every platform. The [MapKit subset](docs/mapkit.md) supports
+`Map(position:)` and `Map(initialPosition:)` for maps without annotations.
 `@isomer//:swift_ui` is one label that resolves to the platform's
 `SwiftUI` library (nothing on Apple, where the system SwiftUI is implicit)
 for a package's generated target (rules_swift_package_manager `target_deps`).

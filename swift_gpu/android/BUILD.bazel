@@ -5,6 +5,5 @@ package(default_visibility = ["//visibility:public"])
 # It has no module of its own since the GPU reactor, its other user, was
 # removed (docs/metal_gpu_plan.md, phase 4).
 exports_files([
-    "GLES.swift",
     "GLESGPUDevice.swift",
 ])
