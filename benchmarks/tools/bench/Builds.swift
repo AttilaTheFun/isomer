@@ -27,7 +27,10 @@ struct Builder {
         case (.directMetal, .ios), (.metalRenderer, .ios):
             return try bazelOutput("//tap_counter/isomer:tap_counter_\(subject.framework.rawValue)_ios",
                                    flags: ["-c", "opt", "--config=ci_device"], suffix: ".ipa")
-        case (.directMetal, .android), (.metalRenderer, .android):
+        case (.metalRenderer, .android):
+            return try bazelOutput("//tap_counter/isomer:tap_counter_metal_renderer_android_apk",
+                                   flags: ["--config=android_release", "-c", "opt"], suffix: ".apk")
+        case (.directMetal, .android):
             throw CommandFailed(command: subject.label, status: 1, output: "Requires the iOS tap counter")
         case (.isomer, .android):
             return try bazelOutput("//\(subject.app.rawValue)/isomer:\(subject.app.rawValue)_android_apk",

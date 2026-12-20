@@ -20,6 +20,24 @@ This is a Bazel module of its own (as `examples/` is), taking isomer by
     bazel run //tools/bench -- --platform android --app contacts --compare isomer,isomer --rounds 4 --runs 10   # the noise floor
     bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer --iphone <name> --ios-signed <signed-directory>
 
+### Comparing Android rendering paths
+
+Run the same Swift counter with Jetpack Compose and MetalRenderer on one
+phone. Use portrait, light appearance, en-US, default font size and the
+same resolution, display density and refresh rate throughout.
+
+    bazel run //tools/bench -- --platform android --app tap_counter --compare isomer,metal_renderer --rounds 4 --runs 10
+    adb pull /sdcard/Android/media/dev.isomer.bench.harness/ ./counter-captures/
+
+The two release APKs have different package names and renderer defaults.
+The harness checks the active layers, finds the indigo button in each
+initial image and taps its center. For MetalRenderer it times presentations
+on the SurfaceView. The fixture has no clock or network inputs. Screenshots
+before warmup and after the last tap are outside the measurement windows.
+Keep each round's JSON and PNGs with the checkout revision and backend
+startup log. Compare matching counts including warmups, excluding system
+bars. Check for missed taps before interpreting latency or CPU results.
+
 ### Comparing iPhone rendering paths
 
 The iOS tap counter has three rendering paths. `isomer` builds the shared
