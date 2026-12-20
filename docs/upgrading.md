@@ -459,6 +459,18 @@ own changes, and this page gathers them.
 
 ## From 0.72 to 0.73
 
+- Isomer's own SwiftUI and the frameworks beside it now build under their
+  own module names: `IsomerSwiftUICore`, `IsomerPhotosUI`, `IsomerQuickLook`,
+  `IsomerCoreTransferable`, and `IsomerPortable` and `IsomerPortableMapKit`
+  for the portable `Isomer` and `IsomerMapKit`. On the web, Android, Linux
+  and Windows, `SwiftUI`, `PhotosUI`, `QuickLook`, `CoreTransferable`,
+  `Isomer` and `IsomerMapKit` are now small modules that re-export them, so
+  app source, `SwiftUI.Text`-style qualification and Bazel labels are
+  unchanged. SwiftPM also offers the new names as products.
+- `String(reflecting:)` of an Isomer type now begins with the real module
+  name, for example `IsomerSwiftUICore.Text` instead of `SwiftUI.Text`.
+  Update code that compares those strings.
+
 - For an unannotated map, replace `import IsomerMapKit` with `import MapKit`
   alongside `import SwiftUI`. Change the binding to `MapCameraPosition` and
   use `Map(position: $position)`. Frame a region or specify camera distance
