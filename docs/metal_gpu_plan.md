@@ -157,6 +157,35 @@ varyings, half literals, matrix indexing, right-hand matrix operands, struct
 constructors, loops, ternaries and non-float textures are rejected.
 The translator checks exercise source and reflection. The Windows SDK build
 compiles all six generated programs with `fxc` through
-`//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). Windows still uses
-the existing Direct3D device until compiled shader and pixel checks cover
-the command executor and presentation.
+`//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). The plain Windows CI
+build runs `//metal/isomer_metal/tests:renderer_sm5_pixels`, which takes
+those six bytecode files in pairs and draws into a 32×32 BGRA8 texture on
+D3D11 WARP at feature level 11_0. It runs the same checks on a fresh
+device using the [runtime shader compiler](../metal/d3d11/native/Shaders.cpp)
+to compile the generated HLSL directly. Both paths use the same shader
+creation and binding code. Readback checks the transform, vertex
+fetch, interpolated texture coordinates, linear sampling, triangle color,
+rounded-rectangle coverage and untouched background. Only the interpolated
+RGB sample allows a one-step UNORM difference. Alpha and all other pixels
+are exact. Blending is disabled
+so the test can inspect fragment alpha directly. The app still uses its
+existing Direct3D device. The command executor and swapchain presentation
+need separate coverage before switching the host.
+
+[Direct3D argument binding](../metal/d3d11/Bindings.swift) decodes the HLSL
+reflection in each shader creation command. One table per render encoder
+retains Metal arguments across pipeline changes. At draw time the shader
+selects just the slots it reads. Buffer offsets stay in bytes, including
+offsets into the command buffer's inline data arena. Unbinding a resource
+removes it from the table so a later draw cannot reuse it accidentally.
+
+The active shader determines buffer alignment. Direct constant ranges
+start at multiples of 256 bytes (16 constants), matching the Metal
+encoder's inline arena. Structured float buffers start at multiples of
+four bytes. Binding rejects other offsets before passing them to the
+native register callback. No offset is rounded down.
+
+`//metal/isomer_metal/tests:command_reader_test` exercises the register
+mapping with the six production shaders through the wire format. This
+covers the Swift side of binding. The WARP check binds resources directly
+until the Windows executor connects those slots to D3D11.
