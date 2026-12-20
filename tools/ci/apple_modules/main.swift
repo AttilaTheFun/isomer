@@ -108,7 +108,8 @@ do {
         try JSONEncoder().encode(graph).write(to: json)
         try text.write(to: nm, atomically: true, encoding: .utf8)
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+        // Resolve external Bazel rootpaths (../repo/...) before Process launches the tool.
+        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1]).absoluteURL.standardizedFileURL
         process.arguments = ["Host", entry, json.path, nm.path]
         let diagnostics = Pipe()
         process.standardError = diagnostics
