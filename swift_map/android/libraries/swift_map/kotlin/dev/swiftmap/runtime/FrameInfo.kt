@@ -6,7 +6,7 @@ import org.json.JSONObject
 class AnnotationAnchor(val id: String, val x: Double, val y: Double, val title: String)
 
 /** The slim per-frame payload from Swift (rendering happens there, through
- * SwiftGPU): camera state + annotation anchors for the callout overlay. */
+ * MetalRenderer): camera state + annotation anchors for the callout overlay. */
 class FrameInfo(
     val latitude: Double,
     val longitude: Double,

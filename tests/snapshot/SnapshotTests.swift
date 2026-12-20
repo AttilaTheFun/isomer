@@ -48,16 +48,111 @@ struct SnapshotRunner {
             Text("B")
         }, 200, 44), GOLDEN_hstackSpacer)
 
+        checkSymbolDrawing()
+        checkNarrowSymbolRow()
         checkLongTokenDoesntStretchColumn()
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
+        checkEditorLayout()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")
             exit(1)
         }
         print("OK: all snapshot checks passed")
+    }
+
+    @MainActor
+    static func checkSymbolDrawing() {
+        func row(_ icon: some View) -> RecordingHost {
+            let host = RecordingHost()
+            renderViewOnce(HStack(spacing: 4) {
+                Image(systemName: "plus")
+                icon.foregroundColor(.red)
+                Text("Bluetooth")
+            }, width: 240, height: 60, host: host)
+            return host
+        }
+        let glyph = "\u{1F4E1}"
+        let reference = row(Text(glyph))
+        // macOS SwiftUI at 1×, in points. The plus still uses text metrics.
+        let cases: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
+            (13, .small, 13, 12), (13, .medium, 16, 14), (13, .large, 19, 18),
+            (17, .small, 17, 15), (17, .medium, 20, 18), (17, .large, 27, 24),
+            (24, .small, 24, 22), (24, .medium, 29, 26), (24, .large, 38, 34),
+        ]
+        for (size, scale, width, height) in cases {
+            let actual = row(Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: size)).imageScale(scale))
+            guard reference.strokes.isEmpty, actual.textFrames[glyph] == nil,
+                  let plus = actual.textFrames["+"], let label = actual.textFrames["Bluetooth"],
+                  label.height == reference.textFrames["Bluetooth"]?.height,
+                  actual.strokes.count == 1, let stroke = actual.strokes.first,
+                  stroke.tint == reference.textTints[glyph], stroke.width > 0 else {
+                failures += 1
+                print("FAIL antenna: expected one tinted path, unchanged text height and fallback plus")
+                continue
+            }
+            // Subtract the two four-point gaps. The centred path fills the
+            // shorter dimension of the image, including the round caps.
+            let advance = label.minX - plus.maxX - 8
+            let xs = stroke.points.map { $0.x }, ys = stroke.points.map { $0.y }
+            guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
+                  abs(advance - width) < 1.001, abs(advance - advance.rounded()) < 0.001,
+                  abs(bottom - top + CGFloat(stroke.width) - height) < 1.001,
+                  abs((right - left) - (bottom - top)) < 0.001,
+                  abs(left + right - plus.maxX - label.minX) < 0.001,
+                  abs(top + bottom - 2 * label.midY) < 0.001 else {
+                failures += 1
+                print("FAIL antenna frame at \(size) pt, \(scale), advance \(advance)")
+                continue
+            }
+        }
+    }
+
+    // A tight Grid asks for each column's minimum width. The antenna
+    // needs its full 20 pt advance even when the adjacent word overflows.
+    @MainActor
+    static func checkNarrowSymbolRow() {
+        let host = RecordingHost()
+        renderViewOnce(Grid(horizontalSpacing: 4) {
+            GridRow {
+                Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 17))
+                Text("Bluetooth").font(.system(size: 17))
+            }
+        }, width: 80, height: 60, host: host)
+        guard let label = host.textFrames["Bluetooth"], let stroke = host.strokes.first,
+              let left = stroke.points.map({ $0.x }).min(), let right = stroke.points.map({ $0.x }).max(),
+              abs(label.minX - (left + right) / 2 - 14) < 0.001 else {
+            failures += 1
+            print("FAIL narrow grid: expected half the antenna advance plus four points before Bluetooth")
+            return
+        }
+    }
+
+    @MainActor
+    static func checkEditorLayout() {
+        let host = RecordingHost()
+        renderViewOnce(VStack(spacing: 4) {
+            Color.blue.frame(height: 20)
+            TextEditor(text: .constant("Notes"))
+        }, width: 200, height: 160, host: host)
+        let lines = host.lines
+        guard lines.contains(where: { $0.hasPrefix("fillRect (0,24,200,136) r6 ") }),
+              let clip = lines.firstIndex(of: "pushClip (8,31,184,122) r0"),
+              clip + 2 < lines.count,
+              lines[clip + 1].hasPrefix("text \"Notes\" (8,31,184,22.1) "),
+              lines[clip + 2] == "popClip" else {
+            failures += 1
+            print("FAIL editor should fill the remaining height and clip a top-aligned preview\n\(host.output)")
+            return
+        }
+        let field = snapshot(TextField("Field", text: .constant("")), 200, 160)
+        if !field.split(separator: "\n").contains(where: { $0.hasPrefix("fillRect ") && $0.contains(",200,36.1) r6 ") }) {
+            failures += 1
+            print("FAIL single-line field changed height\n\(field)")
+        }
     }
 
     // `.fixedSize()` lays text out at its ideal width even where less is

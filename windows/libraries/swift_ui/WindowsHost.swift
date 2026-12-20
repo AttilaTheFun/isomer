@@ -52,7 +52,7 @@ struct WindowsHostBridge: HostBridge {
     }
 
     // Drawing is MetalRenderer's job — it wraps this bridge, draws every
-    // pixel through swift_gpu's D3D11 backend, and only calls the services half
+    // pixel through Isomer Metal's D3D11 backend, and only calls the services half
     // below. The HostBridge drawing methods default to no-ops in the core, so
     // this bridge no longer implements them.
 
@@ -96,9 +96,15 @@ struct WindowsHostBridge: HostBridge {
     func endHostViewSync() { iso_host_sync_end() }
 
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: false, multiline: false, monospaced: false)
+    }
+
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool) {
         withUTF8Pointer(text) { ptr, length in
             iso_begin_text_input(
-                ptr, length, rect.minX, rect.minY, rect.width, rect.height, fontSize)
+                ptr, length, rect.minX, rect.minY, rect.width, rect.height, fontSize,
+                secure ? 1 : 0, multiline ? 1 : 0, monospaced ? 1 : 0)
         }
     }
 
@@ -116,7 +122,7 @@ struct WindowsHostBridge: HostBridge {
         }
     }
 
-    // The SwiftGPU renderer's raster service: text via DirectWrite, gradients
+    // MetalRenderer's raster service: text via DirectWrite, gradients
     // via an offscreen D2D target, shadows via a CPU Gaussian, images via WIC
     // — [w u32 LE][h u32 LE][premultiplied RGBA], empty when unavailable.
     func rasterize(_ spec: String) -> [UInt8] {
@@ -223,93 +229,45 @@ func windowsControlChanged(
     Runtime.shared.setNeedsRender()
 }
 
-#if canImport(SwiftGPU)
-import SwiftGPU
 import IsomerGPURenderer
+import IsomerMetal
+import IsomerMetalD3D11
 
-/// The SwiftGPU surface for Windows: swift_gpu's D3D11 device over the
-/// host's HWND. The host owns the window and sizing; the backend owns the
-/// swapchain (resized from the WM_SIZE callback below).
-final class DirectXRendererSurface: MetalRenderSurface {
-    let gpuDevice: DirectXGPUDevice
-    var device: GPUDevice { gpuDevice }
-    var displayScale: Double { iso_window_scale() }
-
-    init?() {
-        var widthPx: Double = 0
-        var heightPx: Double = 0
-        iso_window_size_px(&widthPx, &heightPx)
-        guard let hwnd = iso_window_hwnd(),
-              let created = DirectXGPUDevice(
-                  hwnd: hwnd, widthPx: Int(widthPx), heightPx: Int(heightPx))
-        else { return nil }
-        gpuDevice = created
-    }
-
-    func refreshSize() {
-        var widthPx: Double = 0
-        var heightPx: Double = 0
-        iso_window_size_px(&widthPx, &heightPx)
-        gpuDevice.resize(widthPx: Int(widthPx), heightPx: Int(heightPx))
-    }
-
-    func beginFrame(clear: GPUColor, width: Double, height: Double) -> GPURenderPass? {
-        gpuDevice.beginFrame(clear: clear)
-    }
-
-    func endFrame() {
-        gpuDevice.endFrame()  // Present(1, 0) — vsync paces the render loop
+/// Only a visible Present(1, 0) paces the loop. A missing drawable,
+/// skipped frame, occluded window or failed draw still needs a wait.
+package func windowsRenderFrame(_ draw: () -> Void) {
+    let backend = currentMetalBackend as? D3D11MetalBackend
+    let before = backend?.presentedFrames
+    draw()
+    if backend?.presentedFrames == before {
+        iso_frame_wait()
+    } else {
+        DesktopBench.shared?.framePresented()
     }
 }
 
-nonisolated(unsafe) var windowsGPUSurface: DirectXRendererSurface?
-#endif
-
-/// The runtime host: the self-drawing MetalRenderer over D3D11 wrapping
-/// the services bridge. SwiftGPU is the only self-drawing renderer; a D3D11
-/// device is required (there is no longer a Direct2D draw-list fallback).
+/// Native controls have their own child windows. The renderer presents
+/// the parent window once at endFrame after reconciling those controls.
 package func windowsMakeHost() -> HostBridge {
     PlatformBridges.current = WindowsPlatformBridge()
-    #if canImport(SwiftGPU)
-    guard let surface = DirectXRendererSurface() else {
-        fatalError(
-            "D3D11 surface unavailable and HostDrawnRenderer has been removed — "
-            + "SwiftGPU is now the only self-drawing renderer on Windows. "
-            + "See docs/renderer_layers.md")
-    }
+    guard let hwnd = iso_window_hwnd(),
+          let renderer = MetalRenderer.window(
+              services: WindowsHostBridge(), hwnd: hwnd, scale: { iso_window_scale() },
+              size: {
+                  var width = 0.0, height = 0.0
+                  iso_window_size_px(&width, &height)
+                  return (Int(width), Int(height))
+              })
+    else { fatalError("MetalRenderer requires Direct3D 11 feature level 11_0 or WARP") }
     #if canImport(SwiftMap)
-    Renderer.hostRendersMaps = true  // `Map` draws real SwiftMap tiles
+    Renderer.hostRendersMaps = true
     #endif
-    windowsGPUSurface = surface
-    let renderer = MetalRenderer(services: WindowsHostBridge(), surface: surface)
     Renderer.bind(renderer)
     return renderer
-    #else
-    #error("HostDrawnRenderer has been removed; SwiftGPU is now the only self-drawing renderer. Link swift_gpu (D3D11) for Windows — see docs/renderer_layers.md")
-    #endif
 }
 
 func windowsResized(width: Double, height: Double) {
-    windowsRefreshGPUSurface()
     MainActor.assumeIsolated { Runtime.shared.resize(width: width, height: height) }
-}
-
-/// The D3D11 swapchain resized to the window (the wasm cell's resize too,
-/// //windows/libraries/swift_ui_wasm, a module of its own).
-package func windowsRefreshGPUSurface() {
-    #if canImport(SwiftGPU)
-    windowsGPUSurface?.refreshSize()
-    #endif
-}
-
-/// Whether presenting paces the loop (vsync on the D3D11 surface), so the
-/// loop needn't wait for a frame itself.
-package var windowsPresentPaces: Bool {
-    #if canImport(SwiftGPU)
-    return windowsGPUSurface != nil
-    #else
-    return false
-    #endif
 }
 
 /// Owns the native window and the render loop. `@main` on Windows calls
@@ -347,18 +305,18 @@ enum WindowsApp {
             DispatchQueue.main.async { withUTF8Pointer(source) { iso_forget_image($0, $1) } }
         }
         let host = windowsMakeHost()
-        MainActor.assumeIsolated { Runtime.shared.start(host: host, width: width, height: height) }
+        windowsRenderFrame {
+            MainActor.assumeIsolated { Runtime.shared.start(host: host, width: width, height: height) }
+        }
         _isoDriveAttach("Windows", "DirectX")
-        let presentPaces = windowsPresentPaces
         while iso_pump_events() != 0 {
             isoRunMainQueue()
             iso_drain_fetches()
             iso_drain_images()
             DesktopBench.shared?.tick()
-            MainActor.assumeIsolated { Runtime.shared.renderFrame() }
-            DesktopBench.shared?.framePresented()
-            // Under SwiftGPU, Present(1, 0) waits for vblank — no extra sleep.
-            if !presentPaces { iso_frame_wait() }
+            windowsRenderFrame {
+                MainActor.assumeIsolated { Runtime.shared.renderFrame() }
+            }
         }
     }
 }

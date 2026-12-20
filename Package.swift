@@ -167,6 +167,7 @@ let package = Package(
             dependencies: [
                 .target(name: "CoreLocation", condition: .when(platforms: offApple)),
                 .target(name: "MapKit", condition: .when(platforms: offApple)),
+                .target(name: "SwiftUI", condition: .when(platforms: offApple)),
             ],
             path: "frameworks/map_kit/overlay"
         ),
@@ -268,7 +269,7 @@ let package = Package(
             exclude: [
                 ".github", "android", "benchmarks", "cli", "core_graphics", "docs", "drive", "examples",
                 "foundation", "frameworks", "headless", "linux", "metal", "swift_ffi",
-                "swift_gpu", "swift_map", "swift_ui_macros", "tests", "third_party", "tools",
+                "swift_map", "swift_ui_macros", "tests", "third_party", "tools",
                 "wasm", "web", "windows", "xplat",
             ],
             sources: [

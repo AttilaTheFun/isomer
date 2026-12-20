@@ -59,7 +59,7 @@ typedef struct {
 } TextEntry;
 
 // Cached image (bundled asset or decoded remote download). The straight-
-// alpha RGBA bytes are retained for iso_rasterize (the SwiftGPU renderer
+// alpha RGBA bytes are retained for iso_rasterize (the MetalRenderer
 // uploads its own textures from them).
 typedef struct {
   char *key;
@@ -455,7 +455,7 @@ void iso_window_size(double *out_width, double *out_height) {
   *out_height = g.logicalH;
 }
 
-// Device-pixel drawable size + scale, the SwiftGPU surface's inputs.
+// Device-pixel drawable size + scale, MetalRenderer surface's inputs.
 void iso_window_size_px(double *out_width, double *out_height) {
   int dw = 0, dh = 0;
   if (g.window) SDL_GL_GetDrawableSize(g.window, &dw, &dh);
@@ -575,7 +575,7 @@ void iso_frame_wait(void) {
 // Frame lifecycle
 // ---------------------------------------------------------------------------
 
-// The runtime's frame lifecycle now runs through SwiftGPU (Metal over
+// The runtime's frame lifecycle now runs through MetalRenderer (Metal over
 // OpenGL ES 3.1 draws the frame; iso_end_frame below evicts + swaps). The per-frame state
 // for this file's own host-view drawing moved into iso_host_sync_begin.
 
@@ -654,7 +654,7 @@ static void writePNG(FILE* f, const unsigned char* rgba, int w, int h) {
 void iso_end_frame(void) {
   // Debug capture (off unless ISO_SHOT names a path): dump the just-rendered
   // back buffer as a binary PPM, overwriting each frame so the file always
-  // holds the latest frame. Used to verify the GL SwiftGPU renderer where the
+  // holds the latest frame. Used to verify the GL MetalRenderer where the
   // compositor offers no screenshot path (e.g. WSLg). Read before the swap.
   // A path ending in .png gets a PNG, written beside and renamed into place
   // so a reader never sees half of one (a test's pictures).
@@ -1215,9 +1215,9 @@ static int dayOfWeek(int y, int m, int d) {
 
 void iso_host_sync_begin(void) {
   // Start of the host-view pass: the control/webview cards + popups below
-  // draw with this file's mini GL pipeline over the SwiftGPU frame, so
+  // draw with this file's mini GL pipeline over MetalRenderer frame, so
   // (re)bind its program/VAO and per-frame uniforms (the setup that lived in
-  // the deleted iso_begin_frame) — SwiftGPU rebinds its own state per draw.
+  // the deleted iso_begin_frame) — MetalRenderer rebinds its own state per draw.
   g.frame++;
   g.clipCount = 0;
   g.xformCount = 0;
@@ -1771,7 +1771,7 @@ void iso_forget_image(const char *source, int source_len) {
 }
 
 // ---------------------------------------------------------------------------
-// SwiftGPU rasterization: the services half of the SwiftGPU renderer —
+// MetalRenderer rasterization: the services half of MetalRenderer —
 // produce [w u32 LE][h u32 LE][PREMULTIPLIED RGBA8...] for text runs,
 // gradients, shadows, and images. Text renders through SDL2_ttf (matching
 // iso_measure_text's wrapping exactly), gradients and shadows are evaluated

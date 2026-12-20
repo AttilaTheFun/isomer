@@ -1,4 +1,4 @@
-# The concrete pluggable renderers (component-system bases + SwiftGPU),
+# The concrete pluggable renderers (component-system bases + MetalRenderer),
 # compiled into each platform's `SwiftUI` module ALONGSIDE the core sources.
 # Kept out of //shared/swift_ui_core so the core stays renderer-agnostic:
 # it defines the TreeRenderer protocol; these implement it.
@@ -14,7 +14,7 @@ filegroup(
 exports_files(["MetalRenderer.swift"])
 
 # The renderers minus MetalRenderer.swift (the only one that imports
-# swift_gpu): what every platform's SwiftUI compiles. The wasm hot-reload demo binds SwiftUIRenderer and never draws,
+# Metal): what every platform's SwiftUI compiles. The wasm hot-reload demo binds SwiftUIRenderer and never draws,
 # so it links this slim set and skips the whole GPU stack.
 filegroup(
     name = "srcs_no_gpu",

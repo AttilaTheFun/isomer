@@ -1,4 +1,4 @@
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 // The SDL window owns the GLES context and swaps after the Metal pass.
 import Foundation
 import Metal

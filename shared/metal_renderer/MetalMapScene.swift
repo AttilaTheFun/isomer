@@ -3,7 +3,7 @@
 #if !ISOMER_GPU_RENDERER_MODULE || canImport(SwiftMap)
 import Metal
 #if !ISOMER_MAP_DISTRIBUTION
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 #endif
 #if ISOMER_GPU_RENDERER_MODULE
 import SwiftMap

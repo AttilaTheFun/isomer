@@ -53,12 +53,7 @@ class MainActivity : ComponentActivity() {
         // runtime starts.
         {INSTALL_SERVICES}
         IsomerRuntime.attach(this, embedded = false)
-        // The launch's own choice (`--es renderer openGL`), else the app's
-        // (an app that offers one keeps it in SharedPreferences "isomer",
-        // "renderer", applied at the next launch), else the build's default.
-        val renderer = intent.getStringExtra("renderer")
-            ?: getSharedPreferences("isomer", MODE_PRIVATE).getString("renderer", null)
-            ?: "{DEFAULT_RENDERER}"
+        val renderer = IsomerRuntime.launchRenderer(this, "{DEFAULT_RENDERER}")
         when (renderer) {
             "jetpackCompose" -> {
                 // Edge to edge: the app's chrome takes the system bars' room
