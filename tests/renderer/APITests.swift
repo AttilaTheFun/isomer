@@ -671,6 +671,46 @@ func checkDecodedTransforms(_ mock: MockRenderer) {
     expect(scales == [2], "and a scaleEffect survives (\(scales))")
 }
 
+/// Keep the drawn tree between frames, as the desktop and Apple GPU hosts
+/// do. Checking the wire alone misses a replacement with a zero-sized frame.
+@MainActor
+func checkDecodedPatchLayout(_ mock: MockRenderer) {
+    let host = StubHost()
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var value = "Off"
+    Runtime.shared.installRootView {
+        VStack {
+            Text("Unchanged")
+            HStack {
+                Text("Status")
+                Text(verbatim: value)
+            }
+        }
+    }
+    Runtime.shared.start(host: host, width: 390, height: 844)
+    var retained: RenderNode?
+    var visible: [String] = []
+    host.onVisibleText = { visible.append($0) }
+    for next in ["Off", "Bluetooth on", "Off"] {
+        if retained != nil {
+            value = next
+            Runtime.shared.setNeedsRender()
+            Runtime.shared.renderFrame()
+        }
+        let patch = encoder.encodePatch(root: mock.lastTree!)
+        let tree = decoder.applyPatch(bytes: patch, to: retained)
+        if let retained {
+            expect(tree === retained, "the patch keeps the existing root")
+        }
+        retained = tree
+        visible.removeAll()
+        Runtime.shared.drawTree(root: tree)
+        expect(visible.contains("Unchanged") && visible.contains(next),
+               "the retained and replaced labels both draw after a patch (\(visible))")
+    }
+}
+
 /// Text interpolated with system colours (the Storybook's highlighted code):
 /// each run names its colour, so a host with the system's draws its own.
 struct NamedRunScreen: View {
@@ -772,6 +812,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkNamedRuns(mock)
     checkScrollPhases(mock)
     checkDecodedTransforms(mock)
+    checkDecodedPatchLayout(mock)
     checkRuntimeConnection(mock)
     checkDerivedStyles(mock)
     checkDisabledButton(mock)

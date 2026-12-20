@@ -40,14 +40,7 @@ swift_library(
         # Foundation's networking for the reactor: URLSession as
         # IsomerNetworkHost's hosts, injected by WasmViewModel.
         "//shared/isomer_network_host/urlsession",
-    ] + select({
-        # The iOS GPU renderer (SwiftGPU over Metal) for `WasmView(renderer: .gpu)`.
-        "@platforms//os:ios": ["//apple/libraries/gpu_tree_view"],
-        "//conditions:default": [],
-    }),
-    # WasmView.swift offers `.gpu` where the GPU renderer above is linked.
-    defines = select({
-        "@platforms//os:ios": ["ISO_GPU_TREE_VIEW"],
-        "//conditions:default": [],
-    }),
+        "//apple/libraries/gpu_tree_view",
+    ],
+    defines = ["ISO_GPU_TREE_VIEW"],
 )

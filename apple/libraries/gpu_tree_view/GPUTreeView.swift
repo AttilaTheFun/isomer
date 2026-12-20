@@ -1,7 +1,5 @@
-// `GPUTreeView`: a UIView that draws a wasm feature's render tree (tree.proto
-// patches) with the self-drawing MetalRenderer — the iOS
-// Playground's "Metal" renderer for a run, the alternative to real SwiftUI
-// (`IsomerTreeView`). This module compiles the SwiftUI *reimplementation*
+// GPUTreeView draws a feature's patch stream with MetalRenderer on iOS
+// and macOS, as an alternative to IsomerTreeView. This module compiles the SwiftUI *reimplementation*
 // core (Runtime / MetalRenderer / the tree decoder), whose type names
 // clash with real SwiftUI: importers use a scoped import
 // (`import class IsomerGPUTreeView.GPUTreeView`) so nothing else leaks.
@@ -12,10 +10,16 @@
 import Foundation
 import Metal
 import MetalKit
+#if os(macOS)
+import AppKit
+public typealias GPUTreeViewBase = NSView
+#else
 import UIKit
+public typealias GPUTreeViewBase = UIView
+#endif
 
 @MainActor
-public final class GPUTreeView: UIView {
+public final class GPUTreeView: GPUTreeViewBase {
     /// Events the drawn tree raises (taps, edits) — forward to the feature.
     public var onEvent: ((String, String) -> Void)?
 
@@ -25,6 +29,7 @@ public final class GPUTreeView: UIView {
     private var latestTree: RenderNode?
     private var pendingBytes: [[UInt8]] = []
     private var started = false
+    private let editor = TreeTextInput()
 
     public override init(frame: CoreFoundation.CGRect) {
         super.init(frame: frame)
@@ -39,6 +44,8 @@ public final class GPUTreeView: UIView {
     private func setUp() {
         guard let surface = MetalKitSurface() else { NSLog("[gpu-tree] no Metal device"); return }
         let services = GPUTreeServicesHost()
+        services.treeView = self
+        services.displayScale = { [weak surface] in surface?.displayScale ?? 1 }
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
         let renderer = MetalRenderer(services: services, surface: surface)
         Renderer.bind(renderer)
@@ -47,7 +54,11 @@ public final class GPUTreeView: UIView {
 
         let surfaceView = MetalKitSurfaceView(surface: surface)
         surfaceView.frame = bounds
+        #if os(macOS)
+        surfaceView.autoresizingMask = [.width, .height]
+        #else
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        #endif
         surfaceView.onDraw = { [weak self] in
             self?.drawFrame()
         }
@@ -55,8 +66,21 @@ public final class GPUTreeView: UIView {
         self.surfaceView = surfaceView
     }
 
+    #if os(macOS)
+    public override var isFlipped: Bool { true }
+
+    public override func layout() {
+        super.layout()
+        resizeTree()
+    }
+    #else
     public override func layoutSubviews() {
         super.layoutSubviews()
+        resizeTree()
+    }
+    #endif
+
+    private func resizeTree() {
         guard let renderer else { return }
         let width = Double(bounds.width), height = Double(bounds.height)
         guard width > 0, height > 0 else { return }
@@ -90,13 +114,14 @@ public final class GPUTreeView: UIView {
 
     /// A reloaded feature starts from an empty tree.
     public func reset() {
+        editor.reset()
         pendingBytes = []
         latestTree = nil
         scheduleRender()
     }
 
     public func scheduleRender() {
-        surfaceView?.setNeedsDisplay()
+        surfaceView?.requestDraw()
     }
 
     private func drawFrame() {
@@ -118,8 +143,57 @@ public final class GPUTreeView: UIView {
             NSLog("[gpu-tree] tree:\n%@", dump(tree, 0))
         }
         renderer.render(tree: tree)
+        editor.updateFrame()
     }
 
+    func beginEditing(text: String, rect: CoreFoundation.CGRect, fontSize: Double) {
+        // The wire already carries the secure flag. Resolve it on the
+        // retained node before handing any text to a platform editor.
+        func findField(_ node: RenderNode, path: String) -> RenderNode? {
+            if case .textField = node.kind, node.identityPath == path { return node }
+            for child in node.children {
+                if let match = findField(child, path: path) { return match }
+            }
+            return nil
+        }
+        guard let path = Runtime.shared.focusedFieldPath, let tree = latestTree,
+              let field = findField(tree, path: path) else {
+            Runtime.shared.textInputEnded()
+            return
+        }
+        editor.begin(in: self, text: text, rect: rect, fontSize: fontSize,
+                     secure: field.secureEntry, path: path)
+    }
+
+    func endEditingField() { editor.end() }
+
+    #if os(macOS)
+    // The MTKView only displays pixels. Keep mouse handling on this
+    // flipped parent so hit testing uses the tree's top-left origin.
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === surfaceView ? self : hit
+    }
+
+    public override func mouseDown(with event: NSEvent) { forward(event, kind: 0) }
+    public override func mouseDragged(with event: NSEvent) { forward(event, kind: 2) }
+    public override func mouseUp(with event: NSEvent) { forward(event, kind: 1) }
+
+    private func forward(_ event: NSEvent, kind: Int) {
+        let point = convert(event.locationInWindow, from: nil)
+        Runtime.shared.pointerEvent(kind: kind, x: point.x, y: point.y)
+        scheduleRender()
+    }
+
+    public override func scrollWheel(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
+        Runtime.shared.wheelEvent(x: point.x, y: point.y,
+                                  deltaX: -event.scrollingDeltaX * unit,
+                                  deltaY: -event.scrollingDeltaY * unit)
+        scheduleRender()
+    }
+    #else
     // Touches → the runtime's hit-testing of the drawn tree.
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, kind: 0) }
     public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, kind: 2) }
@@ -132,4 +206,5 @@ public final class GPUTreeView: UIView {
         Runtime.shared.pointerEvent(kind: kind, x: Double(point.x), y: Double(point.y))
         scheduleRender()
     }
+    #endif
 }
