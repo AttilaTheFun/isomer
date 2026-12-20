@@ -1,6 +1,6 @@
 // The desktop (Windows/Linux) self-driving benchmark harness — the peer of the
 // iOS cells' `-bench` accessibility harness and Android's ContentFrame helper.
-// Desktop cells draw every pixel themselves (SwiftGPU), so no external
+// Desktop cells draw every pixel themselves (MetalRenderer), so no external
 // accessibility/automation harness can see the content; instead the host loop
 // drives the benchmark from the inside, through the same code paths real input
 // takes (see benchmarks/README.md#windows / #linux):

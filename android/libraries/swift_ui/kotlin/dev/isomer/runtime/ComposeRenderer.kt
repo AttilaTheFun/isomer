@@ -213,6 +213,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -2136,8 +2139,89 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val levels = rememberSaveable(saver = NavLevelStates.Saver) { NavLevelStates(HashMap()) }
     val slots = remember(levels) { NavLevelSlots(levels) }
     val hidden = hiddenNavLevels(node)
+    val levelKeys = navLevelKeys(node)
+    val levelKey = levelKeys.last()
+    val depth = node.attrs.params.str("depth").toIntOrNull() ?: 0
+    // A push or a pop is animated as an Android app's are (#547): for 250 ms
+    // the level left stays composed in its own screen (its bar, its title,
+    // its content, drawn as it was last shown), sliding 30 dp back and
+    // fading out, while the level shown slides in from 30 dp the other way
+    // and fades in, over it on a push and under it on a pop. The level shown
+    // is composed in the frame the move happens in, so the change isn't late.
+    val moves = remember { LevelMoves(levelKey, levelKeys, depth) }
+    if (moves.shown != levelKey) {
+        moves.leaving = moves.shown
+        moves.leavingNode = moves.shownNode ?: node
+        moves.onward = when {
+            moves.shown in levelKeys -> true
+            levelKey in moves.shownKeys -> false
+            else -> depth >= moves.shownDepth
+        }
+        moves.shown = levelKey
+        moves.shownKeys = levelKeys
+        moves.shownDepth = depth
+        moves.started++
+    }
+    moves.shownNode = node
+    val progress = remember(moves.started) { Animatable(if (moves.started == 0) 1f else 0f) }
+    LaunchedEffect(moves.started) {
+        if (moves.started == 0) return@LaunchedEffect
+        progress.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
+        moves.leaving = null
+        moves.leavingNode = null
+        moves.settled.intValue++
+    }
+    moves.settled.intValue
+    val leaving = moves.leaving?.takeIf { it != levelKey }
+    val leavingNode = moves.leavingNode
+    slots.leaving = if (leavingNode != null) leaving else null
+    // Each level's saved state (its scroll positions, its fields), kept while
+    // a deeper screen shows, so a pop comes back to the root where it was,
+    // as on iOS. Keyed by the path to the level (levelKeys, the root's
+    // first), not its depth: a screen that replaces another at the same
+    // depth starts fresh. The state of every level the path no longer has
+    // goes, so a later push there is a new screen: a popped level's once
+    // it has finished leaving (its composition saves it as it goes).
+    val kept = remember { mutableListOf<String>() }
+    LaunchedEffect(node.attrs.params.str("levelKeys"), moves.settled.intValue) {
+        val live = levelKeys + listOfNotNull(moves.leaving)
+        for (key in kept) if (key !in live) levels.removeState(key)
+        kept.clear()
+        kept.addAll(live)
+    }
+    val shift = with(LocalDensity.current) { 30.dp.toPx() } * (if (moves.onward) 1f else -1f)
+    val order = when {
+        leaving == null || leavingNode == null -> listOf(levelKey)
+        moves.onward -> listOf(leaving, levelKey)
+        else -> listOf(levelKey, leaving)
+    }
     Box(m.fillMaxSize()) {
-        IsoNavStackShown(node, Modifier.fillMaxSize(), bw, bh, levels, slots)
+        for (shownKey in order) key(shownKey) {
+            val isLeaving = shownKey == leaving
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val fraction = progress.value
+                        if (isLeaving) {
+                            translationX = -shift * fraction
+                            alpha = 1f - fraction
+                        } else if (fraction < 1f) {
+                            translationX = shift * (1f - fraction)
+                            alpha = (fraction * 2f).coerceAtMost(1f)
+                        }
+                    }
+                    // The level left takes no touches while it goes.
+                    .then(if (isLeaving) Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                    } else Modifier)
+            ) {
+                IsoNavStackShown(
+                    if (isLeaving) leavingNode!! else node,
+                    Modifier.fillMaxSize(), bw, bh, slots, leaving = isLeaving,
+                )
+            }
+        }
         slots.Hidden(hidden.keys, hidden.nodes, bw, bh)
     }
 }
@@ -2151,6 +2235,27 @@ private fun hiddenNavLevels(node: UNode): HiddenNavLevels {
     if (count == 0) return HiddenNavLevels(emptyList(), emptyList())
     val keys = node.attrs.params.str("hiddenKeys").split('\u001E')
     return HiddenNavLevels(keys.take(count), node.children.takeLast(count))
+}
+
+/** The keys of a navstack's levels, its root's first and its top's last
+ *  (param "levelKeys"; by depth when the guest gives none). */
+private fun navLevelKeys(node: UNode): List<String> {
+    val keys = node.attrs.params.str("levelKeys")
+    if (keys.isNotEmpty()) return keys.split('\u001E')
+    return listOf("level" + (node.attrs.params.str("depth").toIntOrNull() ?: 0))
+}
+
+/** A navstack's moves between levels: the level shown (its path, its depth,
+ *  its node as this composition has it), the one a move left (null: none)
+ *  as it was last shown, which way it went (a push onward, a pop back), and
+ *  how many moves there have been (each one's transition is keyed by it). */
+private class LevelMoves(var shown: String, var shownKeys: List<String>, var shownDepth: Int) {
+    var shownNode: UNode? = null
+    var leaving: String? = null
+    var leavingNode: UNode? = null
+    var onward = true
+    var started = 0
+    val settled = androidx.compose.runtime.mutableIntStateOf(0)
 }
 
 /** A navstack's children but its hidden levels: its top's content, then a
@@ -2252,22 +2357,28 @@ private class NavLevelSlots(val levels: NavLevelStates) {
         }
     }
 
-    /** The top level, where the stack's layout puts it. */
+    /** The level a push or a pop is leaving, while it goes: composed where
+     *  the transition draws it, not at the hidden place. */
+    var leaving: String? = null
+
+    /** The top level, where the stack's layout puts it (or the level a move
+     *  is leaving, in its own screen's layout as it goes). */
     @Composable
-    fun Top(key: String, nodes: List<UNode>, bw: Boolean, bh: Boolean) {
-        top = key
+    fun Top(key: String, nodes: List<UNode>, bw: Boolean, bh: Boolean, leaving: Boolean = false) {
+        if (!leaving) top = key
         content(key)(nodes, false, bw, bh)
     }
 
     /** The levels kept under the top: composed, not measured or placed. */
     @Composable
     fun Hidden(keys: List<String>, nodes: List<UNode>, bw: Boolean, bh: Boolean) {
+        val going = leaving
         Layout({
             for ((i, levelKey) in keys.withIndex()) {
-                if (i < nodes.size) key(levelKey) { content(levelKey)(listOf(nodes[i]), true, bw, bh) }
+                if (i < nodes.size && levelKey != going) key(levelKey) { content(levelKey)(listOf(nodes[i]), true, bw, bh) }
             }
         }, Modifier) { _, _ -> layout(0, 0) {} }
-        val live = keys.toSet() + listOfNotNull(top)
+        val live = keys.toSet() + listOfNotNull(top, going)
         SideEffect {
             for (gone in contents.keys - live) levels.forget(gone)
             contents.keys.retainAll(live)
@@ -2293,7 +2404,7 @@ private fun NavLevelLayout(hidden: Boolean, content: @Composable () -> Unit) {
 @Composable
 private fun IsoNavStackShown(
     node: UNode, m: Modifier, bw: Boolean, bh: Boolean,
-    levels: NavLevelStates, slots: NavLevelSlots,
+    slots: NavLevelSlots, leaving: Boolean = false,
 ) {
     val j = node.attrs
     val p = j.params
@@ -2302,21 +2413,7 @@ private fun IsoNavStackShown(
     val inline = p.str("displayMode") == "inline"
     val title = p.str("title")
     val splitBack = if (depth == 0) LocalSplitBack.current else null
-    // Each level's saved state (its scroll positions, its fields), kept while
-    // a deeper screen shows, so a pop comes back to the root where it was,
-    // as on iOS. Keyed by the path to the level (levelKeys, the root's
-    // first), not its depth: a screen that replaces another at the same
-    // depth starts fresh. The state of every level the path no longer has
-    // goes, so a later push there is a new screen.
-    val levelKeysParam = p.str("levelKeys")
-    val levelKeys = if (levelKeysParam.isEmpty()) listOf("level$depth") else levelKeysParam.split('\u001E')
-    val levelKey = levelKeys.last()
-    val kept = remember { mutableListOf<String>() }
-    LaunchedEffect(levelKeysParam) {
-        for (key in kept) if (key !in levelKeys) levels.removeState(key)
-        kept.clear()
-        kept.addAll(levelKeys)
-    }
+    val levelKey = navLevelKeys(node).last()
     // The content, then a `.principal` item's own view when it has one (the
     // levels kept hidden after them are the stack's hidden place's).
     val shown = shownNavChildren(node)
@@ -2405,7 +2502,7 @@ private fun IsoNavStackShown(
                 ) {
                     Box(Modifier.fillMaxSize()
                         .then(if (underBar) Modifier else Modifier.padding(top = inner.top, bottom = inner.bottom))) {
-                        slots.Top(levelKey, content, bw, bh)
+                        slots.Top(levelKey, content, bw, bh, leaving)
                     }
                 }
             }.map { it.measure(constraints) }
@@ -2453,10 +2550,24 @@ private fun IsoNavStackShown(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalSplitBack provides null, LocalSafeArea provides safe.copy(top = 0.dp)) {
-                slots.Top(levelKey, content, bw, bh)
+                slots.Top(levelKey, content, bw, bh, leaving)
             }
         }
     }
+}
+
+/** A compact split's moves between columns: the column shown, the one a
+ *  move left (-1: none), which way it went, and how many moves there have
+ *  been (each one's transition is keyed by it). */
+private class PaneMoves(var shown: Int) {
+    var leaving = -1
+    /** The column the move left, as it was last shown. */
+    var leavingNode: UNode? = null
+    /** The column shown, as this composition has it. */
+    var shownNode: UNode? = null
+    var onward = true
+    var started = 0
+    val settled = androidx.compose.runtime.mutableIntStateOf(0)
 }
 
 /** How many screens a pane's navigation stack has pushed (0 for a pane
@@ -2515,38 +2626,102 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             // collapsed split does: this handler steps aside for the
             // runtime's back, which pops the innermost stack.
             BackHandler(enabled = pane > 0 && stackDepth(node.children.getOrNull(pane)) == 0) { go(pane - 1) }
-            val paneIsStack = node.children.getOrNull(pane)?.attrs?.view == "navstack"
-            Column(Modifier.fillMaxSize()) {
-                if (pane > 0 && !paneIsStack) {
-                    Text(
-                        "\u2039 Back",
+            // One column of the split, as it's shown: its own back row
+            // when it isn't a stack (whose bar shows the way back), on its
+            // content's ground (a grouped list's container tone, under its
+            // title too; the page's otherwise).
+            @Composable
+            fun SplitColumn(index: Int, shown: UNode? = null) {
+                val child = shown ?: node.children.getOrNull(index) ?: return
+                val paneIsStack = child.attrs.view == "navstack"
+                Column(Modifier.fillMaxSize()) {
+                    if (index > 0 && !paneIsStack) {
+                        Text(
+                            "\u2039 Back",
+                            Modifier
+                                .clickable { go(index - 1) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 16.sp,
+                        )
+                    }
+                    val ground = paneGround(child)
+                    Box(
                         Modifier
-                            .clickable { go(pane - 1) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 16.sp,
-                    )
-                }
-                // The pane on its content's ground: a grouped list's
-                // container tone (under its title too), the page's otherwise.
-                val ground = paneGround(node.children.getOrNull(pane))
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(ground)
-                ) {
-                    node.children.getOrNull(pane)?.let {
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .background(ground)
+                    ) {
                         // The pane's own bar shows the way back; a content-sized
                         // root sits in the middle, as SwiftUI places it.
                         CompositionLocalProvider(
-                            LocalSplitBack provides (if (pane > 0) ({ go(pane - 1) }) else null),
+                            LocalSplitBack provides (if (index > 0) ({ go(index - 1) }) else null),
                             LocalGround provides ground,
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                IsoNode(it, if (it.attrs.expandH || it.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
+                                IsoNode(child, if (child.attrs.expandH || child.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
                             }
                         }
+                    }
+                }
+            }
+            // A move between columns is a push (onward) or a pop (back),
+            // animated as an Android app's are (#547): for 250 ms the column
+            // left stays composed (its state and scroll kept), sliding 30 dp
+            // back and fading out, while the column shown slides in from
+            // 30 dp the other way and fades in, over it going onward and
+            // under it going back. The column shown is composed and laid out
+            // in the frame the move happens in, so the change isn't late.
+            val moves = remember { PaneMoves(pane) }
+            if (moves.shown != pane) {
+                moves.leaving = moves.shown
+                // As it was last shown: the move may change what it holds
+                // (a selection cleared going back), as SwiftUI's split keeps
+                // the column it leaves as it was while it goes.
+                moves.leavingNode = moves.shownNode ?: node.children.getOrNull(moves.shown)
+                moves.onward = pane > moves.shown
+                moves.shown = pane
+                moves.started++
+            }
+            moves.shownNode = node.children.getOrNull(pane)
+            val progress = remember(moves.started) { Animatable(if (moves.started == 0) 1f else 0f) }
+            LaunchedEffect(moves.started) {
+                if (moves.started == 0) return@LaunchedEffect
+                progress.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
+                moves.leaving = -1
+                moves.leavingNode = null
+                moves.settled.intValue++
+            }
+            moves.settled.intValue
+            val leaving = moves.leaving.takeIf { it >= 0 && it != pane }
+            val shift = with(LocalDensity.current) { 30.dp.toPx() } * (if (moves.onward) 1f else -1f)
+            val order = when {
+                leaving == null -> listOf(pane)
+                moves.onward -> listOf(leaving, pane)
+                else -> listOf(pane, leaving)
+            }
+            Box(Modifier.fillMaxSize()) {
+                for (index in order) key(index) {
+                    val isLeaving = index == leaving
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val fraction = progress.value
+                                if (isLeaving) {
+                                    translationX = -shift * fraction
+                                    alpha = 1f - fraction
+                                } else if (fraction < 1f) {
+                                    translationX = shift * (1f - fraction)
+                                    alpha = (fraction * 2f).coerceAtMost(1f)
+                                }
+                            }
+                            // The column left takes no touches while it goes.
+                            .then(if (isLeaving) Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                            } else Modifier)
+                    ) {
+                        SplitColumn(index, if (isLeaving) moves.leavingNode else null)
                     }
                 }
             }
@@ -4087,8 +4262,11 @@ internal fun SafeAreaScreen(content: UNode, body: @Composable () -> Unit) {
     val right = with(density) { sides.getRight(density, direction).toDp() }
     val top = takesEdge(content, true)
     val below = takesEdge(content, false)
+    // A root smaller than the screen sits in its middle, as SwiftUI centres
+    // a window's content (a VStack of a label and a button, say).
     Box(Modifier.fillMaxSize().background(pageGround()).absolutePadding(left = left, right = right)
-        .padding(top = if (top) 0.dp else status, bottom = if (below) 0.dp else bottom)) {
+        .padding(top = if (top) 0.dp else status, bottom = if (below) 0.dp else bottom),
+        contentAlignment = Alignment.Center) {
         CompositionLocalProvider(
             LocalSafeArea provides EdgeInsets(if (top) status else 0.dp, if (below) bottom else 0.dp),
             // The edges padded here are what a view ignoring the safe area

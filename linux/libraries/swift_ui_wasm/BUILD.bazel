@@ -6,7 +6,7 @@ package(default_visibility = ["//visibility:public"])
 # `LinuxWasmHost.swift` and the engine (WasmKit, under the shared feature
 # runtime) over //linux/libraries/swift_ui's SwiftUI and host, so the wasm
 # example binary can drive an `example_full.wasm` reactor and draw its decoded
-# tree through the same SwiftGPU renderer. The compiled `swift_ui` never links
+# tree through the same MetalRenderer. The compiled `swift_ui` never links
 # an interpreter.
 _LINUX_COPTS = [
     "-import-objc-header",

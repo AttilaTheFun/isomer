@@ -2,7 +2,7 @@
 // The view owns the frame. A tree walk borrows the pass only during onDraw.
 import Metal
 #if !ISOMER_MAP_DISTRIBUTION
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 #endif
 import MetalKit
 #if canImport(AppKit)

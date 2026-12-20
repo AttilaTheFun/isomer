@@ -52,7 +52,7 @@ Two halves, both in tools/library_evolution/defs.bzl:
 
 - **Isomer's Bazel modules** (the Isomer module, the Android and web hosts,
   IsomerGPURenderer, os and OSLog, IsomerNetworkHost, PlatformServices,
-  IsomerFFI, SwiftGPU, SwiftMap and its engine, Metal, IsomerMetal,
+  IsomerFFI, SwiftMap and its engine, Metal, IsomerMetal,
   IsomerMetalWeb, and the SwiftUI, Isomer and HotBridge a wasm page is
   built with, wasm/libraries/hot_swift_ui, since 0.68) add
   `LIBRARY_EVOLUTION_COPTS`, a select on the flag.
@@ -113,7 +113,7 @@ into either. Checked on 0.67 (2026-12-08) with the tap counter and the wasm
 page app for Android (`//isomer/android/wasm_page_android_application`: an Android
 app whose page is a wasm reactor over WasmKit), both of which build; in
 the wasm page app the app's own Swift, the page's (its SwiftUI included),
-Isomer's SwiftUI family, the Android host, Metal, SwiftGPU and SwiftMap
+Isomer's SwiftUI family, the Android host, Metal and SwiftMap
 come out resilient, and no import in the app's or the page's code warns.
 Tools built for the build machine (swift-syntax for the macros, swift_ffi's
 generator) are in the exec configuration, which `--features` doesn't reach.
