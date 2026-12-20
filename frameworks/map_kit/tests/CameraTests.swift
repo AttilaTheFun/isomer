@@ -47,3 +47,45 @@ import Testing
     region.span.longitudeDelta = 2
     #expect(position != .region(region))
 }
+
+@available(iOS 17, macOS 14, tvOS 17, watchOS 10, *)
+@MainActor @Test func mapAcceptsCameraBindings() {
+    let bounds = MapCameraBounds(minimumDistance: 500, maximumDistance: 5000)
+    _ = Map(position: .constant(.automatic), bounds: bounds, interactionModes: [.pan, .zoom])
+    _ = Map(initialPosition: .automatic, interactionModes: [])
+    _ = Map()
+}
+
+#if !canImport(Darwin)
+@Test func regionFitsAndZoomKeepsItsAnchor() throws {
+    let viewport = MapViewport(width: 512, height: 256)
+    let position = MapCameraPosition.region(MKCoordinateRegion(
+        center: .init(latitude: 0, longitude: 0),
+        span: .init(latitudeDelta: 1, longitudeDelta: 90)))
+    // 90 degrees across 512 points puts the whole world at 2048 points.
+    let fields = viewport.value(position).split(separator: ",").compactMap { Double($0) }
+    #expect(fields == [0, 0, 3, 0, 0])
+    let next = try #require(viewport.applying("zoom:100,512,128,512,256", to: position, modes: .all))
+    #expect(next.positionedByUser)
+    let camera = try #require(next.camera)
+    #expect(abs(camera.centerCoordinate.longitude - 22.5) < 1e-9)
+    #expect(abs(camera.distance * 2 - viewport.resolve(position).distance) < 1e-6)
+    let back = try #require(viewport.applying("zoom:-100,512,128,512,256", to: next, modes: .zoom))
+    let restored = try #require(back.camera)
+    #expect(abs(restored.centerCoordinate.longitude) < 1e-9)
+}
+
+@Test func mapGesturesRespectModesLimitsAndDateline() throws {
+    let viewport = MapViewport(width: 512, height: 256, bounds: .init(minimumDistance: 5000))
+    let position = MapCameraPosition.camera(.init(centerCoordinate: .init(latitude: 0, longitude: 179.99),
+                                                distance: 5000))
+    #expect(viewport.applying("pan:1,2", to: position, modes: .zoom) == nil)
+    #expect(viewport.applying("zoom:100,256,128,512,256", to: position, modes: .pan) == nil)
+    #expect(viewport.applying("zoom:100,256,128,512,256", to: position, modes: .all) == nil)
+    #expect(viewport.applying("pan:nan,1", to: position, modes: .all) == nil)
+    let moved = try #require(viewport.applying("pan:-200,0", to: position, modes: .pan))
+    let camera = try #require(moved.camera)
+    #expect(camera.centerCoordinate.longitude < -179)
+    #expect(camera.distance >= 5000)
+}
+#endif
