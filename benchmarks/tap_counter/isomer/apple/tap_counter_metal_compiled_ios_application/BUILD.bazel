@@ -80,7 +80,7 @@ ios_application(
     name = "tap_counter_metal_compiled_ios_application",
     bundle_id = BUNDLE_ID,
     families = ["iphone"],
-    infoplists = ["Info.plist"],
+    infoplists = ["Info.plist", "//tap_counter/isomer:CounterScene.plist"],
     minimum_os_version = "17.0",
     provisioning_profile = ":_development_profile",
     visibility = ["//visibility:public"],

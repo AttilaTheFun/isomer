@@ -9,7 +9,7 @@ private let source = """
 #include <metal_stdlib>
 using namespace metal;
 struct Vertex { float4 position [[position]]; float2 uv; };
-vertex Vertex quad(uint id [[vertex_id]], constant float4 &rect [[buffer(0)]]) {
+vertex Vertex counterVertex(uint id [[vertex_id]], constant float4 &rect [[buffer(0)]]) {
     float2 uv = float2(id & 1, id >> 1);
     return { float4(rect.xy + uv * rect.zw, 0, 1), uv };
 }
@@ -26,17 +26,30 @@ fragment float4 paint(Vertex v [[stage_in]], texture2d<float> text [[texture(0)]
 
 @main
 final class DirectMetalApp: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         BenchHost.shared.install()
         application.isIdleTimerDisabled = true
-        let window = UIWindow(frame: UIScreen.main.bounds)
+        return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = CounterSceneDelegate.self
+        return configuration
+    }
+}
+
+final class CounterSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
         window.rootViewController = CounterController()
         self.window = window
         window.makeKeyAndVisible()
-        return true
     }
 }
 
@@ -78,7 +91,7 @@ private final class CounterView: MTKView {
         let descriptor = MTLRenderPipelineDescriptor()
         do {
             let library = try device.makeLibrary(source: source, options: nil)
-            descriptor.vertexFunction = library.makeFunction(name: "quad")
+            descriptor.vertexFunction = library.makeFunction(name: "counterVertex")
             descriptor.fragmentFunction = library.makeFunction(name: "paint")
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = colorPixelFormat
