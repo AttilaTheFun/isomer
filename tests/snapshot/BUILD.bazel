@@ -9,7 +9,7 @@ swift_library(
     name = "core_host",
     package_name = "isomer",
     srcs = [
-        "//shared/renderers:srcs",
+        "//shared/renderers:srcs_no_gpu",
         "//shared/swift_ui_core:srcs",
         "//shared/no_process_host:srcs",
     ] + select({

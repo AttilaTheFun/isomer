@@ -42,7 +42,7 @@ public struct MapFrame: Sendable {
     public let annotationAnchors: [AnnotationAnchor]
 
     /// The slim per-frame payload FFI hosts still need now that rendering
-    /// happens in Swift (through SwiftGPU): camera state + projected
+    /// happens in Swift (through MetalRenderer): camera state + projected
     /// annotation anchors for native-text callouts.
     /// `{"lat":,"lon":,"zoom":,"bearing":,"tilt":,"anns":[{"i":,"x":,"y":,"t":}]}`
     public func infoJSON() -> String {

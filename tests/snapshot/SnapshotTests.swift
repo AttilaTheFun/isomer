@@ -61,6 +61,7 @@ struct SnapshotRunner {
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
+        checkEditorLayout()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")
@@ -214,6 +215,30 @@ struct SnapshotRunner {
             failures += 1
             print("FAIL narrow grid: expected half the antenna advance plus four points before Bluetooth")
             return
+        }
+    }
+
+    @MainActor
+    static func checkEditorLayout() {
+        let host = RecordingHost()
+        renderViewOnce(VStack(spacing: 4) {
+            Color.blue.frame(height: 20)
+            TextEditor(text: .constant("Notes"))
+        }, width: 200, height: 160, host: host)
+        let lines = host.lines
+        guard lines.contains(where: { $0.hasPrefix("fillRect (0,24,200,136) r6 ") }),
+              let clip = lines.firstIndex(of: "pushClip (8,31,184,122) r0"),
+              clip + 2 < lines.count,
+              lines[clip + 1].hasPrefix("text \"Notes\" (8,31,184,22.1) "),
+              lines[clip + 2] == "popClip" else {
+            failures += 1
+            print("FAIL editor should fill the remaining height and clip a top-aligned preview\n\(host.output)")
+            return
+        }
+        let field = snapshot(TextField("Field", text: .constant("")), 200, 160)
+        if !field.split(separator: "\n").contains(where: { $0.hasPrefix("fillRect ") && $0.contains(",200,36.1) r6 ") }) {
+            failures += 1
+            print("FAIL single-line field changed height\n\(field)")
         }
     }
 

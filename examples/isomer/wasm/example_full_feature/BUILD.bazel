@@ -15,7 +15,7 @@ package(default_visibility = ["//visibility:public"])
 # Unlike hot_demo (which builds on the slim `hot_swift_ui`), the full app uses
 # `Map` and `import IsomerBridge`, so it must build on the FULL `swift_ui`
 # module (same deps as the web's app_lib). The Map tab is GPU-backed
-# (SwiftGPU/SwiftMap), a de-endorsed path on Android — it degrades under the
+# (MetalRenderer/SwiftMap), a de-endorsed path on Android — it degrades under the
 # WasmKit + Compose interpreter; every other tab renders.
 
 # The app archive. `alwayslink` + `-parse-as-library`: the synthesized @main is
