@@ -9,7 +9,7 @@ private let source = """
 #include <metal_stdlib>
 using namespace metal;
 struct Vertex { float4 position [[position]]; float2 uv; };
-vertex Vertex quad(uint id [[vertex_id]], constant float4 &rect [[buffer(0)]]) {
+vertex Vertex counterVertex(uint id [[vertex_id]], constant float4 &rect [[buffer(0)]]) {
     float2 uv = float2(id & 1, id >> 1);
     return { float4(rect.xy + uv * rect.zw, 0, 1), uv };
 }
@@ -26,19 +26,46 @@ fragment float4 paint(Vertex v [[stage_in]], texture2d<float> text [[texture(0)]
 
 @main
 final class DirectMetalApp: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         BenchHost.shared.install()
         application.isIdleTimerDisabled = true
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        let controller = UIViewController()
-        controller.view = CounterView(frame: window.bounds, device: MTLCreateSystemDefaultDevice())
-        window.rootViewController = controller
+        return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = CounterSceneDelegate.self
+        return configuration
+    }
+}
+
+final class CounterSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = CounterController()
         self.window = window
         window.makeKeyAndVisible()
-        return true
+    }
+}
+
+// Give both Metal counters the same drawable area as the SwiftUI content.
+private final class CounterController: UIViewController {
+    private let counter = CounterView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .white
+        view.addSubview(counter)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        counter.frame = view.safeAreaLayoutGuide.layoutFrame
     }
 }
 
@@ -64,7 +91,7 @@ private final class CounterView: MTKView {
         let descriptor = MTLRenderPipelineDescriptor()
         do {
             let library = try device.makeLibrary(source: source, options: nil)
-            descriptor.vertexFunction = library.makeFunction(name: "quad")
+            descriptor.vertexFunction = library.makeFunction(name: "counterVertex")
             descriptor.fragmentFunction = library.makeFunction(name: "paint")
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = colorPixelFormat
@@ -128,7 +155,7 @@ private final class CounterView: MTKView {
             label = raster("Tapped \(count) time\(count == 1 ? "" : "s")", font: .systemFont(ofSize: 20), color: .gray)
         }
         let label = self.label!, title = self.title!
-        let area = bounds.inset(by: safeAreaInsets)
+        let area = bounds
         let labelHeight = CGFloat(label.height) / scale
         let buttonHeight = CGFloat(title.height) / scale + 24
         let buttonWidth = CGFloat(title.width) / scale + 56

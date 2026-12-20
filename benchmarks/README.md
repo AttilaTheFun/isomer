@@ -32,7 +32,9 @@ label. Both Metal paths rasterize changed text on the CPU and upload it.
 The comparison includes layout and tree processing as well as differences
 in texture handling. Both draw on demand. The direct view requests display
 on a change and the Isomer runtime schedules the renderer.
-All three use BenchHost and the same XCUITest coordinate taps.
+All three use BenchHost and the same XCUITest coordinate taps. Both Metal
+views occupy the window's safe area so the content has the same viewport
+as SwiftUI. The separate manual-draw benchmark keeps its full window.
 
 After obtaining the signed benchmark artifact containing all three builds,
 run from this directory on one iPhone in portrait, with light appearance,

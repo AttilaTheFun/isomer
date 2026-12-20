@@ -5,6 +5,12 @@ load("@rules_xcodeproj//xcodeproj:defs.bzl", "xcode_provisioning_profile")
 load("@isomer_android//:defs.bzl", "isomer_android_app")
 load("@isomer_signing//:signing.bzl", "TEAM_ID")
 
+# iOS 27 traps UIKit apps at launch unless they adopt the scene lifecycle.
+exports_files(
+    ["CounterScene.plist"],
+    visibility = ["//tap_counter/isomer/apple/tap_counter_metal_compiled_ios_application:__pkg__"],
+)
+
 # The tap counter, Isomer's (TapCounter.swift), for the cross-framework
 # benchmark (benchmarks/README.md): on Android its Swift compiled under the
 # Jetpack Compose renderer, on the iPhone against Apple's SwiftUI. Both tell
@@ -120,7 +126,7 @@ ios_application(
     name = "tap_counter_metal_renderer_ios",
     bundle_id = IOS_COUNTER_PREFIX + "metalrenderer",
     families = ["iphone"],
-    infoplists = ["//host/ios:Info.plist"],
+    infoplists = ["//host/ios:Info.plist", "CounterScene.plist"],
     minimum_os_version = "17.0",
     provisioning_profile = select({
         # CI's build for its `bench-sign` job (--config=ci_device), signed
@@ -137,7 +143,7 @@ ios_application(
     name = "tap_counter_direct_metal_ios",
     bundle_id = IOS_COUNTER_PREFIX + "directmetal",
     families = ["iphone"],
-    infoplists = ["//host/ios:Info.plist"],
+    infoplists = ["//host/ios:Info.plist", "CounterScene.plist"],
     minimum_os_version = "17.0",
     provisioning_profile = select({
         # CI's build for its `bench-sign` job (--config=ci_device), signed
