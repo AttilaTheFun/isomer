@@ -464,6 +464,11 @@ own changes, and this page gathers them.
   use `Map(position: $position)`. Frame a region or specify camera distance
   in meters. See [MapKit](mapkit.md) for Linux and SwiftPM imports.
 
+- Android’s SwiftMap engine now provides geometry and frame data only.
+  The Android modules no longer export `MapSceneRenderer`. Use the map
+  host or SwiftUI `Map` for drawing. The `openGL` launch override still
+  selects MetalRenderer on both GLES 3.1 and GLES 2.
+
 - Windows apps keep the same host entry points and `DirectX` driver label.
   MetalRenderer now uses Isomer Metal on Direct3D 11 with a WARP fallback.
   The Windows SwiftMap module supplies the geometry engine only. It no

@@ -1,4 +1,4 @@
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import IsomerMetalWindow
 package import IsomerSwiftUI
 

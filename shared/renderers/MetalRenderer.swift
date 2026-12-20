@@ -4,7 +4,7 @@
 // The direct Metal binding uses native textures and an existing command encoder.
 #if ISOMER_DIRECT_METAL || canImport(SwiftGPU)
 #if ISOMER_DIRECT_METAL
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 private typealias RasterTexture = any MTLTexture
 private typealias DrawingPass = MetalDrawingPass
@@ -127,7 +127,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     #endif
 
     #if ISOMER_DIRECT_METAL
-    init(services: HostBridge, surface: MetalRenderSurface) {
+    package init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
@@ -148,6 +148,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         if surface.deviceGeneration != deviceGeneration {
             deviceGeneration = surface.deviceGeneration
             rasterCache = [:]
+            #if canImport(SwiftMap)
+            mapStates.removeAll()
+            #endif
         }
         frameWidth = width
         frameHeight = height

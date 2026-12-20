@@ -1,4 +1,4 @@
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 import XCTest
 
