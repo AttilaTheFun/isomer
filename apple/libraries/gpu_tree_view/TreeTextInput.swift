@@ -4,9 +4,13 @@ import Foundation
 #if os(macOS)
 import AppKit
 private typealias Field = NSTextField
+private typealias Editor = NSTextView
+private typealias PlatformFont = NSFont
 #else
 import UIKit
 private typealias Field = UITextField
+private typealias Editor = UITextView
+private typealias PlatformFont = UIFont
 #endif
 
 @MainActor
@@ -21,11 +25,23 @@ final class TreeTextInput: NSObject {
     }
 
     private var field: Field?
+    private var editor: Editor?
+    #if os(macOS)
+    private var scrollView: NSScrollView?
+    #endif
     private var path: String?
 
     func begin(in view: GPUTreeView, text: String, rect: CoreFoundation.CGRect,
-               fontSize: Double, secure: Bool, path: String) {
+               fontSize: Double, secure: Bool, multiline: Bool, monospaced: Bool, path: String) {
         end()
+        self.path = path
+        let font = monospaced
+            ? PlatformFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+            : PlatformFont.systemFont(ofSize: fontSize)
+        if multiline && !secure {
+            beginEditor(in: view, text: text, rect: rect, font: font, code: monospaced)
+            return
+        }
         #if os(macOS)
         let input: NSTextField = secure ? NSSecureTextField(frame: .zero) : NSTextField(frame: .zero)
         input.stringValue = text
@@ -33,19 +49,18 @@ final class TreeTextInput: NSObject {
         input.drawsBackground = false
         input.focusRingType = .none
         input.usesSingleLineMode = true
-        input.font = NSFont.systemFont(ofSize: fontSize)
+        input.font = font
         input.delegate = self
         #else
         let input = UITextField(frame: .zero)
         input.isSecureTextEntry = secure
         input.text = text
-        input.font = UIFont.systemFont(ofSize: fontSize)
+        input.font = font
         input.addTarget(self, action: #selector(changed(_:)), for: .editingChanged)
         input.delegate = self
         input.addTarget(self, action: #selector(ended(_:)), for: .editingDidEnd)
         #endif
         field = input
-        self.path = path
         view.addSubview(input)
         place(in: rect)
         #if os(macOS)
@@ -55,7 +70,69 @@ final class TreeTextInput: NSObject {
         #endif
     }
 
+    private func beginEditor(in view: GPUTreeView, text: String, rect: CoreFoundation.CGRect,
+                             font: PlatformFont, code: Bool) {
+        #if os(macOS)
+        let scroll = NSTextView.scrollableTextView()
+        guard let input = scroll.documentView as? NSTextView else {
+            reset()
+            return
+        }
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.autohidesScrollers = true
+        input.isRichText = false
+        input.drawsBackground = false
+        input.textColor = .textColor
+        input.textContainerInset = .zero
+        input.textContainer?.lineFragmentPadding = 0
+        if code {
+            input.isAutomaticQuoteSubstitutionEnabled = false
+            input.isAutomaticDashSubstitutionEnabled = false
+            input.isAutomaticTextReplacementEnabled = false
+            input.isAutomaticSpellingCorrectionEnabled = false
+        }
+        input.string = text
+        scrollView = scroll
+        view.addSubview(scroll)
+        #else
+        let input = UITextView(frame: .zero, textContainer: nil)
+        input.backgroundColor = .clear
+        input.textColor = .label
+        input.textContainerInset = .zero
+        input.textContainer.lineFragmentPadding = 0
+        if code {
+            input.autocorrectionType = .no
+            input.autocapitalizationType = .none
+            input.smartQuotesType = .no
+            input.smartDashesType = .no
+            input.spellCheckingType = .no
+        }
+        input.text = text
+        view.addSubview(input)
+        #endif
+        editor = input
+        input.font = font
+        input.delegate = self
+        place(in: rect)
+        #if os(macOS)
+        if view.window?.makeFirstResponder(input) != true { reset() }
+        #else
+        if !input.becomeFirstResponder() { reset() }
+        #endif
+    }
+
     private func place(in rect: CoreFoundation.CGRect) {
+        if editor != nil {
+            let frame = CoreFoundation.CGRect(x: rect.minX + 8, y: rect.minY + 7,
+                                              width: max(0, rect.width - 16), height: max(0, rect.height - 14))
+            #if os(macOS)
+            scrollView?.frame = frame
+            #else
+            editor?.frame = frame
+            #endif
+            return
+        }
         guard let field else { return }
         let height = min(rect.height, max(1, field.intrinsicContentSize.height))
         field.frame = CoreFoundation.CGRect(x: rect.minX + 8, y: rect.midY - height / 2,
@@ -71,9 +148,21 @@ final class TreeTextInput: NSObject {
     // Remove the reference before resigning. Delegate callbacks can be
     // synchronous and must never blur the next field.
     func end() {
+        path = nil
+        if let input = editor {
+            editor = nil
+            input.delegate = nil
+            #if os(macOS)
+            if input.window?.firstResponder === input { input.window?.makeFirstResponder(nil) }
+            scrollView?.removeFromSuperview()
+            scrollView = nil
+            #else
+            input.resignFirstResponder()
+            input.removeFromSuperview()
+            #endif
+        }
         guard let input = field else { return }
         field = nil
-        path = nil
         input.delegate = nil
         #if os(macOS)
         if input.currentEditor() != nil { input.window?.makeFirstResponder(nil) }
@@ -84,13 +173,13 @@ final class TreeTextInput: NSObject {
     }
 
     func reset() {
-        if let field { lostFocus(field) }
+        guard path != nil else { return }
+        end()
+        Runtime.run(in: root) { root.textInputEnded() }
     }
 
     private func lostFocus(_ input: Field) {
-        guard input === field else { return }
-        end()
-        Runtime.run(in: root) { root.textInputEnded() }
+        if input === field { reset() }
     }
 
     #if !os(macOS)
@@ -103,6 +192,27 @@ final class TreeTextInput: NSObject {
 }
 
 #if os(macOS)
+extension TreeTextInput: NSTextViewDelegate {
+    func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        // Option-Return (insertNewlineIgnoringFieldEditor:) and TextEditor
+        // both keep AppKit's normal newline insertion.
+        guard textView === editor, commandSelector == #selector(NSResponder.insertNewline(_:)),
+              !textView.hasMarkedText(), NSApp.currentEvent?.modifierFlags.contains(.option) != true
+        else { return false }
+        return Runtime.run(in: root) { root.submitVerticalField() }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard let input = notification.object as? NSTextView, input === editor else { return }
+        Runtime.run(in: root) { root.textChanged(input.string) }
+    }
+
+    func textDidEndEditing(_ notification: Notification) {
+        guard let input = notification.object as? NSTextView, input === editor else { return }
+        reset()
+    }
+}
+
 extension TreeTextInput: NSTextFieldDelegate {
     // Handle Return while the field is still focused. End-editing alone
     // also fires when clicking away and must never submit the form.
@@ -124,6 +234,16 @@ extension TreeTextInput: NSTextFieldDelegate {
     }
 }
 #else
+extension TreeTextInput: UITextViewDelegate {
+    func textViewDidChange(_ input: UITextView) {
+        if input === editor { Runtime.run(in: root) { root.textChanged(input.text ?? "") } }
+    }
+
+    func textViewDidEndEditing(_ input: UITextView) {
+        if input === editor { reset() }
+    }
+}
+
 extension TreeTextInput: UITextFieldDelegate {
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         guard textField === field, textField.markedTextRange == nil else { return true }
