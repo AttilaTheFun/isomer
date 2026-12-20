@@ -97,6 +97,16 @@ final class RenderPass {
         alpha = saved
         host = alpha == 1 ? baseHost : _FadingHost(base: baseHost, alpha: alpha)
     }
+    func fill(_ paint: GradientPaint, in rect: CGRect, cornerRadius: Double) {
+        // Material and glass carry a single fallback tint. Gradient shaders
+        // need multiple stops. The fading host already scales solid colours.
+        if case .solid = paint.kind, let tint = paint.stops.first?.color {
+            host.fillRect(rect, cornerRadius: cornerRadius, color: tint)
+        } else {
+            host.fillGradient(rect, cornerRadius: cornerRadius, gradientJSON: paint.withOpacity(alpha).json())
+        }
+    }
+
     /// The images' statuses, asked of the host once a pass.
     private var imageStatuses: [_ImageInfoKey: ImageStatus] = [:]
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
@@ -2527,11 +2537,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         host.fillRect(node.frame, cornerRadius: 0, color: node.color)
 
     case .gradient(let shape, let paint):
-        host.fillGradient(
-            node.frame,
-            cornerRadius: shapeRadius(shape, frame: node.frame),
-            gradientJSON: paint.withOpacity(pass.alpha).json()
-        )
+        pass.fill(paint, in: node.frame, cornerRadius: shapeRadius(shape, frame: node.frame))
 
     case .hostView(let spec):
         // A host may draw this view's content inline right here (SwiftMap
@@ -2760,7 +2766,7 @@ private func drawDecoration(_ node: RenderNode, radius: CGFloat, pass: RenderPas
     }
     // A gradient background inherits the enclosing `.cornerRadius`.
     if radius > 0, case .gradient(.rectangle, let paint) = node.kind {
-        pass.host.fillGradient(node.frame, cornerRadius: radius, gradientJSON: paint.withOpacity(pass.alpha).json())
+        pass.fill(paint, in: node.frame, cornerRadius: radius)
         return
     }
     draw(node, pass: pass)
