@@ -1,8 +1,27 @@
+import AppKit
+import MetalKit
 package import IsomerMetalDrawing
 import Metal
 import XCTest
 
 final class MetalBackendTests: XCTestCase {
+    @MainActor
+    func testDrawingRestoresZeroLayerScaleInWindow() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device") }
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let view = MetalKitSurfaceView(surface: try XCTUnwrap(MetalKitSurface()))
+        window.contentView = view
+        let layer = try XCTUnwrap(view.layer)
+        // Reproduce the scale seen after SwiftUI had attached the project sheet.
+        layer.contentsScale = 0
+        XCTAssertEqual(layer.contentsScale, 0)
+        view.draw(view.bounds)
+        XCTAssertGreaterThan(window.backingScaleFactor, 0)
+        XCTAssertEqual(layer.contentsScale, window.backingScaleFactor)
+    }
+
     func testOffscreenClearAndColorTriangle() throws {
         guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")

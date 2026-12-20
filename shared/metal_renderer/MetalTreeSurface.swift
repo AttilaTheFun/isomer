@@ -5,7 +5,7 @@ import Metal
 package import IsomerMetalDrawing
 #endif
 import MetalKit
-#if canImport(AppKit)
+#if os(macOS)
 import AppKit
 #else
 import UIKit
@@ -47,7 +47,7 @@ final class MetalKitSurfaceView: MTKView {
     init(surface: MetalKitSurface) {
         self.surface = surface
         super.init(frame: .zero, device: surface.pipelines.device)
-        #if canImport(UIKit) && !canImport(AppKit)
+        #if !os(macOS)
         surface.displayScale = Double(traitCollection.displayScale)
         #endif
         colorPixelFormat = .bgra8Unorm
@@ -60,7 +60,7 @@ final class MetalKitSurfaceView: MTKView {
     required init(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
     func requestDraw() {
-        #if canImport(AppKit)
+        #if os(macOS)
         needsDisplay = true
         #else
         setNeedsDisplay()
@@ -68,6 +68,13 @@ final class MetalKitSurfaceView: MTKView {
     }
 
     override func draw(_ rect: CoreGraphics.CGRect) {
+        #if os(macOS)
+        // A SwiftUI sheet can leave the CAMetalLayer at scale zero even
+        // with a full-size drawable. Keep it visible at the window scale.
+        if let scale = window?.backingScaleFactor, scale > 0, layer?.contentsScale != scale {
+            layer?.contentsScale = scale
+        }
+        #endif
         guard let onDraw, bounds.width > 0, bounds.height > 0,
               let descriptor = currentRenderPassDescriptor, let drawable = currentDrawable,
               let buffer = surface.queue.makeCommandBuffer(),

@@ -30,7 +30,7 @@ swift_library(
 )
 
 exports_files(["DrawingShaders.swift"], visibility = ["//metal/isomer_metal/tests:__pkg__"])
-exports_files(["MetalTreeSurface.swift"], visibility = ["//apple/libraries/gpu_tree_view:__pkg__"])
+exports_files(["MetalTreeSurface.swift"], visibility = ["//apple/libraries/gpu_tree_view:__pkg__", "//shared/metal_renderer/tests:__pkg__"])
 exports_files(["MetalMapScene.swift"], visibility = ["//swift_map/apple/tools/map_snapshot:__pkg__"])
 
 # The optional engine can be either the host module or an imported SwiftMap.
