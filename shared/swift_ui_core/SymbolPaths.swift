@@ -2,6 +2,7 @@
 import Foundation
 
 enum DrawnSymbol: String {
+    case gearshape
     case antenna = "antenna.radiowaves.left.and.right"
 
     // Approximate the measured SwiftUI image frames at 13, 17 and 24 pt.
@@ -9,6 +10,11 @@ enum DrawnSymbol: String {
     func size(fontSize: CGFloat, scale: String?) -> CGSize {
         let factors: (CGFloat, CGFloat)
         switch self {
+        case .gearshape:
+            // The 17 pt toolbar uses a 20 pt medium gear. A 1.20 ratio
+            // rounds to that size and stays within a point at 13 and 24.
+            let side: CGFloat = scale == "small" ? 1 : scale == "large" ? 1.58 : 1.20
+            factors = (side, side)
         case .antenna:
             switch scale {
             case "small": factors = (1, 0.90)
@@ -32,6 +38,7 @@ struct SymbolPath {
         let geometry: [[CGPoint]]
         switch symbol {
         case .antenna: geometry = Self.antenna
+        case .gearshape: geometry = Self.gear
         }
         lines = geometry.map { line in
             line.map { point in
@@ -39,6 +46,26 @@ struct SymbolPath {
             }
         }
     }
+
+    // Eight flat tooth tips around a circular bore. Close each contour by
+    // repeating its first vertex, as the symbol stroke uses open subpaths.
+    private static let gear: [[CGPoint]] = {
+        func point(_ turn: Double, _ radius: Double) -> CGPoint {
+            let angle = turn * 2 * Double.pi
+            return CGPoint(x: radius * cos(angle), y: radius * sin(angle))
+        }
+        var rim: [CGPoint] = []
+        for index in 0 ..< 8 {
+            let turn = Double(index) / 8
+            rim.append(point(turn - 0.033, 6.7))
+            rim.append(point(turn - 0.022, 9))
+            rim.append(point(turn + 0.022, 9))
+            rim.append(point(turn + 0.033, 6.7))
+        }
+        rim.append(rim[0])
+        let bore = (0 ... 20).map { point(Double($0) / 20, 3) }
+        return [rim, bore]
+    }()
 
     // A mast and beacon with two mirrored pairs of radio waves. The outer
     // strokes include a one-unit radius for the round caps of drawPath.

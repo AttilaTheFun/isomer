@@ -132,6 +132,9 @@ package final class RenderNode {
     /// `.cornerRadius` wraps an `Image`/`AsyncImage`), so the host rounds and
     /// clips the image itself rather than relying on rounded scissor clipping.
     var imageCornerRadius: CGFloat = 0
+    // A retained navigation bar fades its title as the host scrolls, even
+    // when the feature sends no new tree. Only set on the drawn title box.
+    var inlineTitleScrollPath: String?
     var opacity: Double = 1
     /// Visual translation (`.offset`); shifts this node's subtree at layout
     /// time without affecting siblings.
