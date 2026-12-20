@@ -31,7 +31,7 @@ swift_library(
     # The shared core spells its own types `SwiftUI.X` where a generic
     # parameter shadows the name (`Button where Label == SwiftUI.Label<…>`),
     # as Apple's interface does; this module is that SwiftUI under another name.
-    copts = ["-DISOMER_DIRECT_METAL", "-module-alias", "SwiftUI=TapCounterMetalWasmIOS"],
+    copts = ["-module-alias", "SwiftUI=TapCounterMetalWasmIOS"],
     module_name = "TapCounterMetalWasmIOS",
     tags = ["manual"],
     deps = [

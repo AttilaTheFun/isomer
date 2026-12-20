@@ -183,9 +183,14 @@ struct BenchCommand: ParsableCommand {
             let benches = [a, b].map { IOSBench(root: root, subject: Subject(app: app, framework: $0), signed: signed) }
             guard let iosResults else {
                 for bench in a == b ? [benches[0]] : benches {
+                    let ipa = try IOSBench.signedBuild(in: signed, bundleID: bench.subject.bundleID)
+                    guard FileManager.default.fileExists(atPath: ipa) else {
+                        throw ValidationError("Missing signed app for \(bench.subject.label) at \(ipa)")
+                    }
                     let zip = try bench.testsArchive(environment: iosEnvironment, name: "\(bench.stem)-compare")
                     log("""
-                        \(bench.subject.label): upload \(zip) as \(bench.stem)-compare.zip; for each round, xctest it \
+                        \(bench.subject.label): upload \(ipa) as \(bench.stem).ipa, then devicectl device install app @\(bench.stem).ipa
+                        upload \(zip) as \(bench.stem)-compare.zip; for each round, xctest it \
                         (only_testing \(bench.comparedTests.joined(separator: ","))) and keep its results as \
                         \(bench.stem).<a|b><round>-results.xcresult.zip in one directory, then run again with --ios-results <it>
                         """)
@@ -196,7 +201,25 @@ struct BenchCommand: ParsableCommand {
             for round in 1...rounds {
                 for (index, bench) in benches.enumerated() {
                     let tag = "\(index == 0 ? "a" : "b")\(round)"
-                    pooled[index].append(try bench.results("\(iosResults)/\(bench.stem).\(tag)-results.xcresult.zip"))
+                    let zip = "\(iosResults)/\(bench.stem).\(tag)-results.xcresult.zip"
+                    let sample = try bench.results(zip)
+                    // An interrupted XCUITest still produces a readable archive.
+                    // Validate each side before pooling can hide a short round.
+                    if app == .tapCounter && [a, b].contains(where: { $0 == .metalRenderer || $0 == .directMetal }) {
+                        guard let viewport = sample.counterViewport, viewport.count == 3,
+                              viewport.allSatisfy({ $0.isFinite && $0 > 0 }) else {
+                            throw ValidationError("\(zip) lacks matching initial and final captures for \(bench.subject.bundleID)")
+                        }
+                        if let first = pooled[0].counterViewport, first != viewport {
+                            throw ValidationError("\(zip) changed the counter viewport from \(first) to \(viewport)")
+                        }
+                        let counts = [sample.tapLatencyMs, sample.tapWorkMs, sample.tapIdleMsPerS].map { $0?.count ?? 0 }
+                        guard sample.startupMs.count == startups, counts.allSatisfy({ $0 == runs }) else {
+                            throw ValidationError("\(zip) has \(sample.startupMs.count) launches and \(counts) " +
+                                                  "latency/work/idle samples. Expected \(startups) launches and \(runs) of each.")
+                        }
+                    }
+                    pooled[index].append(sample)
                 }
             }
             let comparison = Comparison(app: app, a: a, b: b, date: date, rounds: rounds, aRuns: pooled[0], bRuns: pooled[1])

@@ -105,6 +105,14 @@ extension Optional: PrimitiveToolbarContent where Wrapped: ToolbarContent {
     }
 }
 
+extension ToolbarContent {
+    /// Apple's: the content, or none of it when `hidden`. An absent Optional
+    /// places no items, so a hidden item leaves no space in the bar.
+    public nonisolated func hidden(_ hidden: Bool = true) -> some ToolbarContent {
+        hidden ? Optional<Self>.none : .some(self)
+    }
+}
+
 // The items: toolbar content the runtime builds as views of its own, which
 // place themselves in the bar. Apple's items are not views, so neither are
 // Isomer's: each is built through `_ToolbarItemView`.

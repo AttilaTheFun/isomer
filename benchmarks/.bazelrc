@@ -3,6 +3,12 @@
 
 common --enable_bzlmod
 
+# The local Swift package includes benchmarks/. When bench-sign builds
+# several apps in sequence, fetching swiftpkg_isomer would follow bazel-out
+# into dangling Python tool links in the preceding build. The runner reads outputs
+# through cquery and bazel info execution_root.
+build --symlink_prefix=/
+
 # swift_proto_library resolves protoc through toolchain resolution (the
 # proto greeter).
 build --incompatible_enable_proto_toolchain_resolution

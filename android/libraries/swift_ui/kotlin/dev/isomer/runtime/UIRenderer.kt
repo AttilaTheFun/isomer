@@ -8,7 +8,7 @@ import javax.microedition.khronos.opengles.GL10
  * Thin GLSurfaceView.Renderer that drives the Swift render loop, called on
  * the main thread by MainThreadGLSurface (the runtime is main-actor
  * isolated). The
- * MetalRenderer draws every pixel in Swift through swift_gpu's OpenGL ES
+ * MetalRenderer draws every pixel in Swift through Isomer Metal's OpenGL ES
  * backend during `nativeRender()`; this class only owns the GL surface
  * lifecycle and pumps frames.
  *
@@ -32,7 +32,7 @@ class UIRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        // Nothing to set up: SwiftGPU rebuilds its GL programs after context
+        // Nothing to set up: MetalRenderer rebuilds its GL programs after context
         // (re)creation via gpuDevice.contextLost(), which is signalled from
         // nativeSurfaceChanged in onSurfaceChanged below (always called after
         // this).
@@ -40,7 +40,7 @@ class UIRenderer : GLSurfaceView.Renderer {
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         val density = NativeBridge.density
-        // SwiftGPU draws in Swift and needs the surface's device-pixel size
+        // MetalRenderer draws in Swift and needs the surface's device-pixel size
         // (and a fresh-context signal, via contextLost() inside this call).
         SwiftUIBridge.nativeSurfaceChanged(surfaceID, width, height, density.toDouble(), MainThreadGLSurface.contextGeneration)
         if (!started) {
@@ -54,7 +54,7 @@ class UIRenderer : GLSurfaceView.Renderer {
     private var firstFrameLogged = false
 
     override fun onDrawFrame(gl: GL10?) {
-        // SwiftGPU draws this frame in Swift (through swift_gpu) inside
+        // MetalRenderer draws this frame in Swift (through Metal) inside
         // nativeRender; there is no draw list to replay.
         SwiftUIBridge.nativeRenderSurface(surfaceID)
         if (!firstFrameLogged) {
