@@ -42,7 +42,7 @@ package protocol TreeRenderer: AnyObject {
 
     /// The integration modes this renderer supports. Component-system renderers
     /// (SwiftUI/Compose/React) build native components a host can embed OR
-    /// present fullscreen — both. The self-drawing SwiftGPU renderer owns the
+    /// present fullscreen — both. The self-drawing MetalRenderer owns the
     /// entire surface, so it is **app-only**. Enforced in `Runtime.start`.
     var supportedModes: Set<IntegrationMode> { get }
 
@@ -118,7 +118,7 @@ package enum Renderer {
     public static var current: any TreeRenderer { Runtime.shared.renderer }
 
     /// True when the bound renderer draws SwiftMap tile scenes for the
-    /// SwiftUI `Map` view (the SwiftGPU renderer with SwiftMap linked — see
+    /// SwiftUI `Map` view (MetalRenderer with SwiftMap linked — see
     /// HostBridge.drawHostView). Set by the platform bridge before start;
     /// when false, `Map` shows its informative placeholder.
     public nonisolated(unsafe) static var hostRendersMaps = false
@@ -143,7 +143,7 @@ package enum Renderer {
     /// How the bound renderer is integrated. Defaults to `.app` (a full
     /// window/canvas); the embedded-adoption path (`Runtime.installRootView`)
     /// sets `.embedded`. `Runtime.start` rejects a renderer that doesn't
-    /// support the active mode (e.g. the self-drawing SwiftGPU renderer embedded
+    /// support the active mode (e.g. the self-drawing MetalRenderer embedded
     /// in someone else's view hierarchy).
     public static var integrationMode: IntegrationMode {
         get { Runtime.shared.integrationMode }

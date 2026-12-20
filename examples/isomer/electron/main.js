@@ -68,7 +68,7 @@ app.whenReady().then(() => {
     webPreferences: { backgroundThrottling: !screenshotPath },
   });
   // ISO_RENDERER selects the layered renderer binding (e.g. "dom");
-  // defaults to the SwiftGPU (WebGPU) path.
+  // defaults to MetalRenderer (WebGPU) path.
   const renderer = process.env.ISO_RENDERER ? `?renderer=${process.env.ISO_RENDERER}` : "";
   window.loadURL(`isomer://app/${renderer}`);
 

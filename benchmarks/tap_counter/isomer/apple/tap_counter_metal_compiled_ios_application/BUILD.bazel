@@ -37,7 +37,7 @@ swift_library(
     # The shared core spells its own types `SwiftUI.X` where a generic
     # parameter shadows the name (`Button where Label == SwiftUI.Label<…>`),
     # as Apple's interface does; this module is that SwiftUI under another name.
-    copts = ["-DISOMER_DIRECT_METAL", "-module-alias", "SwiftUI=IsoSwiftUICore"],
+    copts = ["-module-alias", "SwiftUI=IsoSwiftUICore"],
     module_name = "IsoSwiftUICore",
     tags = ["manual"],
     deps = [
@@ -80,7 +80,7 @@ ios_application(
     name = "tap_counter_metal_compiled_ios_application",
     bundle_id = BUNDLE_ID,
     families = ["iphone"],
-    infoplists = ["Info.plist"],
+    infoplists = ["Info.plist", "//tap_counter/isomer:CounterScene.plist"],
     minimum_os_version = "17.0",
     provisioning_profile = ":_development_profile",
     visibility = ["//visibility:public"],

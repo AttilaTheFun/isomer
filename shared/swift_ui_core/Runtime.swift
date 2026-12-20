@@ -70,6 +70,10 @@ struct TextFieldRegion {
     let get: () -> String
     let set: (String) -> Void
     let fontSize: Double
+    let secure: Bool
+    let multiline: Bool
+    let monospaced: Bool
+    let submit: (() -> Void)?
 }
 
 /// Mutable per-frame output of the draw pass.
@@ -222,6 +226,11 @@ final class _CullingHost: HostBridge {
     func endHostViewSync() { base.endHostViewSync() }
     func endFrame() { base.endFrame() }
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) { base.beginTextInput(text, in: rect, fontSize: fontSize) }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool) {
+        base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                            multiline: multiline, monospaced: monospaced)
+    }
     func endTextInput() { base.endTextInput() }
     func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
     func drawHostView(id: String, kind: String, value: String, params: [String: String], in rect: CGRect) -> Bool {
@@ -300,6 +309,11 @@ struct _FadingHost: HostBridge {
     func endHostViewSync() { base.endHostViewSync() }
     func endFrame() { base.endFrame() }
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) { base.beginTextInput(text, in: rect, fontSize: fontSize) }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool) {
+        base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                            multiline: multiline, monospaced: monospaced)
+    }
     func endTextInput() { base.endTextInput() }
     func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
     func drawHostView(id: String, kind: String, value: String, params: [String: String], in rect: CGRect) -> Bool {
@@ -917,7 +931,7 @@ package final class Runtime {
     @MainActor
     public func start(host: HostBridge, width: Double, height: Double) {
         layoutInputsChanged()
-        // A self-drawing renderer (SwiftGPU) owns the whole surface, so it
+        // A self-drawing renderer (MetalRenderer) owns the whole surface, so it
         // cannot be embedded in a host's view hierarchy; component-system
         // renderers support either mode. Fail loudly on a misconfiguration.
         precondition(
@@ -1154,6 +1168,7 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.usesDrawnSymbols = true
         ctx.inputs = layoutInputsEpoch
         return ctx
     }
@@ -2216,7 +2231,8 @@ package final class Runtime {
         }
         focusedFieldPath = field.path
         focusedFieldSet = field.set
-        host?.beginTextInput(field.get(), in: field.rect, fontSize: field.fontSize)
+        host?.beginTextInput(field.get(), in: field.rect, fontSize: field.fontSize,
+                             secure: field.secure, multiline: field.multiline, monospaced: field.monospaced)
         setNeedsRender()
     }
 
@@ -2234,7 +2250,15 @@ package final class Runtime {
     }
 
     public func textSubmitted() {
-        blurTextInput()
+        textSubmitted(endEditing: false)
+    }
+
+    /// Return keeps the editor on desktop and web. A host whose Done
+    /// action closes the keyboard asks to end this same session afterward.
+    package func textSubmitted(endEditing: Bool) {
+        guard let path = focusedFieldPath else { return }
+        textFieldRegions.last(where: { $0.path == path })?.submit?()
+        if endEditing, focusedFieldPath == path { blurTextInput() }
     }
 
     /// The native input ended on the host side (e.g. it lost focus).
@@ -2391,13 +2415,18 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // lines don't spill past the reserved height.
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
-        host.drawText(
-            string,
-            in: node.frame,
-            fontSize: node.font.size,
-            weight: node.font.weight.value,
-            color: node.color
-        )
+        if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
+            host.drawPath(path.lines, closed: Array(repeating: false, count: path.lines.count),
+                          fill: nil, stroke: node.color.hostColor, lineWidth: path.lineWidth)
+        } else {
+            host.drawText(
+                string,
+                in: node.frame,
+                fontSize: node.font.size,
+                weight: node.font.weight.value,
+                color: node.color
+            )
+        }
         if clipped { host.popClip() }
 
     case .shape(.path(let path), let fill, let stroke):
@@ -2492,7 +2521,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
 
     case .hostView(let spec):
         // A host may draw this view's content inline right here (SwiftMap
-        // tile scenes under the SwiftGPU renderer); otherwise draw a light
+        // tile scenes under the MetalRenderer); otherwise draw a light
         // placeholder behind the native widget so layout reads correctly
         // before the host-view sync materializes it. Claimed views still
         // register (their onChange takes gesture commands — see mapRegions)
@@ -2508,6 +2537,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         pass.hostViews.append((spec, node.frame))
 
     case .textField(let placeholder):
+        let multiline = !node.secureEntry && (node.textEditor || node.textAxis == .vertical)
         let focused = Runtime.shared.focusedFieldPath == node.identityPath
         host.fillRect(node.frame, cornerRadius: 6, color: Color.secondaryBackground.opacity(node.opacity))
         host.strokeRect(
@@ -2525,21 +2555,35 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             let color = value.isEmpty
                 ? Color.secondary.opacity(0.6 * node.opacity)
                 : Color.primary.opacity(node.opacity)
-            let inset = CGRect(
-                x: node.frame.minX + 8,
-                y: node.frame.minY + (node.frame.height - node.font.size * 1.3) / 2,
-                width: max(0, node.frame.width - 16),
-                height: node.font.size * 1.3
-            )
-            host.drawText(
-                display, in: inset,
-                fontSize: node.font.size, weight: node.font.weight.value,
-                color: color
-            )
+            let width = max(0, node.frame.width - 16)
+            let line = node.font.size * 1.3
+            if multiline {
+                let clip = CGRect(x: node.frame.minX + 8, y: node.frame.minY + 7,
+                                  width: width, height: max(0, node.frame.height - 14))
+                if width > 0, clip.height > 0, !display.isEmpty {
+                    // Limit the preview to the first visible lines. A short
+                    // preview uses its natural height so it stays at the top.
+                    let lines = max(1, Int(clip.height / max(1, node.font.size)) + 1)
+                    let preview = display.split(maxSplits: lines, omittingEmptySubsequences: false, whereSeparator: { $0.isNewline })
+                        .prefix(lines).joined(separator: "\n")
+                    let measured = host.measureText(preview, fontSize: node.font.size,
+                                                    weight: node.font.weight.value, wrapWidth: width)
+                    let inset = CGRect(x: clip.minX, y: clip.minY, width: width, height: min(clip.height, measured.height))
+                    host.pushClip(clip, cornerRadius: 0)
+                    host.drawText(preview, in: inset, fontSize: node.font.size, weight: node.font.weight.value, color: color)
+                    host.popClip()
+                }
+            } else {
+                let inset = CGRect(x: node.frame.minX + 8, y: node.frame.midY - line / 2,
+                                   width: width, height: line)
+                host.drawText(display, in: inset, fontSize: node.font.size, weight: node.font.weight.value, color: color)
+            }
         }
         if let path = node.identityPath, let get = node.textGet, let set = node.textSet {
             pass.textFieldRegions.append(TextFieldRegion(
-                rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size
+                rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
+                secure: node.secureEntry, multiline: multiline, monospaced: node.font.design == .monospaced,
+                submit: node.textSubmit
             ))
         }
 
