@@ -28,4 +28,5 @@ void iso_d3d_draw(IsoD3D*, int32_t start, int32_t count, int32_t instances, int3
 void iso_d3d_end(IsoD3D*);
 int32_t iso_d3d_read(IsoD3D*, int32_t id, void* bytes, int32_t length);
 int32_t iso_d3d_present(IsoD3D*, int32_t id);
+int32_t iso_d3d_finish(IsoD3D*);
 }

@@ -290,3 +290,17 @@ int32_t iso_d3d_present(IsoD3D* d, int id) {
   d->context->CopyResource(back.Get(), t.image.Get());
   return d->chain->Present(1, 0);
 }
+
+// MetalBackend completion means the submitted work has finished. A staging
+// read already synchronizes its own copy, but a draw-only stream has none.
+extern "C" int32_t iso_d3d_finish(IsoD3D* d) {
+  const D3D11_QUERY_DESC desc = {D3D11_QUERY_EVENT, 0};
+  ComPtr<ID3D11Query> event;
+  TRY_D3D(d->device->CreateQuery(&desc, &event));
+  d->context->End(event.Get());
+  d->context->Flush();
+  HRESULT status;
+  while ((status = d->context->GetData(event.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH)) == S_FALSE)
+    SwitchToThread();
+  return status;
+}

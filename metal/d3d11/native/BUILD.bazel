@@ -1,9 +1,12 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
+# Swift's Windows link can otherwise request an executor DLL. These C++
+# types have no DLL exports and stay in the executable with the C bridge.
 cc_library(
     name = "shaders",
     srcs = ["Shaders.cpp"],
     hdrs = ["Shaders.h"],
+    linkstatic = True,
     linkopts = ["d3dcompiler.lib"],
     target_compatible_with = ["@platforms//os:windows"],
     visibility = [
@@ -16,6 +19,7 @@ cc_library(
     name = "buffers",
     srcs = ["Buffers.cpp"],
     hdrs = ["Buffers.h"],
+    linkstatic = True,
     target_compatible_with = ["@platforms//os:windows"],
     visibility = [
         "//metal/d3d11:__pkg__",
@@ -28,6 +32,7 @@ cc_library(
     srcs = ["Executor.cpp"],
     hdrs = ["Executor.h"],
     alwayslink = True,
+    linkstatic = True,
     linkopts = ["d3d11.lib", "dxgi.lib"],
     target_compatible_with = ["@platforms//os:windows"],
     visibility = [

@@ -190,8 +190,7 @@ native register callback. No offset is rounded down.
 
 `//metal/isomer_metal/tests:command_reader_test` exercises the register
 mapping with the six production shaders through the wire format. This
-covers the Swift side of binding. The WARP check binds resources directly
-until the Windows executor connects those slots to D3D11.
+covers the Swift side of binding and recovery after a failed draw.
 
 [RenderStream](../metal/d3d11/RenderStream.swift) decodes the renderer's
 single-sample BGRA8 passes. Pipeline creation retains each stage's binding
@@ -200,8 +199,21 @@ the corresponding native shaders with the pipeline. Each draw resolves
 both stages before issuing the draw. Starting another pass clears the
 argument table. Unsupported pipeline states and commands throw. The
 portable stream test records the resulting actions across submissions,
-including pipeline changes and presentation. Native execution of those
-actions remains to be connected.
+including pipeline changes and presentation.
+
+[D3D11MetalBackend](../metal/d3d11/D3D11MetalBackend.swift) connects the
+stream to the immediate context. IsomerDevice.makeID assigns a single
+namespace to shaders, pipelines and data resources. Pipelines retain their
+native shader references. A failed submission clears context bindings and
+discards its remaining commands and inline bytes. Earlier immediate draws
+cannot be rolled back. A completion waits for the GPU event on success.
+
+The plain Windows build runs `//metal/d3d11:renderer_pixels` through the
+Swift Metal API on WARP. It deliberately fails a draw without a pipeline
+and then renders two frames on that backend. Each uses all three production
+pipelines, both inline and separate buffers, scissoring and RGBA readback.
+This backend currently accepts the renderer subset only, including its
+float4x4 uniforms and linear clamp sampler. It has no compute support.
 
 The [native D3D11 executor](../metal/d3d11/native/Executor.cpp) owns one
 device and immediate context per backend. Windowed devices use a BGRA8

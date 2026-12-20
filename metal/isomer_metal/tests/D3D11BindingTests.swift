@@ -151,6 +151,17 @@ extension D3D11BindingTests {
         var broken = MetalCommandWriter()
         broken.write(begin)
         #expect(throws: StreamError.invalidPass) { try stream.perform(broken.bytes) { _ in } }
+        // Submission-local state must also unwind if the native sink fails.
+        #expect(throws: StreamError.invalidDraw) {
+            try stream.perform(frame.bytes) { action in
+                if case .command(.draw) = action { throw StreamError.invalidDraw }
+            }
+        }
+        var recoveredDraws = 0
+        try stream.perform(frame.bytes) { action in
+            if case .command(.draw) = action { recoveredDraws += 1 }
+        }
+        #expect(recoveredDraws == 2)
         var unsupported = MetalCommandWriter()
         unsupported.write(.beginComputePass)
         #expect(throws: StreamError.unsupportedCommand) { try stream.perform(unsupported.bytes) { _ in } }
