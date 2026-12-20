@@ -44,6 +44,7 @@ struct CheckAppleApp {
         // These are the host swift_library module names (including the two
         // generated from package and target names). Update the row when a
         // host is renamed so its SwiftCompile action can still be identified.
+        // Keep this table in sync with the link downloads in tools/ci/container_build.sh.
         let apps: [(target: String, host: String, entry: String, libraries: [String])] = [
             ("driver_probe_macos_application:driver_probe_macos_application",
              "DriverProbeMac", "-", []),

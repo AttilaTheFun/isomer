@@ -7,7 +7,11 @@ swift_test(
     package_name = "isomer",
     target_compatible_with = ["@platforms//os:macos"],
     deps = ["//shared/metal_renderer:drawing"],
-    srcs = ["MetalBackendTests.swift", "//shared/metal_renderer:offscreen"],
+    srcs = [
+        "MetalBackendTests.swift",
+        "//shared/metal_renderer:MetalTreeSurface.swift",
+        "//shared/metal_renderer:offscreen",
+    ],
     # The xctest bundle resolves XCTest dylibs through the
     # /var/db/xcode_select_link symlink, which not every machine has (and
     # SIP strips DYLD_* under the bash test wrapper); point rpath at the
