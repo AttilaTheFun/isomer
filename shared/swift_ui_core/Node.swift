@@ -194,6 +194,8 @@ package final class RenderNode {
     var rotation: Double = 0
     var scaleEffect: CGFloat = 1
     var tapAction: (() -> Void)?
+    /// Absorb taps behind this drawn container without giving it button semantics.
+    var blocksBackgroundTaps = false
     /// Taps `tapAction` waits for (`onTapGesture(count: 2)` is a double tap).
     var tapCount = 1
     /// `.contentShape` other than a rectangle, where a tap's press shows and

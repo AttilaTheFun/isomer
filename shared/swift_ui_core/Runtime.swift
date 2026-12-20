@@ -2358,13 +2358,14 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         for background in node.background {
             drawDecoration(background, radius: node.cornerRadius, pass: pass)
         }
-        if let action = node.tapAction {
+        if node.tapAction != nil || node.blocksBackgroundTaps {
             // Clip the hit region to the enclosing scroll viewport so overflow
             // rows aren't tappable and press feedback stays inside the column.
             let rect = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
             let id = node.identityPath ?? "tap@\(Int(node.frame.minX)),\(Int(node.frame.minY))"
             pass.tapRegions.append(TapRegion(
-                rect: rect, action: action, feedback: node.pressFeedback, id: id))
+                rect: rect, action: node.tapAction ?? {},
+                feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id))
         }
         if let gesture = node.dragGesture {
             pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture))

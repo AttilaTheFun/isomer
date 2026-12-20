@@ -590,6 +590,9 @@ func buildPresentationNode(
         let corner: CGFloat = 20
         let panel = RenderNode.box(child: presentation.content)
         panel.padding = EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20)
+        // Register the panel above the scrim and below its controls. Taps on
+        // labels and padding stay inside the sheet instead of dismissing it.
+        panel.blocksBackgroundTaps = true
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = corner
         panel.expandsWidth = true
