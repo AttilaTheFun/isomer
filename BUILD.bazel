@@ -17,9 +17,6 @@ alias(
     actual = select({
         # The headless host on the building machine (--@isomer//headless).
         "//headless:on": "//headless/libraries/swift_ui:sdk",
-        # A feature compiled into an Apple app against Isomer's frameworks
-        # (apple/compiled): Isomer's SwiftUI on Apple platforms too.
-        "//apple/compiled:feature_on": "//apple/libraries/compiled_swift_ui:sdk",
         "@platforms//os:wasi": "//wasm/libraries/swift_ui:sdk",
         "@platforms//os:linux": "//linux/libraries/swift_ui:sdk",
         "@platforms//os:windows": "//windows/libraries/swift_ui:sdk",
@@ -66,7 +63,6 @@ alias(
     name = "isomer",
     actual = select({
         "//headless:on": "//headless/libraries/swift_ui:isomer",
-        "//apple/compiled:feature_on": "//apple/libraries/compiled_swift_ui:isomer",
         "@platforms//os:wasi": "//wasm/libraries/swift_ui:isomer",
         "@platforms//os:linux": "//linux/libraries/swift_ui:isomer",
         "@platforms//os:windows": "//windows/libraries/swift_ui:isomer",
@@ -86,7 +82,6 @@ alias(
     name = "isomer_map_kit",
     actual = select({
         "//headless:on": "//headless/libraries/swift_ui:isomer_map_kit",
-        "//apple/compiled:feature_on": "//apple/libraries/compiled_swift_ui:isomer_map_kit",
         "@platforms//os:wasi": "//wasm/libraries/swift_ui:isomer_map_kit",
         "@platforms//os:linux": "//linux/libraries/swift_ui:isomer_map_kit",
         "@platforms//os:windows": "//windows/libraries/swift_ui:isomer_map_kit",
@@ -109,9 +104,6 @@ alias(
 alias(
     name = "foundation",
     actual = select({
-        # A compiled feature (apple/compiled): Apple's Foundation with
-        # Isomer's Observation and Synchronization.
-        "//apple/compiled:feature_on": "//apple/libraries/compiled_swift_ui:foundation",
         "@platforms//os:wasi": "//foundation:from_sdk",
         "@platforms//os:android": "//foundation:from_sdk",
         "//conditions:default": ":system_framework",

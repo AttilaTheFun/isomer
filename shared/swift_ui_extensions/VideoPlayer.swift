@@ -4,7 +4,7 @@
 // an app uses AVKit's.
 
 import Foundation
-import SwiftUI
+import IsomerSwiftUICore
 
 public struct VideoPlayer {
     let urlString: String

@@ -108,7 +108,7 @@ struct _GuideOffset<Content: View>: View {
     let horizontal: HorizontalAlignment?
     let vertical: VerticalAlignment?
     let compute: @Sendable (ViewDimensions) -> CGFloat
-    @State private var size: CGSize?
+    @_PlainState private var size: CGSize?
 
     var body: some View {
         let shift = size.map { size -> CGFloat in

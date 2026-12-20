@@ -1,5 +1,5 @@
-// The SwiftUIMacros compiler plugin: Isomer's SwiftUI declares its macros
-// with `#externalMacro(module: "SwiftUIMacros", ...)`, as Apple's does.
+// IsomerSwiftUIMacros implements the macros in shared/swift_ui_core/Macros.swift.
+// Only the Xcode comparison target builds these types as SwiftUIMacros.
 
 import SwiftCompilerPlugin
 import SwiftSyntaxMacros

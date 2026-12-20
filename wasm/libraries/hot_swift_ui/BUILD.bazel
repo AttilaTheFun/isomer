@@ -53,34 +53,54 @@ alias(
 # Isomer adds to Apple's frameworks (//shared/swift_ui_extensions), without
 # IsomerFFI (the slim SDK has no swift_ffi).
 swift_library(
-    name = "isomer",
+    name = "isomer_portable",
     package_name = "isomer",
     srcs = ["//shared/swift_ui_extensions:srcs"],
     copts = [
         "-enable-experimental-feature",
         "Extern",
     ] + LIBRARY_EVOLUTION_COPTS,
-    module_name = "Isomer",
+    module_name = "IsomerPortable",
     deps = [":hot_swift_ui"],
+)
+
+# `Isomer` as an application imports it: the façade over IsomerPortable
+# (//shared/facades). Isomer's own modules import IsomerPortable.
+swift_library(
+    name = "isomer",
+    srcs = ["//shared/facades:Isomer"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "Isomer",
+    deps = [":isomer_portable"],
 )
 
 # IsomerMapKit against the slim SwiftUI and its Isomer module: Isomer's map
 # view (shared/isomer_map_kit), a module of its own that the Isomer module
 # doesn't re-export, for a page that shows a map (`import IsomerMapKit`).
 swift_library(
-    name = "isomer_map_kit",
+    name = "isomer_portable_map_kit",
     package_name = "isomer",
     srcs = ["//shared/isomer_map_kit:srcs"],
     copts = LIBRARY_EVOLUTION_COPTS,
-    module_name = "IsomerMapKit",
+    module_name = "IsomerPortableMapKit",
     deps = [
         ":hot_swift_ui",
-        ":isomer",
+        ":isomer_portable",
     ],
 )
 
+# `IsomerMapKit` as an application imports it: the façade over
+# IsomerPortableMapKit (//shared/facades).
 swift_library(
-    name = "hot_swift_ui",
+    name = "isomer_map_kit",
+    srcs = ["//shared/facades:IsomerMapKit"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerMapKit",
+    deps = [":isomer_portable_map_kit"],
+)
+
+swift_library(
+    name = "hot_swift_ui_core",
     package_name = "isomer",
     srcs = [
         "//shared/renderers:srcs_no_gpu",
@@ -98,13 +118,24 @@ swift_library(
         "-enable-experimental-feature",
         "Extern",
     ] + LIBRARY_EVOLUTION_COPTS,
-    module_name = "SwiftUI",
+    module_name = "IsomerSwiftUICore",
     deps = [
         ":slim_core_transferable",
         ":slim_foundation",
         ":slim_isomer_swift_ui",
         ":slim_uniform_type_identifiers",
     ],
+)
+
+# `SwiftUI` as a page or a Playground project imports it: the façade over the
+# slim core (IsomerSwiftUICore), which Isomer's own slim modules import.
+swift_library(
+    name = "hot_swift_ui",
+    package_name = "isomer",
+    srcs = ["//shared/facades:SwiftUI"],
+    copts = LIBRARY_EVOLUTION_COPTS,
+    module_name = "SwiftUI",
+    deps = [":hot_swift_ui_core"],
 )
 
 # What the slim SwiftUI stands on, built apart ("own_swift_ui",

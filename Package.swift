@@ -43,8 +43,15 @@ let package = Package(
         .library(name: "Combine", targets: ["Combine"]),
         .library(name: "IsomerSwiftUI", targets: ["IsomerSwiftUI"]),
         .library(name: "CoreTransferable", targets: ["CoreTransferable"]),
+        .library(name: "IsomerCoreTransferable", targets: ["IsomerCoreTransferable"]),
         .library(name: "UniformTypeIdentifiers", targets: ["UniformTypeIdentifiers"]),
         .library(name: "ImageIO", targets: ["ImageIO"]),
+        // Isomer's SwiftUI and the frameworks over it, by their real names
+        // (what Isomer's own modules import), and under Apple's names for an
+        // application: façades re-exporting them (shared/facades).
+        .library(name: "IsomerSwiftUICore", targets: ["IsomerSwiftUICore"]),
+        .library(name: "IsomerPhotosUI", targets: ["IsomerPhotosUI"]),
+        .library(name: "IsomerQuickLook", targets: ["IsomerQuickLook"]),
         .library(name: "SwiftUI", targets: ["SwiftUI"]),
         .library(name: "PhotosUI", targets: ["PhotosUI"]),
         .library(name: "QuickLook", targets: ["QuickLook"]),
@@ -124,10 +131,15 @@ let package = Package(
             plugins: [.plugin(name: "SwiftProtobufPlugin", package: "swift-protobuf")]
         ),
         .target(
-            name: "CoreTransferable",
+            name: "IsomerCoreTransferable",
             dependencies: [.target(name: "UniformTypeIdentifiers", condition: .when(platforms: offApple))],
             path: "frameworks/core_transferable",
             exclude: ["BUILD.bazel", "tests"]
+        ),
+        .target(
+            name: "CoreTransferable",
+            dependencies: ["IsomerCoreTransferable"],
+            path: "shared/facades/CoreTransferable"
         ),
         .target(
             name: "UniformTypeIdentifiers",
@@ -167,7 +179,7 @@ let package = Package(
             dependencies: [
                 .target(name: "CoreLocation", condition: .when(platforms: offApple)),
                 .target(name: "MapKit", condition: .when(platforms: offApple)),
-                .target(name: "SwiftUI", condition: .when(platforms: offApple)),
+                .target(name: "IsomerSwiftUICore", condition: .when(platforms: offApple)),
             ],
             path: "frameworks/map_kit/overlay"
         ),
@@ -188,7 +200,7 @@ let package = Package(
         // SwiftUI's macros, expanded as Apple's plugin expands them
         // (swift_ui_macros/).
         .macro(
-            name: "SwiftUIMacros",
+            name: "IsomerSwiftUIMacros",
             dependencies: [
                 .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
                 .product(name: "SwiftDiagnostics", package: "swift-syntax"),
@@ -203,13 +215,13 @@ let package = Package(
         // plug into it are isomer's Bazel module's (each platform's
         // libraries/swift_ui).
         .target(
-            name: "SwiftUI",
+            name: "IsomerSwiftUICore",
             dependencies: [
                 "IsomerSwiftUI",
-                "SwiftUIMacros",
+                "IsomerSwiftUIMacros",
                 // Apple's frameworks of these names on a Mac (the headless
                 // and terminal hosts): Isomer's elsewhere.
-                .target(name: "CoreTransferable", condition: .when(platforms: offApple)),
+                .target(name: "IsomerCoreTransferable", condition: .when(platforms: offApple)),
                 .target(name: "UniformTypeIdentifiers", condition: .when(platforms: offApple)),
                 .target(name: "ImageIO", condition: .when(platforms: offApple)),
                 .target(name: "CoreGraphics", condition: .when(platforms: corelibsFoundation)),
@@ -234,11 +246,17 @@ let package = Package(
                 .define("ISOMER_SWIFTUI"),
             ]
         ),
+        // `SwiftUI` for an application: the façade over the core.
         .target(
-            name: "PhotosUI",
+            name: "SwiftUI",
+            dependencies: ["IsomerSwiftUICore"],
+            path: "shared/facades/SwiftUI"
+        ),
+        .target(
+            name: "IsomerPhotosUI",
             dependencies: [
-                "SwiftUI",
-                .target(name: "CoreTransferable", condition: .when(platforms: offApple)),
+                "IsomerSwiftUICore",
+                .target(name: "IsomerCoreTransferable", condition: .when(platforms: offApple)),
                 .target(name: "UniformTypeIdentifiers", condition: .when(platforms: offApple)),
             ],
             path: "frameworks/photos_ui",
@@ -247,10 +265,20 @@ let package = Package(
         // QuickLook's SwiftUI preview (`quickLookPreview`), over Isomer's
         // SwiftUI, as Apple declares it in QuickLook's SwiftUI overlay.
         .target(
-            name: "QuickLook",
-            dependencies: ["SwiftUI"],
+            name: "PhotosUI",
+            dependencies: ["IsomerPhotosUI"],
+            path: "shared/facades/PhotosUI"
+        ),
+        .target(
+            name: "IsomerQuickLook",
+            dependencies: ["IsomerSwiftUICore"],
             path: "frameworks/quick_look",
             exclude: ["BUILD.bazel"]
+        ),
+        .target(
+            name: "QuickLook",
+            dependencies: ["IsomerQuickLook"],
+            path: "shared/facades/QuickLook"
         ),
         // The Isomer module on Apple platforms, for an app on Apple's SwiftUI:
         // what Isomer adds beside Apple's frameworks (Platform, Clipboard,
@@ -364,7 +392,7 @@ let package = Package(
         ),
         .target(
             name: "IsomerDriver",
-            dependencies: ["IsomerServing", "IsomerWire", "IsomerSwiftUI", "SwiftUI"],
+            dependencies: ["IsomerServing", "IsomerWire", "IsomerSwiftUI", "IsomerSwiftUICore"],
             path: "drive/driver",
             exclude: ["BUILD.bazel"]
         ),

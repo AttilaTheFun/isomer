@@ -1,5 +1,5 @@
 // Text from an AttributedString (`Text(attributed)`), and the attributes
-// SwiftUI adds to Foundation's for it (`AttributeScopes.SwiftUI::SwiftUIAttributes`:
+// SwiftUI adds to Foundation's for it (`AttributeScopes.SwiftUIAttributes`:
 // `attributed[range].foregroundColor = .secondary`). Each run of the string
 // becomes a styled span of one text, as a concatenation's runs are
 // (Text.swift): its colour, weight, italics, underline, strikethrough and
@@ -16,8 +16,10 @@
 // name (it is SwiftUI's implementation), so its attributes are read through
 // the scope (`attributes.swiftUI.font`) and its colours and fonts matched
 // with the system's named ones (AppleStyles). Everywhere else the scope is
-// declared here, named with its module (`AttributeScopes.SwiftUI::…`) where
-// it is used: the cores hosted beside Apple's SwiftUI see SwiftUICore's too.
+// declared here, as `_IsomerSwiftUIAttributes` (AttributeScopes'
+// `SwiftUIAttributes` names it), which is what Isomer's code uses: the cores
+// hosted beside Apple's SwiftUI see SwiftUICore's `SwiftUIAttributes` too,
+// and these sources compile into modules of several names.
 
 import Foundation
 #if ISOMER_COMPILED_FEATURE
@@ -84,7 +86,7 @@ extension Text {
             styled.underline = apple.underlineStyle != nil
             styled.strikethrough = apple.strikethroughStyle != nil
             #else
-            typealias Keys = AttributeScopes.SwiftUI::SwiftUIAttributes
+            typealias Keys = _IsomerSwiftUIAttributes
             let font = run[Keys.FontAttribute.self]
             styled.color = run[Keys.ForegroundColorAttribute.self]
             styled.underline = run[Keys.UnderlineStyleAttribute.self] != nil
@@ -189,26 +191,30 @@ private enum AppleStyles {
 #else
 @available(macOS 12.0, iOS 15.0, tvOS 15.0, watchOS 8.0, *)
 extension AttributeScopes {
-    public var swiftUI: AttributeScopes.SwiftUI::SwiftUIAttributes.Type { AttributeScopes.SwiftUI::SwiftUIAttributes.self }
+    public var swiftUI: _IsomerSwiftUIAttributes.Type { _IsomerSwiftUIAttributes.self }
 
-    public struct SwiftUIAttributes: AttributeScope {
-        public let font: AttributeScopes.SwiftUI::SwiftUIAttributes.FontAttribute
-        public let foregroundColor: AttributeScopes.SwiftUI::SwiftUIAttributes.ForegroundColorAttribute
-        public let backgroundColor: AttributeScopes.SwiftUI::SwiftUIAttributes.BackgroundColorAttribute
-        public let strikethroughStyle: AttributeScopes.SwiftUI::SwiftUIAttributes.StrikethroughStyleAttribute
-        public let underlineStyle: AttributeScopes.SwiftUI::SwiftUIAttributes.UnderlineStyleAttribute
-        public let kern: AttributeScopes.SwiftUI::SwiftUIAttributes.KerningAttribute
-        public let tracking: AttributeScopes.SwiftUI::SwiftUIAttributes.TrackingAttribute
-        public let baselineOffset: AttributeScopes.SwiftUI::SwiftUIAttributes.BaselineOffsetAttribute
-        public let foundation: AttributeScopes.FoundationAttributes
+    public typealias SwiftUIAttributes = _IsomerSwiftUIAttributes
+}
 
-        public typealias DecodingConfiguration = AttributeScopeCodableConfiguration
-        public typealias EncodingConfiguration = AttributeScopeCodableConfiguration
-    }
+/// SwiftUI's attribute scope (`AttributeScopes.SwiftUIAttributes`).
+@available(macOS 12.0, iOS 15.0, tvOS 15.0, watchOS 8.0, *)
+public struct _IsomerSwiftUIAttributes: AttributeScope {
+    public let font: _IsomerSwiftUIAttributes.FontAttribute
+    public let foregroundColor: _IsomerSwiftUIAttributes.ForegroundColorAttribute
+    public let backgroundColor: _IsomerSwiftUIAttributes.BackgroundColorAttribute
+    public let strikethroughStyle: _IsomerSwiftUIAttributes.StrikethroughStyleAttribute
+    public let underlineStyle: _IsomerSwiftUIAttributes.UnderlineStyleAttribute
+    public let kern: _IsomerSwiftUIAttributes.KerningAttribute
+    public let tracking: _IsomerSwiftUIAttributes.TrackingAttribute
+    public let baselineOffset: _IsomerSwiftUIAttributes.BaselineOffsetAttribute
+    public let foundation: AttributeScopes.FoundationAttributes
+
+    public typealias DecodingConfiguration = AttributeScopeCodableConfiguration
+    public typealias EncodingConfiguration = AttributeScopeCodableConfiguration
 }
 
 @available(macOS 12.0, iOS 15.0, tvOS 15.0, watchOS 8.0, *)
-extension AttributeScopes.SwiftUI::SwiftUIAttributes {
+extension _IsomerSwiftUIAttributes {
     @frozen public enum FontAttribute: AttributedStringKey {
         public typealias Value = Font
         public static let name = "SwiftUI.Font"
@@ -252,7 +258,7 @@ extension AttributeScopes.SwiftUI::SwiftUIAttributes {
 
 @available(macOS 12.0, iOS 15.0, tvOS 15.0, watchOS 8.0, *)
 extension AttributeDynamicLookup {
-    public subscript<T: AttributedStringKey>(dynamicMember keyPath: KeyPath<AttributeScopes.SwiftUI::SwiftUIAttributes, T>) -> T {
+    public subscript<T: AttributedStringKey>(dynamicMember keyPath: KeyPath<_IsomerSwiftUIAttributes, T>) -> T {
         self[T.self]
     }
 }

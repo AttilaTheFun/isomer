@@ -3,8 +3,8 @@
 //     IsomerView(root: { OrderStatusCard() },
 //                   bundleProvider: MyDeliveryProvider())
 //
-// The feature ships COMPILED (built natively against `IsomerCore`;
-// feature libraries alias it: `-module-alias SwiftUI=IsomerCore`) — and
+// The feature ships COMPILED (built natively against `IsomerSwiftUICore`;
+// feature libraries alias it: `-module-alias SwiftUI=IsomerSwiftUICore`) — and
 // that is the whole reason to pass a `bundleProvider`: on Apple platforms
 // Isomer earns its keep through the hot reloader and dynamic delivery
 // of interpreted wasm, both of which arrive through the provider.
@@ -21,14 +21,10 @@
 // `IsomerTreeView` (real SwiftUI), so the surrounding app never notices
 // which one is live.
 //
-// Note: the compiled engine drives the process-wide `IsomerCore.Runtime`
-// singleton — one compiled feature per process (matching every compiled host
-// today). Wasm features have per-instance runtimes and are not limited. Once
-// the wasm engine takes over, the compiled runtime idles unrendered (the
-// singleton has no teardown); it resumes if the app relaunches without a
-// bundle.
+// Each compiled model owns its runtime root. Its callbacks reenter that
+// root even when the host is also displaying another compiled feature.
 //
-// This file never imports IsomerCore (its reexported View/StateObject/…
+// This file never imports IsomerSwiftUICore (its reexported View/StateObject/…
 // names collide with real SwiftUI); the core-facing half lives in
 // CompiledFeatureModel.swift, which conversely never imports SwiftUI.
 

@@ -5,7 +5,7 @@
 // else calls up through the generated JNI foreign proxy with real values.
 
 internal import Foundation
-internal import SwiftUI
+internal import IsomerSwiftUICore
 internal import IsomerSwiftUI
 
 final class AndroidHostState {

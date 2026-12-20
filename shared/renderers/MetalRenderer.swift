@@ -9,7 +9,7 @@ package import IsomerSwiftUI
 // Its own module (IsomerGPURenderer) over a platform's SwiftUI; compiled
 // into a core instead (the cores beside Apple's SwiftUI, the Playground's
 // GPU reactor), it is part of that core already.
-package import SwiftUI
+package import IsomerSwiftUICore
 #endif
 #if canImport(SwiftMap)
 import SwiftMap

@@ -201,7 +201,7 @@ private func _appendReuseSteps(for type: Any.Type, offset: Int, depth: Int, into
 }
 
 private func _isObservableClass(_ type: Any.Type) -> Bool {
-    #if ISOMER_COMPILED_FEATURE
+    #if ISOMER_OWN_OBSERVATION
     return type is AnyClass && type is any Observable.Type
     #else
     #if canImport(Observation)
