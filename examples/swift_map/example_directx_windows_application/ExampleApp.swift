@@ -27,6 +27,17 @@ final class AppState {
     let fetcher = FoundationTileFetcher()
     var needsRender = true
     var dpiScale = 1.0
+    var attribution: HWND?
+
+    func placeAttribution(clientWidth: Int32, clientHeight: Int32) {
+        guard let attribution, clientWidth > 0, clientHeight > 0 else { return }
+        let width = min(clientWidth, Int32(220 * dpiScale))
+        let height = min(clientHeight, Int32(20 * dpiScale))
+        let margin = Int32(8 * dpiScale)
+        let x = min(margin, clientWidth - width)
+        let y = max(0, clientHeight - height - margin)
+        SetWindowPos(attribution, nil, x, y, width, height, UINT(SWP_NOZORDER | SWP_NOACTIVATE))
+    }
 
     let inboxLock = NSLock()
     var inbox: [(key: TileKey, rgba: [UInt8]?, width: Int, height: Int)] = []
@@ -111,6 +122,7 @@ func windowProc(
         let widthPx = Int(client.right - client.left)
         let heightPx = Int(client.bottom - client.top)
         state.dpiScale = Double(GetDpiForWindow(hwnd)) / 96.0
+        state.placeAttribution(clientWidth: client.right - client.left, clientHeight: client.bottom - client.top)
         state.needsRender = true
         state.engine.resize(
             width: Double(widthPx) / state.dpiScale, height: Double(heightPx) / state.dpiScale)
@@ -178,18 +190,18 @@ enum ExampleApp {
             width: Double(widthPx) / state.dpiScale, height: Double(heightPx) / state.dpiScale)
         state.engine.camera = MapCamera(latitude: 37.7749, longitude: -122.4194, zoom: 12)
 
-        // The attribution overlay the OSM tile policy requires: a native
-        // STATIC child label, bottom-left (repositioned is unnecessary for
-        // the example; it sits at a fixed offset).
-        _ = "© OpenStreetMap contributors".wide.withUnsafeBufferPointer { text in
+        // Keep the native credit inside the map as the client area changes.
+        state.attribution = "© OpenStreetMap contributors".wide.withUnsafeBufferPointer { text in
             "STATIC".wide.withUnsafeBufferPointer { staticClass in
                 CreateWindowExW(
                     0, staticClass.baseAddress, text.baseAddress,
                     DWORD(WS_CHILD) | DWORD(WS_VISIBLE),
-                    8, Int32(heightPx) - 28, Int32(220 * state.dpiScale), 20,
+                    0, 0, 0, 0,
                     hwnd, nil, instance, nil)
             }
         }
+
+        state.placeAttribution(clientWidth: client.right - client.left, clientHeight: client.bottom - client.top)
 
         var message = MSG()
         var running = true
