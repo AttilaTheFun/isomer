@@ -50,7 +50,9 @@ label. Both Metal paths rasterize changed text on the CPU and upload it.
 The comparison includes layout and tree processing as well as differences
 in texture handling. Both draw on demand. The direct view requests display
 on a change and the Isomer runtime schedules the renderer.
-All three use BenchHost and the same XCUITest coordinate taps.
+All three use BenchHost and the same XCUITest coordinate taps. Both Metal
+views occupy the window's safe area so the content has the same viewport
+as SwiftUI. The separate manual-draw benchmark keeps its full window.
 
 After obtaining the signed benchmark artifact containing all three builds,
 run from this directory on one iPhone in portrait, with light appearance,
@@ -59,14 +61,31 @@ standard text size and unchanged display zoom.
     bazel run //tools/bench -- --platform ios --app tap_counter --compare isomer,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
     bazel run //tools/bench -- --platform ios --app tap_counter --compare direct_metal,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
 
+Install the signed app named in each side's instructions before running
+the test archives. Keep each pair's results in a separate directory. When
+importing with `--ios-results`, use the original `--rounds`, `--startups`,
+`--warmups` and `--runs`. The runner checks sample counts for every round
+before pooling them. Metal comparisons also check the tested bundle ID
+and require the same viewport and screenshot scale across both captures,
+both apps and every round. The pooled JSON keeps these as `counterViewport`
+(width and height in points, then image scale). Use the matching test runner
+when collecting new samples. Earlier archives lack the bundle-specific record.
+
 The fixture has no time-dependent content. The harness requests English
 and en_US. Keep the build revision, phone model, OS, viewport, scale and
 sample counts with each result. The test attaches screenshots at count zero
-and after all taps to each xcresult outside the timed intervals. Check the
+and after all taps to each xcresult outside the timed intervals. The final
+attachment uses the host's completed tap count. The three renderer cells
+require a startup sample per launch and a latency, work and idle sample
+per tap including warmups. A missed presentation fails the run. Check the
 displayed count, compare matching images at native resolution excluding
 system bars, and review differences before accepting any reference.
-Use the harness's presented-frame latency for these comparisons. The older
-manual `ISO_BENCH` cells end at command submission and use a different clock.
+The latency estimate runs from touch end to the next display refresh
+after the first submission following the app's report. The test logs
+`BENCH metalClock [1]` for Metal presentation requests and `[0]` for Core
+Animation commits. Both Metal counters require the presentation clock.
+The estimate excludes subsequent display composition. The older manual
+`ISO_BENCH` cells end at command submission and use a different clock.
 
 The runner builds each app optimized (each framework's own release build),
 installs it on the phone Nimbus lends, measures, and writes
