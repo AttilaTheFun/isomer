@@ -1,5 +1,7 @@
 # Graphics architecture
 
+See the [graphics and portable development roadmap](graphics_roadmap.md) for milestones M1–M6.
+
 Start with the API the application calls. For a SwiftUI frame, follow
 [renderer selection and layout](renderer_layers.md). For a custom Metal
 command buffer, start at [Device.swift](../metal/metal/Device.swift).
@@ -54,7 +56,7 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
 | Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
 | Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
 | Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
-| Windows | SwiftGPU DirectXGPUDevice → Direct3D 11 |
+| Windows | MetalFrameSurface → Isomer Metal → Direct3D 11 |
 
 On the web, [MetalCanvas.swift](../wasm/libraries/metal_canvas/MetalCanvas.swift)
 binds the layer to the shared [frame surface](../shared/metal_renderer/MetalFrameSurface.swift). The full-page renderer,
@@ -68,6 +70,12 @@ Linux binds the same frame surface to the SDL window with
 reports the current pixel size at drawable acquisition. `finishDrawing()`
 submits before native overlays. `endFrame()` submits if necessary and
 swaps once. The standalone map draws its attribution in the same pass.
+
+Windows uses [MetalWindow.swift](../windows/libraries/swift_ui/MetalWindow.swift)
+for compiled SwiftUI, wasm delivery and the map example. The Win32 host
+reports the client size in pixels at drawable acquisition and the DPI scale
+for rasterization. Direct3D resizes its swapchain at presentation. Native
+controls and web views remain child windows. The driver label stays `DirectX`.
 
 The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
 Native Apple Metal already works. Executing a wasm guest's Isomer Metal
@@ -123,3 +131,29 @@ layer for the selected canvas and supplies a drawable to the shared frame
 surface. Map scene sources still compile beside the optional map engine.
 The SwiftMap XCFramework embeds drawing and geometry sources because its
 distribution rule requires a single Swift module with no Swift dependencies.
+
+### Checking Android's OpenGL ES 2 fallback
+
+The [GLES 2 drawing library](../metal/gles2/GLES2Drawing.swift) owns the
+three fixed programs and their vertex attributes. The current Android
+adapter supplies already expanded rectangle vertices. A new EGL context
+gets a new drawing instance. This path supports renderer content on devices
+without the storage buffers needed for general GLSL ES 3.10 translation.
+
+Linux PR checks run this test with Mesa. To repeat it in a lease, exercise the programs on an RGBA8 pbuffer
+with an ES 2 context. The check reads textured and coloured triangles,
+the centre and corner of a rounded rectangle, the scissor boundary and
+the next frame's clear.
+
+```sh
+EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
+```
+
+The [renderer-only ES 2 backend](../metal/gles2/RendererBackend.swift)
+uses a private Metal device. Only the three renderer programs are supported.
+Their WGSL reflection supplies the entry names that select the fixed ES 2
+programs. The generated WGSL itself never runs. This is a binding for trusted
+renderer commands only. It does not provide application Metal support on
+ES 2 or change the process default device. The EGL host owns the current
+window and swaps after rendering. The pbuffer check also draws two frames
+through MetalFrameSurface, including a rectangle batch over 4 KiB.
