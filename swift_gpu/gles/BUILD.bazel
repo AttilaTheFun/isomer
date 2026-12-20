@@ -21,7 +21,6 @@ swift_library(
         # And the OpenGL ES 2 device, for a device without OpenGL ES 3.1
         # (API 23 allows one): the host falls back to it.
         "@platforms//os:android": [
-            "//swift_gpu/android:GLES.swift",
             "//swift_gpu/android:GLESGPUDevice.swift",
         ],
         "//conditions:default": [],
@@ -36,7 +35,10 @@ swift_library(
         "@platforms//os:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = [
+    deps = select({
+        "@platforms//os:android": ["//metal/gles2:drawing"],
+        "//conditions:default": [],
+    }) + [
         "//shared/metal_renderer:geometry",
         "//shared/metal_renderer:drawing",
         "//metal/gles",
