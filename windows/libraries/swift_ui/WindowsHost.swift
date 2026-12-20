@@ -9,7 +9,7 @@
 import Foundation
 import ImageIO
 package import IsomerSwiftUI
-internal import SwiftUI
+internal import IsomerSwiftUICore
 
 package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, Int32) -> Void) {
     var copy = string

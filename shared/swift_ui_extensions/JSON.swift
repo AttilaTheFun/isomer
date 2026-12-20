@@ -1,4 +1,10 @@
+// By its real name; `SwiftUI` in the Apple platforms' Isomer module and where
+// the renderer tests compile this file into their binary over the test core.
+#if canImport(IsomerSwiftUICore)
+import IsomerSwiftUICore
+#else
 import SwiftUI
+#endif
 
 // A tiny dependency-free JSON parser. Pure Swift (no Foundation, no CG types)
 // so the same source compiles into the wasm/Android `SwiftUI` module and the

@@ -1,4 +1,10 @@
+// By its real name; under `SwiftUI` where the renderer tests compile this
+// file into their binary over the test core (tests/renderer).
+#if canImport(IsomerSwiftUICore)
+import IsomerSwiftUICore
+#else
 import SwiftUI
+#endif
 
 // Bridging platform-native components into the view hierarchy.
 //

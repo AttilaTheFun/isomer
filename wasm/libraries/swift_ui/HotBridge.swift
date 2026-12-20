@@ -31,7 +31,7 @@
 // which renders them natively (real SwiftUI / Compose) — nothing in the
 // wasm draws or measures.
 
-import SwiftUI
+import IsomerSwiftUICore
 import IsomerSwiftUI
 #if canImport(IsomerNetworkHost)
 import IsomerNetworkHost

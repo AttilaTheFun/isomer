@@ -9,8 +9,8 @@
 // placeholder, with the camera binding working all the same, so app code
 // behaves identically.
 
-import Isomer
-import SwiftUI
+import IsomerPortable
+import IsomerSwiftUICore
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(WASILibc)

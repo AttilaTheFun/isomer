@@ -3,7 +3,13 @@ import Foundation
 import FoundationNetworking
 #endif
 import Observation
+// By its real name; under `SwiftUI` where the renderer tests compile this
+// file into their binary over the test core (tests/renderer).
+#if canImport(IsomerSwiftUICore)
+import IsomerSwiftUICore
+#else
 import SwiftUI
+#endif
 
 // A web view: an `<iframe>` on the web and a native `android.webkit.WebView`
 // on Android, bridged through the same host-view mechanism as Picker/Menu. On

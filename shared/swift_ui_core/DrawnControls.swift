@@ -12,7 +12,7 @@ struct DrawnPopUpList {
     /// Index of the check-marked row, or nil (menus have no selection).
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
-    @State private var open = false
+    @_PlainState private var open = false
 
     @MainActor var body: some View {
         Button(action: { open = true }) {
@@ -95,7 +95,7 @@ struct DrawnDatePicker {
     /// ISO yyyy-MM-dd in/out.
     let isoValue: String
     let onChange: (String) -> Void
-    @State private var open = false
+    @_PlainState private var open = false
 
     private var parts: (year: Int, month: Int, day: Int) {
         let pieces = isoValue.split(separator: "-").compactMap { Int($0) }

@@ -13,7 +13,7 @@
 @_exported import IsomerMetalWeb
 import Metal
 import QuartzCore
-import SwiftUI
+import IsomerSwiftUICore
 internal import IsomerGPURenderer
 
 /// One frame of a MetalView: what an MTKView's delegate reads from the view.
@@ -31,7 +31,7 @@ public struct MetalViewFrame {
 }
 
 public struct MetalView: View {
-    @State private var token = MetalViews.makeToken()
+    @_PlainState private var token = MetalViews.makeToken()
     private let entry: MetalViews.Entry
 
     /// `draw` is called for every frame, as `MTKViewDelegate.draw(in:)` is.

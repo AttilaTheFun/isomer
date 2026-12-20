@@ -43,7 +43,7 @@ import Foundation
 import IsomerSwiftUI
 import IsomerServing
 import IsomerWire
-import SwiftUI
+import IsomerSwiftUICore
 
 /// One frame as a driver reads it: the flat tree and its handlers.
 @MainActor
