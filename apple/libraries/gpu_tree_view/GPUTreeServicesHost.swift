@@ -1,21 +1,30 @@
-// The Metal renderer's host services on UIKit/CoreGraphics: text
-// measurement and rasterization (text, gradients, shadows) — lifted from
-// the compiled Metal benchmark cell.
-
+// Native font metrics, text and image rasters for the Metal tree host.
 import Foundation
+#if os(macOS)
+import AppKit
+private typealias HostFont = NSFont
+private typealias HostColor = NSColor
+private typealias HostImage = NSImage
+#else
 import UIKit
+private typealias HostFont = UIFont
+private typealias HostColor = UIColor
+private typealias HostImage = UIImage
+#endif
 public import IsomerSwiftUI
 
 private typealias CFSize = CoreFoundation.CGSize
 private typealias CFRect = CoreFoundation.CGRect
 
-// MARK: - Host services (measurement + rasterization on UIKit/CoreGraphics)
+// MARK: - Host services (measurement and rasterization)
 
 final class GPUTreeServicesHost: HostBridge {
     static let lineHeight: CGFloat = 1.3
 
-    private func font(size: Double, weight: Int) -> UIFont {
-        let uiWeight: UIFont.Weight
+    var displayScale: () -> Double = { 1 }
+
+    private func font(size: Double, weight: Int) -> HostFont {
+        let uiWeight: HostFont.Weight
         switch weight {
         case ..<350: uiWeight = .light
         case ..<450: uiWeight = .regular
@@ -41,7 +50,7 @@ final class GPUTreeServicesHost: HostBridge {
 
     /// Decoded images by source: the app bundle's assets by name, remote
     /// ones loaded once (a frame is scheduled when one arrives).
-    private var images: [String: UIImage] = [:]
+    private var images: [String: HostImage] = [:]
     private var loading: Set<String> = []
     private var failed: Set<String> = []
 
@@ -49,7 +58,7 @@ final class GPUTreeServicesHost: HostBridge {
         if let image = images[source] { return .ready(CGSize(width: Double(image.size.width), height: Double(image.size.height))) }
         if failed.contains(source) { return .failed }
         if !isRemote {
-            guard let image = UIImage(named: source) ?? UIImage(contentsOfFile: source) else {
+            guard let image = HostImage(named: source) ?? HostImage(contentsOfFile: source) else {
                 failed.insert(source)
                 return .failed
             }
@@ -59,7 +68,7 @@ final class GPUTreeServicesHost: HostBridge {
         guard !loading.contains(source), let url = URL(string: source) else { return .loading }
         loading.insert(source)
         Task { @MainActor [weak self] in
-            let image = (try? await URLSession.shared.data(from: url)).flatMap { UIImage(data: $0.0) }
+            let image = (try? await URLSession.shared.data(from: url)).flatMap { HostImage(data: $0.0) }
             guard let self else { return }
             self.loading.remove(source)
             if let image { self.images[source] = image } else { self.failed.insert(source) }
@@ -74,10 +83,9 @@ final class GPUTreeServicesHost: HostBridge {
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let kind = json["kind"] as? String
         else { return [] }
-        let scale = CGFloat(UIScreen.main.scale)
+        let scale = max(1, CGFloat(displayScale()))
 
-        func pack(_ image: UIImage) -> [UInt8] {
-            guard let cg = image.cgImage else { return [] }
+        func pack(_ cg: CGImage) -> [UInt8] {
             let width = cg.width
             let height = cg.height
             var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -98,8 +106,34 @@ final class GPUTreeServicesHost: HostBridge {
             return out
         }
 
-        func color(_ r: Any?, _ g: Any?, _ b: Any?, _ a: Any?) -> UIColor {
-            UIColor(
+        func raster(size: CFSize, draw: () -> Void) -> [UInt8] {
+            guard size.width > 0, size.height > 0 else { return [] }
+            #if os(macOS)
+            let width = Int(ceil(size.width * scale)), height = Int(ceil(size.height * scale))
+            guard let bitmap = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return [] }
+            // Match the top-left point space used for placement in Metal.
+            bitmap.translateBy(x: 0, y: CGFloat(height))
+            bitmap.scaleBy(x: scale, y: -scale)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
+            draw()
+            guard let cg = bitmap.makeImage() else { return [] }
+            #else
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in draw() }
+            guard let cg = image.cgImage else { return [] }
+            #endif
+            return pack(cg)
+        }
+
+        func color(_ r: Any?, _ g: Any?, _ b: Any?, _ a: Any?) -> HostColor {
+            HostColor(
                 red: CGFloat((r as? Double) ?? 0), green: CGFloat((g as? Double) ?? 0),
                 blue: CGFloat((b as? Double) ?? 0), alpha: CGFloat((a as? Double) ?? 1))
         }
@@ -107,7 +141,12 @@ final class GPUTreeServicesHost: HostBridge {
         switch kind {
         case "image":
             guard let source = json["source"] as? String, let image = images[source] else { return [] }
-            return pack(image)
+            #if os(macOS)
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+            #else
+            guard let cg = image.cgImage else { return [] }
+            #endif
+            return pack(cg)
         case "text":
             let text = json["text"] as? String ?? ""
             let size = json["size"] as? Double ?? 17
@@ -123,36 +162,41 @@ final class GPUTreeServicesHost: HostBridge {
             let rect = (text as NSString).boundingRect(
                 with: bounds, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
             let sizePts = CFSize(width: ceil(rect.width) + 1, height: ceil(rect.height))
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = scale
-            let renderer = UIGraphicsImageRenderer(size: sizePts, format: format)
-            let image = renderer.image { _ in
+            return raster(size: sizePts) {
                 (text as NSString).draw(
                     with: CFRect(origin: .zero, size: sizePts),
                     options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
             }
-            return pack(image)
         case "gradient", "shadow":
             let w = json["w"] as? Double ?? 1
             let h = json["h"] as? Double ?? 1
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = scale
             let sizePts = CFSize(width: max(w, 1), height: max(h, 1))
-            let renderer = UIGraphicsImageRenderer(size: sizePts, format: format)
             let fill = color(json["r"], json["g"], json["b"], json["a"])
-            let image = renderer.image { ctx in
+            return raster(size: sizePts) {
                 fill.setFill()
-                ctx.fill(CFRect(origin: .zero, size: sizePts))
+                #if os(macOS)
+                NSBezierPath(rect: CFRect(origin: .zero, size: sizePts)).fill()
+                #else
+                UIRectFill(CFRect(origin: .zero, size: sizePts))
+                #endif
             }
-            return pack(image)
         default:
             return []
         }
     }
 
     func syncHostViews(_ viewsJSON: String) {}
-    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
-    func endTextInput() {}
+    weak var treeView: GPUTreeView?
+
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
+        MainActor.assumeIsolated {
+            treeView?.beginEditing(text: text, rect: rect, fontSize: fontSize)
+        }
+    }
+
+    func endTextInput() {
+        MainActor.assumeIsolated { treeView?.endEditingField() }
+    }
 
     var onScheduleRender: (() -> Void)?
 
@@ -164,4 +208,3 @@ final class GPUTreeServicesHost: HostBridge {
 
     func log(_ message: String) { NSLog("%@", message) }
 }
-

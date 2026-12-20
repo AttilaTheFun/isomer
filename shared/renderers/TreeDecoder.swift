@@ -45,25 +45,34 @@ package final class FlatTreeDecoder {
     public func applyPatch(bytes: [UInt8], to retained: RenderNode?) -> RenderNode {
         guard let patch = try? IsoFlat_Patch(patchBytes: bytes) else { return retained ?? RenderNode(kind: .box) }
         var root = retained
+        // A splice keeps the parent objects. Invalidate the same path as
+        // InPlace.swift so chrome expansion, measurement and placement reach
+        // the new nodes even when the window and proposal haven't changed.
+        var trail: [RenderNode] = []
         for index in 0..<patch.ops.count {
+            trail.removeAll(keepingCapacity: true)
             let op = patch.ops[index]
             guard let path = op.path else { continue }
             let segments = path.split(separator: ".").dropFirst().compactMap { Int($0) }
-            if op.order.count > 0 {
+            if op.hasOrder || !op.order.isEmpty {
                 // Reorder: the retained children by old index, -1 = the next insert.
                 var target = root
                 for segment in segments {
-                    guard let cursor = target, segment < cursor.children.count else { target = nil; break }
+                    guard let cursor = target, cursor.children.indices.contains(segment) else { target = nil; break }
+                    trail.append(cursor)
                     target = cursor.children[segment]
                 }
                 guard let target else { continue }
+                trail.append(target)
                 let old = target.children
                 var inserted = 0
-                target.children = op.order.map { index -> RenderNode in
+                target.children = op.order.compactMap { index -> RenderNode? in
                     if index >= 0, Int(index) < old.count { return old[Int(index)] }
+                    guard inserted < op.inserts.count else { return nil }
                     defer { inserted += 1 }
                     return node(op.inserts[inserted])
                 }
+                for ancestor in trail { ancestor.contentEpoch &+= 1 }
                 continue
             }
             guard let flat = op.node else { continue }
@@ -78,12 +87,15 @@ package final class FlatTreeDecoder {
             // desynced stream — drop the op rather than splice at a wrong spot.
             var parent = root
             for segment in segments.dropLast() {
-                guard let cursor = parent, segment < cursor.children.count else { parent = nil; break }
+                guard let cursor = parent, cursor.children.indices.contains(segment) else { parent = nil; break }
+                trail.append(cursor)
                 parent = cursor.children[segment]
             }
-            guard let parent, let leaf = segments.last, leaf < parent.children.count else { continue }
+            guard let parent, let leaf = segments.last, parent.children.indices.contains(leaf) else { continue }
+            trail.append(parent)
             if op.attrsOnly { decoded.children = parent.children[leaf].children }
             parent.children[leaf] = decoded
+            for ancestor in trail { ancestor.contentEpoch &+= 1 }
         }
         // Non-nil after the first (root) op; the empty box guards a degenerate
         // empty-ops patch against a still-empty retained tree.
@@ -110,7 +122,28 @@ package final class FlatTreeDecoder {
         case .textfield:
             out.font = Font(size: n.size.map { CGFloat($0) } ?? Font.body.size)
             out.identityPath = n.id
-            for kv in n.params where kv.key == "secure" { out.secureEntry = kv.value == "1" }
+            out.fontAuto = true
+            var minimumLines = 1
+            var maximumLines = 5
+            for kv in n.params {
+                switch kv.key {
+                case "secure": out.secureEntry = kv.value == "1"
+                case "editor": out.textEditor = kv.value == "1"
+                case "mono" where kv.value == "1": out.font = out.font.monospaced()
+                case "appFont": out.fontAuto = kv.value != "1"
+                case "axis" where kv.value == "v": out.textAxis = .vertical
+                case "minLines": minimumLines = max(1, Int(kv.value ?? "") ?? 1)
+                case "maxLines": maximumLines = max(1, Int(kv.value ?? "") ?? 5)
+                case "submit":
+                    guard let id = kv.value, !id.isEmpty else { break }
+                    let route = self.send
+                    out.textSubmit = { route(id, "") }
+                default: break
+                }
+            }
+            if out.textAxis == .vertical {
+                out.lineRange = minimumLines ... max(minimumLines, maximumLines)
+            }
             let initial = n.v ?? ""
             out.textGet = { initial }
             if let edit = n.edit {

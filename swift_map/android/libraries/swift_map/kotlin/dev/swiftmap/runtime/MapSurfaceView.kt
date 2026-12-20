@@ -73,7 +73,7 @@ class MapSurfaceView(
 
     private val host = object : MapAndroidHost {
         override fun presentFrame(infoJSON: String) {
-            // Drawing already happened in Swift (SwiftGPU/GLES); this is
+            // Drawing already happened in Swift (MetalRenderer/GLES); this is
             // the slim per-frame info. Reposition the selected annotation's
             // callout from its projected anchor (main-thread UI).
             val info = FrameInfo.parse(infoJSON)
@@ -122,7 +122,7 @@ class MapSurfaceView(
 
     init {
         // OpenGL ES 3.1, which Isomer's Metal draws the map with; OpenGL ES 2
-        // where the device has no 3.1 (the map draws on SwiftGPU's OpenGL ES 2
+        // where the device has no 3.1 (the map draws on a private OpenGL ES 2
         // device there).
         setEGLConfigChooser(ConfigChooser())
         setEGLContextFactory(ContextFactory())
@@ -130,7 +130,7 @@ class MapSurfaceView(
             override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                 // Fresh context: every GL handle is gone; restart the
                 // engine so every visible tile is refetched (smStart resets
-                // the SwiftGPU device + scene).
+                // MetalRenderer device + scene).
                 started = false
             }
 

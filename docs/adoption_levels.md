@@ -276,5 +276,5 @@ content
 
 The full example (`example_full_*_application` per platform: compose/opengl
 on Android, dom/webgpu on web and Electron, native on Apple) is a Level 4 app; both renderers of each platform (Material 3
-Compose / DOM component systems, SwiftGPU-drawn OpenGL / WebGPU,
+Compose / DOM component systems, MetalRenderer-drawn OpenGL / WebGPU,
 docs/renderer_layers.md) run the same `@main App`.
