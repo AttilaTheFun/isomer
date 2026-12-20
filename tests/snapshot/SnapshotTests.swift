@@ -140,6 +140,14 @@ struct SnapshotRunner {
         check("shapeInFrame", snapshot(
             Circle().fill(Color.red).frame(width: 40, height: 40), 100, 100), GOLDEN_shapeInFrame)
 
+        check("fadedMaterial", snapshot(
+            Capsule().fill(.thinMaterial).opacity(0.5), 100, 44),
+            "fillRect (0,0,100,44) r22 #ffffff5c")
+
+        check("linearGradient", snapshot(
+            Capsule().fill(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing)),
+            100, 44), "gradient (0,0,100,44) r22")
+
         check("hstackSpacer", snapshot(HStack {
             Text("A")
             Spacer()
