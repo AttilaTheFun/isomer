@@ -461,6 +461,43 @@ each patch applied (`window.__isoPatchStats`):
 
 docs/host_updates.md ("Web measured") has the results.
 
+### DOM and MetalRenderer in the same browser
+
+See the [paired SwiftShader runs and captures](results/drag-cards-swiftshader/README.md)
+for an example of software WebGPU and DOM results in both orders.
+
+Use the same optimized site for both paths. Supply the Chrome binary and
+the absolute site directory from the build above. An odd swipe count
+leaves the second card centered for the final capture.
+
+    bazel run @isomer//tools/testing/drag_bench -- --chrome "$CHROME" \
+        --site "dom=$SITE?renderer=dom" --site "metal=$SITE?renderer=webGPU" \
+        --throttle 1 --width 800 --height 600 --swipes 5 --swipe-ms 600 \
+        --revision "$(git rev-parse HEAD)" --captures "$PWD/drag-images" --json "$PWD/drag.json"
+
+The fixture uses fixed cards without clock-dependent content. The harness
+requests en-US, UTC, light appearance, sRGB and scale 1. Each page opens
+in a fresh browser profile. Images 0 and 1 follow site order. Compare the
+initial and settled images separately. Repeat with reversed site order
+and a fresh output directory. Keep the browser version, device, graphics
+driver and revision with the output. A software adapter measures a software
+path and should be reported separately.
+
+Startup measures navigation through the animation callback after the
+first observed DOM content or GPU submission. Frame intervals measure
+browser animation callbacks. A frame counts as active when it includes a
+DOM mutation or at least one WebGPU queue submission. Neither signal
+proves display presentation. Main-thread work excludes GPU execution.
+The screenshots sit outside the timing window. On a Linux test host
+requiring explicit WebGPU enablement, append
+`--chrome-flag --enable-unsafe-webgpu --chrome-flag --enable-features=Vulkan`
+for both sites. For a headless software run on Linux arm64, Chromium 156
+also needed `--chrome-flag --use-angle=swiftshader --chrome-flag --use-vulkan=swiftshader`
+to composite the canvas into screenshots. Use the same flags in both
+orders and label the results as SwiftShader. Inspect the captures before
+comparing them. A blank canvas despite queue submissions can indicate
+that screenshot compositing failed.
+
 The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
 Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
 

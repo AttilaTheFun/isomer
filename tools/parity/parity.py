@@ -105,7 +105,7 @@ MODULES = [
         "sources": ["frameworks/map_kit/overlay"],
         "apple": [("_MapKit_SwiftUI", None)],
         "isomer": ["_MapKit_SwiftUI"],
-        "isomer_where": "`frameworks/map_kit/overlay/Camera.swift` (SwiftUI overlay)",
+        "isomer_where": "`frameworks/map_kit/overlay/` (SwiftUI overlay)",
     },
     {
         "name": "PhotosUI",

@@ -1,7 +1,7 @@
 // The services half of the web MetalRenderer: text
 // measurement and CPU rasterization (text runs, gradients, shadows,
 // images) via 2D canvas. NO GPU code here — Swift draws the returned RGBA
-// through swift_gpu; this only produces pixels and metrics.
+// through Metal; this only produces pixels and metrics.
 
 const FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
