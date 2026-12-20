@@ -245,6 +245,14 @@ struct SnapshotRunner {
         }
         let glyph = "\u{1F4E1}"
         let reference = row(Text(glyph))
+        // The project icon must draw as separate dashes, never the
+        // replacement character used for an unknown symbol.
+        let project = row(Image(systemName: "app.dashed").font(.system(size: 17)))
+        if project.textFrames["\u{FFFD}"] != nil || project.strokes.count != 1 ||
+            project.strokes.first?.subpathCount != 12 {
+            failures += 1
+            print("FAIL dashed project icon")
+        }
         // Native SwiftUI gearshape frames at 1×. The bar item above pins
         // the 17 pt medium case exactly. Allow one point at other sizes.
         let gears: [(CGFloat, Image.Scale, CGFloat, CGFloat)] = [
