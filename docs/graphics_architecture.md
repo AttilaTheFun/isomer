@@ -1,5 +1,7 @@
 # Graphics architecture
 
+See the [graphics and portable development roadmap](graphics_roadmap.md) for milestones M1–M6.
+
 Start with the API the application calls. For a SwiftUI frame, follow
 [renderer selection and layout](renderer_layers.md). For a custom Metal
 command buffer, start at [Device.swift](../metal/metal/Device.swift).
