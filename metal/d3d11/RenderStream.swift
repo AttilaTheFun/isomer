@@ -55,7 +55,19 @@ package final class RenderStream {
         var inPass = false
         var active: Pipeline?
         var bindings = RenderBindings()
+        var drawableError: (any Error)?
         while let command = try reader.next() {
+            // Device.takePending() can put one-time cache uploads after
+            // acquisition. Keep the resource prefix if the window vanished,
+            // but never start another pass, read back or present this frame.
+            if let drawableError {
+                switch command {
+                case .createShader, .createRenderPipeline, .destroy, .createBuffer, .writeBuffer,
+                     .createTexture, .writeTexture, .createSampler: break
+                case .acquireDrawable, .writeArena: continue
+                default: throw drawableError
+                }
+            }
             if inPass, try bindings.consume(command) { continue }
             switch command {
             case let .createShader(id, source, reflection) where !inPass:
@@ -106,14 +118,19 @@ package final class RenderStream {
             case .setViewport, .setScissor:
                 guard inPass else { throw StreamError.invalidPass }
                 try emit(.command(command))
+            case .acquireDrawable:
+                guard !inPass else { throw StreamError.invalidPass }
+                do { try emit(.command(command)) }
+                catch { drawableError = error }
             case .createBuffer, .writeBuffer, .writeArena, .createTexture, .writeTexture,
-                 .createSampler, .acquireDrawable, .present, .readTexture:
+                 .createSampler, .present, .readTexture:
                 guard !inPass else { throw StreamError.invalidPass }
                 try emit(.command(command))
             default:
                 throw StreamError.unsupportedCommand
             }
         }
+        if let drawableError { throw drawableError }
         guard !inPass else { throw StreamError.invalidPass }
     }
 }

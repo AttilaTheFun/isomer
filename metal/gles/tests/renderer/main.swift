@@ -1,5 +1,5 @@
-import IsomerMetalDrawing
-// The renderer's pixel checks (swift_gpu/tests/MetalBackendTests.swift, on
+package import IsomerMetalDrawing
+// The renderer's pixel checks (shared/metal_renderer/tests/MetalBackendTests.swift, on
 // Apple's Metal) on Isomer's Metal over OpenGL ES 3.1, in a headless
 // context; exits non-zero if one fails. The same scenes and the same
 // expected pixels.
@@ -21,6 +21,8 @@ guard let metal = MTLCreateSystemDefaultDevice(), let device = MetalDrawingPipel
     print("FAIL no Metal device")
     exit(1)
 }
+
+RendererPixels.check(device)
 
 var failed = false
 func expect(_ check: String, _ ok: Bool, _ detail: @autoclosure () -> String) {

@@ -133,7 +133,7 @@ public struct MapPolygon: Equatable, Sendable {
 }
 
 /// The SwiftUI `Map` view. On hosts whose renderer draws SwiftMap tile
-/// scenes (`Renderer.hostRendersMaps` — the SwiftGPU renderer with SwiftMap
+/// scenes (`Renderer.hostRendersMaps` — MetalRenderer with SwiftMap
 /// linked, on Windows/Linux) this is the real map: the camera and overlays
 /// cross to the engine as a host-view spec each build. Elsewhere it shows
 /// the informative placeholder until that host is wired.

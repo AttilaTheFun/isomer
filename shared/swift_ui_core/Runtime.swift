@@ -72,6 +72,7 @@ struct TextFieldRegion {
     let fontSize: Double
     let secure: Bool
     let multiline: Bool
+    let textEditor: Bool
     let monospaced: Bool
     let submit: (() -> Void)?
 }
@@ -931,7 +932,7 @@ package final class Runtime {
     @MainActor
     public func start(host: HostBridge, width: Double, height: Double) {
         layoutInputsChanged()
-        // A self-drawing renderer (SwiftGPU) owns the whole surface, so it
+        // A self-drawing renderer (MetalRenderer) owns the whole surface, so it
         // cannot be embedded in a host's view hierarchy; component-system
         // renderers support either mode. Fail loudly on a misconfiguration.
         precondition(
@@ -2253,6 +2254,16 @@ package final class Runtime {
         textSubmitted(endEditing: false)
     }
 
+    /// A host sharing a multiline control between TextField and TextEditor
+    /// can consume Return for a vertical field even without a submit handler.
+    package func submitVerticalField() -> Bool {
+        guard let path = focusedFieldPath,
+              let field = textFieldRegions.last(where: { $0.path == path }),
+              field.multiline, !field.textEditor else { return false }
+        field.submit?()
+        return true
+    }
+
     /// Return keeps the editor on desktop and web. A host whose Done
     /// action closes the keyboard asks to end this same session afterward.
     package func textSubmitted(endEditing: Bool) {
@@ -2341,10 +2352,12 @@ func _drawOrder(_ children: [RenderNode]) -> [RenderNode] {
 private func _draw(_ node: RenderNode, pass: RenderPass) {
     // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
     // opacity is its own, drawn below).
-    if case .box = node.kind, node.opacity != 1 {
+    if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil {
         // (Drawn at 0 too: what it registers, its appearance among them,
         // is registered as it was when the opacity was its colours'.)
-        let saved = pass.pushOpacity(node.opacity)
+        let opacity = node.inlineTitleScrollPath.flatMap { Runtime.shared.scrollOffsets[$0] }
+            .map { DrawnNavBar.titleAlpha(offset: $0) } ?? node.opacity
+        let saved = pass.pushOpacity(opacity)
         defer { pass.popOpacity(saved) }
         _drawNode(node, pass: pass)
         return
@@ -2522,7 +2535,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
 
     case .hostView(let spec):
         // A host may draw this view's content inline right here (SwiftMap
-        // tile scenes under the SwiftGPU renderer); otherwise draw a light
+        // tile scenes under the MetalRenderer); otherwise draw a light
         // placeholder behind the native widget so layout reads correctly
         // before the host-view sync materializes it. Claimed views still
         // register (their onChange takes gesture commands — see mapRegions)
@@ -2583,7 +2596,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if let path = node.identityPath, let get = node.textGet, let set = node.textSet {
             pass.textFieldRegions.append(TextFieldRegion(
                 rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
-                secure: node.secureEntry, multiline: multiline, monospaced: node.font.design == .monospaced,
+                secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor,
+                monospaced: node.font.design == .monospaced,
                 submit: node.textSubmit
             ))
         }

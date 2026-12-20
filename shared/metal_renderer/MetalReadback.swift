@@ -1,4 +1,4 @@
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 // Apple Metal, synchronous GLES and Direct3D 11. WebGPU readback is asynchronous.
 import Metal
 

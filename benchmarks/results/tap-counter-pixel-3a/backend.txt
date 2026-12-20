@@ -1,0 +1,4 @@
+nativeStart jetpackCompose 392.7272644042969x759.272705078125
+nativeStart jetpackCompose 392.7272644042969x759.272705078125
+MetalRenderer on Metal (OpenGL ES 3.1)
+MetalRenderer on Metal (OpenGL ES 3.1)

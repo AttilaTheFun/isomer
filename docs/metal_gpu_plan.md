@@ -1,15 +1,8 @@
 # Metal as Isomer's GPU API
 
-Isomer has two GPU layers today. `Metal` (metal/metal) is Apple's Metal
-API, a strict subset of it, off Apple's platforms: over WebGPU in a browser
-and OpenGL ES 3.1 on Android and Linux, with Direct3D 11 on Windows. SwiftGPU (swift_gpu) is a small API
-of Isomer's own (textures, textured quads, rounded rectangles, scissors).
-The iOS tree view, iOS Metal tap counters, Linux and browser now draw directly
-through Metal. The Apple map views, snapshots and XCFramework use the same drawing sources.
-Android still consumes SwiftGPU. See the [graphics guide](graphics_architecture.md)
-for the current routes.
-
-This plan makes `Metal` the one GPU API and removes SwiftGPU:
+MetalRenderer and the map scene use Apple's Metal on Apple platforms and
+Isomer's strict subset elsewhere. The [graphics guide](graphics_architecture.md)
+covers device selection and the checks for each backend.
 
 ```
 SwiftUI   SwiftUIRenderer | ComposeRenderer | DOMRenderer | MetalRenderer
@@ -56,16 +49,12 @@ Metal     Apple's Metal (Apple's platforms)
     OpenGL ES 2 where a device has no 3.1;
   - SwiftMap on Metal;
   - the GPU reactor removed.
-- Android uses SwiftGPU's Metal adapter and its OpenGL ES 2 fallback.
-  Windows, Linux, the web and the Apple GPU hosts use Metal directly.
-- Phase 5 (one `MetalRenderer`) is in progress, with the
-  items after it, as needed. metal-cpp's API over Isomer's Metal has begun
-  (docs/metal_cpp.md).
+- Phase 5 removed SwiftGPU. Android retains a private OpenGL ES 2
+  device for the renderer on hardware without OpenGL ES 3.1.
 
 ## Phases
 
-The renderer moves onto Metal once, when Metal runs where it draws: until
-then SwiftGPU's devices stay beneath it, and the backends come first.
+The phases below record the migration in implementation order.
 
 1. **Shaders per backend.** The translator gets a generator per language
    behind one protocol, and `createShader` carries the backend's language,
@@ -95,14 +84,11 @@ then SwiftGPU's devices stay beneath it, and the backends come first.
    reactor, whose wasm guest called OpenGL ES 2 through imports and which
    no host has run since 0.38, is removed (its last commit is 14ef9b2), and
    with it `//swift_gpu/android`'s module.
-5. **Direct3D and direct Metal rendering.** The shared renderer is now named
-   `MetalRenderer`. The iOS tree view, Linux and web have migrated to direct Metal.
-   The Windows hosts use HLSL generation and the Direct3D 11 backend.
-   Preserve Android fallback coverage when replacing the GLES 2 device.
-   Move the renderer and map drawing to Metal devices, textures and command
-   encoders. Migrate offscreen snapshots, examples and benchmark hosts too.
-   Remove swift_gpu once the last consumer has moved. The proposed migration
-   puts map drawing behind MapKit while keeping SwiftUI independent of it.
+5. **Direct3D and direct Metal rendering.** The Windows hosts use HLSL
+   generation and Direct3D 11. Android uses Metal over GLES. All hosts,
+   map scenes, examples and benchmark cells now draw through Metal.
+   SwiftGPU and its adapter have been removed. Moving the map API to
+   MapKit remains separate from the drawing implementation.
 
 Done beside the phases: a Metal surface for code that isn't SwiftUI
 (QuartzCore's `CAMetalLayer` and `CAMetalDisplayLink` with
@@ -202,8 +188,11 @@ including pipeline changes and presentation.
 stream to the immediate context. IsomerDevice.makeID assigns a single
 namespace to shaders, pipelines and data resources. Pipelines retain their
 native shader references. A failed submission clears context bindings and
-discards its remaining commands and inline bytes. Earlier immediate draws
-cannot be rolled back. A completion waits for the GPU event on success.
+discards its remaining commands and inline bytes. If drawable acquisition
+fails, the backend first finishes the pending resource uploads that precede
+the pass. This keeps cached textures usable when the window returns.
+The WARP check reads back a texel uploaded after a failed acquisition in
+the following submission. Earlier immediate draws cannot be rolled back. A completion waits for the GPU event on success.
 
 The plain Windows build runs `//metal/d3d11:renderer_pixels` through the
 Swift Metal API on WARP. It deliberately fails a draw without a pipeline

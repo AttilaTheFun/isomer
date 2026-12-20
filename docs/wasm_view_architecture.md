@@ -21,14 +21,17 @@ Native, Expo). New *features* still ship compiled through the store.
 
 1. **`WasmView`** — a SwiftUI `View` that hosts one wasm feature instance and
    renders its emitted tree with `IsomerTreeView` (real SwiftUI) or, with
-   `renderer: .gpu` (iOS), the self-drawing SwiftGPU renderer over Metal
+   `renderer: .gpu` (iOS and macOS), MetalRenderer over system Metal
    (`GPUTreeView`, `apple/libraries/gpu_tree_view` — it compiles the
    reimplementation core, so importers use a scoped
-   `import class IsomerGPUTreeView.GPUTreeView`; one live instance at a
-   time, the core's `Runtime.shared` being a process singleton).
+   `import class IsomerGPUTreeView.GPUTreeView`). Each view owns a `Runtime`
+   root. It makes that root current for rendering, resizing, pointer events
+   and native editor callbacks. Use a separate model for each feature.
    `WasmViewModel.onPatch` / `onPatchReset` hand the raw tree.fbs patches to
    a renderer that keeps its own retained tree. Embeds in SwiftUI or
-   `UIHostingController`.
+   `UIHostingController`. On macOS an AppKit view forwards mouse and wheel
+   events in top-left point coordinates. AppKit and UIKit both rasterize
+   text at the current drawable scale.
 2. **`WasmRuntime`** — owns the WasmKit engine, instantiates bundles, and
    **caches/pre-warms instances** (instantiation cost). One shared runtime.
 3. **`WasmBundleProvider`** — supplies bundle bytes: `BundledProvider`

@@ -1,6 +1,6 @@
 load("@isomer//tools/wasm:defs.bzl", "electron_application")
 
-# The Level 4 example in a desktop Electron window under the SwiftGPU
+# The Level 4 example in a desktop Electron window under the MetalRenderer
 # WebGPU renderer (docs/renderer_layers.md).
 electron_application(
     name = "example_full_webgpu_electron_application",

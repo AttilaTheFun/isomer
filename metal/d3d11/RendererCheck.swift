@@ -2,7 +2,7 @@
 // native D3D11 calls together on the Windows software device.
 import IsomerMetal
 import IsomerMetalD3D11
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 import Metal
 
 @main
@@ -57,6 +57,25 @@ enum RendererCheck {
             expect(8, 24, [0, 255, 0, 255])
             expect(24, 24, [255, 255, 255, 255])
         }
+        RendererPixels.check(pipelines)
+        guard backend.failures == 1 else { fatalError("Unexpected renderer submission failure") }
+        // This WARP device has no window, so acquisition fails. A texture
+        // cached later in the same resource prefix must still be readable.
+        var lost = MetalCommandWriter()
+        lost.write(.acquireDrawable(surface: 1, texture: 998, pixelFormat: 80))
+        lost.write(.createTexture(id: 997, type: 2, pixelFormat: 70, width: 1, height: 1,
+                                  depth: 1, arrayLength: 1, mipmapLevels: 1, sampleCount: 1, usage: 1))
+        let texel: [UInt8] = [13, 47, 83, 255]
+        lost.write(.writeTexture(id: 997, level: 0, slice: 0, x: 0, y: 0, z: 0, width: 1, height: 1,
+                                 depth: 1, bytesPerRow: 4, bytesPerImage: 4, bytes: texel))
+        lost.write(.present(surface: 1, texture: 998))
+        backend.perform(lost.bytes, completion: nil)
+        guard backend.failures == 2 else { fatalError("Missing drawable failure") }
+        var retry = MetalCommandWriter()
+        retry.write(.readTexture(id: 997, slice: 0, level: 0))
+        var recovered: [UInt8]?
+        backend.perform(retry.bytes) { recovered = $0.items.first?.bytes }
+        guard backend.failures == 2, recovered == texel else { fatalError("Lost cached texture upload") }
         guard backend.presentedFrames == 0 else { fatalError("Offscreen or failed work counted as presented") }
         print("Direct3D 11 WARP passed MetalRenderer recovery and pixel checks")
     }

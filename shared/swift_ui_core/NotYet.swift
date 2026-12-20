@@ -315,11 +315,6 @@ extension EnvironmentValues {
 
 extension ToolbarContent {
     @available(*, unavailable, message: "Not yet in Isomer: Navigation, tabs and search (docs/parity/SwiftUI.md)")
-    public nonisolated func hidden(_ hidden: Bool = true) -> some ToolbarContent { self }
-}
-
-extension ToolbarContent {
-    @available(*, unavailable, message: "Not yet in Isomer: Navigation, tabs and search (docs/parity/SwiftUI.md)")
     public nonisolated func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
 }
 

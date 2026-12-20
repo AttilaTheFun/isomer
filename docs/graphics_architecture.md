@@ -46,14 +46,46 @@ MapKit depends on SwiftUI. SwiftUI must be usable without importing MapKit.
   It joins pending resource operations and encoder commands, submits the
   stream to the backend and applies readbacks before completion handlers.
 
+## Compare the two Apple tree hosts
+
+Build `//isomer/apple/example_full_wasm_macos_application` from the examples
+module. Open Settings with Command-comma, select MetalRenderer and quit.
+Relaunch, check the active name, scroll the sidebar, open Controls and click
+a toggle. Resize the window and compare text at each available display scale.
+Repeat with SwiftUI using the same story, size and scale. Both paths consume
+the same bundled Storybook reactor. For an isolated run set
+`ISO_STORYBOOK_RENDERER=metal` or `ISO_STORYBOOK_RENDERER=component`.
+The override leaves the saved choice unchanged.
+
+To check isolation, open two GPU trees with separate models, resize one,
+and edit a field in each. Scroll offsets, edits, focus and the drawable size
+must stay with the originating view. Close one and toggle a control in the
+other without reloading its feature.
+
+In `input.field`, edit the first field, move focus to the second, resize,
+then return to the first. The native editor
+should follow the focused frame and edits should survive blur. In
+`input.secure`, check masking during and after editing. AppKit and UIKit
+supply a field only while editing. MetalRenderer draws the unfocused field.
+In `input.multiline`, enter several lines and scroll the editor. AppKit
+uses a plain NSTextView inside an NSScrollView and UIKit uses UITextView.
+Return inserts a newline in TextEditor. In the Mac's expanding Message
+field, Return submits if a handler exists and otherwise does nothing.
+Option-Return inserts a newline without submitting. In the single-line `input.field` story,
+Return must update the greeting, keeping focus on macOS and dismissing the
+iOS keyboard. Use synthetic values when checking secure input.
+
+Arbitrary embedded native views still need host support. The normal native
+Storybook target has a separate entry point.
+
 ## Identify the active device
 
 | Host | Current route |
 | --- | --- |
 | Apple GPU tree view and iOS Metal tap counters | MetalKitSurfaceView → system Metal |
 | Apple standalone SwiftMap | MetalKitSurfaceView → system Metal |
-| Android with GLES 3.1 | MetalGPUDevice → Isomer Metal → GLES |
-| Android fallback | SwiftGPU GLESGPUDevice → GLES 2 |
+| Android with GLES 3.1 | MetalFrameSurface → Isomer Metal → GLES 3.1 |
+| Android fallback | MetalFrameSurface → private GLES 2 renderer device |
 | Linux | MetalWindow.swift → Isomer Metal → GLES 3.1 |
 | Browser | MetalCanvas.swift → Isomer Metal → WebGPU executor |
 | Windows | MetalFrameSurface → Isomer Metal → Direct3D 11 |
@@ -77,14 +109,14 @@ reports the client size in pixels at drawable acquisition and the DPI scale
 for rasterization. Direct3D resizes its swapchain at presentation. Native
 controls and web views remain child windows. The driver label stays `DirectX`.
 
-The [migration plan](metal_gpu_plan.md) tracks removal of SwiftGPU.
+The [migration plan](metal_gpu_plan.md) records the retirement of SwiftGPU.
 Native Apple Metal already works. Executing a wasm guest's Isomer Metal
 stream on Apple Metal is a separate backend project. Vulkan is prospective.
 
 ## Verification entry points
 
 * [Apple snapshots](../swift_map/apple/tools/map_snapshot/main.swift) and
-  [pixel tests](../swift_gpu/tests/MetalBackendTests.swift) share the
+  [pixel tests](../shared/metal_renderer/tests/MetalBackendTests.swift) share the
   [offscreen Metal path](../shared/metal_renderer/MetalReadback.swift).
   A live tile fetch can change over time. Use fixed textures for pixel assertions.
 
@@ -103,15 +135,16 @@ stream on Apple Metal is a separate backend project. Vulkan is prospective.
 [DrawingShaders.swift](../shared/metal_renderer/DrawingShaders.swift) supplies
 the MSL to the renderer and to `//metal/isomer_metal/tests:translator_test`.
 That test checks generated source. For pixel coverage, the Apple
-[Metal tests](../swift_gpu/tests/MetalBackendTests.swift) and the Linux
-[GLES checks](../swift_gpu/gles/tests/main.swift) draw the same four scenes
+[Metal tests](../shared/metal_renderer/tests/MetalBackendTests.swift) and the Linux
+[GLES checks](../metal/gles/tests/renderer/main.swift) draw the same four scenes
 through the production pipelines and synchronous readback. They cover a
 triangle over a clear, texture sampling, rounded corners with scissoring
 and alpha blending.
 
 On a Linux lease with Mesa and EGL, run
-`EGL_PLATFORM=surfaceless bazel run //swift_gpu/gles/tests:gles_swift_gpu_check`.
-The PR build compiles the binary. Running it requires a driver. Browser
+`EGL_PLATFORM=surfaceless bazel run //metal/gles/tests/renderer:pixels`.
+Linux CI runs this check on Mesa. The [shared pixel cases](../shared/metal_renderer/tests/RendererPixels.swift)
+also run on Windows through the D3D11 WARP device. Browser
 readback is asynchronous and needs its own check.
 
 The canvas reads display scale on every frame. A lost WebGPU device still
@@ -122,9 +155,8 @@ requires host recreation. The executor has no automatic recovery path yet.
 The Bazel library `//shared/metal_renderer:drawing` owns the pipeline,
 pass, surface protocol and frame submission types. Hosts and checks import
 `IsomerMetalDrawing` within the Isomer package. Apple builds use system
-Metal. Other platforms link Isomer’s Metal. The fallback devices can depend
-on `//shared/metal_renderer:geometry` alone for rectangle expansion.
-SwiftGPU forwards its old geometry functions while those devices remain.
+Metal. Other platforms link Isomer’s Metal. The drawing library and the GLES 2 check share
+`//shared/metal_renderer:geometry` for rectangle expansion.
 
 The browser binding lives in `//wasm/libraries/metal_canvas`. It creates a
 layer for the selected canvas and supplies a drawable to the shared frame
@@ -135,9 +167,11 @@ distribution rule requires a single Swift module with no Swift dependencies.
 ### Checking Android's OpenGL ES 2 fallback
 
 The [GLES 2 drawing library](../metal/gles2/GLES2Drawing.swift) owns the
-three fixed programs and their vertex attributes. The current Android
-adapter supplies already expanded rectangle vertices. A new EGL context
-gets a new drawing instance. This path supports renderer content on devices
+three fixed programs and their vertex attributes. MetalDrawingPass expands rectangle vertices before upload. The Android UI host
+uses one device per EGL context and acquires drawables by window ID. A new
+context generation replaces the pipelines and invalidates raster and map
+textures. The standalone map uses a private device on both GLES paths. Its own
+EGL context can restart without replacing the app’s default Metal backend. This path supports renderer content on devices
 without the storage buffers needed for general GLSL ES 3.10 translation.
 
 Linux PR checks run this test with Mesa. To repeat it in a lease, exercise the programs on an RGBA8 pbuffer

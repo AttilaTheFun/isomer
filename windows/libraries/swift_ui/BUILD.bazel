@@ -73,7 +73,7 @@ swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
     srcs = ["WindowRenderer.swift", "//shared/renderers:MetalRenderer.swift", "//shared/metal_renderer:scene"],
-    copts = ["-DISOMER_GPU_RENDERER_MODULE", "-DISOMER_DIRECT_METAL"],
+    copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:windows"],
     deps = [

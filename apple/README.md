@@ -39,9 +39,9 @@ frame-timing anchors. See benchmarks/README.md#ios.
 | --- | --- |
 | native SwiftUI (baseline) | `//isomer/apple/tap_counter_native_ios_application` |
 | UUI compiled + SwiftUI | `//isomer/apple/tap_counter_compiled_ios_application` |
-| UUI compiled + Metal (SwiftGPU, self-drawing) | `//isomer/apple/tap_counter_metal_compiled_ios_application` |
+| UUI compiled + Metal (MetalRenderer, self-drawing) | `//isomer/apple/tap_counter_metal_compiled_ios_application` |
 | UUI wasm + SwiftUI (WasmKit) | `//isomer/apple/tap_counter_wasm_ios_application` |
-| UUI wasm + Metal (SwiftGPU; WasmKit) | `//isomer/apple/tap_counter_metal_wasm_ios_application` |
+| UUI wasm + Metal (MetalRenderer; WasmKit) | `//isomer/apple/tap_counter_metal_wasm_ios_application` |
 
 Provisioning bootstrap (once per 7 days on a free team): build any Xcode
 project with the shared bundle id against the device (`xcodebuild

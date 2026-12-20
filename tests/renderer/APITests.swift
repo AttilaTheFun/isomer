@@ -168,6 +168,31 @@ func checkDrawnInput(_ mock: MockRenderer) {
     expect(events == ["submit", "submit", "end"], "Done submits before ending focus and a stale Return does nothing")
     expect(observed == ["true/false/false", "false/true/true", "true/false/false"],
            "secure and multiline traits follow focus (\(observed))")
+
+    runtime.installRootView {
+        VStack(spacing: 0) {
+            TextField("Send", text: .constant("a"), axis: .vertical)
+                .onSubmit { events.append("send") }.frame(height: 40)
+            TextField("Message", text: .constant("b"), axis: .vertical).frame(height: 40)
+            TextEditor(text: .constant("notes")).frame(height: 80)
+        }
+    }
+    runtime.start(host: host, width: 200, height: 160)
+    let fields = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in fields.handlers[id]?(value) }
+    runtime.drawTree(root: reader.applyPatch(bytes: fields.encodePatch(root: mock.lastTree!), to: nil))
+    tap(20)
+    events.removeAll()
+    let handled = runtime.submitVerticalField()
+    expect(handled && events == ["send"], "vertical Return submits once and keeps focus")
+    tap(60)
+    events.removeAll()
+    let consumed = runtime.submitVerticalField()
+    expect(consumed && events.isEmpty, "a vertical field without a handler consumes Return")
+    tap(120)
+    let inserted = !runtime.submitVerticalField()
+    expect(inserted, "TextEditor leaves newline insertion to its host")
+    runtime.textInputEnded()
 }
 
 // MARK: TextField(_:text:selection:)
@@ -671,6 +696,46 @@ func checkDecodedTransforms(_ mock: MockRenderer) {
     expect(scales == [2], "and a scaleEffect survives (\(scales))")
 }
 
+/// Keep the drawn tree between frames, as the desktop and Apple GPU hosts
+/// do. Checking the wire alone misses a replacement with a zero-sized frame.
+@MainActor
+func checkDecodedPatchLayout(_ mock: MockRenderer) {
+    let host = StubHost()
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var value = "Off"
+    Runtime.shared.installRootView {
+        VStack {
+            Text("Unchanged")
+            HStack {
+                Text("Status")
+                Text(verbatim: value)
+            }
+        }
+    }
+    Runtime.shared.start(host: host, width: 390, height: 844)
+    var retained: RenderNode?
+    var visible: [String] = []
+    host.onVisibleText = { visible.append($0) }
+    for next in ["Off", "Bluetooth on", "Off"] {
+        if retained != nil {
+            value = next
+            Runtime.shared.setNeedsRender()
+            Runtime.shared.renderFrame()
+        }
+        let patch = encoder.encodePatch(root: mock.lastTree!)
+        let tree = decoder.applyPatch(bytes: patch, to: retained)
+        if let retained {
+            expect(tree === retained, "the patch keeps the existing root")
+        }
+        retained = tree
+        visible.removeAll()
+        Runtime.shared.drawTree(root: tree)
+        expect(visible.contains("Unchanged") && visible.contains(next),
+               "the retained and replaced labels both draw after a patch (\(visible))")
+    }
+}
+
 /// Text interpolated with system colours (the Storybook's highlighted code):
 /// each run names its colour, so a host with the system's draws its own.
 struct NamedRunScreen: View {
@@ -772,6 +837,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkNamedRuns(mock)
     checkScrollPhases(mock)
     checkDecodedTransforms(mock)
+    checkDecodedPatchLayout(mock)
     checkRuntimeConnection(mock)
     checkDerivedStyles(mock)
     checkDisabledButton(mock)
