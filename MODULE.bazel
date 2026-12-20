@@ -5,16 +5,15 @@ One Bazel module builds the same SwiftUI application code for:
   * apple/   — the real SwiftUI via rules_swift (the apps, through
                rules_apple, are the isomer_apple module's: apple/module)
   * android/ — Swift cross-compiled to Android (Jetpack Compose or OpenGL ES)
-  * linux/, windows/ — native binaries drawn with SwiftGPU
+  * linux/, windows/ — native binaries drawn with MetalRenderer
 
 and carries the libraries it is built on, which were repositories of their
 own until 2026-10-02 (each still usable alone, by label):
   * //swift_ffi/...       — the Swift <-> Kotlin/TypeScript/C bridge generator
-  * //swift_gpu/...       — the GPU abstraction (Metal, WebGPU, GL, D3D11)
   * //swift_map/...       — the OpenStreetMap renderer behind `Map`
 (SQLite is swift_sql's since 0.34: see "SQLite" below.)
 
-Layering still only points downward (rules_swift < swift_ffi < swift_gpu <
+Layering still only points downward (rules_swift < swift_ffi < Metal <
 swift_map < the SwiftUI libraries); a package under swift_ffi/ must not
 depend on anything outside it, and so on up.
 
@@ -392,8 +391,7 @@ bazel_dep(name = "protobuf", version = "27.0")
 # on every MetalRenderer platform; the platform SwiftUI modules reference
 # it behind `//shared:map` (`--config=map`) and every SwiftMap use is
 # `#if canImport(SwiftMap)`-gated, so an application that shows no map links
-# none of it. swift_gpu (//swift_gpu/...) is the GPU abstraction behind the
-# single self-drawing renderer; all direct GPU calls live there.
+# none of it. MetalRenderer uses Metal directly on every host.
 
 # Bundles a page with the generated bindings (dev-only: swift_ffi's web
 # example and Metal's web check; an app's site serves its modules as they

@@ -1,4 +1,4 @@
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 // The host owns the current GLES context, the window and the final swap.
 import IsomerMetal
 import IsomerMetalGLES

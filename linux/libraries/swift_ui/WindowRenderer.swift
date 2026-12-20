@@ -1,4 +1,4 @@
-import IsomerMetalDrawing
+package import IsomerMetalDrawing
 package import IsomerSwiftUI
 
 extension MetalRenderer {

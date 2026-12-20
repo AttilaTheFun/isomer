@@ -1465,6 +1465,45 @@ func checkToolbarContent(_ mock: MockRenderer) {
     expect(items.leading == "Close" && items.trailing == "Try Again", "failed: Close and Try Again (got \(items))")
 }
 
+/// `ToolbarContent.hidden(_:)`: hidden by default, shown for `false`, and
+/// a hidden item takes no place in the bar.
+nonisolated(unsafe) var closeHidden = false
+struct HiddenToolbarSheet: View {
+    var body: some View {
+        NavigationStack {
+            Text("Sheet")
+                .navigationTitle("Inspector")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") {} }
+                        .hidden(closeHidden)
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") {} }
+                    ToolbarItem(placement: .primaryAction) { Button("Help") {} }
+                        .hidden()
+                }
+        }
+    }
+}
+
+@MainActor
+func checkHiddenToolbarContent(_ mock: MockRenderer) {
+    closeHidden = false
+    Runtime.shared.installRootView { HiddenToolbarSheet() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    func bar() -> (leading: String, trailing: String) {
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+        let tree = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+        return (findParam(tree, key: "leading") ?? "", findParam(tree, key: "trailingItems") ?? "")
+    }
+    var items = bar()
+    expect(items.leading == "Close", "hidden(false) shows the item (got \(items))")
+    expect(items.trailing == "Done", "hidden() leaves the action out of the bar (got \(items))")
+    closeHidden = true
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    items = bar()
+    expect(items.leading == "" && items.trailing == "Done", "hidden(true) removes the item (got \(items))")
+}
+
 /// A view whose build registers what its navigation stack reads (a title,
 /// a toolbar item, a URL handler) is reused like any other: its
 /// registrations are made again, once, when it is.
@@ -3095,6 +3134,7 @@ struct Main {
         checkLink(mock)
         checkRegistrationReplay(mock)
         checkToolbarContent(mock)
+        checkHiddenToolbarContent(mock)
         checkLargeTitleOnce(mock)
         checkBindingReadScope(mock)
         checkListInReusedView(mock)

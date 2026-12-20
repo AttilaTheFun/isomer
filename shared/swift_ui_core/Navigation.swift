@@ -482,7 +482,6 @@ extension NavigationStack: _PrimitiveView {
         // one collapses (crossfading by the scroll offset).
         var inlineAlpha = 1.0
         var hasLargeTitle = false
-        let largeTitleHeight: CGFloat = 48
         let inlineTitle = nav.titleDisplayMode.kind == .inline
         // `.toolbarVisibility(.hidden, for: .navigationBar)`: no bar, and no
         // title in it or above the content.
@@ -542,7 +541,7 @@ extension NavigationStack: _PrimitiveView {
             wrapper.children = headerChildren + content
             scroll.children = [wrapper]
             let offset = Runtime.shared.scrollOffsets[scroll.identityPath ?? ""] ?? 0
-            inlineAlpha = Double(max(0, min(1, offset / largeTitleHeight)))
+            inlineAlpha = DrawnNavBar.titleAlpha(offset: offset)
         } else if !barHidden, staticTitleFallback, !inlineTitle, !nav.currentTitle.isEmpty, nav.stack.isEmpty {
             // A framework-owned split column with no scroll to inject into
             // (an informational pane): the large title still leads the
@@ -551,6 +550,7 @@ extension NavigationStack: _PrimitiveView {
             // untouched so full-bleed roots (a map detail) keep the whole
             // pane.
             hasLargeTitle = true
+            inlineAlpha = 0
             let titleText = RenderNode(kind: .text(nav.currentTitle))
             titleText.font = Font.system(size: 34, weight: .bold)
             titleText.color = Color.primary.opacity(transT)
@@ -1208,7 +1208,15 @@ extension NavigationSplitView where Content == EmptyView {
 /// affordance, inline title, and the screen's toolbar items — identical on
 /// every GPU backend.
 struct DrawnNavBar {
+    static func titleAlpha(offset: CGFloat) -> Double {
+        Double(max(0, min(1, offset / 48)))
+    }
+
     let title: String
+    let inlineAlpha: Double
+    let scrollPath: String?
+    let leadingSymbols: [String]
+    let trailingSymbols: [String]
     var showsBack: Bool = true
     var leading: [String] = []
     var trailing: [String] = []
@@ -1227,11 +1235,20 @@ struct DrawnNavBar {
     /// A disabled item is greyed, its pill too, and takes no press. Its
     /// label's colour, padding and `.offset` (`style`) tint and move it.
     @MainActor
-    private func item(_ label: String, disabled: Bool, style: _BarItemStyle?, action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func itemLabel(_ label: String, symbol: String?) -> some View {
+        if let symbol, DrawnSymbol(rawValue: symbol) != nil {
+            Image(systemName: symbol)
+        } else {
+            Text(label)
+        }
+    }
+
+    @MainActor
+    private func item(_ label: String, symbol: String?, disabled: Bool, style: _BarItemStyle?, action: @escaping () -> Void) -> some View {
         let style = style ?? _BarItemStyle()
         let color = style.color ?? .accentColor
         return Button(action: action) {
-            Text(label)
+            itemLabel(label, symbol: symbol)
                 .font(Font.system(size: 17, weight: .medium))
                 .foregroundColor(disabled ? Color.primary.opacity(0.3) : color)
                 .padding(.horizontal, 12)
@@ -1254,12 +1271,20 @@ struct DrawnNavBar {
                 }
             }
             ForEach(0 ..< leading.count, id: \.self) { i in
-                item(leading[i], disabled: leadingDisabled.contains(i), style: leadingStyles.indices.contains(i) ? leadingStyles[i] : nil) { onLeading(i) }
+                item(leading[i], symbol: leadingSymbols.indices.contains(i) ? leadingSymbols[i] : nil,
+                     disabled: leadingDisabled.contains(i), style: leadingStyles.indices.contains(i) ? leadingStyles[i] : nil) { onLeading(i) }
             }
-            Text(title).font(Font.system(size: 17, weight: .semibold))
+            _ModifiedView(child: Text(title).font(Font.system(size: 17, weight: .semibold)),
+                          descend: "inlineTitle") { child, _ in
+                let box = RenderNode.box(child: child)
+                box.opacity = inlineAlpha
+                box.inlineTitleScrollPath = scrollPath
+                return box
+            }
             Spacer()
             ForEach(0 ..< trailing.count, id: \.self) { i in
-                item(trailing[i], disabled: trailingDisabled.contains(i), style: trailingStyles.indices.contains(i) ? trailingStyles[i] : nil) { onTrailing(i) }
+                item(trailing[i], symbol: trailingSymbols.indices.contains(i) ? trailingSymbols[i] : nil,
+                     disabled: trailingDisabled.contains(i), style: trailingStyles.indices.contains(i) ? trailingStyles[i] : nil) { onTrailing(i) }
             }
         }
         .padding(.horizontal, 8)

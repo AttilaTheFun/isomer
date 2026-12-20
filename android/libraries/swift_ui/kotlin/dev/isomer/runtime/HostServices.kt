@@ -375,7 +375,7 @@ object HostServices {
         return names
     }
 
-    // MARK: Text measurement + SwiftGPU rasterization
+    // MARK: Text measurement + MetalRenderer rasterization
     //
     // Pure-Kotlin (Paint/Canvas), free of Compose and of the compiled path
     // (NativeBridge / AndroidHost), so any self-drawing host can share it.
@@ -489,7 +489,7 @@ object HostServices {
         }
     }
 
-    /** The SwiftGPU renderer's raster callback: spec JSON in,
+    /** The MetalRenderer's raster callback: spec JSON in,
      * [w u32 LE][h u32 LE][premultiplied RGBA8...] out (Android bitmaps are
      * premultiplied natively). Kinds mirror MetalRenderer.swift. */
     fun rasterizeSpec(spec: String): ByteArray {

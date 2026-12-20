@@ -99,6 +99,102 @@ func checkFieldAppFont(_ mock: MockRenderer) {
     expect(param(fields[1], "mono") == "1" && fields[1].size == 13, "the editor's font is 13-point monospaced (got \(String(describing: fields[1].size)))")
 }
 
+/// A Metal host receives the same field traits and event routes as a
+/// component host, including when the feature runs in another runtime.
+@MainActor
+func checkDecodedFields(_ mock: MockRenderer) {
+    var submitted = 0
+    Runtime.shared.installRootView {
+        VStack {
+            SecureField("Key", text: .constant("")).onSubmit { submitted += 1 }
+            TextField("Message", text: .constant(""), axis: .vertical).lineLimit(2 ... 4)
+            TextEditor(text: .constant("let x = 1")).font(.system(size: 13, design: .monospaced))
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let source = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    let tree = decoder.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    let host = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: host.encode(root: tree))
+    let fields = flatNodes(getRoot(byteBuffer: &buffer) as IsoFlat_Node) { $0.kind == .textfield }
+    guard fields.count == 3 else {
+        expect(false, "all three fields survived decoding")
+        return
+    }
+    expect(fields.map { param($0, "secure") } == ["1", nil, nil], "only the first field masks its text")
+    expect(param(fields[1], "axis") == "v" && param(fields[1], "minLines") == "2"
+        && param(fields[1], "maxLines") == "4", "the message keeps its vertical line range")
+    expect(param(fields[2], "editor") == "1" && param(fields[2], "mono") == "1",
+           "the editor keeps its multiline and monospaced traits")
+    if let id = param(fields[0], "submit") { host.handlers[id]?("") }
+    expect(submitted == 1, "Return on a decoded field reaches the original submit action once")
+}
+
+@MainActor
+func checkDrawnInput(_ mock: MockRenderer) {
+    let host = StubHost()
+    var observed: [String] = []
+    host.onInput = { secure, multiline, mono in
+        observed.append("\(secure)/\(multiline)/\(mono)")
+    }
+    var events: [String] = []
+    host.onEndInput = { events.append("end") }
+    let runtime = Runtime.shared
+    runtime.installRootView {
+        VStack(spacing: 0) {
+            SecureField("Key", text: .constant("example")).onSubmit { events.append("submit") }
+            TextEditor(text: .constant("code")).font(.system(size: 13, design: .monospaced))
+        }
+    }
+    runtime.start(host: host, width: 200, height: 160)
+    let source = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    let tree = decoder.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    runtime.drawTree(root: tree)
+    func tap(_ y: Double) {
+        runtime.pointerEvent(kind: 0, x: 50, y: y)
+        runtime.pointerEvent(kind: 1, x: 50, y: y)
+    }
+    tap(15)
+    tap(100)
+    expect(events == ["end"], "moving focus never submits the old field")
+    tap(15)
+    events.removeAll()
+    runtime.textSubmitted()
+    expect(events == ["submit"], "desktop Return keeps the editor focused")
+    runtime.textSubmitted(endEditing: true)
+    runtime.textSubmitted()
+    expect(events == ["submit", "submit", "end"], "Done submits before ending focus and a stale Return does nothing")
+    expect(observed == ["true/false/false", "false/true/true", "true/false/false"],
+           "secure and multiline traits follow focus (\(observed))")
+
+    runtime.installRootView {
+        VStack(spacing: 0) {
+            TextField("Send", text: .constant("a"), axis: .vertical)
+                .onSubmit { events.append("send") }.frame(height: 40)
+            TextField("Message", text: .constant("b"), axis: .vertical).frame(height: 40)
+            TextEditor(text: .constant("notes")).frame(height: 80)
+        }
+    }
+    runtime.start(host: host, width: 200, height: 160)
+    let fields = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in fields.handlers[id]?(value) }
+    runtime.drawTree(root: reader.applyPatch(bytes: fields.encodePatch(root: mock.lastTree!), to: nil))
+    tap(20)
+    events.removeAll()
+    let handled = runtime.submitVerticalField()
+    expect(handled && events == ["send"], "vertical Return submits once and keeps focus")
+    tap(60)
+    events.removeAll()
+    let consumed = runtime.submitVerticalField()
+    expect(consumed && events.isEmpty, "a vertical field without a handler consumes Return")
+    tap(120)
+    let inserted = !runtime.submitVerticalField()
+    expect(inserted, "TextEditor leaves newline insertion to its host")
+    runtime.textInputEnded()
+}
+
 // MARK: TextField(_:text:selection:)
 
 nonisolated(unsafe) var composerText = ""
@@ -600,6 +696,46 @@ func checkDecodedTransforms(_ mock: MockRenderer) {
     expect(scales == [2], "and a scaleEffect survives (\(scales))")
 }
 
+/// Keep the drawn tree between frames, as the desktop and Apple GPU hosts
+/// do. Checking the wire alone misses a replacement with a zero-sized frame.
+@MainActor
+func checkDecodedPatchLayout(_ mock: MockRenderer) {
+    let host = StubHost()
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var value = "Off"
+    Runtime.shared.installRootView {
+        VStack {
+            Text("Unchanged")
+            HStack {
+                Text("Status")
+                Text(verbatim: value)
+            }
+        }
+    }
+    Runtime.shared.start(host: host, width: 390, height: 844)
+    var retained: RenderNode?
+    var visible: [String] = []
+    host.onVisibleText = { visible.append($0) }
+    for next in ["Off", "Bluetooth on", "Off"] {
+        if retained != nil {
+            value = next
+            Runtime.shared.setNeedsRender()
+            Runtime.shared.renderFrame()
+        }
+        let patch = encoder.encodePatch(root: mock.lastTree!)
+        let tree = decoder.applyPatch(bytes: patch, to: retained)
+        if let retained {
+            expect(tree === retained, "the patch keeps the existing root")
+        }
+        retained = tree
+        visible.removeAll()
+        Runtime.shared.drawTree(root: tree)
+        expect(visible.contains("Unchanged") && visible.contains(next),
+               "the retained and replaced labels both draw after a patch (\(visible))")
+    }
+}
+
 /// Text interpolated with system colours (the Storybook's highlighted code):
 /// each run names its colour, so a host with the system's draws its own.
 struct NamedRunScreen: View {
@@ -701,6 +837,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkNamedRuns(mock)
     checkScrollPhases(mock)
     checkDecodedTransforms(mock)
+    checkDecodedPatchLayout(mock)
     checkRuntimeConnection(mock)
     checkDerivedStyles(mock)
     checkDisabledButton(mock)
@@ -708,6 +845,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkSecureField(mock)
     checkContentShape(mock)
     checkFieldAppFont(mock)
+    checkDecodedFields(mock)
+    checkDrawnInput(mock)
     checkItemSheet(mock)
     checkBindingForEach(mock)
     checkRowTraitsInModifier(mock)

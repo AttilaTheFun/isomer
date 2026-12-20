@@ -3,10 +3,13 @@
 #define NOMINMAX
 #include <d3d11.h>
 #include <wrl/client.h>
+#include "metal/d3d11/native/Buffers.h"
+#include "metal/d3d11/native/Executor.h"
 #include "metal/d3d11/native/Shaders.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -55,20 +58,15 @@ struct Fixture {
     Bind(psPath, Shader::Stage::Fragment);
 
     // The translated vertex shader pulls scalar floats at t0 using SV_VertexID.
-    D3D11_BUFFER_DESC desc = {};
-    desc.ByteWidth = sizeof(vertices);
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-    desc.StructureByteStride = sizeof(float);
-    D3D11_SUBRESOURCE_DATA data = {vertices};
-    ComPtr<ID3D11Buffer> buffer;
-    Check(device->CreateBuffer(&desc, &data, &buffer), "vertex buffer");
-    D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
-    view.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-    view.Buffer.NumElements = N;
+    float arena[N + 3] = {};
+    std::memcpy(arena + 3, vertices, sizeof(vertices));
+    isomer::d3d11::FloatBuffer buffer;
+    Check(buffer.Upload(device.Get(), arena, sizeof(arena)), "vertex buffer");
     ComPtr<ID3D11ShaderResourceView> srv;
-    Check(device->CreateShaderResourceView(buffer.Get(), &view, &srv), "vertex SRV");
+    if (buffer.View(13, &srv) != E_INVALIDARG ||
+        buffer.View(sizeof(arena), &srv) != E_INVALIDARG)
+      Check(E_FAIL, "invalid vertex offset accepted");
+    Check(buffer.View(12, &srv), "vertex SRV");
     context->VSSetShaderResources(0, 1, srv.GetAddressOf());
     context->Draw(static_cast<UINT>(N) / stride, 0);
   }
@@ -112,12 +110,14 @@ bool Run(char** argv, bool compileSource) {
 
   const float transform[] = {2.f / size, 0, 0, 0, 0, -2.f / size, 0, 0,
                              0, 0, 0, 0, -1, 1, 0, 1};
-  D3D11_BUFFER_DESC cb = {};
-  cb.ByteWidth = sizeof(transform);
-  cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-  D3D11_SUBRESOURCE_DATA matrix = {transform};
+  BYTE arena[256 + sizeof(transform)] = {};
+  std::memcpy(arena + 256, transform, sizeof(transform));
   ComPtr<ID3D11Buffer> constants;
-  Check(device->CreateBuffer(&cb, &matrix, &constants), "transform");
+  using isomer::d3d11::ConstantSlice;
+  if (ConstantSlice(device, arena, sizeof(arena), 16, sizeof(transform), &constants) != E_INVALIDARG ||
+      ConstantSlice(device, arena, sizeof(arena) - 1, 256, sizeof(transform), &constants) != E_INVALIDARG)
+    Check(E_FAIL, "invalid constant slice accepted");
+  Check(ConstantSlice(device, arena, sizeof(arena), 256, sizeof(transform), &constants), "transform");
   context->VSSetConstantBuffers(1, 1, constants.GetAddressOf());
 
   D3D11_TEXTURE2D_DESC source = desc;
@@ -176,7 +176,59 @@ bool Run(char** argv, bool compileSource) {
   ok &= Pixel(image, 0, 16, 0, 255, 0, 0, "rounded corner");
   ok &= Pixel(image, 30, 30, 0, 0, 0, 0, "clear");
   context->Unmap(staging.Get(), 0);
-  if (ok) std::puts("D3D11 WARP: six translated renderer shaders passed pixel checks");
+  if (ok) std::printf("D3D11 WARP (%s): six translated renderer shaders passed pixel checks\n",
+                      compileSource ? "runtime HLSL" : "fxc bytecode");
+  return ok;
+}
+
+// Run the native executor on an unshown HWND. Its first frame is larger
+// than the window so the first presentation also exercises ResizeBuffers.
+bool RunExecutor(char** paths) {
+  HWND window = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 16, 16,
+                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  if (!window) Check(E_FAIL, "test window");
+  auto* d = iso_d3d_create(window, 1);
+  if (!d) Check(E_FAIL, "executor WARP swapchain");
+  for (int i = 0; i < 4; ++i) {
+    const auto bytes = ReadShader(paths[i]);
+    Check(iso_d3d_shader(d, i, i % 2, bytes.data(), int(bytes.size())), paths[i]);
+  }
+  Check(iso_d3d_pipeline(d, 4, 0, 1, 1), "premultiplied pipeline");
+  Check(iso_d3d_pipeline(d, 5, 2, 3, 4), "straight pipeline");
+  for (int i = 0; i < 4; ++i) iso_d3d_destroy(d, i);
+  Check(iso_d3d_texture(d, 6, 32, 32, 80), "BGRA target");
+  Check(iso_d3d_texture(d, 7, 1, 1, 70), "RGBA source");
+  const BYTE texel[] = {0, 128, 0, 128};
+  if (SUCCEEDED(iso_d3d_write(d, 7, 0, 0, 1, 1, 4, texel, 3)))
+    Check(E_FAIL, "short texture upload accepted");
+  Check(iso_d3d_write(d, 7, 0, 0, 1, 1, 4, texel, 4), "upload");
+  const float matrix[] = {1.f/16,0,0,0, 0,-1.f/16,0,0, 0,0,0,0, -1,1,0,1};
+  const float vertices[] = {0,0,0,0, 32,0,1,0, 0,32,0,1,
+                            0,0,1,0,0,0.5f, 32,0,1,0,0,0.5f, 0,32,1,0,0,0.5f};
+  Check(iso_d3d_buffer(d, -2, vertices, sizeof(vertices)), "inline vertices");
+  Check(iso_d3d_begin(d, 6, 32, 32, 1, 0, 0, 1, 1), "pass");
+  for (int i = 0; i < 2; ++i) {
+    Check(iso_d3d_use(d, 4 + i), "pipeline");
+    Check(iso_d3d_constant(d, 0, 1, matrix, sizeof(matrix)), "transform");
+    Check(iso_d3d_storage(d, 0, 0, -2, i * 48), "vertex slice");
+    if (!i) {
+      Check(iso_d3d_sample(d, 1, 32, 7), "sampled texture");
+      Check(iso_d3d_sampler(d, 1, 0), "linear sampler");
+    }
+    iso_d3d_scissor(d, i * 8, 0, (i + 1) * 8, 32);
+    iso_d3d_draw(d, 0, 3, 1, 0);
+  }
+  iso_d3d_end(d);
+  BYTE pixels[32 * 32 * 4] = {};
+  Check(iso_d3d_read(d, 6, pixels, sizeof(pixels)), "executor readback");
+  D3D11_MAPPED_SUBRESOURCE image = {pixels, 32 * 4, 0};
+  bool ok = Pixel(image, 2, 2, 0, 128, 127, 255, "premultiplied green");
+  ok &= Pixel(image, 10, 2, 128, 0, 127, 255, "straight red", 1);
+  ok &= Pixel(image, 18, 2, 0, 0, 255, 255, "scissor");
+  Check(iso_d3d_present(d, 6), "resized present");
+  Check(iso_d3d_present(d, 6), "second present");
+  iso_d3d_release(d);
+  DestroyWindow(window);
   return ok;
 }
 
@@ -186,5 +238,6 @@ int main(int argc, char** argv) {
   // state change or draw in the second.
   bool ok = Run(argv, false);
   ok &= Run(argv + 6, true);
+  ok &= RunExecutor(argv + 7);
   return ok ? 0 : 1;
 }
