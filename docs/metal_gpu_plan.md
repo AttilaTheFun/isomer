@@ -160,7 +160,10 @@ compiles all six generated programs with `fxc` through
 `//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). The plain Windows CI
 build runs `//metal/isomer_metal/tests:renderer_sm5_pixels`, which takes
 those six bytecode files in pairs and draws into a 32×32 BGRA8 texture on
-D3D11 WARP at feature level 11_0. Readback checks the transform, vertex
+D3D11 WARP at feature level 11_0. It runs the same checks on a fresh
+device using the [runtime shader compiler](../metal/d3d11/native/Shaders.cpp)
+to compile the generated HLSL directly. Both paths use the same shader
+creation and binding code. Readback checks the transform, vertex
 fetch, interpolated texture coordinates, linear sampling, triangle color,
 rounded-rectangle coverage and untouched background. Only the interpolated
 RGB sample allows a one-step UNORM difference. Alpha and all other pixels

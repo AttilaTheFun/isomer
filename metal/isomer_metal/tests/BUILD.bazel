@@ -85,20 +85,22 @@ filegroup(
 cc_binary(
     name = "renderer_pixels",
     srcs = ["RendererPixels.cpp"],
+    deps = ["//metal/d3d11/native:shaders"],
     linkopts = ["d3d11.lib"],
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:windows"],
 )
 
-# Run in the plain Windows build alongside fxc. Pass the actual bytecode
-# outputs in vertex/fragment pairs, independent of runfiles layout.
+# Pass matched vertex/fragment pairs, first bytecode and then source.
+_SHADER_FILES = [shader + extension for extension in [".cso", ".hlsl"] for shader in _RENDER_SHADERS]
+
 genrule(
     name = "renderer_sm5_pixels",
-    srcs = [shader + ".cso" for shader in _RENDER_SHADERS],
+    srcs = _SHADER_FILES,
     outs = ["renderer_sm5_pixels.ok"],
     cmd_bat = (
         'call "$(location :renderer_pixels)" ' +
-        " ".join(['"$(location :%s.cso)"' % shader for shader in _RENDER_SHADERS]) +
+        " ".join(['"$(location :%s)"' % shader for shader in _SHADER_FILES]) +
         ' && echo passed > "$@"'
     ),
     tags = ["manual", "no-remote"],
