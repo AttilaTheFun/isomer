@@ -1,0 +1,59 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library")
+
+# The platform-independent part of the D3D11 executor also runs in Linux CI.
+swift_library(
+    name = "bindings",
+    srcs = [
+        "Bindings.swift",
+        "RenderStream.swift",
+    ],
+    module_name = "IsomerD3D11Bindings",
+    package_name = "isomer",
+    visibility = ["//metal/isomer_metal/tests:__pkg__"],
+    deps = ["//metal/isomer_metal"],
+)
+
+swift_library(
+    name = "backend",
+    srcs = [
+        "D3D11MetalBackend.swift",
+        "Native.swift",
+    ],
+    copts = ["-enable-experimental-feature", "Extern"],
+    module_name = "IsomerMetalD3D11",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":bindings",
+        "//metal/d3d11/native:executor",
+        "//metal/isomer_metal",
+    ],
+)
+
+swift_binary(
+    name = "renderer_check",
+    srcs = [
+        "RendererCheck.swift",
+        "//shared/metal_renderer:offscreen",
+    ],
+    copts = ["-parse-as-library"],
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":backend",
+        "//metal/isomer_metal",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
+    ],
+)
+
+genrule(
+    name = "renderer_pixels",
+    outs = ["renderer_pixels.ok"],
+    cmd_bat = 'call "$(location :renderer_check)" && echo passed > "$@"',
+    tags = ["manual", "no-remote"],
+    target_compatible_with = ["@platforms//os:windows"],
+    tools = [":renderer_check"],
+    visibility = ["//visibility:public"],
+)

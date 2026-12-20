@@ -113,10 +113,11 @@ object NativeBridge {
 
         override fun beginTextInput(
             text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
+            secure: Boolean, multiline: Boolean, monospaced: Boolean,
         ) {
             textInput?.begin(
                 text, x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat(),
-                fontSize.toFloat())
+                fontSize.toFloat(), secure, multiline, monospaced)
         }
 
         override fun endTextInput() {
@@ -293,7 +294,8 @@ object NativeBridge {
 
     /** Set by MainActivity; manages the EditText overlay used by TextField. */
     interface TextInput {
-        fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float)
+        fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float,
+                  secure: Boolean, multiline: Boolean, monospaced: Boolean)
         fun end()
     }
 

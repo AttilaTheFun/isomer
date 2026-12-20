@@ -49,12 +49,20 @@ encoding, presents and commits. The runtime brackets the drawing walk with
 `beginFrame` and `endFrame` once. The cache holds Metal textures directly.
 The web uses the same drawing pipelines with a CAMetalLayer bound to a
 WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
-Android and Windows still use SwiftGPU during the
+Windows uses the Direct3D 11 backend of Isomer Metal.
+Android still uses SwiftGPU during the
 [migration](metal_gpu_plan.md).
 
 The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content and display scale. A device generation change invalidates textures from the old device.
+
+In the draw walk, [SymbolPaths.swift](../shared/swift_ui_core/SymbolPaths.swift)
+supplies a tinted antenna for fonts missing the radio symbol. Drawn and headless
+layouts size this image from the font size and image scale. Its dimensions
+approximate SwiftUI's macOS frames at 13, 17 and 24 pt within one point.
+The path fits the centred square inside that frame. Other names keep their text fallback. Component
+renderers still receive the symbol name and choose their own artwork.
 
 Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
 Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
@@ -73,10 +81,28 @@ bazel run //isomer/electron/example_full_webgpu_electron_application # MetalRend
 bazel run //isomer/android/storybook_android_application # Jetpack Compose (emulator)
 ```
 
-On Android, Compose is the only supported app renderer. The self-drawing
-SwiftGPU/OpenGL-ES renderer still builds and runs as a library (launch any
-Android app with `--es renderer openGL`), but it is deliberately not wired as
-an example run target — see [adoption_levels.md](adoption_levels.md).
+### Storybook renderer settings
+
+Open Settings at the leading edge of the sidebar on Android or in a browser
+with storage and a WebGPU adapter. The sheet shows the current renderer and
+a separate choice for the next launch. Pick MetalRenderer, then reload the
+page or stop and restart the Android process. Reopen Settings to check the
+active name. Repeat with DOM or Jetpack Compose. Android activity recreation
+alone keeps the process renderer.
+
+The Android launch extra `--es renderer openGL` or `--es renderer jetpackCompose`
+and web query `?renderer=webGPU` or `?renderer=dom` win for one launch.
+Open Settings under an override, leave the selection untouched and relaunch
+without the override to verify the saved choice survives. A saved GPU choice
+falls back to DOM when WebGPU is unavailable.
+
+A full web app opts in by passing an app-specific `rendererPreferenceKey`
+to `boot`. Opted-in pages start with DOM until the user saves a choice.
+The `renderer` query parameter overrides it for one launch.
+Android stores the choice in the app's private preferences. The hosts expose
+`ISOMER_COMPONENT_RENDERER`, `ISOMER_RENDERER_ACTIVE` and `ISOMER_RENDERER_NEXT`
+to Swift and accept a `nextRenderer` platform command with `metal` or
+`component`. Embedded surfaces do not change the host's selection.
 
 ## Status / verification
 
@@ -85,7 +111,7 @@ an example run target — see [adoption_levels.md](adoption_levels.md).
 | MetalRenderer (WebGPU backend) | web | verified headless via CDP |
 | MetalRenderer (OpenGL ES backend) | android | verified on emulator |
 | MetalRenderer (Isomer Metal on OpenGL ES 3.1, SDL2 window) | linux | verified on a Linux host (WSL/Mesa): catalog + real SwiftMap tiles |
-| MetalRenderer (D3D11 backend) | windows | verified on a Windows host: catalog + real SwiftMap tiles; SwiftGPU is required (no host-drawn fallback) |
+| MetalRenderer (D3D11 backend) | windows | compiled and wasm hosts share the Win32 surface, with hardware or WARP |
 | DOMRenderer | web | web-native components (inputs/selects/modals), verified headless via CDP |
 | JetpackComposeRenderer | android | Material 3 (TopAppBar/NavigationBar/Switch/DropdownMenu/ModalBottomSheet), verified on the emulator |
 | SwiftUIRenderer | apple | real SwiftUI (`IsomerTreeView`, //apple/libraries/swift_ui_tree); verified via the wasm hot-reload host (below) |

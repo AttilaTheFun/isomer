@@ -25,7 +25,7 @@ swift_library(
 )
 
 # The Storybook on the web: `bazel run //isomer/web/storybook_web_application`
-# serves the site and opens it under the DOMRenderer
+# serves the site and opens it with the saved renderer (DOM by default)
 # (docs/renderer_layers.md).
 isomer_web_app(
     name = "storybook_web_application",
@@ -37,7 +37,8 @@ isomer_web_app(
     # Font.custom's fonts (the text.custom story), served from fonts/.
     fonts = ["//isomer/storybook:fonts"],
     index = "index.html",
-    query = "renderer=dom",
+    # A renderer query would override the saved choice on every reload.
+    query = "",
     site_visibility = [
         "//isomer/android/webview_android_application:__pkg__",
         "//isomer/apple/webview_ios_application:__pkg__",
