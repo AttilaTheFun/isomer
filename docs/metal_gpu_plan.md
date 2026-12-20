@@ -175,6 +175,24 @@ so the test can inspect fragment alpha directly. The app still uses its
 existing Direct3D device. The command executor and swapchain presentation
 need separate coverage before switching the host.
 
+[Direct3D argument binding](../metal/d3d11/Bindings.swift) decodes the HLSL
+reflection in each shader creation command. One table per render encoder
+retains Metal arguments across pipeline changes. At draw time the shader
+selects just the slots it reads. Buffer offsets stay in bytes, including
+offsets into the command buffer's inline data arena. Unbinding a resource
+removes it from the table so a later draw cannot reuse it accidentally.
+
+The active shader determines buffer alignment. Direct constant ranges
+start at multiples of 256 bytes (16 constants), matching the Metal
+encoder's inline arena. Structured float buffers start at multiples of
+four bytes. Binding rejects other offsets before passing them to the
+native register callback. No offset is rounded down.
+
+`//metal/isomer_metal/tests:command_reader_test` exercises the register
+mapping with the six production shaders through the wire format. This
+covers the Swift side of binding. The WARP check binds resources directly
+until the Windows executor connects those slots to D3D11.
+
 The [native D3D11 executor](../metal/d3d11/native/Executor.cpp) owns one
 device and immediate context per backend. Windowed devices use a BGRA8
 flip-discard swapchain. Presentation resizes to match the drawable, copies

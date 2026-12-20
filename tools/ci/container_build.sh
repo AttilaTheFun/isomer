@@ -475,7 +475,7 @@ if has linux; then
     # here does), mixed mode on Linux (its thread on corelibs Foundation),
     # and the metal-cpp check (its C ABI, headers and C++, built here and
     # run by hand, as the Metal checks on OpenGL ES are).
-    bazel build //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
+    bazel build //metal/gles2/tests:pixels //swift_gpu/gles/tests:gles_swift_gpu_check //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
         //metal/cpp/tests:gles_metal_cpp_check
     results+=($?)
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
