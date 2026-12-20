@@ -35,6 +35,17 @@ the headless renderer. Drawing calls return to MetalRenderer through
 `HostBridge`. The wrapped services host handles text measurement, input,
 image loading and native overlays.
 
+On the web, a tap on a drawn field creates an HTML input or textarea.
+The host focuses it before the pointer event returns so a mobile browser
+can open its keyboard. When replacing an embedded bundle, call the mounted
+surface's `unmount()` to clear and remove its editor along with the canvas.
+
+Both browser renderers pass a page-owned `surface` to
+`window.isoSurfaceMount(name, element, send)`. The WebGPU host positions the
+element over the canvas before calling the hook. It keeps the element across
+frames and passes `null` on removal. A project runner can send `"stopped"`
+back through the active surface to dismiss its cover.
+
 A remote tree has an extra step. For example, Apple's
 [GPUTreeView](../apple/libraries/gpu_tree_view/GPUTreeView.swift) applies
 queued patches with `FlatTreeDecoder` before drawing the latest tree into
@@ -56,6 +67,13 @@ The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
 by content and display scale. A device generation change invalidates textures from the old device.
 
+In the draw walk, [SymbolPaths.swift](../shared/swift_ui_core/SymbolPaths.swift)
+supplies a tinted antenna for fonts missing the radio symbol. Drawn and headless
+layouts size this image from the font size and image scale. Its dimensions
+approximate SwiftUI's macOS frames at 13, 17 and 24 pt within one point.
+The path fits the centred square inside that frame. Other names keep their text fallback. Component
+renderers still receive the symbol name and choose their own artwork.
+
 Keep at most two renderers per platform. Apple uses SwiftUI and Metal,
 Android uses Compose and OpenGL ES, and the web uses DOM and WebGPU.
 Windows uses Direct3D and Linux uses OpenGL ES.
@@ -73,10 +91,28 @@ bazel run //isomer/electron/example_full_webgpu_electron_application # MetalRend
 bazel run //isomer/android/storybook_android_application # Jetpack Compose (emulator)
 ```
 
-On Android, Compose is the only supported app renderer. The self-drawing
-MetalRenderer on OpenGL ES still builds and runs as a library (launch any
-Android app with `--es renderer openGL`), but it is deliberately not wired as
-an example run target — see [adoption_levels.md](adoption_levels.md).
+### Storybook renderer settings
+
+Open Settings at the leading edge of the sidebar on Android or in a browser
+with storage and a WebGPU adapter. The sheet shows the current renderer and
+a separate choice for the next launch. Pick MetalRenderer, then reload the
+page or stop and restart the Android process. Reopen Settings to check the
+active name. Repeat with DOM or Jetpack Compose. Android activity recreation
+alone keeps the process renderer.
+
+The Android launch extra `--es renderer openGL` or `--es renderer jetpackCompose`
+and web query `?renderer=webGPU` or `?renderer=dom` win for one launch.
+Open Settings under an override, leave the selection untouched and relaunch
+without the override to verify the saved choice survives. A saved GPU choice
+falls back to DOM when WebGPU is unavailable.
+
+A full web app opts in by passing an app-specific `rendererPreferenceKey`
+to `boot`. Opted-in pages start with DOM until the user saves a choice.
+The `renderer` query parameter overrides it for one launch.
+Android stores the choice in the app's private preferences. The hosts expose
+`ISOMER_COMPONENT_RENDERER`, `ISOMER_RENDERER_ACTIVE` and `ISOMER_RENDERER_NEXT`
+to Swift and accept a `nextRenderer` platform command with `metal` or
+`component`. Embedded surfaces do not change the host's selection.
 
 ## Status / verification
 
