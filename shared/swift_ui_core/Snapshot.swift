@@ -26,7 +26,8 @@ package func renderViewOnce(
         },
         imageInfo: { source, isRemote in
             host.imageInfo(source, isRemote: isRemote)
-        }
+        },
+        usesDrawnSymbols: true
     )
 
     let size = measure(root, proposal: ProposedSize(width: width, height: height), ctx: layoutCtx)

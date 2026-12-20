@@ -21,6 +21,25 @@ import android.view.WindowManager
  */
 object IsomerRuntime {
     private var started = false
+    private const val rendererKey = "dev.isomer.graphics.nextRenderer"
+    private var processRenderer: String? = null
+
+    // The Swift runtime and renderer binding survive Activity recreation.
+    // Read the preference only for the first full-app launch in this process.
+    fun launchRenderer(activity: Activity, defaultRenderer: String): String {
+        processRenderer?.let { return it }
+        val preferences = activity.getSharedPreferences("isomer", Context.MODE_PRIVATE)
+        fun valid(name: String?) = name?.takeIf { it == "openGL" || it == "jetpackCompose" }
+        val saved = valid(preferences.getString(rendererKey, null))
+            ?: valid(preferences.getString("renderer", null)) ?: defaultRenderer
+        val active = valid(activity.intent.getStringExtra("renderer")) ?: saved
+        fun label(name: String) = if (name == "openGL") "MetalRenderer" else "Jetpack Compose"
+        android.system.Os.setenv("ISOMER_COMPONENT_RENDERER", "Jetpack Compose", true)
+        android.system.Os.setenv("ISOMER_RENDERER_ACTIVE", label(active), true)
+        android.system.Os.setenv("ISOMER_RENDERER_NEXT", label(saved), true)
+        processRenderer = active
+        return active
+    }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Runs `block` now on the main thread, or posts it there. */
@@ -48,7 +67,7 @@ object IsomerRuntime {
     /**
      * Boot the Swift runtime under the JetpackComposeRenderer.
      * Idempotent — the first embedding surface wires everything up. The GL
-     * (SwiftGPU-drawn) path boots via `IsomerView` instead, on surface
+     * (drawn) path boots via `IsomerView` instead, on surface
      * creation.
      */
     fun startCompose(activity: Activity, embedded: Boolean = true) {
@@ -83,7 +102,7 @@ object IsomerRuntime {
         // Process-wide: it reaches the activity through the weak reference,
         // and drops a command once that activity is gone.
         NativeBridge.platformCommandHandler = { key, value ->
-            if (!(embedded && key == "windowTitle")) {
+            if (!(embedded && (key == "windowTitle" || key == "nextRenderer"))) {
                 onMain {
                     val current = weak.get()
                     if (current != null && !current.isDestroyed) apply(current, key, value)
@@ -158,6 +177,15 @@ object IsomerRuntime {
 
     private fun apply(activity: Activity, key: String, value: String) {
         when (key) {
+            "nextRenderer" -> {
+                val name = when (value) {
+                    "metal" -> "openGL"
+                    "component" -> "jetpackCompose"
+                    else -> return
+                }
+                activity.getSharedPreferences("isomer", Context.MODE_PRIVATE)
+                    .edit().putString(rendererKey, name).apply()
+            }
             // `ShareLink`: the system's share sheet.
             "share" -> {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND)

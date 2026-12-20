@@ -18,7 +18,90 @@ This is a Bazel module of its own (as `examples/` is), taking isomer by
     bazel run //tools/bench -- --platform android --app contacts --framework all
     bazel run //tools/bench -- --platform android --app contacts --compare isomer,kotlin_multiplatform --rounds 4 --runs 10
     bazel run //tools/bench -- --platform android --app contacts --compare isomer,isomer --rounds 4 --runs 10   # the noise floor
-    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer --iphone <name> --team <team id>
+    bazel run //tools/bench -- --platform ios --app tap_counter --framework isomer --iphone <name> --ios-signed <signed-directory>
+
+### Comparing Android rendering paths
+
+See the [Pixel 3a comparison](results/tap-counter-pixel-3a/) for captures and frame traces.
+
+Run the same Swift counter with Jetpack Compose and MetalRenderer on one
+phone. Use portrait, light appearance, en-US, default font size and the
+same resolution, display density and refresh rate throughout.
+
+    bazel run //tools/bench -- --platform android --app tap_counter --compare isomer,metal_renderer --rounds 4 --runs 10
+    adb pull /sdcard/Android/media/dev.isomer.bench.harness/ ./counter-captures/
+
+The two release APKs have different package names and renderer defaults.
+The harness checks the active layers, finds the indigo button in each
+initial image and taps its center. For MetalRenderer it times presentations
+on the SurfaceView. The fixture has no clock or network inputs. Screenshots
+before warmup and after the last tap are outside the measurement windows.
+The saved images mask the clock and notifications without cropping. The JSON
+records the top mask height (`maskedTopPx`), initial button bounds (`button`),
+physical tap coordinates (`tapPointPx`) and settled bounds (`finalButton`).
+A change in label width can shift the stack, so inspect both bounds.
+Keep each round's JSON and PNGs with the checkout revision and backend
+startup log. Compare matching counts including warmups, excluding system
+bars. Check for missed taps before interpreting latency or CPU results.
+
+The Android runner requests per-layer frame timestamps for both sides of
+this pair, in either order. For direct instrumentation pass `-e frames true`.
+Use the raw `tapFrames` in each pulled JSON file. Each layer lists desired
+presentation, actual presentation and ready times in nanoseconds. Compare
+distinct presentation times after `report` to see how long each app keeps
+drawing. Tap latency ends at the first presentation queued after the report.
+CPU work includes all app threads from touch-down through one second after
+the report, with idle work subtracted. Animations during that second count
+even after the label has changed.
+
+### Comparing iPhone rendering paths
+
+The iOS tap counter has three rendering paths. `isomer` builds the shared
+SwiftUI source against system SwiftUI. `metal_renderer` compiles it against
+Isomer and draws with MetalRenderer. `direct_metal` uses a hand-written
+Metal pipeline with two text quads and a rounded button. UIKit provides
+font rasters and touch delivery. The direct path includes pipeline creation
+at startup and a new count texture on each change. It reuses the button
+label. Both Metal paths rasterize changed text on the CPU and upload it.
+The comparison includes layout and tree processing as well as differences
+in texture handling. Both draw on demand. The direct view requests display
+on a change and the Isomer runtime schedules the renderer.
+All three use BenchHost and the same XCUITest coordinate taps. Both Metal
+views occupy the window's safe area so the content has the same viewport
+as SwiftUI. The separate manual-draw benchmark keeps its full window.
+
+After obtaining the signed benchmark artifact containing all three builds,
+run from this directory on one iPhone in portrait, with light appearance,
+standard text size and unchanged display zoom.
+
+    bazel run //tools/bench -- --platform ios --app tap_counter --compare isomer,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
+    bazel run //tools/bench -- --platform ios --app tap_counter --compare direct_metal,metal_renderer --iphone <name> --ios-signed <signed-directory> --rounds 4
+
+Install the signed app named in each side's instructions before running
+the test archives. Keep each pair's results in a separate directory. When
+importing with `--ios-results`, use the original `--rounds`, `--startups`,
+`--warmups` and `--runs`. The runner checks sample counts for every round
+before pooling them. Metal comparisons also check the tested bundle ID
+and require the same viewport and screenshot scale across both captures,
+both apps and every round. The pooled JSON keeps these as `counterViewport`
+(width and height in points, then image scale). Use the matching test runner
+when collecting new samples. Earlier archives lack the bundle-specific record.
+
+The fixture has no time-dependent content. The harness requests English
+and en_US. Keep the build revision, phone model, OS, viewport, scale and
+sample counts with each result. The test attaches screenshots at count zero
+and after all taps to each xcresult outside the timed intervals. The final
+attachment uses the host's completed tap count. The three renderer cells
+require a startup sample per launch and a latency, work and idle sample
+per tap including warmups. A missed presentation fails the run. Check the
+displayed count, compare matching images at native resolution excluding
+system bars, and review differences before accepting any reference.
+The latency estimate runs from touch end to the next display refresh
+after the first submission following the app's report. The test logs
+`BENCH metalClock [1]` for Metal presentation requests and `[0]` for Core
+Animation commits. Both Metal counters require the presentation clock.
+The estimate excludes subsequent display composition. The older manual
+`ISO_BENCH` cells end at command submission and use a different clock.
 
 The runner builds each app optimized (each framework's own release build),
 installs it on the phone Nimbus lends, measures, and writes
@@ -412,6 +495,43 @@ each patch applied (`window.__isoPatchStats`):
         --site isomer=<the site's folder>?renderer=dom --site plain=$PWD/drag_cards/plain_dom
 
 docs/host_updates.md ("Web measured") has the results.
+
+### DOM and MetalRenderer in the same browser
+
+See the [paired SwiftShader runs and captures](results/drag-cards-swiftshader/README.md)
+for an example of software WebGPU and DOM results in both orders.
+
+Use the same optimized site for both paths. Supply the Chrome binary and
+the absolute site directory from the build above. An odd swipe count
+leaves the second card centered for the final capture.
+
+    bazel run @isomer//tools/testing/drag_bench -- --chrome "$CHROME" \
+        --site "dom=$SITE?renderer=dom" --site "metal=$SITE?renderer=webGPU" \
+        --throttle 1 --width 800 --height 600 --swipes 5 --swipe-ms 600 \
+        --revision "$(git rev-parse HEAD)" --captures "$PWD/drag-images" --json "$PWD/drag.json"
+
+The fixture uses fixed cards without clock-dependent content. The harness
+requests en-US, UTC, light appearance, sRGB and scale 1. Each page opens
+in a fresh browser profile. Images 0 and 1 follow site order. Compare the
+initial and settled images separately. Repeat with reversed site order
+and a fresh output directory. Keep the browser version, device, graphics
+driver and revision with the output. A software adapter measures a software
+path and should be reported separately.
+
+Startup measures navigation through the animation callback after the
+first observed DOM content or GPU submission. Frame intervals measure
+browser animation callbacks. A frame counts as active when it includes a
+DOM mutation or at least one WebGPU queue submission. Neither signal
+proves display presentation. Main-thread work excludes GPU execution.
+The screenshots sit outside the timing window. On a Linux test host
+requiring explicit WebGPU enablement, append
+`--chrome-flag --enable-unsafe-webgpu --chrome-flag --enable-features=Vulkan`
+for both sites. For a headless software run on Linux arm64, Chromium 156
+also needed `--chrome-flag --use-angle=swiftshader --chrome-flag --use-vulkan=swiftshader`
+to composite the canvas into screenshots. Use the same flags in both
+orders and label the results as SwiftShader. Inspect the captures before
+comparing them. A blank canvas despite queue submissions can indicate
+that screenshot compositing failed.
 
 The earlier measurements (Isomer's delivery modes, 2025's frameworks on a
 Pixel 3a and an iPhone, desktop hosts) are kept in [history.md](history.md).
