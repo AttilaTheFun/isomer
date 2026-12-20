@@ -22,6 +22,8 @@ This is a Bazel module of its own (as `examples/` is), taking isomer by
 
 ### Comparing Android rendering paths
 
+See the [Pixel 3a comparison](results/tap-counter-pixel-3a/) for captures and frame traces.
+
 Run the same Swift counter with Jetpack Compose and MetalRenderer on one
 phone. Use portrait, light appearance, en-US, default font size and the
 same resolution, display density and refresh rate throughout.
