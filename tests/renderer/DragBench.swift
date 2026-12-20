@@ -679,7 +679,7 @@ func checkEquatableViews(_ mock: MockRenderer) {
 
 // MARK: - The same drag, self-drawn
 
-/// A self-drawing renderer (as the SwiftGPU heads are): the runtime lays the
+/// A self-drawing renderer (as MetalRenderer heads are): the runtime lays the
 /// tree out and draws it through its host.
 final class DrawnBenchRenderer: TreeRenderer {
     var supportedModes: Set<IntegrationMode> { [.embedded, .app] }

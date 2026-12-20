@@ -8,7 +8,7 @@ swift_library(
     srcs = ["RectangleVertices.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerRectangleGeometry",
-    visibility = ["//metal/gles2/tests:__pkg__", "//swift_gpu:__subpackages__"],
+    visibility = ["//metal/gles2/tests:__pkg__"],
 )
 
 # External examples and benchmarks use the same package-scoped drawing types.
@@ -63,5 +63,5 @@ filegroup(
 filegroup(
     name = "offscreen",
     srcs = ["MetalReadback.swift"],
-    visibility = ["//metal/d3d11:__pkg__", "//swift_gpu:__subpackages__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
+    visibility = ["//metal/d3d11:__pkg__", "//shared/metal_renderer/tests:__pkg__", "//metal/gles/tests/renderer:__pkg__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
 )

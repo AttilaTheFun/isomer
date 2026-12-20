@@ -9,7 +9,7 @@ app (or a third-party consumer) swaps any of these without forking:
 | --- | --- | --- | --- | --- |
 | Wasm runtime | swift_ffi / isomer | `WasmRuntime` (launch/call/read/write) | `WasmRuntimeRegistry.register { … }` | WasmKit |
 | Bundle delivery | swift_ffi | `WasmBundleProvider` (initial + update stream) | pass to `IsomerView` / `WasmView` | `AppBundleProvider` |
-| GPU device | swift_gpu | `GPUDevice` (+ `GPURenderPass`) | inject via the platform bridge / renderer surface | Metal / GLES / WebGPU |
+| GPU device | IsomerMetal | `MetalBackend` | host binding | GLES / WebGPU / Direct3D 11 |
 | Renderer | isomer | `TreeRenderer` (`render(tree:)`) | `Renderer.bind(_:)` before `Runtime.start` | per-platform component system |
 
 (The wasm AOT compiler seam, `//swift_ffi:wasm_aot_compiler` with wamrc
@@ -60,18 +60,14 @@ Swift until the provider yields a bundle, then swaps to wasm live.
 
 ## GPU device
 
-`GPUDevice` / `GPURenderPass` (swift_gpu/core) abstract the draw backend;
-the core sources have no backend dependency, and each platform package
-compiles core + its device (Metal, GLES, WebGPU) into its `SwiftGPU`
-module. A third-party backend follows the same shape: implement `GPUDevice`
-against `@isomer//swift_gpu/core:srcs` and hand the device to
-`MetalRenderer` through the renderer surface — the renderer never
-constructs a device itself.
+MetalRenderer uses Metal devices and render command encoders. Hosts bind
+an implementation of `MetalBackend` on platforms using Isomer's Metal.
+Apple hosts use system Metal. See the [graphics guide](graphics_architecture.md).
 
 ## Renderer
 
 `TreeRenderer` is one method — `render(tree:)` over the resolved tree — plus
 a supported-modes property. Component systems (SwiftUI/Compose/React) and
-the self-drawing SwiftGPU renderer are all implementations;
+the self-drawing `MetalRenderer` are all implementations;
 `Renderer.bind(_:)` before `Runtime.start` is the whole registration. The
 core (`//shared/swift_ui_core`) references no concrete renderer.

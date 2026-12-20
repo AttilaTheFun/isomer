@@ -36,6 +36,7 @@ swift_binary(
     srcs = [
         "RendererCheck.swift",
         "//shared/metal_renderer:offscreen",
+        "//shared/metal_renderer/tests:RendererPixels.swift",
     ],
     copts = ["-parse-as-library"],
     package_name = "isomer",

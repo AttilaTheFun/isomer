@@ -4,7 +4,7 @@ load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
 # Level 3 adoption (docs/adoption_levels.md), plain-DOM edition: a NORMAL web
 # page — no React of its own — that embeds one SwiftUI feature
 # (//isomer/shared/embedded_example's OrderStatusCard) with
-# `mountIsomer(container)`, drawing into a WebGPU canvas (the SwiftGPU
+# `mountIsomer(container)`, drawing into a WebGPU canvas (the MetalRenderer
 # renderer), so the card looks identical to the other GPU backends.
 
 swift_library(

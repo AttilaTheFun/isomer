@@ -496,6 +496,23 @@ own changes, and this page gathers them.
   `SwiftGPURendererSurface` to `MetalRenderSurface`. Both are package-scoped.
   Renderer selection flags and host entry points are unchanged.
 
+- The remaining `//swift_gpu/...` targets and the `SwiftGPU` module are
+  removed. Replace `GPUDevice` and `GPURenderPass` with Metal devices and
+  render command encoders. Android retains its renderer-only GLES 2
+  fallback. Windows uses Direct3D 11 with WARP as a fallback. Android
+  and Windows map clients should use the built-in map hosts or draw
+  engine frames themselves. Neither exports `MapSceneRenderer`.
+
+  When building from a local Isomer checkout, Bazel may report
+  `Inconsistent filesystem operations` for the deleted `swift_gpu`
+  directory. From the checkout root, run the line for each affected
+  workspace to refresh the local Swift package, then retry the build.
+  ```sh
+  bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer
+  (cd examples && bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer)
+  (cd benchmarks && bazel fetch --force --repo=@@rules_swift_package_manager++swift_deps+swiftpkg_isomer)
+  ```
+
 - The web target `//swift_gpu/wasm:swift_gpu` is removed. Use Metal on
   WebGPU. The wasm SwiftMap engine now provides geometry and frame data
   only. The built-in map host owns drawing. Custom hosts must draw the

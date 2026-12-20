@@ -61,8 +61,7 @@ encoding, presents and commits. The runtime brackets the drawing walk with
 The web uses the same drawing pipelines with a CAMetalLayer bound to a
 WebGPU canvas. Linux draws into a GLES window through Isomer Metal.
 Windows uses the Direct3D 11 backend of Isomer Metal.
-Android still uses SwiftGPU during the
-[migration](metal_gpu_plan.md).
+Android uses Metal over GLES 3.1 with a private GLES 2 fallback.
 
 The renderer batches adjacent rounded
 rectangles, flushes before changes of drawing state and caches raster textures
