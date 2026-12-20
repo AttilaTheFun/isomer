@@ -981,6 +981,9 @@ no wamrc, no `.aot`, no `--define wamr_*`). The engine work Isomer did
 ## Apple apps compiled against Isomer (0.32)
 
 Apple hosts build one portable SDK in their ordinary configuration.
+Compiled features require iOS 17 or macOS 14. The portable WebPage load
+and reload methods require iOS 18 or macOS 15.
+
 The SDK imports its dependencies by their real names. The native SwiftUI
 host, GPUTreeView, IsomerView and linked feature share the runtime code,
 wire types, SwiftFFI exports and SwiftProtobuf. Keep shared services free
