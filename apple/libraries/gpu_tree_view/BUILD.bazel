@@ -31,7 +31,6 @@ swift_library(
     # A core beside Apple's SwiftUI, which never owns a process: App.main
     # hands it to no host (shared/swift_ui_core/App.swift).
     copts = [
-        "-DISOMER_DIRECT_METAL",
         "-module-alias",
         "SwiftUI=IsomerGPUTreeView",
         "-DISOMER_EMBEDDED_CORE",

@@ -122,7 +122,28 @@ package final class FlatTreeDecoder {
         case .textfield:
             out.font = Font(size: n.size.map { CGFloat($0) } ?? Font.body.size)
             out.identityPath = n.id
-            for kv in n.params where kv.key == "secure" { out.secureEntry = kv.value == "1" }
+            out.fontAuto = true
+            var minimumLines = 1
+            var maximumLines = 5
+            for kv in n.params {
+                switch kv.key {
+                case "secure": out.secureEntry = kv.value == "1"
+                case "editor": out.textEditor = kv.value == "1"
+                case "mono" where kv.value == "1": out.font = out.font.monospaced()
+                case "appFont": out.fontAuto = kv.value != "1"
+                case "axis" where kv.value == "v": out.textAxis = .vertical
+                case "minLines": minimumLines = max(1, Int(kv.value ?? "") ?? 1)
+                case "maxLines": maximumLines = max(1, Int(kv.value ?? "") ?? 5)
+                case "submit":
+                    guard let id = kv.value, !id.isEmpty else { break }
+                    let route = self.send
+                    out.textSubmit = { route(id, "") }
+                default: break
+                }
+            }
+            if out.textAxis == .vertical {
+                out.lineRange = minimumLines ... max(minimumLines, maximumLines)
+            }
             let initial = n.v ?? ""
             out.textGet = { initial }
             if let edit = n.edit {

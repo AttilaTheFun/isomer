@@ -2,7 +2,7 @@
 // instantiates the wasm reactor, Isomer's Metal executor (WebGPU) is
 // connected to it, and a plain object implements the Swift `MapWebHost`
 // protocol (fetch/decode + rAF scheduling + callout text — no drawing;
-// rendering happens in Swift through SwiftGPU).
+// rendering happens in Swift through MetalRenderer).
 
 import { load } from "../map_bridge.js";
 import { createIsomerMetalHost } from "./isomer_metal_webgpu.js";
@@ -40,7 +40,7 @@ export async function boot({
 
   const host = {
     presentFrame(infoJSON) {
-      // Drawing already happened in Swift (SwiftGPU/WebGPU); this is the
+      // Drawing already happened in Swift (MetalRenderer/WebGPU); this is the
       // slim per-frame info for the callout overlay + smoke tests.
       const info = JSON.parse(infoJSON);
       window.__smLastFrame = info; // for headless smoke tests
@@ -62,7 +62,7 @@ export async function boot({
         .then((blob) => createImageBitmap(blob))
         .then((bitmap) => {
           // Decode to tightly packed RGBA bytes; the texture uploads on
-          // the Swift side of the bridge (through swift_gpu).
+          // the Swift side of the bridge (through Metal).
           const surface = new OffscreenCanvas(bitmap.width, bitmap.height);
           const ctx = surface.getContext("2d");
           ctx.drawImage(bitmap, 0, 0);

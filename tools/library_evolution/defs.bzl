@@ -22,7 +22,7 @@ reach SwiftProtobuf and the other packages beneath Isomer's package too,
 which an app doesn't import. Copts, for Isomer's modules only:
 
 - isomer's own swift_library targets (the Isomer module, the hosts, os and
-  OSLog, IsomerFFI, SwiftGPU, SwiftMap, Metal, ...) add
+  OSLog, IsomerFFI, SwiftMap, Metal, ...) add
   `LIBRARY_EVOLUTION_COPTS` to their copts: a select on the flag, so the
   module is resilient in whatever configuration it is built;
 - the modules of isomer's Swift package (SwiftUI, PhotosUI, and on Linux
