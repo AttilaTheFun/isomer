@@ -30,6 +30,23 @@ try verify(actions)
 let link = ActionGraph.Action(mnemonic: "ObjcLink", arguments: ["-o", "bazel-out/app_bin", "-o", "bazel-out/app_bin"],
                               configurationId: 1, targetId: 1)
 let graph = ActionGraph(actions: actions + [link], targets: targets, configuration: configs)
+reject("No Apple compile for IsomerAppleDriver") {
+    try check.check(graph, requireDriver: true)
+}
+let driver = ActionGraph.Action(mnemonic: "SwiftCompile",
+    arguments: ["-target", "arm64-apple-macos14.0", "-module-name", "IsomerAppleDriver"],
+    configurationId: 1, targetId: targets.count)
+let driven = ActionGraph(actions: actions + [driver],
+    targets: targets + [.init(id: targets.count, label: "//drive/apple")], configuration: configs)
+try check.check(driven, requireDriver: true)
+reject("Two producers for SwiftProtobuf") {
+    let proto = actions[names.firstIndex(of: "SwiftProtobuf")!]
+    let second = ActionGraph.Action(mnemonic: "SwiftCompile", arguments: proto.arguments,
+                                    configurationId: 2, targetId: proto.targetId)
+    try check.check(ActionGraph(actions: driven.actions + [second], targets: driven.targets,
+        configuration: configs + [.init(id: 2, isTool: false, mnemonic: "darwin_arm64-fastbuild-ST-driver")]),
+        requireDriver: true)
+}
 let binary = try graph.linkOutput("//probe:Host")
 precondition(binary == "bazel-out/app_bin")
 reject("Expected one ObjcLink") { _ = try graph.linkOutput("//probe:Unknown") }
@@ -92,7 +109,7 @@ _iso_hot_key_event
 try check.checkDefinitions(symbols)
 reject("got 2") { try check.checkDefinitions(symbols + "\n_swift_ffi_alloc") }
 reject("got 0") { try check.checkDefinitions(symbols.replacingOccurrences(of: "_iso_hot_start", with: "")) }
-print("PASS graph and definition checks, eleven mutations refused")
+print("PASS graph and definition checks, thirteen mutations refused")
 
 // With the checker executable as an argument, exercise its file and exit-code
 // contract for both the app with a feature and an ordinary native host.

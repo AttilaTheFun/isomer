@@ -235,6 +235,11 @@ if [ $targets -eq 1 ]; then
             bazel test "${options[@]}" @isomer//tools/ci/apple_modules:tests &&
                 bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples \
                     --experimental_convenience_symlinks=ignore "${options[@]}" || built=1
+            # The driver adds a second path to SwiftProtobuf. Check the same
+            # iOS binary in its headful configuration, with the same download regex.
+            driver_options=("${options[@]}" --@isomer//drive:headful --experimental_convenience_symlinks=ignore)
+            bazel build "${driver_options[@]}" //isomer/apple/storybook_ios_application:storybook_ios_sim_application || built=1
+            bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples "${driver_options[@]}" || built=1
             # This standalone Swift library has no app transition. On Linux
             # the default target platform would exclude the Apple SDK.
             bazel build --experimental_convenience_symlinks=ignore \

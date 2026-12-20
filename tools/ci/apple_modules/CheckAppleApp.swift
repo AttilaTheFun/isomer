@@ -45,15 +45,20 @@ struct CheckAppleApp {
         // generated from package and target names). Update the row when a
         // host is renamed so its SwiftCompile action can still be identified.
         // Keep this table in sync with the link downloads in tools/ci/container_build.sh.
-        let apps: [(target: String, host: String, entry: String, libraries: [String])] = [
+        typealias App = (target: String, host: String, entry: String, libraries: [String])
+        let ios: App = ("storybook_ios_application:storybook_ios_sim_application",
+                        "isomer_apple_storybook_ios_application_storybook_ios_application_lib",
+                        "StorybookMetalFeature", ["MetalStorybook"])
+        // The driver build uses the same target and download pattern in a
+        // separate configuration. Require the driver in that graph.
+        let headful = options.contains("--@isomer//drive:headful")
+        let apps: [App] = headful ? [ios] : [
             ("driver_probe_macos_application:driver_probe_macos_application",
              "DriverProbeMac", "-", []),
             ("storybook_macos_application:storybook_macos_application",
              "isomer_apple_storybook_macos_application_storybook_macos_application_lib",
              "StorybookMetalFeature", ["MetalStorybook"]),
-            ("storybook_ios_application:storybook_ios_sim_application",
-             "isomer_apple_storybook_ios_application_storybook_ios_application_lib",
-             "StorybookMetalFeature", ["MetalStorybook"]),
+            ios,
             ("storybook_isomer_ios_application:storybook_isomer_ios_application",
              "StorybookIsomerApp", "StorybookIsomer", ["MetalStorybook"]),
         ]
@@ -63,7 +68,7 @@ struct CheckAppleApp {
             let query = "mnemonic(\"SwiftCompile\", deps(\(label))) + mnemonic(\"ObjcLink\", \(label))"
             let data = try run(["bazel", "aquery"] + options + ["--output=jsonproto", "--include_artifacts=false", query])
             let graph = try JSONDecoder().decode(ActionGraph.self, from: data)
-            try check.check(graph)
+            try check.check(graph, requireDriver: headful)
             let binary = root + "/" + (try graph.linkOutput(label))
             #if os(macOS)
             let command = ["xcrun", "nm", "-Uj", binary]
@@ -73,7 +78,8 @@ struct CheckAppleApp {
             let command = [toolchain + "/usr/bin/llvm-nm", "--defined-only", "-j", binary]
             #endif
             try check.checkDefinitions(String(decoding: run(command), as: UTF8.self))
-            print("Verified \(label) module graph and linked definitions")
+            let variant = headful ? " (headful)" : ""
+            print("Verified \(label)\(variant) module graph and linked definitions")
         }
     }
 

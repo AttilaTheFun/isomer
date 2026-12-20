@@ -63,7 +63,7 @@ package struct AppleModuleCheck {
         "IsomerPhotosUI", "IsomerCoreTransferable", "IsomerQuickLook", "HotBridge",
     ]
 
-    package func check(_ graph: ActionGraph) throws {
+    package func check(_ graph: ActionGraph, requireDriver: Bool = false) throws {
         let configs = Dictionary(uniqueKeysWithValues: graph.configuration.map { ($0.id, $0) })
         let labels = Dictionary(uniqueKeysWithValues: graph.targets.map { ($0.id, $0.label) })
         var producers: [String: String] = [:]
@@ -114,7 +114,7 @@ package struct AppleModuleCheck {
                 (sdk.contains(module) || module == host || !Self.imports.isDisjoint(with: aliases)) {
                 optionFailure = optionFailure ?? CheckFailure("Unexpected aliases on \(owner): \(aliases)")
             }
-            if sdk.contains(module) || module == host || feature {
+            if requireDriver || sdk.contains(module) || module == host || feature {
                 if let other = producers.updateValue(owner, forKey: module) {
                     throw CheckFailure("Two producers for \(module): \(other), \(owner)")
                 }
@@ -137,6 +137,7 @@ package struct AppleModuleCheck {
         }
         if let optionFailure { throw optionFailure }
         var required = features.union([host])
+        if requireDriver { required.insert("IsomerAppleDriver") }
         if let entry {
             required.formUnion(Self.imports.compactMap { $0.split(separator: "=").last.map(String.init) })
             required.formUnion([entry, "IsomerSwiftUICore", "IsomerSwiftUI", "IsomerTreeMessages",
