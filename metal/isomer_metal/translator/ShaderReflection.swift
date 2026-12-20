@@ -119,6 +119,7 @@ public struct TranslatedEntryPoint: Sendable {
         parts.append("\"fragmentOutputs\":[\(fragmentOutputs.map(String.init).joined(separator: ","))]")
         parts.append("\"workgroupOverrides\":\(usesWorkgroupOverrides)")
         if language == .glsl { parts.append("\"language\":\"glsl\"") }
+        if language == .hlsl { parts.append("\"language\":\"hlsl\"") }
         return "{\(parts.joined(separator: ","))}"
     }
 
