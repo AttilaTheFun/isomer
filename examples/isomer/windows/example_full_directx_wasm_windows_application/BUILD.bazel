@@ -5,7 +5,7 @@ package(default_visibility = ["//visibility:public"])
 # The Windows **wasm** cell: the same shared example app, delivered as an
 # `example_full.wasm` reactor run on WasmKit (the interpreter) instead of compiled
 # into the .exe. This binary is a loader — it reads the reactor bytes and runs
-# them through `WindowsWasmApp` (Win32 window + D3D11 SwiftGPU renderer +
+# them through `WindowsWasmApp` (Win32 window + D3D11 MetalRenderer +
 # `FlatTreeDecoder`), the wasm peer of
 # `storybook_windows_application`.
 #
@@ -24,7 +24,7 @@ swift_binary(
     # reactor would rot against the always-patch wire format.) See
     # windows/README.md.
     data = ["//isomer/shared/example_application:assets"],
-    # 16 MiB main-thread stack: the host-side tree decode + SwiftGPU layout/draw
+    # 16 MiB main-thread stack: the host-side tree decode + MetalRenderer layout/draw
     # recurse over the render tree (the compiled cell raises it for the same
     # reason). The wasm interpreter uses its own stack inside WasmKit.
     linkopts = ["/STACK:16777216"],

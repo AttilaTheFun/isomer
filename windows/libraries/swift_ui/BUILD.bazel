@@ -53,21 +53,35 @@ one_configuration(
     target_compatible_with = ["@platforms//os:windows"],
 )
 
-# The GPU renderer (MetalRenderer.swift, which draws everything through
-# swift_gpu's D3D11 backend): a module of its own over the SwiftUI above, which
-# the host plugs in. With a SwiftMap engine (the map engine flag:
-# //shared/BUILD.bazel), `Map` draws real tiles.
+# Win32 drawable binding shared with the standalone map example.
+swift_library(
+    name = "metal_window",
+    package_name = "isomer",
+    srcs = ["MetalWindow.swift"],
+    module_name = "IsomerMetalWindow",
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        "//metal/d3d11:backend",
+        "//metal/isomer_metal",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
+    ],
+)
+
+# The optional map engine supplies geometry for the same Metal pass.
 swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
-    srcs = ["//shared/renderers:MetalRenderer.swift"],
+    srcs = ["WindowRenderer.swift", "//shared/renderers:MetalRenderer.swift", "//shared/metal_renderer:scene"],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
         ":core",
         "//shared/isomer_swift_ui",
-        "//swift_gpu/windows:swift_gpu",
+        ":metal_window",
+        "//metal/metal",
+        "//shared/metal_renderer:drawing",
         "//shared:map_engine_windows",
     ],
 )
@@ -90,12 +104,13 @@ swift_library(
         ":gpu_renderer",
         ":core",
         ":renderer",
+        "//metal/d3d11:backend",
+        "//metal/isomer_metal",
         # With --@isomer//drive:headful, the driver an app dials out with
         # (ISO_DRIVER); a no-op otherwise.
         "//drive:headful_driver",
         "//windows/libraries/image_io",
         "//shared/isomer_swift_ui",
-        "//swift_gpu/windows:swift_gpu",
         "//shared:map_engine_windows",
     ],
 )

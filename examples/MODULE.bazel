@@ -95,8 +95,8 @@ local_path_override(
 # (and takes `swift.android_sdk(url = …)`, below).
 bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
 
-# swift_ffi, swift_gpu and swift_map are part of the isomer module
-# (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
+# swift_ffi and swift_map are part of the isomer module
+# (`@isomer//swift_ffi/...`, `@isomer//swift_map/...`):
 # nothing to pin for them beyond isomer itself. .bazelrc points isomer's
 # map-engine label flags at `@isomer//swift_map/...` so `Map` draws real
 # OpenStreetMap tiles.
