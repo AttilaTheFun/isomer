@@ -93,8 +93,12 @@ filegroup(
 cc_binary(
     name = "renderer_pixels",
     srcs = ["RendererPixels.cpp"],
-    deps = ["//metal/d3d11/native:shaders"],
-    linkopts = ["d3d11.lib"],
+    deps = [
+        "//metal/d3d11/native:buffers",
+        "//metal/d3d11/native:executor",
+        "//metal/d3d11/native:shaders",
+    ],
+    linkopts = ["d3d11.lib", "user32.lib"],
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:windows"],
 )

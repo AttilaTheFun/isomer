@@ -1,17 +1,39 @@
-// Stroke geometry for the draw walk. Layout still measures Image's fallback
-// glyph, which may be much narrower than the line height on a desktop font.
+// The drawn and headless layouts share the draw walk's symbol catalogue.
 import Foundation
+
+enum DrawnSymbol: String {
+    case antenna = "antenna.radiowaves.left.and.right"
+
+    // Approximate the measured SwiftUI image frames at 13, 17 and 24 pt.
+    // Round in logical points before stack placement, independent of DPI.
+    func size(fontSize: CGFloat, scale: String?) -> CGSize {
+        let factors: (CGFloat, CGFloat)
+        switch self {
+        case .antenna:
+            switch scale {
+            case "small": factors = (1, 0.90)
+            case "large": factors = (1.56, 1.41)
+            default: factors = (1.20, 1.07)
+            }
+        }
+        return CGSize(width: (fontSize * factors.0).rounded(), height: (fontSize * factors.1).rounded())
+    }
+}
 
 struct SymbolPath {
     let lines: [[CGPoint]]
     let lineWidth: Double
 
     init?(name: String, in frame: CGRect) {
-        guard name == "antenna.radiowaves.left.and.right" else { return nil }
+        guard let symbol = DrawnSymbol(rawValue: name) else { return nil }
         let scale = min(frame.width, frame.height) / 20
         guard scale > 0, scale.isFinite else { return nil }
         lineWidth = Double(2 * scale)
-        lines = Self.antenna.map { line in
+        let geometry: [[CGPoint]]
+        switch symbol {
+        case .antenna: geometry = Self.antenna
+        }
+        lines = geometry.map { line in
             line.map { point in
                 CGPoint(x: frame.midX + point.x * scale, y: frame.midY + point.y * scale)
             }

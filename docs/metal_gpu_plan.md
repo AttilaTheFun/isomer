@@ -163,7 +163,10 @@ those six bytecode files in pairs and draws into a 32×32 BGRA8 texture on
 D3D11 WARP at feature level 11_0. It runs the same checks on a fresh
 device using the [runtime shader compiler](../metal/d3d11/native/Shaders.cpp)
 to compile the generated HLSL directly. Both paths use the same shader
-creation and binding code. Readback checks the transform, vertex
+creation and binding code. The [buffer helpers](../metal/d3d11/native/Buffers.cpp)
+bind vertices at byte offset 12 via a structured view and copy the matrix at
+offset 256 into a dedicated D3D11.0 constant buffer. The test also rejects
+misaligned offsets and truncated data. Readback checks the transform, vertex
 fetch, interpolated texture coordinates, linear sampling, triangle color,
 rounded-rectangle coverage and untouched background. Only the interpolated
 RGB sample allows a one-step UNORM difference. Alpha and all other pixels
@@ -189,3 +192,28 @@ native register callback. No offset is rounded down.
 mapping with the six production shaders through the wire format. This
 covers the Swift side of binding. The WARP check binds resources directly
 until the Windows executor connects those slots to D3D11.
+
+[RenderStream](../metal/d3d11/RenderStream.swift) decodes the renderer's
+single-sample BGRA8 passes. Pipeline creation retains each stage's binding
+layout even after the shader handle is released. The executor must retain
+the corresponding native shaders with the pipeline. Each draw resolves
+both stages before issuing the draw. Starting another pass clears the
+argument table. Unsupported pipeline states and commands throw. The
+portable stream test records the resulting actions across submissions,
+including pipeline changes and presentation. Native execution of those
+actions remains to be connected.
+
+The [native D3D11 executor](../metal/d3d11/native/Executor.cpp) owns one
+device and immediate context per backend. Windowed devices use a BGRA8
+flip-discard swapchain. Presentation resizes to match the drawable, copies
+the completed texture to the current back buffer and presents it. The
+hardware device falls back to WARP when feature level 11_0 is unavailable.
+Each stage and constant slot reuses a dynamic matrix buffer with discard
+mapping. A single structured upload can feed multiple vertex offsets.
+
+The Windows pixel action also drives this native interface on WARP with a
+hidden window. It checks both renderer blend conventions, scissor boundaries,
+shader lifetime, readback and two presentations after a resize. The straight
+half-alpha blend allows one RGB step for the UNORM tie. This checks the
+native calls directly. A Swift Metal submission through the command reader
+and a visible window smoke test are separate integration checks.
