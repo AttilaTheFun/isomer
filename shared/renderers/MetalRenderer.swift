@@ -1,5 +1,5 @@
 // Remove ISOMER_DIRECT_METAL and the SwiftGPU adapter together when the
-// remaining hosts (including Android GLES 2 and Windows D3D11) migrate.
+// remaining Android hosts migrate, including the GLES 2 fallback.
 // Shared drawing walk. The host supplies the active pass and raster services.
 // The direct Metal binding uses native textures and an existing command encoder.
 #if ISOMER_DIRECT_METAL || canImport(SwiftGPU)

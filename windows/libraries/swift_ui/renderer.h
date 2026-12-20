@@ -39,7 +39,7 @@ void iso_window_create(double width, double height, const char* title);
 void iso_window_size(double* out_width, double* out_height);
 
 // The Win32 window handle, client size in device pixels, and the DPI scale
-// (device pixels per logical point) — the SwiftGPU surface's inputs (the
+// (device pixels per logical point) — the MetalRenderer surface's inputs (the
 // D3D11 backend creates its swapchain against the HWND and resizes in px).
 void* iso_window_hwnd(void);
 void iso_window_size_px(double* out_width, double* out_height);
@@ -53,7 +53,7 @@ int iso_pump_events(void);
 void iso_frame_wait(void);
 
 // --- Text + image services -----------------------------------------------
-// Drawing happens in Swift (MetalRenderer over swift_gpu's D3D11 backend);
+// Drawing happens in Swift (MetalRenderer over Isomer Metal's D3D11 backend);
 // this host only measures text and reports image status/dimensions. Pixels
 // come from iso_rasterize below.
 
@@ -111,9 +111,9 @@ void iso_drain_images(void);
 void iso_register_image(const char* source, int source_len, const unsigned char* bytes, int len);
 void iso_forget_image(const char* source, int source_len);
 
-// --- SwiftGPU rasterization ------------------------------------------------
+// --- MetalRenderer rasterization ------------------------------------------------
 
-// The services half of the SwiftGPU renderer: rasterize a spec (JSON —
+// The services half of the MetalRenderer: rasterize a spec (JSON —
 // {kind: "text"|"gradient"|"shadow"|"image", …}; see HostBridge.rasterize)
 // into [width u32 LE][height u32 LE][PREMULTIPLIED RGBA8…] at the window's
 // DPI scale. Returns a pointer valid until the next call (main thread only)
