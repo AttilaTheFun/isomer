@@ -2,6 +2,7 @@
 import Foundation
 
 enum DrawnSymbol: String {
+    case appDashed = "app.dashed"
     case gearshape
     case antenna = "antenna.radiowaves.left.and.right"
 
@@ -10,7 +11,7 @@ enum DrawnSymbol: String {
     func size(fontSize: CGFloat, scale: String?) -> CGSize {
         let factors: (CGFloat, CGFloat)
         switch self {
-        case .gearshape:
+        case .appDashed, .gearshape:
             // The 17 pt toolbar uses a 20 pt medium gear. A 1.20 ratio
             // rounds to that size and stays within a point at 13 and 24.
             let side: CGFloat = scale == "small" ? 1 : scale == "large" ? 1.58 : 1.20
@@ -38,6 +39,7 @@ struct SymbolPath {
         let geometry: [[CGPoint]]
         switch symbol {
         case .antenna: geometry = Self.antenna
+        case .appDashed: geometry = Self.dashedSquare
         case .gearshape: geometry = Self.gear
         }
         lines = geometry.map { line in
@@ -46,6 +48,23 @@ struct SymbolPath {
             }
         }
     }
+
+    // A rounded corner and two short strokes per side. Rotate the three
+    // open subpaths together so the round caps leave equal gaps.
+    private static let dashedSquare: [[CGPoint]] = {
+        var side = [
+            [CGPoint(x: -9, y: -5.5), CGPoint(x: -8.7, y: -6.9),
+             CGPoint(x: -8, y: -8), CGPoint(x: -6.9, y: -8.7), CGPoint(x: -5.5, y: -9)],
+            [CGPoint(x: -2.5, y: -9), CGPoint(x: -1.5, y: -9)],
+            [CGPoint(x: 1.5, y: -9), CGPoint(x: 2.5, y: -9)],
+        ]
+        var lines: [[CGPoint]] = []
+        for _ in 0 ..< 4 {
+            lines += side
+            side = side.map { line in line.map { CGPoint(x: -$0.y, y: $0.x) } }
+        }
+        return lines
+    }()
 
     // Eight flat tooth tips around a circular bore. Close each contour by
     // repeating its first vertex, as the symbol stroke uses open subpaths.
