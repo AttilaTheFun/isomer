@@ -364,8 +364,16 @@ if has windows; then
     # they are), and the platform tests want the app with no driver in it.
     windows_plain="$root/.ci/windows-plain"
     rm -rf "$windows_plain" && mkdir -p "$windows_plain"
+    # The query names the app (its default output); the runfiles manifest,
+    # which is not one, is written beside it by the build.
+    exec_root="$(bazel info execution_root)"
     for f in $(bazel cquery "${windows[@]}" //isomer/windows/storybook_windows_application --output=files 2> /dev/null); do
-        case "$f" in *.exe | *.exe.runfiles_manifest) cp "$(bazel info execution_root)/$f" "$windows_plain/" ;; esac
+        case "$f" in
+            *.exe)
+                cp "$exec_root/$f" "$windows_plain/"
+                [ ! -e "$exec_root/$f.runfiles_manifest" ] || cp "$exec_root/$f.runfiles_manifest" "$windows_plain/"
+                ;;
+        esac
     done
     # Both files, or the smoke and the platform tests below would have no app.
     windows_staged=0
