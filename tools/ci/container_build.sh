@@ -14,9 +14,11 @@
 #   .github/actions/nimbus_bazel sets): Apple's SDKs may not be
 #   redistributed, so no GitHub runner takes the archive; or on a Mac, with
 #   its own Xcode;
-# - windows: on Linux, with ISOMER_WINDOWS_SDKS alone (Microsoft's sysroot,
-#   which may not be redistributed either: tools/windows/README.md); CI
-#   builds Windows on Windows instead (tools/ci/windows_build.ps1).
+# - windows: on Linux, with Microsoft's sysroot and the Windows Swift SDK,
+#   which may not be redistributed either (tools/windows/README.md): named by
+#   ISOMER_WINDOWS_SDKS, or served by Nimbus' downloader on its runners
+#   (ISOMER_WINDOWS_ON_LINUX=1, which .github/actions/nimbus_bazel sets),
+#   where the plain Windows Storybook then runs under Wine (a launch smoke).
 # Bazel's settings (its caches in GitHub's cache, the downloads, the SDKs)
 # are tools/ci/ci_bazel.sh's, written before this runs.
 #
@@ -59,8 +61,7 @@
 # CI runs the tier-1 platforms). The apps tested on GitHub's other machines
 # are put in .ci/platforms: the iPhone's and the Mac's (apple, for the
 # `xcode-27` Macs), Android's for x86_64 (android, for the Ubuntu runner's
-# emulator) and Windows' (windows, for windows-11-arm). Any build or test
-# failing fails the run.
+# emulator) and Windows' (windows). Any build or test failing fails the run.
 #
 # package (the publishing jobs'): the targets' files, found by cquery with
 # the build's own flags, copied out of the execution root into the checkout.

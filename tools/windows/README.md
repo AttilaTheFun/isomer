@@ -70,7 +70,8 @@ or later: its driver's SwiftNIO wakes its event loop through AF_UNIX
 sockets, which Wine 10 lacks (WSAEAFNOSUPPORT; examples'
 //isomer/tests/wine_nio:nio_probe checks a Wine). CI's image has Wine Staging
 11.23, Xvfb and Mesa: tools/ci/container_build.sh runs the plain Windows
-Storybook there through tools/windows/wine_smoke, which opens a few stories
-and checks that each draws. Direct3D 11 goes through Wine onto Mesa's
+Storybook there through tools/windows/wine_smoke, a launch smoke: it opens
+a few stories and checks that the app keeps running and its window draws
+something, comparing no pixels. Direct3D 11 goes through Wine onto Mesa's
 software renderers under Xvfb. Wine's DirectWrite and fonts are its own, so
 what it draws checks that an app runs, not exactly what Windows draws.

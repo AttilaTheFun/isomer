@@ -1,12 +1,15 @@
-// The Windows Storybook under Wine, on Linux: a GUI smoke for CI's Windows
-// build (tools/windows/README.md, "Running it on Linux").
+// The Windows Storybook under Wine, on Linux: a launch smoke for CI's
+// Windows build (tools/windows/README.md, "Running it on Linux"). It shows
+// that the app starts, opens each story and draws something in its window;
+// it compares no pixels (that is the pixel checks' job).
 //
 // It stages the app (the .exe cross-built with --config=windows_on_linux, its
 // runfiles' assets and the Swift runtime's DLLs) in one folder, starts Xvfb
 // and a fresh Wine prefix, launches the app once and switches it through the
 // stories by ISO_STORYBOOK_CONTROL, as the proof does. Each story's window is
-// captured (window-shot, or the whole display) and checked for having drawn:
-// more than one colour. Wine draws Windows' text and controls with its own
+// captured with window-shot (the whole display only where window-shot isn't
+// installed) into this run's own folder, checked for having drawn (more than
+// one colour) with the app still running, and only then copied to --out. Wine draws Windows' text and controls with its own
 // DirectWrite and fonts, so this checks that the app runs and draws, never
 // what Windows draws.
 //
@@ -202,23 +205,33 @@ func smoke() throws {
             continue
         }
         Thread.sleep(forTimeInterval: 2)
-        let picture = out.appendingPathComponent("windows-\(story).png").path
-        // The app's window alone where window-shot finds it, else the display.
-        if output(["window-shot", "Storybook", picture], environment: environment).isEmpty,
-           !files.fileExists(atPath: picture) {
+        // Captured into this run's folder: a picture from an earlier run in
+        // --out never stands in for this one.
+        let picture = work.appendingPathComponent("windows-\(story).png").path
+        if output(["which", "window-shot"], environment: environment).isEmpty {
             _ = try run(["import", "-window", "root", picture], environment: environment, timeout: 30)
+        } else if try run(["window-shot", "Storybook", picture], environment: environment, timeout: 30) != 0
+                    || !files.fileExists(atPath: picture) {
+            failures.append("\(story): no Storybook window to capture")
+            continue
+        }
+        guard process.isRunning else {
+            throw Failure("the Storybook ended while \(story) was captured (storybook.log)")
         }
         let colours = Int(output(["identify", "-format", "%k", picture], environment: environment)) ?? 0
         if colours <= 1 {
             failures.append("\(story): nothing drawn")
-        } else {
-            print("wine-smoke: \(story) (\(colours) colours)")
+            continue
         }
+        let kept = out.appendingPathComponent("windows-\(story).png")
+        try? files.removeItem(at: kept)
+        try files.copyItem(at: URL(fileURLWithPath: picture), to: kept)
+        print("wine-smoke: \(story) (\(colours) colours)")
     }
     if !failures.isEmpty {
         throw Failure("wine-smoke: " + failures.joined(separator: "; "))
     }
-    print("wine-smoke: \(options.stories.count) stories drawn under Wine")
+    print("wine-smoke: \(options.stories.count) stories opened and drawn under Wine (a launch smoke, not a pixel check)")
 }
 
 @main
