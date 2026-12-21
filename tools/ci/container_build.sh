@@ -40,7 +40,9 @@
 #
 #   ISOMER_PLATFORMS  which of apple, android, web, linux and windows (default:
 #                    a Mac's apple; a Linux machine's web, linux and android,
-#                    with windows when ISOMER_WINDOWS_SDKS names its SDKs)
+#                    with windows when ISOMER_WINDOWS_SDKS names its SDKs or
+#                    ISOMER_WINDOWS_ON_LINUX=1 says the builder's downloader
+#                    serves them: a Nimbus runner)
 #   ISOMER_EXECUTION_LOGS  a folder for Bazel's execution logs (compact),
 #                    to compare two runs' action keys when the cache misses
 #   ISOMER_ANDROID_X86_64  pr and all: the Android test APK for x86_64 too
@@ -77,7 +79,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(uname -s)" = Darwin ]; then
     default=apple
 else
-    default="web linux android${ISOMER_WINDOWS_SDKS:+ windows}"
+    default="web linux android"
+    if [ -n "${ISOMER_WINDOWS_SDKS:-}" ] || [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then default="$default windows"; fi
 fi
 platforms=" ${ISOMER_PLATFORMS:-$default} "
 for platform in $platforms; do
@@ -361,7 +364,7 @@ if has windows; then
     windows_plain="$root/.ci/windows-plain"
     rm -rf "$windows_plain" && mkdir -p "$windows_plain"
     for f in $(bazel cquery "${windows[@]}" //isomer/windows/storybook_windows_application --output=files 2> /dev/null); do
-        case "$f" in *.exe) cp "$(bazel info execution_root)/$f" "$windows_plain/" ;; esac
+        case "$f" in *.exe | *.exe.runfiles_manifest) cp "$(bazel info execution_root)/$f" "$windows_plain/" ;; esac
     done
     # And the Windows Storybook with its driver built in (its headful
     # build), with the Storybook tests built for Windows to drive it there.
@@ -372,8 +375,20 @@ if has windows; then
     # mixed mode over it, and the wasm cell (the Windows wasm example links
     # it; nothing built here does).
     bazel build "${windows[@]}" @isomer//shared/wasm_host:wasmkit_runtime @isomer//shared/wasm_host:mixed_runtime \
-        @isomer//windows/libraries/swift_ui_wasm:host
+        @isomer//windows/libraries/swift_ui_wasm:host //swift_map/example_directx_windows_application
     results+=($?)
+    # The plain Windows Storybook run under Wine, where the builder has it
+    # (CI image: Wine Staging, Xvfb, Mesa): it starts, opens stories and
+    # draws them. Wine draws with its own DirectWrite and fonts, so this
+    # checks that the app runs, never what Windows draws.
+    wine_bin="$(command -v wine || { [ -x /opt/wine/bin/wine ] && echo /opt/wine/bin/wine; })"
+    if [ -n "$wine_bin" ] && [ -e "$windows_plain/storybook_windows_application.exe" ]; then
+        windows_runtime="$(bazel info output_base)/external/+swift_windows_sdk_repository+swift_windows_sdk/swift-windows-sdk/runtime/aarch64"
+        PATH="$(dirname "$wine_bin"):$PATH" bazel run @isomer//tools/windows/wine_smoke -- \
+            --exe "$windows_plain/storybook_windows_application.exe" --runtime "$windows_runtime" \
+            --out "$root/.ci/windows-wine" text.styles buttons.labels controls.toggle images.symbols
+        results+=($?)
+    fi
 fi
 if has android; then
     # The WasmKit host runtime for Android too: an app may host reactors
