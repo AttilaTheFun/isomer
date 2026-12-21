@@ -5,8 +5,8 @@
 # and builds.json, the Mac's disk image among them) are attached by
 # attach_release.sh, as Applications reads them (the private
 # AttilaTheFun/applications' docs/RELEASE_ASSETS.md); the proof (proof.zip,
-# Reviews' format 2) and the site (isomer-site.tar.gz, which pages.yml
-# deploys) by the proposal, to its draft. This attaches the rest: the
+# Reviews' format 2) and the site (isomer-site.tar.gz, which the release
+# job deploys to Pages once the release is published) by the proposal, to its draft. This attaches the rest: the
 # iPhone app for the simulator (an ipa is a zip: unzip it and `xcrun simctl
 # install booted Payload/<App>.app`), <App>-<version>-iOS-Simulator.zip,
 # until the apps are on the App Store.

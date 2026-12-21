@@ -22,7 +22,13 @@
 #   publishing it needs no job (the owner's rule: Applications reads a
 #   draft's builds as beta, a published release's Production ones as
 #   production); experiment: the Storybook Lab, unsigned, from any branch
-#   but a release branch.
+#   but a release branch. Each mode that drafts (prerelease, release) first
+#   checks that every dependency is pinned to a released version
+#   (tools/released_pins.sh; main says it too, as a warning, since main may
+#   pin a revision between releases). And when a release is published (or
+#   by hand, `run: pages` with its tag), the same job deploys its site,
+#   the draft's isomer-site.tar.gz, to GitHub Pages
+#   (https://attilathefun.github.io/isomer/).
 #
 # Windows is built on Linux on Nimbus' runners (its Microsoft archives served
 # by Nimbus' downloader) and its Storybook run under Wine, in pr, main and
@@ -39,13 +45,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  # A published release's site, deployed to Pages by the release job.
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), experiment on any but a release branch, bench-sign (the benchmark's iPhone builds, signed for the lab's iPhone)"
+        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), experiment on any but a release branch, bench-sign (the benchmark's iPhone builds, signed for the lab's iPhone), pages on main (a release's site deployed again: tag below)"
         type: choice
-        options: [verify, proof, sdk-smoke, prerelease, release, experiment, bench-sign]
+        options: [verify, proof, sdk-smoke, prerelease, release, experiment, bench-sign, pages]
         default: verify
+      tag:
+        description: "pages: the release whose isomer-site.tar.gz to deploy (empty: the latest release)"
+        required: false
+        default: ""
       kind:
         description: The proof's kind
         type: choice
@@ -140,6 +153,11 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v5
+      # Main may pin a revision between releases, so here it's a warning;
+      # the release job's drafting modes require it.
+      - name: Every dependency pinned to a released version (a warning on main)
+        continue-on-error: true
+        run: tools/released_pins.sh
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
@@ -308,23 +326,35 @@ jobs:
 
   release:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.run != 'bench-sign' &&
-      ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
-      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run != 'bench-sign' &&
+      ((inputs.run != 'prerelease' && inputs.run != 'release' && inputs.run != 'pages') || github.ref == 'refs/heads/main') &&
+      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-')))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
     # Rosetta for Android's x86_64 tools; the iPhone's and the Mac's tests
     # and pictures in a macOS VM leased from inside it (.github/actions/mac_vm)
     # until the image's own iPhone simulator runs on that runner's kernel.
-    runs-on: [self-hosted, ci-android]
+    # Deploying a site needs none of that: the plain runner.
+    runs-on: ${{ (github.event_name == 'release' || inputs.run == 'pages') && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
     # Under Nimbus' runner's life (6 h, its wait and setup included).
     timeout-minutes: 345
+    # Pages' environment (its rule lets main and `v*` tags deploy) only
+    # when deploying: an experiment runs on other branches.
+    environment: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'github-pages' || '' }}
     permissions:
       # The draft, its assets, the version counted from the releases.
       contents: write
-      # Nimbus' cache written, and the signing keys (secrets-fetch).
+      # Nimbus' cache written, and the signing keys (secrets-fetch); Pages'
+      # deployment too.
       id-token: write
+      # A published release's site deployed.
+      pages: write
     env:
-      RUN: ${{ inputs.run }}
+      RUN: ${{ github.event_name == 'release' && 'pages' || inputs.run }}
+      PAGES: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'true' || 'false' }}
+      # The release whose site Pages deploys: the published one, or the
+      # input (none: the latest release).
+      PAGES_TAG: ${{ github.event.release.tag_name || inputs.tag }}
       TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
       PROOF: ${{ (inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
       # The SDK smoke test in its own mode, not in verify or release, while
@@ -347,10 +377,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: The job's tools
+        if: env.PAGES != 'true'
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
+        if: env.PAGES != 'true'
         with:
           cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
+      # A draft only for a commit whose every dependency is pinned to a
+      # released version (tools/released_pins.sh).
+      - name: Every dependency pinned to a released version
+        if: env.ALPHA == 'true'
+        run: tools/released_pins.sh
 
       # The version: counted from the releases (drafts too, which only a
       # token that writes lists); the line open (no proposal on a line with
@@ -717,11 +754,38 @@ jobs:
             "The Storybook as an experiment: the publishing path for experiments, before the whole wasm apps" \
             "$RUNNER_TEMP/assets" "$RUNNER_TEMP/notes.md"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PAGES != 'true' }}
         with:
           name: execution-logs
           path: ${{ runner.temp }}/execution-logs
           retention-days: 7
+
+      # A published release's site to GitHub Pages: not built here, but the
+      # isomer-site.tar.gz its draft carries (the web Storybook,
+      # //isomer/web/storybook_web_application:isomer_site), from the
+      # release's public download URL. Pages' source is "GitHub Actions".
+      - name: The release's site
+        if: env.PAGES == 'true'
+        run: |
+          if [ -n "$PAGES_TAG" ]; then path="download/$PAGES_TAG"; else path="latest/download"; fi
+          rm -rf "$RUNNER_TEMP/site" && mkdir "$RUNNER_TEMP/site"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/isomer-site.tar.gz" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/$path/isomer-site.tar.gz"
+          tar -xzf "$RUNNER_TEMP/isomer-site.tar.gz" -C "$RUNNER_TEMP/site"
+          test -f "$RUNNER_TEMP/site/index.html" && test -f "$RUNNER_TEMP/site/app_bridge.js"
+          # What upload-pages-artifact makes: the site as one plain tar in
+          # an artifact named github-pages, which deploy-pages takes.
+          tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
+      - uses: actions/upload-artifact@v4
+        if: env.PAGES == 'true'
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+      - name: The site deployed
+        if: env.PAGES == 'true'
+        uses: actions/deploy-pages@v4
 
   # The SDK smoke test's x86_64 APKs at their cells' own API (Android 6 and
   # 9), on GitHub's x86_64 emulator until Nimbus runs older Androids.
