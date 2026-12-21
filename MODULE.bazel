@@ -646,10 +646,12 @@ go_sdk.download(
         "windows_arm64": ("go1.24.12.windows-arm64.zip", "752e862a4479c7f5b231c2cdc7b5d33d2e7ac71fbe5d9eab3121b2f991090cbc"),
     },
 )
-# From the project's registry: 0.0.3.1f03f48 is rules_applecross's main at
-# 1f03f48 (its module() version set to the entry's, and rules_apple asked
-# for as the preset 5.3.1.applecross.7), until it has a release in the BCR.
-bazel_dep(name = "rules_applecross", version = "0.0.3.1f03f48", dev_dependency = True)
+# From the project's registry: 0.0.3.main.20261221.5417b68 is
+# rules_applecross's main at 5417b68 (its module() version set to the
+# entry's, and rules_apple asked for as the preset 5.3.1.applecross.7), until
+# it has a release in the BCR. Its Metal tools are past the two relax_metal
+# miscompiles 1f03f48's had.
+bazel_dep(name = "rules_applecross", version = "0.0.3.main.20261221.5417b68", dev_dependency = True)
 apple_cross_toolchain = use_extension("@rules_applecross//toolchain:extensions.bzl", "apple_cross_toolchain", dev_dependency = True)
 apple_cross_toolchain.swift(
     name = "applecross_swift",
