@@ -135,7 +135,7 @@ as isomer_android_maven is:
 
 - the module's MODULE.bazel says isomer's committed version (the next
   release's; tools/ci/bump_version.swift moves them all)
-  and depends on isomer at it; tools/released_pins.sh (CI's `pins`) checks
+  and depends on isomer at it; tools/released_pins.sh (in CI's `main` and `release`) checks
   both, for every such module;
 - isomer's own builds take it by `local_path_override` (a dev dependency),
   the examples by `local_path_override` too (`../apple/module`), and its
