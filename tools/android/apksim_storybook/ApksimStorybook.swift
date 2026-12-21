@@ -20,7 +20,7 @@
 // story's picture differs from main's. A story that never settles (an
 // indeterminate spinner) is pictured but not compared: its frame is the
 // clock's. What apksim can't run (a web view's page, a GL surface, work that
-// wakes the main thread from another, tools/android/README.md) stays on
+// wakes the main thread from another: README.md here) stays on
 // Waydroid; those stories are still pictured here, as apksim draws them.
 //
 // Writes android-<id>.png for each story, diff-<id>.png for each that

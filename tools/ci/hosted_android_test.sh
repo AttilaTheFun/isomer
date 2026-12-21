@@ -1,12 +1,14 @@
 #!/bin/bash
-# The Android Storybook's stories on GitHub's own Ubuntu runner (x86_64, with
-# KVM: free for a public repository), or on a Nimbus Android runner (arm64,
-# Waydroid as the runner itself). The phone is
-# tools/ci/hosted_android_emulator.sh's; the app is the test APK CI's
-# Android build made for that phone (tools/ci/container_build.sh with
-# ISOMER_PLATFORMS=android, ISOMER_ANDROID_TEST_ABI). Then tools/ci/android_test.sh, and, with
-# the Storybook in web-view mode beside it (webview.apk), on the same phone
-# tools/ci/android_webview_test.sh.
+# What only a real Android runs, on GitHub's own Ubuntu runner (x86_64,
+# with KVM) or on a Nimbus Android runner (arm64, Waydroid as the runner
+# itself): the Storybook in web-view mode (webview.apk, a web view's page:
+# tools/ci/android_webview_test.sh) and a compiled app with a wasm page in it
+# (wasm_page.apk, its page drawn by work off the main thread), both beside
+# the Storybook's APK, the test APKs CI's Android build made for that phone
+# (tools/ci/container_build.sh with ISOMER_PLATFORMS=android,
+# ISOMER_ANDROID_TEST_ABI). The phone is tools/ci/hosted_android_emulator.sh's.
+# The Storybook's own stories run on apksim (tools/android/apksim_storybook),
+# and tools/ci/android_test.sh still runs them on any phone by hand.
 #
 #   tools/ci/hosted_android_test.sh <storybook .apk> <out>
 set -euo pipefail
@@ -18,8 +20,6 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 apk="${1:?usage: hosted_android_test.sh <storybook .apk> <out>}"
 mkdir -p "${2:?<out>}"
 out="$(cd "$2" && pwd)"
-stories=($(sed -n 's/^ *"\([a-z]*\.[a-z]*\)",$/\1/p' "$ROOT/examples/isomer/tests/platforms/stories.bzl"))
-[ ${#stories[@]} -gt 0 ] || { echo "hosted_android_test.sh: no stories" >&2; exit 1; }
 # The SDK's adb on GitHub's runner; the image's own on a Nimbus Android
 # runner (Waydroid as the runner itself), which has no SDK.
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -27,7 +27,6 @@ if [ -n "$sdk" ]; then adb="$sdk/platform-tools/adb"; else adb="$(command -v adb
 "$ROOT/tools/ci/hosted_android_emulator.sh" "$out/emulator.log" "$out/serial" < /dev/null > /dev/null
 serial="$(cat "$out/serial")"
 status=0
-"$ROOT/tools/ci/android_test.sh" "$adb" "$serial" "$apk" "$out" "${stories[@]}" || status=1
 webview="$(dirname "$apk")/webview.apk"
 if [ -f "$webview" ]; then
     "$ROOT/tools/ci/android_webview_test.sh" "$adb" "$serial" "$webview" "$out/webview" || status=1

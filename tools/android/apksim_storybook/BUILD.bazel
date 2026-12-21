@@ -3,7 +3,7 @@ load("@rules_swift//swift:swift.bzl", "swift_binary")
 # The Android Storybook's stories on apksim (ApksimStorybook.swift): each
 # opened, settled and pictured headless in one JVM, no emulator, and compared
 # with main's pictures. CI's check of the Compose Storybook in pr, main and
-# release (Waydroid keeps what apksim can't run: tools/android/README.md).
+# release (Waydroid keeps what apksim can not run: README.md here).
 swift_binary(
     name = "apksim_storybook",
     srcs = ["ApksimStorybook.swift"],
