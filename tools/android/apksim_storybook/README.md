@@ -30,9 +30,19 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   - a settled story's picture differs from main's.
 - **Where the pictures come from in CI:**
   - main's job keeps its pictures as `apksim-main-<commit>` in GitHub's
-    Actions cache;
-  - a pull request compares with its base commit's;
-  - the release compares with its own commit's.
+    Actions cache, with the commit in `commit.txt` (`--commit`);
+  - a pull request compares with its base commit's. If those are gone, it
+    falls back to the latest main's and says which commit it used
+    (`--base`). With none at all, the summary says "no goldens: nothing
+    compared";
+  - the release compares with its own commit's. It fails, and says why,
+    when they're missing: main's apksim step failed or the entry expired
+    (`fail-on-cache-miss`, `--require-goldens`).
+- **Cache size:** one commit's set is about 15 MB (104 pictures of about
+  150 KB each, already compressed). GitHub drops an entry after 7 days
+  unused, and the oldest entries once the repository's caches pass 10 GB,
+  shared with its other caches. So a few hundred of main's commits stay
+  comparable at most, in practice the last week's.
 - **Changing pictures on purpose:** a pull request labelled
   `android-pictures-change` passes when its pictures differ. Its
   `diff-<id>.png` maps show what moved.

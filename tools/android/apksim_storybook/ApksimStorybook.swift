@@ -6,8 +6,16 @@
 //
 //   apksim-storybook (--apk <Storybook .apk> | --apk-target <label>)
 //                    --storybook <examples/isomer/storybook> --out <dir>
-//                    [--goldens <dir>] [--allow-changes] [--apksim <launcher>]
+//                    [--goldens <dir> [--require-goldens] [--base <commit>]]
+//                    [--commit <commit>] [--allow-changes] [--apksim <launcher>]
 //                    [--only <id,…>] [--settle-ms <ms>]
+//
+// --commit records the commit the pictures are of (commit.txt beside them:
+// main's job's, the reference later runs read). With --goldens the summary
+// says which commit's pictures it compared against (and that it isn't
+// --base, the pull request's base, when main's pictures of that were gone);
+// with none there it says "no goldens: nothing compared", and fails under
+// --require-goldens (the release, which compares with its own commit's).
 //
 // --apk-target builds the label with Bazel and takes its signed .apk (run by
 // `bazel run` in the examples, as CI does). Relative paths are the caller's
@@ -40,6 +48,9 @@ struct Options {
     var storybook = ""
     var out = ""
     var goldens: String?
+    var requireGoldens = false
+    var commit: String?
+    var base: String?
     var allowChanges = false
     var apksim = "apksim"
     var only: [String] = []
@@ -59,6 +70,9 @@ struct Options {
             case "--out": out = try value()
             case "--goldens": goldens = try value()
             case "--allow-changes": allowChanges = true
+            case "--require-goldens": requireGoldens = true
+            case "--commit": commit = try value()
+            case "--base": base = try value()
             case "--apksim": apksim = try value()
             case "--only": only = try value().split(separator: ",").map(String.init)
             case "--settle-ms": settleMilliseconds = Int(try value()) ?? settleMilliseconds
@@ -66,7 +80,7 @@ struct Options {
             }
         }
         if (apk.isEmpty && apkTarget.isEmpty) || out.isEmpty || (storybook.isEmpty && only.isEmpty) {
-            throw Failure("usage: apksim-storybook (--apk <apk> | --apk-target <label>) --storybook <dir> --out <dir> [--goldens <dir>] [--allow-changes] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
+            throw Failure("usage: apksim-storybook (--apk <apk> | --apk-target <label>) --storybook <dir> --out <dir> [--goldens <dir> [--require-goldens] [--base <commit>]] [--commit <commit>] [--allow-changes] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
         }
         // The caller's paths, as `bazel run` leaves its working directory.
         let base = ProcessInfo.processInfo.environment["BUILD_WORKING_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
@@ -200,6 +214,21 @@ func run() throws -> Int32 {
     try files.createDirectory(at: out, withIntermediateDirectories: true)
     let list = options.only.isEmpty ? try stories(in: options.storybook) : options.only
     let apk = options.apk.isEmpty ? try builtAPK(options.apkTarget) : options.apk
+    // main's pictures, if any: a folder with android-<id>.png files and the
+    // commit they are of (commit.txt, when main's job recorded it).
+    let goldens: String? = options.goldens.flatMap { dir in
+        let pictures = (try? files.contentsOfDirectory(atPath: dir))?.filter { $0.hasPrefix("android-") && $0.hasSuffix(".png") } ?? []
+        return pictures.isEmpty ? nil : dir
+    }
+    let goldenCommit = goldens.flatMap {
+        (try? String(contentsOfFile: $0 + "/commit.txt", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    if goldens == nil && options.requireGoldens {
+        throw Failure("no goldens: main's pictures of this commit are missing (\(options.goldens ?? "no --goldens")); main's apksim step failed, or its cache entry expired")
+    }
+    if let commit = options.commit {
+        try (commit + "\n").write(to: out.appendingPathComponent("commit.txt"), atomically: true, encoding: .utf8)
+    }
     let start = Date()
 
     let port = UInt16(7400 + Int.random(in: 0..<500))
@@ -242,7 +271,7 @@ func run() throws -> Int32 {
         let size = (try? files.attributesOfItem(atPath: picture)[.size] as? Int) ?? 0
         if size < 20_000 { result.problem = "nothing drawn (\(size) bytes)"; continue }
         // A story that never settled is pictured, not compared: its frame is the clock's.
-        if result.settled, let goldens = options.goldens {
+        if result.settled, let goldens {
             let golden = URL(fileURLWithPath: goldens).appendingPathComponent("android-\(story).png").path
             if files.fileExists(atPath: golden) {
                 result.golden = true
@@ -266,9 +295,15 @@ func run() throws -> Int32 {
     let missing = list.count - results.count
     var lines = ["# The Android Storybook on apksim", "",
                  "\(results.count) of \(list.count) stories in \(String(format: "%.1f", total)) s (launch \(String(format: "%.1f", launched)) s)."]
-    if options.goldens != nil {
+    if goldens != nil {
         let compared = results.filter { $0.golden }.count
-        lines.append("\(compared) compared with main's pictures; \(changed.count) changed.")
+        var of = goldenCommit.map { "main's pictures of \($0)" } ?? "main's pictures (commit unrecorded)"
+        if let base = options.base, let goldenCommit, goldenCommit != base {
+            of += ", not of the base \(base): main's pictures of that are gone"
+        }
+        lines.append("\(compared) compared with \(of); \(changed.count) changed.")
+    } else {
+        lines.append("no goldens: nothing compared.")
     }
     if missing > 0 { lines.append("\(missing) not reached: the run stopped at \(results.last?.story ?? "the launch").") }
     for result in problems { lines.append("- FAIL \(result.story): \(result.problem!)") }
@@ -297,6 +332,12 @@ enum ApksimStorybook {
             exit(try run())
         } catch {
             FileHandle.standardError.write(Data("apksim-storybook: \(error)\n".utf8))
+            // Said in the step's summary too: a failure before any story ran
+            // (no goldens, no apksim) is never a quiet one.
+            if let path = ProcessInfo.processInfo.environment["GITHUB_STEP_SUMMARY"], let handle = FileHandle(forWritingAtPath: path) {
+                handle.seekToEndOfFile()
+                handle.write(Data("# The Android Storybook on apksim\n\nFAIL: \(error)\n".utf8))
+            }
             exit(1)
         }
     }
