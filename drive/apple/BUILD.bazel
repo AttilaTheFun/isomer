@@ -23,8 +23,9 @@ swift_library(
     module_name = "IsomerAppleDriver",
     deps = [
         ":attach",
-        "//drive/serving",
-        "//shared/wire/swift",
+        # Share SwiftProtobuf with the portable tree in dual-renderer apps.
+        "//drive/serving:beside_own_swift_ui",
+        "//shared/wire/swift:beside_own_swift_ui",
     ],
 )
 
