@@ -97,7 +97,7 @@ Each program checks its own expected pixels; no reference image is kept.
 The same expectations serve WARP and Wine.
 
 Where the pixels come from: Wine's Direct3D 11 (wined3d) on its Vulkan
-renderer (`WINE_D3D_CONFIG=renderer=vulkan`), on Mesa's lavapipe, under
+renderer (`WINE_D3D_CONFIG=renderer=vulkan`), on Mesa's lavapipe in CI's image, under
 Xvfb. Wine's d3dcompiler (vkd3d-shader) compiles the HLSL. No Microsoft
 binary runs: the Windows SDK's headers and import libraries only link the
 programs. Wine's OpenGL renderer draws nothing into a device with no

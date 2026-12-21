@@ -2,7 +2,7 @@
 // (tools/windows/README.md, "Running it on Linux"; docs/metal_gpu_plan.md).
 // On Windows they are genrules run by Windows' own WARP and fxc
 // (//metal/isomer_metal/tests:renderer_sm5_pixels, //metal/d3d11:renderer_pixels);
-// here the same programs run under Wine on Mesa's lavapipe:
+// here the same programs run under Wine on Vulkan (Mesa's lavapipe in CI):
 //
 // 1. the translator (a Linux build) writes the six renderer shaders' HLSL;
 // 2. hlsl-compile (Windows, under Wine: Wine's d3dcompiler) compiles each to
@@ -12,8 +12,8 @@
 // 4. renderer_check draws through the Swift Metal API and its D3D11 backend.
 //
 // Each check's own expectations decide; no picture is kept. Wine's Direct3D
-// runs on Vulkan (lavapipe): its OpenGL renderer draws nothing into a
-// device with no window. Against Windows' WARP, the same programs drew the
+// runs on Vulkan (whichever driver the host has; lavapipe in CI): its
+// OpenGL renderer draws nothing into a device with no window. Against Windows' WARP, the same programs drew the
 // same pixels, but interpolated and blended colours may be one UNORM step
 // apart (WARP truncates where Mesa rounds); the checks allow that step only
 // where WARP needs it (tools/windows/README.md).
@@ -137,7 +137,7 @@ func check() throws {
         if status != 0 { failures.append("\(check.name) exited \(status) (\(log.path))") }
     }
     if !failures.isEmpty { throw Failure("wine-pixels: " + failures.joined(separator: "; ")) }
-    print("wine-pixels: the Direct3D 11 pixel checks passed under Wine (Vulkan on lavapipe)")
+    print("wine-pixels: the Direct3D 11 pixel checks passed under Wine (Vulkan: lavapipe on CI)")
 }
 
 @main
