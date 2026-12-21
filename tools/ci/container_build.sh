@@ -96,8 +96,8 @@ for platform in $platforms; do
     fi
 done
 if [ "$(uname -s)" != Darwin ]; then
-    [[ $platforms != *" windows "* ]] || [ -n "${ISOMER_WINDOWS_SDKS:-}" ] ||
-        { echo "container_build.sh: Windows on Linux takes Microsoft's sysroot: name it in ISOMER_WINDOWS_SDKS (tools/ci/ci_bazel.sh)" >&2; exit 2; }
+    [[ $platforms != *" windows "* ]] || [ -n "${ISOMER_WINDOWS_SDKS:-}" ] || [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ] ||
+        { echo "container_build.sh: Windows on Linux takes Microsoft's sysroot: name it in ISOMER_WINDOWS_SDKS (tools/ci/ci_bazel.sh), or ISOMER_WINDOWS_ON_LINUX=1 where the builder's downloader serves it (a Nimbus runner)" >&2; exit 2; }
 fi
 has() { [[ $platforms == *" $1 "* ]]; }
 echo "container_build.sh: the platforms here:$platforms"
@@ -366,6 +366,12 @@ if has windows; then
     for f in $(bazel cquery "${windows[@]}" //isomer/windows/storybook_windows_application --output=files 2> /dev/null); do
         case "$f" in *.exe | *.exe.runfiles_manifest) cp "$(bazel info execution_root)/$f" "$windows_plain/" ;; esac
     done
+    # Both files, or the smoke and the platform tests below would have no app.
+    windows_staged=0
+    for f in storybook_windows_application.exe storybook_windows_application.exe.runfiles_manifest; do
+        [ -e "$windows_plain/$f" ] || { echo "container_build.sh: no $f staged from the plain Windows build" >&2; windows_staged=1; }
+    done
+    results+=($windows_staged)
     # And the Windows Storybook with its driver built in (its headful
     # build), with the Storybook tests built for Windows to drive it there.
     bazel build "${windows[@]}" --@isomer//drive:headful //isomer/windows/storybook_windows_application \
@@ -381,13 +387,20 @@ if has windows; then
     # (CI image: Wine Staging, Xvfb, Mesa): it starts, opens stories and
     # draws them. Wine draws with its own DirectWrite and fonts, so this
     # checks that the app runs, never what Windows draws.
+    # A Nimbus runner (ISOMER_WINDOWS_ON_LINUX=1) has Wine, so there a missing
+    # Wine or app fails the build; elsewhere the smoke is optional.
     wine_bin="$(command -v wine || { [ -x /opt/wine/bin/wine ] && echo /opt/wine/bin/wine; })"
-    if [ -n "$wine_bin" ] && [ -e "$windows_plain/storybook_windows_application.exe" ]; then
+    if [ -n "$wine_bin" ] && [ "$windows_staged" = 0 ]; then
         windows_runtime="$(bazel info output_base)/external/+swift_windows_sdk_repository+swift_windows_sdk/swift-windows-sdk/runtime/aarch64"
         PATH="$(dirname "$wine_bin"):$PATH" bazel run @isomer//tools/windows/wine_smoke -- \
             --exe "$windows_plain/storybook_windows_application.exe" --runtime "$windows_runtime" \
             --out "$root/.ci/windows-wine" text.styles buttons.labels controls.toggle images.symbols
         results+=($?)
+    elif [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then
+        echo "container_build.sh: the Wine smoke needs Wine and the staged app on this runner (wine: ${wine_bin:-none})" >&2
+        results+=(1)
+    else
+        echo "container_build.sh: no Wine here, so the Windows Storybook is built but not run"
     fi
 fi
 if has android; then
