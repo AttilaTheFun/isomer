@@ -8,6 +8,11 @@
 // (//metal/isomer_metal/tests:renderer_pixels).
 
 import WinSDK
+import WinSDK.DirectX.D3DCompiler
+import WinSDK.DirectX.Direct3D11  // ID3D10Blob (d3dcommon.h, which it includes first)
+
+/// ucrt's stderr is a macro, which Swift doesn't import.
+let standardError = __acrt_iob_func(2)
 
 func read(_ path: String) -> [UInt8]? {
     guard let file = fopen(path, "rb") else { return nil }
@@ -23,7 +28,7 @@ func read(_ path: String) -> [UInt8]? {
 }
 
 func fail(_ message: String) -> Never {
-    fputs(message + "\n", stderr)
+    fputs(message + "\n", standardError)
     exit(1)
 }
 
@@ -32,20 +37,20 @@ enum HLSLCompile {
     static func main() {
         let arguments = CommandLine.arguments
         guard arguments.count == 4 else {
-            fputs("usage: hlsl-compile <profile> <source.hlsl> <out.cso>\n", stderr)
+            fputs("usage: hlsl-compile <profile> <source.hlsl> <out.cso>\n", standardError)
             exit(2)
         }
         let (profile, sourcePath, outPath) = (arguments[1], arguments[2], arguments[3])
         guard let source = read(sourcePath), !source.isEmpty else { fail("no HLSL at \(sourcePath)") }
-        var code: UnsafeMutablePointer<ID3DBlob>?
-        var errors: UnsafeMutablePointer<ID3DBlob>?
+        var code: UnsafeMutablePointer<ID3D10Blob>?
+        var errors: UnsafeMutablePointer<ID3D10Blob>?
         let result = source.withUnsafeBytes { bytes in
-            D3DCompile(bytes.baseAddress, bytes.count, sourcePath, nil, nil, "main", profile, 0, 0, &code, &errors)
+            D3DCompile(bytes.baseAddress, SIZE_T(bytes.count), sourcePath, nil, nil, "main", profile, 0, 0, &code, &errors)
         }
         if let errors {
             let blob = errors.pointee.lpVtbl.pointee
             if let text = blob.GetBufferPointer(errors) {
-                fwrite(text, 1, Int(blob.GetBufferSize(errors)), stderr)
+                fwrite(text, 1, Int(blob.GetBufferSize(errors)), standardError)
             }
             _ = blob.Release(errors)
         }

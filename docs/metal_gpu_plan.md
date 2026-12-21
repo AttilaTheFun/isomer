@@ -141,8 +141,10 @@ varyings, half literals, matrix indexing, right-hand matrix operands, struct
 constructors, loops, ternaries and non-float textures are rejected.
 The translator checks exercise source and reflection. The Windows SDK build
 compiles all six generated programs with `fxc` through
-`//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). The plain Windows CI
-build runs `//metal/isomer_metal/tests:renderer_sm5_pixels`, which takes
+`//metal/isomer_metal/tests:renderer_sm5` (`vs_5_0` and `ps_5_0`). The plain Windows
+build runs `//metal/isomer_metal/tests:renderer_sm5_pixels` (CI runs the same
+program under Wine on Linux, with Wine's `D3DCompile` in place of `fxc`:
+[tools/windows/README.md](../tools/windows/README.md)), which takes
 those six bytecode files in pairs and draws into a 32×32 BGRA8 texture on
 D3D11 WARP at feature level 11_0. It runs the same checks on a fresh
 device using the [runtime shader compiler](../metal/d3d11/native/Shaders.cpp)
@@ -195,7 +197,7 @@ The WARP check reads back a texel uploaded after a failed acquisition in
 the following submission. Earlier immediate draws cannot be rolled back. A completion waits for the GPU event on success.
 
 The plain Windows build runs `//metal/d3d11:renderer_pixels` through the
-Swift Metal API on WARP. It deliberately fails a draw without a pipeline
+Swift Metal API on WARP (CI: under Wine, as above). It deliberately fails a draw without a pipeline
 and then renders two frames on that backend. Each uses all three production
 pipelines, both inline and separate buffers, scissoring and RGBA readback.
 This backend currently accepts the renderer subset only, including its
