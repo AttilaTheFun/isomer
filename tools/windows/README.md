@@ -75,3 +75,39 @@ a few stories and checks that the app keeps running and its window draws
 something, comparing no pixels. Direct3D 11 goes through Wine onto Mesa's
 software renderers under Xvfb. Wine's DirectWrite and fonts are its own, so
 what it draws checks that an app runs, not exactly what Windows draws.
+
+### The Direct3D 11 pixel checks under Wine
+
+On Windows, `//metal/isomer_metal/tests:renderer_sm5_pixels` and
+`//metal/d3d11:renderer_pixels` are genrules that run on Windows' WARP
+device, with shaders compiled by the Windows SDK's `fxc`. On Linux, CI
+builds the same two programs for Windows and runs them under Wine with
+tools/windows/wine_pixels:
+
+1. the translator (`//metal/isomer_metal/tests:translator_check`, a Linux
+   build) writes the renderer's six shaders as HLSL;
+2. tools/windows/hlsl_compile, a Windows build run under Wine, compiles each
+   one to Shader Model 5 bytecode with `D3DCompile`, as `fxc` does;
+3. `renderer_pixels` draws with that bytecode, then with the HLSL compiled
+   at run time, then through the native executor's swapchain;
+4. `renderer_check` draws through the Swift Metal API and its Direct3D 11
+   backend.
+
+Each program checks its own expected pixels; no reference image is kept.
+The same expectations serve WARP and Wine.
+
+Where the pixels come from: Wine's Direct3D 11 (wined3d) on its Vulkan
+renderer (`WINE_D3D_CONFIG=renderer=vulkan`), on Mesa's lavapipe in CI's image, under
+Xvfb. Wine's d3dcompiler (vkd3d-shader) compiles the HLSL. No Microsoft
+binary runs: the Windows SDK's headers and import libraries only link the
+programs. Wine's OpenGL renderer draws nothing into a device with no
+window, so the checks don't use it.
+
+Compared once against WARP (Windows 11 on Arm, December 2026): the same
+programs, with the same bytecode, ran on WARP and under Wine, and every
+pixel they read back was compared, not only the checked ones. Geometry,
+coverage, scissoring, alpha and the clear colour were identical. Colours
+that come from interpolation, linear filtering or blending were at most
+one UNORM step apart (WARP truncates where Mesa rounds: 255 × 7/16 is 111
+on WARP and 112 under Wine). That one step is the tolerance the checks
+already allow, so both pass the same expectations.
