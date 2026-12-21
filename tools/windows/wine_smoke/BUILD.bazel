@@ -1,0 +1,15 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# The Windows Storybook under Wine on Linux, a GUI smoke for CI's Windows
+# build (WineSmoke.swift). Runs on the Linux host; the app it stages is the
+# Windows build (--config=windows_on_linux).
+swift_binary(
+    name = "wine_smoke",
+    srcs = ["WineSmoke.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "WineSmoke",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/windows/wine"],
+)

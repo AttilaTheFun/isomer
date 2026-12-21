@@ -1,0 +1,15 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# The Direct3D 11 pixel checks of a Windows build made on Linux, run under
+# Wine (WinePixels.swift). Runs on the Linux host; the checks and the HLSL
+# compiler it runs are the Windows build (--config=windows_on_linux).
+swift_binary(
+    name = "wine_pixels",
+    srcs = ["WinePixels.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "WinePixels",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/windows/wine"],
+)

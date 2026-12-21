@@ -14,9 +14,11 @@
 #   .github/actions/nimbus_bazel sets): Apple's SDKs may not be
 #   redistributed, so no GitHub runner takes the archive; or on a Mac, with
 #   its own Xcode;
-# - windows: on Linux, with ISOMER_WINDOWS_SDKS alone (Microsoft's sysroot,
-#   which may not be redistributed either: tools/windows/README.md); CI
-#   builds Windows on Windows instead (tools/ci/windows_build.ps1).
+# - windows: on Linux, with Microsoft's sysroot and the Windows Swift SDK,
+#   which may not be redistributed either (tools/windows/README.md): named by
+#   ISOMER_WINDOWS_SDKS, or served by Nimbus' downloader on its runners
+#   (ISOMER_WINDOWS_ON_LINUX=1, which .github/actions/nimbus_bazel sets),
+#   where the plain Windows Storybook then runs under Wine (a launch smoke).
 # Bazel's settings (its caches in GitHub's cache, the downloads, the SDKs)
 # are tools/ci/ci_bazel.sh's, written before this runs.
 #
@@ -40,7 +42,9 @@
 #
 #   ISOMER_PLATFORMS  which of apple, android, web, linux and windows (default:
 #                    a Mac's apple; a Linux machine's web, linux and android,
-#                    with windows when ISOMER_WINDOWS_SDKS names its SDKs)
+#                    with windows when ISOMER_WINDOWS_SDKS names its SDKs or
+#                    ISOMER_WINDOWS_ON_LINUX=1 says the builder's downloader
+#                    serves them: a Nimbus runner)
 #   ISOMER_EXECUTION_LOGS  a folder for Bazel's execution logs (compact),
 #                    to compare two runs' action keys when the cache misses
 #   ISOMER_ANDROID_X86_64  pr and all: the Android test APK for x86_64 too
@@ -57,8 +61,7 @@
 # CI runs the tier-1 platforms). The apps tested on GitHub's other machines
 # are put in .ci/platforms: the iPhone's and the Mac's (apple, for the
 # `xcode-27` Macs), Android's for x86_64 (android, for the Ubuntu runner's
-# emulator) and Windows' (windows, for windows-11-arm). Any build or test
-# failing fails the run.
+# emulator) and Windows' (windows). Any build or test failing fails the run.
 #
 # package (the publishing jobs'): the targets' files, found by cquery with
 # the build's own flags, copied out of the execution root into the checkout.
@@ -77,7 +80,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(uname -s)" = Darwin ]; then
     default=apple
 else
-    default="web linux android${ISOMER_WINDOWS_SDKS:+ windows}"
+    default="web linux android"
+    if [ -n "${ISOMER_WINDOWS_SDKS:-}" ] || [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then default="$default windows"; fi
 fi
 platforms=" ${ISOMER_PLATFORMS:-$default} "
 for platform in $platforms; do
@@ -93,8 +97,8 @@ for platform in $platforms; do
     fi
 done
 if [ "$(uname -s)" != Darwin ]; then
-    [[ $platforms != *" windows "* ]] || [ -n "${ISOMER_WINDOWS_SDKS:-}" ] ||
-        { echo "container_build.sh: Windows on Linux takes Microsoft's sysroot: name it in ISOMER_WINDOWS_SDKS (tools/ci/ci_bazel.sh)" >&2; exit 2; }
+    [[ $platforms != *" windows "* ]] || [ -n "${ISOMER_WINDOWS_SDKS:-}" ] || [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ] ||
+        { echo "container_build.sh: Windows on Linux takes Microsoft's sysroot: name it in ISOMER_WINDOWS_SDKS (tools/ci/ci_bazel.sh), or ISOMER_WINDOWS_ON_LINUX=1 where the builder's downloader serves it (a Nimbus runner)" >&2; exit 2; }
 fi
 has() { [[ $platforms == *" $1 "* ]]; }
 echo "container_build.sh: the platforms here:$platforms"
@@ -360,9 +364,23 @@ if has windows; then
     # they are), and the platform tests want the app with no driver in it.
     windows_plain="$root/.ci/windows-plain"
     rm -rf "$windows_plain" && mkdir -p "$windows_plain"
+    # The query names the app (its default output); the runfiles manifest,
+    # which is not one, is written beside it by the build.
+    exec_root="$(bazel info execution_root)"
     for f in $(bazel cquery "${windows[@]}" //isomer/windows/storybook_windows_application --output=files 2> /dev/null); do
-        case "$f" in *.exe) cp "$(bazel info execution_root)/$f" "$windows_plain/" ;; esac
+        case "$f" in
+            *.exe)
+                cp "$exec_root/$f" "$windows_plain/"
+                [ ! -e "$exec_root/$f.runfiles_manifest" ] || cp "$exec_root/$f.runfiles_manifest" "$windows_plain/"
+                ;;
+        esac
     done
+    # Both files, or the smoke and the platform tests below would have no app.
+    windows_staged=0
+    for f in storybook_windows_application.exe storybook_windows_application.exe.runfiles_manifest; do
+        [ -e "$windows_plain/$f" ] || { echo "container_build.sh: no $f staged from the plain Windows build" >&2; windows_staged=1; }
+    done
+    results+=($windows_staged)
     # And the Windows Storybook with its driver built in (its headful
     # build), with the Storybook tests built for Windows to drive it there.
     bazel build "${windows[@]}" --@isomer//drive:headful //isomer/windows/storybook_windows_application \
@@ -372,8 +390,65 @@ if has windows; then
     # mixed mode over it, and the wasm cell (the Windows wasm example links
     # it; nothing built here does).
     bazel build "${windows[@]}" @isomer//shared/wasm_host:wasmkit_runtime @isomer//shared/wasm_host:mixed_runtime \
-        @isomer//windows/libraries/swift_ui_wasm:host
+        @isomer//windows/libraries/swift_ui_wasm:host //swift_map/example_directx_windows_application
     results+=($?)
+    # The plain Windows Storybook run under Wine, where the builder has it
+    # (CI image: Wine Staging, Xvfb, Mesa): it starts, opens stories and
+    # draws them. Wine draws with its own DirectWrite and fonts, so this
+    # checks that the app runs, never what Windows draws.
+    # A Nimbus runner (ISOMER_WINDOWS_ON_LINUX=1) has Wine, so there a missing
+    # Wine or app fails the build; elsewhere the smoke is optional.
+    wine_bin="$(command -v wine || { [ -x /opt/wine/bin/wine ] && echo /opt/wine/bin/wine; })"
+    if [ -n "$wine_bin" ] && [ "$windows_staged" = 0 ]; then
+        windows_runtime="$(bazel info output_base)/external/+swift_windows_sdk_repository+swift_windows_sdk/swift-windows-sdk/runtime/aarch64"
+        PATH="$(dirname "$wine_bin"):$PATH" bazel run @isomer//tools/windows/wine_smoke -- \
+            --exe "$windows_plain/storybook_windows_application.exe" --runtime "$windows_runtime" \
+            --out "$root/.ci/windows-wine" text.styles buttons.labels controls.toggle images.symbols
+        results+=($?)
+    elif [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then
+        echo "container_build.sh: the Wine smoke needs Wine and the staged app on this runner (wine: ${wine_bin:-none})" >&2
+        results+=(1)
+    else
+        echo "container_build.sh: no Wine here, so the Windows Storybook is built but not run"
+    fi
+    # The Direct3D 11 pixel checks (Windows runs them on WARP with fxc, as
+    # genrules), here under Wine on Mesa (tools/windows/wine_pixels): the
+    # six renderer shaders compiled by the d3dcompiler of Wine, then drawn and
+    # read back through the native executor and the Swift Metal backend.
+    # Without Wine, as for the smoke: a failure on a Nimbus runner, skipped
+    # elsewhere.
+    if [ -n "$wine_bin" ]; then
+        pixel_checks=(@isomer//tools/windows/hlsl_compile @isomer//metal/isomer_metal/tests:renderer_pixels
+            @isomer//metal/d3d11:renderer_check)
+        if bazel build "${windows[@]}" "${pixel_checks[@]}" && bazel build @isomer//metal/isomer_metal/tests:translator_check; then
+            # Each one program: the .exe (or the Linux translator) a query names.
+            program() {
+                for f in $(bazel cquery "$@" --output=files 2> /dev/null); do
+                    case "$f" in *.exe | */translator_check) echo "$f"; return ;; esac
+                done
+            }
+            hlsl_compile="$(program "${windows[@]}" @isomer//tools/windows/hlsl_compile)"
+            renderer_pixels="$(program "${windows[@]}" @isomer//metal/isomer_metal/tests:renderer_pixels)"
+            renderer_check="$(program "${windows[@]}" @isomer//metal/d3d11:renderer_check)"
+            translator="$(program @isomer//metal/isomer_metal/tests:translator_check)"
+            if [ -n "$hlsl_compile" ] && [ -n "$renderer_pixels" ] && [ -n "$renderer_check" ] && [ -n "$translator" ]; then
+                windows_runtime="$(bazel info output_base)/external/+swift_windows_sdk_repository+swift_windows_sdk/swift-windows-sdk/runtime/aarch64"
+                PATH="$(dirname "$wine_bin"):$PATH" bazel run @isomer//tools/windows/wine_pixels -- \
+                    --translator "$exec_root/$translator" --hlsl-compile "$exec_root/$hlsl_compile" \
+                    --renderer-pixels "$exec_root/$renderer_pixels" --renderer-check "$exec_root/$renderer_check" \
+                    --runtime "$windows_runtime" --out "$root/.ci/windows-pixels"
+                results+=($?)
+            else
+                echo "container_build.sh: the pixel checks built, but a query named no program for them" >&2
+                results+=(1)
+            fi
+        else
+            results+=(1)
+        fi
+    elif [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then
+        echo "container_build.sh: the pixel checks need Wine on this runner" >&2
+        results+=(1)
+    fi
 fi
 if has android; then
     # The WasmKit host runtime for Android too: an app may host reactors

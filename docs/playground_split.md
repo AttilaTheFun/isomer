@@ -45,7 +45,7 @@ isomer's own changes:
 - a build's number (MAJOR.MINOR.BUILD) comes from the Storybook's build
   number on the release server, not the Playground's
   (tools/ci/next_version.sh, draft_release.sh);
-- release_assets.sh carries the Storybook's builds alone; pages.yml publishes
+- release_assets.sh carries the Storybook's builds alone; the release job publishes
   the Storybook's site (//isomer/web/storybook_web_application:isomer_site in the
   examples) at attilathefun.github.io/isomer/, and the Playground's site is
   the playground repository's own;
