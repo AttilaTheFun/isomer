@@ -4,9 +4,15 @@
 // frame wanted, nothing due on the main thread), and pictured; then, given
 // main's pictures (--goldens), compared with them pixel for pixel.
 //
-//   apksim-storybook --apk <Storybook .apk> --storybook <examples/isomer/storybook>
-//                    --out <dir> [--goldens <dir>] [--allow-changes]
-//                    [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]
+//   apksim-storybook (--apk <Storybook .apk> | --apk-target <label>)
+//                    --storybook <examples/isomer/storybook> --out <dir>
+//                    [--goldens <dir>] [--allow-changes] [--apksim <launcher>]
+//                    [--only <id,…>] [--settle-ms <ms>]
+//
+// --apk-target builds the label with Bazel and takes its signed .apk (run by
+// `bazel run` in the examples, as CI does). Relative paths are the caller's
+// (bazel run's working directory). The launcher is /opt/apksim/apksim when
+// the image has it, else `apksim` on PATH.
 //
 // apksim draws the same pictures run after run, so any difference from
 // main's is the change's. It fails (exit 1) when the app ends, a story draws
@@ -30,6 +36,7 @@ struct Failure: Error, CustomStringConvertible {
 
 struct Options {
     var apk = ""
+    var apkTarget = ""
     var storybook = ""
     var out = ""
     var goldens: String?
@@ -47,6 +54,7 @@ struct Options {
             }
             switch argument {
             case "--apk": apk = try value()
+            case "--apk-target": apkTarget = try value()
             case "--storybook": storybook = try value()
             case "--out": out = try value()
             case "--goldens": goldens = try value()
@@ -57,10 +65,51 @@ struct Options {
             default: throw Failure("unknown option \(argument)")
             }
         }
-        if apk.isEmpty || out.isEmpty || (storybook.isEmpty && only.isEmpty) {
-            throw Failure("usage: apksim-storybook --apk <apk> --storybook <dir> --out <dir> [--goldens <dir>] [--allow-changes] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
+        if (apk.isEmpty && apkTarget.isEmpty) || out.isEmpty || (storybook.isEmpty && only.isEmpty) {
+            throw Failure("usage: apksim-storybook (--apk <apk> | --apk-target <label>) --storybook <dir> --out <dir> [--goldens <dir>] [--allow-changes] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
+        }
+        // The caller's paths, as `bazel run` leaves its working directory.
+        let base = ProcessInfo.processInfo.environment["BUILD_WORKING_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
+        func resolved(_ path: String) -> String {
+            path.isEmpty || path.hasPrefix("/") ? path : URL(fileURLWithPath: base).appendingPathComponent(path).standardizedFileURL.path
+        }
+        apk = resolved(apk)
+        storybook = resolved(storybook)
+        out = resolved(out)
+        goldens = goldens.map(resolved)
+        if apksim == "apksim", FileManager.default.isExecutableFile(atPath: "/opt/apksim/apksim") {
+            apksim = "/opt/apksim/apksim"
         }
     }
+}
+
+/// A program's standard output, or a failure naming it.
+func output(_ arguments: [String], in directory: String) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = arguments
+    process.currentDirectoryURL = URL(fileURLWithPath: directory)
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+        throw Failure("\(arguments.joined(separator: " ")) failed (exit \(process.terminationStatus))")
+    }
+    return String(decoding: data, as: UTF8.self)
+}
+
+/// The signed .apk a label builds: built with Bazel in the caller's workspace.
+func builtAPK(_ target: String) throws -> String {
+    let workspace = ProcessInfo.processInfo.environment["BUILD_WORKING_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
+    _ = try output(["bazel", "build", target], in: workspace)
+    let root = try output(["bazel", "info", "execution_root"], in: workspace).trimmingCharacters(in: .whitespacesAndNewlines)
+    let files = try output(["bazel", "cquery", target, "--output=files"], in: workspace).split(whereSeparator: \.isNewline)
+    guard let apk = files.first(where: { $0.hasSuffix(".apk") && !$0.hasSuffix("_unsigned.apk") }) else {
+        throw Failure("\(target) built no signed .apk")
+    }
+    return root + "/" + apk
 }
 
 /// The Storybook's stories in its sidebar's order: the areas as Story.swift
@@ -150,12 +199,13 @@ func run() throws -> Int32 {
     let out = URL(fileURLWithPath: options.out).standardizedFileURL
     try files.createDirectory(at: out, withIntermediateDirectories: true)
     let list = options.only.isEmpty ? try stories(in: options.storybook) : options.only
+    let apk = options.apk.isEmpty ? try builtAPK(options.apkTarget) : options.apk
     let start = Date()
 
     let port = UInt16(7400 + Int.random(in: 0..<500))
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = [options.apksim, "--control", "\(port)", "--headless", "--timeout", "3600", options.apk]
+    process.arguments = [options.apksim, "--control", "\(port)", "--headless", "--timeout", "3600", apk]
     _ = files.createFile(atPath: out.appendingPathComponent("apksim.log").path, contents: nil)
     let log = try FileHandle(forWritingTo: out.appendingPathComponent("apksim.log"))
     process.standardOutput = log
@@ -191,7 +241,8 @@ func run() throws -> Int32 {
         guard process.isRunning else { result.problem = "the app ended (apksim.log)"; break }
         let size = (try? files.attributesOfItem(atPath: picture)[.size] as? Int) ?? 0
         if size < 20_000 { result.problem = "nothing drawn (\(size) bytes)"; continue }
-        if let goldens = options.goldens {
+        // A story that never settled is pictured, not compared: its frame is the clock's.
+        if result.settled, let goldens = options.goldens {
             let golden = URL(fileURLWithPath: goldens).appendingPathComponent("android-\(story).png").path
             if files.fileExists(atPath: golden) {
                 result.golden = true
