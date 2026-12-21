@@ -1,0 +1,13 @@
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_test")
+
+# WakeCoalescer (android/libraries/swift_ui), the Android main thread's wake,
+# on the JVM: wakes from other threads, a wake during a drain, and many
+# threads at once all end in drains that run their work.
+kt_jvm_test(
+    name = "wake_coalescer_test",
+    srcs = [
+        "WakeCoalescerTest.kt",
+        "//android/libraries/swift_ui:wake_coalescer_kotlin",
+    ],
+    main_class = "dev.isomer.runtime.WakeCoalescerTestKt",
+)

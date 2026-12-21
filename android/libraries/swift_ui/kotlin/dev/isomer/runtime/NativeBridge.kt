@@ -148,11 +148,13 @@ object NativeBridge {
     }
 
     /** libdispatch's main queue (`DispatchQueue.main`, the Swift SDK's own
-     *  Dispatch): nothing in an Android process drains it, so the main
-     *  looper watches its wake handle and drains it when it fires, as
-     *  CoreFoundation's run loop does on Linux. Main-thread only: the queue
-     *  belongs to the process's main thread. */
+     *  Dispatch): nothing in an Android process drains it, so its wake
+     *  handle (an eventfd) is watched and the queue drained on the main
+     *  thread when it fires (MainThreadWake: a thread's poll, then
+     *  Handler.post), as CoreFoundation's run loop does on Linux. Set up
+     *  once, from the main thread: the queue belongs to it. */
     private var mainQueueWatch: android.os.ParcelFileDescriptor? = null
+    private var mainQueueWake: MainThreadWake? = null
 
     private fun watchDispatchMainQueue() {
         if (mainQueueWatch != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
@@ -160,11 +162,7 @@ object NativeBridge {
         if (handle < 0) return
         val watch = android.os.ParcelFileDescriptor.fromFd(handle)
         mainQueueWatch = watch
-        val wakes = java.io.FileInputStream(watch.fileDescriptor)
-        val input = android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
-        android.os.Looper.getMainLooper().queue.addOnFileDescriptorEventListener(watch.fileDescriptor, input) { _, _ ->
-            // An eventfd: reading it clears the wake.
-            try { wakes.read(ByteArray(8)) } catch (_: java.io.IOException) {}
+        mainQueueWake = MainThreadWake(watch.fileDescriptor, "isomer-main-queue") {
             SwiftUIBridge.nativeDrainMainQueue()
             if (SwiftUIBridge.nativeWantsRender()) {
                 // Compose: the next vsync frame renders what the drain asked
@@ -172,7 +170,6 @@ object NativeBridge {
                 // not once a drain. The GL path renders on its own loop.
                 if (surface == null) pumpFramesIfNeeded() else NativeBridge.render()
             }
-            input
         }
     }
 

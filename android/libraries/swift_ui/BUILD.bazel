@@ -281,6 +281,26 @@ filegroup(
     ],
 )
 
+# The main thread's wake (MainThreadWake over WakeCoalescer): libdispatch's
+# main-queue eventfd watched by a thread, its drain posted to the main looper.
+# In :native_runtime_kotlin (its glob), and named for the wasm engine's
+# Compose-free Kotlin, which compiles without it.
+filegroup(
+    name = "main_wake_kotlin",
+    srcs = [
+        "kotlin/dev/isomer/runtime/MainThreadWake.kt",
+        ":wake_coalescer_kotlin",
+    ],
+    visibility = ["//android/libraries/wasm_view:__pkg__"],
+)
+
+# Its coalescing alone, plain Kotlin, for the JVM test (//tests/android_wake).
+filegroup(
+    name = "wake_coalescer_kotlin",
+    srcs = ["kotlin/dev/isomer/runtime/WakeCoalescer.kt"],
+    visibility = ["//tests/android_wake:__pkg__"],
+)
+
 # Just the pure host services (image cache, scale, text measurement, MetalRenderer
 # rasterization), for a Compose-free app to compile next to
 # //android/libraries/wasm_view:engine_kotlin. (The wasm+GPU cell that did,

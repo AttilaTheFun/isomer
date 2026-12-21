@@ -181,13 +181,15 @@ class WasmKitRuntime(
 }
 
 /** libdispatch's main queue in the engine's library, where WasmKit posts the
- *  guest's jobs: nothing in an Android process drains it, so the main looper
- *  watches its wake handle and drains it when it fires. Main-thread only.
- *  Bound in a compiled app's library, the queue is the app's too, which
- *  NativeBridge watches as well: the eventfd is non-blocking, so whichever
- *  listener runs second reads nothing and drains an empty queue. */
+ *  guest's jobs: nothing in an Android process drains it, so its wake handle
+ *  is watched and the queue drained on the main thread when it fires
+ *  (MainThreadWake). Set up once, from the main thread. Bound in a compiled
+ *  app's library, the queue is the app's too, which NativeBridge watches as
+ *  well: the eventfd is non-blocking, so whichever watcher reads second reads
+ *  nothing and drains an empty queue. */
 internal object MainQueue {
     private var watch: android.os.ParcelFileDescriptor? = null
+    private var wake: MainThreadWake? = null
 
     fun watch() {
         if (watch != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
@@ -195,13 +197,8 @@ internal object MainQueue {
         if (handle < 0) return
         val descriptor = android.os.ParcelFileDescriptor.fromFd(handle)
         watch = descriptor
-        val wakes = java.io.FileInputStream(descriptor.fileDescriptor)
-        val input = android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
-        android.os.Looper.getMainLooper().queue.addOnFileDescriptorEventListener(descriptor.fileDescriptor, input) { _, _ ->
-            // An eventfd: reading it clears the wake.
-            try { wakes.read(ByteArray(8)) } catch (_: java.io.IOException) {}
+        wake = MainThreadWake(descriptor.fileDescriptor, "isomer-wasm-main-queue") {
             WasmEngineBridge.wasmKitDrainMainQueue()
-            input
         }
     }
 }
