@@ -13,6 +13,9 @@
 #   as tools/ci/ci_bazel.sh has them on GitHub's runners;
 # - ISOMER_APPLE_ON_LINUX=1, so tools/ci/container_build.sh builds the
 #   Apple platforms here.
+# - ISOMER_WINDOWS_ON_LINUX=1, so it builds Windows here too (Nimbus'
+#   downloader serves MODULE.bazel's windows-sdks.invalid archives, which
+#   may not be redistributed) and runs the Windows Storybook under Wine.
 # Nimbus' Bazel cache is read through the runner's ~/.bazelrc, which Nimbus
 # writes; with cache-write (the populate jobs') it is written too, once
 # Nimbus has checked the job's OIDC token (a push to main, a job its
@@ -45,4 +48,5 @@ runs:
             "common --experimental_repository_downloader_retries=5" > "$module/.bazelrc.user"
         done
         echo "ISOMER_APPLE_ON_LINUX=1" >> "$GITHUB_ENV"
+        echo "ISOMER_WINDOWS_ON_LINUX=1" >> "$GITHUB_ENV"
         sed 's/^/  /' .bazelrc.user "$rc"

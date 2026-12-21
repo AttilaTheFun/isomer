@@ -3,11 +3,11 @@
 Swift and C/C++ for Windows on Arm (and x64), built on Linux, by a builder
 that has Microsoft's half of the toolchain (below). No Windows machine is
 needed to build; one is needed once, to make that half. Microsoft's half may
-not be redistributed, so nothing public serves it, and since 2026-11-15 CI
-builds Windows on Windows instead: GitHub's windows-11-arm runner, with
-swift.org's Swift at the pinned release and the runner image's own Visual
-Studio and Windows SDK (tools/ci/windows_build.ps1). Windows is tier 2: built,
-not run.
+not be redistributed, so nothing public serves it. CI builds Windows here, on
+Linux, on Nimbus' runners, whose downloader serves both archives by their
+SHA-256 (.github/actions/nimbus_bazel sets ISOMER_WINDOWS_ON_LINUX=1), and
+runs the Windows Storybook under Wine (below). A fork's pull request, on
+GitHub's runners, builds no Windows. Windows is tier 2.
 
 `--config=windows_on_linux --platforms=@isomer//tools/platforms:windows_arm64`
 (the examples' .bazelrc) turns the toolchains on. They come from
@@ -68,8 +68,10 @@ Linux libraries built with pointer authentication and hangs at its first
 start. A headful app (`--@isomer//drive:headful`) needs Wine Staging 11.16
 or later: its driver's SwiftNIO wakes its event loop through AF_UNIX
 sockets, which Wine 10 lacks (WSAEAFNOSUPPORT; examples'
-//isomer/tests/wine_nio:nio_probe checks a Wine). It ran in a Wine Staging 11.21
-image until 2026-11-15 (tools/ci/windows_test.sh, in git's history). Direct3D 11 goes through Wine onto Mesa's software
-OpenGL under Xvfb. Wine's DirectWrite and fonts are its own, so what it
-draws checks that an app runs, never what Windows draws: the proof's Windows
-pictures come from Windows.
+//isomer/tests/wine_nio:nio_probe checks a Wine). CI's image has Wine Staging
+11.23, Xvfb and Mesa: tools/ci/container_build.sh runs the plain Windows
+Storybook there through tools/windows/wine_smoke, a launch smoke: it opens
+a few stories and checks that the app keeps running and its window draws
+something, comparing no pixels. Direct3D 11 goes through Wine onto Mesa's
+software renderers under Xvfb. Wine's DirectWrite and fonts are its own, so
+what it draws checks that an app runs, not exactly what Windows draws.
