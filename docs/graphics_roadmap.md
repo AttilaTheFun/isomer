@@ -37,6 +37,41 @@ startup and frame timings alongside the images.
 which path drew the frame. Reproduce a visual difference and a performance
 comparison from the recorded settings and inputs.
 
+## M1.5. Improve renderer fidelity and interaction
+
+Use native SwiftUI as the reference for how MetalRenderer should look and
+respond. Start with the gaps visible in Storybook on iPad. Fix shared
+behaviour in the renderer so Playground and the other GPU backends benefit.
+
+1. **Scrolling and gestures.** Make the last sidebar row fully reachable
+   after layout, rotation and resize. A drag in the sidebar must leave the
+   detail pane still, and vice versa. Test nested scroll views, momentum,
+   deceleration, rubber-banding and cancellation, including a drag that
+   starts on a tappable row.
+2. **Navigation and presentation.** Restore the sidebar toggle and match
+   SwiftUI's choice of split view or overlay at each window size. Keep the
+   selection and scroll position when reopening the sidebar. Match toolbar
+   placement and interactive dismissal, including cancelled gestures.
+3. **Visual fidelity.** Compare row spacing, separators, selection shapes,
+   materials, blur, shadows, symbols and transitions in light and dark mode.
+   Restore monospaced, syntax-coloured code in Storybook. In App images,
+   clip the image itself to the circle as well as its background.
+4. **ZeroKit review.** Evaluate [ZeroKit](https://github.com/OskarGroth/ZeroKit)
+   for techniques and reusable code that address these gaps. Check each
+   candidate against the same SwiftUI example and the shared renderer's
+   platform constraints. Record the source revision and retain the MIT
+   notice for any code we adopt.
+5. **Automated comparisons.** Replay the same interactions across the
+   Storybook catalogue in SwiftUI and MetalRenderer. Use M1's capture
+   settings and pin the appearance. Check scroll offsets, reachable rows
+   and selection alongside paired screenshots. Keep failing cases as
+   regression tests and review visual differences before updating references.
+
+**Demonstration.** On the same iPad in both renderers, scroll to the last
+story, select it and scroll its detail independently. Hide and reopen the
+sidebar, rotate the device and repeat. Compare Text styles and App images
+side by side, then replay the checks automatically.
+
 ## M2. Lay out and edit text across platforms
 
 Implement the CoreText and TextKit subsets needed for attributed text,
