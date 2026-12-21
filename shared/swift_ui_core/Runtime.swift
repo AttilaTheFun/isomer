@@ -37,6 +37,9 @@ extension Color {
 /// A scrollable area registered during the draw pass (topmost last).
 struct ScrollRegion {
     let rect: CGRect
+    // Restrict input to the visible region without shrinking the viewport
+    // reported by onScrollPhaseChange or changing the scroll range.
+    let hitRect: CGRect
     let path: String
     let axis: StackAxis
     let contentLength: CGFloat
@@ -1917,7 +1920,7 @@ package final class Runtime {
     func scrollRegion(at point: CGPoint, axis preferred: StackAxis?) -> ScrollRegion? {
         // Children register before their ancestors (a scroll node appends
         // itself after drawing its content), so plain order = innermost first.
-        for region in scrollRegions where region.rect.contains(point) {
+        for region in scrollRegions where region.hitRect.contains(point) {
             if let preferred, region.axis != preferred {
                 continue
             }
@@ -2669,6 +2672,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // scroll around it, if any.
         if !node.scrollDisabled { pass.scrollRegions.append(ScrollRegion(
             rect: node.frame,
+            hitRect: pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame,
             path: path,
             axis: axis,
             contentLength: contentLength,

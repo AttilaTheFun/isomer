@@ -1605,7 +1605,10 @@ package final class FlatTreeEncoder {
             }
             recordProbe(LiveProbe(read: readScroll, value: readScroll(), owner: flatteningOwners.last))
             out.axis = flatAxis(axis)
-            var scrollParams: [(String, String)] = []
+            // Drawn hosts key offset, inertia and phase by scroll identity.
+            // The existing handler identity follows keyed views across moves,
+            // unlike a child index, and stays stable across attribute patches.
+            var scrollParams: [(String, String)] = [("scrollID", handle())]
             // A scroll is handed a request only for a target inside it (the
             // host acts on the scroll holding it): a lazy list, for a row it
             // has (built or not); another scroll, for an `.id` within.
