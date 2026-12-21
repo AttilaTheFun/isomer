@@ -411,6 +411,44 @@ if has windows; then
     else
         echo "container_build.sh: no Wine here, so the Windows Storybook is built but not run"
     fi
+    # The Direct3D 11 pixel checks (Windows runs them on WARP with fxc, as
+    # genrules), here under Wine on Mesa (tools/windows/wine_pixels): the
+    # six renderer shaders compiled by the d3dcompiler of Wine, then drawn and
+    # read back through the native executor and the Swift Metal backend.
+    # Without Wine, as for the smoke: a failure on a Nimbus runner, skipped
+    # elsewhere.
+    if [ -n "$wine_bin" ]; then
+        pixel_checks=(@isomer//tools/windows/hlsl_compile @isomer//metal/isomer_metal/tests:renderer_pixels
+            @isomer//metal/d3d11:renderer_check)
+        if bazel build "${windows[@]}" "${pixel_checks[@]}" && bazel build @isomer//metal/isomer_metal/tests:translator_check; then
+            # Each one program: the .exe (or the Linux translator) a query names.
+            program() {
+                for f in $(bazel cquery "$@" --output=files 2> /dev/null); do
+                    case "$f" in *.exe | */translator_check) echo "$f"; return ;; esac
+                done
+            }
+            hlsl_compile="$(program "${windows[@]}" @isomer//tools/windows/hlsl_compile)"
+            renderer_pixels="$(program "${windows[@]}" @isomer//metal/isomer_metal/tests:renderer_pixels)"
+            renderer_check="$(program "${windows[@]}" @isomer//metal/d3d11:renderer_check)"
+            translator="$(program @isomer//metal/isomer_metal/tests:translator_check)"
+            if [ -n "$hlsl_compile" ] && [ -n "$renderer_pixels" ] && [ -n "$renderer_check" ] && [ -n "$translator" ]; then
+                windows_runtime="$(bazel info output_base)/external/+swift_windows_sdk_repository+swift_windows_sdk/swift-windows-sdk/runtime/aarch64"
+                PATH="$(dirname "$wine_bin"):$PATH" bazel run @isomer//tools/windows/wine_pixels -- \
+                    --translator "$exec_root/$translator" --hlsl-compile "$exec_root/$hlsl_compile" \
+                    --renderer-pixels "$exec_root/$renderer_pixels" --renderer-check "$exec_root/$renderer_check" \
+                    --runtime "$windows_runtime" --out "$root/.ci/windows-pixels"
+                results+=($?)
+            else
+                echo "container_build.sh: the pixel checks built, but a query named no program for them" >&2
+                results+=(1)
+            fi
+        else
+            results+=(1)
+        fi
+    elif [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then
+        echo "container_build.sh: the pixel checks need Wine on this runner" >&2
+        results+=(1)
+    fi
 fi
 if has android; then
     # The WasmKit host runtime for Android too: an app may host reactors

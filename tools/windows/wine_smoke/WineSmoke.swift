@@ -20,11 +20,7 @@
 // as CI's image has them.
 
 import Foundation
-
-struct Failure: Error, CustomStringConvertible {
-    let description: String
-    init(_ message: String) { description = message }
-}
+import WineSession
 
 struct Options {
     var exe = ""
@@ -54,58 +50,6 @@ struct Options {
             throw Failure("usage: wine-smoke --exe <app.exe> --runtime <dir> --out <dir> [--wine <wine>] <story>…")
         }
     }
-}
-
-/// A Linux path as Wine's Z: drive names it.
-func windowsPath(_ path: String) -> String {
-    "Z:" + path.replacingOccurrences(of: "/", with: "\\")
-}
-
-/// Runs a program to its end, with its output into `log` when given.
-@discardableResult
-func run(_ arguments: [String], environment: [String: String], log: URL? = nil, timeout: TimeInterval = 300) throws -> Int32 {
-    let process = try start(arguments, environment: environment, log: log)
-    let deadline = Date().addingTimeInterval(timeout)
-    while process.isRunning {
-        if Date() > deadline {
-            process.terminate()
-            throw Failure("\(arguments.joined(separator: " ")) took more than \(Int(timeout)) s")
-        }
-        Thread.sleep(forTimeInterval: 0.1)
-    }
-    return process.terminationStatus
-}
-
-func start(_ arguments: [String], environment: [String: String], log: URL? = nil) throws -> Process {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = arguments
-    process.environment = environment
-    if let log {
-        _ = FileManager.default.createFile(atPath: log.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: log)
-        process.standardOutput = handle
-        process.standardError = handle
-    } else {
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-    }
-    try process.run()
-    return process
-}
-
-func output(_ arguments: [String], environment: [String: String]) -> String {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = arguments
-    process.environment = environment
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = FileHandle.nullDevice
-    guard (try? process.run()) != nil else { return "" }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// The app, its assets and the runtime's DLLs in one folder, with a runfiles
@@ -153,29 +97,14 @@ func smoke() throws {
     try files.createDirectory(at: app, withIntermediateDirectories: true)
     let (exe, manifest) = try stage(options, into: app)
 
-    var environment = ProcessInfo.processInfo.environment
-    let display = ":\(90 + Int.random(in: 0..<100))"
-    let xvfb = try start(["Xvfb", display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
-                         environment: environment, log: out.appendingPathComponent("xvfb.log"))
+    let wine = try WineSession(work: work, logs: out)
     var appProcess: Process?
     defer {
         appProcess?.terminate()
-        _ = try? run(["wineserver", "-k"], environment: environment, timeout: 30)
-        xvfb.terminate()
+        wine.close()
         try? files.removeItem(at: work)
     }
-    for _ in 0..<50 {
-        if files.fileExists(atPath: "/tmp/.X11-unix/X\(display.dropFirst())") { break }
-        Thread.sleep(forTimeInterval: 0.1)
-    }
-    environment["DISPLAY"] = display
-    environment["WINEPREFIX"] = work.appendingPathComponent("prefix").path
-    environment["WINEDEBUG"] = "-all"
-    // No Mono or Gecko installers: their prompts wait for an answer forever.
-    environment["WINEDLLOVERRIDES"] = "mscoree=;mshtml="
-    if try run(["wineboot", "-i"], environment: environment, log: out.appendingPathComponent("wineboot.log")) != 0 {
-        throw Failure("wineboot failed (wineboot.log)")
-    }
+    let environment = wine.environment
 
     let control = work.appendingPathComponent("control")
     var appEnvironment = environment

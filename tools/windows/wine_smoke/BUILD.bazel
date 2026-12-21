@@ -11,4 +11,5 @@ swift_binary(
     package_name = "isomer",
     target_compatible_with = ["@platforms//os:linux"],
     visibility = ["//visibility:public"],
+    deps = ["//tools/windows/wine"],
 )

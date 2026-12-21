@@ -1,0 +1,15 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# fxc's job for the Direct3D checks of a Windows build made on Linux: HLSL to
+# Shader Model 5 bytecode through D3DCompile (HLSLCompile.swift). Built for
+# Windows and run under Wine there, where Wine's d3dcompiler (vkd3d-shader)
+# compiles; no Microsoft compiler is needed.
+swift_binary(
+    name = "hlsl_compile",
+    srcs = ["HLSLCompile.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "HLSLCompile",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//visibility:public"],
+)
