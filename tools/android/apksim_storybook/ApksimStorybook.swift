@@ -1,0 +1,252 @@
+// The Android Storybook's stories on apksim (github.com/aglose/apksim, in
+// CI's image at /opt/apksim): Android run headless in one JVM, no emulator.
+// Each story is opened by its link (iso://story/<id>), left to settle (no
+// frame wanted, nothing due on the main thread), and pictured; then, given
+// main's pictures (--goldens), compared with them pixel for pixel.
+//
+//   apksim-storybook --apk <Storybook .apk> --storybook <examples/isomer/storybook>
+//                    --out <dir> [--goldens <dir>] [--allow-changes]
+//                    [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]
+//
+// apksim draws the same pictures run after run, so any difference from
+// main's is the change's. It fails (exit 1) when the app ends, a story draws
+// nothing, the control channel fails, or (unless --allow-changes) a settled
+// story's picture differs from main's. A story that never settles (an
+// indeterminate spinner) is pictured but not compared: its frame is the
+// clock's. What apksim can't run (a web view's page, a GL surface, work that
+// wakes the main thread from another, tools/android/README.md) stays on
+// Waydroid; those stories are still pictured here, as apksim draws them.
+//
+// Writes android-<id>.png for each story, diff-<id>.png for each that
+// changed, summary.md and apksim.log in --out.
+
+import Foundation
+import Glibc
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ message: String) { description = message }
+}
+
+struct Options {
+    var apk = ""
+    var storybook = ""
+    var out = ""
+    var goldens: String?
+    var allowChanges = false
+    var apksim = "apksim"
+    var only: [String] = []
+    var settleMilliseconds = 15_000
+
+    init(_ arguments: [String]) throws {
+        var rest = arguments[...]
+        while let argument = rest.popFirst() {
+            func value() throws -> String {
+                guard let next = rest.popFirst() else { throw Failure("\(argument) needs a value") }
+                return next
+            }
+            switch argument {
+            case "--apk": apk = try value()
+            case "--storybook": storybook = try value()
+            case "--out": out = try value()
+            case "--goldens": goldens = try value()
+            case "--allow-changes": allowChanges = true
+            case "--apksim": apksim = try value()
+            case "--only": only = try value().split(separator: ",").map(String.init)
+            case "--settle-ms": settleMilliseconds = Int(try value()) ?? settleMilliseconds
+            default: throw Failure("unknown option \(argument)")
+            }
+        }
+        if apk.isEmpty || out.isEmpty || (storybook.isEmpty && only.isEmpty) {
+            throw Failure("usage: apksim-storybook --apk <apk> --storybook <dir> --out <dir> [--goldens <dir>] [--allow-changes] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
+        }
+    }
+}
+
+/// The Storybook's stories in its sidebar's order: the areas as Story.swift
+/// lists them, each area's stories as its file does (as tools/proof does).
+func stories(in storybook: String) throws -> [String] {
+    let index = try String(contentsOfFile: storybook + "/Story.swift", encoding: .utf8)
+    guard let list = index.firstMatch(of: #/areas: \[StoryArea\] = \[([^\]]*)\]/#) else {
+        throw Failure("no areas list in \(storybook)/Story.swift")
+    }
+    let order = list.1.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    var areas: [String: [String]] = [:]
+    let folder = storybook + "/stories"
+    for name in try FileManager.default.contentsOfDirectory(atPath: folder) where name.hasSuffix(".swift") {
+        let text = try String(contentsOfFile: folder + "/" + name, encoding: .utf8)
+        guard let area = text.firstMatch(of: #/static let (\w+) = StoryArea\(/#) else { continue }
+        areas[String(area.1)] = text.matches(of: #/(?m)^\s+"([a-z]+\.[a-z]+)", "[^"]+"/#).map { String($0.1) }
+    }
+    let found = order.flatMap { areas[$0] ?? [] }
+    if found.isEmpty { throw Failure("no stories found in \(storybook)") }
+    return found
+}
+
+/// apksim's control channel (--control PORT): one command a line, one answer
+/// a line.
+final class Control {
+    private let socket: Int32
+    private var buffer: [UInt8] = []
+
+    init(port: UInt16, process: Process, timeout: TimeInterval = 60) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            let fd = Glibc.socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let connected = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Glibc.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            if connected == 0 {
+                var limit = timeval(tv_sec: 120, tv_usec: 0)
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+                socket = fd
+                return
+            }
+            close(fd)
+            guard process.isRunning else { throw Failure("apksim ended before its control channel opened (apksim.log)") }
+            guard Date() < deadline else { throw Failure("apksim's control channel never opened (apksim.log)") }
+            usleep(50_000)
+        }
+    }
+
+    deinit { close(socket) }
+
+    func send(_ command: String) throws -> String {
+        let line = Array((command + "\n").utf8)
+        let sent = line.withUnsafeBytes { Glibc.send(socket, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL)) }
+        guard sent == line.count else { throw Failure("\(command): the control channel closed") }
+        while true {
+            if let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                let answer = String(decoding: buffer[..<end], as: UTF8.self)
+                buffer.removeSubrange(...end)
+                return answer
+            }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            let count = chunk.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
+            guard count > 0 else { throw Failure("\(command): no answer (the app ended?)") }
+            buffer += chunk[..<count]
+        }
+    }
+}
+
+struct Result {
+    let story: String
+    var seconds: Double
+    var settled: Bool
+    var problem: String?
+    var changedPixels: Int?
+    var golden: Bool
+}
+
+func run() throws -> Int32 {
+    let options = try Options(Array(CommandLine.arguments.dropFirst()))
+    let files = FileManager.default
+    let out = URL(fileURLWithPath: options.out).standardizedFileURL
+    try files.createDirectory(at: out, withIntermediateDirectories: true)
+    let list = options.only.isEmpty ? try stories(in: options.storybook) : options.only
+    let start = Date()
+
+    let port = UInt16(7400 + Int.random(in: 0..<500))
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = [options.apksim, "--control", "\(port)", "--headless", "--timeout", "3600", options.apk]
+    _ = files.createFile(atPath: out.appendingPathComponent("apksim.log").path, contents: nil)
+    let log = try FileHandle(forWritingTo: out.appendingPathComponent("apksim.log"))
+    process.standardOutput = log
+    process.standardError = log
+    try process.run()
+    defer { if process.isRunning { process.terminate() } }
+
+    let control = try Control(port: port, process: process)
+    let first = try control.send("settle 30000 300")
+    let launched = Date().timeIntervalSince(start)
+    print("apksim-storybook: launched and settled in \(String(format: "%.1f", launched)) s (\(first))")
+
+    var results: [Result] = []
+    for story in list {
+        let begun = Date()
+        var result = Result(story: story, seconds: 0, settled: false, golden: false)
+        defer {
+            result.seconds = Date().timeIntervalSince(begun)
+            results.append(result)
+        }
+        let picture = out.appendingPathComponent("android-\(story).png").path
+        try? files.removeItem(atPath: picture)
+        do {
+            let opened = try control.send("open iso://story/\(story)")
+            if opened.hasPrefix("error") { result.problem = "not opened: \(opened)"; continue }
+            result.settled = try control.send("settle \(options.settleMilliseconds) 300").hasPrefix("settled")
+            let shot = try control.send("shot \(picture)")
+            if shot.hasPrefix("error") { result.problem = "not pictured: \(shot)"; continue }
+        } catch {
+            result.problem = "\(error)"
+            break
+        }
+        guard process.isRunning else { result.problem = "the app ended (apksim.log)"; break }
+        let size = (try? files.attributesOfItem(atPath: picture)[.size] as? Int) ?? 0
+        if size < 20_000 { result.problem = "nothing drawn (\(size) bytes)"; continue }
+        if let goldens = options.goldens {
+            let golden = URL(fileURLWithPath: goldens).appendingPathComponent("android-\(story).png").path
+            if files.fileExists(atPath: golden) {
+                result.golden = true
+                if !files.contentsEqual(atPath: golden, andPath: picture) {
+                    let map = out.appendingPathComponent("diff-\(story).png").path
+                    let answer = (try? control.send("diff \(golden) \(picture) \(map) 0")) ?? ""
+                    result.changedPixels = answer.firstMatch(of: #/pixels=(\d+)/#).flatMap { Int($0.1) } ?? -1
+                }
+            }
+        }
+        _ = try? control.send("back")
+    }
+    _ = try? control.send("quit")
+    for _ in 0..<100 where process.isRunning { usleep(100_000) }
+    let total = Date().timeIntervalSince(start)
+
+    // The summary: problems first, then changes.
+    let problems = results.filter { $0.problem != nil }
+    let changed = results.filter { $0.problem == nil && $0.settled && ($0.changedPixels ?? 0) != 0 }
+    let unsettled = results.filter { $0.problem == nil && !$0.settled }
+    let missing = list.count - results.count
+    var lines = ["# The Android Storybook on apksim", "",
+                 "\(results.count) of \(list.count) stories in \(String(format: "%.1f", total)) s (launch \(String(format: "%.1f", launched)) s)."]
+    if options.goldens != nil {
+        let compared = results.filter { $0.golden }.count
+        lines.append("\(compared) compared with main's pictures; \(changed.count) changed.")
+    }
+    if missing > 0 { lines.append("\(missing) not reached: the run stopped at \(results.last?.story ?? "the launch").") }
+    for result in problems { lines.append("- FAIL \(result.story): \(result.problem!)") }
+    for result in changed { lines.append("- changed \(result.story): \(result.changedPixels!) pixels (diff-\(result.story).png)") }
+    for result in unsettled { lines.append("- unsettled \(result.story): pictured, not compared") }
+    let summary = lines.joined(separator: "\n") + "\n"
+    try summary.write(to: out.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+    print(summary, terminator: "")
+    if let path = ProcessInfo.processInfo.environment["GITHUB_STEP_SUMMARY"], let handle = FileHandle(forWritingAtPath: path) {
+        handle.seekToEndOfFile()
+        handle.write(Data(summary.utf8))
+    }
+
+    if !problems.isEmpty || missing > 0 { return 1 }
+    if !changed.isEmpty && !options.allowChanges {
+        print("apksim-storybook: pictures changed from main's; a pull request that means to change them is labelled android-pictures-change")
+        return 1
+    }
+    return 0
+}
+
+@main
+enum ApksimStorybook {
+    static func main() {
+        do {
+            exit(try run())
+        } catch {
+            FileHandle.standardError.write(Data("apksim-storybook: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+}
