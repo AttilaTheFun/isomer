@@ -1,0 +1,32 @@
+# Apps on Nimbus' lab iPhone, pictured (PlaygroundPhoneTests.swift): an
+# XCUITest bundle with no target app of its own, driving installed apps and
+# Mobile Safari by bundle id. XcodeGen writes the project, `xcodebuild
+# build-for-testing` builds it unsigned, CI's bench-sign job signs its runner
+# with the benchmarks' development profile (its bundle ids sit under
+# com.LoganShire.Isomer.Benchmarks., as the benchmark's own harness's do),
+# and //tools/bench zips the products and .xctestrun for nimbus__xctest
+# (DeviceTests.swift).
+name: DeviceTests
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  PlaygroundPhoneTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - PlaygroundPhoneTests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.LoganShire.Isomer.Benchmarks.devicetests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  PlaygroundPhoneTests:
+    build:
+      targets:
+        PlaygroundPhoneTests: [test]
+    test:
+      targets:
+        - PlaygroundPhoneTests
