@@ -104,6 +104,11 @@ final class PlaygroundPhoneTests: XCTestCase {
         continueAfterFailure = true
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCUIDevice.shared.orientation = .portrait
+        // Launched first: on the lab's phone a URL opened through the system
+        // fails while SpringBoard says it is locked, where launching an app
+        // through XCUIApplication works and brings it up.
+        safari.launch()
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
         for project in ["Living Typography", "Floating Menu"] {
             for (mode, renderer) in [("default", nil), ("webgpu", "webGPU")] as [(String, String?)] {
                 var url = URLComponents(string: Self.site)!
