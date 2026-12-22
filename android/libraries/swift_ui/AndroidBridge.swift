@@ -353,6 +353,8 @@ package func nativeRunMainJobs() -> Bool {
 private func _dispatchMainQueueHandle() -> Int32
 @_extern(c, "_dispatch_main_queue_callback_4CF")
 private func _dispatchMainQueueCallback(_ message: UnsafeMutableRawPointer?)
+@_extern(c, "read")
+private func _readHandle(_ handle: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int
 #endif
 
 /// The main queue's wake handle, readable while work is queued (-1: none).
@@ -371,6 +373,20 @@ package func nativeMainQueueHandle() -> Int32 {
 package func nativeDrainMainQueue() {
     #if hasFeature(Extern)
     _dispatchMainQueueCallback(nil)
+    #endif
+}
+
+/// Clears the main queue's wake handle once it fired (its eventfd's counter
+/// read here, natively: a host whose Java `Os.read` does nothing, apksim's,
+/// still clears it, and its watcher doesn't wake again at once). From any
+/// thread.
+@ExportedFunction
+package func nativeClearMainQueueHandle() {
+    #if hasFeature(Extern)
+    let handle = _dispatchMainQueueHandle()
+    guard handle >= 0 else { return }
+    var counter: UInt64 = 0
+    _ = withUnsafeMutableBytes(of: &counter) { _readHandle(handle, $0.baseAddress, $0.count) }
     #endif
 }
 

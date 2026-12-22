@@ -197,7 +197,7 @@ internal object MainQueue {
         if (handle < 0) return
         val descriptor = android.os.ParcelFileDescriptor.fromFd(handle)
         watch = descriptor
-        wake = MainThreadWake(descriptor.fileDescriptor, "isomer-wasm-main-queue") {
+        wake = MainThreadWake(descriptor.fileDescriptor, "isomer-wasm-main-queue", WasmEngineBridge::wasmKitClearMainQueueHandle) {
             WasmEngineBridge.wasmKitDrainMainQueue()
         }
     }

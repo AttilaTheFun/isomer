@@ -162,7 +162,7 @@ object NativeBridge {
         if (handle < 0) return
         val watch = android.os.ParcelFileDescriptor.fromFd(handle)
         mainQueueWatch = watch
-        mainQueueWake = MainThreadWake(watch.fileDescriptor, "isomer-main-queue") {
+        mainQueueWake = MainThreadWake(watch.fileDescriptor, "isomer-main-queue", SwiftUIBridge::nativeClearMainQueueHandle) {
             SwiftUIBridge.nativeDrainMainQueue()
             if (SwiftUIBridge.nativeWantsRender()) {
                 // Compose: the next vsync frame renders what the drain asked

@@ -349,6 +349,8 @@ public func wasmKitDestroy(handle: Int) {
 private func _dispatchMainQueueHandle() -> Int32
 @_extern(c, "_dispatch_main_queue_callback_4CF")
 private func _dispatchMainQueueCallback(_ message: UnsafeMutableRawPointer?)
+@_extern(c, "read")
+private func _readHandle(_ handle: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int
 #endif
 
 /// The main queue's wake handle, readable while work is queued (-1: none).
@@ -366,5 +368,17 @@ public func wasmKitMainQueueHandle() -> Int32 {
 public func wasmKitDrainMainQueue() {
     #if hasFeature(Extern)
     _dispatchMainQueueCallback(nil)
+    #endif
+}
+
+/// Clears the main queue's wake handle once it fired (its eventfd's counter
+/// read natively, as the app's nativeClearMainQueueHandle). From any thread.
+@ExportedFunction(namespace: "wasm_engine")
+public func wasmKitClearMainQueueHandle() {
+    #if hasFeature(Extern)
+    let handle = _dispatchMainQueueHandle()
+    guard handle >= 0 else { return }
+    var counter: UInt64 = 0
+    _ = withUnsafeMutableBytes(of: &counter) { _readHandle(handle, $0.baseAddress, $0.count) }
     #endif
 }
