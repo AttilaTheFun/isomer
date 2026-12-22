@@ -49,7 +49,9 @@ final class PlaygroundPhoneTests: XCTestCase {
     /// from the bottom edge unlocks it (the lab's phone has no passcode).
     private func front(_ app: XCUIApplication) {
         app.activate()
-        if app.wait(for: .runningForeground, timeout: 3) { return }
+        // Long enough for a slow activation, so Home (which would send an
+        // app in front away) is pressed only for a phone that has locked.
+        if app.wait(for: .runningForeground, timeout: 8) { return }
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
