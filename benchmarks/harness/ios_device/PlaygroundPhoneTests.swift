@@ -2,7 +2,8 @@
 // app's shell and its templates under each renderer, upright and on its
 // side, and the live site in Mobile Safari, each picture kept in the run's
 // .xcresult. Nimbus runs them on its lab iPhone; pick some with
-// --only-testing (PlaygroundPhoneTests/PlaygroundPhoneTests/testMetalShellPortrait).
+// --only-testing (PlaygroundPhoneTests/PlaygroundPhoneTests/testMetalShellPortrait,
+// …/testSafariLivingTypographyDefault).
 //
 // The app's launch environment does the navigating, so no taps are needed:
 // - ISO_PLAYGROUND_RENDERER: the shell's renderer (component or metal);
@@ -21,7 +22,16 @@ import XCTest
 @MainActor
 final class PlaygroundPhoneTests: XCTestCase {
     static let playground = "com.LoganShire.Playground"
-    static let site = "https://attilathefun.github.io/playground/playground/"
+    /// The live site, or another serving the same pages (an older release's
+    /// site served from a lease, say): ISO_PLAYGROUND_TEST_SITE in the test
+    /// runner's environment (the .xctestrun's EnvironmentVariables).
+    static var site: String {
+        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"] ?? "https://attilathefun.github.io/playground/playground/"
+    }
+    /// ISO_PLAYGROUND_TEST_REOPEN=1: each Safari case opens its URL a second
+    /// time in the same Safari, as a reload does (playground#117: Safari ended
+    /// the page while it built again).
+    static var reopen: Bool { ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_REOPEN"] == "1" }
     static let projects = ["Living Typography", "Floating Menu", "Counter"]
 
     private func capture(_ name: String) {
@@ -32,12 +42,48 @@ final class PlaygroundPhoneTests: XCTestCase {
     }
 
     /// Pictures `name` at each of `times`, in seconds since it began.
-    private func capture(_ name: String, at times: [Int]) {
+    private func capture(_ name: String, at times: [Int], keepingAwake app: XCUIApplication? = nil) {
         var elapsed = 0
         for time in times {
-            Thread.sleep(forTimeInterval: TimeInterval(time - elapsed))
+            wait(TimeInterval(time - elapsed), keepingAwake: app)
             elapsed = time
+            // In front for the picture, the phone unlocked if it locked.
+            if let app { front(app) }
             capture("\(name)-\(time)s")
+        }
+    }
+
+    /// `app` in front, the phone woken and unlocked first when it has locked
+    /// (an app can't come to the front then): Home wakes it, a swipe up
+    /// from the bottom edge unlocks it (the lab's phone has no passcode).
+    private func front(_ app: XCUIApplication) {
+        app.activate()
+        // Long enough for a slow activation, so Home (which would send an
+        // app in front away) is pressed only for a phone that has locked.
+        if app.wait(for: .runningForeground, timeout: 8) { return }
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        app.activate()
+        if !app.wait(for: .runningForeground, timeout: 5) {
+            XCTFail("\(app.description) couldn't be brought to the front (the phone stayed locked?)")
+        }
+    }
+
+    /// Waits `seconds`; with an `app`, touching its status bar every 8 s
+    /// (a scroll to the top, nothing more): a real touch resets the phone's
+    /// idle timer, and the lab's phone otherwise darkens and locks within
+    /// half a minute, after which SpringBoard refuses URLs.
+    private func wait(_ seconds: TimeInterval, keepingAwake app: XCUIApplication?) {
+        guard let app else { Thread.sleep(forTimeInterval: seconds); return }
+        var left = seconds
+        while left > 0 {
+            let step = min(8, left)
+            Thread.sleep(forTimeInterval: step)
+            left -= step
+            // The clock's side of the status bar: the middle is the notch.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.02)).tap()
         }
     }
 
@@ -53,7 +99,9 @@ final class PlaygroundPhoneTests: XCTestCase {
         }
         for run in runs {
             app.terminate()
-            var environment = ["ISO_PLAYGROUND_RENDERER": shell]
+            // The app keeps the screen on while in front (playground's
+            // ISO_PLAYGROUND_KEEP_AWAKE): the phone's Auto-Lock is a minute.
+            var environment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_KEEP_AWAKE": "1"]
             if let renderer = run.renderer {
                 environment["ISO_PLAYGROUND_PROJECT_RENDERER"] = renderer
                 environment["ISO_PLAYGROUND_TEMPLATE"] = run.project
@@ -82,7 +130,8 @@ final class PlaygroundPhoneTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         for shell in ["component", "metal"] {
             app.terminate()
-            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter"]
+            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter",
+                                     "ISO_PLAYGROUND_KEEP_AWAKE": "1"]
             app.launch()
             capture("portrait-shell-\(shell)-open-Counter", at: [6, 15])
             if app.state != .runningForeground {
@@ -97,27 +146,47 @@ final class PlaygroundPhoneTests: XCTestCase {
     func testSwiftUIShellLandscape() { installed(shell: "component", .landscapeLeft, named: "landscape") }
     func testMetalShellLandscape() { installed(shell: "metal", .landscapeLeft, named: "landscape") }
 
-    /// The live site in Safari, Living Typography and Floating Menu run on
+    /// The live site in Safari: Living Typography and Floating Menu run on
     /// the page's default project renderer (the DOM) and with
-    /// ?projectRenderer=webGPU (the DOM again where Safari has no WebGPU).
-    func testLiveSafari() throws {
+    /// ?projectRenderer=webGPU (the DOM again where Safari has no WebGPU),
+    /// each a test of its own with Safari started afresh, so one page's
+    /// trouble (a web content process Safari ends) can't spill into the next.
+    private func safariCase(_ project: String, webGPU: Bool) throws {
         continueAfterFailure = true
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCUIDevice.shared.orientation = .portrait
-        for project in ["Living Typography", "Floating Menu"] {
-            for (mode, renderer) in [("default", nil), ("webgpu", "webGPU")] as [(String, String?)] {
-                var url = URLComponents(string: Self.site)!
-                // The template too: a browser whose storage predates it makes
-                // the project first.
-                url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
-                                  URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
-                if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
-                XCUIDevice.shared.system.open(try XCTUnwrap(url.url))
-                XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
-                let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(mode)"
-                // The page loads its wasm, compiles the project in the browser, then runs it.
-                capture(name, at: [5, 30, 50])
-            }
+        var url = URLComponents(string: Self.site)!
+        // The template too: a browser whose storage predates it makes the
+        // project first.
+        url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
+                          URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
+        if webGPU { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: "webGPU")) }
+        // Started afresh (Nimbus refuses any outside launch while a test holds
+        // the phone; on its phone a URL opened through the system fails while
+        // SpringBoard says it is locked, where XCUIApplication's launch works),
+        // in front, then the URL opened in it.
+        safari.terminate()
+        safari.launch()
+        front(safari)
+        safari.open(try XCTUnwrap(url.url))
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
+        let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(webGPU ? "webgpu" : "default")"
+        let opened = XCTAttachment(string: url.url?.absoluteString ?? "")
+        opened.name = name + "-url"
+        opened.lifetime = .keepAlways
+        add(opened)
+        // The page loads its wasm, compiles the project in the browser, then runs it.
+        capture(name, at: [5, 15, 30, 50], keepingAwake: safari)
+        if Self.reopen {
+            front(safari)
+            safari.open(try XCTUnwrap(url.url))
+            capture(name + "-reopened", at: [5, 15, 30, 50], keepingAwake: safari)
         }
+        safari.terminate()
     }
+
+    func testSafariLivingTypographyDefault() throws { try safariCase("Living Typography", webGPU: false) }
+    func testSafariLivingTypographyWebGPU() throws { try safariCase("Living Typography", webGPU: true) }
+    func testSafariFloatingMenuDefault() throws { try safariCase("Floating Menu", webGPU: false) }
+    func testSafariFloatingMenuWebGPU() throws { try safariCase("Floating Menu", webGPU: true) }
 }
