@@ -149,6 +149,17 @@ package final class FlatTreeDecoder {
                 default: break
                 }
             }
+        case .scroll:
+            // Without a path all scrolls share the empty key. The shortest
+            // pane then clamps every other pane's offset during placement.
+            for pair in n.params {
+                switch pair.key {
+                case "scrollID": out.identityPath = pair.value
+                case "scrollDisabled": out.scrollDisabled = pair.value == "1"
+                case "indicators": out.showsIndicators = pair.value != "hidden"
+                default: break
+                }
+            }
         case .spacer:
             // Stacks assign an axis in the source tree. The encoder carries
             // it in the growth flags. Without it the spacer is flexible on
