@@ -22,7 +22,16 @@ import XCTest
 @MainActor
 final class PlaygroundPhoneTests: XCTestCase {
     static let playground = "com.LoganShire.Playground"
-    static let site = "https://attilathefun.github.io/playground/playground/"
+    /// The live site, or another serving the same pages (an older release's
+    /// site served from a lease, say): ISO_PLAYGROUND_TEST_SITE in the test
+    /// runner's environment (the .xctestrun's EnvironmentVariables).
+    static var site: String {
+        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"] ?? "https://attilathefun.github.io/playground/playground/"
+    }
+    /// ISO_PLAYGROUND_TEST_REOPEN=1: each Safari case opens its URL a second
+    /// time in the same Safari, as a reload does (playground#117: Safari ended
+    /// the page while it built again).
+    static var reopen: Bool { ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_REOPEN"] == "1" }
     static let projects = ["Living Typography", "Floating Menu", "Counter"]
 
     private func capture(_ name: String) {
@@ -162,8 +171,17 @@ final class PlaygroundPhoneTests: XCTestCase {
         safari.open(try XCTUnwrap(url.url))
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
         let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(webGPU ? "webgpu" : "default")"
+        let opened = XCTAttachment(string: url.url?.absoluteString ?? "")
+        opened.name = name + "-url"
+        opened.lifetime = .keepAlways
+        add(opened)
         // The page loads its wasm, compiles the project in the browser, then runs it.
         capture(name, at: [5, 15, 30, 50], keepingAwake: safari)
+        if Self.reopen {
+            front(safari)
+            safari.open(try XCTUnwrap(url.url))
+            capture(name + "-reopened", at: [5, 15, 30, 50], keepingAwake: safari)
+        }
         safari.terminate()
     }
 
