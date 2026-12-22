@@ -231,6 +231,7 @@ filegroup(
         "kotlin/dev/isomer/runtime/AppHostViews.kt",
         "kotlin/dev/isomer/runtime/ColorScheme.kt",
         "kotlin/dev/isomer/runtime/ComposeRenderer.kt",
+        "kotlin/dev/isomer/runtime/GuestGestureTracker.kt",
         "kotlin/dev/isomer/runtime/ContentFrame.kt",
         "kotlin/dev/isomer/runtime/TapProbe.kt",
         "kotlin/dev/isomer/runtime/FlatTree.kt",
@@ -306,6 +307,7 @@ filegroup(
             "kotlin/dev/isomer/runtime/AppHostViews.kt",
             "kotlin/dev/isomer/runtime/ColorScheme.kt",
             "kotlin/dev/isomer/runtime/ComposeRenderer.kt",
+            "kotlin/dev/isomer/runtime/GuestGestureTracker.kt",
             "kotlin/dev/isomer/runtime/ContentFrame.kt",
         "kotlin/dev/isomer/runtime/TapProbe.kt",
             "kotlin/dev/isomer/runtime/FlatTree.kt",
@@ -335,6 +337,13 @@ filegroup(
 )
 
 exports_files(["RuntimeManifest.xml"])
+
+# The guest gestures' decisions, plain Kotlin, for their JVM test.
+filegroup(
+    name = "guest_gesture_tracker_kotlin",
+    srcs = ["kotlin/dev/isomer/runtime/GuestGestureTracker.kt"],
+    visibility = ["//tests/android_gestures:__pkg__"],
+)
 
 # The timed wake's bookkeeping, for its test on Linux.
 exports_files(
