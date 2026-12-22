@@ -2,49 +2,21 @@ package dev.isomer.runtime
 
 import android.os.Handler
 import android.os.Looper
-import android.system.ErrnoException
-import android.system.Os
-import android.system.OsConstants
-import android.system.StructPollfd
-import java.io.FileDescriptor
 
-/** Runs [drain] on the main thread whenever [descriptor], an eventfd its
- *  producer signals from any thread (libdispatch's main queue), is
- *  readable. A daemon thread waits in poll(), clears the eventfd ([clear]:
- *  its counter read natively, as a host's Java Os.read may do nothing) and
- *  posts the drain to the main looper with Handler.post, coalesced
- *  (WakeCoalescer). Every Looper runs posted work; file-descriptor events
- *  (MessageQueue.addOnFileDescriptorEventListener) are a feature some hosts'
- *  loopers lack (apksim's), so Isomer doesn't rely on them. */
-class MainThreadWake(
-    private val descriptor: FileDescriptor,
-    name: String,
-    private val clear: () -> Unit,
-    drain: () -> Unit,
-) {
+/** Runs [drain] on the main thread whenever work is queued for it from any
+ *  thread (libdispatch's main queue). A daemon thread blocks in [await], a
+ *  native wait on the queue's wake handle (poll(2) on its eventfd, then
+ *  read(2) to clear it), and posts the drain to the main looper with
+ *  Handler.post, coalesced (WakeCoalescer). Every Looper runs posted work,
+ *  where file-descriptor events (MessageQueue.addOnFileDescriptorEventListener)
+ *  and Java's Os.poll/Os.read are features some hosts lack (apksim's), so
+ *  Isomer relies on neither. [await] returns false when the handle is gone,
+ *  which ends the thread. */
+class MainThreadWake(name: String, private val await: () -> Boolean, drain: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val coalescer = WakeCoalescer({ main.post(it) }, drain)
 
     init {
-        Thread(::watch, name).apply { isDaemon = true; start() }
-    }
-
-    private fun watch() {
-        val poll = arrayOf(StructPollfd().apply { fd = descriptor; events = OsConstants.POLLIN.toShort() })
-        while (true) {
-            try {
-                Os.poll(poll, -1)
-            } catch (e: ErrnoException) {
-                if (e.errno == OsConstants.EINTR) continue
-                return
-            }
-            val events = poll[0].revents.toInt()
-            if (events and (OsConstants.POLLNVAL or OsConstants.POLLERR or OsConstants.POLLHUP) != 0) return
-            // An eventfd: reading it clears the wake. Non-blocking, so when
-            // another watcher of the same queue read it first this reads
-            // nothing (EAGAIN) and the drain posted is an empty one.
-            clear()
-            coalescer.wake()
-        }
+        Thread({ while (await()) coalescer.wake() }, name).apply { isDaemon = true; start() }
     }
 }

@@ -188,16 +188,12 @@ class WasmKitRuntime(
  *  well: the eventfd is non-blocking, so whichever watcher reads second reads
  *  nothing and drains an empty queue. */
 internal object MainQueue {
-    private var watch: android.os.ParcelFileDescriptor? = null
     private var wake: MainThreadWake? = null
 
     fun watch() {
-        if (watch != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
-        val handle = WasmEngineBridge.wasmKitMainQueueHandle()
-        if (handle < 0) return
-        val descriptor = android.os.ParcelFileDescriptor.fromFd(handle)
-        watch = descriptor
-        wake = MainThreadWake(descriptor.fileDescriptor, "isomer-wasm-main-queue", WasmEngineBridge::wasmKitClearMainQueueHandle) {
+        if (wake != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+        if (WasmEngineBridge.wasmKitMainQueueHandle() < 0) return
+        wake = MainThreadWake("isomer-wasm-main-queue", WasmEngineBridge::wasmKitAwaitMainQueue) {
             WasmEngineBridge.wasmKitDrainMainQueue()
         }
     }

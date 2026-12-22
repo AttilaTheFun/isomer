@@ -153,16 +153,12 @@ object NativeBridge {
      *  thread when it fires (MainThreadWake: a thread's poll, then
      *  Handler.post), as CoreFoundation's run loop does on Linux. Set up
      *  once, from the main thread: the queue belongs to it. */
-    private var mainQueueWatch: android.os.ParcelFileDescriptor? = null
     private var mainQueueWake: MainThreadWake? = null
 
     private fun watchDispatchMainQueue() {
-        if (mainQueueWatch != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
-        val handle = SwiftUIBridge.nativeMainQueueHandle()
-        if (handle < 0) return
-        val watch = android.os.ParcelFileDescriptor.fromFd(handle)
-        mainQueueWatch = watch
-        mainQueueWake = MainThreadWake(watch.fileDescriptor, "isomer-main-queue", SwiftUIBridge::nativeClearMainQueueHandle) {
+        if (mainQueueWake != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+        if (SwiftUIBridge.nativeMainQueueHandle() < 0) return
+        mainQueueWake = MainThreadWake("isomer-main-queue", SwiftUIBridge::nativeAwaitMainQueue) {
             SwiftUIBridge.nativeDrainMainQueue()
             if (SwiftUIBridge.nativeWantsRender()) {
                 // Compose: the next vsync frame renders what the drain asked
