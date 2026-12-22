@@ -148,11 +148,14 @@ object NativeBridge {
     }
 
     /** libdispatch's main queue (`DispatchQueue.main`, the Swift SDK's own
-     *  Dispatch): nothing in an Android process drains it, so the main
-     *  looper watches its wake handle and drains it when it fires, as
-     *  CoreFoundation's run loop does on Linux. Main-thread only: the queue
-     *  belongs to the process's main thread. */
+     *  Dispatch): nothing in an Android process drains it, so its wake
+     *  handle (an eventfd) is watched and the queue drained on the main
+     *  thread when it fires (MainThreadWake: the looper's file-descriptor
+     *  events, or a watcher thread where the looper has none), as
+     *  CoreFoundation's run loop does on Linux. Set up once, from the main
+     *  thread: the queue belongs to it. */
     private var mainQueueWatch: android.os.ParcelFileDescriptor? = null
+    private var mainQueueWake: MainThreadWake? = null
 
     private fun watchDispatchMainQueue() {
         if (mainQueueWatch != null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
@@ -160,20 +163,23 @@ object NativeBridge {
         if (handle < 0) return
         val watch = android.os.ParcelFileDescriptor.fromFd(handle)
         mainQueueWatch = watch
-        val wakes = java.io.FileInputStream(watch.fileDescriptor)
-        val input = android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
-        android.os.Looper.getMainLooper().queue.addOnFileDescriptorEventListener(watch.fileDescriptor, input) { _, _ ->
-            // An eventfd: reading it clears the wake.
-            try { wakes.read(ByteArray(8)) } catch (_: java.io.IOException) {}
-            SwiftUIBridge.nativeDrainMainQueue()
-            if (SwiftUIBridge.nativeWantsRender()) {
-                // Compose: the next vsync frame renders what the drain asked
-                // for, so a burst of main-actor work renders once a frame,
-                // not once a drain. The GL path renders on its own loop.
-                if (surface == null) pumpFramesIfNeeded() else NativeBridge.render()
-            }
-            input
-        }
+        mainQueueWake = MainThreadWake(
+            name = "isomer-main-queue",
+            descriptor = watch.fileDescriptor,
+            probe = SwiftUIBridge::nativeProbeMainQueue,
+            await = SwiftUIBridge::nativeAwaitMainQueue,
+            drain = {
+                SwiftUIBridge.nativeDrainMainQueue()
+                if (SwiftUIBridge.nativeWantsRender()) {
+                    // Compose: the next vsync frame renders what the drain
+                    // asked for, so a burst of main-actor work renders once
+                    // a frame, not once a drain. The GL path renders on its
+                    // own loop.
+                    if (surface == null) pumpFramesIfNeeded() else NativeBridge.render()
+                }
+            },
+            chosen = SwiftUIBridge::nativeMainThreadWakeChosen,
+        )
     }
 
     fun nativeRender(): ByteArray = SwiftUIBridge.nativeRender()

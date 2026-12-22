@@ -41,7 +41,7 @@ function copyText(text) {
 }
 
 export async function boot({
-  canvas, wasmURL, bundle, rendererName, rendererPreferenceKey, embedded = false,
+  canvas, wasmURL, bundle, rendererName, rendererPreferenceKey, embedded = false, project,
   // Host-side swift_ffi dependency injection (docs/wasm_di.md): entries built
   // with the generated `Dependencies` builders, keyed by dictionary key. The
   // page owns every app-specific service; boot() passes the table to load()
@@ -110,7 +110,7 @@ export async function boot({
   const fontsLoading = fonts ? loadBundledFonts(fonts) : null;
   // The app's files, read from IndexedDB while the rest starts: the reactor
   // finds them from its first instruction.
-  const filesOpening = openAppFiles(appFilesKey(bundleIdentifier, bundle ? undefined : wasmURL));
+  const filesOpening = project ? null : openAppFiles(appFilesKey(bundleIdentifier, bundle ? undefined : wasmURL));
   let appFiles = null;
   // MetalRenderer: Swift draws through Isomer's Metal, whose executor
   // runs it on WebGPU; this page supplies measurement + rasterization.
@@ -122,8 +122,12 @@ export async function boot({
     // module graph (an unresolved ES module import evaluates NOTHING —
     // rendering as a silent blank page when the file isn't served).
     try {
-      const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
-      gpuHost = await createIsomerMetalHost(canvas);
+      if (project) {
+        gpuHost = project.executor;
+      } else {
+        const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
+        gpuHost = await createIsomerMetalHost(canvas);
+      }
     } catch (error) {
       if (!preference || explicitRenderer != null) throw error;
       console.warn("Saved WebGPU renderer unavailable, using DOM", error);
@@ -146,14 +150,14 @@ export async function boot({
   // The retained tree as JSON for headless smoke tests (`window.__isoLastTree`),
   // made when read: stringifying the whole tree after every patch made a
   // one-node frame walk the whole tree. Undefined until the first frame.
-  Object.defineProperty(window, "__isoLastTree", {
+  if (!project) Object.defineProperty(window, "__isoLastTree", {
     configurable: true,
     get: () => (retainedTree === null ? undefined : JSON.stringify(retainedTree)),
   });
   // How the patches so far were applied and how many nodes the DOM
   // renderer rendered for them (docs/host_updates.md): a benchmark's or a
   // test's reading.
-  Object.defineProperty(window, "__isoPatchStats", {
+  if (!project) Object.defineProperty(window, "__isoPatchStats", {
     configurable: true,
     get: () => ({ ...patchStats, nodes: reactTree ? reactTree.stats.nodes : 0, frameMs, hostMs }),
   });
@@ -174,11 +178,16 @@ export async function boot({
     if (gpuHost) return gpuHost;
     metalHostStarting ??= (async () => {
       const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
-      gpuHost = await createIsomerMetalHost(canvas);
-      gpuHost.connect(bridge);
+      const executor = await createIsomerMetalHost(canvas);
+      executor.connect(bridge);
       bridge.isoSetDisplayScale(window.devicePixelRatio || 1);
-      return gpuHost;
-    })();
+      gpuHost = executor;
+      return executor;
+    })().catch(error => {
+      // This Run can use DOM. A later Run can retry a failed device request.
+      metalHostStarting = null;
+      throw error;
+    });
     return metalHostStarting;
   }
   if (dom) {
@@ -433,7 +442,7 @@ export async function boot({
 
   let renderFrame = 0;
   function scheduleRender() {
-    if (renderFrame) return;
+    if (disposed || renderFrame) return;
     renderFrame = requestAnimationFrame(() => {
       renderFrame = 0;
       const start = performance.now();
@@ -488,9 +497,11 @@ export async function boot({
       input.autocomplete = "off";
       input.setAttribute("autocorrect", "off");
     }
-    const bounds = canvas.getBoundingClientRect();
+    // A project can move between the shell and a full-screen cover. Its
+    // editor must follow its canvas, including the cover's stacking context.
+    const bounds = project ? { left: canvas.offsetLeft, top: canvas.offsetTop } : canvas.getBoundingClientRect();
     Object.assign(input.style, {
-      position: "fixed", boxSizing: "border-box", resize: "none", zIndex: "10",
+      position: project ? "absolute" : "fixed", boxSizing: "border-box", resize: "none", zIndex: "10",
       border: "2px solid #0a84ff", borderRadius: "6px", outline: "none",
       padding: editor ? "6px 7px" : "0 7px",
       fontFamily: mono ? "ui-monospace, monospace" : "system-ui, sans-serif",
@@ -513,7 +524,7 @@ export async function boot({
       hideTextOverlay();
       bridge.isoTextEnded();
     });
-    document.body.appendChild(input);
+    (project ? canvas.parentElement : document.body).appendChild(input);
     // A programmatic focus can also start outside a pointer handler.
     requestAnimationFrame(() => {
       if (input === textOverlay && document.activeElement !== input) input.focus();
@@ -598,11 +609,12 @@ export async function boot({
     }
   }
   function disposeOverlays() {
+    cancelAnimationFrame(renderFrame);
     disposed = true;
     hideTextOverlay();
     for (const [id, entry] of hostViews) removeHostView(id, entry);
   }
-  window.__isoHostViews = hostViews; // for headless smoke tests
+  if (!project) window.__isoHostViews = hostViews; // for headless smoke tests
 
   // The Swift `WebHost` protocol, implemented as a plain object. Strings and
   // structs are real values; Swift retains this object through its foreign
@@ -632,6 +644,7 @@ export async function boot({
     scheduleRender() { scheduleRender(); },
     setColorScheme(dark) {
       darkMode = dark;
+      if (project) { colorTextOverlay(); return; }
       // Makes native form controls (<select>/<input>) and scrollbars adapt.
       document.documentElement.style.colorScheme = darkMode ? "dark" : "light";
       // The window background behind the tree: the self-drawing renderers
@@ -697,6 +710,14 @@ export async function boot({
       if (mapSurface && mapSurface.el) mapSurface.draw();
     },
   };
+
+  // The optional project module supplies a bridge on the existing device.
+  // It owns the surface and the resize observer, including teardown.
+  if (project) {
+    bridge = project.create(host);
+    connectInput();
+    return { bridge, disposeOverlays };
+  }
 
   // A `bundle` (bytes from a BundleProvider) takes precedence over `wasmURL`
   // (a plain packaged URL) — the two entry points into the same reactor.
@@ -784,38 +805,44 @@ export async function boot({
     window.addEventListener("resize", () => {
       bridge.isoResize(window.innerWidth, window.innerHeight);
     });
-    return { bridge, container: treeContainer };
+    return { bridge, container: treeContainer, ensureMetalHost };
   }
 
-  const localPoint = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    return [event.clientX - rect.left, event.clientY - rect.top];
-  };
-  canvas.addEventListener("pointerdown", (event) => {
-    // Synthetic events (tests) carry pointer ids the browser doesn't own.
-    try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
-    bridge.isoPointerEvent(0, ...localPoint(event));
-  });
-  canvas.addEventListener("pointermove", (event) => {
-    bridge.isoPointerEvent(2, ...localPoint(event));
-  });
-  canvas.addEventListener("pointerup", (event) => {
-    const previous = textOverlay;
-    bridge.isoPointerEvent(1, ...localPoint(event));
-    // Focus after the Swift call returns so blur handlers can reenter the
-    // bridge, but still inside the tap that authorizes a software keyboard.
-    if (textOverlay && textOverlay !== previous) textOverlay.focus();
-  });
-  canvas.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    bridge.isoWheelEvent(...localPoint(event), event.deltaX, event.deltaY);
-  }, { passive: false });
+  function connectInput() {
+    const localPoint = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      return [event.clientX - rect.left, event.clientY - rect.top];
+    };
+    canvas.addEventListener("pointerdown", (event) => {
+      // Synthetic events (tests) carry pointer ids the browser doesn't own.
+      try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
+      bridge.isoPointerEvent(0, ...localPoint(event));
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      bridge.isoPointerEvent(2, ...localPoint(event));
+    });
+    canvas.addEventListener("pointerup", (event) => {
+      const previous = textOverlay;
+      bridge.isoPointerEvent(1, ...localPoint(event));
+      // Focus after the Swift call returns so blur handlers can reenter the
+      // bridge, but still inside the tap that authorizes a software keyboard.
+      if (textOverlay && textOverlay !== previous) textOverlay.focus();
+    });
+    canvas.addEventListener("pointercancel", (event) => {
+      bridge.isoPointerEvent(3, ...localPoint(event));
+    });
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      bridge.isoWheelEvent(...localPoint(event), event.deltaX, event.deltaY);
+    }, { passive: false });
+  }
+  connectInput();
   window.addEventListener("resize", () => {
     resizeBacking();
     bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
   });
 
-  return { bridge, disposeOverlays };
+  return { bridge, disposeOverlays, ensureMetalHost };
 }
 
 // Incremental adoption (Level 3): mount a Isomer surface inside an

@@ -3,6 +3,7 @@ import Foundation
 
 enum DrawnSymbol: String {
     case appDashed = "app.dashed"
+    case sidebar = "sidebar.left"
     case gearshape
     case antenna = "antenna.radiowaves.left.and.right"
 
@@ -16,6 +17,7 @@ enum DrawnSymbol: String {
             // rounds to that size and stays within a point at 13 and 24.
             let side: CGFloat = scale == "small" ? 1 : scale == "large" ? 1.58 : 1.20
             factors = (side, side)
+        case .sidebar: factors = (1.32, 1.06)
         case .antenna:
             switch scale {
             case "small": factors = (1, 0.90)
@@ -38,6 +40,15 @@ struct SymbolPath {
         lineWidth = Double(2 * scale)
         let geometry: [[CGPoint]]
         switch symbol {
+        case .sidebar:
+            geometry = [
+                [CGPoint(x: -8, y: -8), CGPoint(x: 8, y: -8), CGPoint(x: 10, y: -7),
+                 CGPoint(x: 11, y: -5), CGPoint(x: 11, y: 5), CGPoint(x: 10, y: 7),
+                 CGPoint(x: 8, y: 8), CGPoint(x: -8, y: 8), CGPoint(x: -10, y: 7),
+                 CGPoint(x: -11, y: 5), CGPoint(x: -11, y: -5), CGPoint(x: -10, y: -7),
+                 CGPoint(x: -8, y: -8)],
+                [CGPoint(x: -3, y: -8), CGPoint(x: -3, y: 8)],
+            ]
         case .antenna: geometry = Self.antenna
         case .appDashed: geometry = Self.dashedSquare
         case .gearshape: geometry = Self.gear

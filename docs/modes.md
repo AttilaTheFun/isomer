@@ -169,6 +169,45 @@ interpreted:
   view (widgets, watchOS, background work).
 - **On a website**, interpreted is the page's own wasm, as today.
 
+### Drawing a Wasm project on WebGPU
+
+A page that runs a project's Wasm bundle through `runHotBundle` uses DOM
+by default. The project can use WebGPU independently of the page's own
+renderer. To offer that choice in an `isomer_web_app` site, make two
+build changes.
+
+1. Add `"@isomer//wasm/libraries/swift_ui:project_renderer"` to the app
+   library's `deps`. This links the project decoder into the site's
+   `app.wasm`, including for visitors who choose DOM.
+2. Add `"@isomer//wasm/libraries/swift_ui:runtime/project_renderer.js"` to
+   `isomer_web_app`'s `extra_pages`. The site serves this file at its root.
+
+In the page's module, keep the promise returned by the existing call to
+`boot()` as `shell`. Pass a factory only when the project opts in.
+
+```js
+import { runHotBundle } from "./hot_host.js";
+
+async function runProject(wasm, container, useWebGPU = false) {
+  const webGPUHost = async (element, sendEvent) => {
+    const { mountProject } = await import("./project_renderer.js");
+    return mountProject(await shell, element, sendEvent);
+  };
+  return runHotBundle({
+    wasm, container,
+    webGPUHost: useWebGPU ? webGPUHost : null,
+    onStatus: message => console.info(message),
+  });
+}
+```
+
+Give the container a nonzero width and height. The first WebGPU run loads
+the project module and reuses the shell's device if it has one. If
+`navigator.gpu` is absent or mounting fails, the guest runs on DOM and
+`onStatus` reports the fallback. Call `stop()` on the returned handle
+before replacing the project or removing its container. Each WebGPU run
+gets a fresh canvas and retained tree.
+
 ### Sharing an Apple UI library with a compiled feature
 
 Use `isomer_feature_library` from `@isomer//apple/compiled:defs.bzl` for each

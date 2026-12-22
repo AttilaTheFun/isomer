@@ -91,7 +91,7 @@ func _application_main(
 
 
 /// Device pixels per point, for the Metal renderer's scissor clips.
-nonisolated(unsafe) var displayScale: Double = 1
+nonisolated(unsafe) package private(set) var displayScale: Double = 1
 
 @ExportedFunction
 package func isoSetDisplayScale(scale: Double) {
