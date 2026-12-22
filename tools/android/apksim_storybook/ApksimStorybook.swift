@@ -72,6 +72,23 @@ func status(of process: Process) -> String {
     return "apksim ended (\(how) \(process.terminationStatus))"
 }
 
+/// Whether apksim's own log shows it received `command` on its control
+/// channel (`[apksim] control <time> <command>`), within `timeout`: the
+/// proof that the answers come from the apksim launched, not from another
+/// process that held the port first (an answer, or apksim still running at
+/// that moment, proves nothing: its bind can fail a moment later).
+func received(_ command: String, in path: String, timeout: TimeInterval = 5) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        if text.split(separator: "\n").contains(where: { $0.hasPrefix("[apksim] control ") && $0.hasSuffix(" " + command) }) {
+            return true
+        }
+        usleep(50_000)
+    } while Date() < deadline
+    return false
+}
+
 /// The last `count` lines of apksim's log, for a failure's message.
 func logTail(_ path: String, _ count: Int = 20) -> String {
     let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
@@ -287,15 +304,18 @@ func run() throws -> Int32 {
         do {
             let control = try Control(port: port, process: process)
             let first = try control.send("settle 30000 300")
-            // An answer from a process that has ended was someone else's.
-            guard process.isRunning else { throw Failure("the control channel answered, but \(status(of: process))") }
+            // The answer must be apksim's: its own log shows the command.
+            guard received("settle 30000 300", in: logPath) else {
+                throw Failure("port \(port) answered, but apksim's log never showed the command: another process holds the port")
+            }
             launch = (process, control, first)
             break
         } catch {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
             let tail = logTail(logPath)
-            if tail.contains("Address already in use"), attempt < 3 {
+            let taken = tail.contains("Address already in use") || "\(error)".contains("another process holds the port")
+            if taken, attempt < 3 {
                 print("apksim-storybook: port \(port) was taken; launching again")
                 try? files.removeItem(atPath: out.appendingPathComponent("apksim-attempt\(attempt).log").path)
                 try? files.moveItem(atPath: logPath, toPath: out.appendingPathComponent("apksim-attempt\(attempt).log").path)
@@ -356,6 +376,13 @@ func run() throws -> Int32 {
     }
     _ = try? control.send("quit")
     for _ in 0..<100 where process.isRunning { usleep(100_000) }
+    // A quit apksim ends with 0; ending otherwise fails the run, with its
+    // log's last lines. (Still saving its classes 10 s on is only said: the
+    // defer below ends it.)
+    let stillRunning = process.isRunning
+    let badEnding: String? = stillRunning || (process.terminationStatus == 0 && process.terminationReason == .exit)
+        ? nil
+        : "after quit, \(status(of: process)). apksim.log ends:\n\(logTail(logPath))"
     let total = Date().timeIntervalSince(start)
 
     // The summary: problems first, then changes.
@@ -386,6 +413,8 @@ func run() throws -> Int32 {
     }
     if missing > 0 { lines.append("\(missing) not reached: the run stopped at \(results.last?.story ?? "the launch").") }
     for result in problems { lines.append("- FAIL \(result.story): \(result.problem!)") }
+    if let badEnding { lines.append("- FAIL apksim: \(badEnding)") }
+    if stillRunning { lines.append("- apksim was still running 10 s after quit; ended") }
     for result in uncompared { lines.append("- FAIL \(result.story): main's pictures have none of it, so it wasn't compared") }
     if !options.requireGoldens {
         for result in noGolden { lines.append("- new \(result.story): main's pictures have none of it yet, not compared") }
@@ -400,7 +429,7 @@ func run() throws -> Int32 {
         handle.write(Data(summary.utf8))
     }
 
-    if !problems.isEmpty || missing > 0 || comparedNothing || !uncompared.isEmpty { return 1 }
+    if !problems.isEmpty || missing > 0 || comparedNothing || !uncompared.isEmpty || badEnding != nil { return 1 }
     if !changed.isEmpty && !options.allowChanges {
         print("apksim-storybook: pictures changed from main's; a pull request that means to change them is labelled android-pictures-change")
         return 1
