@@ -37,10 +37,25 @@ final class PlaygroundPhoneTests: XCTestCase {
         for time in times {
             wait(TimeInterval(time - elapsed), keepingAwake: app)
             elapsed = time
-            // In front for the picture: the lab's phone gives the screen to
-            // SpringBoard when it dims.
-            app?.activate()
+            // In front for the picture, the phone unlocked if it locked.
+            if let app { front(app) }
             capture("\(name)-\(time)s")
+        }
+    }
+
+    /// `app` in front, the phone woken and unlocked first when it has locked
+    /// (an app can't come to the front then): Home wakes it, a swipe up
+    /// from the bottom edge unlocks it (the lab's phone has no passcode).
+    private func front(_ app: XCUIApplication) {
+        app.activate()
+        if app.wait(for: .runningForeground, timeout: 3) { return }
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        app.activate()
+        if !app.wait(for: .runningForeground, timeout: 5) {
+            XCTFail("\(app.description) couldn't be brought to the front (the phone stayed locked?)")
         }
     }
 
@@ -71,7 +86,9 @@ final class PlaygroundPhoneTests: XCTestCase {
         }
         for run in runs {
             app.terminate()
-            var environment = ["ISO_PLAYGROUND_RENDERER": shell]
+            // The app keeps the screen on while in front (playground's
+            // ISO_PLAYGROUND_KEEP_AWAKE): the phone's Auto-Lock is a minute.
+            var environment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_KEEP_AWAKE": "1"]
             if let renderer = run.renderer {
                 environment["ISO_PLAYGROUND_PROJECT_RENDERER"] = renderer
                 environment["ISO_PLAYGROUND_TEMPLATE"] = run.project
@@ -100,7 +117,8 @@ final class PlaygroundPhoneTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         for shell in ["component", "metal"] {
             app.terminate()
-            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter"]
+            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter",
+                                     "ISO_PLAYGROUND_KEEP_AWAKE": "1"]
             app.launch()
             capture("portrait-shell-\(shell)-open-Counter", at: [6, 15])
             if app.state != .runningForeground {
@@ -138,8 +156,10 @@ final class PlaygroundPhoneTests: XCTestCase {
                                   URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
                 if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
                 // Launched again for each case (Nimbus refuses any outside
-                // launch while a test holds the phone), then the URL opened in it.
+                // launch while a test holds the phone), in front, then the URL
+                // opened in it.
                 safari.launch()
+                front(safari)
                 safari.open(try XCTUnwrap(url.url))
                 XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
                 let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(mode)"
