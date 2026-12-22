@@ -57,6 +57,7 @@ struct SliderRegion {
 struct DragRegion {
     let rect: CGRect
     let gesture: DragGesture
+    let finished: (() -> Void)?
 }
 
 struct TapRegion {
@@ -2110,6 +2111,8 @@ package final class Runtime {
                 releasePressFeedback()
             }
             if kind == 3 {
+                activeDrag?.gesture.onCancelledAction?()
+                activeDrag?.finished?()
                 if let path = dragScrollPath { reportScrollPhase(path, .idle) }
                 return
             }
@@ -2117,6 +2120,7 @@ package final class Runtime {
                 let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
                 drag.gesture.onEndedAction?(DragGesture.Value(
                     startLocation: dragStartPoint, location: point, velocity: velocity))
+                drag.finished?()
                 setNeedsRender()
                 return
             }
@@ -2433,7 +2437,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id))
         }
         if let gesture = node.dragGesture {
-            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture))
+            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture, finished: node.gestureFinished))
         }
         if node.hasLifecycle, let path = node.identityPath ?? node.onChangeKeys.first {
             pass.lifecycle[path] = (node.onAppear, node.disappearHandler)

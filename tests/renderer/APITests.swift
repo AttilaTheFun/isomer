@@ -963,6 +963,51 @@ func checkDecodedNestedScroll(_ mock: MockRenderer) {
     }
 }
 
+private struct UpdatingDrag: View {
+    @GestureState private var moving = false
+    let ended: () -> Void
+
+    var body: some View {
+        Text(moving ? "Moving" : "Idle").frame(width: 200, height: 200)
+            .gesture(DragGesture().updating($moving) { _, state, _ in state = true }
+                .onEnded { _ in ended() })
+    }
+}
+
+@MainActor
+func checkDragReset(_ mock: MockRenderer) {
+    for decoded in [false, true] {
+        var ends = 0
+        Runtime.shared.installRootView { UpdatingDrag(ended: { ends += 1 }) }
+        Runtime.shared.start(host: StubHost(), width: 200, height: 200)
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let drawn = Runtime()
+        let tree = decoded ? decoder.decode(bytes: encoder.encode(root: mock.lastTree!)) : mock.lastTree!
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 200, height: 200)
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func send(_ kind: Int, _ x: Double) {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: x, y: 100) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+            Runtime.shared.setNeedsRender()
+            Runtime.shared.renderFrame()
+        }
+        for end in [3, 1] {
+            send(0, 60)
+            send(2, 100)
+            expect(findTextInTree(mock.lastTree!, "Moving"), "drag updates gesture state (decoded: \(decoded))")
+            send(end, 100)
+            expect(findTextInTree(mock.lastTree!, "Idle"), "drag resets gesture state on \(end) (decoded: \(decoded))")
+            expect(ends == (end == 3 ? 0 : 1), "only a completed drag calls onEnded (decoded: \(decoded))")
+        }
+    }
+}
+
 /// A touch arrests inertia in its own pane. A pause or cancellation ends
 /// the gesture without reviving the previous motion or activating the row.
 @MainActor
@@ -1272,6 +1317,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedScrollPanes(mock)
     checkDecodedNestedScroll(mock)
     checkScrollRelease(mock)
+    checkDragReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
     checkRuntimeConnection(mock)
