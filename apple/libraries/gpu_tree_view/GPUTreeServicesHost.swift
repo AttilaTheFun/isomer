@@ -3,11 +3,13 @@ import Foundation
 #if os(macOS)
 import AppKit
 private typealias HostFont = NSFont
+private typealias HostFontDescriptor = NSFontDescriptor
 private typealias HostColor = NSColor
 private typealias HostImage = NSImage
 #else
 import UIKit
 private typealias HostFont = UIFont
+private typealias HostFontDescriptor = UIFontDescriptor
 private typealias HostColor = UIColor
 private typealias HostImage = UIImage
 #endif
@@ -23,7 +25,9 @@ final class GPUTreeServicesHost: HostBridge {
 
     var displayScale: () -> Double = { 1 }
 
-    private func font(size: Double, weight: Int) -> HostFont {
+    private func font(size: Double, weight: Int, family: String?, design: String?) -> HostFont {
+        // Font.custom supplies a font name, such as Avenir-Book.
+        if let family, let custom = HostFont(name: family, size: size) { return custom }
         let uiWeight: HostFont.Weight
         switch weight {
         case ..<350: uiWeight = .light
@@ -32,11 +36,35 @@ final class GPUTreeServicesHost: HostBridge {
         case ..<650: uiWeight = .semibold
         default: uiWeight = .bold
         }
-        return .systemFont(ofSize: size, weight: uiWeight)
+        let base = HostFont.systemFont(ofSize: size, weight: uiWeight)
+        let descriptor = base.fontDescriptor
+        let face: HostFontDescriptor?
+        switch design {
+        case "monospaced": face = descriptor.withDesign(.monospaced)
+        case "rounded": face = descriptor.withDesign(.rounded)
+        case "serif": face = descriptor.withDesign(.serif)
+        default: return base
+        }
+        guard let face else { return base }
+        #if os(macOS)
+        return HostFont(descriptor: face, size: size) ?? base
+        #else
+        return HostFont(descriptor: face, size: size)
+        #endif
     }
 
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
-        let attributes: [NSAttributedString.Key: Any] = [.font: font(size: fontSize, weight: weight)]
+        measureText(text, fontSize: fontSize, weight: weight, family: nil, design: nil, wrapWidth: wrapWidth)
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
+        measureText(text, fontSize: fontSize, weight: weight, family: family, design: nil, wrapWidth: wrapWidth)
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font(size: fontSize, weight: weight, family: family, design: design),
+        ]
         let bounds = CFSize(
             width: wrapWidth ?? Double.greatestFiniteMagnitude,
             height: Double.greatestFiniteMagnitude)
@@ -154,7 +182,8 @@ final class GPUTreeServicesHost: HostBridge {
             let wrap = json["wrap"] as? Double ?? 0
             let textColor = color(json["r"], json["g"], json["b"], json["a"])
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: font(size: size, weight: weight), .foregroundColor: textColor,
+                .font: font(size: size, weight: weight, family: json["family"] as? String, design: json["design"] as? String),
+                .foregroundColor: textColor,
             ]
             let bounds = CFSize(
                 width: wrap > 0 ? wrap + 1 : Double.greatestFiniteMagnitude,
