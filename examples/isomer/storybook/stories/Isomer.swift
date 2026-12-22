@@ -78,6 +78,9 @@ struct PlatformStory: View {
             Text("Compiled for \(compiledFor)").font(.headline)
             Text("Platform: \(Bridge.platformName)")
             Text("Renderer: \(Bridge.rendererName)")
+            if !Bridge.mainThreadWake.isEmpty {
+                Text("Main-thread wake: \(Bridge.mainThreadWake)")
+            }
             Button("Write to the log (\(logged))") {
                 logged += 1
                 Bridge.log("Hello from the Storybook, \(logged)")

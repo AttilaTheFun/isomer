@@ -8,6 +8,14 @@ package protocol PlatformBridge {
     func log(_ message: String)
     func epochMilliseconds() -> Int64
     func openURL(_ url: String)
+    /// How work queued for the main thread from another reaches it, and why,
+    /// where a host chooses at run time (Android's main-thread wake); empty
+    /// elsewhere.
+    var mainThreadWake: String { get }
+}
+
+extension PlatformBridge {
+    package var mainThreadWake: String { "" }
 }
 
 package enum PlatformBridges {

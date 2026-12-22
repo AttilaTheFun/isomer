@@ -349,7 +349,38 @@ public func wasmKitDestroy(handle: Int) {
 private func _dispatchMainQueueHandle() -> Int32
 @_extern(c, "_dispatch_main_queue_callback_4CF")
 private func _dispatchMainQueueCallback(_ message: UnsafeMutableRawPointer?)
+@_extern(c, "read")
+private func _readHandle(_ handle: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int
+@_extern(c, "poll")
+private func _pollHandles(_ handles: UnsafeMutableRawPointer?, _ count: UInt, _ timeout: Int32) -> Int32
 #endif
+
+/// C's `struct pollfd`.
+private struct _PollHandle {
+    var fd: Int32
+    var events: Int16
+    var revents: Int16
+}
+
+private func _awaitWake(_ handle: Int32) -> Bool {
+    guard handle >= 0 else { return false }
+    #if hasFeature(Extern)
+    var poll = _PollHandle(fd: handle, events: 0x1 /* POLLIN */, revents: 0)
+    var failures = 0
+    while withUnsafeMutablePointer(to: &poll, { _pollHandles($0, 1, -1) }) <= 0 {
+        // Interrupted (EINTR): again; anything else, often, ends the watch.
+        failures += 1
+        if failures > 1000 { return false }
+    }
+    // POLLERR, POLLHUP, POLLNVAL: the handle is gone.
+    if poll.revents & 0x38 != 0 { return false }
+    var counter: UInt64 = 0
+    _ = withUnsafeMutableBytes(of: &counter) { _readHandle(handle, $0.baseAddress, $0.count) }
+    return true
+    #else
+    return false
+    #endif
+}
 
 /// The main queue's wake handle, readable while work is queued (-1: none).
 @ExportedFunction(namespace: "wasm_engine")
@@ -367,4 +398,25 @@ public func wasmKitDrainMainQueue() {
     #if hasFeature(Extern)
     _dispatchMainQueueCallback(nil)
     #endif
+}
+
+/// Waits, blocking natively in poll(2), until the main queue's wake handle
+/// (an eventfd) fires, then clears it (its counter read with read(2)), so
+/// the caller can post the drain. Native, not Java's Os.poll/Os.read, which
+/// a host may not implement (apksim's). False when there is no handle, or
+/// it was closed: the watching thread ends. Off the main thread.
+@ExportedFunction(namespace: "wasm_engine")
+public func wasmKitAwaitMainQueue() -> Bool {
+    #if hasFeature(Extern)
+    return _awaitWake(_dispatchMainQueueHandle())
+    #else
+    return false
+    #endif
+}
+
+/// Queues a no-op on the main queue from another thread, which signals its
+/// wake handle: the main-thread wake's startup check (MainThreadWake.kt).
+@ExportedFunction(namespace: "wasm_engine")
+public func wasmKitProbeMainQueue() {
+    DispatchQueue.global().async { DispatchQueue.main.async {} }
 }
