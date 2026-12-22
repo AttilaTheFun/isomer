@@ -1380,7 +1380,7 @@ easy to miss:
   found for …apple_bundling_toolchain_type":
 
   ```starlark
-  bazel_dep(name = "rules_applecross", version = "0.0.3.1f03f48")
+  bazel_dep(name = "rules_applecross", version = "0.0.3.main.20261221.5417b68")
   register_toolchains("@rules_applecross//toolchain:apple_bundling_on_macos")
   # Building Apple apps on Linux too: also
   # "@rules_applecross//toolchain:apple_bundling_on_linux" (examples/MODULE.bazel).

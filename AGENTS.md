@@ -653,8 +653,8 @@ SwiftUI libraries  →  swift_map/  →  swift_gpu/  →  metal/  →  swift_ffi
   override in any root (until 0.40 the fork was 4.1.0.isomer.N, held by an
   override every consumer repeated).
 - **The Apple targets build on Linux too** (rules_applecross, 2026-10-26;
-  the project registry's 0.0.3.1f03f48, its main at 1f03f48, until it has a
-  release in the BCR): Xcode 27.0's SDKs from an SDK archive, the Swift
+  the project registry's 0.0.3.main.20261221.5417b68, its main at 5417b68,
+  until it has a release in the BCR): Xcode 27.0's SDKs from an SDK archive, the Swift
   that built them (6.4.0) for the Apple targets alone (the rest is on
   swift.org's 6.4.2), its clean-room actool, ibtool and codesign, and its
   ported tools from its main (tools/applecross/ported_tools.sha256: their codesign signs
