@@ -43,6 +43,9 @@ final class MetalKitSurface: MetalRenderSurface {
 final class MetalKitSurfaceView: MTKView {
     private let surface: MetalKitSurface
     var onDraw: (() -> Void)?
+    #if !os(macOS)
+    private var redrawPending = false
+    #endif
 
     init(surface: MetalKitSurface) {
         self.surface = surface
@@ -63,7 +66,16 @@ final class MetalKitSurfaceView: MTKView {
         #if os(macOS)
         needsDisplay = true
         #else
-        setNeedsDisplay()
+        // A draw can itself request another frame. Invalidating synchronously
+        // during UIKit's first commit can keep that transaction drawing until
+        // the launch watchdog fires. Let it commit before asking for more.
+        guard !redrawPending else { return }
+        redrawPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.redrawPending = false
+            self.setNeedsDisplay()
+        }
         #endif
     }
 

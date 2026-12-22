@@ -2,6 +2,8 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(["TreePaintRaster.swift"], visibility = ["//shared/metal_renderer/tests:__pkg__"])
+
 filegroup(
     # The tap-counter clients live in a separate Bazel module.
     name = "metal_surface",
@@ -17,6 +19,7 @@ swift_library(
         "GPUTreeServicesHost.swift",
         "GPUTreeView.swift",
         "TreeTextInput.swift",
+        "TreePaintRaster.swift",
         "//apple/libraries/gpu_tree_view:metal_surface",
         "//shared/renderers:MetalRenderer.swift",
     ],
