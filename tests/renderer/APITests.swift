@@ -477,6 +477,15 @@ func checkHostModifiers(_ mock: MockRenderer) {
     expect(slanted.map { param($0, "design") == "serif" && (param($0, "runs") ?? "").contains("i") } == true,
            ".italic() and .fontDesign on a container reach its text")
     expect(has("family", "Avenir"), "Font.custom names its typeface")
+
+    let bytes = FlatTreeEncoder().encode(root: mock.lastTree!)
+    let decoded = FlatTreeDecoder { _, _ in }.decode(bytes: bytes)
+    var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: decoded))
+    let again = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    expect(flatNodes(again) { $0.v == "Slanted" && param($0, "design") == "serif" }.count == 1,
+           "decoded text keeps its serif design")
+    expect(flatNodes(again) { $0.v == "Named" && param($0, "family") == "Avenir" }.count == 1,
+           "decoded text keeps its named family")
 }
 
 // MARK: A disabled button

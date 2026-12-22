@@ -190,6 +190,9 @@ final class _CullingHost: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
     }
@@ -211,6 +214,9 @@ final class _CullingHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color) }
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
+        if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color) }
     }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity) }
@@ -278,6 +284,9 @@ struct _FadingHost: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
     }
@@ -298,6 +307,9 @@ struct _FadingHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: fade(color))
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
+        base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: fade(color))
     }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity * alpha)
@@ -1816,7 +1828,7 @@ package final class Runtime {
         // every measure, hits included, and formatting a Double is slow
         // (more so in a reactor run by an interpreter).
         let key = _MeasureKey(
-            text: text, size: font.size, weight: font.weight.value, family: font.family,
+            text: text, size: font.size, weight: font.weight.value, family: font.family, design: font.hostDesign,
             wrapWidth: wrapWidth ?? -1)
         if let cached = measureCache[key] {
             return cached
@@ -1829,7 +1841,7 @@ package final class Runtime {
             text,
             fontSize: font.size,
             weight: font.weight.value,
-            family: font.family,
+            family: font.family, design: font.hostDesign,
             wrapWidth: wrapWidth.map { Double($0) }
         )
         measureCache[key] = size
@@ -2473,7 +2485,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 in: node.frame,
                 fontSize: node.font.size,
                 weight: node.font.weight.value,
-                color: node.color
+                family: node.font.family, design: node.font.hostDesign, color: node.color.hostColor
             )
         }
         if clipped { host.popClip() }
@@ -2840,6 +2852,7 @@ struct _MeasureKey: Hashable {
     var size: CGFloat
     var weight: Int
     var family: String?
+    var design: String?
     var wrapWidth: CGFloat
 }
 

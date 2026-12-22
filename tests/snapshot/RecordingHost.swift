@@ -9,12 +9,20 @@ final class RecordingHost: HostBridge {
     var time = 0.0
     func now() -> Double { time }
     var onText: ((String, CGRect) -> Void)?
+    var measuredFaces: Set<String> = []
+    var drawnFaces: Set<String> = []
     var onFill: ((CGRect, Double) -> Void)?
     private(set) var lines: [String] = []
 
     var output: String { lines.joined(separator: "\n") }
 
     // MARK: Deterministic metrics
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?,
+                     design: String?, wrapWidth: Double?) -> CGSize {
+        measuredFaces.insert(family ?? design ?? "system")
+        return measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
 
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         let charWidth = fontSize * 0.6
@@ -58,6 +66,12 @@ final class RecordingHost: HostBridge {
 
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
         if let stroke { strokes.append((subpaths.flatMap { $0 }, lineWidth, c(stroke), subpaths.count)) }
+    }
+
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int,
+                  family: String?, design: String?, color: HostColor) {
+        drawnFaces.insert(family ?? design ?? "system")
+        drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color)
     }
 
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {

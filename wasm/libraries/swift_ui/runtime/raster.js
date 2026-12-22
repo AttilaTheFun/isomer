@@ -3,17 +3,22 @@
 // images) via 2D canvas. NO GPU code here — Swift draws the returned RGBA
 // through Metal; this only produces pixels and metrics.
 
+import { fontFamilyCSS } from "./render_style.js";
+
 const FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 const LINE_HEIGHT = 1.3;
 
-function fontString(size, weight) {
-  return `${weight} ${size}px ${FONT_STACK}`;
+function fontString(size, weight, family, design) {
+  const stack = family || design
+    ? fontFamilyCSS({ family, design, mono: design === "monospaced" ? "1" : undefined })
+    : FONT_STACK;
+  return `${weight} ${size}px ${stack}`;
 }
 
 /// Splits text into lines: explicit newlines plus greedy word wrap.
-function layoutLines(ctx2d, text, size, weight, wrapWidth) {
-  ctx2d.font = fontString(size, weight);
+function layoutLines(ctx2d, text, size, weight, wrapWidth, family, design) {
+  ctx2d.font = fontString(size, weight, family, design);
   const lines = [];
   for (const paragraph of text.split("\n")) {
     if (wrapWidth == null || ctx2d.measureText(paragraph).width <= wrapWidth) {
@@ -181,8 +186,8 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
   }
 
   return {
-    measureText(text, fontSize, weight, wrapWidth) {
-      const layout = layoutLines(measureCtx, text, fontSize, weight, wrapWidth);
+    measureText(text, fontSize, weight, wrapWidth, family, design) {
+      const layout = layoutLines(measureCtx, text, fontSize, weight, wrapWidth, family, design);
       return { width: layout.width, height: layout.height };
     },
 
@@ -197,11 +202,11 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
       const spec = JSON.parse(specJSON);
       if (spec.kind === "text") {
         const wrap = spec.wrap > 0 ? spec.wrap : null;
-        const layout = layoutLines(measureCtx, spec.text, spec.size, spec.weight, wrap);
+        const layout = layoutLines(measureCtx, spec.text, spec.size, spec.weight, wrap, spec.family, spec.design);
         const width = Math.max(layout.width, 1);
         const height = Math.max(layout.height, 1);
         return packCanvas(width, height, (ctx) => {
-          ctx.font = fontString(spec.size, spec.weight);
+          ctx.font = fontString(spec.size, spec.weight, spec.family, spec.design);
           ctx.textBaseline = "middle";
           ctx.fillStyle = cssColor(spec.r, spec.g, spec.b, spec.a);
           layout.lines.forEach((line, index) => {

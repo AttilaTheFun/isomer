@@ -34,7 +34,7 @@ package struct ImageInfoValue {
 /// serialized tree through `renderTree`.
 @ExportedInterface
 package protocol WebHost {
-    func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double) -> TextMetrics
+    func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double, family: String, design: String) -> TextMetrics
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     // Drawing is MetalRenderer's job (it draws every pixel through Isomer's
     // WebGPU backend); the host only supplies the services below. The old
