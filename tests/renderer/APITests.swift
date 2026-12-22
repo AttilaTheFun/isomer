@@ -983,6 +983,45 @@ private struct UpdatingDrag: View {
     }
 }
 
+private struct UpdatingMagnify: View {
+    @GestureState private var pinching = false
+    let ended: () -> Void
+
+    var body: some View {
+        Text(pinching ? "Pinching" : "Still").frame(width: 200, height: 200)
+            .gesture(MagnifyGesture().updating($pinching) { _, state, _ in state = true }
+                .onEnded { _ in ended() })
+    }
+}
+
+/// A decoded host's pinch (Compose's guestGestures) ends by "ended:<m>" or,
+/// when the system takes the touch, "cancelled": both reset the gesture's
+/// state, and only the first calls onEnded.
+@MainActor
+func checkMagnifyReset(_ mock: MockRenderer) {
+    var ends = 0
+    Runtime.shared.installRootView { UpdatingMagnify(ended: { ends += 1 }) }
+    Runtime.shared.start(host: StubHost(), width: 200, height: 200)
+    let encoder = FlatTreeEncoder()
+    _ = encoder.encode(root: mock.lastTree!)
+    guard let id = encoder.handlers.keys.first(where: { $0.hasSuffix(".magnify") }) else {
+        expect(false, "a pinch registers a magnify handler")
+        return
+    }
+    @MainActor func send(_ value: String) {
+        encoder.handlers[id]?(value)
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+    }
+    for end in ["cancelled", "ended:1.5"] {
+        send("changed:1.5")
+        expect(findTextInTree(mock.lastTree!, "Pinching"), "a pinch updates gesture state before \(end)")
+        send(end)
+        expect(findTextInTree(mock.lastTree!, "Still"), "\(end) resets the pinch's gesture state")
+        expect(ends == (end == "cancelled" ? 0 : 1), "only a completed pinch calls onEnded (\(end))")
+    }
+}
+
 @MainActor
 func checkDragReset(_ mock: MockRenderer) {
     for decoded in [false, true] {
@@ -1327,6 +1366,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedNestedScroll(mock)
     checkScrollRelease(mock)
     checkDragReset(mock)
+    checkMagnifyReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
     checkRuntimeConnection(mock)

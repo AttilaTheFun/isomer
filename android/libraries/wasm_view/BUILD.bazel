@@ -48,5 +48,7 @@ filegroup(
     srcs = [
         "kotlin/dev/isomer/runtime/WasmEngine.kt",
         "kotlin/dev/isomer/runtime/WasmKitRuntime.kt",
+        # Its main queue's wake (MainQueue).
+        "//android/libraries/swift_ui:main_wake_kotlin",
     ],
 )

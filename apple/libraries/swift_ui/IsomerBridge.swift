@@ -68,6 +68,11 @@ public enum Bridge {
         #endif
     }
 
+    /// How work queued for the main thread from another thread reaches it,
+    /// where a host chooses at run time (Android); empty here, where there
+    /// is one way (the run loop).
+    public static var mainThreadWake: String { "" }
+
     public static func log(_ message: String) {
         print("[bridge] \(message)")
     }
