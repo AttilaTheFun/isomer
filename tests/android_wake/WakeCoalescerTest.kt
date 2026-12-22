@@ -96,9 +96,12 @@ private fun choosesPath() {
     fired.fired(3)
     check(fired.decide(500) == WakePathChooser.Path.LOOPER_EVENTS, "a listener that fired lost its path")
     check(fired.reason.contains("3 ms"), "the reason doesn't say when it fired: ${fired.reason}")
+    check(fired.shown.none { it.isDigit() }, "what the app shows has a timing: ${fired.shown}")
 
     val silent = WakePathChooser()
     check(silent.decide(500) == WakePathChooser.Path.WATCHER_THREAD, "a silent listener kept its path")
+    check(silent.reason.contains("500 ms"), "the reason doesn't say how long the check waited: ${silent.reason}")
+    check(silent.shown.none { it.isDigit() }, "what the app shows has a timing: ${silent.shown}")
     silent.fired(700)
     check(silent.decide(500) == WakePathChooser.Path.WATCHER_THREAD, "a fire after the check changed the path")
 

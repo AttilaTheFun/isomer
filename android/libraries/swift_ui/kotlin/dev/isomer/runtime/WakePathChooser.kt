@@ -13,7 +13,13 @@ class WakePathChooser(private val forced: String? = null) {
     private var firedAfterMs: Long? = null
     var chosen: Path? = null
         private set
+    /** The path and why, with the check's timings: for the log. */
     var reason: String = ""
+        private set
+    /** The path and why without timings, which change from launch to launch:
+     *  what the app shows (Bridge.mainThreadWake), so the Storybook's
+     *  pictures hold still. */
+    var shown: String = ""
         private set
 
     /** The looper's listener delivered a wake, [elapsedMs] after the check began. */
@@ -30,11 +36,19 @@ class WakePathChooser(private val forced: String? = null) {
             "watcher" -> Path.WATCHER_THREAD
             else -> if (fired != null) Path.LOOPER_EVENTS else Path.WATCHER_THREAD
         }
-        reason = when {
-            forced == "looper" || forced == "watcher" ->
-                "${describe(path)} (forced by isomer.mainThreadWake=$forced)"
-            fired != null -> "${describe(path)} (they delivered the check in $fired ms)"
-            else -> "${describe(path)} (the looper's file-descriptor events delivered nothing in $waitedMs ms)"
+        when {
+            forced == "looper" || forced == "watcher" -> {
+                shown = "${describe(path)} (forced by isomer.mainThreadWake=$forced)"
+                reason = shown
+            }
+            fired != null -> {
+                shown = "${describe(path)} (they delivered the check)"
+                reason = "${describe(path)} (they delivered the check in $fired ms)"
+            }
+            else -> {
+                shown = "${describe(path)} (the looper's file-descriptor events delivered nothing during the check)"
+                reason = "${describe(path)} (the looper's file-descriptor events delivered nothing in $waitedMs ms)"
+            }
         }
         chosen = path
         return path

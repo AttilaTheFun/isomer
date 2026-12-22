@@ -58,7 +58,7 @@ class MainThreadWake(
                 startWatcher()
             }
             Log.i("Isomer", "main-thread wake ($name): ${chooser.reason}")
-            chosen(chooser.reason)
+            chosen(chooser.shown)
         }, CHECK_MS)
     }
 
