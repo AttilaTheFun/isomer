@@ -38,6 +38,15 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   - the release compares with its own commit's. It fails, and says why,
     when they're missing: main's apksim step failed or the entry expired
     (`fail-on-cache-miss`, `--require-goldens`).
+- **When a release fails for want of main's pictures:** re-run main's job
+  for the release's commit (the `main` job of its push run, in the
+  Actions tab, or `gh run rerun <run id> --job <job id>`). It saves
+  `apksim-main-<commit>` again, and the release can then be dispatched
+  again. If main's apksim step itself failed there, fix that first: a
+  release of that commit can't pass until main has pictures of it. Expect
+  this after a week without a release of main's latest commit, since
+  GitHub drops unused entries after 7 days, and sooner when isomer's other
+  caches crowd the 10 GB.
 - **Cache size:** one commit's set is about 15 MB (104 pictures of about
   150 KB each, already compressed). GitHub drops an entry after 7 days
   unused, and the oldest entries once the repository's caches pass 10 GB,
@@ -54,19 +63,20 @@ bazel run @isomer//tools/android/apksim_storybook -- \
 
 ## What stays on Waydroid
 
+Work that wakes the main thread from another thread runs on apksim too:
+its looper never fires the file-descriptor events Isomer's main-queue
+eventfd uses, so the startup check (#652) hands that wake to a watcher
+thread there. `.task`, `state.task` and the wasm page app settle on apksim
+as on a phone.
+
 apksim is not a whole Android system. These run on a real Android
 (Waydroid in the release job: `tools/ci/hosted_android_test.sh`,
 `hosted_headful_test.sh`, the proof):
 
 - **Web views:** apksim has no browser engine, so a page stays blank. The
   web-view Storybook (`webview.apk`) and `isomer.webview` are affected.
-- **Work that wakes the main thread from another thread.** Isomer's eventfd
-  watched by `MessageQueue.addOnFileDescriptorEventListener` never fires on
-  apksim (`nativeSetFileDescriptorEvents` is not implemented). This covers:
-  - `.task`, and so `state.task`;
-  - the wasm page app;
-  - the headful driver.
-  On apksim those stories show their first state.
+- **The headful driver,** which drives the app from outside, as the
+  proof's and the headful tests' runs do.
 - **GL surfaces:** a `GLSurfaceView` draws nothing on apksim. The GPU
   renderer and SwiftMap's map surface are affected.
 - **The release's Android proof,** with the system bars as a phone draws
