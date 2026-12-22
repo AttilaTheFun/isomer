@@ -60,6 +60,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
@@ -4655,27 +4657,26 @@ private fun Modifier.guestLongPress(events: IsoEvents, id: String, minSeconds: D
 private fun Modifier.guestGestures(events: IsoEvents, dragID: String, magnifyID: String): Modifier = pointerInputOverChildren(dragID + "|" + magnifyID) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
-        var zoom = 1f
-        var pan = androidx.compose.ui.geometry.Offset.Zero
-        var active = false
-        do {
-            val event = awaitPointerEvent()
-            zoom *= event.calculateZoom()
-            pan += event.calculatePan()
-            if (!active) {
-                val pinching = magnifyID.isNotEmpty() && kotlin.math.abs(zoom - 1f) > 0.02f
-                val dragging = dragID.isNotEmpty() && pan.getDistance() > viewConfiguration.touchSlop
-                active = pinching || dragging
+        val tracker = GuestGestureTracker(dragID, magnifyID, viewConfiguration.touchSlop, density) { id, value ->
+            events.send(id, value)
+        }
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                // Taken away: Compose's cancellation (a synthetic release,
+                // already consumed) or another handler consuming a move or
+                // a release first (GuestGestureTracker).
+                val takenAway = event.changes.any {
+                    it.isConsumed && (it.changedToUpIgnoreConsumed() || it.positionChangedIgnoreConsumed())
+                }
+                val zoom = if (takenAway) 1f else event.calculateZoom()
+                val pan = if (takenAway) androidx.compose.ui.geometry.Offset.Zero else event.calculatePan()
+                val goesOn = tracker.event(zoom, pan.x, pan.y, event.changes.any { it.pressed }, takenAway)
+                if (tracker.active && !takenAway) event.changes.forEach { it.consume() }
+                if (!goesOn) break
             }
-            if (active) {
-                if (magnifyID.isNotEmpty()) events.send(magnifyID, "changed:$zoom")
-                if (dragID.isNotEmpty()) events.send(dragID, "changed:${pan.x / density},${pan.y / density}")
-                event.changes.forEach { it.consume() }
-            }
-        } while (event.changes.any { it.pressed })
-        if (active) {
-            if (magnifyID.isNotEmpty()) events.send(magnifyID, "ended:$zoom")
-            if (dragID.isNotEmpty()) events.send(dragID, "ended:${pan.x / density},${pan.y / density}")
+        } finally {
+            tracker.lost()
         }
     }
 }

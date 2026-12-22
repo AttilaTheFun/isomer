@@ -58,8 +58,12 @@ class IsomerView(context: Context) : FrameLayout(context) {
         surface.setOnTouchListener { _, event ->
             val kind = when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> 0
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1
+                MotionEvent.ACTION_UP -> 1
                 MotionEvent.ACTION_MOVE -> 2
+                // The system took the touch (a parent intercepting it, the
+                // window losing focus): the runtime ends the gesture without
+                // a tap or a fling (Runtime.pointerEvent's kind 3).
+                MotionEvent.ACTION_CANCEL -> 3
                 else -> -1
             }
             if (kind >= 0) {

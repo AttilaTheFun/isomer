@@ -1,0 +1,13 @@
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_test")
+
+# GuestGestureTracker (android/libraries/swift_ui), what Compose's guest
+# gestures send, on the JVM: a release, a synthetic consumed release
+# (Compose's cancellation), a cancelled coroutine, a cancel before the slop.
+kt_jvm_test(
+    name = "guest_gesture_test",
+    srcs = [
+        "GuestGestureTrackerTest.kt",
+        "//android/libraries/swift_ui:guest_gesture_tracker_kotlin",
+    ],
+    main_class = "dev.isomer.runtime.GuestGestureTrackerTestKt",
+)

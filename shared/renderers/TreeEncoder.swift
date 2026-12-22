@@ -1935,12 +1935,18 @@ package final class FlatTreeEncoder {
             out.params = (out.params ?? []) + [("dragMin", formatNumber(Double(gesture.minimumDistance)))]
         }
         // A pinch: the host reports the magnification since it began
-        // ("changed:<m>" as it moves, "ended:<m>" when the fingers lift).
+        // ("changed:<m>" as it moves, "ended:<m>" when the fingers lift,
+        // "cancelled" when the system took the touch: no onEnded, but the
+        // gesture's state resets, as SwiftUI's does).
         if node.magnifyChanged != nil || node.magnifyEnded != nil {
             let id = "\(handle()).magnify"
             let changed = node.magnifyChanged
             let ended = node.magnifyEnded
             register(id, { value in
+                if value == "cancelled" {
+                    finished?()
+                    return
+                }
                 let parts = value.split(separator: ":", maxSplits: 1)
                 guard parts.count == 2, let m = Double(parts[1]) else { return }
                 if parts[0] == "changed" { changed?(CGFloat(m)) } else if parts[0] == "ended" { ended?(CGFloat(m)); finished?() }

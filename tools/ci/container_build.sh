@@ -603,6 +603,7 @@ if has linux; then
     run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/host_view_kinds:host_view_kinds_test \
         //tests/feature_import:feature_import_test //tests/hub:hub_test //tests/portable_macros:portable_macros_test //swift_ui_macros:tests \
         //tests/android_timed_wake:timed_wake_test //tests/android_wake:wake_coalescer_test \
+        //tests/android_gestures:guest_gesture_test \
         //foundation/tests:foundation_test //foundation/tests:internationalization_test \
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
