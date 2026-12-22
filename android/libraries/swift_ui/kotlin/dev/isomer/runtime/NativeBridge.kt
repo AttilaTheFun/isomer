@@ -106,7 +106,7 @@ object NativeBridge {
 
         override fun scheduleMainJobsAfter(milliseconds: Int) {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                { runMainJobs() },
+                { runMainJobs(timed = true) },
                 milliseconds.toLong(),
             )
         }
@@ -242,16 +242,19 @@ object NativeBridge {
      * state: most jobs (a socket read, a sleep ending) change nothing on
      * screen, and a render per job kept a long transcript's main thread
      * busy without pause. */
-    private fun runMainJobs() {
+    /** [timed]: the timed wake (scheduleMainJobsAfter) came, which
+     *  nativeRunTimedMainJobs notes before it runs them. */
+    private fun runMainJobs(timed: Boolean = false) {
+        val run = { if (timed) SwiftUIBridge.nativeRunTimedMainJobs() else SwiftUIBridge.nativeRunMainJobs() }
         val view = surface
         if (view != null) {
             view.queueEvent {
-                SwiftUIBridge.nativeRunMainJobs()
+                run()
                 if (SwiftUIBridge.nativeWantsRender()) view.requestRender()
             }
         } else {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                SwiftUIBridge.nativeRunMainJobs()
+                run()
                 if (SwiftUIBridge.nativeWantsRender()) {
                     NativeBridge.render()
                     pumpFramesIfNeeded()
