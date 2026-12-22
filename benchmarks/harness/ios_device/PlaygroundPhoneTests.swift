@@ -1,0 +1,123 @@
+// The Playground on a real iPhone, pictured (project.yml): the installed
+// app's shell and its templates under each renderer, upright and on its
+// side, and the live site in Mobile Safari, each picture kept in the run's
+// .xcresult. Nimbus runs them on its lab iPhone; pick some with
+// --only-testing (PlaygroundPhoneTests/PlaygroundPhoneTests/testMetalShellPortrait).
+//
+// The app's launch environment does the navigating, so no taps are needed:
+// - ISO_PLAYGROUND_RENDERER: the shell's renderer (component or metal);
+// - ISO_PLAYGROUND_PROJECT_RENDERER: a run's (component or metal);
+// - ISO_PLAYGROUND_TEMPLATE: the project to open, made from that template
+//   when the install has none (one installed before it shipped);
+// - ISO_PLAYGROUND_RUN_PROJECT: build and run that project at launch.
+//
+// A run builds on the phone first, so each is pictured at fixed times
+// after launch rather than on some text appearing: under MetalRenderer the
+// text may reach no accessibility element, and a launch that hangs (as the
+// Metal shell's did in 0.58.1) is what the pictures are for.
+
+import XCTest
+
+@MainActor
+final class PlaygroundPhoneTests: XCTestCase {
+    static let playground = "com.LoganShire.Playground"
+    static let site = "https://attilathefun.github.io/playground/playground/"
+    static let projects = ["Living Typography", "Floating Menu", "Counter"]
+
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Pictures `name` at each of `times`, in seconds since it began.
+    private func capture(_ name: String, at times: [Int]) {
+        var elapsed = 0
+        for time in times {
+            Thread.sleep(forTimeInterval: TimeInterval(time - elapsed))
+            elapsed = time
+            capture("\(name)-\(time)s")
+        }
+    }
+
+    /// The shell alone, then each project run under each project renderer,
+    /// all under the `shell` renderer, held `orientation`.
+    private func installed(shell: String, _ orientation: UIDeviceOrientation, named side: String) {
+        continueAfterFailure = true
+        let app = XCUIApplication(bundleIdentifier: Self.playground)
+        XCUIDevice.shared.orientation = orientation
+        var runs: [(project: String, renderer: String?)] = [("", nil)]
+        for project in Self.projects {
+            for renderer in ["component", "metal"] { runs.append((project, renderer)) }
+        }
+        for run in runs {
+            app.terminate()
+            var environment = ["ISO_PLAYGROUND_RENDERER": shell]
+            if let renderer = run.renderer {
+                environment["ISO_PLAYGROUND_PROJECT_RENDERER"] = renderer
+                environment["ISO_PLAYGROUND_TEMPLATE"] = run.project
+                environment["ISO_PLAYGROUND_RUN_PROJECT"] = run.project
+            }
+            app.launchEnvironment = environment
+            app.launch()
+            let name = run.project.isEmpty
+                ? "\(side)-shell-\(shell)"
+                : "\(side)-shell-\(shell)-\(run.project.replacingOccurrences(of: " ", with: "-"))-\(run.renderer!)"
+            capture(name, at: run.project.isEmpty ? [4] : [8, 20])
+            // A launch that hung or crashed is said, and the next one goes on.
+            if app.state != .runningForeground {
+                XCTFail("\(name): the Playground isn't running (\(app.state.rawValue))")
+            }
+        }
+        app.terminate()
+    }
+
+    /// A control: Counter opened, not run (ISO_PLAYGROUND_OPEN_PROJECT), under
+    /// each shell renderer. In 0.58.1 the Metal shell hung presenting a
+    /// project at launch with no build at all.
+    func testOpenOnlyCounter() {
+        continueAfterFailure = true
+        let app = XCUIApplication(bundleIdentifier: Self.playground)
+        XCUIDevice.shared.orientation = .portrait
+        for shell in ["component", "metal"] {
+            app.terminate()
+            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter"]
+            app.launch()
+            capture("portrait-shell-\(shell)-open-Counter", at: [6, 15])
+            if app.state != .runningForeground {
+                XCTFail("open-only Counter under the \(shell) shell: the Playground isn't running (\(app.state.rawValue))")
+            }
+        }
+        app.terminate()
+    }
+
+    func testSwiftUIShellPortrait() { installed(shell: "component", .portrait, named: "portrait") }
+    func testMetalShellPortrait() { installed(shell: "metal", .portrait, named: "portrait") }
+    func testSwiftUIShellLandscape() { installed(shell: "component", .landscapeLeft, named: "landscape") }
+    func testMetalShellLandscape() { installed(shell: "metal", .landscapeLeft, named: "landscape") }
+
+    /// The live site in Safari, Living Typography and Floating Menu run on
+    /// the page's default project renderer (the DOM) and with
+    /// ?projectRenderer=webGPU (the DOM again where Safari has no WebGPU).
+    func testLiveSafari() throws {
+        continueAfterFailure = true
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCUIDevice.shared.orientation = .portrait
+        for project in ["Living Typography", "Floating Menu"] {
+            for (mode, renderer) in [("default", nil), ("webgpu", "webGPU")] as [(String, String?)] {
+                var url = URLComponents(string: Self.site)!
+                // The template too: a browser whose storage predates it makes
+                // the project first.
+                url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
+                                  URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
+                if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
+                XCUIDevice.shared.system.open(try XCTUnwrap(url.url))
+                XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
+                let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(mode)"
+                // The page loads its wasm, compiles the project in the browser, then runs it.
+                capture(name, at: [5, 30, 50])
+            }
+        }
+    }
+}

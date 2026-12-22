@@ -320,11 +320,16 @@ jobs:
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
-      - name: The benchmark's iPhone builds, unsigned, in a macOS VM
+      # With the lab iPhone's picture tests (benchmarks/harness/ios_device:
+      # the Playground's shell, templates and live site), whose runner is
+      # signed below with the benchmark's apps.
+      - name: The benchmark's iPhone builds and the picture tests, unsigned, in a macOS VM
         uses: ./.github/actions/mac_vm
         with:
           out: benchmarks/.ci/ios-unsigned
-          run: cd benchmarks && bazel run //tools/bench -- --platform ios --ios-unsigned-out "$PWD/.ci/ios-unsigned"
+          run: >-
+            cd benchmarks && bazel run //tools/bench -- --platform ios --ios-unsigned-out "$PWD/.ci/ios-unsigned"
+            && bazel run //tools/bench -- --device-tests-unsigned-out "$PWD/.ci/ios-unsigned"
       - name: The signing tools
         working-directory: examples
         run: |
@@ -360,10 +365,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/signed"
           "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" --ipa-kind development \
             --builds "$RUNNER_TEMP/signed/builds.json" --out "$RUNNER_TEMP/signed" benchmarks/.ci/ios-unsigned/*.ipa
-          cp -R benchmarks/.ci/ios-unsigned/tests-products "$RUNNER_TEMP/signed/"
+          cp -R benchmarks/.ci/ios-unsigned/tests-products benchmarks/.ci/ios-unsigned/device-tests-products "$RUNNER_TEMP/signed/"
       - name: The signing keys, removed
         if: always()
         run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
+      # The picture tests zipped with their signed runner and .xctestrun, as
+      # nimbus__xctest takes them (the artifact's playground-phone-tests.zip).
+      - name: The lab iPhone's picture tests, zipped
+        working-directory: benchmarks
+        run: bazel run //tools/bench -- --ios-signed "$RUNNER_TEMP/signed" --device-tests-zip "$RUNNER_TEMP/signed/playground-phone-tests.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: bench-ios-signed

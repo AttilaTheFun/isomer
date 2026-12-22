@@ -7,6 +7,8 @@
 //                                                # one against another, interleaved (isomer,isomer: the noise floor;
 //                                                # the iPhone's with --ios-signed, then --ios-results)
 //   bazel run //tools/bench -- --report     # the README's table from results/
+//   bazel run //tools/bench -- --device-tests-unsigned-out <dir>               # (a Mac) the lab iPhone's picture tests, for CI to sign
+//   bazel run //tools/bench -- --ios-signed <dir> --device-tests-zip <zip>      # them zipped for nimbus__xctest (DeviceTests.swift)
 
 import ArgumentParser
 import Foundation
@@ -31,6 +33,8 @@ struct BenchCommand: ParsableCommand {
     @Option(help: "Cold starts a run.") var startups: Int = 10
     @Option(help: "Two frameworks, A,B (the same twice for A/A): measured against each other in alternating rounds, and B − A reported with its confidence interval.") var compare: String?
     @Option(help: "--compare's rounds (each A then B); each round's run has --runs interactions of each kind.") var rounds: Int = 4
+    @Option(help: "Build the lab iPhone's picture tests (harness/ios_device) unsigned into this folder, for bench-sign to sign with the benchmark's apps (on a Mac), and stop.") var deviceTestsUnsignedOut: String?
+    @Option(help: "With --ios-signed: zip its device-tests-products with the signed runner into this file, for nimbus__xctest, and stop.") var deviceTestsZip: String?
     @Flag(help: "Only build and measure the apps' sizes.") var sizeOnly = false
     @Flag(help: "Only write the README's table from results/.") var report = false
 
@@ -39,6 +43,14 @@ struct BenchCommand: ParsableCommand {
         let root = ProcessInfo.processInfo.environment["BUILD_WORKSPACE_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
         if report {
             try Report(root: root).write()
+            return
+        }
+        if let out = deviceTestsUnsignedOut {
+            try DeviceTests.unsigned(root: root, out: absolute(out, root))
+            return
+        }
+        if let zip = deviceTestsZip {
+            try DeviceTests.zip(signed: absolute(try signedFolder(), root), out: absolute(zip, root))
             return
         }
         guard let platform = Platform(rawValue: platform) else { throw ValidationError("--platform: android or ios") }
@@ -227,6 +239,11 @@ struct BenchCommand: ParsableCommand {
             kept.append(comparison)
             results.comparisons = kept
         }
+    }
+
+    /// `path` against the workspace when relative (bazel run starts elsewhere).
+    private func absolute(_ path: String, _ root: String) -> String {
+        path.hasPrefix("/") ? path : "\(root)/\(path)"
     }
 
     private func signedFolder() throws -> String {
