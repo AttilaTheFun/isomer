@@ -94,7 +94,7 @@ struct IOSBench {
     /// Every .dSYM under `folder`, removed: debug symbols are no part of an
     /// app to install, and `sign apple` can't sign their DWARF files (an
     /// rcodesign "__LINKEDIT isn't final Mach-O segment").
-    private static func removeDebugSymbols(in folder: String) throws {
+    static func removeDebugSymbols(in folder: String) throws {
         guard let walk = FileManager.default.enumerator(atPath: folder) else { return }
         var found: [String] = []
         while let relative = walk.nextObject() as? String {
@@ -107,7 +107,7 @@ struct IOSBench {
     }
 
     /// The runner app among the products (Debug-iphoneos/*-Runner.app).
-    private static func runnerApp(in products: String) throws -> String {
+    static func runnerApp(in products: String) throws -> String {
         let folders = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix("-iphoneos") }
         for folder in folders {
             if let app = try FileManager.default.contentsOfDirectory(atPath: "\(products)/\(folder)").first(where: { $0.hasSuffix("-Runner.app") }) {
@@ -170,7 +170,7 @@ struct IOSBench {
     /// the phone's (/usr/lib/libRPAC.dylib, by a path no zip holds) into the
     /// tests' runner, no part of what's measured, and Nimbus runs only what
     /// the zip itself holds.
-    private static func setEnvironment(_ variables: [String: String], in path: String) throws {
+    static func setEnvironment(_ variables: [String: String], in path: String) throws {
         let url = URL(fileURLWithPath: path)
         var format = PropertyListSerialization.PropertyListFormat.xml
         guard var plist = try PropertyListSerialization.propertyList(
