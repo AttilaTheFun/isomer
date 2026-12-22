@@ -32,12 +32,27 @@ final class PlaygroundPhoneTests: XCTestCase {
     }
 
     /// Pictures `name` at each of `times`, in seconds since it began.
-    private func capture(_ name: String, at times: [Int]) {
+    private func capture(_ name: String, at times: [Int], keepingAwake app: XCUIApplication? = nil) {
         var elapsed = 0
         for time in times {
-            Thread.sleep(forTimeInterval: TimeInterval(time - elapsed))
+            wait(TimeInterval(time - elapsed), keepingAwake: app)
             elapsed = time
             capture("\(name)-\(time)s")
+        }
+    }
+
+    /// Waits `seconds`; with an `app`, touching its status bar every 8 s
+    /// (a scroll to the top, nothing more): a real touch resets the phone's
+    /// idle timer, and the lab's phone otherwise darkens and locks within
+    /// half a minute, after which SpringBoard refuses URLs.
+    private func wait(_ seconds: TimeInterval, keepingAwake app: XCUIApplication?) {
+        guard let app else { Thread.sleep(forTimeInterval: seconds); return }
+        var left = seconds
+        while left > 0 {
+            let step = min(8, left)
+            Thread.sleep(forTimeInterval: step)
+            left -= step
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).tap()
         }
     }
 
@@ -106,7 +121,9 @@ final class PlaygroundPhoneTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         // Launched first: on the lab's phone a URL opened through the system
         // fails while SpringBoard says it is locked, where launching an app
-        // through XCUIApplication works and brings it up.
+        // through XCUIApplication works and brings it up. Each case brings it
+        // forward again and opens its URL in Safari itself, and the waits
+        // keep the phone awake (wait(_:keepingAwake:)).
         safari.launch()
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
         for project in ["Living Typography", "Floating Menu"] {
@@ -117,11 +134,12 @@ final class PlaygroundPhoneTests: XCTestCase {
                 url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
                                   URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
                 if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
-                XCUIDevice.shared.system.open(try XCTUnwrap(url.url))
+                safari.activate()
+                safari.open(try XCTUnwrap(url.url))
                 XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
                 let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(mode)"
                 // The page loads its wasm, compiles the project in the browser, then runs it.
-                capture(name, at: [5, 30, 50])
+                capture(name, at: [5, 30, 50], keepingAwake: safari)
             }
         }
     }
