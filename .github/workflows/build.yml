@@ -30,6 +30,12 @@
 #   the draft's isomer-site.tar.gz, to GitHub Pages
 #   (https://attilathefun.github.io/isomer/).
 #
+# The Android Storybook's stories run on apksim (tools/android/apksim_storybook,
+# CI's image's /opt/apksim): headless, no emulator, its pictures compared
+# with main's (main's job keeps them in the Actions cache by commit), in pr,
+# main and release. What apksim can't run (a web view's page, the headful
+# driver, GL) stays on Waydroid in release, with the wasm page's test.
+#
 # Windows is built on Linux on Nimbus' runners (its Microsoft archives served
 # by Nimbus' downloader) and its Storybook run under Wine, in pr, main and
 # release. GitHub's runners keep, for now, the SDK smoke test's APKs at
@@ -128,6 +134,32 @@ jobs:
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh pr
+      # The Android Storybook on apksim, against the pictures main's job made
+      # of this pull request's base (or the latest it made). A pull request
+      # that means to change them is labelled android-pictures-change.
+      - uses: actions/cache/restore@v4
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        with:
+          path: .ci/apksim-main
+          key: apksim-main-${{ github.event.pull_request.base.sha }}
+          restore-keys: apksim-main-
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        working-directory: examples
+        run: >-
+          bazel run @isomer//tools/android/apksim_storybook --
+          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
+          --storybook isomer/storybook
+          --out ../.ci/apksim --goldens ../.ci/apksim-main
+          --base ${{ github.event.pull_request.base.sha }}
+          ${{ contains(github.event.pull_request.labels.*.name, 'android-pictures-change') && '--allow-changes' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        with:
+          name: apksim
+          path: .ci/apksim
+          retention-days: 1
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -189,6 +221,22 @@ jobs:
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh all
+      # main's Android pictures on apksim, kept by commit for the pull
+      # requests after it and the release of it.
+      - name: The Android Storybook on apksim, main's pictures
+        id: apksim
+        if: ${{ !cancelled() }}
+        working-directory: examples
+        run: >-
+          bazel run @isomer//tools/android/apksim_storybook --
+          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
+          --storybook isomer/storybook
+          --out ../.ci/apksim-main --commit ${{ github.sha }}
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.apksim.outcome == 'success' }}
+        with:
+          path: .ci/apksim-main
+          key: apksim-main-${{ github.sha }}
       # Last, with Bazel 8.5.0 in an output base of its own: in the same one
       # as Bazel 9's builds above, its Swift module cache clashes with theirs
       # ("module '_Builtin_stddef' is defined in both").
@@ -427,11 +475,29 @@ jobs:
         run: tools/ci/container_build.sh
       # Android 13 under Waydroid in this job (tools/ci/hosted_android_emulator.sh
       # boots it with the image's android-start), right after the build that
-      # made its apps: container_build.sh empties .ci/platforms each time it
-      # runs, so the Apple build below would take them away.
-      - name: The Android Storybook's tests, on Android 13
+      # made its apps. Each container_build.sh run clears only the platforms it
+      # builds (#657), so the Apple and Windows builds below keep them.
+      - name: The web view and the wasm page, on Android 13
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
+      # The Storybook's stories on apksim, against main's pictures of this
+      # very commit: any difference is the release's (or apksim's). With none
+      # (main's apksim step failed, or the cache entry is gone) the release
+      # fails, and says so: it never passes having compared nothing.
+      - uses: actions/cache/restore@v4
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        with:
+          path: .ci/apksim-main
+          key: apksim-main-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        working-directory: examples
+        run: >-
+          bazel run @isomer//tools/android/apksim_storybook --
+          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
+          --storybook isomer/storybook
+          --out ../.ci/apksim --goldens ../.ci/apksim-main --require-goldens
       - name: The Storybook's tests, headful on Android 13
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         run: tools/ci/hosted_headful_test.sh android .ci/platforms/headful/storybook-arm64-v8a.apk .ci/platform-tests/android/headful
