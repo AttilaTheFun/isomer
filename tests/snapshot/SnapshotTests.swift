@@ -42,6 +42,72 @@ private final class RetainedChromeRenderer: TreeRenderer {
 @main
 struct SnapshotRunner {
     @MainActor
+    static func checkSidebarToggle() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var frames: [String: CGRect] = [:]
+            host.onText = { frames[$0] = $1 }
+            Renderer.bind(SheetRenderer())
+            var lifecycle: [String] = []
+            var visibility = NavigationSplitViewVisibility.all
+            runtime.installRootView {
+                NavigationSplitView(columnVisibility: Binding(get: { visibility }, set: { visibility = $0 })) {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            Text("First")
+                            Color.clear.frame(height: 900)
+                            Text("Last")
+                        }
+                    }
+                    .onAppear { lifecycle.append("appear") }
+                    .onDisappear { lifecycle.append("disappear") }
+                } detail: {
+                    NavigationStack { Text("Detail") }
+                }
+            }
+            runtime.start(host: host, width: 1000, height: 600)
+            @MainActor func toggle() -> Bool {
+                guard let button = host.strokes.last,
+                      let left = button.points.map({ $0.x }).min(), let right = button.points.map({ $0.x }).max(),
+                      let top = button.points.map({ $0.y }).min(), let bottom = button.points.map({ $0.y }).max()
+                else { return false }
+                let count = host.strokes.count
+                frames.removeAll()
+                for kind in [0, 1] {
+                    runtime.pointerEvent(kind: kind, x: Double(left + right) / 2, y: Double(top + bottom) / 2)
+                }
+                runtime.renderFrame()
+                return host.strokes.count == count + 1
+            }
+            runtime.wheelEvent(x: 100, y: 150, deltaX: 0, deltaY: 1200)
+            frames.removeAll()
+            runtime.renderFrame()
+            guard let last = frames["Last"], let detail = frames["Detail"], toggle(),
+                  visibility == .detailOnly, frames["Last"] == nil,
+                  let expanded = frames["Detail"], expanded.midX < detail.midX,
+                  toggle(), visibility == .all, lifecycle == ["appear", "disappear", "appear"],
+                  frames["Last"] == last, frames["Detail"] == detail else {
+                failures += 1
+                print("FAIL sidebar collapse, detail expansion or scroll restoration: \(visibility), \(lifecycle), \(frames)")
+                return
+            }
+            let count = host.strokes.count
+            runtime.installRootView {
+                NavigationSplitView {
+                    Text("Pinned").toolbar(removing: .sidebarToggle)
+                } detail: { Text("Detail") }
+            }
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+            if host.strokes.count != count || frames["Pinned"] == nil {
+                failures += 1
+                print("FAIL toolbar removal did not suppress the sidebar toggle")
+            }
+        }
+    }
+
+    @MainActor
     static func checkSheetTaps() {
         let runtime = Runtime()
         Runtime.run(in: runtime) {
@@ -162,6 +228,7 @@ struct SnapshotRunner {
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
         checkEditorLayout()
+        checkSidebarToggle()
         checkSheetTaps()
 
         if failures > 0 {

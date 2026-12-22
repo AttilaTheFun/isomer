@@ -1104,6 +1104,7 @@ package struct BuildContext {
     /// Nearest enclosing navigation stack (for NavigationLink / titles).
     var navigation: NavigationState?
     var navigationLevel = 0
+    var sidebarToggle: (show: Bool, action: () -> Void)?
     /// Nearest enclosing TabView's bar (for `.toolbarVisibility(_:for: .tabBar)`).
     var tabBar: TabBarState?
 
