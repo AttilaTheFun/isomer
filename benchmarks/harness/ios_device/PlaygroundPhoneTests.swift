@@ -37,6 +37,9 @@ final class PlaygroundPhoneTests: XCTestCase {
         for time in times {
             wait(TimeInterval(time - elapsed), keepingAwake: app)
             elapsed = time
+            // In front for the picture: the lab's phone gives the screen to
+            // SpringBoard when it dims.
+            app?.activate()
             capture("\(name)-\(time)s")
         }
     }
@@ -134,12 +137,14 @@ final class PlaygroundPhoneTests: XCTestCase {
                 url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
                                   URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
                 if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
-                safari.activate()
+                // Launched again for each case (Nimbus refuses any outside
+                // launch while a test holds the phone), then the URL opened in it.
+                safari.launch()
                 safari.open(try XCTUnwrap(url.url))
                 XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
                 let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(mode)"
                 // The page loads its wasm, compiles the project in the browser, then runs it.
-                capture(name, at: [5, 30, 50], keepingAwake: safari)
+                capture(name, at: [5, 15, 30, 50], keepingAwake: safari)
             }
         }
     }
