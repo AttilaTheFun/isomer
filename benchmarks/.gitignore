@@ -7,5 +7,6 @@ xcuserdata/
 # The phone's XCUITest bundle, built by //tools/bench from harness/ios_bench/project.yml
 # (its generated BenchUITests.xcodeproj is ignored as every *.xcodeproj/ is).
 /harness/ios_bench/build/
+/harness/ios_device/build/
 # The runner's work: unsigned .ipa files and their wrappings.
 /.ci/
