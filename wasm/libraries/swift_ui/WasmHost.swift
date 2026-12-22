@@ -4,14 +4,28 @@
 // there is no staging-buffer plumbing here.
 
 internal import IsomerSwiftUICore
-internal import IsomerSwiftUI
+package import IsomerSwiftUI
+
+package func projectServices(_ host: any WebHost) -> any HostBridge {
+    WasmHostBridge(host: host)
+}
 
 struct WasmHostBridge: HostBridge {
-    var host: any WebHost { webHost! }
+    // A decoded project has its own canvas, render callback and editor.
+    let host: any WebHost
+
+    init(host: any WebHost = webHost!) {
+        self.host = host
+    }
 
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        measureText(text, fontSize: fontSize, weight: weight, family: nil, design: nil, wrapWidth: wrapWidth)
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
         let metrics = host.measureText(
-            text: text, fontSize: fontSize, weight: Int32(weight), wrapWidth: wrapWidth ?? -1)
+            text: text, fontSize: fontSize, weight: Int32(weight), wrapWidth: wrapWidth ?? -1,
+            family: family ?? "", design: design ?? "")
         return CGSize(width: metrics.width, height: metrics.height)
     }
 

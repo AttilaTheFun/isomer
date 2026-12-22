@@ -122,9 +122,9 @@ export function createSessionHost({
   // The Swift `WebHost` protocol (wasm/libraries/swift_ui/WebBridge.swift),
   // its drawing half the head's: the tree goes out as the session's patches.
   const host = {
-    measureText(text, fontSize, weight, wrapWidth) {
+    measureText(text, fontSize, weight, wrapWidth, family, design) {
       if (!raster) return { width: text.length * fontSize * 0.6, height: fontSize * 1.3 };
-      return raster.measureText(text, fontSize, weight, wrapWidth < 0 ? null : wrapWidth);
+      return raster.measureText(text, fontSize, weight, wrapWidth < 0 ? null : wrapWidth, family, design);
     },
     imageInfo() { return { state: 1, width: 0, height: 0 }; },
     syncHostViews() {},

@@ -1605,7 +1605,10 @@ package final class FlatTreeEncoder {
             }
             recordProbe(LiveProbe(read: readScroll, value: readScroll(), owner: flatteningOwners.last))
             out.axis = flatAxis(axis)
-            var scrollParams: [(String, String)] = []
+            // Drawn hosts key offset, inertia and phase by scroll identity.
+            // The existing handler identity follows keyed views across moves,
+            // unlike a child index, and stays stable across attribute patches.
+            var scrollParams: [(String, String)] = [("scrollID", handle())]
             // A scroll is handed a request only for a target inside it (the
             // host acts on the scroll holding it): a lazy list, for a row it
             // has (built or not); another scroll, for an `.id` within.
@@ -1904,6 +1907,11 @@ package final class FlatTreeEncoder {
         if let gesture = node.dragGesture {
             let id = "\(handle()).drag"
             register(id, { value in
+                if value == "cancelled" {
+                    DragGesture.VelocityTracker.cancel(id: id)
+                    finished?()
+                    return
+                }
                 let parts = value.split(separator: ":", maxSplits: 1)
                 guard parts.count == 2 else { return }
                 let numbers = parts[1].split(separator: ",")
@@ -1927,12 +1935,18 @@ package final class FlatTreeEncoder {
             out.params = (out.params ?? []) + [("dragMin", formatNumber(Double(gesture.minimumDistance)))]
         }
         // A pinch: the host reports the magnification since it began
-        // ("changed:<m>" as it moves, "ended:<m>" when the fingers lift).
+        // ("changed:<m>" as it moves, "ended:<m>" when the fingers lift,
+        // "cancelled" when the system took the touch: no onEnded, but the
+        // gesture's state resets, as SwiftUI's does).
         if node.magnifyChanged != nil || node.magnifyEnded != nil {
             let id = "\(handle()).magnify"
             let changed = node.magnifyChanged
             let ended = node.magnifyEnded
             register(id, { value in
+                if value == "cancelled" {
+                    finished?()
+                    return
+                }
                 let parts = value.split(separator: ":", maxSplits: 1)
                 guard parts.count == 2, let m = Double(parts[1]) else { return }
                 if parts[0] == "changed" { changed?(CGFloat(m)) } else if parts[0] == "ended" { ended?(CGFloat(m)); finished?() }

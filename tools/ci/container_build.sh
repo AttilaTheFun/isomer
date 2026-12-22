@@ -602,6 +602,8 @@ if has linux; then
     # wasm_sdk_bundle (the Playground SDK, the Swift SDK Foundation in it).
     run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/host_view_kinds:host_view_kinds_test \
         //tests/feature_import:feature_import_test //tests/hub:hub_test //tests/portable_macros:portable_macros_test //swift_ui_macros:tests \
+        //tests/android_timed_wake:timed_wake_test //tests/android_wake:wake_coalescer_test \
+        //tests/android_gestures:guest_gesture_test \
         //foundation/tests:foundation_test //foundation/tests:internationalization_test \
         //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
         //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
@@ -647,9 +649,18 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
     exit 0
 fi
 # The apps tested elsewhere, on the other GitHub machines: the workflow
-# uploads each folder as an artifact.
+# uploads each folder as an artifact. A run clears only the platforms it
+# builds: the release job builds the Apple apps, then the Windows ones, and
+# its macOS VM step tests the Apple apps after both runs.
 platforms_out="$root/.ci/platforms"
-rm -rf "$platforms_out" && mkdir -p "$platforms_out/headful" && chmod -R 777 "$platforms_out"
+mkdir -p "$platforms_out/headful"
+if has apple; then
+    rm -rf "$platforms_out"/*.ipa "$platforms_out"/*.zip "$platforms_out"/headful/*.ipa "$platforms_out"/headful/*.zip \
+        "$platforms_out/headful/storybook_headful_apple_runner" "$platforms_out/headful/probe" "$platforms_out/headful/hosted"
+fi
+if has android; then rm -rf "$platforms_out"/android-* "$platforms_out"/headful/storybook-*.apk; fi
+if has windows; then rm -rf "$platforms_out/windows" "$platforms_out/windows-headful"; fi
+chmod -R 777 "$platforms_out"
 exec_root="$(bazel info execution_root)"
 files() { bazel cquery "$@" --output=files 2> /dev/null; }
 if has apple; then

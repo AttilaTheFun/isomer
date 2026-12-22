@@ -143,9 +143,24 @@ package final class FlatTreeDecoder {
             out.lineLimit = n.lines.map { Int($0) }
             for pair in n.params {
                 switch pair.key {
+                case "mono" where pair.value == "1": out.font.design = .monospaced
+                case "design" where pair.value == "serif": out.font.design = .serif
+                case "design" where pair.value == "rounded": out.font.design = .rounded
+                case "family": out.font.family = pair.value
                 case "symbol": out.symbolName = pair.value
                 case "symbolImage": out.symbolIsImage = pair.value == "1"
                 case "symbol2": out.symbolSecondary = pair.value.flatMap(Self.hexColor)
+                default: break
+                }
+            }
+        case .scroll:
+            // Without a path all scrolls share the empty key. The shortest
+            // pane then clamps every other pane's offset during placement.
+            for pair in n.params {
+                switch pair.key {
+                case "scrollID": out.identityPath = pair.value
+                case "scrollDisabled": out.scrollDisabled = pair.value == "1"
+                case "indicators": out.showsIndicators = pair.value != "hidden"
                 default: break
                 }
             }
@@ -345,6 +360,7 @@ package final class FlatTreeDecoder {
             var gesture = DragGesture(minimumDistance: 6)
             gesture.onChangedAction = { value in route(drag, "changed:\(value.translation.width),\(value.translation.height)") }
             gesture.onEndedAction = { value in route(drag, "ended:\(value.translation.width),\(value.translation.height)") }
+            gesture.onCancelledAction = { route(drag, "cancelled") }
             out.dragGesture = gesture
         }
 

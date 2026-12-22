@@ -477,6 +477,15 @@ func checkHostModifiers(_ mock: MockRenderer) {
     expect(slanted.map { param($0, "design") == "serif" && (param($0, "runs") ?? "").contains("i") } == true,
            ".italic() and .fontDesign on a container reach its text")
     expect(has("family", "Avenir"), "Font.custom names its typeface")
+
+    let bytes = FlatTreeEncoder().encode(root: mock.lastTree!)
+    let decoded = FlatTreeDecoder { _, _ in }.decode(bytes: bytes)
+    var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: decoded))
+    let again = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    expect(flatNodes(again) { $0.v == "Slanted" && param($0, "design") == "serif" }.count == 1,
+           "decoded text keeps its serif design")
+    expect(flatNodes(again) { $0.v == "Named" && param($0, "family") == "Avenir" }.count == 1,
+           "decoded text keeps its named family")
 }
 
 // MARK: A disabled button
@@ -846,6 +855,281 @@ func checkDecodedLayerGeometry(_ mock: MockRenderer) {
     expect(reports.isEmpty, "unchanged layer geometry does not schedule more work")
 }
 
+private func near(_ actual: Double?, _ expected: Double) -> Bool {
+    guard let actual else { return false }
+    return abs(actual - expected) < 0.01
+}
+
+/// The iPad sidebar and detail can have very different scroll ranges. The
+/// host must keep their positions separately even when a patch rebuilds them.
+@MainActor
+func checkDecodedScrollPanes(_ mock: MockRenderer) {
+    var label = "Detail"
+    Runtime.shared.installRootView {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("First").frame(height: 40).onTapGesture {}
+                    Color.clear.frame(height: 720)
+                    Text("Last").frame(height: 40)
+                }
+            }.frame(width: 200)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 80)
+                    Text(verbatim: label).frame(height: 40)
+                    Color.clear.frame(height: 280)
+                }
+            }.frame(width: 200)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    let encoder = FlatTreeEncoder()
+    var taps = 0
+    let decoder = FlatTreeDecoder { _, _ in taps += 1 }
+    let drawn = Runtime()
+    let host = StubHost()
+    var centers: [String: Double] = [:]
+    host.onTextCenter = { text, _, y in centers[text] = y }
+    var tree = decoder.applyPatch(bytes: encoder.encodePatch(root: mock.lastTree!), to: nil)
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 400, height: 240)
+        @MainActor func frame() {
+            centers.removeAll()
+            drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        }
+        frame()
+        expect(near(centers["First"], 20) && near(centers[label], 100), "split panes start at the top: \(centers)")
+        drawn.pointerEvent(kind: 0, x: 100, y: 20)
+        drawn.pointerEvent(kind: 2, x: 100, y: -60)
+        drawn.pointerEvent(kind: 1, x: 100, y: -60)
+        frame()
+        expect(taps == 0 && near(centers[label], 100), "a row drag leaves the detail still: \(centers)")
+        drawn.wheelEvent(x: 100, y: 120, deltaX: 0, deltaY: 1000)
+        frame()
+        frame()
+        expect(near(centers["Last"], 220) && near(centers[label], 100), "the last sidebar row stays reachable: \(centers)")
+        drawn.wheelEvent(x: 300, y: 120, deltaX: 0, deltaY: 60)
+        frame()
+        expect(near(centers["Last"], 220) && near(centers[label], 40), "detail scroll leaves the sidebar still: \(centers)")
+    }
+    label = "Updated"
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    tree = decoder.applyPatch(bytes: encoder.encodePatch(root: mock.lastTree!), to: tree)
+    Runtime.run(in: drawn) {
+        drawn.resize(width: 400, height: 300)
+        centers.removeAll()
+        drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        expect(near(centers["Last"], 280) && near(centers[label], 40), "resize clamps only the longer pane after a patch: \(centers)")
+    }
+}
+
+/// A nested scroller can extend below its parent's clip. That invisible
+/// portion must not steal a drag from the next pane.
+@MainActor
+func checkDecodedNestedScroll(_ mock: MockRenderer) {
+    Runtime.shared.installRootView {
+        VStack(spacing: 0) {
+            ScrollView {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Text("Inner").frame(height: 100)
+                        Color.clear.frame(height: 400)
+                    }
+                }.frame(height: 240)
+            }.frame(height: 120)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Lower").frame(height: 100)
+                    Color.clear.frame(height: 200)
+                }
+            }.frame(height: 120)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 240)
+    let decoder = FlatTreeDecoder { _, _ in }
+    let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    let drawn = Runtime()
+    let host = StubHost()
+    var centers: [String: Double] = [:]
+    host.onTextCenter = { text, _, y in centers[text] = y }
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 320, height: 240)
+        drawn.drawTree(root: tree)
+        drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: 30)
+        centers.removeAll()
+        drawn.drawTree(root: tree)
+        expect(near(centers["Inner"], 50) && near(centers["Lower"], 140),
+               "a clipped inner scroll cannot intercept the pane below: \(centers)")
+        drawn.wheelEvent(x: 160, y: 60, deltaX: 0, deltaY: 20)
+        centers.removeAll()
+        drawn.drawTree(root: tree)
+        expect(near(centers["Inner"], 30) && near(centers["Lower"], 140),
+               "the visible inner scroll still handles scrolling: \(centers)")
+    }
+}
+
+private struct UpdatingDrag: View {
+    @GestureState private var moving = false
+    let ended: () -> Void
+
+    var body: some View {
+        Text(moving ? "Moving" : "Idle").frame(width: 200, height: 200)
+            .gesture(DragGesture().updating($moving) { _, state, _ in state = true }
+                .onEnded { _ in ended() })
+    }
+}
+
+private struct UpdatingMagnify: View {
+    @GestureState private var pinching = false
+    let ended: () -> Void
+
+    var body: some View {
+        Text(pinching ? "Pinching" : "Still").frame(width: 200, height: 200)
+            .gesture(MagnifyGesture().updating($pinching) { _, state, _ in state = true }
+                .onEnded { _ in ended() })
+    }
+}
+
+/// A decoded host's pinch (Compose's guestGestures) ends by "ended:<m>" or,
+/// when the system takes the touch, "cancelled": both reset the gesture's
+/// state, and only the first calls onEnded.
+@MainActor
+func checkMagnifyReset(_ mock: MockRenderer) {
+    var ends = 0
+    Runtime.shared.installRootView { UpdatingMagnify(ended: { ends += 1 }) }
+    Runtime.shared.start(host: StubHost(), width: 200, height: 200)
+    let encoder = FlatTreeEncoder()
+    _ = encoder.encode(root: mock.lastTree!)
+    guard let id = encoder.handlers.keys.first(where: { $0.hasSuffix(".magnify") }) else {
+        expect(false, "a pinch registers a magnify handler")
+        return
+    }
+    @MainActor func send(_ value: String) {
+        encoder.handlers[id]?(value)
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+    }
+    for end in ["cancelled", "ended:1.5"] {
+        send("changed:1.5")
+        expect(findTextInTree(mock.lastTree!, "Pinching"), "a pinch updates gesture state before \(end)")
+        send(end)
+        expect(findTextInTree(mock.lastTree!, "Still"), "\(end) resets the pinch's gesture state")
+        expect(ends == (end == "cancelled" ? 0 : 1), "only a completed pinch calls onEnded (\(end))")
+    }
+}
+
+@MainActor
+func checkDragReset(_ mock: MockRenderer) {
+    for decoded in [false, true] {
+        var ends = 0
+        Runtime.shared.installRootView { UpdatingDrag(ended: { ends += 1 }) }
+        Runtime.shared.start(host: StubHost(), width: 200, height: 200)
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let drawn = Runtime()
+        let tree = decoded ? decoder.decode(bytes: encoder.encode(root: mock.lastTree!)) : mock.lastTree!
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 200, height: 200)
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func send(_ kind: Int, _ x: Double) {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: x, y: 100) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+            Runtime.shared.setNeedsRender()
+            Runtime.shared.renderFrame()
+        }
+        for end in [3, 1] {
+            send(0, 60)
+            send(2, 100)
+            expect(findTextInTree(mock.lastTree!, "Moving"), "drag updates gesture state (decoded: \(decoded))")
+            send(end, 100)
+            expect(findTextInTree(mock.lastTree!, "Idle"), "drag resets gesture state on \(end) (decoded: \(decoded))")
+            expect(ends == (end == 3 ? 0 : 1), "only a completed drag calls onEnded (decoded: \(decoded))")
+        }
+    }
+}
+
+/// A touch arrests inertia in its own pane. A pause or cancellation ends
+/// the gesture without reviving the previous motion or activating the row.
+@MainActor
+func checkScrollRelease(_ mock: MockRenderer) {
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    stubHostNow = 1
+    Runtime.shared.installRootView {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Moving").frame(height: 160)
+                    Color.clear.frame(height: 600)
+                }
+            }.frame(width: 200)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Tap").frame(height: 160).onTapGesture {}
+                    Color.clear.frame(height: 600)
+                }
+            }.frame(width: 200)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    var taps = 0
+    let decoder = FlatTreeDecoder { _, _ in taps += 1 }
+    let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    let drawn = Runtime()
+    let host = StubHost()
+    var centers: [String: Double] = [:]
+    host.onTextCenter = { text, _, y in centers[text] = y }
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 400, height: 240)
+        @MainActor func frame() {
+            centers.removeAll()
+            drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        }
+        frame()
+        drawn.pointerEvent(kind: 0, x: 300, y: 80)
+        drawn.pointerEvent(kind: 1, x: 300, y: 80)
+        expect(taps == 1, "a completed tap activates the row")
+        taps = 0
+        drawn.pointerEvent(kind: 0, x: 100, y: 100)
+        stubHostNow += 0.04
+        drawn.pointerEvent(kind: 2, x: 100, y: 80)
+        drawn.pointerEvent(kind: 1, x: 100, y: 80)
+        frame()
+        drawn.pointerEvent(kind: 0, x: 300, y: 80)
+        stubHostNow += 0.04
+        frame()
+        expect((centers["Moving"] ?? 60) < 60, "a touch in the other pane leaves momentum alone")
+        drawn.pointerEvent(kind: 3, x: 300, y: 80)
+        drawn.pointerEvent(kind: 1, x: 300, y: 80)
+        expect(taps == 0, "cancelled press cannot activate a row on a late up")
+        drawn.pointerEvent(kind: 0, x: 100, y: 100)
+        let stopped = centers["Moving"]
+        stubHostNow += 0.04
+        frame()
+        expect(centers["Moving"] == stopped, "a touch in the moving pane stops it")
+        drawn.pointerEvent(kind: 1, x: 100, y: 100)
+        for end in [3, 1] {
+            drawn.pointerEvent(kind: 0, x: 300, y: 80)
+            stubHostNow += 0.04
+            drawn.pointerEvent(kind: 2, x: 300, y: 60)
+            if end == 1 { stubHostNow += 0.4 }
+            drawn.pointerEvent(kind: end, x: 300, y: 60)
+            stubHostNow += 0.04
+            frame()
+            expect(near(centers["Tap"], end == 3 ? 60 : 40), "cancel or paused release does not fling: \(centers)")
+        }
+    }
+}
+
 /// The Playground composer bounds a flexible scroll view. Losing the cap
 /// lets it take the whole window and pushes the toolbar off the top.
 @MainActor
@@ -1078,6 +1362,11 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedSymbol(mock)
     checkDecodedLayerGeometry(mock)
     checkDecodedFrameLimits(mock)
+    checkDecodedScrollPanes(mock)
+    checkDecodedNestedScroll(mock)
+    checkScrollRelease(mock)
+    checkDragReset(mock)
+    checkMagnifyReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
     checkRuntimeConnection(mock)

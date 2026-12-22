@@ -42,6 +42,8 @@ public protocol HostBridge {
     /// with the app's bundled font by that name, the system's without one).
     /// Default: `family` ignored.
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize
+    /// Measure with the requested design. The default ignores design and forwards the family.
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize
 
     /// Query (and implicitly start loading) an image. Hosts cache by source
     /// and call `scheduleRender()` when an asynchronous load completes.
@@ -59,6 +61,8 @@ public protocol HostBridge {
     func drawText(
         _ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor
     )
+    /// Draw with the measured face. The default ignores both family and design.
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor)
     /// Draw an image into `dest` (its aspect-fit/fill rect, which may overflow
     /// `clip`), clipped to the rounded rect `clip` / `cornerRadius`.
     func drawImage(
@@ -179,6 +183,9 @@ extension HostBridge {
         beginTextInput(text, in: rect, fontSize: fontSize)
     }
 
+    public func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
+    }
     public func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
@@ -206,6 +213,9 @@ extension HostBridge {
     public func drawShadow(
         _ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double
     ) {}
+    public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
+        drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color)
+    }
     public func drawText(
         _ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor
     ) {}

@@ -208,10 +208,16 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     // MARK: - Rasterized content (host raster -> texture -> quad)
 
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+        drawText(text, in: rect, fontSize: fontSize, weight: weight, family: nil, design: nil, color: color)
+    }
+
+    public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
         flushRects()
-        let key = RasterKey.text(text, size: fontSize, weight: weight, wrap: Double(rect.width), color: color)
+        let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design, wrap: Double(rect.width), color: color)
         guard let pass, let texture = rasterTexture(key: key, spec: {
-            "{\"kind\":\"text\",\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
+            let face = family.map { ",\"family\":\"\(jsonEscapedGPU($0))\"" } ?? ""
+            let style = design.map { ",\"design\":\"\(jsonEscapedGPU($0))\"" } ?? ""
+            return "{\"kind\":\"text\"\(face)\(style),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
                 + ",\"wrap\":\(rect.width),\"r\":\(color.red),\"g\":\(color.green),\"b\":\(color.blue),\"a\":\(color.opacity)}"
         }) else { return }
         // The raster is the text's natural size, which can differ from the
@@ -448,6 +454,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         services.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
+
+    public func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        services.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
     }
 
     public func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
@@ -731,7 +741,7 @@ private func jsonEscapedGPU(_ text: String) -> String {
 /// What a cached raster is of (`MetalRenderer.rasterCache`): made on every
 /// draw, hits included, so a struct rather than the host's JSON spec.
 private enum RasterKey: Hashable {
-    case text(String, size: Double, weight: Int, wrap: Double, color: HostColor)
+    case text(String, size: Double, weight: Int, family: String?, design: String?, wrap: Double, color: HostColor)
     case gradient(width: Double, height: Double, radius: Double, gradient: String)
     case shadow(width: Double, height: Double, corner: Double, blur: Double, color: HostColor)
     /// A template's tint is part of its key.

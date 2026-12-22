@@ -37,6 +37,9 @@ extension Color {
 /// A scrollable area registered during the draw pass (topmost last).
 struct ScrollRegion {
     let rect: CGRect
+    // Restrict input to the visible region without shrinking the viewport
+    // reported by onScrollPhaseChange or changing the scroll range.
+    let hitRect: CGRect
     let path: String
     let axis: StackAxis
     let contentLength: CGFloat
@@ -54,6 +57,7 @@ struct SliderRegion {
 struct DragRegion {
     let rect: CGRect
     let gesture: DragGesture
+    let finished: (() -> Void)?
 }
 
 struct TapRegion {
@@ -186,6 +190,9 @@ final class _CullingHost: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
     }
@@ -207,6 +214,9 @@ final class _CullingHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color) }
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
+        if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color) }
     }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity) }
@@ -274,6 +284,9 @@ struct _FadingHost: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, wrapWidth: wrapWidth)
     }
@@ -294,6 +307,9 @@ struct _FadingHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: fade(color))
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
+        base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: fade(color))
     }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity * alpha)
@@ -553,6 +569,9 @@ package final class Runtime {
     var splitReselectRequested = false
     var splitAdvanceTicks: [String: Int] = [:]
     var splitAdvanceTargets: [String: String] = [:]
+    // Unbound regular-width splits remember visibility per split, separately
+    // from the compact column selected by navigation.
+    var hiddenSidebars: Set<String> = []
     /// Self-drawing hosts at compact width: which column each split view
     /// shows ("sidebar" / "content" / "detail"); advances on selection, and
     /// the shown column's bar gets a Back to the previous one.
@@ -1809,7 +1828,7 @@ package final class Runtime {
         // every measure, hits included, and formatting a Double is slow
         // (more so in a reactor run by an interpreter).
         let key = _MeasureKey(
-            text: text, size: font.size, weight: font.weight.value, family: font.family,
+            text: text, size: font.size, weight: font.weight.value, family: font.family, design: font.hostDesign,
             wrapWidth: wrapWidth ?? -1)
         if let cached = measureCache[key] {
             return cached
@@ -1822,7 +1841,7 @@ package final class Runtime {
             text,
             fontSize: font.size,
             weight: font.weight.value,
-            family: font.family,
+            family: font.family, design: font.hostDesign,
             wrapWidth: wrapWidth.map { Double($0) }
         )
         measureCache[key] = size
@@ -1917,7 +1936,7 @@ package final class Runtime {
     func scrollRegion(at point: CGPoint, axis preferred: StackAxis?) -> ScrollRegion? {
         // Children register before their ancestors (a scroll node appends
         // itself after drawing its content), so plain order = innermost first.
-        for region in scrollRegions where region.rect.contains(point) {
+        for region in scrollRegions where region.hitRect.contains(point) {
             if let preferred, region.axis != preferred {
                 continue
             }
@@ -1955,7 +1974,7 @@ package final class Runtime {
         }
     }
 
-    /// kind: 0 = down, 1 = up, 2 = move. Taps fire on `up` within slop;
+    /// kind: 0 = down, 1 = up, 2 = move, 3 = cancel. Taps fire on `up` within slop;
     /// dragging beyond the slop scrolls the innermost scrollable ancestor;
     /// sliders capture the pointer from `down`.
     public func pointerEvent(kind: Int, x: Double, y: Double) {
@@ -1968,10 +1987,15 @@ package final class Runtime {
             isDragScrolling = false
             dragScrollPath = nil
             pressedTap = nil
-            // Touching down halts any in-flight momentum (native behaviour).
-            let coasting = Array(scrollVelocity.keys)
-            scrollVelocity.removeAll()
-            for path in coasting { reportScrollPhase(path, .idle) }
+            // Touching a pane stops its scroll and any enclosing scrolls,
+            // without cutting short an independent pane's deceleration.
+            if !scrollVelocity.isEmpty {
+                for region in scrollRegions where region.hitRect.contains(point) {
+                    if scrollVelocity.removeValue(forKey: region.path) != nil {
+                        reportScrollPhase(region.path, .idle)
+                    }
+                }
+            }
             dragVelocity = 0
             pointerLastTime = host?.now() ?? 0
             dragVelocityTracker.reset()
@@ -2088,30 +2112,8 @@ package final class Runtime {
             }
             pointerLast = point
 
-        case 1:
-            if let drag = activeDrag {
-                let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
-                drag.gesture.onEndedAction?(DragGesture.Value(
-                    startLocation: dragStartPoint, location: point, velocity: velocity))
-                activeDrag = nil
-                pointerIsDown = false
-                pressedTap = nil
-                releasePressFeedback()
-                setNeedsRender()
-                return
-            }
-            // Release with momentum: hand the smoothed velocity to an inertial
-            // fling that decays over time (see `stepFling`).
-            if isDragScrolling, let path = dragScrollPath, abs(dragVelocity) > 60 {
-                scrollVelocity[path] = dragVelocity
-                flingLastTime = host?.now() ?? 0
-                setNeedsRender()
-                reportScrollPhase(path, .decelerating, velocity: dragVelocity)
-            } else if isDragScrolling, let path = dragScrollPath {
-                reportScrollPhase(path, .idle)
-            }
-            let wasDragScrolling = isDragScrolling
-            let wasMapDragging = mapDragID != nil
+        case 1, 3:
+            guard pointerIsDown else { return }
             defer {
                 pointerIsDown = false
                 isDragScrolling = false
@@ -2119,9 +2121,39 @@ package final class Runtime {
                 mapDragID = nil
                 pressedTap = nil
                 activeSlider = nil
+                activeDrag = nil
                 pendingHorizontalDrag = nil
                 releasePressFeedback()
             }
+            if kind == 3 {
+                activeDrag?.gesture.onCancelledAction?()
+                activeDrag?.finished?()
+                if let path = dragScrollPath { reportScrollPhase(path, .idle) }
+                return
+            }
+            if let drag = activeDrag {
+                let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
+                drag.gesture.onEndedAction?(DragGesture.Value(
+                    startLocation: dragStartPoint, location: point, velocity: velocity))
+                drag.finished?()
+                setNeedsRender()
+                return
+            }
+            // Release with momentum: hand the smoothed velocity to an inertial
+            // fling that decays over time (see `stepFling`).
+            // A stationary finger produces no move events. Discard a stale
+            // sample after the same 100 ms window as DragGesture.
+            let now = host?.now() ?? 0
+            if isDragScrolling, let path = dragScrollPath, abs(dragVelocity) > 60, now - pointerLastTime <= 0.1 {
+                if scrollVelocity.isEmpty { flingLastTime = now }
+                scrollVelocity[path] = dragVelocity
+                setNeedsRender()
+                reportScrollPhase(path, .decelerating, velocity: dragVelocity)
+            } else if isDragScrolling, let path = dragScrollPath {
+                reportScrollPhase(path, .idle)
+            }
+            let wasDragScrolling = isDragScrolling
+            let wasMapDragging = mapDragID != nil
             guard activeSlider == nil, !wasDragScrolling, !wasMapDragging else { return }
 
             // Focus/blur text fields on tap.
@@ -2420,7 +2452,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id))
         }
         if let gesture = node.dragGesture {
-            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture))
+            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture, finished: node.gestureFinished))
         }
         if node.hasLifecycle, let path = node.identityPath ?? node.onChangeKeys.first {
             pass.lifecycle[path] = (node.onAppear, node.disappearHandler)
@@ -2453,7 +2485,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 in: node.frame,
                 fontSize: node.font.size,
                 weight: node.font.weight.value,
-                color: node.color
+                family: node.font.family, design: node.font.hostDesign, color: node.color.hostColor
             )
         }
         if clipped { host.popClip() }
@@ -2669,6 +2701,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // scroll around it, if any.
         if !node.scrollDisabled { pass.scrollRegions.append(ScrollRegion(
             rect: node.frame,
+            hitRect: pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame,
             path: path,
             axis: axis,
             contentLength: contentLength,
@@ -2819,6 +2852,7 @@ struct _MeasureKey: Hashable {
     var size: CGFloat
     var weight: Int
     var family: String?
+    var design: String?
     var wrapWidth: CGFloat
 }
 

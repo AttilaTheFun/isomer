@@ -34,6 +34,16 @@ public struct Font: Hashable, Sendable {
     /// keep their place (param "tnum": hosts set tabular figures).
     var monospacedDigits = false
 
+    /// The design name sent to the host, or nil for its default face.
+    var hostDesign: String? {
+        switch design {
+        case .default: nil
+        case .monospaced: "monospaced"
+        case .rounded: "rounded"
+        case .serif: "serif"
+        }
+    }
+
     init(size: CGFloat, weight: Weight = .regular, design: Design = .default, textStyle: String? = nil) {
         self.size = size
         self.weight = weight

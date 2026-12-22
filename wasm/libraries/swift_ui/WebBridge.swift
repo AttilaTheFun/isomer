@@ -34,7 +34,7 @@ package struct ImageInfoValue {
 /// serialized tree through `renderTree`.
 @ExportedInterface
 package protocol WebHost {
-    func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double) -> TextMetrics
+    func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double, family: String, design: String) -> TextMetrics
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     // Drawing is MetalRenderer's job (it draws every pixel through Isomer's
     // WebGPU backend); the host only supplies the services below. The old
@@ -91,7 +91,7 @@ func _application_main(
 
 
 /// Device pixels per point, for the Metal renderer's scissor clips.
-nonisolated(unsafe) var displayScale: Double = 1
+nonisolated(unsafe) package private(set) var displayScale: Double = 1
 
 @ExportedFunction
 package func isoSetDisplayScale(scale: Double) {

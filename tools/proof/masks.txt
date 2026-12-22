@@ -35,7 +35,9 @@ ios-storybook-isomer-isomer.video 108 1313 990 556
 # The Platform story names the SwiftUI it runs on and how it is drawn: the
 # iPhone Storybook on Isomer's frameworks says so, as it should, where its
 # parity with Apple's SwiftUI is held (both pictures painted over alike).
-ios-storybook-isomer-isomer.platform 340 2360 524 140
+# The box follows the story's source listing: three lines more since #652
+# (the main-thread wake's row) moved it down 129 pixels, to the bottom edge.
+ios-storybook-isomer-isomer.platform 340 2489 524 133
 
 # The web's VideoPlayer (a remote video until the Storybook's own clip):
 # Chrome's controls draw how much of it is buffered, which was how much the

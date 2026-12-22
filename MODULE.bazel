@@ -27,7 +27,7 @@ toolchains (see the `swift` extension below); the wasm/android targets are plain
 
 module(
     name = "isomer",
-    version = "0.73.1",
+    version = "0.74.1",
     # The oldest Bazel a consumer builds with (isomer itself takes
     # .bazelversion's): 8.5 has module_ctx.facts, which windows_support (the
     # MSVC runtime, a dependency's) reads. CI's bazel8 job builds the
@@ -42,7 +42,7 @@ bazel_dep(name = "platforms", version = "1.1.0")
 # isomer_frameworks', released with isomer at its version (frameworks/module):
 # a module that doesn't depend on isomer selects on it too. A root that
 # overrides isomer (a local path, a commit) overrides it the same way.
-bazel_dep(name = "isomer_frameworks", version = "0.73.1")
+bazel_dep(name = "isomer_frameworks", version = "0.74.1")
 local_path_override(
     module_name = "isomer_frameworks",
     path = "frameworks/module",
@@ -418,7 +418,7 @@ bazel_dep(name = "rules_shell", version = "0.8.0")
 bazel_dep(name = "rules_android", version = "0.7.3", dev_dependency = True)
 bazel_dep(name = "rules_java", version = "9.3.0", dev_dependency = True)
 bazel_dep(name = "rules_kotlin", version = "2.2.2", dev_dependency = True)
-bazel_dep(name = "isomer_android", version = "0.73.1", dev_dependency = True)
+bazel_dep(name = "isomer_android", version = "0.74.1", dev_dependency = True)
 local_path_override(
     module_name = "isomer_android",
     path = "android/module",
@@ -451,7 +451,7 @@ use_repo(rules_java_toolchains, "remote_java_tools")
 android_maven = use_extension("//android/maven:extensions.bzl", "android_maven")
 use_repo(android_maven, "isomer_android_maven_set")
 
-bazel_dep(name = "isomer_android_maven", version = "0.73.1", dev_dependency = True)
+bazel_dep(name = "isomer_android_maven", version = "0.74.1", dev_dependency = True)
 local_path_override(
     module_name = "isomer_android_maven",
     path = "android/maven_module",
@@ -646,10 +646,12 @@ go_sdk.download(
         "windows_arm64": ("go1.24.12.windows-arm64.zip", "752e862a4479c7f5b231c2cdc7b5d33d2e7ac71fbe5d9eab3121b2f991090cbc"),
     },
 )
-# From the project's registry: 0.0.3.1f03f48 is rules_applecross's main at
-# 1f03f48 (its module() version set to the entry's, and rules_apple asked
-# for as the preset 5.3.1.applecross.7), until it has a release in the BCR.
-bazel_dep(name = "rules_applecross", version = "0.0.3.1f03f48", dev_dependency = True)
+# From the project's registry: 0.0.3.main.20261221.5417b68 is
+# rules_applecross's main at 5417b68 (its module() version set to the
+# entry's, and rules_apple asked for as the preset 5.3.1.applecross.7), until
+# it has a release in the BCR. Its Metal tools are past the two relax_metal
+# miscompiles 1f03f48's had.
+bazel_dep(name = "rules_applecross", version = "0.0.3.main.20261221.5417b68", dev_dependency = True)
 apple_cross_toolchain = use_extension("@rules_applecross//toolchain:extensions.bzl", "apple_cross_toolchain", dev_dependency = True)
 apple_cross_toolchain.swift(
     name = "applecross_swift",
