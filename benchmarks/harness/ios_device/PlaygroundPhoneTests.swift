@@ -73,6 +73,25 @@ final class PlaygroundPhoneTests: XCTestCase {
         app.terminate()
     }
 
+    /// A control: Counter opened, not run (ISO_PLAYGROUND_OPEN_PROJECT), under
+    /// each shell renderer. In 0.58.1 the Metal shell hung presenting a
+    /// project at launch with no build at all.
+    func testOpenOnlyCounter() {
+        continueAfterFailure = true
+        let app = XCUIApplication(bundleIdentifier: Self.playground)
+        XCUIDevice.shared.orientation = .portrait
+        for shell in ["component", "metal"] {
+            app.terminate()
+            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter"]
+            app.launch()
+            capture("portrait-shell-\(shell)-open-Counter", at: [6, 15])
+            if app.state != .runningForeground {
+                XCTFail("open-only Counter under the \(shell) shell: the Playground isn't running (\(app.state.rawValue))")
+            }
+        }
+        app.terminate()
+    }
+
     func testSwiftUIShellPortrait() { installed(shell: "component", .portrait, named: "portrait") }
     func testMetalShellPortrait() { installed(shell: "metal", .portrait, named: "portrait") }
     func testSwiftUIShellLandscape() { installed(shell: "component", .landscapeLeft, named: "landscape") }
@@ -88,7 +107,10 @@ final class PlaygroundPhoneTests: XCTestCase {
         for project in ["Living Typography", "Floating Menu"] {
             for (mode, renderer) in [("default", nil), ("webgpu", "webGPU")] as [(String, String?)] {
                 var url = URLComponents(string: Self.site)!
-                url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
+                // The template too: a browser whose storage predates it makes
+                // the project first.
+                url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
+                                  URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
                 if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
                 XCUIDevice.shared.system.open(try XCTUnwrap(url.url))
                 XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
