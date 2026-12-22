@@ -846,6 +846,123 @@ func checkDecodedLayerGeometry(_ mock: MockRenderer) {
     expect(reports.isEmpty, "unchanged layer geometry does not schedule more work")
 }
 
+private func near(_ actual: Double?, _ expected: Double) -> Bool {
+    guard let actual else { return false }
+    return abs(actual - expected) < 0.01
+}
+
+/// The iPad sidebar and detail can have very different scroll ranges. The
+/// host must keep their positions separately even when a patch rebuilds them.
+@MainActor
+func checkDecodedScrollPanes(_ mock: MockRenderer) {
+    var label = "Detail"
+    Runtime.shared.installRootView {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("First").frame(height: 40).onTapGesture {}
+                    Color.clear.frame(height: 720)
+                    Text("Last").frame(height: 40)
+                }
+            }.frame(width: 200)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 80)
+                    Text(verbatim: label).frame(height: 40)
+                    Color.clear.frame(height: 280)
+                }
+            }.frame(width: 200)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    let encoder = FlatTreeEncoder()
+    var taps = 0
+    let decoder = FlatTreeDecoder { _, _ in taps += 1 }
+    let drawn = Runtime()
+    let host = StubHost()
+    var centers: [String: Double] = [:]
+    host.onTextCenter = { text, _, y in centers[text] = y }
+    var tree = decoder.applyPatch(bytes: encoder.encodePatch(root: mock.lastTree!), to: nil)
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 400, height: 240)
+        @MainActor func frame() {
+            centers.removeAll()
+            drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        }
+        frame()
+        expect(near(centers["First"], 20) && near(centers[label], 100), "split panes start at the top: \(centers)")
+        drawn.pointerEvent(kind: 0, x: 100, y: 20)
+        drawn.pointerEvent(kind: 2, x: 100, y: -60)
+        drawn.pointerEvent(kind: 1, x: 100, y: -60)
+        frame()
+        expect(taps == 0 && near(centers[label], 100), "a row drag leaves the detail still: \(centers)")
+        drawn.wheelEvent(x: 100, y: 120, deltaX: 0, deltaY: 1000)
+        frame()
+        frame()
+        expect(near(centers["Last"], 220) && near(centers[label], 100), "the last sidebar row stays reachable: \(centers)")
+        drawn.wheelEvent(x: 300, y: 120, deltaX: 0, deltaY: 60)
+        frame()
+        expect(near(centers["Last"], 220) && near(centers[label], 40), "detail scroll leaves the sidebar still: \(centers)")
+    }
+    label = "Updated"
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    tree = decoder.applyPatch(bytes: encoder.encodePatch(root: mock.lastTree!), to: tree)
+    Runtime.run(in: drawn) {
+        drawn.resize(width: 400, height: 300)
+        centers.removeAll()
+        drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        expect(near(centers["Last"], 280) && near(centers[label], 40), "resize clamps only the longer pane after a patch: \(centers)")
+    }
+}
+
+/// A nested scroller can extend below its parent's clip. That invisible
+/// portion must not steal a drag from the next pane.
+@MainActor
+func checkDecodedNestedScroll(_ mock: MockRenderer) {
+    Runtime.shared.installRootView {
+        VStack(spacing: 0) {
+            ScrollView {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Text("Inner").frame(height: 100)
+                        Color.clear.frame(height: 400)
+                    }
+                }.frame(height: 240)
+            }.frame(height: 120)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Lower").frame(height: 100)
+                    Color.clear.frame(height: 200)
+                }
+            }.frame(height: 120)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 240)
+    let decoder = FlatTreeDecoder { _, _ in }
+    let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    let drawn = Runtime()
+    let host = StubHost()
+    var centers: [String: Double] = [:]
+    host.onTextCenter = { text, _, y in centers[text] = y }
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 320, height: 240)
+        drawn.drawTree(root: tree)
+        drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: 30)
+        centers.removeAll()
+        drawn.drawTree(root: tree)
+        expect(near(centers["Inner"], 50) && near(centers["Lower"], 140),
+               "a clipped inner scroll cannot intercept the pane below: \(centers)")
+        drawn.wheelEvent(x: 160, y: 60, deltaX: 0, deltaY: 20)
+        centers.removeAll()
+        drawn.drawTree(root: tree)
+        expect(near(centers["Inner"], 30) && near(centers["Lower"], 140),
+               "the visible inner scroll still handles scrolling: \(centers)")
+    }
+}
+
 /// The Playground composer bounds a flexible scroll view. Losing the cap
 /// lets it take the whole window and pushes the toolbar off the top.
 @MainActor
@@ -1078,6 +1195,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedSymbol(mock)
     checkDecodedLayerGeometry(mock)
     checkDecodedFrameLimits(mock)
+    checkDecodedScrollPanes(mock)
+    checkDecodedNestedScroll(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
     checkRuntimeConnection(mock)

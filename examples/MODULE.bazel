@@ -198,10 +198,11 @@ register_toolchains(
 # placeholder each builder's .bazelrc.user resolves (`--distdir`, or a
 # `--downloader_config` to a Shireworks server's /files/sha256/<hex>), and its
 # toolchains turned on by .bazelrc's apple_on_linux. A Mac builds as before.
-# The project registry's 0.0.3.1f03f48: rules_applecross's main at 1f03f48
-# (#289: an imported dynamic framework's lipo on Linux), with the preset
-# rules_apple above.
-bazel_dep(name = "rules_applecross", version = "0.0.3.1f03f48")
+# The project registry's 0.0.3.main.20261221.5417b68: rules_applecross's
+# main at 5417b68 (an imported dynamic framework's lipo on Linux, and Metal
+# tools past relax_metal's two miscompiles), with the preset rules_apple
+# above.
+bazel_dep(name = "rules_applecross", version = "0.0.3.main.20261221.5417b68")
 apple_cross_toolchain = use_extension("@rules_applecross//toolchain:extensions.bzl", "apple_cross_toolchain")
 apple_cross_toolchain.swift(
     name = "applecross_swift",
