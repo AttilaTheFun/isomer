@@ -341,6 +341,17 @@ package func nativeRunMainJobs() -> Bool {
     }
 }
 
+/// The timed wake (`scheduleMainJobsAfter`'s post) has come, so none is
+/// pending any more; then the main jobs, as `nativeRunMainJobs`. Its drain
+/// arms again for timed jobs not yet due: a wake that came early (a host
+/// whose clock runs ahead of `ContinuousClock`, apksim's; a millisecond's
+/// rounding) would otherwise leave them waiting for a wake that never comes.
+@ExportedFunction
+package func nativeRunTimedMainJobs() -> Bool {
+    armedWake.withLock { $0 = nil }
+    return nativeRunMainJobs()
+}
+
 // MARK: - Dispatch's main queue
 
 // `DispatchQueue.main` is the Swift SDK's own Dispatch here (Apple's
