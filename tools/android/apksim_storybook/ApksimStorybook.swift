@@ -42,6 +42,42 @@ struct Failure: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
+/// A loopback port no one is listening on, as the system picks one: bound
+/// at port 0, read back, released. (A port picked at random can be another
+/// process's: apksim then can't listen, and its control channel answers
+/// as someone else.)
+func freePort() throws -> UInt16 {
+    let fd = Glibc.socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+    guard fd >= 0 else { throw Failure("no socket for a free port") }
+    defer { close(fd) }
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = 0
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let bound = withUnsafeMutablePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { pointer -> Int32 in
+            guard Glibc.bind(fd, pointer, size) == 0 else { return -1 }
+            return getsockname(fd, pointer, &size)
+        }
+    }
+    guard bound == 0 else { throw Failure("no free loopback port") }
+    return UInt16(bigEndian: address.sin_port)
+}
+
+/// How apksim stands: running, or how it ended.
+func status(of process: Process) -> String {
+    if process.isRunning { return "apksim is still running" }
+    let how = process.terminationReason == .uncaughtSignal ? "signal" : "exit"
+    return "apksim ended (\(how) \(process.terminationStatus))"
+}
+
+/// The last `count` lines of apksim's log, for a failure's message.
+func logTail(_ path: String, _ count: Int = 20) -> String {
+    let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    return text.split(separator: "\n", omittingEmptySubsequences: false).suffix(count).joined(separator: "\n")
+}
+
 struct Options {
     var apk = ""
     var apkTarget = ""
@@ -234,19 +270,43 @@ func run() throws -> Int32 {
     }
     let start = Date()
 
-    let port = UInt16(7400 + Int.random(in: 0..<500))
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = [options.apksim, "--control", "\(port)", "--headless", "--timeout", "3600", apk]
-    _ = files.createFile(atPath: out.appendingPathComponent("apksim.log").path, contents: nil)
-    let log = try FileHandle(forWritingTo: out.appendingPathComponent("apksim.log"))
-    process.standardOutput = log
-    process.standardError = log
-    try process.run()
+    // Launched on a free port, and again on another when apksim couldn't
+    // listen on it (taken in the moment between): at most three tries.
+    let logPath = out.appendingPathComponent("apksim.log").path
+    var launch: (process: Process, control: Control, first: String)?
+    for attempt in 1...3 {
+        let port = try freePort()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = [options.apksim, "--control", "\(port)", "--headless", "--timeout", "3600", apk]
+        _ = files.createFile(atPath: logPath, contents: nil)
+        let log = try FileHandle(forWritingTo: URL(fileURLWithPath: logPath))
+        process.standardOutput = log
+        process.standardError = log
+        try process.run()
+        do {
+            let control = try Control(port: port, process: process)
+            let first = try control.send("settle 30000 300")
+            // An answer from a process that has ended was someone else's.
+            guard process.isRunning else { throw Failure("the control channel answered, but \(status(of: process))") }
+            launch = (process, control, first)
+            break
+        } catch {
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
+            let tail = logTail(logPath)
+            if tail.contains("Address already in use"), attempt < 3 {
+                print("apksim-storybook: port \(port) was taken; launching again")
+                try? files.removeItem(atPath: out.appendingPathComponent("apksim-attempt\(attempt).log").path)
+                try? files.moveItem(atPath: logPath, toPath: out.appendingPathComponent("apksim-attempt\(attempt).log").path)
+                continue
+            }
+            throw Failure("the launch failed: \(error); \(status(of: process)). apksim.log ends:\n\(tail)")
+        }
+    }
+    guard let launch else { throw Failure("apksim never launched") }
+    let (process, control, first) = (launch.process, launch.control, launch.first)
     defer { if process.isRunning { process.terminate() } }
-
-    let control = try Control(port: port, process: process)
-    let first = try control.send("settle 30000 300")
     let launched = Date().timeIntervalSince(start)
     print("apksim-storybook: launched and settled in \(String(format: "%.1f", launched)) s (\(first))")
 
@@ -267,10 +327,15 @@ func run() throws -> Int32 {
             let shot = try control.send("shot \(picture)")
             if shot.hasPrefix("error") { result.problem = "not pictured: \(shot)"; continue }
         } catch {
-            result.problem = "\(error)"
+            result.problem = process.isRunning
+                ? "\(error)"
+                : "\(error); \(status(of: process)). apksim.log ends:\n\(logTail(logPath))"
             break
         }
-        guard process.isRunning else { result.problem = "the app ended (apksim.log)"; break }
+        guard process.isRunning else {
+            result.problem = "the app ended: \(status(of: process)). apksim.log ends:\n\(logTail(logPath))"
+            break
+        }
         let size = (try? files.attributesOfItem(atPath: picture)[.size] as? Int) ?? 0
         if size < 20_000 { result.problem = "nothing drawn (\(size) bytes)"; continue }
         // A story that never settled is pictured, not compared: its frame is the clock's.
