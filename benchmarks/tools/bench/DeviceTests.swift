@@ -33,6 +33,11 @@ enum DeviceTests {
         let products = "\(out)/device-tests-products"
         try? FileManager.default.removeItem(atPath: products)
         try run(["cp", "-R", "\(work)/DD/Build/Products", products])
+        // The .xctestrun made ready here, on the Mac: no environment of its
+        // own, and Xcode's performance checker taken out (it inserts a
+        // library of the phone's that no zip holds). Linux's Foundation
+        // can't write the property list back.
+        try IOSBench.setEnvironment([:], in: try xctestrun(in: products))
         let wrap = "\(work)/runner"
         try FileManager.default.createDirectory(atPath: "\(wrap)/Payload", withIntermediateDirectories: true)
         try run(["cp", "-R", try IOSBench.runnerApp(in: products), "\(wrap)/Payload/"])
@@ -41,6 +46,15 @@ enum DeviceTests {
         try run(["zip", "-qry", "\(out)/device-tests-runner.ipa", "Payload"], in: wrap)
         try? FileManager.default.removeItem(atPath: work)
         log("device tests: \(products) and \(out)/device-tests-runner.ipa")
+    }
+
+    /// The products' one .xctestrun.
+    static func xctestrun(in products: String) throws -> String {
+        let runs = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix(".xctestrun") }
+        guard runs.count == 1, let xctestrun = runs.first else {
+            throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: runs.joined(separator: "\n"))
+        }
+        return "\(products)/\(xctestrun)"
     }
 
     static func zip(signed: String, out: String) throws {
@@ -57,12 +71,7 @@ enum DeviceTests {
         }
         try FileManager.default.removeItem(atPath: runner)
         try run(["cp", "-R", "\(work)/signed/Payload/\(app)", runner])
-        let runs = try FileManager.default.contentsOfDirectory(atPath: products).filter { $0.hasSuffix(".xctestrun") }
-        guard runs.count == 1, let xctestrun = runs.first else {
-            throw CommandFailed(command: "find the .xctestrun in \(products)", status: 1, output: runs.joined(separator: "\n"))
-        }
-        // No environment of its own; Xcode's performance checker taken out.
-        try IOSBench.setEnvironment([:], in: "\(products)/\(xctestrun)")
+        _ = try xctestrun(in: products)
         try? FileManager.default.removeItem(atPath: out)
         // -y keeps a bundle's own links (a framework's Versions) as links.
         try run(["zip", "-qry", out, "."], in: products, quiet: false)
