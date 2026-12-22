@@ -232,6 +232,8 @@ public struct DragGesture {
         /// velocity the guest works out from the points as they come.
         nonisolated(unsafe) private static var hostDrags: [String: VelocityTracker] = [:]
 
+        static func cancel(id: String) { hostDrags[id] = nil }
+
         /// Adds a host-reported point of the drag `id` (dropped once it
         /// ends) and returns its velocity there.
         package static func add(_ point: CGPoint, id: String, ended: Bool) -> CGSize {
@@ -243,6 +245,8 @@ public struct DragGesture {
     }
 
     let minimumDistance: CGFloat
+    // A decoded drag reports cancellation separately from a successful end.
+    var onCancelledAction: (() -> Void)?
     var onChangedAction: ((Value) -> Void)?
     var onEndedAction: ((Value) -> Void)?
     /// A horizontal swipe (see the Isomer module's `View.swipeGesture`): the
