@@ -275,9 +275,8 @@ extension AndroidHostExecutor: SchedulingExecutor {
     }
 }
 
-/// When the looper is set to run main jobs next for the timed ones (nil:
-/// no wake pending).
-private let armedWake = Mutex<ContinuousClock.Instant?>(nil)
+/// The wake the looper was asked for to run the timed jobs (TimedWake.swift).
+private let timedWake = Mutex(TimedWake())
 
 /// Keeps one looper wake set for the soonest timed job. The looper's delayed
 /// callbacks can land a hair before a job's deadline (millisecond rounding);
@@ -286,11 +285,7 @@ private let armedWake = Mutex<ContinuousClock.Instant?>(nil)
 private func armTimedWake() {
     let now = ContinuousClock.now
     guard let soonest = timedJobs.withLock({ $0.map(\.due).min() }) else { return }
-    let arm = armedWake.withLock { armed -> Bool in
-        if let armed, armed > now, armed <= soonest { return false }
-        armed = soonest
-        return true
-    }
+    let arm = timedWake.withLock { $0.shouldArm(for: soonest, now: now) }
     guard arm else { return }
     let (seconds, attoseconds) = (soonest - now).components
     let milliseconds = max(0, seconds &* 1000 &+ (attoseconds + 999_999_999_999_999) / 1_000_000_000_000_000)
@@ -339,6 +334,15 @@ package func nativeRunMainJobs() -> Bool {
             job.runSynchronously(on: AndroidHostExecutor.shared.asUnownedSerialExecutor())
         }
     }
+}
+
+/// The timed wake (`scheduleMainJobsAfter`'s post) has come, so none is
+/// pending any more (TimedWake.came); then the main jobs, as
+/// `nativeRunMainJobs`, whose drain asks again for timed jobs not yet due.
+@ExportedFunction
+package func nativeRunTimedMainJobs() -> Bool {
+    timedWake.withLock { $0.came() }
+    return nativeRunMainJobs()
 }
 
 // MARK: - Dispatch's main queue

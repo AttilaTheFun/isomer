@@ -79,6 +79,7 @@ swift_library(
     srcs = [
         "AndroidBridge.swift",
         "AndroidHost.swift",
+        "TimedWake.swift",
     ],
     alwayslink = True,
     copts = _ANDROID_COPTS + LIBRARY_EVOLUTION_COPTS,
@@ -334,6 +335,12 @@ filegroup(
 )
 
 exports_files(["RuntimeManifest.xml"])
+
+# The timed wake's bookkeeping, for its test on Linux.
+exports_files(
+    ["TimedWake.swift"],
+    visibility = ["//tests/android_timed_wake:__pkg__"],
+)
 
 # Isomer's shared platform library (libisomer_platform.so, over :sdk) and the
 # Compose compiler plugin the macros' Kotlin is compiled with are the
