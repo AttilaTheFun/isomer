@@ -227,7 +227,7 @@ as isomer_android_maven is:
 
 - apple/module: MODULE.bazel (isomer_apple at isomer's version; apple_support
   2.11.0 before the rest, rules_apple 5.3.1.applecross.7 as
-  `build_bazel_rules_apple`, rules_applecross 0.0.3.1f03f48, bazel_skylib,
+  `build_bazel_rules_apple`, rules_applecross 0.0.3.main.20261221.5417b68, bazel_skylib,
   rules_swift, isomer), defs.bzl (`isomer_application`), and the web-view
   and remote shells' templates.
 - isomer: rules_apple is a dev dependency (swift_ffi's iOS example);
