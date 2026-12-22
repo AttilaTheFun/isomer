@@ -42,6 +42,30 @@ private final class RetainedChromeRenderer: TreeRenderer {
 @main
 struct SnapshotRunner {
     @MainActor
+    static func checkTextFaces() {
+        // Same text, size and proposal. Each typeface must reach both host
+        // calls even with measurement caching, culling and opacity in play.
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                VStack {
+                    Text("IIII").font(.system(size: 20))
+                    Text("IIII").font(.system(size: 20, design: .serif))
+                    Text("IIII").font(.system(size: 20, design: .rounded))
+                    Text("IIII").font(.system(size: 20, design: .monospaced))
+                    Text("IIII").font(.custom("Avenir", size: 20))
+                }.opacity(0.8)
+            }
+            runtime.start(host: host, width: 400, height: 500)
+            let faces: Set<String> = ["system", "serif", "rounded", "monospaced", "Avenir"]
+            check("measured typefaces", host.measuredFaces.sorted().description, faces.sorted().description)
+            check("drawn typefaces", host.drawnFaces.sorted().description, faces.sorted().description)
+        }
+    }
+
+    @MainActor
     static func checkSidebarToggle() {
         let runtime = Runtime()
         Runtime.run(in: runtime) {
@@ -228,6 +252,7 @@ struct SnapshotRunner {
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
         checkEditorLayout()
+        checkTextFaces()
         checkSidebarToggle()
         checkSheetTaps()
 

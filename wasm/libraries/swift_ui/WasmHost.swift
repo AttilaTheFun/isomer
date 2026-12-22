@@ -19,8 +19,13 @@ struct WasmHostBridge: HostBridge {
     }
 
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        measureText(text, fontSize: fontSize, weight: weight, family: nil, design: nil, wrapWidth: wrapWidth)
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
         let metrics = host.measureText(
-            text: text, fontSize: fontSize, weight: Int32(weight), wrapWidth: wrapWidth ?? -1)
+            text: text, fontSize: fontSize, weight: Int32(weight), wrapWidth: wrapWidth ?? -1,
+            family: family ?? "", design: design ?? "")
         return CGSize(width: metrics.width, height: metrics.height)
     }
 

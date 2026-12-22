@@ -620,13 +620,13 @@ export async function boot({
   // structs are real values; Swift retains this object through its foreign
   // proxy for the life of the app.
   const host = {
-    measureText(text, fontSize, weight, wrapWidth) {
+    measureText(text, fontSize, weight, wrapWidth, family, design) {
       if (!raster) {
         // DOMRenderer: the component system owns layout; a rough
         // estimate satisfies any stray build-time queries.
         return { width: text.length * fontSize * 0.6, height: fontSize * 1.3 };
       }
-      return raster.measureText(text, fontSize, weight, wrapWidth < 0 ? null : wrapWidth);
+      return raster.measureText(text, fontSize, weight, wrapWidth < 0 ? null : wrapWidth, family, design);
     },
     imageInfo(source, isRemote) {
       if (!raster) return { state: 1, width: 0, height: 0 };
