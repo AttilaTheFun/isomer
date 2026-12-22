@@ -2,7 +2,8 @@
 // app's shell and its templates under each renderer, upright and on its
 // side, and the live site in Mobile Safari, each picture kept in the run's
 // .xcresult. Nimbus runs them on its lab iPhone; pick some with
-// --only-testing (PlaygroundPhoneTests/PlaygroundPhoneTests/testMetalShellPortrait).
+// --only-testing (PlaygroundPhoneTests/PlaygroundPhoneTests/testMetalShellPortrait,
+// …/testSafariLivingTypographyDefault).
 //
 // The app's launch environment does the navigating, so no taps are needed:
 // - ISO_PLAYGROUND_RENDERER: the shell's renderer (component or metal);
@@ -70,7 +71,8 @@ final class PlaygroundPhoneTests: XCTestCase {
             let step = min(8, left)
             Thread.sleep(forTimeInterval: step)
             left -= step
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).tap()
+            // The clock's side of the status bar: the middle is the notch.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.02)).tap()
         }
     }
 
@@ -133,39 +135,38 @@ final class PlaygroundPhoneTests: XCTestCase {
     func testSwiftUIShellLandscape() { installed(shell: "component", .landscapeLeft, named: "landscape") }
     func testMetalShellLandscape() { installed(shell: "metal", .landscapeLeft, named: "landscape") }
 
-    /// The live site in Safari, Living Typography and Floating Menu run on
+    /// The live site in Safari: Living Typography and Floating Menu run on
     /// the page's default project renderer (the DOM) and with
-    /// ?projectRenderer=webGPU (the DOM again where Safari has no WebGPU).
-    func testLiveSafari() throws {
+    /// ?projectRenderer=webGPU (the DOM again where Safari has no WebGPU),
+    /// each a test of its own with Safari started afresh, so one page's
+    /// trouble (a web content process Safari ends) can't spill into the next.
+    private func safariCase(_ project: String, webGPU: Bool) throws {
         continueAfterFailure = true
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCUIDevice.shared.orientation = .portrait
-        // Launched first: on the lab's phone a URL opened through the system
-        // fails while SpringBoard says it is locked, where launching an app
-        // through XCUIApplication works and brings it up. Each case brings it
-        // forward again and opens its URL in Safari itself, and the waits
-        // keep the phone awake (wait(_:keepingAwake:)).
+        var url = URLComponents(string: Self.site)!
+        // The template too: a browser whose storage predates it makes the
+        // project first.
+        url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
+                          URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
+        if webGPU { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: "webGPU")) }
+        // Started afresh (Nimbus refuses any outside launch while a test holds
+        // the phone; on its phone a URL opened through the system fails while
+        // SpringBoard says it is locked, where XCUIApplication's launch works),
+        // in front, then the URL opened in it.
+        safari.terminate()
         safari.launch()
+        front(safari)
+        safari.open(try XCTUnwrap(url.url))
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
-        for project in ["Living Typography", "Floating Menu"] {
-            for (mode, renderer) in [("default", nil), ("webgpu", "webGPU")] as [(String, String?)] {
-                var url = URLComponents(string: Self.site)!
-                // The template too: a browser whose storage predates it makes
-                // the project first.
-                url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
-                                  URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
-                if let renderer { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: renderer)) }
-                // Launched again for each case (Nimbus refuses any outside
-                // launch while a test holds the phone), in front, then the URL
-                // opened in it.
-                safari.launch()
-                front(safari)
-                safari.open(try XCTUnwrap(url.url))
-                XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari didn't come up")
-                let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(mode)"
-                // The page loads its wasm, compiles the project in the browser, then runs it.
-                capture(name, at: [5, 15, 30, 50], keepingAwake: safari)
-            }
-        }
+        let name = "safari-\(project.replacingOccurrences(of: " ", with: "-"))-\(webGPU ? "webgpu" : "default")"
+        // The page loads its wasm, compiles the project in the browser, then runs it.
+        capture(name, at: [5, 15, 30, 50], keepingAwake: safari)
+        safari.terminate()
     }
+
+    func testSafariLivingTypographyDefault() throws { try safariCase("Living Typography", webGPU: false) }
+    func testSafariLivingTypographyWebGPU() throws { try safariCase("Living Typography", webGPU: true) }
+    func testSafariFloatingMenuDefault() throws { try safariCase("Floating Menu", webGPU: false) }
+    func testSafariFloatingMenuWebGPU() throws { try safariCase("Floating Menu", webGPU: true) }
 }
