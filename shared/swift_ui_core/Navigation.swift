@@ -296,6 +296,7 @@ public struct NavigationStack<Content: View> {
     /// scroll-less column still leads with its `.navigationTitle` as a fixed
     /// header (app-owned stacks keep full-bleed roots, e.g. a map detail).
     var staticTitleFallback = false
+    private var splitWrapper = false
     /// `init(path:)`: the bound path, as values, read and written.
     var path: (get: () -> [AnyHashable], set: ([AnyHashable]) -> Void)?
 
@@ -334,6 +335,7 @@ public struct NavigationStack<Content: View> {
     init(staticTitleFallback: Bool, @ViewBuilder root: () -> Content) {
         content = root()
         self.staticTitleFallback = staticTitleFallback
+        splitWrapper = true
     }
 
     public typealias Body = Never
@@ -467,6 +469,9 @@ extension NavigationStack: _PrimitiveView {
         var sub = ctx.descend("level\(nav.stack.count)")
         sub.navigation = nav
         sub.navigationLevel = nav.stack.count
+        // A column may supply its own stack, replacing the split wrapper.
+        // Let that stack inherit the button, but stop at its children.
+        if !splitWrapper { sub.sidebarToggle = nil }
         sub.env.opacity *= transT
         var contentNode: RenderNode
         if let top = nav.stack.last {
@@ -578,6 +583,16 @@ extension NavigationStack: _PrimitiveView {
         // item lists so every consumer sees ONE model.
         if let title = nav.trailingTitle, let action = nav.trailingAction {
             nav.trailingItems.append(_BarItem(title: title, action: action))
+        }
+        if let toggle = ctx.sidebarToggle, !Runtime.shared.sidebarToggleRemoved {
+            let label = toggle.show ? "Show Sidebar" : "Hide Sidebar"
+            let button = _BarItem(title: label, action: toggle.action,
+                                  accessibilityLabel: label, symbolName: "sidebar.left")
+            if toggle.show {
+                nav.leadingItems.insert(button, at: 0)
+            } else {
+                nav.trailingItems.append(button)
+            }
         }
         let leadingItems = nav.leadingItems
         let trailingItems = nav.trailingItems
@@ -1487,15 +1502,37 @@ extension NavigationSplitView: _PrimitiveView {
             return node
         }
 
+        // Build the sidebar before the detail, even when collapsed. Its
+        // toolbar removal applies to both bars, only within this split.
+        let previousRemoval = Runtime.shared.sidebarToggleRemoved
+        Runtime.shared.sidebarToggleRemoved = false
+        defer { Runtime.shared.sidebarToggleRemoved = previousRemoval }
         var widthHints: [String: Double] = [:]
         let splitID = ctx.path + "#navsplit"
         var advanceTo: String?
+        let visibility = columnVisibility
+        let canToggle = columnCount == 2 && !Runtime.shared.compactWidth
+        let hidden = canToggle && (visibility.map { $0.wrappedValue == .detailOnly }
+            ?? Runtime.shared.hiddenSidebars.contains(splitID))
         // What clears the selection of the list the column just built holds.
         var clearer: (() -> Void)?
         let preferredBinding = preferredCompactColumn
         @MainActor
         func column(_ view: any View, _ suffix: String, wrapInBar: Bool, backTo: String? = nil) -> RenderNode {
             var sub = ctx.descend(suffix)
+            sub.sidebarToggle = nil
+            if canToggle && suffix == (hidden ? "detail" : "sidebar") {
+                sub.sidebarToggle = (hidden, {
+                    if let visibility {
+                        visibility.wrappedValue = hidden ? .all : .detailOnly
+                    } else if hidden {
+                        Runtime.shared.hiddenSidebars.remove(splitID)
+                    } else {
+                        Runtime.shared.hiddenSidebars.insert(splitID)
+                    }
+                    Runtime.shared.setNeedsRender()
+                })
+            }
             Runtime.shared.columnWidthHint = nil
             Runtime.shared.splitColumnBuilding = suffix == "detail" ? nil : suffix
             Runtime.shared.splitSelectionSnapshot = nil
@@ -1596,6 +1633,8 @@ extension NavigationSplitView: _PrimitiveView {
             return box
         }
 
+        // Build the sidebar at its usual path even while hidden. Its state,
+        // selection and toolbar preferences survive without any hit regions.
         let sidebarBox = column(sidebar, "sidebar", wrapInBar: true)
         sidebarBox.fixedWidth = widthHints["sidebar"] ?? 240
         sidebarBox.background = [splitFill(Color.barBackground)]
@@ -1609,7 +1648,7 @@ extension NavigationSplitView: _PrimitiveView {
         row.expandsWidth = true
         row.expandsHeight = true
         if columnCount == 2 {
-            row.children = [sidebarBox, splitDivider(), detailBox]
+            row.children = hidden ? [detailBox] : [sidebarBox, splitDivider(), detailBox]
             return row
         }
         let contentBox = column(content, "content", wrapInBar: true)

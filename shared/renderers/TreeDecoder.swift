@@ -356,6 +356,7 @@ package final class FlatTreeDecoder {
             var gesture = DragGesture(minimumDistance: 6)
             gesture.onChangedAction = { value in route(drag, "changed:\(value.translation.width),\(value.translation.height)") }
             gesture.onEndedAction = { value in route(drag, "ended:\(value.translation.width),\(value.translation.height)") }
+            gesture.onCancelledAction = { route(drag, "cancelled") }
             out.dragGesture = gesture
         }
 
