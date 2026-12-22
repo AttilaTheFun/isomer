@@ -649,9 +649,18 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
     exit 0
 fi
 # The apps tested elsewhere, on the other GitHub machines: the workflow
-# uploads each folder as an artifact.
+# uploads each folder as an artifact. A run clears only the platforms it
+# builds: the release job builds the Apple apps, then the Windows ones, and
+# its macOS VM step tests the Apple apps after both runs.
 platforms_out="$root/.ci/platforms"
-rm -rf "$platforms_out" && mkdir -p "$platforms_out/headful" && chmod -R 777 "$platforms_out"
+mkdir -p "$platforms_out/headful"
+if has apple; then
+    rm -rf "$platforms_out"/*.ipa "$platforms_out"/*.zip "$platforms_out"/headful/*.ipa "$platforms_out"/headful/*.zip \
+        "$platforms_out/headful/storybook_headful_apple_runner" "$platforms_out/headful/probe" "$platforms_out/headful/hosted"
+fi
+if has android; then rm -rf "$platforms_out"/android-* "$platforms_out"/headful/storybook-*.apk; fi
+if has windows; then rm -rf "$platforms_out/windows" "$platforms_out/windows-headful"; fi
+chmod -R 777 "$platforms_out"
 exec_root="$(bazel info execution_root)"
 files() { bazel cquery "$@" --output=files 2> /dev/null; }
 if has apple; then
