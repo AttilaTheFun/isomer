@@ -9,6 +9,8 @@ swift_test(
     deps = ["//shared/metal_renderer:drawing"],
     srcs = [
         "MetalBackendTests.swift",
+        "TreePaintRasterTests.swift",
+        "//apple/libraries/gpu_tree_view:TreePaintRaster.swift",
         "//shared/metal_renderer:MetalTreeSurface.swift",
         "//shared/metal_renderer:offscreen",
     ],
