@@ -4658,24 +4658,36 @@ private fun Modifier.guestGestures(events: IsoEvents, dragID: String, magnifyID:
         var zoom = 1f
         var pan = androidx.compose.ui.geometry.Offset.Zero
         var active = false
-        do {
-            val event = awaitPointerEvent()
-            zoom *= event.calculateZoom()
-            pan += event.calculatePan()
-            if (!active) {
-                val pinching = magnifyID.isNotEmpty() && kotlin.math.abs(zoom - 1f) > 0.02f
-                val dragging = dragID.isNotEmpty() && pan.getDistance() > viewConfiguration.touchSlop
-                active = pinching || dragging
-            }
+        var ended = false
+        try {
+            do {
+                val event = awaitPointerEvent()
+                zoom *= event.calculateZoom()
+                pan += event.calculatePan()
+                if (!active) {
+                    val pinching = magnifyID.isNotEmpty() && kotlin.math.abs(zoom - 1f) > 0.02f
+                    val dragging = dragID.isNotEmpty() && pan.getDistance() > viewConfiguration.touchSlop
+                    active = pinching || dragging
+                }
+                if (active) {
+                    if (magnifyID.isNotEmpty()) events.send(magnifyID, "changed:$zoom")
+                    if (dragID.isNotEmpty()) events.send(dragID, "changed:${pan.x / density},${pan.y / density}")
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+            ended = true
             if (active) {
-                if (magnifyID.isNotEmpty()) events.send(magnifyID, "changed:$zoom")
-                if (dragID.isNotEmpty()) events.send(dragID, "changed:${pan.x / density},${pan.y / density}")
-                event.changes.forEach { it.consume() }
+                if (magnifyID.isNotEmpty()) events.send(magnifyID, "ended:$zoom")
+                if (dragID.isNotEmpty()) events.send(dragID, "ended:${pan.x / density},${pan.y / density}")
             }
-        } while (event.changes.any { it.pressed })
-        if (active) {
-            if (magnifyID.isNotEmpty()) events.send(magnifyID, "ended:$zoom")
-            if (dragID.isNotEmpty()) events.send(dragID, "ended:${pan.x / density},${pan.y / density}")
+        } finally {
+            // The gesture was cancelled (a parent took the pointer, the
+            // touch was lost): "cancelled", so the guest's gesture state
+            // resets without onEnded, as SwiftUI's does.
+            if (active && !ended) {
+                if (magnifyID.isNotEmpty()) events.send(magnifyID, "cancelled")
+                if (dragID.isNotEmpty()) events.send(dragID, "cancelled")
+            }
         }
     }
 }
