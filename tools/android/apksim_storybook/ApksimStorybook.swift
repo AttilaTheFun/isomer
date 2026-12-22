@@ -205,6 +205,9 @@ struct Result {
     var problem: String?
     var changedPixels: Int?
     var golden: Bool
+    /// Settled, with main's pictures at hand, but none of this story among
+    /// them: a new story, or main's set is short.
+    var noGolden = false
 }
 
 func run() throws -> Int32 {
@@ -280,6 +283,8 @@ func run() throws -> Int32 {
                     let answer = (try? control.send("diff \(golden) \(picture) \(map) 0")) ?? ""
                     result.changedPixels = answer.firstMatch(of: #/pixels=(\d+)/#).flatMap { Int($0.1) } ?? -1
                 }
+            } else {
+                result.noGolden = true
             }
         }
         _ = try? control.send("back")
@@ -293,20 +298,33 @@ func run() throws -> Int32 {
     let changed = results.filter { $0.problem == nil && $0.settled && ($0.changedPixels ?? 0) != 0 }
     let unsettled = results.filter { $0.problem == nil && !$0.settled }
     let missing = list.count - results.count
+    let noGolden = results.filter { $0.problem == nil && $0.noGolden }
+    let compared = results.filter { $0.golden }.count
+    // With main's pictures at hand, a run must compare something: one that
+    // compared nothing (no story settled, or main's set has none of the
+    // stories run) proves nothing. A release (--require-goldens) must also
+    // compare every settled story; a pull request may add stories main
+    // hasn't pictured yet.
+    let comparedNothing = goldens != nil && compared == 0
+    let uncompared = options.requireGoldens ? noGolden : []
     var lines = ["# The Android Storybook on apksim", "",
                  "\(results.count) of \(list.count) stories in \(String(format: "%.1f", total)) s (launch \(String(format: "%.1f", launched)) s)."]
     if goldens != nil {
-        let compared = results.filter { $0.golden }.count
         var of = goldenCommit.map { "main's pictures of \($0)" } ?? "main's pictures (commit unrecorded)"
         if let base = options.base, let goldenCommit, goldenCommit != base {
             of += ", not of the base \(base): main's pictures of that are gone"
         }
         lines.append("\(compared) compared with \(of); \(changed.count) changed.")
+        if comparedNothing { lines.append("- FAIL: nothing compared, so this run proves nothing.") }
     } else {
         lines.append("no goldens: nothing compared.")
     }
     if missing > 0 { lines.append("\(missing) not reached: the run stopped at \(results.last?.story ?? "the launch").") }
     for result in problems { lines.append("- FAIL \(result.story): \(result.problem!)") }
+    for result in uncompared { lines.append("- FAIL \(result.story): main's pictures have none of it, so it wasn't compared") }
+    if !options.requireGoldens {
+        for result in noGolden { lines.append("- new \(result.story): main's pictures have none of it yet, not compared") }
+    }
     for result in changed { lines.append("- changed \(result.story): \(result.changedPixels!) pixels (diff-\(result.story).png)") }
     for result in unsettled { lines.append("- unsettled \(result.story): pictured, not compared") }
     let summary = lines.joined(separator: "\n") + "\n"
@@ -317,7 +335,7 @@ func run() throws -> Int32 {
         handle.write(Data(summary.utf8))
     }
 
-    if !problems.isEmpty || missing > 0 { return 1 }
+    if !problems.isEmpty || missing > 0 || comparedNothing || !uncompared.isEmpty { return 1 }
     if !changed.isEmpty && !options.allowChanges {
         print("apksim-storybook: pictures changed from main's; a pull request that means to change them is labelled android-pictures-change")
         return 1

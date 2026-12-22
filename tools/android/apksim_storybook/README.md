@@ -37,7 +37,12 @@ bazel run @isomer//tools/android/apksim_storybook -- \
     compared";
   - the release compares with its own commit's. It fails, and says why,
     when they're missing: main's apksim step failed or the entry expired
-    (`fail-on-cache-miss`, `--require-goldens`).
+    (`fail-on-cache-miss`, `--require-goldens`). It also fails when a
+    settled story has no picture of main's to compare with.
+  - whenever main's pictures are at hand, a run that compares nothing
+    (no story settled, or main's set has none of the stories run) fails. A
+    pull request's new stories, which main hasn't pictured yet, are listed
+    as new and not compared.
 - **When a release fails for want of main's pictures:** re-run main's job
   for the release's commit (the `main` job of its push run, in the
   Actions tab, or `gh run rerun <run id> --job <job id>`). It saves
