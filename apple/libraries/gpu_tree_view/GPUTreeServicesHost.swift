@@ -168,17 +168,14 @@ final class GPUTreeServicesHost: HostBridge {
                     options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
             }
         case "gradient", "shadow":
-            let w = json["w"] as? Double ?? 1
-            let h = json["h"] as? Double ?? 1
-            let sizePts = CFSize(width: max(w, 1), height: max(h, 1))
-            let fill = color(json["r"], json["g"], json["b"], json["a"])
-            return raster(size: sizePts) {
-                fill.setFill()
+            let paint = TreePaintRaster(spec: json)
+            return raster(size: paint.size) {
                 #if os(macOS)
-                NSBezierPath(rect: CFRect(origin: .zero, size: sizePts)).fill()
+                guard let context = NSGraphicsContext.current?.cgContext else { return }
                 #else
-                UIRectFill(CFRect(origin: .zero, size: sizePts))
+                guard let context = UIGraphicsGetCurrentContext() else { return }
                 #endif
+                paint.draw(in: context, scale: scale)
             }
         default:
             return []
