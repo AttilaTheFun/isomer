@@ -84,6 +84,25 @@ swift_library(
     ],
 )
 
+# Only a site that hosts interactive Wasm projects needs this FFI entry.
+# Keep its tree decoder out of the normal app.wasm link.
+swift_library(
+    name = "project_renderer",
+    package_name = "isomer",
+    srcs = ["WebProject.swift"],
+    alwayslink = True,
+    copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
+    module_name = "IsomerWebProject",
+    target_compatible_with = ["@platforms//os:wasi"],
+    deps = [
+        ":core",
+        ":gpu_renderer",
+        ":host",
+        "//shared/isomer_swift_ui",
+        "//swift_ffi/swift_ffi",
+    ],
+)
+
 # SwiftUI with the web's host: what the web's apps and the modules over
 # SwiftUI here depend on.
 swift_library_group(
@@ -226,6 +245,7 @@ exports_files([
 # (tools/wasm/defs.bzl) so each app's bundle carries its own bindings.
 exports_files([
     "runtime/boot.js",
+    "runtime/project_renderer.js",
     "runtime/bundle_provider.js",
     "runtime/flat_tree.js",
     "runtime/hot_host.js",

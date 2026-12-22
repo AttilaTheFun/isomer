@@ -3,8 +3,8 @@
 // swift_ffi bindings (app_bridge.js), this host speaks the fixed `iso_hot`
 // render ABI directly, so it can run ANY feature bundle — including one
 // compiled outside bazel (the Playground app's on-the-fly user builds) —
-// with no generated code. The reactor pushes tree.proto Patches; the React
-// renderer mounts them as real DOM.
+// with no generated code. The reactor pushes tree.proto patches. By default
+// these mount as DOM. A page can offer its Metal renderer to draw them.
 //
 // ABI (mirrors HotBridge.swift):
 //   imports (this host provides, module "iso_hot"):
@@ -49,37 +49,35 @@ async function pageNetworkHosts(options) {
  *  The feature's files (file_system.js) are kept under `bundleIdentifier`,
  *  else under the page's path; a bundle run again on the page finds them as
  *  the last one left them. `environment` adds variables to the guest's
- *  (ISO_OPEN_APP and the other launch hooks). */
-export async function runHotBundle({ wasm, container, dependencies = {}, bundleIdentifier = undefined, environment = {}, fetch = undefined, WebSocket = undefined, onLog = null, onStatus = null }) {
+ *  (ISO_OPEN_APP and the other launch hooks). Pass a webGPUHost(container, sendEvent)
+ *  factory to opt in (see project_renderer.js). If unavailable, the same
+ *  guest starts with the DOM renderer and onStatus reports the fallback. */
+export async function runHotBundle({ wasm, container, webGPUHost = null, dependencies = {}, bundleIdentifier = undefined, environment = {}, fetch = undefined, WebSocket = undefined, onLog = null, onStatus = null }) {
   const files = await openAppFiles(appFilesKey(bundleIdentifier));
   // The page's own entries replace the network hosts, as under boot.js.
   dependencies = { ...(await pageNetworkHosts({ fetch, WebSocket })), ...dependencies };
   let memory = null;
   let exports = null;
   let retainedTree = null;
-  // The retained tree as JSON for headless smoke tests (`window.__isoLastTree`),
-  // made when read: stringifying the whole tree after every patch made a
-  // one-node frame walk the whole tree. Undefined until the first frame.
-  Object.defineProperty(window, "__isoLastTree", {
-    configurable: true,
-    get: () => (retainedTree === null ? undefined : JSON.stringify(retainedTree)),
-  });
-
   const guestString = (ptr, len) =>
     len <= 0 ? "" : decoder.decode(new Uint8Array(memory.buffer, ptr, len));
 
   function sendEvent(id, value) {
     if (!exports) return;
+    sendPair(exports.iso_hot_event, id, value);
+    scheduleRender();
+  }
+
+  function sendPair(call, id, value) {
     const idBytes = encoder.encode(id);
     const valueBytes = encoder.encode(value);
     const idPtr = exports.iso_hot_alloc(idBytes.length);
     new Uint8Array(memory.buffer, idPtr, idBytes.length).set(idBytes);
     const valuePtr = exports.iso_hot_alloc(valueBytes.length);
     new Uint8Array(memory.buffer, valuePtr, valueBytes.length).set(valueBytes);
-    exports.iso_hot_event(idPtr, idBytes.length, valuePtr, valueBytes.length);
+    call(idPtr, idBytes.length, valuePtr, valueBytes.length);
     exports.iso_hot_free(idPtr);
     exports.iso_hot_free(valuePtr);
-    scheduleRender();
   }
 
   // Dispatch-channel helpers: argument buffers arrive borrowed as (ptr, len);
@@ -97,8 +95,9 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
     return (BigInt(bytes.length) << 32n) | BigInt(ptr >>> 0);
   };
 
-  const renderer = createDOMTreeRenderer({ container, sendEvent, readFile: (path) => files.read(path) });
-  window.__isoSendEvent = sendEvent; // headless smoke-test hook
+  let surface;
+  const makeDOM = () => createDOMTreeRenderer({ container, sendEvent, readFile: (path) => files.read(path) });
+  let renderer = webGPUHost ? null : makeDOM();
 
   let renderQueued = false;
   function scheduleRender() {
@@ -114,8 +113,11 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
     iso_hot: {
       render_tree(ptr, len) {
         const bytes = new Uint8Array(memory.buffer, ptr, len).slice();
-        retainedTree = applyPatch(retainedTree, bytes, renderer.layers);
-        renderer.render(retainedTree);
+        // Keep the driver tree on both paths. Playground reads tree()
+        // for ui_tree, tap, type_text and swipe, including GPU projects.
+        retainedTree = applyPatch(retainedTree, bytes, renderer?.layers);
+        if (surface) surface.bridge.applyPatch(bytes);
+        else renderer.render(retainedTree);
       },
       log(ptr, len) {
         const line = guestString(ptr, len);
@@ -222,31 +224,76 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
     if (/^swift_ffi_.*_register_/.test(name)) instance.exports[name]();
   }
 
+  if (webGPUHost && navigator.gpu) {
+    try {
+      surface = await webGPUHost(container, sendEvent);
+    } catch (error) {
+      console.warn("Project WebGPU unavailable, using DOM", error);
+    }
+  }
+  if (surface) {
+    onStatus?.("Project renderer: WebGPU");
+  } else if (webGPUHost) {
+    onStatus?.("WebGPU unavailable, using DOM");
+    renderer = makeDOM();
+  }
+
   // System appearance BEFORE the first frame (no light flash for dark users),
   // live on later toggles. Mirrors boot.js's page treatment.
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   function applyColorScheme(dark) {
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
     document.body.style.background = dark ? "rgb(18, 18, 20)" : "#ffffff";
+    surface?.bridge.isoSetColorScheme(dark);
     exports.iso_hot_set_color_scheme(dark ? 1 : 0);
   }
-  applyColorScheme(darkQuery.matches);
-  darkQuery.addEventListener("change", (event) => {
+  const onAppearance = (event) => {
     applyColorScheme(event.matches);
     scheduleRender();
-  });
-
-  exports.iso_hot_start(
-    container.clientWidth || window.innerWidth,
-    container.clientHeight || window.innerHeight);
-  exports.iso_hot_render();
-
+  };
   const onResize = () => {
     exports.iso_hot_resize(
       container.clientWidth || window.innerWidth,
       container.clientHeight || window.innerHeight);
     scheduleRender();
   };
+  // Install the headless hooks only for a running guest. A stale getter
+  // would retain its Wasm memory and hide the shell's own tree after Stop.
+  const previousTree = Object.getOwnPropertyDescriptor(window, "__isoLastTree");
+  const previousEvent = Object.getOwnPropertyDescriptor(window, "__isoSendEvent");
+  const readTree = () => retainedTree === null ? undefined : JSON.stringify(retainedTree);
+  function stop() {
+    if (!exports) return;
+    window.removeEventListener("resize", onResize);
+    darkQuery.removeEventListener("change", onAppearance);
+    if (Object.getOwnPropertyDescriptor(window, "__isoLastTree")?.get === readTree) {
+      if (previousTree) Object.defineProperty(window, "__isoLastTree", previousTree);
+      else delete window.__isoLastTree;
+    }
+    if (window.__isoSendEvent === sendEvent) {
+      if (previousEvent) Object.defineProperty(window, "__isoSendEvent", previousEvent);
+      else delete window.__isoSendEvent;
+    }
+    exports = null;
+    surface?.unmount();
+    surface = null;
+    files.flush();
+  }
+
+  try {
+    if (surface && exports.iso_hot_configure) sendPair(exports.iso_hot_configure, "navigation", "drawn");
+    applyColorScheme(darkQuery.matches);
+    exports.iso_hot_start(
+      container.clientWidth || window.innerWidth,
+      container.clientHeight || window.innerHeight);
+    exports.iso_hot_render();
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  Object.defineProperty(window, "__isoLastTree", { configurable: true, get: readTree });
+  window.__isoSendEvent = sendEvent;
+  darkQuery.addEventListener("change", onAppearance);
   window.addEventListener("resize", onResize);
 
   return {
@@ -260,10 +307,6 @@ export async function runHotBundle({ wasm, container, dependencies = {}, bundleI
       applyColorScheme(!!dark);
       scheduleRender();
     },
-    stop() {
-      window.removeEventListener("resize", onResize);
-      exports = null;
-      files.flush();
-    },
+    stop,
   };
 }
