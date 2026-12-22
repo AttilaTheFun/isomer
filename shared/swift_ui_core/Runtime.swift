@@ -556,6 +556,9 @@ package final class Runtime {
     var splitReselectRequested = false
     var splitAdvanceTicks: [String: Int] = [:]
     var splitAdvanceTargets: [String: String] = [:]
+    // Unbound regular-width splits remember visibility per split, separately
+    // from the compact column selected by navigation.
+    var hiddenSidebars: Set<String> = []
     /// Self-drawing hosts at compact width: which column each split view
     /// shows ("sidebar" / "content" / "detail"); advances on selection, and
     /// the shown column's bar gets a Back to the previous one.
