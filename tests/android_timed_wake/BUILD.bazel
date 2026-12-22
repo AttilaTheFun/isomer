@@ -1,0 +1,11 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# The Android bridge's timed wake (TimedWake.swift) on Linux: a host whose
+# clock runs ahead fires the wake early, and the job still runs.
+swift_test(
+    name = "timed_wake_test",
+    srcs = [
+        "TimedWakeTests.swift",
+        "//android/libraries/swift_ui:TimedWake.swift",
+    ],
+)

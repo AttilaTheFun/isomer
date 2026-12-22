@@ -963,6 +963,125 @@ func checkDecodedNestedScroll(_ mock: MockRenderer) {
     }
 }
 
+private struct UpdatingDrag: View {
+    @GestureState private var moving = false
+    let ended: () -> Void
+
+    var body: some View {
+        Text(moving ? "Moving" : "Idle").frame(width: 200, height: 200)
+            .gesture(DragGesture().updating($moving) { _, state, _ in state = true }
+                .onEnded { _ in ended() })
+    }
+}
+
+@MainActor
+func checkDragReset(_ mock: MockRenderer) {
+    for decoded in [false, true] {
+        var ends = 0
+        Runtime.shared.installRootView { UpdatingDrag(ended: { ends += 1 }) }
+        Runtime.shared.start(host: StubHost(), width: 200, height: 200)
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let drawn = Runtime()
+        let tree = decoded ? decoder.decode(bytes: encoder.encode(root: mock.lastTree!)) : mock.lastTree!
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 200, height: 200)
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func send(_ kind: Int, _ x: Double) {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: x, y: 100) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+            Runtime.shared.setNeedsRender()
+            Runtime.shared.renderFrame()
+        }
+        for end in [3, 1] {
+            send(0, 60)
+            send(2, 100)
+            expect(findTextInTree(mock.lastTree!, "Moving"), "drag updates gesture state (decoded: \(decoded))")
+            send(end, 100)
+            expect(findTextInTree(mock.lastTree!, "Idle"), "drag resets gesture state on \(end) (decoded: \(decoded))")
+            expect(ends == (end == 3 ? 0 : 1), "only a completed drag calls onEnded (decoded: \(decoded))")
+        }
+    }
+}
+
+/// A touch arrests inertia in its own pane. A pause or cancellation ends
+/// the gesture without reviving the previous motion or activating the row.
+@MainActor
+func checkScrollRelease(_ mock: MockRenderer) {
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    stubHostNow = 1
+    Runtime.shared.installRootView {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Moving").frame(height: 160)
+                    Color.clear.frame(height: 600)
+                }
+            }.frame(width: 200)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Tap").frame(height: 160).onTapGesture {}
+                    Color.clear.frame(height: 600)
+                }
+            }.frame(width: 200)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    var taps = 0
+    let decoder = FlatTreeDecoder { _, _ in taps += 1 }
+    let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    let drawn = Runtime()
+    let host = StubHost()
+    var centers: [String: Double] = [:]
+    host.onTextCenter = { text, _, y in centers[text] = y }
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 400, height: 240)
+        @MainActor func frame() {
+            centers.removeAll()
+            drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        }
+        frame()
+        drawn.pointerEvent(kind: 0, x: 300, y: 80)
+        drawn.pointerEvent(kind: 1, x: 300, y: 80)
+        expect(taps == 1, "a completed tap activates the row")
+        taps = 0
+        drawn.pointerEvent(kind: 0, x: 100, y: 100)
+        stubHostNow += 0.04
+        drawn.pointerEvent(kind: 2, x: 100, y: 80)
+        drawn.pointerEvent(kind: 1, x: 100, y: 80)
+        frame()
+        drawn.pointerEvent(kind: 0, x: 300, y: 80)
+        stubHostNow += 0.04
+        frame()
+        expect((centers["Moving"] ?? 60) < 60, "a touch in the other pane leaves momentum alone")
+        drawn.pointerEvent(kind: 3, x: 300, y: 80)
+        drawn.pointerEvent(kind: 1, x: 300, y: 80)
+        expect(taps == 0, "cancelled press cannot activate a row on a late up")
+        drawn.pointerEvent(kind: 0, x: 100, y: 100)
+        let stopped = centers["Moving"]
+        stubHostNow += 0.04
+        frame()
+        expect(centers["Moving"] == stopped, "a touch in the moving pane stops it")
+        drawn.pointerEvent(kind: 1, x: 100, y: 100)
+        for end in [3, 1] {
+            drawn.pointerEvent(kind: 0, x: 300, y: 80)
+            stubHostNow += 0.04
+            drawn.pointerEvent(kind: 2, x: 300, y: 60)
+            if end == 1 { stubHostNow += 0.4 }
+            drawn.pointerEvent(kind: end, x: 300, y: 60)
+            stubHostNow += 0.04
+            frame()
+            expect(near(centers["Tap"], end == 3 ? 60 : 40), "cancel or paused release does not fling: \(centers)")
+        }
+    }
+}
+
 /// The Playground composer bounds a flexible scroll view. Losing the cap
 /// lets it take the whole window and pushes the toolbar off the top.
 @MainActor
@@ -1197,6 +1316,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedFrameLimits(mock)
     checkDecodedScrollPanes(mock)
     checkDecodedNestedScroll(mock)
+    checkScrollRelease(mock)
+    checkDragReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
     checkRuntimeConnection(mock)

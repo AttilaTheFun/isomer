@@ -57,6 +57,7 @@ struct SliderRegion {
 struct DragRegion {
     let rect: CGRect
     let gesture: DragGesture
+    let finished: (() -> Void)?
 }
 
 struct TapRegion {
@@ -1961,7 +1962,7 @@ package final class Runtime {
         }
     }
 
-    /// kind: 0 = down, 1 = up, 2 = move. Taps fire on `up` within slop;
+    /// kind: 0 = down, 1 = up, 2 = move, 3 = cancel. Taps fire on `up` within slop;
     /// dragging beyond the slop scrolls the innermost scrollable ancestor;
     /// sliders capture the pointer from `down`.
     public func pointerEvent(kind: Int, x: Double, y: Double) {
@@ -1974,10 +1975,15 @@ package final class Runtime {
             isDragScrolling = false
             dragScrollPath = nil
             pressedTap = nil
-            // Touching down halts any in-flight momentum (native behaviour).
-            let coasting = Array(scrollVelocity.keys)
-            scrollVelocity.removeAll()
-            for path in coasting { reportScrollPhase(path, .idle) }
+            // Touching a pane stops its scroll and any enclosing scrolls,
+            // without cutting short an independent pane's deceleration.
+            if !scrollVelocity.isEmpty {
+                for region in scrollRegions where region.hitRect.contains(point) {
+                    if scrollVelocity.removeValue(forKey: region.path) != nil {
+                        reportScrollPhase(region.path, .idle)
+                    }
+                }
+            }
             dragVelocity = 0
             pointerLastTime = host?.now() ?? 0
             dragVelocityTracker.reset()
@@ -2094,30 +2100,8 @@ package final class Runtime {
             }
             pointerLast = point
 
-        case 1:
-            if let drag = activeDrag {
-                let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
-                drag.gesture.onEndedAction?(DragGesture.Value(
-                    startLocation: dragStartPoint, location: point, velocity: velocity))
-                activeDrag = nil
-                pointerIsDown = false
-                pressedTap = nil
-                releasePressFeedback()
-                setNeedsRender()
-                return
-            }
-            // Release with momentum: hand the smoothed velocity to an inertial
-            // fling that decays over time (see `stepFling`).
-            if isDragScrolling, let path = dragScrollPath, abs(dragVelocity) > 60 {
-                scrollVelocity[path] = dragVelocity
-                flingLastTime = host?.now() ?? 0
-                setNeedsRender()
-                reportScrollPhase(path, .decelerating, velocity: dragVelocity)
-            } else if isDragScrolling, let path = dragScrollPath {
-                reportScrollPhase(path, .idle)
-            }
-            let wasDragScrolling = isDragScrolling
-            let wasMapDragging = mapDragID != nil
+        case 1, 3:
+            guard pointerIsDown else { return }
             defer {
                 pointerIsDown = false
                 isDragScrolling = false
@@ -2125,9 +2109,39 @@ package final class Runtime {
                 mapDragID = nil
                 pressedTap = nil
                 activeSlider = nil
+                activeDrag = nil
                 pendingHorizontalDrag = nil
                 releasePressFeedback()
             }
+            if kind == 3 {
+                activeDrag?.gesture.onCancelledAction?()
+                activeDrag?.finished?()
+                if let path = dragScrollPath { reportScrollPhase(path, .idle) }
+                return
+            }
+            if let drag = activeDrag {
+                let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
+                drag.gesture.onEndedAction?(DragGesture.Value(
+                    startLocation: dragStartPoint, location: point, velocity: velocity))
+                drag.finished?()
+                setNeedsRender()
+                return
+            }
+            // Release with momentum: hand the smoothed velocity to an inertial
+            // fling that decays over time (see `stepFling`).
+            // A stationary finger produces no move events. Discard a stale
+            // sample after the same 100 ms window as DragGesture.
+            let now = host?.now() ?? 0
+            if isDragScrolling, let path = dragScrollPath, abs(dragVelocity) > 60, now - pointerLastTime <= 0.1 {
+                if scrollVelocity.isEmpty { flingLastTime = now }
+                scrollVelocity[path] = dragVelocity
+                setNeedsRender()
+                reportScrollPhase(path, .decelerating, velocity: dragVelocity)
+            } else if isDragScrolling, let path = dragScrollPath {
+                reportScrollPhase(path, .idle)
+            }
+            let wasDragScrolling = isDragScrolling
+            let wasMapDragging = mapDragID != nil
             guard activeSlider == nil, !wasDragScrolling, !wasMapDragging else { return }
 
             // Focus/blur text fields on tap.
@@ -2426,7 +2440,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id))
         }
         if let gesture = node.dragGesture {
-            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture))
+            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture, finished: node.gestureFinished))
         }
         if node.hasLifecycle, let path = node.identityPath ?? node.onChangeKeys.first {
             pass.lifecycle[path] = (node.onAppear, node.disappearHandler)

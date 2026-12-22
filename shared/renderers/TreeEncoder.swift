@@ -1907,6 +1907,11 @@ package final class FlatTreeEncoder {
         if let gesture = node.dragGesture {
             let id = "\(handle()).drag"
             register(id, { value in
+                if value == "cancelled" {
+                    DragGesture.VelocityTracker.cancel(id: id)
+                    finished?()
+                    return
+                }
                 let parts = value.split(separator: ":", maxSplits: 1)
                 guard parts.count == 2 else { return }
                 let numbers = parts[1].split(separator: ",")
