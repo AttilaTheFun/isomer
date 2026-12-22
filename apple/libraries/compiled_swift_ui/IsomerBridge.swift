@@ -16,6 +16,10 @@ public enum Bridge {
 
     /// Isomer's tree, drawn by the host's WasmView with Apple's SwiftUI.
     public static var rendererName: String { "SwiftUI tree" }
+    /// How work queued for the main thread from another thread reaches it,
+    /// where a host chooses at run time (Android); empty here, where there
+    /// is one way (the run loop).
+    public static var mainThreadWake: String { "" }
 
     public static func log(_ message: String) {
         print("[bridge] \(message)")
