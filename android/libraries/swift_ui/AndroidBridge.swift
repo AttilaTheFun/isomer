@@ -55,6 +55,7 @@ package protocol AndroidHost {
     func platformCommand(key: String, value: String)
     func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool)
+    func setTextSelection(text: String, start: Int32, end: Int32)
     func endTextInput()
     func syncHostViews(viewsJSON: String)
     /// Rasterize content for MetalRenderer (spec JSON in, [w u32]
@@ -556,6 +557,12 @@ package func nativeResize(width: Double, height: Double) {
 @ExportedFunction
 package func nativeTextChanged(text: String) -> Bool {
     Runtime.shared.textChanged(text)
+    return AndroidHostState.shared.renderScheduled
+}
+
+@ExportedFunction
+package func nativeTextSelectionChanged(start: Int32, end: Int32) -> Bool {
+    Runtime.shared.textSelectionChanged(start: Int(start), end: Int(end))
     return AndroidHostState.shared.renderScheduled
 }
 

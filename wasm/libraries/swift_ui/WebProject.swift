@@ -22,6 +22,7 @@ package protocol WebProject {
     func isoPointerEvent(kind: Int32, x: Double, y: Double)
     func isoWheelEvent(x: Double, y: Double, deltaX: Double, deltaY: Double)
     func isoTextChanged(text: String)
+    func isoTextSelectionChanged(start: Int32, end: Int32)
     func isoTextSubmitted()
     func isoTextEnded()
     func isoHostEvent(id: String, value: String)
@@ -100,6 +101,9 @@ private final class ProjectSurface: WebProject {
     }
 
     func isoTextChanged(text: String) { inProject { root.textChanged(text) } }
+    func isoTextSelectionChanged(start: Int32, end: Int32) {
+        inProject { root.textSelectionChanged(start: Int(start), end: Int(end)) }
+    }
     func isoTextSubmitted() { inProject { root.textSubmitted() } }
     func isoTextEnded() { inProject { root.textInputEnded() } }
     func isoHostEvent(id: String, value: String) {

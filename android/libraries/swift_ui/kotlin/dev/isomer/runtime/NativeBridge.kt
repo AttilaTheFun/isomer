@@ -120,6 +120,10 @@ object NativeBridge {
                 fontSize.toFloat(), secure, multiline, monospaced)
         }
 
+        override fun setTextSelection(text: String, start: Int, end: Int) {
+            textInput?.select(text, start, end)
+        }
+
         override fun endTextInput() {
             textInput?.end()
         }
@@ -206,6 +210,9 @@ object NativeBridge {
 
     fun nativeResize(width: Float, height: Float) =
         SwiftUIBridge.nativeResize(width.toDouble(), height.toDouble())
+
+    fun nativeTextSelectionChanged(start: Int, end: Int): Boolean =
+        SwiftUIBridge.nativeTextSelectionChanged(start, end)
 
     fun nativeTextChanged(text: String): Boolean = SwiftUIBridge.nativeTextChanged(text)
 
@@ -305,6 +312,7 @@ object NativeBridge {
     interface TextInput {
         fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float,
                   secure: Boolean, multiline: Boolean, monospaced: Boolean)
+        fun select(text: String, start: Int, end: Int)
         fun end()
     }
 

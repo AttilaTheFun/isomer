@@ -182,6 +182,15 @@ package final class FlatTreeDecoder {
             for kv in n.params {
                 switch kv.key {
                 case "secure": out.secureEntry = kv.value == "1"
+                case "selId":
+                    guard let id = kv.value, !id.isEmpty else { break }
+                    let route = self.send
+                    out.selectionSet = { start, end in route(id, "\(start),\(end)") }
+                case "sel":
+                    let values = kv.value?.split(separator: ",", omittingEmptySubsequences: false) ?? []
+                    guard values.count == 3, let start = Int(values[0]), let end = Int(values[1]),
+                          let request = Int(values[2]), start >= 0, end >= start, request > 0 else { break }
+                    out.selectionGet = { (start, end, request) }
                 case "editor": out.textEditor = kv.value == "1"
                 case "mono" where kv.value == "1": out.font = out.font.monospaced()
                 case "appFont": out.fontAuto = kv.value != "1"

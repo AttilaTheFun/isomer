@@ -315,6 +315,62 @@ func checkTextFieldSelection(_ mock: MockRenderer) {
     frame()
     expect(selectionOffsets() == "7,7", "without reports the caret follows the text's end (\(selectionOffsets()))")
     expect(field().flatMap { param($0, "sel") } == nil, "which is not a request")
+
+    // A multiline selection spans an emoji and a newline. Offsets on the
+    // wire count UTF-16 units, not bytes or extended grapheme clusters.
+    Runtime.shared.fieldSelections = [:]
+    composerSelection = nil
+    composerText = "a🌐\ne\u{301}z"
+    Runtime.shared.installRootView {
+        TextEditor(text: Binding(get: { composerText }, set: { composerText = $0 }),
+                   selection: Binding(get: { composerSelection as? TextSelection }, set: { composerSelection = $0 }))
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    report("1,4")
+    expect(selectionOffsets() == "1,4", "editor selection crosses a newline")
+    expect(field().flatMap { param($0, "sel") } == nil, "no echo of the editor's selection")
+    composerSelection = TextSelection(insertionPoint: composerText.index(before: composerText.endIndex))
+    frame()
+    expect(field().flatMap { param($0, "sel") } == "6,6,1", "caret follows the composed character")
+    report("6,6")
+    expect(field().flatMap { param($0, "sel") } == "6,6,1", "acknowledging a caret move sends no new request")
+
+    let drawn = StubHost()
+    var requests: [String] = []
+    drawn.onSelection = { requests.append("\($0)|\($1),\($2)") }
+    let runtime = Runtime.shared
+    let source = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    runtime.start(host: drawn, width: 390, height: 844)
+    var tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    runtime.drawTree(root: tree)
+    expect(requests.isEmpty, "inactive editor cannot move the system caret")
+    runtime.pointerEvent(kind: 0, x: 20, y: 24)
+    runtime.pointerEvent(kind: 1, x: 20, y: 24)
+    expect(requests == [composerText + "|6,6"], "focus applies the editor request once")
+    runtime.textSelectionChanged(start: 4, end: 1)
+    expect(selectionOffsets() == "1,4", "decoded editor reports a backwards selection in document order")
+    runtime.drawTree(root: tree)
+    expect(requests.count == 1, "redraw preserves a native selection")
+    // A composing edit can change Swift indices without changing the
+    // native selection. The host then has no movement to report.
+    runtime.textChanged("にほn")
+    runtime.textSelectionChanged(start: 3, end: 3)
+    runtime.textChanged("にほん")
+    expect(selectionOffsets() == "3,3", "an editor can replace marked text without a caret report")
+    frame()
+    tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: tree)
+    runtime.drawTree(root: tree)
+    expect(requests.count == 1, "replacing marked text never asks the IME to move")
+    composerText = "completion 🌐"
+    composerSelection = TextSelection(insertionPoint: composerText.endIndex)
+    frame()
+    tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: tree)
+    runtime.drawTree(root: tree)
+    expect(requests.count == 2 && requests.last == composerText + "|13,13", "completion and caret cross the patch together")
+    runtime.textInputEnded()
+    runtime.textSelectionChanged(start: 0, end: 0)
+    expect(selectionOffsets() == "13,13", "a late selection after blur has no recipient")
 }
 
 // MARK: sheet(item:onDismiss:)
@@ -748,6 +804,36 @@ func checkDecodedTransforms(_ mock: MockRenderer) {
     let scales = flatNodes(again) { $0.scale != nil }.compactMap(\.scale)
     expect(offsets.sorted() == ["0,48", "48,0", "48,48"], "the decoded cells keep their offsets (\(offsets))")
     expect(scales == [2], "and a scaleEffect survives (\(scales))")
+}
+
+@MainActor
+func checkSheetFocus(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    var shown = false
+    var began = 0
+    var ended = 0
+    host.onInput = { _, _, _ in began += 1 }
+    host.onEndInput = { ended += 1 }
+    runtime.installRootView {
+        TextField("Name", text: .constant("Ada"))
+            .sheet(isPresented: .constant(shown)) { Text("Settings") }
+    }
+    runtime.start(host: host, width: 390, height: 760)
+    func draw() {
+        let tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+        runtime.drawTree(root: tree)
+    }
+    draw()
+    runtime.pointerEvent(kind: 0, x: 150, y: 380)
+    runtime.pointerEvent(kind: 1, x: 150, y: 380)
+    expect(began == 1 && ended == 0, "the underlying field starts editing")
+    shown = true
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    draw()
+    draw()
+    expect(ended == 1, "presenting a sheet retires the native input behind it once")
 }
 
 /// The decoded host owns the animation clock and hit regions. The encoder's
@@ -1632,6 +1718,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkMagnifyReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
+    checkSheetFocus(mock)
     checkRuntimeConnection(mock)
     checkDerivedStyles(mock)
     checkDisabledButton(mock)
