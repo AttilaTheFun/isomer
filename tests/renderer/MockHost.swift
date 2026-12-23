@@ -32,12 +32,15 @@ final class StubHost: HostBridge {
     }
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
     func beginFrame(width: Double, height: Double) {}
+    var darkWindowBackground: HostColor?
+    var onRect: ((CGRect, HostColor) -> Void)?
     var onPanelLeft: ((Double) -> Void)?
     var onFilledPath: (([[CGPoint]]) -> Void)?
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
         if fill != nil { onFilledPath?(subpaths) }
     }
     func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+        onRect?(rect, color)
         if cornerRadius == 20 { onPanelLeft?(Double(rect.minX)) }
     }
     func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {}
@@ -57,7 +60,10 @@ final class StubHost: HostBridge {
             onTextCenter?(text, Double(rect.midX), Double(rect.midY))
         }
     }
-    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {}
+    var onImage: ((String) -> Void)?
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
+        onImage?(source)
+    }
     func pushClip(_ rect: CGRect, cornerRadius: Double) {}
     func popClip() {}
     func syncHostViews(_ viewsJSON: String) {}

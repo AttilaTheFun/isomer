@@ -25,6 +25,22 @@ final class TreeFontTests: XCTestCase {
         XCTAssertEqual(try width(family: "IsomerMissingFont-12345"), plain)
     }
 
+    func testListingHeightMatchesTextTexture() throws {
+        let host = GPUTreeServicesHost()
+        let text = Array(repeating: "let value = 1", count: 40).joined(separator: "\n")
+        let size = host.measureText(text, fontSize: 13, weight: 400, family: nil,
+                                    design: "monospaced", wrapWidth: nil)
+        let spec: [String: Any] = [
+            "kind": "text", "text": text, "size": 13, "weight": 400, "design": "monospaced",
+        ]
+        let bytes = host.rasterize(String(decoding: try JSONSerialization.data(withJSONObject: spec), as: UTF8.self))
+        let height = bytes.dropFirst(4).prefix(4).reversed().reduce(0) { $0 * 256 + Int($1) }
+        XCTAssertGreaterThan(height, 0)
+        XCTAssertEqual(size.height, CGFloat(height))
+        let empty = host.measureText("", fontSize: 13, weight: 400, wrapWidth: nil)
+        XCTAssertGreaterThanOrEqual(empty.height, 13 * 1.3)
+    }
+
     func testTokenColorsShareOneTextLayout() throws {
         let host = GPUTreeServicesHost()
         var spec: [String: Any] = [
