@@ -157,7 +157,7 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   const HOST = 11, FIELD = 8, SLIDER = 9;
   const param = (key, value) => bytes(24, [...string(1, key), ...string(2, value)]);
   const host = (view, ...fields) => [...number(1, HOST), ...string(22, view), ...string(21, "e"), ...fields.flat()];
-  const rules = [...document.head.childNodes.map((node) => node.textContent).join("").matchAll(/([^{}]+)\{pointer-events:(\w+)\}/g)]
+  const rules = [...document.head.childNodes.map((node) => node.textContent).join("").matchAll(/([^{}]+)\{pointer-events:([^}]+)\}/g)]
     .map(([, selectors, value]) => ({ selectors: selectors.split(/,(?![^(]*\))/), value }));
   const matches = (node, part) => {
     if (part === "*") return true;
@@ -172,21 +172,27 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
     for (let above = node.parentNode; above; above = above.parentNode) if (matchesAll(above, parts.slice(0, -1))) return true;
     return false;
   };
+  const hits = (node) => (!node || !node.style ? "auto" : node.style["--iso-hits"] || hits(node.parentNode));
   const pointerEvents = (node) => {
+    const own = pointerEventsAsWritten(node);
+    return own === "var(--iso-hits,auto)" ? hits(node) : own;
+  };
+  const pointerEventsAsWritten = (node) => {
     if (!node || !node.style) return "auto";
     const rule = rules.findLast(({ selectors }) => selectors.some((each) => matchesAll(node, each.trim().split(/\s+(?![^(]*\))/))));
     return node.style.pointerEvents || (rule && rule.value) || pointerEvents(node.parentNode);
   };
   const isControl = (node) => ["button", "input", "textarea"].includes(node.localName);
+  const plain = (tree) => tree;
   /** Whether each native control (or what `wanted` picks) of `view`, over
-   *  another view, can be hit. */
-  const over = async (view, wanted = isControl) => {
+   *  another view, can be hit; the tree around them as `around` has it. */
+  const over = async (view, { wanted = isControl, around = plain, below = line({ x: 0, text: "below" }) } = {}) => {
     const container = body.appendChild(new FakeNode("div"));
     const renderer = createDOMTreeRenderer({ container, sendEvent() {} });
-    renderer.render(applyPatch(null, Uint8Array.from(whole("n", [
-      ...number(1, STACK), ...number(13, Z), ...bytes(45, line({ x: 0, text: "below" })),
+    renderer.render(applyPatch(null, Uint8Array.from(whole("n", around([
+      ...number(1, STACK), ...number(13, Z), ...bytes(45, below),
       ...bytes(45, [...number(1, STACK), ...bytes(45, view)]),
-    ])), renderer.layers));
+    ]))), renderer.layers));
     await committed();
     const found = [];
     (function walk(node) {
@@ -196,6 +202,8 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
     return found;
   };
   const off = param("nohit", "1");
+  const offStack = { around: (tree) => [...tree, ...off] };
+  const offBox = { around: (tree) => [...number(1, BOX), ...off, ...bytes(45, tree)] };
   const field = (...fields) => [...number(1, FIELD), ...string(2, "words"), ...string(21, "e"), ...fields.flat()];
   const segments = [param("style", "segmented"), string(23, "One"), string(23, "Two")];
   const controls = {
@@ -213,7 +221,14 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   for (const [name, [view, count]] of Object.entries(controls)) {
     check(`${name} over another view takes a tap`, await over(view), Array(count).fill("auto"));
     check(`${name} with allowsHitTesting(false) takes none`, await over([...view, ...off]), Array(count).fill("none"));
+    check(`${name} in a stack with it takes none`, await over(view, offStack), Array(count).fill("none"));
+    check(`${name} in a box with it takes none`, await over(view, offBox), Array(count).fill("none"));
   }
+  const button = [...number(1, TEXT), ...string(2, "Button"), ...string(39, "t")];
+  const isButton = (node) => "data-hit" in node.attributes && node.textContent === "Button";
+  check("a button over another view takes a tap", await over(button, { wanted: isButton }), ["auto"]);
+  check("and none in a stack with allowsHitTesting(false)", await over(button, { wanted: isButton, ...offStack }), ["none"]);
+  check("nor does one in its bottom layer", await over(line({ x: 0, text: "above" }), { wanted: isButton, below: button, ...offStack }), ["none"]);
   // What is presented over it, on a phone's width: all of it takes taps.
   window.innerWidth = 375;
   globalThis.requestAnimationFrame = (run) => setTimeout(run, 0);
@@ -222,17 +237,19 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
     ...number(1, 13), ...number(41, style), ...string(44, "d"), ...fields.flat(), ...bytes(45, [...number(1, TEXT), ...string(2, "words")]),
   ];
   const isLayer = (node) => node.style && node.style.position === "fixed";
-  check("a sheet's empty parts take a tap", await over(presented(0), isLayer), ["auto"]);
-  check("a full-screen cover's do", await over(presented(0, param("cover", "1")), isLayer), ["auto"]);
-  check("an alert's do", await over(presented(2, string(42, "Title")), isLayer), ["auto"]);
+  check("a sheet's empty parts take a tap", await over(presented(0), { wanted: isLayer }), ["auto"]);
+  check("a full-screen cover's do", await over(presented(0, param("cover", "1")), { wanted: isLayer }), ["auto"]);
+  check("an alert's do", await over(presented(2, string(42, "Title")), { wanted: isLayer }), ["auto"]);
+  check("a field in a sheet takes a tap, presented under a view that takes none",
+    await over([...number(1, 13), ...number(41, 0), ...string(44, "d"), ...bytes(45, field())], offBox), ["auto"]);
   window.innerWidth = 1000;
   // Not zoomed to as it is edited by touch; its two copies in step.
   const editorSizes = async () => {
     const sizes = [];
-    await over(controls["a code editor"][0], (node) => {
+    await over(controls["a code editor"][0], { wanted: (node) => {
       if (["pre", "textarea"].includes(node.localName)) sizes.push([node.style.fontSize, node.style.lineHeight]);
       return false;
-    });
+    } });
     return sizes;
   };
   check("a code editor's type with a mouse", await editorSizes(), Array(2).fill(["13px", "19px"]));
