@@ -22,6 +22,7 @@ class FakeNode {
     const around = this.parentNode ? this.parentNode.childNodes : [];
     return around[around.indexOf(this) + 1] || null;
   }
+  get children() { return this.childNodes.filter((child) => child.localName !== "#text"); }
   get isConnected() { return this === body || !!(this.parentNode && this.parentNode.isConnected); }
   get textContent() { return this.nodeValue ?? this.childNodes.map((child) => child.textContent).join(""); }
   set textContent(text) { this.childNodes = text ? [new FakeNode("#text", text)] : []; }
@@ -149,6 +150,69 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   check("moved while a render is pending", lines(), [at(40, "replaced"), at(0, "slow")]);
 }
 
+{
+  // A control in an upper ZStack layer, whose empty parts let the pointer
+  // through to the layers below: what the page's own style sheet and the
+  // elements' styles make of it.
+  const HOST = 11, FIELD = 8, SLIDER = 9;
+  const param = (key, value) => bytes(24, [...string(1, key), ...string(2, value)]);
+  const host = (view, ...fields) => [...number(1, HOST), ...string(22, view), ...string(21, "e"), ...fields.flat()];
+  const rules = [...document.head.childNodes.map((node) => node.textContent).join("").matchAll(/([^{}]+)\{pointer-events:(\w+)\}/g)]
+    .map(([, selectors, value]) => ({ selectors: selectors.split(/,(?![^(]*\))/), value }));
+  const matches = (node, part) => {
+    if (part === "*") return true;
+    if (part.startsWith(":is(")) return part.slice(4, -1).split(",").some((each) => matches(node, each));
+    if (part.startsWith(".")) return `${node.className || node.attributes.class || ""}`.split(" ").includes(part.slice(1));
+    if (part.startsWith("[")) return part.slice(1, -1) in node.attributes;
+    return node.localName === part;
+  };
+  const matchesAll = (node, parts) => {
+    if (!node || !node.attributes || !matches(node, parts.at(-1))) return false;
+    if (parts.length === 1) return true;
+    for (let above = node.parentNode; above; above = above.parentNode) if (matchesAll(above, parts.slice(0, -1))) return true;
+    return false;
+  };
+  const pointerEvents = (node) => {
+    if (!node || !node.style) return "auto";
+    const rule = rules.findLast(({ selectors }) => selectors.some((each) => matchesAll(node, each.trim().split(/\s+(?![^(]*\))/))));
+    return node.style.pointerEvents || (rule && rule.value) || pointerEvents(node.parentNode);
+  };
+  /** Whether each native control of `view`, over another view, can be hit. */
+  const over = async (view) => {
+    const container = body.appendChild(new FakeNode("div"));
+    const renderer = createDOMTreeRenderer({ container, sendEvent() {} });
+    renderer.render(applyPatch(null, Uint8Array.from(whole("n", [
+      ...number(1, STACK), ...number(13, Z), ...bytes(45, line({ x: 0, text: "below" })),
+      ...bytes(45, [...number(1, STACK), ...bytes(45, view)]),
+    ])), renderer.layers));
+    await committed();
+    const found = [];
+    (function walk(node) {
+      if (["button", "input", "textarea"].includes(node.localName)) found.push(pointerEvents(node));
+      node.childNodes.forEach(walk);
+    })(container);
+    return found;
+  };
+  const off = param("nohit", "1");
+  const field = (...fields) => [...number(1, FIELD), ...string(2, "words"), ...string(21, "e"), ...fields.flat()];
+  const segments = [param("style", "segmented"), string(23, "One"), string(23, "Two")];
+  const controls = {
+    "a code editor": [host("codeeditor", string(2, "let x = 1")), 1],
+    "a text field": [field(), 1],
+    "a TextEditor": [field(param("editor", "1")), 1],
+    "a search field": [host("search"), 1],
+    "a switch": [host("toggle", string(2, "1")), 1],
+    "a segmented control": [host("picker", ...segments), 2],
+    "a menu": [host("menu", string(23, "Menu"), string(23, "Copy")), 1],
+    "a slider": [[...number(1, SLIDER), ...double(3, 0.5), ...string(21, "e")], 1],
+    "a navigation bar": [host("navbar", param("back", "1"), param("trailingItems", "Save")), 2],
+    "a tab bar": [host("tabbar", param("count", "2"), param("label0", "One"), param("label1", "Two")), 2],
+  };
+  for (const [name, [view, count]] of Object.entries(controls)) {
+    check(`${name} over another view takes a tap`, await over(view), Array(count).fill("auto"));
+    check(`${name} with allowsHitTesting(false) takes none`, await over([...view, ...off]), Array(count).fill("none"));
+  }
+}
 {
   // An app's own shape whose path depends on its size: asked for in the size
   // its box is laid out at, drawn once it comes, and kept while the box is

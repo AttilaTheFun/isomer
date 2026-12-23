@@ -177,9 +177,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-tap{transition:background-color 0.12s}" +
       // An upper ZStack layer passes the pointer through its empty space
       // (stacks, spacers, frames), as SwiftUI hit-tests only content: what
-      // can be hit inside it (data-hit) takes it back, unless something
-      // above it has `.allowsHitTesting(false)`.
-      ".iso-pass [data-hit]{pointer-events:auto}" +
+      // can be hit inside it (data-hit, and the browser's own controls,
+      // which a bar or a text editor makes for itself) takes it back,
+      // unless something above it has `.allowsHitTesting(false)`.
+      ".iso-pass :is([data-hit],button,input,textarea,select,iframe){pointer-events:auto}" +
       ".iso-pass [data-nohit],.iso-pass [data-nohit] *{pointer-events:none}" +
       ".iso-bar-item:not(:disabled):hover{background:rgba(120,120,128,0.16) !important}" +
       ".iso-bar-item:not(:disabled):active{background:rgba(120,120,128,0.26) !important}" +
@@ -3863,6 +3864,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   function renderNode(n, key, parentAxis) {
+    // `.allowsHitTesting(false)` on a host view: around it, as many make
+    // their own elements. The box takes no part in the layout.
+    if (n.k === "hostView" && (n.params || {}).nohit === "1") {
+      return h("div", { key, "data-nohit": "", style: { display: "contents", pointerEvents: "none" } },
+        renderNode({ ...n, params: { ...n.params, nohit: undefined } }, key, parentAxis));
+    }
     if (n.k === "hostView" && (n.view === "navbar" || n.view === "tabbar")) {
       // Bars ignore box decorations; they are chrome rows. A bar's child is
       // a `.principal` item's own view.
