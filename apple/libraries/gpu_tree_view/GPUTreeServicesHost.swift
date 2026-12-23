@@ -257,6 +257,11 @@ final class GPUTreeServicesHost: HostBridge {
         MainActor.assumeIsolated { onScheduleRender?() }
     }
 
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    var darkWindowBackground: IsomerSwiftUI.HostColor? {
+        .init(red: 0, green: 0, blue: 0, opacity: 1)
+    }
+    #endif
     func now() -> Double { Foundation.Date().timeIntervalSince1970 }
 
     func log(_ message: String) { NSLog("%@", message) }

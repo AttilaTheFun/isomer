@@ -1372,6 +1372,34 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     expect(Runtime.shared.pathSizes[id]?.reported == "120.0x36.0", "the shape on screen keeps its size")
 }
 
+@MainActor
+func checkWindowGround(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    runtime.installRootView { Text("Paper").background(.background) }
+    runtime.start(host: host, width: 240, height: 100)
+    let before = runtime.systemColorScheme
+    defer { runtime.setSystemColorScheme(dark: before == .dark) }
+    var fills: [HostColor] = []
+    host.onRect = { _, color in fills.append(color) }
+    runtime.setSystemColorScheme(dark: true)
+    runtime.renderFrame()
+    let tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    fills.removeAll()
+    runtime.drawTree(root: tree)
+    expect(fills.first?.red == 0.07, "hosts keep their dark window default")
+    let custom = HostColor(red: 0.02, green: 0.01, blue: 0, opacity: 1)
+    host.darkWindowBackground = custom
+    fills.removeAll()
+    runtime.drawTree(root: tree)
+    expect(fills.first == custom && fills.filter { $0 == custom }.count >= 2,
+           "decoded background and root take the host dark window colour")
+    runtime.setSystemColorScheme(dark: false)
+    fills.removeAll()
+    runtime.drawTree(root: tree)
+    expect(fills.first?.red == 1 && !fills.contains(custom), "light appearance does not use the dark override")
+}
+
 /// The blue segments in Storybook's background example have fixed
 /// 12-point corners. Skip the unit-square placeholder, but keep a fitted
 /// segment visible during a continuous resize.
@@ -3246,6 +3274,7 @@ struct Main {
         checkCustomShape(mock)
         checkSizedCustomShape(mock)
         checkDecodedCustomShape(mock)
+        checkWindowGround(mock)
         checkOpenURL(mock)
         checkLink(mock)
         checkRegistrationReplay(mock)

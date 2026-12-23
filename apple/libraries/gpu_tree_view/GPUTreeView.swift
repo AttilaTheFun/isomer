@@ -108,8 +108,9 @@ public final class GPUTreeView: GPUTreeViewBase {
     /// chrome) must match the scheme the feature resolved its colors in.
     public func setColorScheme(dark: Bool) {
         Runtime.run(in: root) { root.setSystemColorScheme(dark: dark) }
+        let ground = renderer?.darkWindowBackground
         surfaceView?.clearColor = dark
-            ? MTLClearColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1)
+            ? MTLClearColor(red: ground?.red ?? 0.07, green: ground?.green ?? 0.07, blue: ground?.blue ?? 0.08, alpha: 1)
             : MTLClearColor(red: 0.98, green: 0.98, blue: 0.98, alpha: 1)
         scheduleRender()
     }
