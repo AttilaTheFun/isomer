@@ -15,7 +15,7 @@ swift_library(
 swift_library(
     name = "drawing",
     package_name = "isomer",
-    srcs = ["DrawingShaders.swift", "ImageVertices.swift", "MetalDrawing.swift", "MetalFrameSurface.swift"],
+    srcs = ["DrawingShaders.swift", "ImageVertices.swift", "MetalDrawing.swift", "MetalFilters.swift", "MetalFrameSurface.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerMetalDrawing",
     visibility = ["//visibility:public"],
@@ -56,12 +56,12 @@ filegroup(
 # This is the sole distribution that embeds drawing and geometry sources.
 filegroup(
     name = "apple_map_distribution",
-    srcs = [":apple_map", "DrawingShaders.swift", "MetalDrawing.swift", "RectangleVertices.swift"],
+    srcs = [":apple_map", "DrawingShaders.swift", "MetalDrawing.swift", "MetalFilters.swift", "RectangleVertices.swift"],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
     name = "offscreen",
     srcs = ["MetalReadback.swift"],
-    visibility = ["//metal/d3d11:__pkg__", "//shared/metal_renderer/tests:__pkg__", "//metal/gles/tests/renderer:__pkg__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
+    visibility = ["//apple/libraries/gpu_tree_view/tests:__pkg__", "//metal/d3d11:__pkg__", "//shared/metal_renderer/tests:__pkg__", "//metal/gles/tests/renderer:__pkg__", "//swift_map/apple/tools/map_snapshot:__pkg__"],
 )
