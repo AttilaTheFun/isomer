@@ -199,11 +199,13 @@ func checkDrawnInput(_ mock: MockRenderer) {
 
 nonisolated(unsafe) var composerText = ""
 nonisolated(unsafe) var composerSelection: Any?
+/// What the app does as an edit is set (a completion).
+nonisolated(unsafe) var composerEdited: (() -> Void)?
 
 @available(macOS 15.0, *)
 struct SelectionScreen: View {
     var body: some View {
-        TextField("Message", text: Binding(get: { composerText }, set: { composerText = $0 }),
+        TextField("Message", text: Binding(get: { composerText }, set: { composerText = $0; composerEdited?() }),
                   selection: Binding(get: { composerSelection as? TextSelection }, set: { composerSelection = $0 }))
     }
 }
@@ -212,6 +214,7 @@ struct SelectionScreen: View {
 @available(macOS 15.0, *)
 func selectionOffsets() -> String {
     guard let selection = composerSelection as? TextSelection, case .selection(let range) = selection.indices else { return "none" }
+    guard range.upperBound <= composerText.endIndex else { return "past the end" }
     return "\(range.lowerBound.utf16Offset(in: composerText)),\(range.upperBound.utf16Offset(in: composerText))"
 }
 
@@ -260,6 +263,48 @@ func checkTextFieldSelection(_ mock: MockRenderer) {
     composerSelection = TextSelection(insertionPoint: composerText.endIndex)
     frame()
     expect(field().flatMap { param($0, "sel") } == "6,6,2", "the same selection asked for again is a new request")
+
+    // An input method's edit that keeps the caret's offset: the host has
+    // nothing new to report, and the old text's index is inside a character
+    // of the new one.
+    func edit(_ value: String) {
+        guard let id = field()?.edit else { return }
+        Runtime.shared.hostViewEvent(id: id, value: value)
+        frame()
+    }
+    edit("にほn")
+    report("3,3")
+    edit("にほん")
+    expect(selectionOffsets() == "3,3", "an edit that keeps the offset keeps the caret (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "6,6,2", "and is not a request for the host to move it")
+    edit("日本")
+    expect(selectionOffsets() == "2,2", "a shorter text holds the caret at its end (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "6,6,2", "which is no request either")
+    report("1,2")
+    edit("é本")
+    expect(selectionOffsets() == "1,2", "both ends of a selection stay where the host has them (\(selectionOffsets()))")
+
+    // The insertion point the app asked for, shown without a report.
+    composerSelection = TextSelection(insertionPoint: composerText.startIndex)
+    frame()
+    expect(field().flatMap { param($0, "sel") } == "0,0,3", "the app asks for the start")
+    composerSelection = TextSelection(insertionPoint: composerText.index(after: composerText.startIndex))
+    frame()
+    expect(field().flatMap { param($0, "sel") } == "1,1,4", "then for after the first character")
+    edit("e本")
+    expect(selectionOffsets() == "1,1", "an edit after a request keeps the place asked for (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "1,1,4", "and asks for nothing new")
+
+    // A completion the app makes while the edit is being set wins.
+    report("1,1")
+    composerEdited = {
+        composerText = "/goal "
+        composerSelection = TextSelection(insertionPoint: composerText.endIndex)
+    }
+    edit("/g")
+    composerEdited = nil
+    expect(selectionOffsets() == "6,6", "a selection set during the edit stays (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "6,6,5", "and is a request")
 
     // A host that reports nothing: the binding follows the end as it types.
     Runtime.shared.fieldSelections = [:]
