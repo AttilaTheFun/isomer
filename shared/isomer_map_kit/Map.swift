@@ -133,8 +133,9 @@ public struct MapPolygon: Equatable, Sendable {
 }
 
 /// The SwiftUI `Map` view. On hosts whose renderer draws SwiftMap tile
-/// scenes (`Renderer.hostRendersMaps` — MetalRenderer with SwiftMap
-/// linked, on Windows/Linux) this is the real map: the camera and overlays
+/// scenes (`Renderer.hostRendersMaps` — MetalRenderer with SwiftMap linked,
+/// or a web page, which can also draw the tiles itself) this is the real map:
+/// the camera and overlays
 /// cross to the engine as a host-view spec each build. Elsewhere it shows
 /// the informative placeholder until that host is wired.
 public struct Map {
@@ -193,22 +194,26 @@ public struct Map {
                 VStack(spacing: 6) {
                     Text("SwiftMap")
                         .font(.headline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(Self.placeholderText)
                     Text(cameraDescription)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(Self.placeholderText)
                     if !annotations.isEmpty || !polygons.isEmpty || !polylines.isEmpty {
                         Text("\(annotations.count) annotations · \(polygons.count) polygons · \(polylines.count) polylines")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(Self.placeholderText)
                     }
                     Text("Map rendering is not wired to this host yet")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(Self.placeholderText)
                 }
             }
         }
     }
+
+    /// `.secondary` as it is in light mode: the ground is light in either
+    /// scheme, and dark mode's was all but invisible on it.
+    private static let placeholderText = Color(red: 0.24, green: 0.24, blue: 0.26, opacity: 0.6)
 
     private var cameraDescription: String {
         func round2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
