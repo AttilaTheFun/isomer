@@ -1020,8 +1020,8 @@ struct NodeShape: Shape {
     var exact: String? = nil
     var outline: String? = nil
     /// For an app's own shape whose path depends on its size: the size the
-    /// path was asked in ("" before the host's report comes back). The path
-    /// is drawn only in that size, never the unit square's stretched.
+    /// path was asked in. Hide the unit-square placeholder until the first
+    /// reply, then scale the last fitted outline while a resize is in flight.
     var pathFor: String? = nil
 
     /// A laid-out size as the host reports it and the core echoes it:
@@ -1032,7 +1032,7 @@ struct NodeShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        if let pathFor, pathFor != Self.pathSizeKey(rect.size) { return Path() }
+        if pathFor == "" { return Path() }
         let toRect = CGAffineTransform(a: rect.width, b: 0, c: 0, d: rect.height, tx: rect.minX, ty: rect.minY)
         if let exact, let unit = Self.exactPath(exact) { return unit.applying(toRect) }
         if let outline, let unit = Self.outlinePath(outline) { return unit.applying(toRect) }
