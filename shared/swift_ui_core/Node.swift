@@ -267,6 +267,9 @@ package final class RenderNode {
     /// host to extend this node; the self-drawing path already fills the
     /// canvas edge to edge.
     var ignoresSafeArea = false
+    var ignoredContainerEdges: Edge.Set = .all
+    /// Background style fills can extend to just some window edges.
+    var fillEdges: Edge.Set = []
     var shadow: ShadowSpec?
     /// `.accessibilityLabel/Hint/Value/Identifier/Hidden`: cross the wire as
     /// params ("a11yLabel", "a11yHint", "a11yValue", "a11yId", "a11yHidden")
