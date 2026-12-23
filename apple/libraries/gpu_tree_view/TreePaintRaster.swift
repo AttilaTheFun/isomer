@@ -1,5 +1,6 @@
 // The gradient and shadow specifications emitted by MetalRenderer. Lengths
-// are in points. Core Graphics takes shadow offsets and blur in device units.
+// are in points. A raw bitmap takes shadow offsets and blur in device units.
+// A UIKit image renderer takes both in points.
 import CoreGraphics
 import Foundation
 
