@@ -135,10 +135,11 @@ class ImageMap {
       return svg;
     };
     // The gestures are the element's own.
-    this.root = layer(el, "overflow:hidden;pointer-events:none;background:#f2efe9");
+    this.root = layer(el, "isolation:isolate;overflow:hidden;pointer-events:none;background:#f2efe9");
     this.root.setAttribute("aria-hidden", "true");
     this.plane = layer(this.root, "transform-origin:0 0");
-    this.ground = layer(this.plane, "");
+    // Isolated: the tiles are stacked by zoom, all under the overlays.
+    this.ground = layer(this.plane, "isolation:isolate");
     this.shapes = drawing(this.plane);
     this.marks = drawing(this.root);
     this.observer = new ResizeObserver(() => this.draw());

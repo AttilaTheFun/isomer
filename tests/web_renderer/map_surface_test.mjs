@@ -83,6 +83,8 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 {
   const surface = createMapSurface(), el = element();
   surface.attach(el, map(SF));
+  check("the tiles are stacked in a layer of their own, under the overlays",
+    [el.all("img")[0].parentNode.style.cssText.includes("isolation:isolate"), el.all("svg").every((svg) => !svg.all("img").length)], [true, true]);
   check("the tiles in view are asked for", [images.length, names(images)[4]], [9, "11/327/791.png"]);
   check("and are not seen before they are here", images.every((img) => img.style.visibility === "hidden"), true);
   images.forEach((img) => img.onload());
