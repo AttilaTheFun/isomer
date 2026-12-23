@@ -24,4 +24,30 @@ final class TreeFontTests: XCTestCase {
         XCTAssertNotEqual(try width(family: "Courier"), plain)
         XCTAssertEqual(try width(family: "IsomerMissingFont-12345"), plain)
     }
+
+    func testTokenColorsShareOneTextLayout() throws {
+        let host = GPUTreeServicesHost()
+        var spec: [String: Any] = [
+            "kind": "text", "text": "let value = 123\nlet name = 456", "size": 28,
+            "design": "monospaced", "wrap": 160, "weight": 400,
+        ]
+        func pixels() throws -> [UInt8] {
+            host.rasterize(String(decoding: try JSONSerialization.data(withJSONObject: spec), as: UTF8.self))
+        }
+        let plain = try pixels()
+        spec["colors"] = [[0, 3, 1, 0, 0, 1], [12, 3, 0, 0, 1, 1], [999, 2, 0, 1, 0, 1]]
+        let styled = try pixels()
+        XCTAssertEqual(styled.prefix(8), plain.prefix(8))
+        XCTAssertEqual(styled.count, plain.count)
+        guard styled.count == plain.count, styled.count > 8 else { return XCTFail("missing text raster") }
+        let indices = stride(from: 8, to: styled.count, by: 4)
+        XCTAssertTrue(indices.contains { styled[$0] > 180 && styled[$0 + 2] < 40 })
+        XCTAssertTrue(indices.contains { styled[$0 + 2] > 180 && styled[$0] < 40 })
+        XCTAssertFalse(indices.contains { styled[$0 + 1] > 180 })
+        // Colour-dependent antialiasing shifts a few edge pixels across
+        // half coverage. A wrapped or displaced word changes many more.
+        let solid = indices.filter { plain[$0 + 3] > 128 }.count
+        let changed = indices.filter { (styled[$0 + 3] > 128) != (plain[$0 + 3] > 128) }.count
+        XCTAssertLessThan(changed * 50, solid)
+    }
 }

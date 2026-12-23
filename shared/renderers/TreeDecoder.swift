@@ -143,6 +143,7 @@ package final class FlatTreeDecoder {
             out.lineLimit = n.lines.map { Int($0) }
             for pair in n.params {
                 switch pair.key {
+                case "runs": out.textRuns = Self.colorRuns(pair.value ?? "")
                 case "mono" where pair.value == "1": out.font.design = .monospaced
                 case "design" where pair.value == "serif": out.font.design = .serif
                 case "design" where pair.value == "rounded": out.font.design = .rounded
@@ -438,6 +439,27 @@ package final class FlatTreeDecoder {
     }
 
     // MARK: - Scalar mappings
+
+    // FlatTreeEncoder sends Character counts, style flags (possibly
+    // empty), optional RGBA and an optional system colour name. Retain
+    // uncoloured spans too so the next token keeps its position.
+    private static func colorRuns(_ value: String) -> [TextRun] {
+        var result: [TextRun] = []
+        for part in value.split(separator: ";") {
+            let fields = part.split(separator: ":", omittingEmptySubsequences: false)
+            guard fields.count >= 2, let length = Int(fields[0]), length >= 0 else { return [] }
+            var run = TextRun(length: length)
+            if fields.count >= 3 {
+                let rgba = fields[2].split(separator: ",", omittingEmptySubsequences: false)
+                guard rgba.count == 4, let red = Double(rgba[0]), let green = Double(rgba[1]),
+                      let blue = Double(rgba[2]), let alpha = Double(rgba[3]),
+                      red.isFinite, green.isFinite, blue.isFinite, alpha.isFinite else { return [] }
+                run.color = Color(red: red, green: green, blue: blue, opacity: alpha)
+            }
+            result.append(run)
+        }
+        return result
+    }
 
     /// "#rrggbbaa" (the encoder's `wireHexColor`) as a colour.
     static func hexColor(_ text: String) -> Color? {
