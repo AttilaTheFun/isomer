@@ -6,20 +6,21 @@
 # Linux CI images have it; a Mac has it with the Command Line Tools.
 #
 # Whom it asks, as what:
-#   SHIREWORKS_GRANT      a CI job's grant URL (in its runner's environment):
+#   NIMBUS_GRANT          a CI job's grant URL (in its runner's environment):
 #                         its server, and the job's holder
-#   SHIREWORKS_SERVERS    else the first of these (http://host:7480, …), with
-#   SHIREWORKS_API_KEY    an application's key, or
-#   SHIREWORKS_TOKEN      the server's token and SHIREWORKS_HOLDER (else $USER)
-#   SHIREWORKS_ADMIN_KEY  the admin key (its owner's shell): the admin commands use it
-# Until Shireworks 0.4 the OSS_ names of the first two are read too.
+#   NIMBUS_SERVERS        else the first of these (http://host:7480, …), with
+#   NIMBUS_API_KEY        an application's key, or
+#   NIMBUS_TOKEN          the server's token and NIMBUS_HOLDER (else $USER)
+#   NIMBUS_ADMIN_KEY      the admin key (its owner's shell): the admin commands use it
+# The names before Nimbus' (SHIREWORKS_ for NIMBUS_) are read too, until it
+# stops giving them.
 #
 #   shireworks.sh lease <platform> [--config=…] [--minutes=N] [--label=…] [--kind=…]
 #                 [--key=<public key file>] [--image=…] [--cpus=N] [--memory=GB] [--disk=GB]
 #                 [--rosetta] [--volume=<name>:<path>[:<GB>[:keep]]]… [--device="iPhone 17 Pro"]
 #                 [--runtime=…] [--no-wait] [--json]
 #                                  a machine, once it's ready (waiting for room as long as it
-#                                  takes, unless --no-wait): its SHIREWORKS_* exports, or JSON
+#                                  takes, unless --no-wait): its NIMBUS_* exports, or JSON
 #   shireworks.sh release <id>
 #   shireworks.sh list [--label=<text>] [--json]
 #                                  the leases you hold (a CI job: its own), those whose label
@@ -45,7 +46,7 @@
 #   shireworks.sh files-url <sha256>                        a served file's URL
 #   shireworks.sh capabilities
 #
-# With SHIREWORKS_ADMIN_KEY (and SHIREWORKS_SERVERS), the admin's:
+# With NIMBUS_ADMIN_KEY (and NIMBUS_SERVERS), the admin's:
 #   shireworks.sh secret-remove <account>           (admin) a secret forgotten, its Keychain item and its file:
 #                                  client/works-builder-app.json|.pem, client/ci-github-app.json|.pem
 #   shireworks.sh restart [--hold | --now | --cancel] [--reason=…]
@@ -75,7 +76,7 @@ def die(message, status=1):
     sys.exit(status)
 
 def env(name):
-    value = os.environ.get("SHIREWORKS_" + name) or os.environ.get("OSS_" + name) or ""
+    value = os.environ.get("NIMBUS_" + name) or os.environ.get("SHIREWORKS_" + name) or ""
     return value.strip()
 
 # Whom to ask, as what.
@@ -88,23 +89,23 @@ if grant:
     url = urllib.parse.urlsplit(grant)
     token = dict(urllib.parse.parse_qsl(url.query)).get("grant", "")
     if not url.hostname or not token:
-        die("SHIREWORKS_GRANT isn't a grant URL")
+        die("NIMBUS_GRANT isn't a grant URL")
     server = url
     headers["Authorization"] = "Bearer " + token
 else:
     first = re.split(r"[ ,]+", env("SERVERS"))[0]
     if not first:
-        die("no server: set SHIREWORKS_GRANT (a CI job has it) or SHIREWORKS_SERVERS")
+        die("no server: set NIMBUS_GRANT (a CI job has it) or NIMBUS_SERVERS")
     server = urllib.parse.urlsplit(first if "://" in first else "http://" + first)
-    key = os.environ.get("SHIREWORKS_API_KEY", "").strip() or os.environ.get("SHIREWORKS_ADMIN_KEY", "").strip()
-    secret = os.environ.get("SHIREWORKS_TOKEN", "").strip()
+    key = env("API_KEY") or env("ADMIN_KEY")
+    secret = env("TOKEN")
     if key:
         headers["Authorization"] = "Bearer " + key
     elif secret:
         headers["Authorization"] = "Bearer " + secret
-        headers["Shireworks-Holder"] = os.environ.get("SHIREWORKS_HOLDER") or os.environ.get("USER", "")
+        headers["Shireworks-Holder"] = env("HOLDER") or os.environ.get("USER", "")
     else:
-        die("no credential: set SHIREWORKS_GRANT, SHIREWORKS_API_KEY or SHIREWORKS_TOKEN")
+        die("no credential: set NIMBUS_GRANT, NIMBUS_API_KEY or NIMBUS_TOKEN")
 host = server.hostname
 port = server.port or 7480
 
@@ -178,7 +179,7 @@ def lease_path(lease):
 def lease(arguments):
     (platform,) = positional(arguments, 1, "lease <platform> [--config=…] [--minutes=N] …")
     body = {"platform": platform}
-    if os.environ.get("SHIREWORKS_TOKEN") and not grant and "Shireworks-Holder" in headers:
+    if env("TOKEN") and not grant and "Shireworks-Holder" in headers:
         body["holder"] = headers["Shireworks-Holder"]
     for name in ("config", "label", "kind", "device", "runtime"):
         if option(arguments, name):
@@ -265,7 +266,7 @@ def exports(lease):
         values.update({"ADB": f"{host}:{lease.get('adbPort') or 0}", "ADB_PORT": str(lease.get("adbPort") or 0)})
     for forwarded in lease.get("ports") or []:
         values[f"PORT_{forwarded['port']}"] = f"{forwarded.get('host') or host}:{forwarded['hostPort']}"
-    return {"SHIREWORKS_" + name: value for name, value in values.items()}
+    return {"NIMBUS_" + name: value for name, value in values.items()}
 
 def release(arguments):
     (lease,) = positional(arguments, 1, "release <id>")
@@ -287,11 +288,11 @@ def volume_delete(arguments):
 
 # The admin's commands: the admin key when it's set (a job's grant never is).
 def as_admin(required=False):
-    admin = os.environ.get("SHIREWORKS_ADMIN_KEY", "").strip()
+    admin = env("ADMIN_KEY")
     if admin:
         headers["Authorization"] = "Bearer " + admin
     elif required:
-        die("this is the admin's: set SHIREWORKS_ADMIN_KEY (and SHIREWORKS_SERVERS)", 2)
+        die("this is the admin's: set NIMBUS_ADMIN_KEY (and NIMBUS_SERVERS)", 2)
 
 def secret_remove(arguments):
     (account,) = positional(arguments, 1, "secret-remove <account>")

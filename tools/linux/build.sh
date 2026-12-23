@@ -28,8 +28,8 @@
 #   tools/linux/build.sh --stop                # release a lease of this script's still held, and
 #                                              # delete the volume (its Bazel tree)
 #
-#   SHIREWORKS_SERVERS    the Shireworks to lease from, with SHIREWORKS_API_KEY
-#                         (or SHIREWORKS_TOKEN): tools/ci/shireworks.sh's
+#   NIMBUS_SERVERS        the Nimbus to lease from, with NIMBUS_API_KEY
+#                         (or NIMBUS_TOKEN): tools/ci/shireworks.sh's
 #   ISOMER_LINUX_IMAGE    the image (default: tools/ci/agent_image's)
 #   ISOMER_LINUX_VOLUME   Bazel's tree (default: isomer-linux-build)
 #
@@ -140,7 +140,7 @@ while [ $# -gt 0 ]; do
         --stop)
             # A lease of this script's that outlived its run (one is
             # reclaimed when its hour is up anyway), then the volume (with
-            # SHIREWORKS_TOKEN or SHIREWORKS_API_KEY: a CI job's grant can't).
+            # NIMBUS_TOKEN or NIMBUS_API_KEY: a CI job's grant can't).
             for lease in $("$SW" list --label="$LABEL" | cut -d' ' -f1); do
                 "$SW" release "$lease" || true
             done
@@ -164,9 +164,11 @@ finish() {
 }
 trap finish EXIT
 trap 'exit 143' TERM INT
+# (Not an id this shell already had: only the lease made here is released.)
+unset NIMBUS_ID
 eval "$("$SW" lease container --image="$IMAGE" --rosetta --cpus=6 --memory=16 \
     --volume="$VOLUME:/var/cache/bazel:128:keep" --minutes=60 --label="$LABEL")"
-id="${SHIREWORKS_ID:-}"
+id="${NIMBUS_ID:-}"
 [ -n "$id" ] || { echo "build.sh: no container came" >&2; exit 1; }
 (
     while sleep 600; do "$SW" renew "$id" --minutes=60 >/dev/null 2>&1 || true; done
