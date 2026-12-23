@@ -85,6 +85,59 @@ final class MetalBackendTests: XCTestCase {
         XCTAssertEqual(pixel(30, 16), [255, 255, 255, 255])  // right = white
     }
 
+    func testRoundedCardClipBounds() {
+        let card = CGRect(x: 10, y: 20, width: 80, height: 40)
+        let scale = DrawingTransform(1.5, 0, 0, 1.5, -25, -20)
+        XCTAssertEqual(scale.bounds(of: card), CGRect(x: -10, y: 10, width: 120, height: 60))
+        let r = sqrt(0.5)
+        let rotate = DrawingTransform(r, r, -r, r, 0, 0)
+        let bounds = rotate.bounds(of: card)
+        XCTAssertEqual(bounds.minX, -50 * r, accuracy: 0.001)
+        XCTAssertEqual(bounds.minY, 30 * r, accuracy: 0.001)
+        XCTAssertEqual(bounds.maxX, 70 * r, accuracy: 0.001)
+        XCTAssertEqual(bounds.maxY, 150 * r, accuracy: 0.001)
+        let fractional = CGRect(x: -0.1, y: 1.6, width: 10.2, height: 6.6)
+        XCTAssertEqual(DrawingTransform.pixelBounds(fractional, scale: 2),
+                       CGRect(x: -1, y: 3, width: 22, height: 14))
+    }
+
+    func testOffCenterCircleOutsideRotatedOrMirroredImage() {
+        let circle = RoundedImageClip(CGRect(x: 4, y: 8, width: 24, height: 24), radius: 12)
+        let image = CGRect(x: 0, y: 0, width: 64, height: 64)
+        let r = sqrt(0.5)
+        for t in [DrawingTransform(r, r, -r, r, 22, -22),
+                  DrawingTransform(-1, 0, 0, 1, 64, 0)] {
+            let vertices = RoundedImageClip.vertices(in: image, clips: [circle], scale: 2, image: t)
+            XCTAssertGreaterThan(vertices.count, 24)
+            for i in stride(from: 0, to: vertices.count, by: 4) {
+                let x = Double(vertices[i]), y = Double(vertices[i + 1])
+                let dx = t.a * x + t.c * y + t.e - 16
+                let dy = t.b * x + t.d * y + t.f - 20
+                XCTAssertEqual(hypot(dx, dy), 12, accuracy: 0.01)
+                XCTAssertEqual(Double(vertices[i + 2]), x / 64, accuracy: 0.001)
+                XCTAssertEqual(Double(vertices[i + 3]), y / 64, accuracy: 0.001)
+            }
+        }
+        let zero = DrawingTransform(0, 0, 0, 1, 0, 0)
+        XCTAssertTrue(RoundedImageClip.vertices(in: image, clips: [circle], scale: 2, image: zero).isEmpty)
+    }
+
+    func testScissorClampsFarEdgeBeforeSubtracting() throws {
+        guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
+        let pixels = device.renderOffscreen(
+            width: 16, height: 16, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        ) { pass in
+            pass.setTransform([0.125, 0, 0, 0, 0, -0.125, 0, 0, 0, 0, 0, 0, -1, 1, 0, 1])
+            pass.setScissor(x: -4, y: -3, width: 12, height: 9)
+            pass.drawRects(instances: [0, 0, 16, 16, 0, 0, 1, 1, 1, 1, 0])
+        }
+        guard pixels.count == 16 * 16 * 4 else { return XCTFail("Incomplete Metal readback") }
+        XCTAssertEqual(pixels[(5 * 16 + 7) * 4], 255)
+        XCTAssertEqual(pixels[(5 * 16 + 8) * 4], 0)
+        XCTAssertEqual(pixels[(6 * 16 + 7) * 4], 0)
+    }
+
     func testPaddedImageClipsAtOuterCircle() throws {
         guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
         let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
