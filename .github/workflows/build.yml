@@ -886,7 +886,17 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: The site deployed
+        id: deploy
         if: env.PAGES == 'true'
+        # GitHub may not list the site just uploaded for a second or so,
+        # and deploy-pages asks only once: the steps below try again.
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: A moment, for GitHub to list the uploaded site
+        if: ${{ env.PAGES == 'true' && steps.deploy.outcome == 'failure' }}
+        run: sleep 30
+      - name: The site deployed, tried again
+        if: ${{ env.PAGES == 'true' && steps.deploy.outcome == 'failure' }}
         uses: actions/deploy-pages@v4
 
   # The SDK smoke test's x86_64 APKs at their cells' own API (Android 6 and
