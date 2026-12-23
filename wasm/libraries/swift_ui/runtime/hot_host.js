@@ -25,6 +25,7 @@ import { appFilesKey, openAppFiles } from "./runtime/file_system.js";
 import { playHaptic } from "./runtime/haptics.js";
 import { createMapSurface } from "./runtime/map_surface.js";
 import { browserNetworkHosts } from "./runtime/network.js";
+import { pageGround, setPageScheme } from "./runtime/render_style.js";
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -98,6 +99,8 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   };
 
   let surface;
+  // The feature's `.preferredColorScheme`: "light", "dark", or "" for none.
+  let appScheme = "";
   const mapSurface = createMapSurface({ tiles: environment.ISO_MAP_TILES });
   const makeDOM = () => createDOMTreeRenderer({ container, sendEvent, mapSurface, readFile: (path) => files.read(path) });
   let renderer = webGPUHost ? null : makeDOM();
@@ -142,6 +145,10 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
         else if (key === "openURL") window.open(value, "_blank");
         else if (key === "share" && navigator.share) navigator.share({ text: value }).catch(() => {});
         else if (key === "haptic") playHaptic(value);
+        else if (key === "preferredColorScheme") {
+          appScheme = value;
+          showScheme();
+        }
       },
       host_value() {
         return -1;
@@ -242,11 +249,18 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   }
 
   // System appearance BEFORE the first frame (no light flash for dark users),
-  // live on later toggles. Mirrors boot.js's page treatment.
+  // live on later toggles. The page is in the feature's own scheme while it
+  // has one, and in the one it had before once the feature stops.
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const pageScheme = document.documentElement.dataset.theme || "";
+  let systemDark = darkQuery.matches;
+  function showScheme() {
+    setPageScheme(appScheme || (systemDark === darkQuery.matches ? "" : systemDark ? "dark" : "light"));
+    container.style.background = pageGround();
+  }
   function applyColorScheme(dark) {
-    document.documentElement.style.colorScheme = dark ? "dark" : "light";
-    document.body.style.background = dark ? "rgb(18, 18, 20)" : "#ffffff";
+    systemDark = dark;
+    showScheme();
     surface?.bridge.isoSetColorScheme(dark);
     exports.iso_hot_set_color_scheme(dark ? 1 : 0);
   }
@@ -267,6 +281,8 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   const readTree = () => retainedTree === null ? undefined : JSON.stringify(retainedTree);
   function stop() {
     if (!exports) return;
+    setPageScheme(pageScheme);
+    container.style.background = "";
     window.removeEventListener("resize", onResize);
     darkQuery.removeEventListener("change", onAppearance);
     if (Object.getOwnPropertyDescriptor(window, "__isoLastTree")?.get === readTree) {

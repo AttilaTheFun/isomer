@@ -1057,8 +1057,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         return v;
       });
     }, [n.v]);
-    const dark = document.documentElement.dataset.theme === "dark"
-      || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark = pageDark();
     const lang = (n.params || {}).lang || "plain";
     // An iPhone's Safari zooms the page to a field of less than 16px as it
     // is edited, which puts the sheet's Save off the screen.
@@ -2913,8 +2912,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (n.view === "picker" && p.style === "segmented") {
           return h(Segmented, {
             key: props.key, options: n.options || [], selected: Number(n.v) || 0, wide: inRow,
-            dark: document.documentElement.dataset.theme === "dark"
-              || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches),
+            dark: pageDark(),
             onSelect: (i) => sendEvent(n.edit, String(i)),
           });
         }
@@ -3116,8 +3114,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function onMenuKey(e) { if (e.key === "Escape") closePopMenu(); }
   function showPopMenu(anchor, items, onPick) {
     closePopMenu();
-    const dark = document.documentElement.dataset.theme === "dark"
-      || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark = pageDark();
     const panel = document.createElement("div");
     panel.setAttribute("role", "menu");
     panel.style.cssText = "position:fixed;z-index:60;min-width:200px;max-width:320px;padding:6px 0;border-radius:13px;"
