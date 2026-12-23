@@ -72,7 +72,27 @@ package final class FlatTreeDecoder {
         // InPlace.swift so chrome expansion, measurement and placement reach
         // the new nodes even when the window and proposal haven't changed.
         var trail: [RenderNode] = []
+        // A drawn control can have a different child order from the wire
+        // node it replaced. Walk the original, then restore it for expansion
+        // only if the entire path was valid and the patch was applied.
+        var expanded: [(RenderNode, Int, RenderNode)] = []
+        func descend(_ parent: RenderNode, _ index: Int) -> RenderNode? {
+            let children = parent.wireChildren
+            guard children.indices.contains(index) else { return nil }
+            trail.append(parent)
+            let child = children[index]
+            if let original = child.semanticNode {
+                expanded.append((parent, index, original))
+                return original
+            }
+            return child
+        }
+        func invalidatePath() {
+            for (parent, index, original) in expanded { parent.wireChildren[index] = original }
+            for ancestor in trail { ancestor.contentEpoch &+= 1 }
+        }
         for index in 0..<patch.ops.count {
+            expanded.removeAll(keepingCapacity: true)
             trail.removeAll(keepingCapacity: true)
             let op = patch.ops[index]
             guard let path = op.path else { continue }
@@ -81,9 +101,8 @@ package final class FlatTreeDecoder {
                 // Reorder: the retained children by old index, -1 = the next insert.
                 var target = root
                 for segment in segments {
-                    guard let cursor = target, cursor.wireChildren.indices.contains(segment) else { target = nil; break }
-                    trail.append(cursor)
-                    target = cursor.wireChildren[segment]
+                    guard let cursor = target else { break }
+                    target = descend(cursor, segment)
                 }
                 guard let target else { continue }
                 trail.append(target)
@@ -95,7 +114,7 @@ package final class FlatTreeDecoder {
                     defer { inserted += 1 }
                     return node(op.inserts[inserted])
                 }
-                for ancestor in trail { ancestor.contentEpoch &+= 1 }
+                invalidatePath()
                 continue
             }
             guard let flat = op.node else { continue }
@@ -110,19 +129,21 @@ package final class FlatTreeDecoder {
             // desynced stream — drop the op rather than splice at a wrong spot.
             var parent = root
             for segment in segments.dropLast() {
-                guard let cursor = parent, cursor.wireChildren.indices.contains(segment) else { parent = nil; break }
-                trail.append(cursor)
-                parent = cursor.wireChildren[segment]
+                guard let cursor = parent else { break }
+                parent = descend(cursor, segment)
             }
             guard let parent, let leaf = segments.last, parent.wireChildren.indices.contains(leaf) else { continue }
             trail.append(parent)
-            if op.attrsOnly { decoded.wireChildren = parent.wireChildren[leaf].wireChildren }
+            if op.attrsOnly {
+                let old = parent.wireChildren[leaf]
+                decoded.wireChildren = (old.semanticNode ?? old).wireChildren
+            }
             if parent.hasWireLayers || decoded.decodedLayer != nil {
                 parent.wireChildren[leaf] = decoded
             } else {
                 parent.children[leaf] = decoded
             }
-            for ancestor in trail { ancestor.contentEpoch &+= 1 }
+            invalidatePath()
         }
         // Non-nil after the first (root) op; the empty box guards a degenerate
         // empty-ops patch against a still-empty retained tree.
