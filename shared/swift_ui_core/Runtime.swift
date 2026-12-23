@@ -2930,6 +2930,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if clipped { host.popClip() }
 
     case .shape(.path(let path), let fill, let stroke):
+        guard !node.awaitingFirstPath else { break }
         // An app's own shape, scaled to the frame: its rects, rounded rects
         // and ellipses as the host draws them whole, its subpaths of lines
         // (curves and arcs are lines by now) as one polygon path.

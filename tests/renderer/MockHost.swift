@@ -33,6 +33,10 @@ final class StubHost: HostBridge {
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
     func beginFrame(width: Double, height: Double) {}
     var onPanelLeft: ((Double) -> Void)?
+    var onFilledPath: (([[CGPoint]]) -> Void)?
+    func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        if fill != nil { onFilledPath?(subpaths) }
+    }
     func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
         if cornerRadius == 20 { onPanelLeft?(Double(rect.minX)) }
     }
