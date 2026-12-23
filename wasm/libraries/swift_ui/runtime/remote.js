@@ -14,6 +14,7 @@
 import { createDOMTreeRenderer } from "./dom_renderer.js";
 import { applyPatch } from "./flat_tree.js";
 import { registerImageBytes } from "./raster.js";
+import { setPageScheme } from "./render_style.js";
 import { clientMessage, readServerMessage } from "./session_messages.js";
 
 export { clientMessage, readServerMessage };
@@ -76,6 +77,7 @@ export function connectIsomer({
     } else if (message.command) {
       const { key, value } = message.command;
       if (key === "windowTitle") document.title = value;
+      else if (key === "preferredColorScheme") setPageScheme(value);
       else if (key === "copy") navigator.clipboard?.writeText(value).catch(() => {});
       onCommand?.(key, value);
       if (typeof window.isoPlatformCommand === "function") window.isoPlatformCommand(key, value);
