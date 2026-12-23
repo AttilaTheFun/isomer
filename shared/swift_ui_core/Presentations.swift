@@ -554,15 +554,25 @@ func _extractText(_ view: any View) -> String {
 // MARK: - Building the overlay node tree
 
 func buildPresentationNode(
-    _ presentation: PendingPresentation, screen: CGSize, progress: Double
+    _ presentation: PendingPresentation, screen: CGSize, progress: Double,
+    sheetPanel: (RenderNode) -> Void = { _ in }
 ) -> RenderNode {
     let overlay = RenderNode(kind: .stack(.depth))
     overlay.stackAlignment = .center
     overlay.expandsWidth = true
     overlay.expandsHeight = true
 
+    // A regular sheet is a floating form on the reference iPad. A
+    // compact height, or explicit detents, retains the bottom attachment.
+    let floating: Bool
+    if case .sheet = presentation.style {
+        floating = !Runtime.shared.compactWidth && screen.height >= 600
+            && presentation.content.presentationDetents == nil
+    } else {
+        floating = false
+    }
     // Dimming scrim that dismisses on tap (fades in with progress).
-    let scrim = RenderNode(kind: .shape(.rectangle, fill: Color(white: 0, opacity: 0.35 * progress), stroke: nil))
+    let scrim = RenderNode(kind: .shape(.rectangle, fill: Color(white: 0, opacity: (floating ? 0.2 : 0.35) * progress), stroke: nil))
     scrim.expandsWidth = true
     scrim.expandsHeight = true
     let scrimBox = RenderNode.box(child: scrim)
@@ -599,6 +609,25 @@ func buildPresentationNode(
         panel.blocksBackgroundTaps = true
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = corner
+        sheetPanel(panel)
+        if floating {
+            let sizing = presentation.content.presentationSizing
+            panel.maxWidth = screen.width - 64
+            panel.maxHeight = screen.height - 64
+            if sizing != "fitted" {
+                panel.fixedWidth = min(screen.width - 64, sizing == "page" ? 768 : 580)
+                if sizing != "form" {
+                    panel.fixedHeight = min(screen.height - 64, sizing == "page" ? 900 : 660)
+                }
+            }
+            // Padding belongs to the sheet's content. A regular form
+            // has no additional bottom-sheet grab area.
+            panel.padding = EdgeInsets()
+            panel.offsetY = (1 - progress) * screen.height
+            panel.shadow = ShadowSpec(color: Color(white: 0, opacity: 0.24), radius: 48, x: 0, y: 12)
+            overlay.children.append(panel)
+            break
+        }
         panel.expandsWidth = true
         panel.minHeight = screen.height * 0.45
         panel.maxHeight = maxPanel
@@ -613,8 +642,8 @@ func buildPresentationNode(
         // down) and slide it up from below with `offsetY`: at rest it's pushed
         // down by `corner` so its bottom rounded corners sit just off-screen,
         // leaving only the top corners rounded (iOS-style); at progress 0 it's a
-        // full `maxPanel` lower, i.e. entirely below the screen.
-        panel.offsetY = corner + (1 - progress) * maxPanel
+        // full screen lower, i.e. entirely below the screen.
+        panel.offsetY = corner + (1 - progress) * screen.height
         let bottomAlign = RenderNode(kind: .stack(.vertical))
         bottomAlign.stackSpacing = 0
         bottomAlign.expandsWidth = true
