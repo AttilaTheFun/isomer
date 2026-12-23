@@ -413,6 +413,8 @@ jobs:
       id-token: write
       # A published release's site deployed.
       pages: write
+      # main's run of the commit, waited for (below).
+      actions: read
     env:
       RUN: ${{ github.event_name == 'release' && 'pages' || inputs.run }}
       PAGES: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'true' || 'false' }}
@@ -490,6 +492,24 @@ jobs:
       - name: The web view and the wasm page, on Android 13
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
+      # main's run of this commit saves the pictures compared below. A
+      # release dispatched as the commit lands waits for it (at most 30
+      # minutes), and fails, saying which, when it failed or never finished.
+      - name: main's run of this commit, finished
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 60); do
+            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
+              --json databaseId,status,conclusion --jq '.[0] | select(.) | "\(.databaseId) \(.status) \(.conclusion)"')"
+            case "$run" in
+              *" completed success") echo "main's run ${run%% *} of $GITHUB_SHA passed"; exit 0 ;;
+              *" completed "*) echo "::error::main's run ${run%% *} of $GITHUB_SHA ended ${run##* }: its apksim pictures may be missing. Fix main and run the release again."; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "::error::main's run of $GITHUB_SHA ${run:+(${run%% *}) }didn't finish within 30 minutes (or there is none). Run the release again once it has."; exit 1
       # The Storybook's stories on apksim, against main's pictures of this
       # very commit: any difference is the release's (or apksim's). With none
       # (main's apksim step failed, or the cache entry is gone) the release
