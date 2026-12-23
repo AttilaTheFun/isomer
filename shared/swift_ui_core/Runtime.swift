@@ -103,6 +103,8 @@ struct TextFieldRegion {
     let secure: Bool
     let multiline: Bool
     let textEditor: Bool
+    let selectionGet: (() -> (start: Int, end: Int, request: Int)?)?
+    let selectionSet: ((Int, Int) -> Void)?
     let monospaced: Bool
     let submit: (() -> Void)?
 }
@@ -331,6 +333,9 @@ final class _CullingHost: HostBridge {
         base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                             multiline: multiline, monospaced: monospaced)
     }
+    func setTextSelection(_ text: String, start: Int, end: Int) {
+        base.setTextSelection(text, start: start, end: end)
+    }
     func endTextInput() { base.endTextInput() }
     func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
     func drawHostView(id: String, kind: String, value: String, params: [String: String], in rect: CGRect) -> Bool {
@@ -428,6 +433,9 @@ struct _FadingHost: HostBridge {
                         secure: Bool, multiline: Bool, monospaced: Bool) {
         base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                             multiline: multiline, monospaced: monospaced)
+    }
+    func setTextSelection(_ text: String, start: Int, end: Int) {
+        base.setTextSelection(text, start: start, end: end)
     }
     func endTextInput() { base.endTextInput() }
     func rasterize(_ spec: String) -> [UInt8] { base.rasterize(spec) }
@@ -1027,6 +1035,7 @@ package final class Runtime {
     // Text-input focus.
     var focusedFieldPath: String?
     var focusedFieldSet: ((String) -> Void)?
+    private var appliedSelections: [String: Int] = [:]
 
     // Native host-view change handlers, keyed by host-view id.
     var hostViewHandlers: [String: (String) -> Void] = [:]
@@ -1719,6 +1728,7 @@ package final class Runtime {
         // dropped from the native sync while a sheet/alert is up (only the
         // presentation's own native views stay, above the scrim).
         var bgHostViews = 0
+        var firstModalField = 0
         var finishedDismissal: (() -> Void)?
         defer { finishedDismissal?() }
         sheetTarget = nil
@@ -1737,6 +1747,12 @@ package final class Runtime {
             // Only the front presentation receives input. A tap shield
             // alone can't stop drags, wheel input or underlying sliders.
             bgHostViews = pass.hostViews.count
+            // A native input sits above the GPU surface. End editing
+            // under a modal panel, but preserve focus for a popup menu.
+            switch presentation.style {
+            case .sheet, .cover, .alert: firstModalField = pass.textFieldRegions.count
+            case .popover, .request: break
+            }
             pass.cover()
             var progress = presentationProgress(id: presentation.id)
             if progress < 1 { pass.wantsContinuousRender = true }
@@ -1845,9 +1861,18 @@ package final class Runtime {
         }
 
         // Focused field disappeared (e.g. navigation) -> end the session.
-        if let focused = focusedFieldPath,
-           !pass.textFieldRegions.contains(where: { $0.path == focused }) {
-            blurTextInput()
+        if !appliedSelections.isEmpty {
+            appliedSelections = appliedSelections.filter { path, _ in
+                textFieldRegions.contains { $0.path == path && $0.selectionSet != nil }
+            }
+        }
+        if let focused = focusedFieldPath {
+            if let field = textFieldRegions.dropFirst(firstModalField).last(where: { $0.path == focused }) {
+                focusedFieldSet = field.set
+                updateSelection(field)
+            } else {
+                blurTextInput()
+            }
         }
 
         // Lifecycle diffing: fire onAppear for new identities, onDisappear
@@ -2609,7 +2634,26 @@ package final class Runtime {
         focusedFieldSet = field.set
         host?.beginTextInput(field.get(), in: field.rect, fontSize: field.fontSize,
                              secure: field.secure, multiline: field.multiline, monospaced: field.monospaced)
+        updateSelection(field)
         setNeedsRender()
+    }
+
+    // A retained tree includes the last request even after the person has
+    // moved the caret elsewhere. Apply each request once per field identity.
+    private func updateSelection(_ field: TextFieldRegion) {
+        guard field.path == focusedFieldPath, let range = field.selectionGet?(),
+              appliedSelections[field.path] != range.request else { return }
+        appliedSelections[field.path] = range.request
+        let text = field.get()
+        let start = text.utf16Index(range.start).utf16Offset(in: text)
+        let end = text.utf16Index(max(range.start, range.end)).utf16Offset(in: text)
+        host?.setTextSelection(text, start: start, end: end)
+    }
+
+    /// A selection or caret move reported by the active native editor.
+    public func textSelectionChanged(start: Int, end: Int) {
+        guard let path = focusedFieldPath, start >= 0, end >= 0 else { return }
+        textFieldRegions.last(where: { $0.path == path })?.selectionSet?(min(start, end), max(start, end))
     }
 
     func blurTextInput() {
@@ -3035,6 +3079,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             pass.textFieldRegions.append(TextFieldRegion(
                 rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
                 secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor,
+                selectionGet: node.selectionGet, selectionSet: node.selectionSet,
                 monospaced: node.font.design == .monospaced,
                 submit: node.textSubmit
             ))

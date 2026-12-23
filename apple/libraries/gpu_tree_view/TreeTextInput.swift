@@ -31,6 +31,10 @@ final class TreeTextInput: NSObject {
     private var scrollView: NSScrollView?
     #endif
     private var path: String?
+    private var applyingSelection = false
+    #if os(macOS)
+    private weak var fieldEditor: NSTextView?
+    #endif
 
     func begin(in view: GPUTreeView, text: String, rect: CoreFoundation.CGRect,
                fontSize: Double, secure: Bool, multiline: Bool, monospaced: Bool, path: String) {
@@ -66,6 +70,12 @@ final class TreeTextInput: NSObject {
         place(in: rect)
         #if os(macOS)
         guard view.window?.makeFirstResponder(input) == true else { lostFocus(input); return }
+        if let active = input.currentEditor() as? NSTextView {
+            fieldEditor = active
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(fieldSelectionChanged(_:)),
+                name: NSTextView.didChangeSelectionNotification, object: active)
+        }
         #else
         guard input.becomeFirstResponder() else { lostFocus(input); return }
         #endif
@@ -140,6 +150,40 @@ final class TreeTextInput: NSObject {
                                           width: max(0, rect.width - 16), height: height)
     }
 
+    func select(_ text: String, start: Int, end: Int) {
+        applyingSelection = true
+        defer { applyingSelection = false }
+        let range = NSRange(location: start, length: end - start)
+        #if os(macOS)
+        guard let input = editor ?? fieldEditor, !input.hasMarkedText() else { return }
+        if input.string != text { input.string = text }
+        input.setSelectedRange(range)
+        input.scrollRangeToVisible(range)
+        #else
+        if let editor {
+            guard editor.markedTextRange == nil else { return }
+            if editor.text != text { editor.text = text }
+            editor.selectedRange = range
+            editor.scrollRangeToVisible(range)
+        } else if let field {
+            guard field.markedTextRange == nil else { return }
+            if field.text != text { field.text = text }
+            let zero = field.beginningOfDocument
+            if let first = field.position(from: zero, offset: start),
+               let last = field.position(from: zero, offset: end) {
+                field.selectedTextRange = field.textRange(from: first, to: last)
+            }
+        }
+        #endif
+    }
+
+    private func report(_ range: NSRange) {
+        guard !applyingSelection, range.location != NSNotFound, path != nil else { return }
+        Runtime.run(in: root) {
+            root.textSelectionChanged(start: range.location, end: NSMaxRange(range))
+        }
+    }
+
     func updateFrame() {
         guard let path, let frame = root.editorFrame(for: path) else { return }
         place(in: frame)
@@ -149,6 +193,13 @@ final class TreeTextInput: NSObject {
     // synchronous and must never blur the next field.
     func end() {
         path = nil
+        #if os(macOS)
+        if let fieldEditor {
+            NotificationCenter.default.removeObserver(
+                self, name: NSTextView.didChangeSelectionNotification, object: fieldEditor)
+            self.fieldEditor = nil
+        }
+        #endif
         if let input = editor {
             editor = nil
             input.delegate = nil
@@ -184,7 +235,9 @@ final class TreeTextInput: NSObject {
 
     #if !os(macOS)
     @objc private func changed(_ input: UITextField) {
-        if input === field { Runtime.run(in: root) { root.textChanged(input.text ?? "") } }
+        guard input === field else { return }
+        Runtime.run(in: root) { root.textChanged(input.text ?? "") }
+        textFieldDidChangeSelection(input)
     }
 
     @objc private func ended(_ input: UITextField) { lostFocus(input) }
@@ -193,6 +246,16 @@ final class TreeTextInput: NSObject {
 
 #if os(macOS)
 extension TreeTextInput: NSTextViewDelegate {
+    @objc private func fieldSelectionChanged(_ notification: Notification) {
+        guard let input = notification.object as? NSTextView, input === fieldEditor else { return }
+        report(input.selectedRange())
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        guard let input = notification.object as? NSTextView, input === editor else { return }
+        report(input.selectedRange())
+    }
+
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         // Option-Return (insertNewlineIgnoringFieldEditor:) and TextEditor
         // both keep AppKit's normal newline insertion.
@@ -205,6 +268,9 @@ extension TreeTextInput: NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         guard let input = notification.object as? NSTextView, input === editor else { return }
         Runtime.run(in: root) { root.textChanged(input.string) }
+        // AppKit may have reported selection before the edit, when the
+        // binding still described the shorter string.
+        if input === editor { report(input.selectedRange()) }
     }
 
     func textDidEndEditing(_ notification: Notification) {
@@ -226,6 +292,7 @@ extension TreeTextInput: NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
         guard let input = notification.object as? NSTextField, input === field else { return }
         Runtime.run(in: root) { root.textChanged(input.stringValue) }
+        if input === field, let fieldEditor { report(fieldEditor.selectedRange()) }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -235,8 +302,14 @@ extension TreeTextInput: NSTextFieldDelegate {
 }
 #else
 extension TreeTextInput: UITextViewDelegate {
+    func textViewDidChangeSelection(_ input: UITextView) {
+        if input === editor { report(input.selectedRange) }
+    }
+
     func textViewDidChange(_ input: UITextView) {
-        if input === editor { Runtime.run(in: root) { root.textChanged(input.text ?? "") } }
+        guard input === editor else { return }
+        Runtime.run(in: root) { root.textChanged(input.text ?? "") }
+        report(input.selectedRange)
     }
 
     func textViewDidEndEditing(_ input: UITextView) {
@@ -245,6 +318,13 @@ extension TreeTextInput: UITextViewDelegate {
 }
 
 extension TreeTextInput: UITextFieldDelegate {
+    func textFieldDidChangeSelection(_ input: UITextField) {
+        guard input === field, let range = input.selectedTextRange else { return }
+        let start = input.offset(from: input.beginningOfDocument, to: range.start)
+        let count = input.offset(from: range.start, to: range.end)
+        if start >= 0, count >= 0 { report(NSRange(location: start, length: count)) }
+    }
+
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         guard textField === field, textField.markedTextRange == nil else { return true }
         Runtime.run(in: root) { root.textSubmitted() }

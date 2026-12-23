@@ -241,6 +241,10 @@ final class GPUTreeServicesHost: HostBridge {
         }
     }
 
+    func setTextSelection(_ text: String, start: Int, end: Int) {
+        MainActor.assumeIsolated { treeView?.setSelection(text, start: start, end: end) }
+    }
+
     func endTextInput() {
         MainActor.assumeIsolated { treeView?.endEditingField() }
     }

@@ -674,11 +674,19 @@ struct NodeView: View, Equatable {
         // as the app's own field has), else its size.
         let fieldFont: Font = nodeParam("textStyle").flatMap(hostTextStyle).map { .system($0, design: design) }
             ?? .system(size: size, design: design)
+        let selectionID = nodeParam("selId"), selectionRequest = nodeParam("sel"), guestText = node.v ?? ""
         if nodeParam("editor") == "1" {
             // `TextEditor`: a container-filling text view.
-            var editor = AnyView(EchoedText(value: node.v ?? "", send: sendEdit) { text in
-                TextEditor(text: text).font(fieldFont)
-            })
+            var editor = AnyView(EchoedText(value: guestText, send: sendEdit) { text in
+                if #available(iOS 18.0, macOS 15.0, *), let selectionID {
+                    SelectionTextField(
+                        placeholder: "", text: text, vertical: true, minLines: 1, maxLines: nil,
+                        request: selectionRequest, guestText: guestText, report: { send(selectionID, $0) },
+                        editor: true)
+                } else {
+                    TextEditor(text: text)
+                }
+            }.font(fieldFont))
             #if os(iOS)
             if let keyboard = nodeParam("keyboard") { editor = AnyView(editor.keyboardType(hostKeyboardType(keyboard))) }
             if let autocap = nodeParam("autocap") { editor = AnyView(editor.textInputAutocapitalization(hostAutocapitalization(autocap))) }
@@ -694,7 +702,6 @@ struct NodeView: View, Equatable {
         let maxLines = nodeParam("maxLines").flatMap(Int.init)
         // `TextField(_:text:selection:)` in the guest: the selection goes back
         // and forth too (SelectionTextField), where SwiftUI has it.
-        let selectionID = nodeParam("selId"), selectionRequest = nodeParam("sel"), guestText = node.v ?? ""
         let field = EchoedText(value: guestText, send: sendEdit) { text in
             if #available(iOS 18.0, macOS 15.0, *), let selectionID {
                 SelectionTextField(
@@ -4230,6 +4237,7 @@ struct SelectionTextField: View {
     let request: String?
     let guestText: String
     let report: (String) -> Void
+    var editor = false
 
     struct Waiting: Equatable {
         let start: Int, end: Int, request: Int, text: String
@@ -4259,7 +4267,9 @@ struct SelectionTextField: View {
     }
 
     @ViewBuilder private var field: some View {
-        if vertical, let maxLines {
+        if editor {
+            TextEditor(text: $text, selection: $selection)
+        } else if vertical, let maxLines {
             TextField(placeholder, text: $text, selection: $selection, axis: .vertical).lineLimit(minLines...max(minLines, maxLines))
         } else if vertical {
             TextField(placeholder, text: $text, selection: $selection, axis: .vertical).lineLimit(minLines...)
