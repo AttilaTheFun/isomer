@@ -2504,8 +2504,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
         if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
-            host.drawPath(path.lines, closed: Array(repeating: false, count: path.lines.count),
-                          fill: nil, stroke: node.color.hostColor, lineWidth: path.lineWidth)
+            let tint = node.color.hostColor
+            host.drawPath(path.lines, closed: Array(repeating: path.filled, count: path.lines.count),
+                          fill: path.filled ? tint : nil, stroke: path.filled ? nil : tint,
+                          lineWidth: path.lineWidth)
         } else {
             host.drawText(
                 string,

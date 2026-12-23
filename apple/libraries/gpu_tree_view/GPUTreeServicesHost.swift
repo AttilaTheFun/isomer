@@ -213,10 +213,13 @@ final class GPUTreeServicesHost: HostBridge {
             return raster(size: paint.size) {
                 #if os(macOS)
                 guard let context = NSGraphicsContext.current?.cgContext else { return }
+                paint.draw(in: context, scale: scale)
                 #else
                 guard let context = UIGraphicsGetCurrentContext() else { return }
+                // UIGraphicsImageRenderer already scales shadow offsets and
+                // blur. Scaling again casts the silhouette outside the image.
+                paint.draw(in: context, scale: 1)
                 #endif
-                paint.draw(in: context, scale: scale)
             }
         default:
             return []
