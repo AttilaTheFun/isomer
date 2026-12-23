@@ -412,6 +412,25 @@ final class GeneratorTests: XCTestCase {
         XCTAssertTrue(kotlin.contains("override val name = \"Stats\""))
     }
 
+    func testJavaScriptPrimitiveArrayMethods() throws {
+        let generator = Generator(module: FFIModule(interfaces: [
+            FFIInterface(name: "Layout", methods: [
+                FFIMethod(name: "positions", parameters: [
+                    FFIParameter(label: "offsets", type: "[Int32]"),
+                    FFIParameter(label: "indices", type: "[Int]"),
+                    FFIParameter(label: "flags", type: "[Bool]"),
+                ], returnType: "[Double]")
+            ])
+        ]))
+        let js = try generator.artifact(kind: .js, moduleName: "LayoutKit")
+        XCTAssertTrue(js.contains("Types.array(Types.int32).decode(r)"))
+        XCTAssertTrue(js.contains("Types.array(Types.int).decode(r)"))
+        XCTAssertTrue(js.contains("Types.array(Types.bool).decode(r)"))
+        XCTAssertTrue(js.contains("encodeWith(Types.array(Types.double), impl.positions("))
+        let dts = try generator.artifact(kind: .dts, moduleName: "LayoutKit")
+        XCTAssertTrue(dts.contains("positions(offsets: number[], indices: number[], flags: boolean[]): number[]"), dts)
+    }
+
     func testJavaScriptEmitsV2Shapes() throws {
         let js = try Generator(module: v2Module).artifact(kind: .js, moduleName: "Greeter")
         XCTAssertTrue(js.contains("echo(T_type, "))

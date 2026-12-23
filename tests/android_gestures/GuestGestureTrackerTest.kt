@@ -58,7 +58,31 @@ private fun cancelBeforeActivation() {
     check(lost.sent.isEmpty(), "an inactive gesture lost sent ${lost.sent}")
 }
 
+private fun transformsAtIdentity() {
+    check(!GestureLayers.moved(0f, 0f, 1f, 0f), "an unmoved overlay would block the button behind it")
+    check(GestureLayers.moved(0f, 4f, 1f, 0f), "lost moved hit target")
+    check(GestureLayers.moved(0f, 0f, 2f, 0f), "lost scaled hit target")
+    check(GestureLayers.moved(0f, 0f, 1f, -0.01f), "lost rotated hit target")
+
+    fun mask(fx: String, x: Double? = null, y: Double? = null, scale: Double? = null, rotation: Double? = null) =
+        GestureLayers.mask(GestureLayers.modifiers(fx), x, y, scale, rotation)
+    val offset = GestureLayers.X or GestureLayers.Y
+    for ((x, y) in listOf(12.0 to 3.0, 9.0 to null, null to null, null to 4.0, 2.0 to 8.0)) {
+        check(mask("o", x, y) == offset, "offset layer changed at ($x, $y)")
+    }
+    for (value in listOf(1.2, null, null, 1.8)) {
+        check(mask("s", scale = value) == GestureLayers.SCALE, "scale layer changed at $value")
+    }
+    for (value in listOf(-0.1, null, 0.1)) {
+        check(mask("r", rotation = value) == GestureLayers.ROTATION, "rotation layer changed at $value")
+    }
+    check(mask("sor") == mask("sor", 1.0, 2.0, 2.0, 1.0), "mixed transforms lost their layer")
+    check(mask("", 2.0) == offset && mask("", y = 3.0) == offset, "lost a legacy offset")
+    check(mask("") == 0, "a plain node acquired a transform")
+}
+
 fun main() {
+    transformsAtIdentity()
     dragThenSyntheticRelease()
     pinchThenLost()
     normalRelease()

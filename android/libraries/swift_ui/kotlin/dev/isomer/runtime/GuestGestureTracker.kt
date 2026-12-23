@@ -75,3 +75,34 @@ class GuestGestureTracker(
         }
     }
 }
+
+/** The encoder drops identity values but keeps the ordered modifiers in fx.
+ * Removing the graphics layer under an active gesture cancels its pointer
+ * handler, even for a single frame at the origin or at unit scale. */
+internal object GestureLayers {
+    const val X = 1
+    const val Y = 2
+    const val SCALE = 4
+    const val ROTATION = 8
+
+    fun moved(x: Float, y: Float, scale: Float, rotation: Float): Boolean =
+        x != 0f || y != 0f || scale != 1f || rotation != 0f
+
+    fun modifiers(effects: String): Int {
+        var mask = 0
+        for (effect in effects) {
+            mask = mask or when (effect) {
+                'o' -> X or Y
+                's' -> SCALE
+                'r' -> ROTATION
+                else -> 0
+            }
+        }
+        return mask
+    }
+
+    // Older trees can provide just the numeric values.
+    fun mask(modifiers: Int, x: Double?, y: Double?, scale: Double?, rotation: Double?): Int =
+        modifiers or (if (x != null || y != null) X or Y else 0) or
+            (if (scale != null) SCALE else 0) or (if (rotation != null) ROTATION else 0)
+}

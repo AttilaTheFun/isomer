@@ -42,6 +42,7 @@ package protocol WebHost {
     func syncHostViews(viewsJSON: String)
     func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool)
+    func setTextSelection(text: String, start: Int32, end: Int32)
     func endTextInput()
     func scheduleRender()
     func setColorScheme(dark: Bool)
@@ -289,6 +290,11 @@ package func isoResize(width: Double, height: Double) {
 @ExportedFunction
 package func isoTextChanged(text: String) {
     Runtime.shared.textChanged(text)
+}
+
+@ExportedFunction
+package func isoTextSelectionChanged(start: Int32, end: Int32) {
+    Runtime.shared.textSelectionChanged(start: Int(start), end: Int(end))
 }
 
 @ExportedFunction

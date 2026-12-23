@@ -59,6 +59,10 @@ final class StubHost: HostBridge {
     func syncHostViews(_ viewsJSON: String) {}
     func endFrame() {}
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+    var onSelection: ((String, Int, Int) -> Void)?
+    func setTextSelection(_ text: String, start: Int, end: Int) {
+        onSelection?(text, start, end)
+    }
     var onInput: ((Bool, Bool, Bool) -> Void)?
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool) {
