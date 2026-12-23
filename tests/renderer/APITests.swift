@@ -214,6 +214,7 @@ struct SelectionScreen: View {
 @available(macOS 15.0, *)
 func selectionOffsets() -> String {
     guard let selection = composerSelection as? TextSelection, case .selection(let range) = selection.indices else { return "none" }
+    guard range.upperBound <= composerText.endIndex else { return "past the end" }
     return "\(range.lowerBound.utf16Offset(in: composerText)),\(range.upperBound.utf16Offset(in: composerText))"
 }
 

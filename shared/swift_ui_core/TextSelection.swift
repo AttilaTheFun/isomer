@@ -88,7 +88,8 @@ extension TextField {
             },
             set: { start, end in
                 let string = text.wrappedValue
-                selection.wrappedValue = TextSelection(range: string.utf16Index(start) ..< string.utf16Index(max(start, end)))
+                let place = TextSelection(range: string.utf16Index(start) ..< string.utf16Index(max(start, end)))
+                if selection.wrappedValue != place { selection.wrappedValue = place }
             },
             mark: {
                 let before = selection.wrappedValue
@@ -180,7 +181,8 @@ extension TextField {
         // One that reports says nothing when an edit leaves its offsets as
         // they were (an input method making "にほn" "にほん"), and the
         // binding's indices are the old text's: the same place in the new one
-        // is set, or it would read as the app moving the caret.
+        // is set, or it would read as the app moving the caret (and an
+        // index past the new text's end would trap in the app).
         let setText = node.textSet
         let text = self.text
         node.textSet = { value in
@@ -193,7 +195,7 @@ extension TextField {
                 let place = shown.map { min($0, length) }
                 state.reported = place
                 state.reportedSinceRequest = true
-                if selection.get().map({ [$0.0, $0.1] }) != place { selection.set(place[0], place[1]) }
+                selection.set(place[0], place[1])
             }
             guard !state.hostReports else { return }
             let end = text.wrappedValue.utf16.count
