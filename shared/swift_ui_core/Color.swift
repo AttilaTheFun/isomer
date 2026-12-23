@@ -127,7 +127,7 @@ public struct Color: Hashable, Sendable {
 
     /// The window/background fill (drawn behind everything each frame).
     static let windowBackground = Color.dynamic(
-        light: (1, 1, 1, 1), dark: (0.07, 0.07, 0.08, 1))
+        light: (1, 1, 1, 1), dark: (0.07, 0.07, 0.08, 1)).named("windowBackground")
     // The grounds below are named on the wire too ("fillName"): a host
     // with a palette of its own for them (the desktop web's, the Mac's)
     // draws them in it; others take the colour.

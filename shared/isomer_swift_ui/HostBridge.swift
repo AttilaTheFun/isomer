@@ -48,6 +48,10 @@ public enum ImageStatus: Sendable {
 }
 
 public protocol HostBridge {
+    /// Plain window ground in dark appearance. A nil answer keeps the
+    /// shared dark grey. Elevated surfaces use their own palette.
+    var darkWindowBackground: HostColor? { get }
+
     /// Measure a single- or multi-line text run, wrapping at `wrapWidth`.
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize
     /// The same, set in `family` (`Font.custom`'s name: a host measures
@@ -269,6 +273,7 @@ extension HostBridge {
     public func drawHostView(
         id: String, kind: String, value: String, params: [String: String], in rect: CGRect
     ) -> Bool { false }
+    public var darkWindowBackground: HostColor? { nil }
     public func now() -> Double { 0 }
     /// By default the frame clock is already wall time (epoch seconds).
     public func wallClock() -> Double { now() }

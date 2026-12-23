@@ -571,6 +571,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
     public func endTextInput() { services.endTextInput() }
     public func scheduleRender() { services.scheduleRender() }
+    public var darkWindowBackground: HostColor? { services.darkWindowBackground }
     public func now() -> Double { services.now() }
     public func setColorScheme(dark: Bool) { services.setColorScheme(dark: dark) }
     public func log(_ message: String) { services.log(message) }

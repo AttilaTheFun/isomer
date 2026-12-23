@@ -320,7 +320,7 @@ package final class FlatTreeDecoder {
 
         // Collapsed background fill (solid color or gradient) → a background node.
         if let bg = n.bg {
-            out.background = [fillNode(shape: bgShape(n), fill: color(bg))]
+            out.background = [fillNode(shape: bgShape(n), fill: ground(bg, node: n, key: "bgName"))]
         } else if case .gradient = n.kind {
             // handled by kind()
         } else if let gradient = n.gradient, let paint = parseGradient(gradient) {
@@ -410,7 +410,7 @@ package final class FlatTreeDecoder {
         case .text:
             return .text(n.v ?? "")
         case .shape:
-            return .shape(shapeKind(n), fill: n.fill.map(color), stroke: stroke(n))
+            return .shape(shapeKind(n), fill: n.fill.map { ground($0, node: n, key: "fillName") }, stroke: stroke(n))
         case .stack:
             return .stack(axis(n.axis))
         case .spacer:
@@ -519,6 +519,19 @@ package final class FlatTreeDecoder {
         return Color(red: parts[0], green: parts[1], blue: parts[2], opacity: parts[3])
     }
 
+    // A guest may run on a different platform. Keep semantic window
+    // grounds distinct from literal fills of the same RGB value.
+    private func ground(_ c: IsoFlat_ColorRGBA, node: IsoFlat_Node, key: String) -> Color {
+        if isWindowGround(node.params.first(where: { $0.key == key })?.value) {
+            return Color.windowBackground.opacity(Double(c.a))
+        }
+        return color(c)
+    }
+
+    private func isWindowGround(_ name: String?) -> Bool {
+        name == "windowBackground" || name?.hasPrefix("windowBackground@") == true
+    }
+
     private func color(_ c: IsoFlat_ColorRGBA) -> Color {
         Color(red: Double(c.r), green: Double(c.g), blue: Double(c.b), opacity: Double(c.a))
     }
@@ -596,7 +609,9 @@ package final class FlatTreeDecoder {
         let stops: [Gradient.Stop] = (root["stops"].array ?? []).compactMap { entry in
             guard let c = entry["c"].array?.compactMap({ $0.double }), c.count == 4 else { return nil }
             return Gradient.Stop(
-                color: Color(red: c[0], green: c[1], blue: c[2], opacity: c[3]),
+                color: isWindowGround(entry["n"].string)
+                    ? Color.windowBackground.opacity(c[3])
+                    : Color(red: c[0], green: c[1], blue: c[2], opacity: c[3]),
                 location: CGFloat(entry["l"].double ?? 0))
         }
         guard !stops.isEmpty else { return nil }
