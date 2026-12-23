@@ -1055,7 +1055,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const dark = document.documentElement.dataset.theme === "dark"
       || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     const lang = (n.params || {}).lang || "plain";
-    const metrics = { fontFamily: MONO_FONT, fontSize: 13, lineHeight: "19px", tabSize: 4, whiteSpace: "pre", padding: "12px 14px", margin: 0, boxSizing: "border-box" };
+    // An iPhone's Safari zooms the page to a field of less than 16px as it
+    // is edited, which puts the sheet's Save off the screen.
+    const touch = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    const metrics = { fontFamily: MONO_FONT, fontSize: touch ? 16 : 13, lineHeight: touch ? "22px" : "19px", tabSize: 4, whiteSpace: "pre", padding: "12px 14px", margin: 0, boxSizing: "border-box" };
     const onChange = (e) => {
       const next = e.target.value;
       pending.current.push(next);
@@ -3455,12 +3458,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // detent to drag to.
     const grabber = (params.grabber === "1" || (params.grabber !== "0" && detents.length > 1)) && !cover && compact;
     const canDismiss = params.nodismiss !== "1" && !cover;
+    // What is presented takes every tap over it, its empty parts too: drawn
+    // where it is presented from, it may be in an upper ZStack layer, which
+    // lets them through.
     if (cover) {
-      return h("div", { style: { position: "fixed", inset: 0, display: "flex", zIndex: 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } }, kids);
+      return h("div", { style: { position: "fixed", inset: 0, pointerEvents: "auto", display: "flex", zIndex: 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } }, kids);
     }
     if (isAlert) {
       return h("div", {
-        style: { position: "fixed", inset: 0, display: "flex", zIndex: 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
+        style: { position: "fixed", inset: 0, pointerEvents: "auto", display: "flex", zIndex: 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
         onClick: () => sendEvent(n.dismiss, ""),
       }, h("div", {
         onClick: (e) => e.stopPropagation(),
@@ -3568,7 +3574,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // The dynamic viewport: on a phone browser the layout viewport runs
         // under the collapsed toolbar, and a sheet sized to it would keep
         // its last rows there.
-        position: "fixed", inset: 0, height: "100dvh", display: "flex", zIndex: 20,
+        position: "fixed", inset: 0, height: "100dvh", pointerEvents: "auto", display: "flex", zIndex: 20,
         alignItems: compact ? "flex-end" : "center", justifyContent: "center",
         // The Mac dims its window a quarter behind a sheet; a phone more.
         background: shown ? (compact ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.25)") : "rgba(0,0,0,0)", transition: "background 0.22s",

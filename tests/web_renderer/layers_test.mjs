@@ -177,8 +177,10 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
     const rule = rules.findLast(({ selectors }) => selectors.some((each) => matchesAll(node, each.trim().split(/\s+(?![^(]*\))/))));
     return node.style.pointerEvents || (rule && rule.value) || pointerEvents(node.parentNode);
   };
-  /** Whether each native control of `view`, over another view, can be hit. */
-  const over = async (view) => {
+  const isControl = (node) => ["button", "input", "textarea"].includes(node.localName);
+  /** Whether each native control (or what `wanted` picks) of `view`, over
+   *  another view, can be hit. */
+  const over = async (view, wanted = isControl) => {
     const container = body.appendChild(new FakeNode("div"));
     const renderer = createDOMTreeRenderer({ container, sendEvent() {} });
     renderer.render(applyPatch(null, Uint8Array.from(whole("n", [
@@ -188,7 +190,7 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
     await committed();
     const found = [];
     (function walk(node) {
-      if (["button", "input", "textarea"].includes(node.localName)) found.push(pointerEvents(node));
+      if (wanted(node)) found.push(pointerEvents(node));
       node.childNodes.forEach(walk);
     })(container);
     return found;
@@ -212,6 +214,31 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
     check(`${name} over another view takes a tap`, await over(view), Array(count).fill("auto"));
     check(`${name} with allowsHitTesting(false) takes none`, await over([...view, ...off]), Array(count).fill("none"));
   }
+  // What is presented over it, on a phone's width: all of it takes taps.
+  window.innerWidth = 375;
+  globalThis.requestAnimationFrame = (run) => setTimeout(run, 0);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  const presented = (style, ...fields) => [
+    ...number(1, 13), ...number(41, style), ...string(44, "d"), ...fields.flat(), ...bytes(45, [...number(1, TEXT), ...string(2, "words")]),
+  ];
+  const isLayer = (node) => node.style && node.style.position === "fixed";
+  check("a sheet's empty parts take a tap", await over(presented(0), isLayer), ["auto"]);
+  check("a full-screen cover's do", await over(presented(0, param("cover", "1")), isLayer), ["auto"]);
+  check("an alert's do", await over(presented(2, string(42, "Title")), isLayer), ["auto"]);
+  window.innerWidth = 1000;
+  // Not zoomed to as it is edited by touch; its two copies in step.
+  const editorSizes = async () => {
+    const sizes = [];
+    await over(controls["a code editor"][0], (node) => {
+      if (["pre", "textarea"].includes(node.localName)) sizes.push([node.style.fontSize, node.style.lineHeight]);
+      return false;
+    });
+    return sizes;
+  };
+  check("a code editor's type with a mouse", await editorSizes(), Array(2).fill(["13px", "19px"]));
+  window.matchMedia = (query) => ({ matches: query === "(pointer: coarse)" });
+  check("and by touch", await editorSizes(), Array(2).fill(["16px", "22px"]));
+  delete window.matchMedia;
 }
 {
   // An app's own shape whose path depends on its size: asked for in the size
