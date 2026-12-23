@@ -30,6 +30,8 @@ extension Generator {
         case "String": return "string"
         case "[UInt8]": return "Uint8Array"
         case "[String]": return "string[]"
+        case "[Bool]": return "boolean[]"
+        case "[Int]", "[Int32]", "[Double]": return "number[]"
         case "Void", "()": return "void"
         default:
             if generics.contains(swift) { return swift }
@@ -96,6 +98,10 @@ extension Generator {
         case "String": return "Types.string"
         case "[UInt8]": return "Types.bytes"
         case "[String]": return "Types.array(Types.string)"
+        case "[Bool]": return "Types.array(Types.bool)"
+        case "[Int]": return "Types.array(Types.int)"
+        case "[Int32]": return "Types.array(Types.int32)"
+        case "[Double]": return "Types.array(Types.double)"
         default:
             if generics.contains(swift) { return "\(swift)_type" }
             if isStruct(swift) || isEnum(swift) { return "\(swift)Type" }
