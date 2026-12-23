@@ -347,6 +347,8 @@ package final class FlatTreeDecoder {
         } else if let gradient = n.gradient, let paint = parseGradient(gradient) {
             out.background = [RenderNode(kind: .gradient(bgShape(n), paint))]
         }
+        // Old guests send no mask. Only plain fills extend by default.
+        if (n.radius ?? 0) <= 0 { out.background.first?.fillEdges = .all }
 
         if let shadow = n.shadow {
             out.shadow = ShadowSpec(
@@ -369,6 +371,15 @@ package final class FlatTreeDecoder {
         out.scaleEffect = CGFloat(n.scale ?? 1)
         for kv in n.params {
             switch kv.key {
+            case "safeArea": out.ignoresSafeArea = kv.value == "ignore"
+            case "safeEdges":
+                if let mask = Int8(kv.value) {
+                    out.ignoredContainerEdges = Edge.Set(rawValue: mask).intersection(.all)
+                }
+            case "bgEdges":
+                if let mask = Int8(kv.value) {
+                    out.background.first?.fillEdges = Edge.Set(rawValue: mask).intersection(.all)
+                }
             // Finite frame limits travel separately from fixed dimensions.
             // A capped scroll view must not consume the whole window.
             case "minW": out.minWidth = Double(kv.value).map { CGFloat($0) }
