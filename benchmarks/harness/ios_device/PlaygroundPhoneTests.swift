@@ -189,4 +189,126 @@ final class PlaygroundPhoneTests: XCTestCase {
     func testSafariLivingTypographyWebGPU() throws { try safariCase("Living Typography", webGPU: true) }
     func testSafariFloatingMenuDefault() throws { try safariCase("Floating Menu", webGPU: false) }
     func testSafariFloatingMenuWebGPU() throws { try safariCase("Floating Menu", webGPU: true) }
+
+    // Scope every query to the web page. "Edit", "Stop" and "Save" can
+    // also name Safari controls, particularly during navigation.
+    private func item(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.webViews.firstMatch.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func tap(_ app: XCUIApplication, _ label: String) throws {
+        let control = item(app, label)
+        guard control.waitForExistence(timeout: 12) else {
+            capture("missing-\(label.replacingOccurrences(of: "/", with: ""))")
+            throw ProbeFailure.missing(label)
+        }
+        control.tap()
+    }
+
+    private enum ProbeFailure: Error { case missing(String) }
+
+    private func openSite(_ safari: XCUIApplication, _ url: URL) {
+        XCUIDevice.shared.orientation = .portrait
+        safari.terminate()
+        safari.launch()
+        front(safari)
+        safari.open(url)
+        let attachment = XCTAttachment(string: url.absoluteString)
+        attachment.name = "site-url"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    // A plain visit, without a project name or a run request in the URL.
+    // Keep the browser chrome in the picture, including its loading bar.
+    func testSafariProjectList() throws {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        continueAfterFailure = false
+        defer { safari.terminate() }
+        let url = try XCTUnwrap(URL(string: Self.site))
+        XCTAssertNil(url.query)
+        openSite(safari, url)
+        capture("list", at: [5, 30], keepingAwake: safari)
+        try tap(safari, "Counter")
+        try tap(safari, "Run")
+        try tap(safari, "Tap me")
+        XCTAssertTrue(item(safari, "Tapped 1 times").waitForExistence(timeout: 5))
+        capture("list-counter-tapped")
+    }
+
+    // Give this case a fresh, disposable site on a new port. Never edit
+    // projects in the lab phone's live account or clear its browser data.
+    func testSafariSaveAndReopen() throws {
+        guard ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_DISPOSABLE"] == "1",
+              let site = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"],
+              let url = URL(string: site), url.scheme == "http", url.port != nil,
+              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+              !host.isEmpty, host != "attilathefun.github.io", url.query == nil,
+              url.user == nil, url.password == nil, url.fragment == nil else {
+            throw XCTSkip("Requires a fresh forwarded Playground origin on the lab LAN")
+        }
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        continueAfterFailure = false
+        defer { safari.terminate() }
+        let marker = String(Int(Date().timeIntervalSince1970)) + "probe"
+        for pass in ["first", "reopened"] {
+            openSite(safari, url)
+            if pass == "first" || !item(safari, "Edit").waitForExistence(timeout: 5) {
+                try tap(safari, "Counter")
+            } else {
+                XCTAssertTrue(item(safari, "Counter").exists, "expected the saved Counter project")
+            }
+            try tap(safari, "Edit")
+            let code = safari.webViews.firstMatch.textViews["Code"].firstMatch
+            guard code.waitForExistence(timeout: 8) else { throw ProbeFailure.missing("Code") }
+            if pass == "first" {
+                code.tap()
+                code.typeText(marker)
+                XCTAssertTrue((code.value as? String)?.contains(marker) == true)
+                try tap(safari, "Save")
+                wait(2, keepingAwake: safari)
+                XCTAssertFalse(code.exists)
+            } else {
+                XCTAssertTrue((code.value as? String)?.contains(marker) == true, "saved edit missing after relaunch")
+            }
+            capture("counter-\(pass)")
+        }
+    }
+
+    // A single named case per invocation keeps the old timing and reopen
+    // cases unchanged. Set ISO_PLAYGROUND_TEST_PROJECT to the template name.
+    func testSafariInteraction() throws {
+        guard let name = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_PROJECT"] else {
+            throw XCTSkip("Set ISO_PLAYGROUND_TEST_PROJECT to a template name")
+        }
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        continueAfterFailure = false
+        defer { safari.terminate() }
+        var url = try XCTUnwrap(URLComponents(string: Self.site))
+        url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: name),
+                          URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: name)]
+        openSite(safari, try XCTUnwrap(url.url))
+        capture("before", at: [5, 30, 50], keepingAwake: safari)
+        // 65 seconds from the first picture puts the last in another minute.
+        wait(20, keepingAwake: safari)
+        front(safari)
+        let action: String
+        let expected: String
+        switch name {
+        case "Counter": (action, expected) = ("Tap me", "Tapped 1 times")
+        case "Living Typography": (action, expected) = ("Next", "Page 2")
+        case "Floating Menu": (action, expected) = ("/compact", "picked=/compact")
+        default:
+            // Verify that the live page can still leave the running build.
+            // This checks the shell. Inspect the before pictures for content.
+            (action, expected) = ("Stop", "Run")
+        }
+        try tap(safari, action)
+        XCTAssertTrue(item(safari, expected).waitForExistence(timeout: 6), "Expected \(expected)")
+        if action == "Stop" {
+            XCTAssertFalse(item(safari, action).exists)
+        }
+        capture("after-action")
+    }
 }
