@@ -121,6 +121,13 @@ function symbolSVG(h, name, size, color, weight, extraStyle, secondary) {
      entry.inner && !cut ? h("path", { key: "i", d: entry.inner, fill: closedGlyph ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 2.2 }) : null);
 }
 
+// Whether what takes the pointer back takes it: the nearest view around it
+// that says (`--iso-hits`), which is one with `.allowsHitTesting(false)`, or
+// a presentation, whose content is not under the view it is presented from.
+const HITS = "var(--iso-hits,auto)";
+const NO_HITS = { "--iso-hits": "none", pointerEvents: "none" };
+const PRESENTED_HITS = { "--iso-hits": "auto", pointerEvents: "auto" };
+
 export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, value) => { sendEvent(id, value); return false; }, assetBase = "assets/", mapSurface = null, metalViews = null, documentScroll = false, readFile = null }) {
   const h = R.createElement;
   const root = RD.createRoot(container);
@@ -177,10 +184,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-tap{transition:background-color 0.12s}" +
       // An upper ZStack layer passes the pointer through its empty space
       // (stacks, spacers, frames), as SwiftUI hit-tests only content: what
-      // can be hit inside it (data-hit) takes it back, unless something
-      // above it has `.allowsHitTesting(false)`.
-      ".iso-pass [data-hit]{pointer-events:auto}" +
-      ".iso-pass [data-nohit],.iso-pass [data-nohit] *{pointer-events:none}" +
+      // can be hit inside it (data-hit, and the browser's own controls,
+      // which a bar or a text editor makes for itself) takes it back, as
+      // HITS says.
+      ".iso-pass :is([data-hit],button,input,textarea,select,iframe){pointer-events:" + HITS + "}" +
       ".iso-bar-item:not(:disabled):hover{background:rgba(120,120,128,0.16) !important}" +
       ".iso-bar-item:not(:disabled):active{background:rgba(120,120,128,0.26) !important}" +
       ".iso-tap:active{background-color:rgba(120,120,128,0.18) !important}" +
@@ -398,8 +405,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // `.keyboardShortcut` (found by the key handler below).
     if (params.z) props.style = { ...(props.style || {}), zIndex: Number(params.z), position: (props.style || {}).position || "relative" };
     if (params.nohit === "1") {
-      props.style = { ...(props.style || {}), pointerEvents: "none" };
-      props["data-nohit"] = "";
+      props.style = { ...(props.style || {}), ...NO_HITS };
     } else if (hittable(n)) {
       props["data-hit"] = "";
     }
@@ -1054,7 +1060,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const dark = document.documentElement.dataset.theme === "dark"
       || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     const lang = (n.params || {}).lang || "plain";
-    const metrics = { fontFamily: MONO_FONT, fontSize: 13, lineHeight: "19px", tabSize: 4, whiteSpace: "pre", padding: "12px 14px", margin: 0, boxSizing: "border-box" };
+    // An iPhone's Safari zooms the page to a field of less than 16px as it
+    // is edited, which puts the sheet's Save off the screen.
+    const touch = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    const metrics = { fontFamily: MONO_FONT, fontSize: touch ? 16 : 13, lineHeight: touch ? "22px" : "19px", tabSize: 4, whiteSpace: "pre", padding: "12px 14px", margin: 0, boxSizing: "border-box" };
     const onChange = (e) => {
       const next = e.target.value;
       pending.current.push(next);
@@ -1189,7 +1198,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const [leading, centre, trailing] = R.Children.toArray(children);
     return h("div", { ref, style }, leading,
       h("div", { style: { position: "absolute", left: insets.left, right: insets.right, top: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center", minWidth: 0, pointerEvents: "none" } },
-        h("div", { ref: titleRef, style: { pointerEvents: "auto", minWidth: 0, maxWidth: "100%", display: "flex", justifyContent: "center" } }, centre)),
+        h("div", { ref: titleRef, style: { pointerEvents: HITS, minWidth: 0, maxWidth: "100%", display: "flex", justifyContent: "center" } }, centre)),
       trailing);
   }
 
@@ -2313,7 +2322,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         style: { position: "fixed", left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: 10,
                  display: "flex", alignItems, justifyContent, pointerEvents: "none" },
       }, h("div", {
-        style: { pointerEvents: "auto", display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0,
+        style: { pointerEvents: HITS, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0,
                  // Offered the box's size, as in place: a greedy view, or
                  // one capped by `.frame(maxWidth:)`, takes it (up to its
                  // cap) rather than its content's.
@@ -3454,12 +3463,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // detent to drag to.
     const grabber = (params.grabber === "1" || (params.grabber !== "0" && detents.length > 1)) && !cover && compact;
     const canDismiss = params.nodismiss !== "1" && !cover;
+    // What is presented takes every tap over it, its empty parts too: drawn
+    // where it is presented from, it may be in an upper ZStack layer, which
+    // lets them through, or under a view that takes none.
     if (cover) {
-      return h("div", { style: { position: "fixed", inset: 0, display: "flex", zIndex: 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } }, kids);
+      return h("div", { style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } }, kids);
     }
     if (isAlert) {
       return h("div", {
-        style: { position: "fixed", inset: 0, display: "flex", zIndex: 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
+        style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
         onClick: () => sendEvent(n.dismiss, ""),
       }, h("div", {
         onClick: (e) => e.stopPropagation(),
@@ -3567,7 +3579,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // The dynamic viewport: on a phone browser the layout viewport runs
         // under the collapsed toolbar, and a sheet sized to it would keep
         // its last rows there.
-        position: "fixed", inset: 0, height: "100dvh", display: "flex", zIndex: 20,
+        position: "fixed", inset: 0, height: "100dvh", ...PRESENTED_HITS, display: "flex", zIndex: 20,
         alignItems: compact ? "flex-end" : "center", justifyContent: "center",
         // The Mac dims its window a quarter behind a sheet; a phone more.
         background: shown ? (compact ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.25)") : "rgba(0,0,0,0)", transition: "background 0.22s",
@@ -3863,6 +3875,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   function renderNode(n, key, parentAxis) {
+    // `.allowsHitTesting(false)` on a host view: around it, as many make
+    // their own elements. The box takes no part in the layout.
+    if (n.k === "hostView" && (n.params || {}).nohit === "1") {
+      return h("div", { key, style: { display: "contents", ...NO_HITS } },
+        renderNode({ ...n, params: { ...n.params, nohit: undefined } }, key, parentAxis));
+    }
     if (n.k === "hostView" && (n.view === "navbar" || n.view === "tabbar")) {
       // Bars ignore box decorations; they are chrome rows. A bar's child is
       // a `.principal` item's own view.
@@ -4145,7 +4163,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               // of controls over a map must leave the map its drags).
               className: i > 0 ? "iso-pass" : undefined,
               style: {
-                pointerEvents: i > 0 ? undefined : "auto", display: "flex",
+                pointerEvents: i > 0 ? undefined : HITS, display: "flex",
                 minWidth: fixedSize(c).w, minHeight: fixedSize(c).h,
                 width: c.growW ? "100%" : undefined, height: c.growH ? "100%" : undefined,
               },
@@ -4648,7 +4666,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 // A column, as the box's content is laid out: a layer's view
                 // greedy across (rows `.frame(maxWidth: .infinity)`)
                 // stretches across it, one greedy down grows down it.
-                pointerEvents: usable ? "auto" : "none", display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0,
+                pointerEvents: usable ? HITS : "none", display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0,
                 // A greedy layer (a shape backdrop, a stroked border) fills
                 // the box; content-sized layers sit at their alignment.
                 width: (n.ch || [])[i] && ((n.ch || [])[i].growW || layerCappedW((n.ch || [])[i])) ? "100%" : undefined,
