@@ -42,6 +42,63 @@ private final class RetainedChromeRenderer: TreeRenderer {
 @main
 struct SnapshotRunner {
     @MainActor
+    static func checkBlurBounds() {
+        func verify(_ name: String, _ expected: CGRect, _ make: @escaping () -> any View) {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                Renderer.bind(SheetRenderer())
+                runtime.installRootView(make)
+                runtime.start(host: host, width: 500, height: 100)
+                guard let rect = host.blurRects.first, rect.minX <= expected.minX + 0.01,
+                      rect.maxX >= expected.maxX - 0.01, rect.minY <= expected.minY + 0.01,
+                      rect.maxY >= expected.maxY - 0.01 else {
+                    failures += 1
+                    print("FAIL blur \(name) expected \(expected) within \(host.blurRects)")
+                    return
+                }
+            }
+        }
+        verify("offset", CGRect(x: 430, y: 30, width: 40, height: 40)) {
+            Circle().frame(width: 40, height: 40).offset(x: 200).blur(radius: 10)
+        }
+        verify("scale", CGRect(x: 190, y: -10, width: 120, height: 120)) {
+            Circle().frame(width: 40, height: 40).scaleEffect(3).blur(radius: 4)
+        }
+        verify("rotation", CGRect(x: 240, y: 10, width: 20, height: 80)) {
+            Rectangle().frame(width: 80, height: 20).rotationEffect(.degrees(90)).blur(radius: 4)
+        }
+        verify("shadow", CGRect(x: 210, y: -10, width: 80, height: 100)) {
+            Circle().frame(width: 20, height: 40).shadow(radius: 15, x: 0, y: -10).blur(radius: 2)
+        }
+    }
+
+    @MainActor
+    static func checkClippedMaterials() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Rectangle().fill(.thinMaterial).frame(height: 80)
+                        Rectangle().fill(Color.blue).frame(height: 10).blur(radius: 6)
+                        Rectangle().fill(.regularMaterial).frame(height: 80)
+                        Rectangle().fill(Color.blue).frame(height: 10).blur(radius: 6)
+                    }
+                }.frame(width: 140, height: 72)
+            }
+            runtime.start(host: host, width: 300, height: 400)
+            // The second material is clipped. The first foreground blur
+            // can still reach into the viewport from eight points away.
+            check("visible backdrop only", host.backdrops.description, "[12.0]")
+            check("foreground blur includes spread", host.foreground.description, "[6.0]")
+        }
+    }
+
+
+    @MainActor
     static func checkTextFaces() {
         // Same text, size and proposal. Each typeface must reach both host
         // calls even with measurement caching, culling and opacity in play.
@@ -647,6 +704,8 @@ struct SnapshotRunner {
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
         checkImageClip()
+        checkClippedMaterials()
+        checkBlurBounds()
         checkEditorLayout()
         checkTextFaces()
         checkScrollIndicators()
