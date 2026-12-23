@@ -62,9 +62,11 @@ final class RecordingHost: HostBridge {
 
     private(set) var textFrames: [String: CGRect] = [:]
     private(set) var textTints: [String: String] = [:]
+    private(set) var fills: [String] = []
     private(set) var strokes: [(points: [CGPoint], width: Double, tint: String, subpathCount: Int)] = []
 
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
+        if let fill { fills.append(c(fill)) }
         if let stroke { strokes.append((subpaths.flatMap { $0 }, lineWidth, c(stroke), subpaths.count)) }
     }
 
