@@ -1573,6 +1573,7 @@ extension NavigationSplitView: _PrimitiveView {
             var sub = ctx.descend(suffix)
             if style != nil { sub.env[SplitStyleKey.self] = nil }
             sub.regularSplitDetail = suffix == "detail" && !Runtime.shared.compactWidth
+            sub.inRegularDetailColumn = sub.regularSplitDetail
             sub.sidebarToggle = nil
             // Keep the underlying detail bar in place under the overlay.
             if canToggle && suffix == "detail" && (hidden || overlaysDetail) {
