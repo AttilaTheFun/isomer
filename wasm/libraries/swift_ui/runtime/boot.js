@@ -14,6 +14,7 @@ import { createRasterHost, registerImageBytes } from "./raster.js";
 import { createDOMTreeRenderer } from "./dom_renderer.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
+import { pageDark, setPageScheme } from "./render_style.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
 // (default) binds the self-drawing MetalRenderer; "dom" ("react", its
@@ -685,6 +686,13 @@ export async function boot({
         return;
       }
       if (key === "windowTitle") document.title = value;
+      // `.preferredColorScheme`: the page is the app's window, so it takes
+      // the app's scheme over the system's, and gives it back for "".
+      if (key === "preferredColorScheme") {
+        setPageScheme(value);
+        darkMode = pageDark();
+        colorTextOverlay();
+      }
       // A page hook for app-specific commands (`platformCommand("splash",
       // "demo:2048", on: .wasm)` → the page runs the demo).
       if (typeof window.isoPlatformCommand === "function") window.isoPlatformCommand(key, value);

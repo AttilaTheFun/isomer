@@ -65,6 +65,7 @@ globalThis.window = { innerWidth: 1000, innerHeight: 800, addEventListener() {},
 
 const { createDOMTreeRenderer } = await import("./dom_renderer.js");
 const { applyPatch } = await import("./flat_tree.js");
+const { pageDark, setPageScheme } = await import("./render_style.js");
 
 // tree.proto's bytes, the fields these trees use.
 const varint = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...varint(n >>> 7)]);
@@ -189,6 +190,24 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   await show("160.0x40.0", 0.8);
   check("until the path in the new size comes", paths(), ["M 0 0 L 0.8 1 Z"]);
   check("which asks for nothing more", sent.length, 2);
+}
+
+{
+  // An app's own scheme over the system's, on the page and what it draws.
+  const page = () => [pageDark(), document.documentElement.style.colorScheme, body.style.background];
+  let systemDark = true;
+  window.matchMedia = () => ({ matches: systemDark });
+  setPageScheme("");
+  check("a page as dark as the system", page(), [true, "dark", "rgb(18, 18, 20)"]);
+  setPageScheme("light");
+  check("a light app on a dark system", page(), [false, "light", "#ffffff"]);
+  setPageScheme("");
+  check("and the system's again", page(), [true, "dark", "rgb(18, 18, 20)"]);
+  systemDark = false;
+  setPageScheme("dark");
+  check("a dark app on a light system", page(), [true, "dark", "rgb(18, 18, 20)"]);
+  setPageScheme("");
+  delete window.matchMedia;
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

@@ -1051,8 +1051,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         return v;
       });
     }, [n.v]);
-    const dark = document.documentElement.dataset.theme === "dark"
-      || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark = pageDark();
     const lang = (n.params || {}).lang || "plain";
     const metrics = { fontFamily: MONO_FONT, fontSize: 13, lineHeight: "19px", tabSize: 4, whiteSpace: "pre", padding: "12px 14px", margin: 0, boxSizing: "border-box" };
     const onChange = (e) => {
@@ -2904,8 +2903,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (n.view === "picker" && p.style === "segmented") {
           return h(Segmented, {
             key: props.key, options: n.options || [], selected: Number(n.v) || 0, wide: inRow,
-            dark: document.documentElement.dataset.theme === "dark"
-              || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches),
+            dark: pageDark(),
             onSelect: (i) => sendEvent(n.edit, String(i)),
           });
         }
@@ -3107,8 +3105,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function onMenuKey(e) { if (e.key === "Escape") closePopMenu(); }
   function showPopMenu(anchor, items, onPick) {
     closePopMenu();
-    const dark = document.documentElement.dataset.theme === "dark"
-      || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark = pageDark();
     const panel = document.createElement("div");
     panel.setAttribute("role", "menu");
     panel.style.cssText = "position:fixed;z-index:60;min-width:200px;max-width:320px;padding:6px 0;border-radius:13px;"
