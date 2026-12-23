@@ -15,7 +15,7 @@ swift_library(
 swift_library(
     name = "drawing",
     package_name = "isomer",
-    srcs = ["DrawingShaders.swift", "ImageVertices.swift", "MetalDrawing.swift", "MetalFrameSurface.swift"],
+    srcs = ["DrawingShaders.swift", "ImageVertices.swift", "MetalDrawing.swift", "MetalFilters.swift", "MetalFrameSurface.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerMetalDrawing",
     visibility = ["//visibility:public"],
@@ -56,7 +56,7 @@ filegroup(
 # This is the sole distribution that embeds drawing and geometry sources.
 filegroup(
     name = "apple_map_distribution",
-    srcs = [":apple_map", "DrawingShaders.swift", "MetalDrawing.swift", "RectangleVertices.swift"],
+    srcs = [":apple_map", "DrawingShaders.swift", "MetalDrawing.swift", "MetalFilters.swift", "RectangleVertices.swift"],
     visibility = ["//visibility:public"],
 )
 

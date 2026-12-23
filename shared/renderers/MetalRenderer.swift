@@ -50,7 +50,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // Transform stack: affine (a,b,c,d,e,f) rows composed over the base
     // NDC mapping.
-    private var transformStack: [(Double, Double, Double, Double, Double, Double)] = []
+    private var transformStack: [DrawingTransform] = []
+    private var transform: DrawingTransform { transformStack.last ?? .identity }
     private var clipStack: [CGRect] = []
     private var imageClips: [(depth: Int, clip: RoundedImageClip)] = []
 
@@ -113,7 +114,6 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // MARK: - Transform / clip state
 
-    #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
     // All viewport origins are in screen points. Round outward to pixels so
     // suspending and resuming a pass never changes subpixel text placement.
     private struct Layer {
@@ -158,44 +158,32 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         pass = previous.parent
         guard let image = previous.parent.endLayer(layer, sigma: previous.sigma) else { return }
         previous.parent.drawTextured(vertices: imageVertices(previous.rect), texture: image)
+        previous.parent.recycle(image)
     }
 
-    public func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) {
+    public func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool {
         guard let pass, transformStack.isEmpty, radius.isFinite, radius > 0,
-              let area = filterBounds(rect, padding: 3 * radius) else { return }
+              let area = filterBounds(rect, padding: 3 * radius) else { return false }
         let scale = surface.displayScale
         flushRects()
         guard let image = pass.backdrop(
             x: Int(((area.minX - viewport.minX) * scale).rounded()),
             y: Int(((area.minY - viewport.minY) * scale).rounded()),
             width: Int((area.width * scale).rounded()), height: Int((area.height * scale).rounded()),
-            sigma: Float(radius * scale)) else { return }
+            sigma: Float(radius * scale)) else { return false }
         pushClip(rect, cornerRadius: cornerRadius)
         pass.drawTextured(vertices: imageVertices(area), texture: image)
         popClip()
+        pass.recycle(image)
+        return true
     }
-    #endif
 
     private func currentMatrix() -> [Double] {
         // Base: logical points -> NDC (y down -> y up).
-        var a = 1.0, b = 0.0, c = 0.0, d = 1.0, e = 0.0, f = 0.0
-        for t in transformStack {
-            // Compose row-major affine: current = current * t.
-            let (ta, tb, tc, td, te, tf) = t
-            let na = a * ta + c * tb
-            let nb = b * ta + d * tb
-            let nc = a * tc + c * td
-            let nd = b * tc + d * td
-            let ne = a * te + c * tf + e
-            let nf = b * te + d * tf + f
-            a = na; b = nb; c = nc; d = nd; e = ne; f = nf
-        }
-        #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
-        let frameWidth = viewport.width
-        let frameHeight = viewport.height
-        e -= viewport.minX
-        f -= viewport.minY
-        #endif
+        let t = transform
+        let (a, b, c, d) = (t.a, t.b, t.c, t.d)
+        let e = t.e - viewport.minX, f = t.f - viewport.minY
+        let frameWidth = viewport.width, frameHeight = viewport.height
         let sx = 2.0 / max(frameWidth, 1)
         let sy = -2.0 / max(frameHeight, 1)
         // Column-major 4x4: clip = ortho * affine * point.
@@ -209,7 +197,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
         flushRects()
-        transformStack.append((a, b, c, d, e, f))
+        transformStack.append(transform.composing(DrawingTransform(a, b, c, d, e, f)))
         pass?.setTransform(currentMatrix())
     }
 
@@ -223,10 +211,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         flushRects()
         // Keep each rounded boundary at its original size. The scissor's
         // intersection with a scroll viewport must not move the corners.
-        let clip = clipStack.last.map { $0.clipped(to: rect) } ?? rect
+        let bounds = transform.bounds(of: rect)
+        let clip = clipStack.last.map { $0.clipped(to: bounds) } ?? bounds
         clipStack.append(clip)
         if cornerRadius > 0 {
-            imageClips.append((clipStack.count, RoundedImageClip(rect, radius: cornerRadius)))
+            imageClips.append((clipStack.count, RoundedImageClip(rect, radius: cornerRadius, transform: transform)))
         }
         applyScissor()
     }
@@ -241,16 +230,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private func applyScissor() {
         guard let pass else { return }
         if let clip = clipStack.last {
-            let scale = surface.displayScale
-            #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
-            let clip = clip.offsetBy(dx: -viewport.minX, dy: -viewport.minY)
-            #endif
-            pass.setScissor(
-                x: Int(clip.minX * scale),
-                y: Int(clip.minY * scale),
-                width: Int(clip.width * scale),
-                height: Int(clip.height * scale)
-            )
+            let pixels = DrawingTransform.pixelBounds(
+                clip.offsetBy(dx: -viewport.minX, dy: -viewport.minY), scale: surface.displayScale)
+            pass.setScissor(x: Int(pixels.minX), y: Int(pixels.minY),
+                            width: Int(pixels.width), height: Int(pixels.height))
         } else {
             pass.clearScissor()
         }
@@ -516,8 +499,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     private func imageVertices(_ dest: CGRect) -> [Float] {
-        guard imageClips.contains(where: { $0.clip.needsClipping(dest) }) else { return quadVertices(dest) }
-        return RoundedImageClip.vertices(in: dest, clips: imageClips.map(\.clip), scale: surface.displayScale)
+        let image = transform
+        guard imageClips.contains(where: { $0.clip.needsClipping(dest, image: image) }) else { return quadVertices(dest) }
+        return RoundedImageClip.vertices(in: dest, clips: imageClips.map(\.clip), scale: surface.displayScale, image: image)
     }
 
     private func quadVertices(_ rect: CGRect) -> [Float] {
@@ -668,16 +652,14 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         // Draw the scene into this node's rect: scissor to it (respecting
         // the current clip) and remap the frame's viewport-NDC matrices into
         // the rect's corner of the target.
-        let scale = surface.displayScale
         let clip = clipStack.last.map { $0.clipped(to: rect) } ?? rect
-        pass.setScissor(
-            x: Int(clip.minX * scale),
-            y: Int(clip.minY * scale),
-            width: Int(max(clip.width, 0) * scale),
-            height: Int(max(clip.height, 0) * scale)
-        )
+        let pixels = DrawingTransform.pixelBounds(
+            clip.offsetBy(dx: -viewport.minX, dy: -viewport.minY), scale: surface.displayScale)
+        pass.setScissor(x: Int(pixels.minX), y: Int(pixels.minY),
+                        width: Int(pixels.width), height: Int(pixels.height))
         let region = RegionTransform(
-            targetWidth: frameWidth, targetHeight: frameHeight, rect: rect)
+            targetWidth: viewport.width, targetHeight: viewport.height,
+            rect: rect.offsetBy(dx: -viewport.minX, dy: -viewport.minY))
         state.scene.draw(frame: frame, into: pass, transform: region.transform)
 
         // Restore the UI renderer's state.

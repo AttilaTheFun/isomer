@@ -30,9 +30,7 @@ extension MetalDrawingPipelines {
         guard let commandBuffer = queue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return [] }
         let drawing = MetalDrawingPass(pipelines: self, encoder: encoder, targetWidth: width, targetHeight: height)
-        #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
         drawing.allowFilters(in: commandBuffer, on: target)
-        #endif
         body(drawing)
         drawing.finishEncoding()
         #if os(macOS)

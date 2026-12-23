@@ -42,6 +42,7 @@ final class MetalKitSurface: MetalRenderSurface {
 
 final class MetalKitSurfaceView: MTKView {
     private let surface: MetalKitSurface
+    private let filters = MetalFilterPool()
     var onDraw: (() -> Void)?
     #if !os(macOS)
     private var redrawPending = false
@@ -96,14 +97,21 @@ final class MetalKitSurfaceView: MTKView {
         let pass = MetalDrawingPass(
             pipelines: surface.pipelines, encoder: encoder,
             targetWidth: target.width, targetHeight: target.height)
-        #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
-        pass.allowFilters(in: buffer, on: target)
-        #endif
+        pass.allowFilters(in: buffer, on: target, pool: filters)
         surface.currentPass = pass
         onDraw()
         surface.currentPass = nil
         pass.finishEncoding()
         buffer.present(drawable)
         buffer.commit()
+        // First material on this surface. Change the next drawable, never
+        // the one we have just submitted or the transaction drawing it.
+        if pass.needsReadableTarget && framebufferOnly {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.framebufferOnly else { return }
+                self.framebufferOnly = false
+                self.requestDraw()
+            }
+        }
     }
 }

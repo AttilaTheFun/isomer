@@ -112,7 +112,10 @@ final class RenderPass {
                 case "thick", "ultraThick": 24
                 default: 18
                 }
-                host.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
+                if host.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius) {
+                    host.fillRect(rect, cornerRadius: cornerRadius, color: tint.opacity(0.65))
+                    return
+                }
             }
             host.fillRect(rect, cornerRadius: cornerRadius, color: tint)
         } else {
@@ -238,10 +241,12 @@ final class _CullingHost: HostBridge {
     }
     func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
     func popClip() { base.popClip() }
-    func beginBlur(_ radius: Double, in rect: CGRect) -> Bool { base.beginBlur(radius, in: rect) }
+    func beginBlur(_ radius: Double, in rect: CGRect) -> Bool {
+        visible(rect, margin: 3 * radius) && base.beginBlur(radius, in: rect)
+    }
     func endBlur() { base.endBlur() }
-    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) {
-        base.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
+    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool {
+        visible(rect) && base.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
     }
     func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
         transforms += 1
@@ -338,7 +343,7 @@ struct _FadingHost: HostBridge {
     func popClip() { base.popClip() }
     func beginBlur(_ radius: Double, in rect: CGRect) -> Bool { base.beginBlur(radius, in: rect) }
     func endBlur() { base.endBlur() }
-    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) {
+    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool {
         base.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
     }
     func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {

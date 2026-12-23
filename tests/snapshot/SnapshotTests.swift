@@ -42,6 +42,31 @@ private final class RetainedChromeRenderer: TreeRenderer {
 @main
 struct SnapshotRunner {
     @MainActor
+    static func checkClippedMaterials() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Rectangle().fill(.thinMaterial).frame(height: 80)
+                        Rectangle().fill(Color.blue).frame(height: 10).blur(radius: 6)
+                        Rectangle().fill(.regularMaterial).frame(height: 80)
+                        Rectangle().fill(Color.blue).frame(height: 10).blur(radius: 6)
+                    }
+                }.frame(width: 140, height: 72)
+            }
+            runtime.start(host: host, width: 300, height: 400)
+            // The second material is clipped. The first foreground blur
+            // can still reach into the viewport from eight points away.
+            check("visible backdrop only", host.backdrops.description, "[12.0]")
+            check("foreground blur includes spread", host.foreground.description, "[6.0]")
+        }
+    }
+
+
+    @MainActor
     static func checkTextFaces() {
         // Same text, size and proposal. Each typeface must reach both host
         // calls even with measurement caching, culling and opacity in play.
@@ -252,6 +277,7 @@ struct SnapshotRunner {
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
         checkImageClip()
+        checkClippedMaterials()
         checkEditorLayout()
         checkTextFaces()
         checkSidebarToggle()

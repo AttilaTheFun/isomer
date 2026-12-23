@@ -1,9 +1,6 @@
 // Drawing shared by UI and map surfaces. The caller owns the command buffer,
 // opens the encoder and decides when to present. All resources use its device.
 package import Metal
-#if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
-import MetalPerformanceShaders
-#endif
 #if !ISOMER_MAP_DISTRIBUTION
 import IsomerRectangleGeometry
 #endif
@@ -94,10 +91,10 @@ package final class MetalDrawingPipelines {
 }
 
 package final class MetalDrawingPass {
-    private let pipelines: MetalDrawingPipelines
-    private var encoder: (any MTLRenderCommandEncoder)?
-    private let targetWidth: Int
-    private let targetHeight: Int
+    let pipelines: MetalDrawingPipelines
+    var encoder: (any MTLRenderCommandEncoder)?
+    let targetWidth: Int
+    let targetHeight: Int
     private var transform: [Float] = [
         1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
     ]
@@ -113,81 +110,12 @@ package final class MetalDrawingPass {
     // lending an encoder does not opt in and keeps full control of it.
     package func finishEncoding() { encoder?.endEncoding(); encoder = nil }
 
-    #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
-    private var commands: (any MTLCommandBuffer)?
-    private var target: (any MTLTexture)?
-    private var scissor: MTLScissorRect?
-    package func allowFilters(in buffer: any MTLCommandBuffer, on texture: any MTLTexture) {
-        commands = buffer
-        target = texture
-    }
+    var commands: (any MTLCommandBuffer)?
+    var target: (any MTLTexture)?
+    var scissor: MTLScissorRect?
+    var filters: MetalFilterPool?
+    package internal(set) var needsReadableTarget = false
 
-    private func start(_ texture: any MTLTexture, clearing: Bool) -> (any MTLRenderCommandEncoder)? {
-        let descriptor = MTLRenderPassDescriptor()
-        descriptor.colorAttachments[0].texture = texture
-        descriptor.colorAttachments[0].loadAction = clearing ? .clear : .load
-        descriptor.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
-        descriptor.colorAttachments[0].storeAction = .store
-        return commands?.makeRenderCommandEncoder(descriptor: descriptor)
-    }
-
-    private func resume() {
-        guard let target else { return }
-        encoder = start(target, clearing: false)
-        if let scissor { encoder?.setScissorRect(scissor) }
-    }
-
-    private func scratch(width: Int, height: Int) -> (any MTLTexture)? {
-        guard width > 0, height > 0, width <= targetWidth, height <= targetHeight,
-              MPSSupportsMTLDevice(pipelines.device) else { return nil }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        descriptor.storageMode = .private
-        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
-        return pipelines.device.makeTexture(descriptor: descriptor)
-    }
-
-    // End and resume on the same command buffer. Ordering is implicit, so a
-    // filter neither reads back pixels nor waits for a frame on the CPU.
-    package func beginLayer(width: Int, height: Int) -> MetalDrawingPass? {
-        guard let commands, target != nil, let source = scratch(width: width, height: height) else { return nil }
-        finishEncoding()
-        guard let next = start(source, clearing: true) else { resume(); return nil }
-        let layer = MetalDrawingPass(pipelines: pipelines, encoder: next, targetWidth: width, targetHeight: height)
-        layer.allowFilters(in: commands, on: source)
-        return layer
-    }
-
-    package func endLayer(_ layer: MetalDrawingPass, sigma: Float) -> (any MTLTexture)? {
-        layer.finishEncoding()
-        defer { resume() }
-        guard let source = layer.target else { return nil }
-        return filtered(source, sigma: sigma, edge: .zero) ?? source
-    }
-
-    package func backdrop(x: Int, y: Int, width: Int, height: Int, sigma: Float) -> (any MTLTexture)? {
-        guard let commands, let target, !target.isFramebufferOnly,
-              x >= 0, y >= 0, width <= target.width - x, height <= target.height - y,
-              let source = scratch(width: width, height: height) else { return nil }
-        finishEncoding()
-        defer { resume() }
-        guard let copy = commands.makeBlitCommandEncoder() else { return nil }
-        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOriginMake(x, y, 0),
-                  sourceSize: MTLSizeMake(width, height, 1), to: source, destinationSlice: 0,
-                  destinationLevel: 0, destinationOrigin: MTLOriginMake(0, 0, 0))
-        copy.endEncoding()
-        return filtered(source, sigma: sigma, edge: .clamp)
-    }
-
-    private func filtered(_ source: any MTLTexture, sigma: Float, edge: MPSImageEdgeMode) -> (any MTLTexture)? {
-        guard let commands, sigma.isFinite, sigma > 0,
-              let result = scratch(width: source.width, height: source.height) else { return nil }
-        let filter = MPSImageGaussianBlur(device: pipelines.device, sigma: sigma)
-        filter.edgeMode = edge
-        filter.encode(commandBuffer: commands, sourceTexture: source, destinationTexture: result)
-        return result
-    }
-    #endif
 
     package func setTransform(_ matrix: [Double]) {
         transform = matrix.map { Float($0) }
@@ -221,12 +149,10 @@ package final class MetalDrawingPass {
         // Metal validates the scissor against the attachment bounds.
         let clampedX = max(0, min(x, targetWidth))
         let clampedY = max(0, min(y, targetHeight))
-        let clampedW = max(0, min(width, targetWidth - clampedX))
-        let clampedH = max(0, min(height, targetHeight - clampedY))
+        let clampedW = max(0, min(x + width, targetWidth) - clampedX)
+        let clampedH = max(0, min(y + height, targetHeight) - clampedY)
         let region = MTLScissorRect(x: clampedX, y: clampedY, width: clampedW, height: clampedH)
-        #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
         scissor = region
-        #endif
         encoder?.setScissorRect(region)
     }
 
