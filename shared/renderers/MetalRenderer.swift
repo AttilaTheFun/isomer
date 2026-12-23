@@ -212,12 +212,20 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
+        drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color, colors: [])
+    }
+
+    public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
         flushRects()
-        let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design, wrap: Double(rect.width), color: color)
+        let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design, wrap: Double(rect.width), color: color, colors: colors)
         guard let pass, let texture = rasterTexture(key: key, spec: {
             let face = family.map { ",\"family\":\"\(jsonEscapedGPU($0))\"" } ?? ""
             let style = design.map { ",\"design\":\"\(jsonEscapedGPU($0))\"" } ?? ""
-            return "{\"kind\":\"text\"\(face)\(style),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
+            let spans = colors.isEmpty ? "" : ",\"colors\":[" + colors.map { run in
+                let c = run.color
+                return "[\(run.range.lowerBound),\(run.range.count),\(c.red),\(c.green),\(c.blue),\(c.opacity)]"
+            }.joined(separator: ",") + "]"
+            return "{\"kind\":\"text\"\(face)\(style)\(spans),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
                 + ",\"wrap\":\(rect.width),\"r\":\(color.red),\"g\":\(color.green),\"b\":\(color.blue),\"a\":\(color.opacity)}"
         }) else { return }
         // The raster is the text's natural size, which can differ from the
@@ -741,7 +749,7 @@ private func jsonEscapedGPU(_ text: String) -> String {
 /// What a cached raster is of (`MetalRenderer.rasterCache`): made on every
 /// draw, hits included, so a struct rather than the host's JSON spec.
 private enum RasterKey: Hashable {
-    case text(String, size: Double, weight: Int, family: String?, design: String?, wrap: Double, color: HostColor)
+    case text(String, size: Double, weight: Int, family: String?, design: String?, wrap: Double, color: HostColor, colors: [HostTextColor])
     case gradient(width: Double, height: Double, radius: Double, gradient: String)
     case shadow(width: Double, height: Double, corner: Double, blur: Double, color: HostColor)
     /// A template's tint is part of its key.

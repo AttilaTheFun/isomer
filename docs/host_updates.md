@@ -355,6 +355,11 @@ drawn on the web at all.
   root's wrapper, nor a `.position`ed view, whose transform also centres
   it); otherwise, and while a commit is still to come, the op goes the
   long way below. A drag frame of the repro is about five such writes.
+  A patch that changes more than layers has its layer writes made as its
+  commit lands, so nothing moves a frame before the text and sizes that go
+  with it. A write also goes into the style the DOM core compares the
+  element's next render to: a view moved in place, then rendered back where
+  it was last rendered, goes back (`//tests/web_renderer:layers_test`).
 - **Anything else: the node and its path.** Each child renders behind a
   memo (`NodeView`), keyed by its node object and by what the walk carries
   down to it (the list style, the sidebar, the frame around it, its depth,

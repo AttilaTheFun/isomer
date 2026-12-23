@@ -192,19 +192,34 @@ final class GPUTreeServicesHost: HostBridge {
                 with: bounds, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
             let sizePts = CFSize(width: ceil(rect.width) + 1, height: ceil(rect.height))
             return raster(size: sizePts) {
-                (text as NSString).draw(
-                    with: CFRect(origin: .zero, size: sizePts),
-                    options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
+                let frame = CFRect(origin: .zero, size: sizePts)
+                guard let runs = json["colors"] as? [[Any]], !runs.isEmpty else {
+                    (text as NSString).draw(with: frame, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
+                    return
+                }
+                let styled = NSMutableAttributedString(string: text, attributes: attributes)
+                styled.beginEditing()
+                for run in runs {
+                    guard run.count == 6, let start = run[0] as? Int, let length = run[1] as? Int,
+                          start >= 0, length > 0, length <= styled.length, start <= styled.length - length else { continue }
+                    styled.addAttribute(.foregroundColor, value: color(run[2], run[3], run[4], run[5]),
+                                        range: NSRange(location: start, length: length))
+                }
+                styled.endEditing()
+                styled.draw(with: frame, options: [.usesLineFragmentOrigin], context: nil)
             }
         case "gradient", "shadow":
             let paint = TreePaintRaster(spec: json)
             return raster(size: paint.size) {
                 #if os(macOS)
                 guard let context = NSGraphicsContext.current?.cgContext else { return }
+                paint.draw(in: context, scale: scale)
                 #else
                 guard let context = UIGraphicsGetCurrentContext() else { return }
+                // UIGraphicsImageRenderer already scales shadow offsets and
+                // blur. Scaling again casts the silhouette outside the image.
+                paint.draw(in: context, scale: 1)
                 #endif
-                paint.draw(in: context, scale: scale)
             }
         default:
             return []

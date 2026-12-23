@@ -830,6 +830,33 @@ func checkDecodedSymbol(_ mock: MockRenderer) {
            "a decoded project label preserves its standalone symbol")
 }
 
+/// A mixed listing stays one text. The wire counts Characters and the
+/// rasterizer indexes UTF-16, including an unstyled span between tokens.
+@MainActor
+func checkDecodedTextColors(_ mock: MockRenderer) {
+    let red = Color(red: 1, green: 0, blue: 0)
+    let blue = Color(red: 0, green: 0, blue: 1)
+    Runtime.shared.installRootView {
+        Text("let").foregroundColor(red) + Text(" 🐦 ") + Text("42").foregroundColor(blue)
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    let decoder = FlatTreeDecoder { _, _ in }
+    let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    let drawn = Runtime()
+    let host = StubHost()
+    var spans: [HostTextColor] = []
+    host.onTextColors = { text, runs in
+        if text == "let 🐦 42" { spans = runs }
+    }
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 400, height: 240)
+        drawn.drawTree(root: decoder.prepareForDrawing(tree))
+    }
+    expect(spans.map(\.range) == [0..<3, 7..<9] && spans.first?.color.red == 1 && spans.last?.color.blue == 1,
+           "a listing retains token colours around an uncoloured emoji: \(spans)")
+}
+
 /// The draft scroller measures both the draft and a hidden line of text
 /// with background readers. Untold, the feature uses the window height.
 @MainActor
@@ -1535,6 +1562,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedPatchLayout(mock)
     checkDecodedSpacerAxis(mock)
     checkDecodedSymbol(mock)
+    checkDecodedTextColors(mock)
     checkDecodedLayerGeometry(mock)
     checkDecodedFrameLimits(mock)
     checkDecodedScrollPanes(mock)
