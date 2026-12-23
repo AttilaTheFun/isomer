@@ -3708,6 +3708,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // frame is a style write on one element: no render, no diff, no layout.
   const layerElements = new WeakMap();
   const layerRefs = new WeakMap();
+  // The style each node was last rendered with: what the DOM core compares
+  // its next one to, so a layer write goes into it too. Left as it was, a
+  // node moved in place and then rendered back where it was last rendered
+  // would compare equal, and stay where it had been moved.
+  const layerStyles = new WeakMap();
   function hasLayer(n) {
     return n.offsetX != null || n.offsetY != null || n.scale != null || n.opacity != null
       || (n.params != null && (n.params.rotation != null || n.params.fx != null));
@@ -3728,8 +3733,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // were made from the nodes as they were, and would put an older layer
   // back over one written now, so until it lands an op goes the long way.
   let commitPending = false;
+  // Nodes whose layers this tree's patches changed, not on their elements
+  // yet: written as the tree is rendered, or, where the patches changed more
+  // than layers, as that commit lands. Written at once, some views would
+  // move a frame before the text and sizes the same patch gave the others.
+  const layersToWrite = new Set();
+  function writeLayers() {
+    for (const n of layersToWrite) writeLayer(n);
+    layersToWrite.clear();
+  }
   function Committed({ children }) {
-    R.useLayoutEffect(() => { commitPending = false; });
+    R.useLayoutEffect(() => { commitPending = false; writeLayers(); });
     return children;
   }
   // Elements being moved now, and when they last were: `will-change` keeps
@@ -3747,21 +3761,26 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
     if (moving.size) stillTimer = setTimeout(sweepStill, 200);
   }
+  function writeLayer(n) {
+    // Rendered as another node by the same patches: that has its layer.
+    const el = layerElements.get(n);
+    if (!el) return;
+    const transform = layerTransform(n);
+    el.style.transform = transform === undefined ? "" : transform;
+    el.style.opacity = n.opacity == null ? "" : String(n.opacity);
+    const style = layerStyles.get(n);
+    if (style) { style.transform = transform; style.opacity = n.opacity; }
+    if (!moving.has(el)) el.style.willChange = "transform, opacity";
+    moving.set(el, performance.now());
+    if (!stillTimer) stillTimer = setTimeout(sweepStill, 200);
+  }
   const layers = {
     has(n) {
       if (commitPending) return false;
       const el = layerElements.get(n);
       return !!el && el.isConnected;
     },
-    write(n) {
-      const el = layerElements.get(n);
-      const transform = layerTransform(n);
-      el.style.transform = transform === undefined ? "" : transform;
-      el.style.opacity = n.opacity == null ? "" : String(n.opacity);
-      if (!moving.has(el)) el.style.willChange = "transform, opacity";
-      moving.set(el, performance.now());
-      if (!stillTimer) stillTimer = setTimeout(sweepStill, 200);
-    },
+    write(n) { layersToWrite.add(n); },
   };
 
   // The fixed frame (`.frame(width:height:)`) directly around the node being
@@ -3788,7 +3807,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (element && (n.k === "box" || n.k === "stack") && key !== "root" && element.ref == null
           && typeof element.type === "string" && hasLayer(n) && !(n.params && n.params.posX !== undefined)) {
         const style = element.props.style;
-        if (style && style.transform === layerTransform(n) && style.opacity === n.opacity) element.ref = layerRef(n);
+        if (style && style.transform === layerTransform(n) && style.opacity === n.opacity) {
+          element.ref = layerRef(n);
+          layerStyles.set(n, style);
+        }
       }
       return element;
     } finally {
@@ -4771,7 +4793,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     render(tree, now = false) {
       const page = currentPageKey();
       if (tree === lastTree && page === pageKey) {
-        if (now && commitPending) RD.flushSync();
+        if (!commitPending) writeLayers();
+        else if (now) RD.flushSync();
         return;
       }
       lastTree = tree;
