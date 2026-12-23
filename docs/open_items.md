@@ -140,7 +140,9 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   `map` host views (`iso_hot_configure` `maps` = `drawn`, 0.38), and
   neither Apple renderer does yet. The SwiftUI tree renderer would show
   SwiftMap's Apple view for the node; the GPU one (GPUTreeServicesHost)
-  would draw its tiles, as the Linux and Windows loaders do.
+  would draw its tiles, as the Linux and Windows loaders do. In a web page
+  the DOM renderer's maps are the page's (map_surface.js, 0.76); a project
+  drawn on WebGPU (project_renderer.js) still has the placeholder.
 - **The SwiftUI tree view differs from Apple's SwiftUI** in the Storybook
   compiled against Isomer (0.38.15's proof, review-ios-storybook-isomer,
   each story beside Apple's shot of it):

@@ -10,6 +10,7 @@ _MODULES = [
     "file_system.js",
     "flat_tree.js",
     "imported_files.js",
+    "map_surface.js",
     "raster.js",
     "render_style.js",
     "symbols.js",
@@ -28,4 +29,12 @@ js_test(
     size = "small",
     data = [":modules"],
     entry_point = "layers_test.mjs",
+)
+
+# The maps the page draws itself: a project's, and an app's without WebGPU.
+js_test(
+    name = "map_surface_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "map_surface_test.mjs",
 )
