@@ -289,6 +289,8 @@ _ISO_RUNTIME_JS = [
     Label("//wasm/libraries/swift_ui:runtime/dom_core.js"),
     # The web renderers' shared styling (dom_renderer.js imports it).
     Label("//wasm/libraries/swift_ui:runtime/render_style.js"),
+    # `Map` drawn by the page, as images (boot.js and hot_host.js import it).
+    Label("//wasm/libraries/swift_ui:runtime/map_surface.js"),
     Label("//wasm/libraries/swift_ui:runtime/react_embed.js"),
     Label("//wasm/libraries/swift_ui:runtime/raster.js"),
     Label("//wasm/libraries/swift_ui:runtime/symbols.js"),

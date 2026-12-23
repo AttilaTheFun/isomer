@@ -23,6 +23,7 @@ import { createDOMTreeRenderer } from "./runtime/dom_renderer.js";
 import { applyPatch } from "./runtime/flat_tree.js";
 import { appFilesKey, openAppFiles } from "./runtime/file_system.js";
 import { playHaptic } from "./runtime/haptics.js";
+import { createMapSurface } from "./runtime/map_surface.js";
 import { browserNetworkHosts } from "./runtime/network.js";
 
 const decoder = new TextDecoder();
@@ -49,7 +50,8 @@ async function pageNetworkHosts(options) {
  *  The feature's files (file_system.js) are kept under `bundleIdentifier`,
  *  else under the page's path; a bundle run again on the page finds them as
  *  the last one left them. `environment` adds variables to the guest's
- *  (ISO_OPEN_APP and the other launch hooks). Pass a webGPUHost(container, sendEvent)
+ *  (ISO_OPEN_APP and the other launch hooks; ISO_MAP_TILES, the maps' tiles,
+ *  is the page's too). Pass a webGPUHost(container, sendEvent)
  *  factory to opt in (see project_renderer.js). If unavailable, the same
  *  guest starts with the DOM renderer and onStatus reports the fallback. */
 export async function runHotBundle({ wasm, container, webGPUHost = null, dependencies = {}, bundleIdentifier = undefined, environment = {}, fetch = undefined, WebSocket = undefined, onLog = null, onStatus = null }) {
@@ -96,7 +98,8 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   };
 
   let surface;
-  const makeDOM = () => createDOMTreeRenderer({ container, sendEvent, readFile: (path) => files.read(path) });
+  const mapSurface = createMapSurface({ tiles: environment.ISO_MAP_TILES });
+  const makeDOM = () => createDOMTreeRenderer({ container, sendEvent, mapSurface, readFile: (path) => files.read(path) });
   let renderer = webGPUHost ? null : makeDOM();
 
   let renderQueued = false;
@@ -277,11 +280,13 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     exports = null;
     surface?.unmount();
     surface = null;
+    mapSurface.close();
     files.flush();
   }
 
   try {
-    if (surface && exports.iso_hot_configure) sendPair(exports.iso_hot_configure, "navigation", "drawn");
+    // The DOM renderer has the page draw the maps (map_surface.js).
+    if (exports.iso_hot_configure) sendPair(exports.iso_hot_configure, surface ? "navigation" : "maps", "drawn");
     applyColorScheme(darkQuery.matches);
     exports.iso_hot_start(
       container.clientWidth || window.innerWidth,
