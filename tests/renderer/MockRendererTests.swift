@@ -1329,6 +1329,49 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     expect(Runtime.shared.pathSizes[id]?.reported == "120.0x36.0", "the shape on screen keeps its size")
 }
 
+/// The blue segments in Storybook's background example have fixed
+/// 12-point corners. Skip the unit-square placeholder, but keep a fitted
+/// segment visible during a continuous resize.
+@MainActor
+func checkDecodedCustomShape(_ mock: MockRenderer) {
+    let host = StubHost()
+    var widths: [Double] = []
+    host.onFilledPath = { paths in
+        let xs = paths.flatMap { $0 }.map { Double($0.x) }
+        if let left = xs.min(), let right = xs.max() { widths.append(right - left) }
+    }
+    let runtime = Runtime.shared
+    runtime.installRootView { CornerSegment().fill(Color.blue) }
+    runtime.start(host: host, width: 240, height: 48)
+    let encoder = FlatTreeEncoder()
+    var reports: [(String, String)] = []
+    let decoder = FlatTreeDecoder { id, value in reports.append((id, value)) }
+    func refresh() -> RenderNode {
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        return decoder.decode(bytes: encoder.encode(root: mock.lastTree!))
+    }
+    let first = refresh()
+    runtime.drawTree(root: first)
+    runtime.drawTree(root: first)
+    expect(widths.isEmpty, "the unsized path stays hidden")
+    expect(reports.map { $0.1 } == ["240.0x48.0"], "one report for the initial shape size: \(reports)")
+    guard let (id, value) = reports.first else { return }
+    runtime.hostViewEvent(id: id, value: value)
+    let fitted = refresh()
+    runtime.drawTree(root: fitted)
+    expect(widths.count == 1 && abs(widths[0] - 240) < 0.01, "the segment fits its actual width")
+    runtime.resize(width: 190.34, height: 48)
+    runtime.drawTree(root: fitted)
+    expect(widths.count == 2 && abs(widths[1] - 190.34) < 0.01,
+           "keep the fitted outline visible during a resize")
+    expect(reports.map { $0.1 } == ["240.0x48.0", "190.3x48.0"], "resize requests the new size once")
+    runtime.hostViewEvent(id: id, value: "190.3x48.0")
+    runtime.drawTree(root: refresh())
+    expect(widths.count == 3 && abs(widths[2] - 190.34) < 0.01 && reports.count == 2,
+           "the updated path replaces it without another request")
+}
+
 /// `.onOpenURL`: a URL delivered to the runtime reaches the handler a view
 /// registered, and a change it makes is rendered.
 nonisolated(unsafe) var openedURLs: [String] = []
@@ -3158,6 +3201,7 @@ struct Main {
         checkProgressTint(mock)
         checkCustomShape(mock)
         checkSizedCustomShape(mock)
+        checkDecodedCustomShape(mock)
         checkOpenURL(mock)
         checkLink(mock)
         checkRegistrationReplay(mock)

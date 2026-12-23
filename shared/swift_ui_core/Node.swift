@@ -169,6 +169,9 @@ package final class RenderNode {
     /// An app's shape's size where a `.frame` fixes it: the size its
     /// `path(in:)` is asked in for the hosts (Shapes.swift's `unitPath`).
     var pathSize: CGSize?
+    /// The guest's initial unit-square path can have invalid fixed radii.
+    /// Once fitted, scale the last outline while waiting for a new one.
+    var awaitingFirstPath = false
     /// `.tint`: the accent color for controls in this subtree (a param for
     /// component hosts; core controls read it from the environment).
     var tint: Color?

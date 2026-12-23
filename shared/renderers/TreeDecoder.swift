@@ -135,6 +135,21 @@ package final class FlatTreeDecoder {
 
         // Text / control attributes.
         attributes: switch n.kind {
+        case .shape:
+            // Fixed radii do not scale from the unit square. Ask for the
+            // laid-out size after drawing, as the geometry reader does.
+            if let id = n.params.first(where: { $0.key == "pathSize" })?.value {
+                let requested = n.params.first(where: { $0.key == "pathFor" })?.value ?? ""
+                out.awaitingFirstPath = requested.isEmpty
+                let route = send
+                var last = requested
+                out.layoutReport = { frame in
+                    let value = Self.pathKey(frame.size)
+                    guard !value.isEmpty, value != last else { return }
+                    last = value
+                    route(id, value)
+                }
+            }
         case .text:
             out.font = Font(
                 size: n.size.map { CGFloat($0) } ?? Font.body.size,
@@ -426,6 +441,15 @@ package final class FlatTreeDecoder {
             // Keep the wire layer addressable until prepareForDrawing.
             return .stack(.depth)
         }
+    }
+
+    // Match the native host's tenths of a point without a locale-dependent
+    // decimal separator. The encoder echoes the same key in pathFor.
+    private static func pathKey(_ size: CGSize) -> String {
+        let width = (Double(size.width) * 10).rounded() / 10
+        let height = (Double(size.height) * 10).rounded() / 10
+        guard width.isFinite, height.isFinite, width > 0, height > 0 else { return "" }
+        return "\(width)x\(height)"
     }
 
     private func report(id: String, frame: CGRect) {
