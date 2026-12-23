@@ -1,5 +1,5 @@
 # A step that needs macOS itself (an iPhone simulator, a Mac app on
-# screen), from a job on a Nimbus runner (`[self-hosted, isomer-ci]`): a
+# screen), from a job on a Nimbus runner (`[self-hosted, ci]`): a
 # macOS VM with Xcode 27.2 leased from Nimbus in the job's name
 # (`nimbus job lease macos`, renewed while it runs, released however the
 # step ends), the job's folder copied in (its checkout and what it
