@@ -527,6 +527,8 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
     // `.opacity` the same way, over the whole node (its own background
     // too), each drawing faded on its own (ModulateAlpha: no offscreen
     // layer), as SwiftUI fades overlapping content.
+    val dragID = n.drag
+    val magnifyID = n.params.str("magnify") ?: ""
     val layer = node.layer
     if (layer != null) {
         val transform = n.hasTransform()
@@ -548,13 +550,24 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
         // ancestor's bounds to that ancestor's gestures only when it lands on
         // a pointer node below it, and SwiftUI's gestures around an offset or
         // zoomed view take touches wherever the view is drawn.
-        if (transform) m = m.pointerInput(Unit) {}
+        // Keep an active gesture structurally stable at identity. For
+        // decoration alone, add a target only while transformed, or a
+        // transparent overlay at rest would intercept the button behind it.
+        if (transform) {
+            m = if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m.pointerInput(Unit) {}
+            else m.composed {
+                val moved by remember(layer) {
+                    derivedStateOf {
+                        GestureLayers.moved(layer.offsetX, layer.offsetY, layer.scale, layer.rotation)
+                    }
+                }
+                if (moved) Modifier.pointerInput(Unit) {} else Modifier
+            }
+        }
     }
     // A drag and/or a pinch (`.gesture`), reported as SwiftUI's
     // simultaneous gesture sees them: the translation and the magnification
     // since the fingers went down.
-    val dragID = n.drag
-    val magnifyID = n.params.str("magnify") ?: ""
     if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m = m.guestGestures(events, dragID, magnifyID)
     // A long press: "press:1", "fire" after lpMin seconds held within
     // lpDist, "press:0" when it lifts or strays.
