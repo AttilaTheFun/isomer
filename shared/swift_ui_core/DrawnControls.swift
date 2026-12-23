@@ -3,32 +3,58 @@
 // entirely at the GPU layer, identical on every backend. Component-system
 // renderers build these from their platform's native components instead.
 
+// Menu already built its custom label. Use that subtree, including
+// symbols, instead of rebuilding a label from its first text run.
+private struct DrawnMenuLabel: View, _InternalPrimitiveView {
+    let node: RenderNode
+    typealias Body = Never
+    var body: Never { fatalError("primitive view") }
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode { node }
+}
+
 /// A drawn pop-up list shared by Menu and Picker: a tappable label opens a
 /// popover of rows; picking one fires its action and closes.
 struct DrawnPopUpList {
     let label: String
-    let accented: Bool
+    var menuStyle: String? = nil
+    var menuLabel: RenderNode? = nil
+    var hideIndicator = false
     let rows: [String]
     /// Index of the check-marked row, or nil (menus have no selection).
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
     @_PlainState private var open = false
 
+    @MainActor @ViewBuilder private var content: some View {
+        if let menuLabel {
+            DrawnMenuLabel(node: menuLabel)
+        } else {
+            Text(label).foregroundColor(menuStyle == nil ? .primary : .accentColor)
+        }
+    }
+
     @MainActor var body: some View {
         Button(action: { open = true }) {
-            HStack(spacing: 4) {
-                Text(label)
-                    .foregroundColor(accented ? .accentColor : .primary)
-                Text("\u{25BE}") // ▾
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
+            // Automatic menus occupy just their label on iPad. Pickers
+            // and explicitly bordered menus keep their button chrome.
+            if menuStyle == nil || menuStyle == "button" {
+                HStack(spacing: 4) {
+                    content
+                    if !hideIndicator {
+                        Text("\u{25BE}")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Color(white: 0.5, opacity: 0.12))
+                )
+            } else {
+                content
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(Color(white: 0.5, opacity: 0.12))
-            )
         }
         .popover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 0) {
