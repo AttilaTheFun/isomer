@@ -471,7 +471,10 @@ extension NavigationStack: _PrimitiveView {
         sub.navigationLevel = nav.stack.count
         // A column may supply its own stack, replacing the split wrapper.
         // Let that stack inherit the button, but stop at its children.
-        if !splitWrapper { sub.sidebarToggle = nil }
+        if !splitWrapper {
+            sub.sidebarToggle = nil
+            sub.regularSplitDetail = false
+        }
         sub.env.opacity *= transT
         var contentNode: RenderNode
         if let top = nav.stack.last {
@@ -488,6 +491,8 @@ extension NavigationStack: _PrimitiveView {
         var inlineAlpha = 1.0
         var hasLargeTitle = false
         let inlineTitle = nav.titleDisplayMode.kind == .inline
+            || (nav.titleDisplayMode.kind == .automatic && Runtime.shared.splitColumnBuilding == "sidebar"
+                && !Runtime.shared.compactWidth && nav.stack.isEmpty)
         // `.toolbarVisibility(.hidden, for: .navigationBar)`: no bar, and no
         // title in it or above the content.
         let barHidden = nav.barVisibility == .hidden
@@ -680,6 +685,10 @@ extension NavigationStack: _PrimitiveView {
                 }
             }
         )
+        if Runtime.shared.splitColumnBuilding == "sidebar" && !Runtime.shared.compactWidth {
+            barSpec.params["sidebar"] = "1"
+        }
+        if ctx.regularSplitDetail { barSpec.params["splitDetail"] = "1" }
         // The items' places and colours (`.offset`, padding, `.foregroundStyle`).
         barSpec.params.merge(_barItemStyleParams(leading: leadingItems, trailing: trailingItems)) { $1 }
         // At a root view the large title leads the content, so a reserved bar
@@ -693,6 +702,7 @@ extension NavigationStack: _PrimitiveView {
         // component systems, DrawnNavBar via chrome expansion on the
         // self-drawing path — the same bar on every GPU backend.
         let barHasContent = !leadingItems.isEmpty || !trailingItems.isEmpty
+            || (ctx.regularSplitDetail && hasLargeTitle)
             || nav.principalContent != nil
             || (inlineTitle && !nav.currentTitle.isEmpty)
             || (!hasLargeTitle && !nav.currentTitle.isEmpty)
@@ -1232,6 +1242,8 @@ struct DrawnNavBar {
     let scrollPath: String?
     let leadingSymbols: [String]
     let trailingSymbols: [String]
+    var sidebar = false
+    var splitDetail = false
     var showsBack: Bool = true
     var leading: [String] = []
     var trailing: [String] = []
@@ -1261,14 +1273,17 @@ struct DrawnNavBar {
     @MainActor
     private func item(_ label: String, symbol: String?, disabled: Bool, style: _BarItemStyle?, action: @escaping () -> Void) -> some View {
         let style = style ?? _BarItemStyle()
-        let color = style.color ?? .accentColor
+        let round = sidebar || (splitDetail && symbol == "sidebar.left")
+        let color = style.color ?? (round ? .primary : .accentColor)
+        let fill = sidebar ? Color.windowBackground.opacity(0.65) : color.opacity(round ? 0.05 : 0.14)
         return Button(action: action) {
             itemLabel(label, symbol: symbol)
                 .font(Font.system(size: 17, weight: .medium))
                 .foregroundColor(disabled ? Color.primary.opacity(0.3) : color)
                 .padding(.horizontal, 12)
-                .frame(minWidth: 44, minHeight: 36)
-                .background(RoundedRectangle(cornerRadius: 10).fill(disabled ? Color.primary.opacity(0.06) : color.opacity(0.14)))
+                .frame(minWidth: 44, minHeight: round ? 44 : 36)
+                .background(RoundedRectangle(cornerRadius: round ? 22 : 10)
+                    .fill(disabled ? Color.primary.opacity(0.06) : fill))
         }
         .disabled(disabled)
         .padding(style.padding)
@@ -1289,6 +1304,7 @@ struct DrawnNavBar {
                 item(leading[i], symbol: leadingSymbols.indices.contains(i) ? leadingSymbols[i] : nil,
                      disabled: leadingDisabled.contains(i), style: leadingStyles.indices.contains(i) ? leadingStyles[i] : nil) { onLeading(i) }
             }
+            if (sidebar || splitDetail) && !showsBack && leading.count == trailing.count { Spacer() }
             _ModifiedView(child: Text(title).font(Font.system(size: 17, weight: .semibold)),
                           descend: "inlineTitle") { child, _ in
                 let box = RenderNode.box(child: child)
@@ -1304,8 +1320,13 @@ struct DrawnNavBar {
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.barBackground)
+        .background(sidebar ? Color.sidebarBackground : (splitDetail ? Color.windowBackground : Color.barBackground))
     }
+}
+
+private extension Color {
+    static let sidebarBackground = Color.dynamic(
+        light: (0.90, 0.92, 0.94, 1), dark: (0.11, 0.12, 0.14, 1))
 }
 
 /// The `.searchable` field for the self-drawing renderers, drawn into the
@@ -1342,6 +1363,10 @@ struct DrawnSearchField {
     }
 }
 
+enum SplitStyleKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
 extension NavigationSplitView: _PrimitiveView {
     /// Built as a primitive, statically, through its own `_makeView`
     /// (View.swift): the requirement every view has, Apple's included.
@@ -1351,6 +1376,7 @@ extension NavigationSplitView: _PrimitiveView {
 
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        let style = ctx.env[SplitStyleKey.self]
         // Native-navigation hosts mount a REAL NavigationSplitView: serialize
         // the three columns raw (each wrapped in the reimplementation's
         // NavigationStack, which itself serializes a semantic `navstack`
@@ -1369,6 +1395,7 @@ extension NavigationSplitView: _PrimitiveView {
             @MainActor
             func rawColumn(_ view: any View, _ suffix: String, wrapInBar: Bool) -> RenderNode {
                 var sub = ctx.descend(suffix)
+                if style != nil { sub.env[SplitStyleKey.self] = nil }
                 Runtime.shared.columnWidthHint = nil
                 Runtime.shared.columnWidthBounds = nil
                 Runtime.shared.splitColumnBuilding = suffix == "detail" ? nil : suffix
@@ -1432,6 +1459,7 @@ extension NavigationSplitView: _PrimitiveView {
                 if let min = bounds.min { params[column + "WidthMin"] = String(Int(min)) }
                 if let max = bounds.max { params[column + "WidthMax"] = String(Int(max)) }
             }
+            if let style { params["style"] = style }
             // Two-column splits carry no content child; hosts key off `columns`.
             if columnCount == 2 { params["columns"] = "2" }
             // `columnVisibility` (regular width): hosts show/hide columns and
@@ -1512,26 +1540,45 @@ extension NavigationSplitView: _PrimitiveView {
         var advanceTo: String?
         let visibility = columnVisibility
         let canToggle = columnCount == 2 && !Runtime.shared.compactWidth
-        let hidden = canToggle && (visibility.map { $0.wrappedValue == .detailOnly }
-            ?? Runtime.shared.hiddenSidebars.contains(splitID))
+        let overlaysDetail = canToggle && style == "prominentDetail"
+        let hidden: Bool
+        if overlaysDetail {
+            switch visibility?.wrappedValue {
+            case .all, .doubleColumn: hidden = false
+            case .detailOnly: hidden = true
+            default: hidden = !Runtime.shared.openOverlaySidebars.contains(splitID)
+            }
+        } else {
+            hidden = canToggle && (visibility.map { $0.wrappedValue == .detailOnly }
+                ?? Runtime.shared.hiddenSidebars.contains(splitID))
+        }
+        let toggle = {
+            if let visibility {
+                visibility.wrappedValue = hidden ? .all : .detailOnly
+            } else if overlaysDetail {
+                if hidden { Runtime.shared.openOverlaySidebars.insert(splitID) }
+                else { Runtime.shared.openOverlaySidebars.remove(splitID) }
+            } else if hidden {
+                Runtime.shared.hiddenSidebars.remove(splitID)
+            } else {
+                Runtime.shared.hiddenSidebars.insert(splitID)
+            }
+            Runtime.shared.setNeedsRender()
+        }
         // What clears the selection of the list the column just built holds.
         var clearer: (() -> Void)?
         let preferredBinding = preferredCompactColumn
         @MainActor
         func column(_ view: any View, _ suffix: String, wrapInBar: Bool, backTo: String? = nil) -> RenderNode {
             var sub = ctx.descend(suffix)
+            if style != nil { sub.env[SplitStyleKey.self] = nil }
+            sub.regularSplitDetail = suffix == "detail" && !Runtime.shared.compactWidth
             sub.sidebarToggle = nil
-            if canToggle && suffix == (hidden ? "detail" : "sidebar") {
-                sub.sidebarToggle = (hidden, {
-                    if let visibility {
-                        visibility.wrappedValue = hidden ? .all : .detailOnly
-                    } else if hidden {
-                        Runtime.shared.hiddenSidebars.remove(splitID)
-                    } else {
-                        Runtime.shared.hiddenSidebars.insert(splitID)
-                    }
-                    Runtime.shared.setNeedsRender()
-                })
+            // Keep the underlying detail bar in place under the overlay.
+            if canToggle && suffix == "detail" && (hidden || overlaysDetail) {
+                sub.sidebarToggle = (true, toggle)
+            } else if canToggle && suffix == "sidebar" && !hidden {
+                sub.sidebarToggle = (false, toggle)
             }
             Runtime.shared.columnWidthHint = nil
             Runtime.shared.splitColumnBuilding = suffix == "detail" ? nil : suffix
@@ -1636,12 +1683,35 @@ extension NavigationSplitView: _PrimitiveView {
         // Build the sidebar at its usual path even while hidden. Its state,
         // selection and toolbar preferences survive without any hit regions.
         let sidebarBox = column(sidebar, "sidebar", wrapInBar: true)
-        sidebarBox.fixedWidth = widthHints["sidebar"] ?? 240
-        sidebarBox.background = [splitFill(Color.barBackground)]
+        let regularWidth: CGFloat = Runtime.shared.narrowSidebar ? 296 : 320
+        if columnCount == 2 && widthHints["sidebar"] == nil { Runtime.shared.splitViewPaths.insert(ctx.path) }
+        sidebarBox.fixedWidth = widthHints["sidebar"] ?? (columnCount == 2 ? regularWidth : 240)
+        sidebarBox.background = [splitFill(Color.sidebarBackground)]
 
         let detailBox = column(detail, "detail", wrapInBar: true)
         detailBox.expandsWidth = true
         Runtime.shared.splitReselectRequested = false
+
+        if overlaysDetail && !hidden {
+            // Leave the detail at full width. The dimmed part is a sibling
+            // of the sidebar, so empty space in the sidebar never closes it.
+            detailBox.hitTestingDisabled = true
+            let scrim = RenderNode.box(child: splitFill(Color(white: 0, opacity: 0.2)))
+            scrim.expandsWidth = true
+            scrim.expandsHeight = true
+            scrim.tapAction = toggle
+            scrim.pressFeedback = .none
+            let foreground = RenderNode(kind: .stack(.horizontal))
+            foreground.stackSpacing = 0
+            foreground.expandsWidth = true
+            foreground.expandsHeight = true
+            foreground.children = [sidebarBox, scrim]
+            let stack = RenderNode(kind: .stack(.depth))
+            stack.expandsWidth = true
+            stack.expandsHeight = true
+            stack.children = [detailBox, foreground]
+            return stack
+        }
 
         let row = RenderNode(kind: .stack(.horizontal))
         row.stackSpacing = 0

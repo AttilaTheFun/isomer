@@ -66,6 +66,316 @@ struct SnapshotRunner {
     }
 
     @MainActor
+    static func checkCoveredDetail() {
+        for sheet in [false, true] {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                var showing = false
+                var phases: [ScrollPhase] = []
+                var values: [String] = []
+                Renderer.bind(SheetRenderer())
+                runtime.installRootView {
+                    NavigationSplitView(columnVisibility: Binding(
+                        get: { showing && !sheet ? .all : .detailOnly }, set: { _ in }
+                    )) {
+                        Text("Sidebar")
+                    } detail: {
+                        ScrollView {
+                            Color.clear.frame(height: 3000)
+                        }
+                        .onScrollPhaseChange { _, phase in phases.append(phase) }
+                        .overlay {
+                            HostViewPrimitive(kind: "webView", parameters: [:], value: "", onChange: { values.append($0) })
+                                .frame(width: 60, height: 60)
+                        }
+                        .sheet(isPresented: Binding(get: { showing && sheet }, set: { _ in })) {
+                            Text("Sheet")
+                        }
+                    }
+                    .navigationSplitViewStyle(.prominentDetail)
+                }
+                runtime.start(host: host, width: 1000, height: 700)
+                guard let line = host.lines.last(where: { $0.hasPrefix("hostViews ") }),
+                      let views = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(10).utf8)) as? [[String: Any]],
+                      let id = views.first(where: { $0["kind"] as? String == "webView" })?["id"] as? String else {
+                    failures += 1
+                    print("FAIL missing embedded view")
+                    return
+                }
+                runtime.pointerEvent(kind: 0, x: 700, y: 400)
+                host.time += 0.05
+                runtime.pointerEvent(kind: 2, x: 700, y: 340)
+                runtime.pointerEvent(kind: 1, x: 700, y: 340)
+                showing = true
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+                runtime.hostViewEvent(id: id, value: "finished")
+                for _ in 0..<120 {
+                    host.time += 0.025
+                    runtime.renderFrame()
+                }
+                if !phases.contains(.decelerating) || phases.last != .idle || values != ["finished"] {
+                    failures += 1
+                    print("FAIL covered detail lost fling or host event (sheet=\(sheet)): \(phases), \(values)")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    static func checkButtonDrift() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            var count = 0
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                Button("A wide button") { count += 1 }
+            }
+            runtime.start(host: RecordingHost(), width: 400, height: 400)
+            runtime.pointerEvent(kind: 0, x: 200, y: 200)
+            runtime.pointerEvent(kind: 2, x: 210, y: 200)
+            runtime.pointerEvent(kind: 1, x: 210, y: 200)
+            check("drift inside a button", String(count), "1")
+        }
+    }
+
+    @MainActor
+    static func checkPresentedTitle() {
+        @MainActor func title(inSplit: Bool) -> String {
+            let runtime = Runtime()
+            return Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                var showing = false
+                var y: CGFloat?
+                host.onText = { if $0 == "Presented" { y = $1.minY } }
+                Renderer.bind(SheetRenderer())
+                let detail = Text("Detail").sheet(isPresented: Binding(get: { showing }, set: { _ in })) {
+                    NavigationStack { ScrollView { Text("Body") }.navigationTitle("Presented") }
+                }
+                runtime.installRootView {
+                    if inSplit {
+                        NavigationSplitView(columnVisibility: .constant(.detailOnly)) {
+                            Text("Sidebar")
+                        } detail: { detail }
+                    } else {
+                        detail
+                    }
+                }
+                runtime.start(host: host, width: 1024, height: 768)
+                let base = host.strokes.count
+                showing = true
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+                host.time += 1
+                let before = host.strokes.count
+                runtime.renderFrame()
+                guard let y else { failures += 1; return "missing sheet title" }
+                return "\(y) \(host.strokes.count - before - base)"
+            }
+        }
+        check("a presented stack owns its own bar", title(inSplit: true), title(inSplit: false))
+    }
+
+    @MainActor
+    static func checkOverlaySidebar() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var visibility = NavigationSplitViewVisibility.automatic
+            var frames: [String: CGRect] = [:]
+            host.onText = { frames[$0] = $1 }
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                NavigationSplitView(columnVisibility: Binding(get: { visibility }, set: { visibility = $0 })) {
+                    ScrollView {
+                        VStack { Text("Start"); Color.clear.frame(height: 900); Text("End") }
+                    }
+                } detail: {
+                    ScrollView {
+                        VStack { Text("Detail"); Color.clear.frame(height: 900) }
+                    }
+                }
+                .navigationSplitViewStyle(.prominentDetail)
+            }
+            runtime.start(host: host, width: 1000, height: 700)
+            @MainActor func show(_ visible: Bool) {
+                frames.removeAll()
+                visibility = visible ? .all : .detailOnly
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+            }
+            guard let detail = frames["Detail"], frames["Start"] == nil else {
+                failures += 1
+                print("FAIL prominent detail should start full width")
+                return
+            }
+            show(true)
+            if frames["Detail"] != detail || frames["Start"] == nil {
+                failures += 1
+                print("FAIL opening an overlay must not reflow the detail")
+            }
+            runtime.wheelEvent(x: 700, y: 200, deltaX: 0, deltaY: 100)
+            runtime.wheelEvent(x: 100, y: 200, deltaX: 0, deltaY: 1500)
+            frames.removeAll()
+            runtime.renderFrame()
+            guard let end = frames["End"], frames["Detail"] == detail else {
+                failures += 1
+                print("FAIL overlay scroll leaked to detail or missed sidebar")
+                return
+            }
+            for kind in [0, 1] { runtime.pointerEvent(kind: kind, x: 730, y: 300) }
+            frames.removeAll()
+            runtime.renderFrame()
+            if visibility != .detailOnly || frames["End"] != nil || frames["Detail"] != detail {
+                failures += 1
+                print("FAIL scrim did not close sidebar without disturbing detail")
+            }
+            show(true)
+            if frames["End"] != end {
+                failures += 1
+                print("FAIL overlay did not retain scroll position")
+            }
+        }
+    }
+
+    @MainActor
+    static func checkSplitTitle() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var frames: [String: CGRect] = [:]
+            host.onText = { frames[$0] = $1 }
+            var visibility = NavigationSplitViewVisibility.all
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                NavigationSplitView(columnVisibility: Binding(get: { visibility }, set: { visibility = $0 })) {
+                    Text("Sidebar")
+                } detail: {
+                    ScrollView { Text("First paragraph") }.navigationTitle("Article")
+                }
+            }
+            runtime.start(host: host, width: 1024, height: 768)
+            let first = frames["First paragraph"]
+            visibility = .detailOnly
+            frames.removeAll()
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+            guard let first, let expanded = frames["First paragraph"], first.minY == expanded.minY,
+                  first.minY >= 80, first.minX > expanded.minX else {
+                failures += 1
+                print("FAIL hiding the sidebar moved the article down")
+                return
+            }
+        }
+    }
+
+    @MainActor
+    static func checkSidebarRows() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var frames: [String: CGRect] = [:]
+            var selection: String? = "One"
+            var highlights: [CGRect] = []
+            host.onText = { frames[$0] = $1 }
+            host.onFill = { frame, radius in
+                if radius > 0 && radius * 2 == frame.height && frame.width > 100 {
+                    highlights.append(frame)
+                }
+            }
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                NavigationSplitView {
+                    List(selection: Binding(get: { selection }, set: { selection = $0 })) {
+                        Text("One").tag("One")
+                        Text("Two").tag("Two")
+                    }.navigationTitle("Places")
+                } detail: { Text("Detail") }
+            }
+            runtime.start(host: host, width: 1024, height: 768)
+            guard let one = frames["One"], let two = frames["Two"], let pill = highlights.first,
+                  highlights.count == 1, abs(two.midY - one.midY - 52) < 1,
+                  abs(pill.minX - 16) < 1, abs(pill.width - 288) < 1,
+                  abs(pill.midY - one.midY) < 1, abs(one.minX - 32) < 1,
+                  host.lines.contains(where: { $0.hasPrefix("text \"One\"") && $0.hasSuffix("#ffffffff") })
+            else {
+                failures += 1
+                print("FAIL inset selection, label contrast or row spacing in regular sidebar: \(host.output)")
+                return
+            }
+            // Tapping outside the inset capsule still selects that row.
+            highlights.removeAll()
+            for kind in [0, 1] { runtime.pointerEvent(kind: kind, x: 5, y: Double(two.midY)) }
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+            if selection != "Two" || highlights.last?.midY != two.midY {
+                failures += 1
+                print("FAIL full-width sidebar hit area or moving selection: \(highlights)")
+            }
+            highlights.removeAll()
+            runtime.resize(width: 744, height: 1133)
+            if highlights.last?.width != 264 || selection != "Two" {
+                failures += 1
+                print("FAIL regular-width rotation should resize the sidebar and keep selection")
+            }
+        }
+    }
+
+    @MainActor
+    static func checkScrollIndicators() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            let host = RecordingHost()
+            var thumbs: [CGRect] = []
+            host.onFill = { rect, radius in
+                if radius == 1.5 && rect.width == 3 { thumbs.append(rect) }
+            }
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                HStack(spacing: 0) {
+                    ScrollView { Color.blue.frame(height: 900) }
+                    ScrollView { Color.blue.frame(height: 900) }
+                    ScrollView(showsIndicators: false) { Color.blue.frame(height: 900) }
+                }
+            }
+            runtime.start(host: host, width: 600, height: 300)
+            func expect(_ x: Double?, _ message: String) {
+                let expected = x.map { thumbs.count == 1 && abs(Double(thumbs[0].minX) - $0) <= 1 }
+                if !(expected ?? thumbs.isEmpty) {
+                    failures += 1
+                    print("FAIL indicator \(message): \(thumbs)")
+                }
+                thumbs.removeAll()
+            }
+            @MainActor func draw(_ time: Double) {
+                host.time = time
+                runtime.renderFrame()
+            }
+            expect(nil, "at rest")
+            runtime.wheelEvent(x: 280, y: 100, deltaX: 0, deltaY: 40)
+            draw(0.01)
+            expect(395, "only on the pane under the wheel")
+            draw(0.5)
+            expect(395, "while fading")
+            draw(1)
+            expect(nil, "after the fade")
+            runtime.pointerEvent(kind: 0, x: 75, y: 240)
+            runtime.pointerEvent(kind: 2, x: 75, y: 90)
+            draw(2)
+            expect(195, "during a paused drag")
+            runtime.pointerEvent(kind: 3, x: 75, y: 90)
+            draw(2.05)
+            expect(195, "just after a cancel")
+            draw(3)
+            expect(nil, "after cancellation settles")
+            runtime.wheelEvent(x: 550, y: 200, deltaX: 0, deltaY: 30)
+            draw(3.05)
+            expect(nil, "when explicitly hidden")
+        }
+    }
+
+    @MainActor
     static func checkSidebarToggle() {
         let runtime = Runtime()
         Runtime.run(in: runtime) {
@@ -132,6 +442,87 @@ struct SnapshotRunner {
     }
 
     @MainActor
+    static func checkSheetDrag() {
+        for locked in [false, true] {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                var showing = true
+                var dismissals = 0
+                let host = RecordingHost()
+                var panel: CGRect?
+                var behind: CGFloat?
+                host.onFill = { rect, radius in if radius == 20 { panel = rect } }
+                host.onText = { text, rect in if text == "Behind" { behind = rect.midY } }
+                Renderer.bind(SheetRenderer())
+                runtime.installRootView {
+                    ScrollView {
+                        VStack { Color.clear.frame(height: 200); Text("Behind"); Color.clear.frame(height: 1200) }
+                    }.sheet(isPresented: Binding(get: { showing }, set: {
+                        showing = $0
+                        if !$0 { dismissals += 1 }
+                    })) {
+                        Text("Inside").interactiveDismissDisabled(locked)
+                    }
+                }
+                runtime.start(host: host, width: 390, height: 800)
+                @MainActor func advance(_ seconds: Double) {
+                    host.time += seconds
+                    runtime.renderFrame()
+                }
+                advance(1)
+                guard let frame = panel, let original = behind else {
+                    failures += 1
+                    print("FAIL missing sheet or background")
+                    return
+                }
+                let y = Double(frame.minY) + 10
+                @MainActor func pointer(_ kind: Int, _ dy: Double) {
+                    runtime.pointerEvent(kind: kind, x: 160, y: y + dy)
+                }
+                runtime.wheelEvent(x: 100, y: 100, deltaX: 0, deltaY: 100)
+                advance(0.1)
+                if behind != original {
+                    failures += 1
+                    print("FAIL wheel scrolled the covered page")
+                }
+                // Starting just outside the panel and dragging inside is
+                // neither a scrim tap nor an interactive dismissal.
+                pointer(0, -14)
+                pointer(2, 36)
+                pointer(1, 36)
+                if !showing {
+                    failures += 1
+                    print("FAIL crossing from the scrim to the sheet dismissed it")
+                    return
+                }
+                for (delta, end) in [(180.0, 3), (28, 1), (220, 1)] {
+                    pointer(0, 0)
+                    advance(0.15)
+                    pointer(2, delta)
+                    advance(0.15)
+                    let expected = frame.minY + (locked ? 0 : delta)
+                    if abs(Double(panel?.minY ?? 0) - expected) > 1 || !showing {
+                        failures += 1
+                        print("FAIL following finger with locked=\(locked), delta=\(delta): \(String(describing: panel))")
+                    }
+                    pointer(end, delta)
+                    advance(0.5)
+                    advance(0.5)
+                    if locked || end == 3 || delta < 50 {
+                        if !showing || dismissals != 0 || panel != frame {
+                            failures += 1
+                            print("FAIL returning sheet after partial, cancelled or disabled gesture")
+                        }
+                    } else if showing || dismissals != 1 {
+                        failures += 1
+                        print("FAIL long downward drag should dismiss once")
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
     static func checkSheetTaps() {
         let runtime = Runtime()
         Runtime.run(in: runtime) {
@@ -172,6 +563,10 @@ struct SnapshotRunner {
                 failures += 1
                 print("FAIL sheet content missing: \(host.output)")
                 return
+            }
+            if panel.width != 580 || panel.height != 660 || abs(panel.midX - 500) > 1 || abs(panel.midY - 400) > 1 {
+                failures += 1
+                print("FAIL regular sheet should be a centred form: \(panel)")
             }
             @MainActor func tap(_ x: Double, _ y: Double) {
                 for kind in [0, 1] { runtime.pointerEvent(kind: kind, x: x, y: y) }
@@ -253,7 +648,15 @@ struct SnapshotRunner {
         checkRepresentableFillsItsFrame()
         checkEditorLayout()
         checkTextFaces()
+        checkScrollIndicators()
         checkSidebarToggle()
+        checkOverlaySidebar()
+        checkSplitTitle()
+        checkSidebarRows()
+        checkButtonDrift()
+        checkPresentedTitle()
+        checkCoveredDetail()
+        checkSheetDrag()
         checkSheetTaps()
 
         if failures > 0 {

@@ -256,6 +256,11 @@ extension List: _PrimitiveView {
         // the rows near what they show are built (as SwiftUI's List builds
         // rows as they come on screen); the rest go as keyed placeholders.
         let semantic = Renderer.hostRendersNavigation
+        // The implicit sidebar style belongs only to the regular split.
+        // Explicit sidebar style applies at any width. Plain rows stay edge-to-edge.
+        let sidebar = !semantic && (scroll.listStyle == "sidebar"
+            || ((scroll.listStyle ?? "automatic") == "automatic"
+                && Runtime.shared.splitColumnBuilding == "sidebar" && !Runtime.shared.compactWidth))
         var sub = ctx.descend("list")
         sub.env.formRow = true
         var slots: [_RowSlot] = []
@@ -304,7 +309,7 @@ extension List: _PrimitiveView {
             } else {
                 flushRun()
                 let before = rows.count
-                slot.build(into: &rows)
+                slot.build(into: &rows, sidebarSelection: sidebar ? isSelected : nil)
                 // Where a row's `.id` is, for scroll requests to build it
                 // again when it is off screen.
                 for row in rows[before...] {
@@ -344,6 +349,10 @@ extension List: _PrimitiveView {
             }
             if row.isHeader {
                 let header = sectionHeaderCell(row.node)
+                if sidebar {
+                    if row.node.fontAuto { row.node.font = .body }
+                    header.padding = EdgeInsets(top: index == 0 ? 20 : 34, leading: 32, bottom: 12, trailing: 32)
+                }
                 header.buildPath = row.path + "~header"
                 header.isRowPlaceholder = row.node.isRowPlaceholder
                 if semantic { header.listCell = "header" }
@@ -391,9 +400,12 @@ extension List: _PrimitiveView {
                 // line under this cell.
                 cell.hidesRowSeparator = row.node.hidesRowSeparator
             } else {
-                let standard = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+                let inset: CGFloat = sidebar ? 32 : 16
+                let standard = EdgeInsets(top: 11, leading: inset, bottom: 11, trailing: inset)
                 cell.padding = row.node.listRowInsets?.resolvingListDefaults(standard) ?? standard
-                cell.minHeight = ctx.env.defaultMinListRowHeight
+                // An explicitly supplied 44 is indistinguishable from the
+                // default, so both use the taller sidebar minimum.
+                cell.minHeight = sidebar && ctx.env.defaultMinListRowHeight == 44 ? 52 : ctx.env.defaultMinListRowHeight
                 if let background = row.node.listRowBackground, row.node.listRowBackgroundNode == nil { cell.background = [filledSelection(background)] }
             }
             cell.expandsWidth = true
@@ -413,7 +425,15 @@ extension List: _PrimitiveView {
                 if isSelected?(tag) == true {
                     cell.listSelected = true
                     // (A row with a view behind it draws its own selection.)
-                    if !semantic, row.node.listRowBackgroundNode == nil { cell.background = [filledSelection(Color.accentColor.opacity(0.18))] }
+                    if sidebar, row.node.listRowBackgroundNode == nil {
+                        // Inset only the paint. The whole row remains tappable.
+                        let shape = RenderNode(kind: .shape(.capsule, fill: Color.accentColor, stroke: nil))
+                        let inset = RenderNode.box(child: shape)
+                        inset.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+                        cell.background = [inset]
+                    } else if !semantic, row.node.listRowBackgroundNode == nil {
+                        cell.background = [filledSelection(Color.accentColor.opacity(0.18))]
+                    }
                 }
             }
             column.children.append(cell)
@@ -421,7 +441,7 @@ extension List: _PrimitiveView {
             // end — only for hosts that draw their own chrome (semantic
             // hosts add native separators).
             let nextIsHeader = index + 1 < rows.count && rows[index + 1].isHeader
-            if !semantic, ctx.env.listRowSeparators, !row.node.hidesRowSeparator, index < rows.count - 1, !nextIsHeader {
+            if !semantic, !sidebar, ctx.env.listRowSeparators, !row.node.hidesRowSeparator, index < rows.count - 1, !nextIsHeader {
                 let separator = RenderNode(kind: .divider)
                 separator.color = Color.separator
                 let inset = RenderNode.box(child: separator)
@@ -507,8 +527,20 @@ struct _RowSlot {
     /// Builds the row (several, for an app view whose body turns out to be
     /// several rows).
     @MainActor
-    func build(into rows: inout [(node: RenderNode, tag: AnyHashable?, isHeader: Bool, path: String)]) {
+    func build(into rows: inout [(node: RenderNode, tag: AnyHashable?, isHeader: Bool, path: String)],
+               sidebarSelection: ((AnyHashable) -> Bool)? = nil) {
         var ctx = self.ctx
+        // Supply a contrasting default through the environment. Explicit
+        // label colours still win and a reused row keeps no stale tint.
+        if let sidebarSelection, ctx.env.listRowBackgroundView == nil, !ctx.env.foregroundColorSet {
+            let tag: AnyHashable?
+            switch kind {
+            case .tagged(let tagged): tag = tagged.tagValue
+            case .row(_, let value): tag = value
+            default: tag = nil
+            }
+            if let tag, sidebarSelection(tag) { ctx.env.foregroundColor = .white }
+        }
         switch kind {
         case .header(let header):
             var hsub = ctx.descend("sectionheader")
@@ -537,7 +569,7 @@ struct _RowSlot {
             // The row's view, made now: found and built like any content.
             var inner: [_RowSlot] = []
             collectRowSlots(of: make(index), ctx: &ctx, into: &inner)
-            for slot in inner { slot.build(into: &rows) }
+            for slot in inner { slot.build(into: &rows, sidebarSelection: sidebarSelection) }
         case .composite(let view):
             // A view whose body is one row is that row, built (and reused
             // while its inputs are unchanged) like any view.
@@ -563,7 +595,7 @@ struct _RowSlot {
                     var inner: [_RowSlot] = rows.isEmpty ? [] : [_RowSlot(kind: .emptyHeader, ctx: sub)]
                     let marked = inner.count
                     collectRowSlots(of: body, ctx: &sub, into: &inner)
-                    for slot in inner.dropFirst(marked) { slot.build(into: &rows) }
+                    for slot in inner.dropFirst(marked) { slot.build(into: &rows, sidebarSelection: sidebarSelection) }
                     return
                 }
                 let node = buildNode(view: body, ctx: &sub)
