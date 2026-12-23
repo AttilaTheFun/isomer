@@ -41,6 +41,12 @@ final class StubHost: HostBridge {
     func drawShadow(_ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double) {}
     var onTextCenter: ((String, Double, Double) -> Void)?
     var onVisibleText: ((String) -> Void)?
+    var onTextColors: ((String, [HostTextColor]) -> Void)?
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?,
+                  design: String?, color: HostColor, colors: [HostTextColor]) {
+        onTextColors?(text, colors)
+        drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color)
+    }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if rect.width > 0 && rect.height > 0 {
             onVisibleText?(text)
