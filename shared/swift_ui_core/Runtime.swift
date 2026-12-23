@@ -861,6 +861,7 @@ package final class Runtime {
         }
     }
     private var edgePulls: [String: EdgePull] = [:]
+    private var settledDuringLayout: [String] = []
 
     /// Scrolls the wheel last moved, by path, and when: idle once it has
     /// been still a while.
@@ -1706,6 +1707,14 @@ package final class Runtime {
             spec.kind == "map" && spec.onChange != nil ? (id: spec.id, rect: frame) : nil
         }
 
+        // Phase callbacks need the new viewport and clamped offset. Run
+        // them outside placement, after installing this frame’s regions.
+        if !settledDuringLayout.isEmpty {
+            let settled = settledDuringLayout
+            settledDuringLayout.removeAll()
+            for path in settled { reportScrollPhase(path, .idle) }
+        }
+
         // Focused field disappeared (e.g. navigation) -> end the session.
         if let focused = focusedFieldPath,
            !pass.textFieldRegions.contains(where: { $0.path == focused }) {
@@ -1885,11 +1894,12 @@ package final class Runtime {
         let viewportLength = axis == .vertical ? viewport.height : viewport.width
         let maxOffset = max(0, contentLength - viewportLength)
         let offset = min(max(0, scrollOffsets[path] ?? 0), maxOffset)
-        // A resize or a change of content can put a former edge in the
-        // middle. The old spring no longer owns any displacement there.
-        if let pull = edgePulls[path], pull.distance < 0 ? offset < maxOffset : offset > 0 {
+        // A former edge may now be in the middle, or the content may
+        // have shrunk past the old offset. Retire the old spring here.
+        if let pull = edgePulls[path],
+           (pull.distance < 0 ? scrollOffsets[path] != maxOffset : offset > 0) {
             edgePulls[path] = nil
-            if pull.lastTime != nil { reportScrollPhase(path, .idle) }
+            if pull.lastTime != nil { settledDuringLayout.append(path) }
         }
         scrollOffsets[path] = offset
         return offset

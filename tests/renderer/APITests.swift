@@ -1080,9 +1080,16 @@ func checkScrollEdges(_ mock: MockRenderer) {
                     }
                 }
             }
+            .onScrollPhaseChange { _, _, _ in }
         }
         Runtime.shared.start(host: StubHost(), width: 240, height: 240)
-        let decoder = FlatTreeDecoder { _, _ in }
+        var idle: [[Double]] = []
+        let decoder = FlatTreeDecoder { _, value in
+            let parts = value.split(separator: ";")
+            if parts.count > 1, parts[0] == "idle" {
+                idle.append(parts[1].split(separator: ",").compactMap { Double($0) })
+            }
+        }
         let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
         let drawn = Runtime()
         let host = StubHost()
@@ -1150,14 +1157,29 @@ func checkScrollEdges(_ mock: MockRenderer) {
             drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? -240 : 0, deltaY: horizontal ? 0 : -240)
             let end120 = fling(hz: 120)
             expect(near(end60, end120), "same displacement at 60 and 120 Hz: \(end60) vs \(end120)")
+            let axis = horizontal ? 0 : 1
+            idle.removeAll()
             drawn.resize(width: horizontal ? 210 : 240, height: horizontal ? 240 : 210)
             frame()
             expect(near(centers["Last"], 180), "a former edge in the interior loses its spring")
+            expect(idle.count == 1 && idle[0].count == 10 && idle[0][axis] == 240 && idle[0][axis + 4] == 210,
+                   "idle uses this frame's smaller viewport: \(idle)")
             drawn.resize(width: 240, height: 240)
             frame()
             drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? 60 : 0, deltaY: horizontal ? 0 : 60)
             frame()
             expect(near(centers["Last"], 180), "wheel events don't add touch elasticity")
+
+            pointer(0, 160)
+            pointer(2, 90)
+            pointer(1, 90)
+            idle.removeAll()
+            drawn.resize(width: horizontal ? 300 : 240, height: horizontal ? 240 : 300)
+            frame()
+            expect(idle.count == 1 && idle[0].count == 10 && idle[0][axis] == 180 && idle[0][axis + 4] == 300,
+                   "resize reports idle immediately with the clamped offset and new viewport: \(idle)")
+            frame(0.8)
+            expect(idle.count == 1, "the cancelled spring does not report idle twice")
         }
     }
 }
