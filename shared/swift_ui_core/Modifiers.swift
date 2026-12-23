@@ -644,6 +644,9 @@ func _roundCorners(_ radius: CGFloat) -> @MainActor (RenderNode, inout BuildCont
         propagateBackgroundCornerRadius(inner, radius)
         let box = RenderNode.box(child: inner)
         box.cornerRadius = radius
+        // Keep the clip on the outer frame. An image inside padding
+        // cannot express this boundary with a radius of its own.
+        box.clipsContent = true
         adoptFixedSize(box, from: inner)
         return box
     }

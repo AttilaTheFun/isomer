@@ -251,6 +251,7 @@ struct SnapshotRunner {
         checkFixedSizeTakesIdealWidth()
         checkViewThatFits()
         checkRepresentableFillsItsFrame()
+        checkImageClip()
         checkEditorLayout()
         checkTextFaces()
         checkSidebarToggle()
@@ -416,6 +417,27 @@ struct SnapshotRunner {
             failures += 1
             print("FAIL narrow grid: expected half the antenna advance plus four points before Bluetooth")
             return
+        }
+    }
+
+    @MainActor
+    static func checkImageClip() {
+        let image = Image("logo").resizable().scaledToFit()
+            .frame(width: 72, height: 72).padding(8)
+        let host = RecordingHost()
+        renderViewOnce(image.background(Color.blue).clipShape(Circle()), width: 88, height: 88, host: host)
+        guard let clip = host.lines.firstIndex(of: "pushClip (0,0,88,88) r9999"),
+              let draw = host.lines.firstIndex(where: { $0.hasPrefix("image logo dest(8,8,72,72)") }),
+              let pop = host.lines.lastIndex(of: "popClip"), clip < draw, draw < pop else {
+            failures += 1
+            print("FAIL padded image must draw inside the outer circle\n\(host.output)")
+            return
+        }
+        let fill = RecordingHost()
+        renderViewOnce(image.background(Circle().fill(Color.blue)), width: 88, height: 88, host: fill)
+        if fill.lines.contains(where: { $0.hasPrefix("pushClip ") }) {
+            failures += 1
+            print("FAIL a background alone clipped the image\n\(fill.output)")
         }
     }
 

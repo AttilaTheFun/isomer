@@ -52,6 +52,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     // NDC mapping.
     private var transformStack: [(Double, Double, Double, Double, Double, Double)] = []
     private var clipStack: [CGRect] = []
+    private var imageClips: [(depth: Int, clip: RoundedImageClip)] = []
 
     // Host-rasterized textures (text runs, gradients, shadows, images,
     // paths), by what they are of, each with the frame that last drew it.
@@ -98,6 +99,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         frameHeight = height
         transformStack = []
         clipStack = []
+        imageClips.removeAll(keepingCapacity: true)
         pendingRects = []
         pass = surface.openPass(width: width, height: height)
         pass?.setTransform(currentMatrix())
@@ -150,15 +152,19 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func pushClip(_ rect: CGRect, cornerRadius: Double) {
         flushRects()
-        // Axis-aligned scissor (the same approximation the per-platform
-        // renderers used); intersect with the current clip.
+        // Keep each rounded boundary at its original size. The scissor's
+        // intersection with a scroll viewport must not move the corners.
         let clip = clipStack.last.map { $0.clipped(to: rect) } ?? rect
         clipStack.append(clip)
+        if cornerRadius > 0 {
+            imageClips.append((clipStack.count, RoundedImageClip(rect, radius: cornerRadius)))
+        }
         applyScissor()
     }
 
     public func popClip() {
         flushRects()
+        if imageClips.last?.depth == clipStack.count { imageClips.removeLast() }
         if !clipStack.isEmpty { clipStack.removeLast() }
         applyScissor()
     }
@@ -237,7 +243,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
             height: textHeight
         )
         if overflows { pushClip(rect, cornerRadius: 0) }
-        pass.drawTextured(vertices: quadVertices(dest), texture: texture)
+        pass.drawTextured(vertices: imageVertices(dest), texture: texture)
         if overflows { popClip() }
     }
 
@@ -275,10 +281,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard let pass else { return }
         let key = RasterKey.image(source: source, isRemote: isRemote, template: nil)
         guard let texture = rasterTexture(key: key, spec: { imageSpec(source, isRemote: isRemote) }) else { return }
-        // Clip via scissor while this quad draws (rounded corners
-        // approximated, as before).
         pushClip(clip, cornerRadius: cornerRadius)
-        pass.drawTextured(vertices: quadVertices(dest), texture: texture)
+        pass.drawTextured(vertices: imageVertices(dest), texture: texture)
         popClip()
     }
 
@@ -293,7 +297,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard let texture = rasterTexture(
             key: key, spec: { imageSpec(source, isRemote: isRemote) }, recolor: tint) else { return }
         pushClip(clip, cornerRadius: cornerRadius)
-        pass.drawTextured(vertices: quadVertices(dest), texture: texture)
+        pass.drawTextured(vertices: imageVertices(dest), texture: texture)
         popClip()
     }
 
@@ -373,13 +377,13 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         }
         guard let texture = cachedRaster(key) ?? rasterizePath() else { return }
         let rect = CGRect(x: minX, y: minY, width: Double(width) / scale, height: Double(height) / scale)
-        pass.drawTextured(vertices: quadVertices(rect), texture: texture)
+        pass.drawTextured(vertices: imageVertices(rect), texture: texture)
     }
 
     private func drawRaster(key: RasterKey, in rect: CGRect, spec: () -> String) {
         flushRects()
         guard let pass, let texture = rasterTexture(key: key, spec: spec) else { return }
-        pass.drawTextured(vertices: quadVertices(rect), texture: texture)
+        pass.drawTextured(vertices: imageVertices(rect), texture: texture)
     }
 
     /// Fetch (or rasterize + cache) the texture for a raster spec. The host
@@ -437,6 +441,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     private func imageSpec(_ source: String, isRemote: Bool) -> String {
         "{\"kind\":\"image\",\"source\":\"\(jsonEscapedGPU(source))\",\"remote\":\(isRemote)}"
+    }
+
+    private func imageVertices(_ dest: CGRect) -> [Float] {
+        guard imageClips.contains(where: { $0.clip.needsClipping(dest) }) else { return quadVertices(dest) }
+        return RoundedImageClip.vertices(in: dest, clips: imageClips.map(\.clip), scale: surface.displayScale)
     }
 
     private func quadVertices(_ rect: CGRect) -> [Float] {

@@ -85,6 +85,45 @@ final class MetalBackendTests: XCTestCase {
         XCTAssertEqual(pixel(30, 16), [255, 255, 255, 255])  // right = white
     }
 
+    func testPaddedImageClipsAtOuterCircle() throws {
+        guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
+        let texture = try XCTUnwrap(device.makeRGBA8Texture(width: 2, height: 2, rgba: [
+            0, 255, 0, 255, 255, 255, 255, 255,
+            0, 255, 0, 255, 255, 255, 255, 255,
+        ]))
+        let outer = CGRect(x: 0, y: 0, width: 88, height: 88)
+        let image = outer.insetBy(dx: 8, dy: 8)
+        let circle = RoundedImageClip(outer, radius: 9999)
+        XCTAssertTrue(circle.needsClipping(image))
+        let codeBox = RoundedImageClip(outer, radius: 12)
+        XCTAssertFalse(codeBox.needsClipping(outer.insetBy(dx: 16, dy: 0)))
+        XCTAssertFalse(codeBox.needsClipping(outer.insetBy(dx: 0, dy: 16)))
+        XCTAssertTrue(codeBox.needsClipping(outer))
+        let vertices = RoundedImageClip.vertices(in: image, clips: [circle], scale: 1)
+        let pixels = device.renderOffscreen(
+            width: 88, height: 88, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        ) { pass in
+            pass.setTransform([
+                2.0 / 88, 0, 0, 0,
+                0, -2.0 / 88, 0, 0,
+                0, 0, 0, 0,
+                -1, 1, 0, 1,
+            ])
+            pass.drawTextured(vertices: vertices, texture: texture)
+        }
+        guard pixels.count == 88 * 88 * 4 else { return XCTFail("Incomplete Metal readback") }
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+            let base = (y * 88 + x) * 4
+            return Array(pixels[base..<base + 4])
+        }
+        XCTAssertEqual(pixel(9, 9), [0, 0, 0, 255])       // outside the circle
+        XCTAssertEqual(pixel(14, 14), [0, 255, 0, 255])  // inside it but outside an inscribed 72pt circle
+        XCTAssertEqual(pixel(72, 14), [255, 255, 255, 255])
+        XCTAssertEqual(pixel(44, 6), [0, 0, 0, 255])      // padding does not stretch the image
+        XCTAssertEqual(pixel(78, 78), [0, 0, 0, 255])
+    }
+
     func testRoundedRectAndScissor() throws {
         guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")
