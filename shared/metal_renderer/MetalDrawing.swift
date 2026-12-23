@@ -91,10 +91,10 @@ package final class MetalDrawingPipelines {
 }
 
 package final class MetalDrawingPass {
-    private let pipelines: MetalDrawingPipelines
-    private let encoder: any MTLRenderCommandEncoder
-    private let targetWidth: Int
-    private let targetHeight: Int
+    let pipelines: MetalDrawingPipelines
+    var encoder: (any MTLRenderCommandEncoder)?
+    let targetWidth: Int
+    let targetHeight: Int
     private var transform: [Float] = [
         1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
     ]
@@ -106,32 +106,43 @@ package final class MetalDrawingPass {
         self.targetHeight = targetHeight
     }
 
+    // Tree drawing owns the pass until finishEncoding. A map or other client
+    // lending an encoder does not opt in and keeps full control of it.
+    package func finishEncoding() { encoder?.endEncoding(); encoder = nil }
+
+    var commands: (any MTLCommandBuffer)?
+    var target: (any MTLTexture)?
+    var scissor: MTLScissorRect?
+    var filters: MetalFilterPool?
+    package internal(set) var needsReadableTarget = false
+
+
     package func setTransform(_ matrix: [Double]) {
         transform = matrix.map { Float($0) }
     }
 
     package func drawTextured(vertices: [Float], texture: any MTLTexture) {
         guard vertices.count >= 12 else { return }
-        encoder.setRenderPipelineState(pipelines.texturedPipeline)
+        encoder?.setRenderPipelineState(pipelines.texturedPipeline)
         setVertexData(vertices)
-        encoder.setFragmentSamplerState(pipelines.sampler, index: 0)
-        encoder.setFragmentTexture(texture, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 4)
+        encoder?.setFragmentSamplerState(pipelines.sampler, index: 0)
+        encoder?.setFragmentTexture(texture, index: 0)
+        encoder?.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 4)
     }
 
     package func drawColor(vertices: [Float]) {
         guard vertices.count >= 18 else { return }
-        encoder.setRenderPipelineState(pipelines.colorPipeline)
+        encoder?.setRenderPipelineState(pipelines.colorPipeline)
         setVertexData(vertices)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 6)
+        encoder?.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 6)
     }
 
     package func drawRects(instances: [Float]) {
         let vertices = expandRectInstances(instances)
         guard !vertices.isEmpty else { return }
-        encoder.setRenderPipelineState(pipelines.rectPipeline)
+        encoder?.setRenderPipelineState(pipelines.rectPipeline)
         setVertexData(vertices)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 12)
+        encoder?.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 12)
     }
 
     package func setScissor(x: Int, y: Int, width: Int, height: Int) {
@@ -140,11 +151,13 @@ package final class MetalDrawingPass {
         let clampedY = max(0, min(y, targetHeight))
         let clampedW = max(0, min(x + width, targetWidth) - clampedX)
         let clampedH = max(0, min(y + height, targetHeight) - clampedY)
-        encoder.setScissorRect(MTLScissorRect(x: clampedX, y: clampedY, width: clampedW, height: clampedH))
+        let region = MTLScissorRect(x: clampedX, y: clampedY, width: clampedW, height: clampedH)
+        scissor = region
+        encoder?.setScissorRect(region)
     }
 
     package func clearScissor() {
-        encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+        setScissor(x: 0, y: 0, width: targetWidth, height: targetHeight)
     }
 
     private func setVertexData(_ vertices: [Float]) {
@@ -152,13 +165,13 @@ package final class MetalDrawingPass {
         if byteCount <= 4096 {
             // Small batches fit setVertexBytes' 4 KB cap.
             vertices.withUnsafeBytes { bytes in
-                encoder.setVertexBytes(bytes.baseAddress!, length: byteCount, index: 0)
+                encoder?.setVertexBytes(bytes.baseAddress!, length: byteCount, index: 0)
             }
         } else if let buffer = pipelines.device.makeBuffer(bytes: vertices, length: byteCount) {
-            encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+            encoder?.setVertexBuffer(buffer, offset: 0, index: 0)
         }
         transform.withUnsafeBytes { bytes in
-            encoder.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 1)
+            encoder?.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 1)
         }
     }
 }

@@ -211,6 +211,57 @@ final class MetalBackendTests: XCTestCase {
         XCTAssertEqual(pixel(50, 60), [0, 0, 0, 255])        // outside scissor
     }
 
+    func testReusingBackdropTextures() throws {
+        guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
+        _ = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColorMake(0, 0, 1, 1)) { pass in
+            var outputs = Set<ObjectIdentifier>()
+            for _ in 0..<10 {
+                guard let row = pass.backdrop(x: 2, y: 2, width: 60, height: 24, sigma: 4) else {
+                    return XCTFail("missing material")
+                }
+                outputs.insert(ObjectIdentifier(row))
+                pass.recycle(row)
+            }
+            XCTAssertLessThanOrEqual(outputs.count, 2)
+        }
+    }
+
+    func testLayerAndBackdropSpreadOnlyTheIntendedPixels() throws {
+        guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
+        let matrix: [Double] = [2.0/64, 0, 0, 0, 0, -2.0/64, 0, 0, 0, 0, 0, 0, -1, 1, 0, 1]
+        let band: [Float] = [0, 0, 32, 64, 0, 0, 1, 0, 0, 1, 0]
+        let quad: [Float] = [0, 0, 0, 0, 64, 0, 1, 0, 0, 64, 0, 1,
+                             64, 0, 1, 0, 64, 64, 1, 1, 0, 64, 0, 1]
+        for background in [false, true] {
+            let pixels = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColorMake(0, 0, 1, 1)) { pass in
+                pass.setTransform(matrix)
+                if background { pass.drawRects(instances: band) }
+                pass.setScissor(x: 0, y: 0, width: 64, height: 32)
+                if background {
+                    guard let backdrop = pass.backdrop(x: 0, y: 0, width: 64, height: 64, sigma: 3)
+                    else { return XCTFail("missing backdrop") }
+                    pass.drawTextured(vertices: quad, texture: backdrop)
+                } else {
+                    guard let layer = pass.beginLayer(width: 64, height: 64) else { return XCTFail("missing layer") }
+                    layer.setTransform(matrix)
+                    layer.drawRects(instances: band)
+                    guard let output = pass.endLayer(layer, sigma: 3) else { return XCTFail("missing blur") }
+                    pass.drawTextured(vertices: quad, texture: output)
+                }
+            }
+            guard pixels.count == 64 * 64 * 4 else { return XCTFail("missing readback") }
+            func red(_ x: Int, _ y: Int) -> UInt8 { pixels[(y * 64 + x) * 4] }
+            XCTAssertGreaterThan(red(12, 16), 245)
+            XCTAssertLessThan(red(31, 16), 210)
+            XCTAssertGreaterThan(red(32, 16), 45)
+            XCTAssertLessThan(red(52, 16), 10)
+            XCTAssertEqual(red(28, 48), background ? 255 : 0)
+            XCTAssertEqual(red(34, 48), 0)
+        }
+    }
+
     func testBlendedColorOverClear() throws {
         guard let metal = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("no Metal device")

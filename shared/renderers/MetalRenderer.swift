@@ -114,10 +114,84 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // MARK: - Transform / clip state
 
+    // All viewport origins are in screen points. Round outward to pixels so
+    // suspending and resuming a pass never changes subpixel text placement.
+    private struct Layer {
+        var parent: DrawingPass
+        var rect: CGRect
+        var sigma: Float
+        var clips: [CGRect]
+        var imageClips: [(depth: Int, clip: RoundedImageClip)]
+    }
+    private var layers: [Layer] = []
+    private var viewport: CGRect {
+        layers.last?.rect ?? CGRect(x: 0, y: 0, width: frameWidth, height: frameHeight)
+    }
+
+    private func filterBounds(_ rect: CGRect, padding: Double) -> CGRect? {
+        let scale = surface.displayScale
+        guard scale.isFinite, scale > 0, rect.width > 0, rect.height > 0 else { return nil }
+        let padded = rect.insetBy(dx: -padding, dy: -padding)
+        let area = padded.clipped(to: viewport)
+        guard area.width > 0, area.height > 0 else { return nil }
+        let left = floor(area.minX * scale), top = floor(area.minY * scale)
+        return CGRect(x: left / scale, y: top / scale,
+                      width: (ceil(area.maxX * scale) - left) / scale,
+                      height: (ceil(area.maxY * scale) - top) / scale)
+    }
+
+    public func beginBlur(_ radius: Double, in rect: CGRect) -> Bool {
+        guard let parent = pass, radius.isFinite, radius > 0, transformStack.isEmpty else { return false }
+        let scale = surface.displayScale
+        let sigma = min(radius * scale, 96)
+        guard let area = filterBounds(rect, padding: 3 * sigma / scale) else { return false }
+        flushRects()
+        guard let layer = parent.beginLayer(width: Int((area.width * scale).rounded()),
+                                            height: Int((area.height * scale).rounded())) else { return false }
+        // Ancestor clips apply to the composited layer, not its source.
+        layers.append(Layer(parent: parent, rect: area, sigma: Float(sigma),
+                            clips: clipStack, imageClips: imageClips))
+        clipStack = []
+        imageClips = []
+        pass = layer
+        layer.setTransform(currentMatrix())
+        return true
+    }
+
+    public func endBlur() {
+        guard let layer = pass, let previous = layers.popLast() else { return }
+        flushRects()
+        pass = previous.parent
+        clipStack = previous.clips
+        imageClips = previous.imageClips
+        guard let image = previous.parent.endLayer(layer, sigma: previous.sigma) else { return }
+        previous.parent.drawTextured(vertices: imageVertices(previous.rect), texture: image)
+        previous.parent.recycle(image)
+    }
+
+    public func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool {
+        guard let pass, transformStack.isEmpty, radius.isFinite, radius > 0,
+              let area = filterBounds(rect, padding: 3 * radius) else { return false }
+        let scale = surface.displayScale
+        flushRects()
+        guard let image = pass.backdrop(
+            x: Int(((area.minX - viewport.minX) * scale).rounded()),
+            y: Int(((area.minY - viewport.minY) * scale).rounded()),
+            width: Int((area.width * scale).rounded()), height: Int((area.height * scale).rounded()),
+            sigma: Float(radius * scale)) else { return false }
+        pushClip(rect, cornerRadius: cornerRadius)
+        pass.drawTextured(vertices: imageVertices(area), texture: image)
+        popClip()
+        pass.recycle(image)
+        return true
+    }
+
     private func currentMatrix() -> [Double] {
         // Base: logical points -> NDC (y down -> y up).
         let t = transform
-        let (a, b, c, d, e, f) = (t.a, t.b, t.c, t.d, t.e, t.f)
+        let (a, b, c, d) = (t.a, t.b, t.c, t.d)
+        let e = t.e - viewport.minX, f = t.f - viewport.minY
+        let frameWidth = viewport.width, frameHeight = viewport.height
         let sx = 2.0 / max(frameWidth, 1)
         let sy = -2.0 / max(frameHeight, 1)
         // Column-major 4x4: clip = ortho * affine * point.
@@ -164,7 +238,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private func applyScissor() {
         guard let pass else { return }
         if let clip = clipStack.last {
-            let pixels = DrawingTransform.pixelBounds(clip, scale: surface.displayScale)
+            let pixels = DrawingTransform.pixelBounds(
+                clip.offsetBy(dx: -viewport.minX, dy: -viewport.minY), scale: surface.displayScale)
             pass.setScissor(x: Int(pixels.minX), y: Int(pixels.minY),
                             width: Int(pixels.width), height: Int(pixels.height))
         } else {
@@ -593,16 +668,14 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         // Draw the scene into this node's rect: scissor to it (respecting
         // the current clip) and remap the frame's viewport-NDC matrices into
         // the rect's corner of the target.
-        let scale = surface.displayScale
         let clip = clipStack.last.map { $0.clipped(to: rect) } ?? rect
-        pass.setScissor(
-            x: Int(clip.minX * scale),
-            y: Int(clip.minY * scale),
-            width: Int(max(clip.width, 0) * scale),
-            height: Int(max(clip.height, 0) * scale)
-        )
+        let pixels = DrawingTransform.pixelBounds(
+            clip.offsetBy(dx: -viewport.minX, dy: -viewport.minY), scale: surface.displayScale)
+        pass.setScissor(x: Int(pixels.minX), y: Int(pixels.minY),
+                        width: Int(pixels.width), height: Int(pixels.height))
         let region = RegionTransform(
-            targetWidth: frameWidth, targetHeight: frameHeight, rect: rect)
+            targetWidth: viewport.width, targetHeight: viewport.height,
+            rect: rect.offsetBy(dx: -viewport.minX, dy: -viewport.minY))
         state.scene.draw(frame: frame, into: pass, transform: region.transform)
 
         // Restore the UI renderer's state.

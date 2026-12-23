@@ -98,6 +98,11 @@ public protocol HostBridge {
     )
     func pushClip(_ rect: CGRect, cornerRadius: Double)
     func popClip()
+    /// Isolate the subtree for a foreground blur. End only a successful begin.
+    func beginBlur(_ radius: Double, in rect: CGRect) -> Bool
+    func endBlur()
+    /// Blur behind the material before its translucent tint is drawn.
+    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool
 
     /// Push/pop a 2D affine transform `(a,b,c,d,e,f)` applied to subsequent draw
     /// primitives (`.rotationEffect` / `.scaleEffect`).
@@ -251,6 +256,9 @@ extension HostBridge {
     ) {}
     public func pushClip(_ rect: CGRect, cornerRadius: Double) {}
     public func popClip() {}
+    public func beginBlur(_ radius: Double, in rect: CGRect) -> Bool { false }
+    public func endBlur() {}
+    public func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool { false }
 
     public func rasterize(_ spec: String) -> [UInt8] { [] }
     public func drawHostView(

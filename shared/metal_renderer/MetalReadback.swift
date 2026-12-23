@@ -29,8 +29,10 @@ extension MetalDrawingPipelines {
 
         guard let commandBuffer = queue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return [] }
-        body(MetalDrawingPass(pipelines: self, encoder: encoder, targetWidth: width, targetHeight: height))
-        encoder.endEncoding()
+        let drawing = MetalDrawingPass(pipelines: self, encoder: encoder, targetWidth: width, targetHeight: height)
+        drawing.allowFilters(in: commandBuffer, on: target)
+        body(drawing)
+        drawing.finishEncoding()
         #if os(macOS)
         if target.storageMode == .managed {
             guard let blit = commandBuffer.makeBlitCommandEncoder() else { return [] }
