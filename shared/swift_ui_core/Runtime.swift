@@ -27,6 +27,26 @@ extension HostBridge {
     }
 }
 
+// Convert the wire and Text's Character counts to host offsets in one
+// forward pass. Never split the listing into independently laid-out words.
+private func textColors(_ runs: [TextRun], in text: String) -> [HostTextColor] {
+    guard runs.contains(where: { $0.color != nil }) else { return [] }
+    var start = text.startIndex
+    var offset = 0
+    var colors: [HostTextColor] = []
+    for run in runs {
+        guard run.length >= 0,
+              let end = text.index(start, offsetBy: run.length, limitedBy: text.endIndex) else { return [] }
+        let next = offset + text[start..<end].utf16.count
+        if let color = run.color, next > offset {
+            colors.append(HostTextColor(range: offset..<next, color: color.hostColor))
+        }
+        start = end
+        offset = next
+    }
+    return start == text.endIndex ? colors : []
+}
+
 extension Color {
     /// The colour as a host draws it, in the scheme in effect.
     var hostColor: HostColor {
@@ -246,6 +266,9 @@ final class _CullingHost: HostBridge {
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color) }
     }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
+        if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color, colors: colors) }
+    }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         if visible(dest) { base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity) }
     }
@@ -338,6 +361,10 @@ struct _FadingHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
         base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: fade(color))
+    }
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
+        base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: fade(color),
+                      colors: colors.map { HostTextColor(range: $0.range, color: fade($0.color)) })
     }
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         base.drawImage(source, isRemote: isRemote, in: dest, clip: clip, cornerRadius: cornerRadius, opacity: opacity * alpha)
@@ -2741,15 +2768,18 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
         if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
-            host.drawPath(path.lines, closed: Array(repeating: false, count: path.lines.count),
-                          fill: nil, stroke: node.color.hostColor, lineWidth: path.lineWidth)
+            let tint = node.color.hostColor
+            host.drawPath(path.lines, closed: Array(repeating: path.filled, count: path.lines.count),
+                          fill: path.filled ? tint : nil, stroke: path.filled ? nil : tint,
+                          lineWidth: path.lineWidth)
         } else {
             host.drawText(
                 string,
                 in: node.frame,
                 fontSize: node.font.size,
                 weight: node.font.weight.value,
-                family: node.font.family, design: node.font.hostDesign, color: node.color.hostColor
+                family: node.font.family, design: node.font.hostDesign, color: node.color.hostColor,
+                colors: textColors(node.textRuns, in: string)
             )
         }
         if clipped { host.popClip() }
