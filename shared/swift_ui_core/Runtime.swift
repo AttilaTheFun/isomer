@@ -50,7 +50,12 @@ private func textColors(_ runs: [TextRun], in text: String) -> [HostTextColor] {
 extension Color {
     /// The colour as a host draws it, in the scheme in effect.
     var hostColor: HostColor {
-        HostColor(red: red, green: green, blue: blue, opacity: alpha, name: systemName)
+        if systemName == "windowBackground", Runtime.shared.colorScheme == .dark,
+           var ground = Runtime.shared.host?.darkWindowBackground {
+            ground.opacity *= alpha
+            return ground
+        }
+        return HostColor(red: red, green: green, blue: blue, opacity: alpha, name: systemName)
     }
 }
 
@@ -342,6 +347,7 @@ final class _CullingHost: HostBridge {
         base.drawHostView(id: id, kind: kind, value: value, params: params, in: rect)
     }
     func scheduleRender() { base.scheduleRender() }
+    var darkWindowBackground: HostColor? { base.darkWindowBackground }
     func now() -> Double { base.now() }
     func wallClock() -> Double { base.wallClock() }
     func setColorScheme(dark: Bool) { base.setColorScheme(dark: dark) }
@@ -443,6 +449,7 @@ struct _FadingHost: HostBridge {
         base.drawHostView(id: id, kind: kind, value: value, params: params, in: rect)
     }
     func scheduleRender() { base.scheduleRender() }
+    var darkWindowBackground: HostColor? { base.darkWindowBackground }
     func now() -> Double { base.now() }
     func wallClock() -> Double { base.wallClock() }
     func setColorScheme(dark: Bool) { base.setColorScheme(dark: dark) }

@@ -70,8 +70,10 @@ final class GPUTreeServicesHost: HostBridge {
             height: Double.greatestFiniteMagnitude)
         let rect = (text as NSString).boundingRect(
             with: bounds, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
-        let lines = max(1.0, ((rect.height) / (fontSize * 1.2)).rounded())
-        return CGSize(width: Double(ceil(rect.width)), height: lines * fontSize * Self.lineHeight)
+        // Use the height the text occupies in its texture. Estimating a
+        // line count and applying a second line spacing adds empty space
+        // above and below long listings. Keep the single-line minimum.
+        return CGSize(width: ceil(rect.width), height: max(fontSize * Self.lineHeight, ceil(rect.height)))
     }
 
     // MARK: Images
@@ -255,6 +257,11 @@ final class GPUTreeServicesHost: HostBridge {
         MainActor.assumeIsolated { onScheduleRender?() }
     }
 
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    var darkWindowBackground: IsomerSwiftUI.HostColor? {
+        .init(red: 0, green: 0, blue: 0, opacity: 1)
+    }
+    #endif
     func now() -> Double { Foundation.Date().timeIntervalSince1970 }
 
     func log(_ message: String) { NSLog("%@", message) }

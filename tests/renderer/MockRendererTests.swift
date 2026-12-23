@@ -1200,6 +1200,49 @@ struct CustomShapeScreen: View {
     }
 }
 
+/// Patch the original label after the drawn renderer has replaced the menu
+/// with its button. The button style also adds a sibling for the indicator.
+@MainActor
+func checkDecodedMenuLabel(_ mock: MockRenderer) {
+    let host = StubHost()
+    var titles: [String] = []
+    var images: [String] = []
+    host.onVisibleText = { titles.append($0) }
+    host.onImage = { images.append($0) }
+    let runtime = Runtime.shared
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    var value = "One"
+    runtime.installRootView {
+        VStack {
+            Menu { Button("Share") {} } label: {
+                HStack { Text("More"); Text(value); AsyncImage(url: URL(string: "https://example.invalid/menu.svg")).frame(width: 18, height: 18) }
+            }
+            Menu { Button("Sort") {} } label: {
+                HStack { Text("More"); Text("Item " + value) }
+            }.menuStyle(.button)
+        }
+    }
+    runtime.start(host: host, width: 390, height: 844)
+    for next in ["One", "Two", "Three"] {
+        value = next
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let bytes = encoder.encodePatch(root: mock.lastTree!)
+        let previous = retained
+        retained = decoder.applyPatch(bytes: bytes, to: retained)
+        if let previous { expect(previous === retained, "the label changes in place") }
+        titles.removeAll()
+        images.removeAll()
+        runtime.drawTree(root: retained!)
+        expect(titles.contains(next), "automatic menu shows \(next) in \(titles)")
+        expect(titles.contains("Item " + next) && titles.contains("▾"),
+               "button menu updates its label and retains the indicator in \(titles)")
+        expect(images.contains("https://example.invalid/menu.svg"), "the drawn label expands its SVG image: \(images)")
+    }
+}
+
 @MainActor
 func checkCustomShape(_ mock: MockRenderer) {
     Runtime.shared.installRootView { CustomShapeScreen() }
@@ -1327,6 +1370,34 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     expect(Runtime.shared.pathSizes.count <= Runtime.shared.pathCacheLimit,
            "the sizes kept are bounded (\(Runtime.shared.pathSizes.count))")
     expect(Runtime.shared.pathSizes[id]?.reported == "120.0x36.0", "the shape on screen keeps its size")
+}
+
+@MainActor
+func checkWindowGround(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    runtime.installRootView { Text("Paper").background(.background) }
+    runtime.start(host: host, width: 240, height: 100)
+    let before = runtime.systemColorScheme
+    defer { runtime.setSystemColorScheme(dark: before == .dark) }
+    var fills: [HostColor] = []
+    host.onRect = { _, color in fills.append(color) }
+    runtime.setSystemColorScheme(dark: true)
+    runtime.renderFrame()
+    let tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    fills.removeAll()
+    runtime.drawTree(root: tree)
+    expect(fills.first?.red == 0.07, "hosts keep their dark window default")
+    let custom = HostColor(red: 0.02, green: 0.01, blue: 0, opacity: 1)
+    host.darkWindowBackground = custom
+    fills.removeAll()
+    runtime.drawTree(root: tree)
+    expect(fills.first == custom && fills.filter { $0 == custom }.count >= 2,
+           "decoded background and root take the host dark window colour")
+    runtime.setSystemColorScheme(dark: false)
+    fills.removeAll()
+    runtime.drawTree(root: tree)
+    expect(fills.first?.red == 1 && !fills.contains(custom), "light appearance does not use the dark override")
 }
 
 /// The blue segments in Storybook's background example have fixed
@@ -3199,9 +3270,11 @@ struct Main {
         checkModifierOverGroup(mock)
         checkScrollEdgeStyle(mock)
         checkProgressTint(mock)
+        checkDecodedMenuLabel(mock)
         checkCustomShape(mock)
         checkSizedCustomShape(mock)
         checkDecodedCustomShape(mock)
+        checkWindowGround(mock)
         checkOpenURL(mock)
         checkLink(mock)
         checkRegistrationReplay(mock)
@@ -4858,6 +4931,22 @@ func checkStateBuiltOutsideBuilds(_ previous: MockRenderer) {
     let first = counts[1], last = counts[counts.count - 1]
     expect(last.owners <= first.owners && last.states <= first.states,
            "the views kept and their states stay as many, however many distinct menus were opened (owners \(counts.map(\.owners)), states \(counts.map(\.states)))")
+
+    Runtime.shared.installRootView {
+        VStack {
+            Menu { Button("Share") {} } label: { HStack { Text("More"); Text("Options") } }
+            Menu("Sort") { Button("By name") {} }.menuStyle(.button).menuIndicator(.hidden)
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    settle()
+    guard let tree = drawing.lastTree else { return expect(false, "drawn menu labels render") }
+    let labels = HostFrame(tree)
+    expect(!labels.shows("▾"), "automatic and hidden indicators leave the menu label alone")
+    expect(labels.tap("Options"), "the entire custom menu label opens the menu")
+    settle()
+    expect(drawing.layers.last.map { HostFrame($0).tap("Share") } == true, "the custom menu retains its rows")
+    settle()
 }
 
 // MARK: - A class's state
