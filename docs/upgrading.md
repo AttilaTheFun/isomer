@@ -561,3 +561,24 @@ own changes, and this page gathers them.
   `MapView` or the existing `IsomerMapKit.Map` SwiftUI view. The host owns
   drawing and texture storage. The internal Metal scene has no public
   replacement API for drawing frames into a custom surface.
+
+## From 0.75 to 0.76
+
+- **On the web, the page follows the app's `preferredColorScheme`.** Isomer
+  sets `data-theme` on `<html>` while the app asks for a scheme. A page that
+  sets `data-theme` itself now decides the scheme too: `data-theme="light"`
+  stays light on a dark system. Remove the attribute if the page should
+  follow the system. An app that asks for a scheme and then gives it up removes
+  the attribute.
+- **A web `Map` is drawn by the page where the map engine can't run,** in a
+  browser without WebGPU and in a project run in the page. It loads
+  OpenStreetMap's tiles as images, so a page with a content security policy
+  needs to allow them. If you copy Isomer's runtime files by name, add
+  `runtime/map_surface.js`: `boot.js` and `hot_host.js` import it.
+- **On drawn hosts, an automatic `Menu` is its label alone,** with no border
+  or arrow, as on the iPhone and iPad. This includes macOS, Windows and Linux.
+  Use `.menuStyle(.button)` to keep the button.
+- **On drawn hosts, a scroll view resists a drag past its edge and springs
+  back.** On Apple's drawn host, multiline text no longer has extra line
+  spacing in its height, so views below it move up a little. Expect both in
+  snapshot tests.
