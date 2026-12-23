@@ -1,6 +1,7 @@
 @testable import IsomerTree
 import IsomerSwiftUI
 import Observation
+import SwiftUI
 import XCTest
 
 /// The tree head's applier (FlatPatchTree): an op changes the node it names
@@ -170,6 +171,23 @@ final class FlatPatchTreeTests: XCTestCase {
         clear.reorder = true
         _ = FlatPatchTree.apply(patch: try patch([clear]), to: root)
         XCTAssertTrue(root.children.isEmpty)
+    }
+
+    @MainActor
+    func testShapeWhileResizing() {
+        let frame = CGRect(x: 5, y: 10, width: 120, height: 80)
+        var shape = NodeShape(kind: nil, radius: 0, exact: "M 0 0 L 1 0 L 1 1 Z", pathFor: "")
+        XCTAssertTrue(shape.path(in: frame).isEmpty)
+        shape.pathFor = "100.0x80.0"
+        XCTAssertEqual(shape.path(in: frame).boundingRect, frame)
+        shape.exact = "M 0 0 L 0.5 0 L 0.5 1 Z"
+        shape.pathFor = NodeShape.pathSizeKey(frame.size)
+        XCTAssertEqual(shape.path(in: frame).boundingRect, CGRect(x: 5, y: 10, width: 60, height: 80))
+        shape.pathFor = nil
+        XCTAssertFalse(shape.path(in: frame).isEmpty)
+        shape.exact = "M 0 0 L 1 0"
+        let line = CGRect(x: 0, y: 0, width: 100, height: 0)
+        XCTAssertFalse(shape.path(in: line).isEmpty, "a zero-height frame can still contain a stroke")
     }
 
     func testPaths() {
