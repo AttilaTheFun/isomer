@@ -281,6 +281,9 @@ package final class FlatTreeDecoder {
 
         if let inset = padding(n) { out.padding = inset }
         out.opacity = n.opacity ?? 1
+        if let blur = n.params.first(where: { $0.key == "blur" })?.value {
+            out.hostHints.append(("blur", blur))
+        }
 
         // `radius` is shared: the shape/gradient kinds consumed it as the shape
         // corner (in `kind(_:)`); for every other kind it's the node's own
@@ -569,7 +572,7 @@ package final class FlatTreeDecoder {
         default:
             kind = .solid
         }
-        return GradientPaint(kind: kind, stops: stops)
+        return GradientPaint(kind: kind, stops: stops, material: root["material"].string)
     }
 }
 

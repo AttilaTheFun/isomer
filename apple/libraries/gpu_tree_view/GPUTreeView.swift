@@ -53,6 +53,8 @@ public final class GPUTreeView: GPUTreeViewBase {
         decoder = FlatTreeDecoder { [weak self] id, value in self?.onEvent?(id, value) }
 
         let surfaceView = MetalKitSurfaceView(surface: surface)
+        // A material reads a cropped region of the already drawn backdrop.
+        surfaceView.framebufferOnly = false
         surfaceView.frame = bounds
         #if os(macOS)
         surfaceView.autoresizingMask = [.width, .height]

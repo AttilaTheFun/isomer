@@ -105,6 +105,15 @@ final class RenderPass {
         // Material and glass carry a single fallback tint. Gradient shaders
         // need multiple stops. The fading host already scales solid colours.
         if case .solid = paint.kind, let tint = paint.stops.first?.color {
+            if let material = paint.material, alpha == 1 {
+                let radius: Double = switch material {
+                case "ultraThin", "glass": 8
+                case "thin": 12
+                case "thick", "ultraThick": 24
+                default: 18
+                }
+                host.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
+            }
             host.fillRect(rect, cornerRadius: cornerRadius, color: tint)
         } else {
             host.fillGradient(rect, cornerRadius: cornerRadius, gradientJSON: paint.withOpacity(alpha).json())
@@ -229,6 +238,11 @@ final class _CullingHost: HostBridge {
     }
     func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
     func popClip() { base.popClip() }
+    func beginBlur(_ radius: Double, in rect: CGRect) -> Bool { base.beginBlur(radius, in: rect) }
+    func endBlur() { base.endBlur() }
+    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) {
+        base.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
+    }
     func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
         transforms += 1
         base.pushTransform(a, b, c, d, e, f)
@@ -322,6 +336,11 @@ struct _FadingHost: HostBridge {
     }
     func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
     func popClip() { base.popClip() }
+    func beginBlur(_ radius: Double, in rect: CGRect) -> Bool { base.beginBlur(radius, in: rect) }
+    func endBlur() { base.endBlur() }
+    func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) {
+        base.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
+    }
     func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
         base.pushTransform(a, b, c, d, e, f)
     }
@@ -2418,6 +2437,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
     case .box:
         // `.rotationEffect` / `.scaleEffect` push an affine transform about the
         // node's center for the duration of its drawing.
+        let blur = node.hostHints.first { $0.0 == "blur" }.flatMap { Double($0.1) }
+        let isolated = blur.map { host.beginBlur($0, in: node.frame) } ?? false
         let transformed = node.rotation != 0 || node.scaleEffect != 1
         if transformed {
             let m = AffineTransform.rotationScale(
@@ -2475,6 +2496,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if masked != nil { host.popClip() }
         if rounded { host.popClip() }
         if transformed { host.popTransform() }
+        if isolated { host.endBlur() }
 
     case .text(let string):
         // A line-limited run is clipped to its capped frame so wrapped overflow
@@ -2482,8 +2504,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
         if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
-            host.drawPath(path.lines, closed: Array(repeating: false, count: path.lines.count),
-                          fill: nil, stroke: node.color.hostColor, lineWidth: path.lineWidth)
+            let tint = node.color.hostColor
+            host.drawPath(path.lines, closed: Array(repeating: path.filled, count: path.lines.count),
+                          fill: path.filled ? tint : nil, stroke: path.filled ? nil : tint,
+                          lineWidth: path.lineWidth)
         } else {
             host.drawText(
                 string,

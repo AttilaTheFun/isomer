@@ -338,6 +338,29 @@ struct SnapshotRunner {
         }
         let glyph = "\u{1F4E1}"
         let reference = row(Text(glyph))
+        // These images used to render as a replacement character or as
+        // emoji, so a foreground colour could not reliably tint them.
+        for name in ["folder", "trash", "paperplane", "magnifyingglass",
+                     "star.fill", "heart.fill", "bolt.fill", "cloud.sun.fill", "leaf.fill"] {
+            let actual = row(Image(systemName: name).font(.system(size: 22)))
+            let filled = name.hasSuffix(".fill")
+            if actual.textFrames.count != 2 || actual.fills.count != (filled ? 1 : 0)
+                || actual.strokes.count != (filled ? 0 : 1)
+                || (actual.fills.first ?? actual.strokes.first?.tint) != reference.textTints[glyph] {
+                failures += 1
+                print("FAIL \(name) should be a tinted vector image")
+            }
+        }
+        for size in [12, 17, 28, 44] {
+            let actual = row(Image(systemName: "folder").font(.system(size: CGFloat(size))))
+            guard let first = actual.textFrames["+"], let next = actual.textFrames["Bluetooth"],
+                  let outline = actual.strokes.first, outline.subpathCount == 2,
+                  abs(next.minX - first.maxX - 8 - (CGFloat(size) * 1.2).rounded()) < 1 else {
+                failures += 1
+                print("FAIL folder at \(size) pt")
+                continue
+            }
+        }
         // The project icon must draw as separate dashes, never the
         // replacement character used for an unknown symbol.
         let project = row(Image(systemName: "app.dashed").font(.system(size: 17)))

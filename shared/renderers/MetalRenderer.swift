@@ -113,6 +113,69 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // MARK: - Transform / clip state
 
+    #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
+    // All viewport origins are in screen points. Round outward to pixels so
+    // suspending and resuming a pass never changes subpixel text placement.
+    private struct Layer {
+        var parent: DrawingPass
+        var rect: CGRect
+        var sigma: Float
+    }
+    private var layers: [Layer] = []
+    private var viewport: CGRect {
+        layers.last?.rect ?? CGRect(x: 0, y: 0, width: frameWidth, height: frameHeight)
+    }
+
+    private func filterBounds(_ rect: CGRect, padding: Double) -> CGRect? {
+        let scale = surface.displayScale
+        guard scale.isFinite, scale > 0, rect.width > 0, rect.height > 0 else { return nil }
+        let padded = rect.insetBy(dx: -padding, dy: -padding)
+        let area = padded.clipped(to: viewport)
+        guard area.width > 0, area.height > 0 else { return nil }
+        let left = floor(area.minX * scale), top = floor(area.minY * scale)
+        return CGRect(x: left / scale, y: top / scale,
+                      width: (ceil(area.maxX * scale) - left) / scale,
+                      height: (ceil(area.maxY * scale) - top) / scale)
+    }
+
+    public func beginBlur(_ radius: Double, in rect: CGRect) -> Bool {
+        guard let parent = pass, radius.isFinite, radius > 0, transformStack.isEmpty else { return false }
+        let scale = surface.displayScale
+        let sigma = min(radius * scale, 96)
+        guard let area = filterBounds(rect, padding: 3 * sigma / scale) else { return false }
+        flushRects()
+        guard let layer = parent.beginLayer(width: Int((area.width * scale).rounded()),
+                                            height: Int((area.height * scale).rounded())) else { return false }
+        layers.append(Layer(parent: parent, rect: area, sigma: Float(sigma)))
+        pass = layer
+        layer.setTransform(currentMatrix())
+        return true
+    }
+
+    public func endBlur() {
+        guard let layer = pass, let previous = layers.popLast() else { return }
+        flushRects()
+        pass = previous.parent
+        guard let image = previous.parent.endLayer(layer, sigma: previous.sigma) else { return }
+        previous.parent.drawTextured(vertices: imageVertices(previous.rect), texture: image)
+    }
+
+    public func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) {
+        guard let pass, transformStack.isEmpty, radius.isFinite, radius > 0,
+              let area = filterBounds(rect, padding: 3 * radius) else { return }
+        let scale = surface.displayScale
+        flushRects()
+        guard let image = pass.backdrop(
+            x: Int(((area.minX - viewport.minX) * scale).rounded()),
+            y: Int(((area.minY - viewport.minY) * scale).rounded()),
+            width: Int((area.width * scale).rounded()), height: Int((area.height * scale).rounded()),
+            sigma: Float(radius * scale)) else { return }
+        pushClip(rect, cornerRadius: cornerRadius)
+        pass.drawTextured(vertices: imageVertices(area), texture: image)
+        popClip()
+    }
+    #endif
+
     private func currentMatrix() -> [Double] {
         // Base: logical points -> NDC (y down -> y up).
         var a = 1.0, b = 0.0, c = 0.0, d = 1.0, e = 0.0, f = 0.0
@@ -127,6 +190,12 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
             let nf = b * te + d * tf + f
             a = na; b = nb; c = nc; d = nd; e = ne; f = nf
         }
+        #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
+        let frameWidth = viewport.width
+        let frameHeight = viewport.height
+        e -= viewport.minX
+        f -= viewport.minY
+        #endif
         let sx = 2.0 / max(frameWidth, 1)
         let sy = -2.0 / max(frameHeight, 1)
         // Column-major 4x4: clip = ortho * affine * point.
@@ -173,6 +242,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard let pass else { return }
         if let clip = clipStack.last {
             let scale = surface.displayScale
+            #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
+            let clip = clip.offsetBy(dx: -viewport.minX, dy: -viewport.minY)
+            #endif
             pass.setScissor(
                 x: Int(clip.minX * scale),
                 y: Int(clip.minY * scale),

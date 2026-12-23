@@ -93,12 +93,16 @@ final class MetalKitSurfaceView: MTKView {
               let encoder = buffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         let target = drawable.texture
         surface.displayScale = Double(target.width) / Double(bounds.width)
-        surface.currentPass = MetalDrawingPass(
+        let pass = MetalDrawingPass(
             pipelines: surface.pipelines, encoder: encoder,
             targetWidth: target.width, targetHeight: target.height)
+        #if canImport(MetalPerformanceShaders) && (os(iOS) || os(macOS))
+        pass.allowFilters(in: buffer, on: target)
+        #endif
+        surface.currentPass = pass
         onDraw()
         surface.currentPass = nil
-        encoder.endEncoding()
+        pass.finishEncoding()
         buffer.present(drawable)
         buffer.commit()
     }
