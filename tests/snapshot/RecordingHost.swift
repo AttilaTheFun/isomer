@@ -8,12 +8,14 @@ import IsomerSwiftUI
 final class RecordingHost: HostBridge {
     var backdrops: [Double] = []
     var foreground: [Double] = []
+    var blurRects: [CGRect] = []
     func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool {
         backdrops.append(radius)
         return false
     }
     func beginBlur(_ radius: Double, in rect: CGRect) -> Bool {
         foreground.append(radius)
+        blurRects.append(rect)
         return false
     }
     var time = 0.0

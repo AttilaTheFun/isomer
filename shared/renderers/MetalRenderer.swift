@@ -120,6 +120,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         var parent: DrawingPass
         var rect: CGRect
         var sigma: Float
+        var clips: [CGRect]
+        var imageClips: [(depth: Int, clip: RoundedImageClip)]
     }
     private var layers: [Layer] = []
     private var viewport: CGRect {
@@ -146,7 +148,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         flushRects()
         guard let layer = parent.beginLayer(width: Int((area.width * scale).rounded()),
                                             height: Int((area.height * scale).rounded())) else { return false }
-        layers.append(Layer(parent: parent, rect: area, sigma: Float(sigma)))
+        // Ancestor clips apply to the composited layer, not its source.
+        layers.append(Layer(parent: parent, rect: area, sigma: Float(sigma),
+                            clips: clipStack, imageClips: imageClips))
+        clipStack = []
+        imageClips = []
         pass = layer
         layer.setTransform(currentMatrix())
         return true
@@ -156,6 +162,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard let layer = pass, let previous = layers.popLast() else { return }
         flushRects()
         pass = previous.parent
+        clipStack = previous.clips
+        imageClips = previous.imageClips
         guard let image = previous.parent.endLayer(layer, sigma: previous.sigma) else { return }
         previous.parent.drawTextured(vertices: imageVertices(previous.rect), texture: image)
         previous.parent.recycle(image)

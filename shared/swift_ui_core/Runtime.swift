@@ -230,6 +230,7 @@ final class _CullingHost: HostBridge {
     let screen: CGRect
     weak var pass: RenderPass?
     private var transforms = 0
+    private var blurMargins: [CGFloat] = []
     /// Draws dropped (tests' and benchmarks').
     nonisolated(unsafe) static var culled = 0
 
@@ -241,6 +242,8 @@ final class _CullingHost: HostBridge {
     private func visible(_ rect: CGRect, margin: CGFloat = 0) -> Bool {
         guard transforms == 0 else { return true }
         let area = pass?.currentClip.map { $0.clipped(to: screen) } ?? screen
+        // Outside pixels can contribute to a foreground blur inside a scroll.
+        let margin = margin + (blurMargins.last ?? 0)
         let shown = rect.maxX + margin >= area.minX && rect.minX - margin <= area.maxX
             && rect.maxY + margin >= area.minY && rect.minY - margin <= area.maxY
         if !shown { _CullingHost.culled &+= 1 }
@@ -293,9 +296,15 @@ final class _CullingHost: HostBridge {
     func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
     func popClip() { base.popClip() }
     func beginBlur(_ radius: Double, in rect: CGRect) -> Bool {
-        visible(rect, margin: 3 * radius) && base.beginBlur(radius, in: rect)
+        let spread = 3 * radius
+        guard visible(rect, margin: spread), base.beginBlur(radius, in: rect) else { return false }
+        blurMargins.append((blurMargins.last ?? 0) + spread)
+        return true
     }
-    func endBlur() { base.endBlur() }
+    func endBlur() {
+        blurMargins.removeLast()
+        base.endBlur()
+    }
     func blurBackdrop(_ rect: CGRect, cornerRadius: Double, radius: Double) -> Bool {
         visible(rect) && base.blurBackdrop(rect, cornerRadius: cornerRadius, radius: radius)
     }
@@ -2727,6 +2736,63 @@ private func _draw(_ node: RenderNode, pass: RenderPass) {
     _drawNode(node, pass: pass)
 }
 
+// Layout frames exclude offsets, transforms and decoration overflow. Walk
+// only a blurred subtree. A custom path can draw outside its proposal, so
+// let an enclosing clip bound it or fall back to the viewport.
+private func blurBounds(_ node: RenderNode, nested: Bool = false) -> CGRect? {
+    let frame = node.frame
+    var bounds = frame
+    switch node.kind {
+    case .scroll:
+        return frame
+    case .shape(.path, _, _):
+        return nil
+    case .shape(_, _, let stroke):
+        if let (_, width) = stroke {
+            bounds = frame.insetBy(dx: -width, dy: -width)
+        }
+    default:
+        break
+    }
+    if let shadow = node.shadow {
+        let margin = 2 * shadow.radius
+        bounds = bounds.union(frame.insetBy(dx: -margin, dy: -margin)
+            .offsetBy(dx: shadow.x, dy: shadow.y))
+    }
+    // Backgrounds and shadows are painted before the content clip.
+    for background in node.background {
+        guard let area = blurBounds(background, nested: true) else { return nil }
+        bounds = bounds.union(area)
+    }
+    if let mask = node.mask.first {
+        bounds = bounds.union(mask.frame)
+    } else if !(node.clipsContent && node.cornerRadius > 0) {
+        for (i, child) in node.children.enumerated() where node.fitsAxes == nil || i == node.fitsChosen {
+            guard let area = blurBounds(child, nested: true) else { return nil }
+            bounds = bounds.union(area)
+        }
+        for overlay in node.overlay {
+            guard let area = blurBounds(overlay, nested: true) else { return nil }
+            bounds = bounds.union(area)
+        }
+    }
+    if node.rotation != 0 || node.scaleEffect != 1 {
+        let m = AffineTransform.rotationScale(angle: node.rotation, scale: node.scaleEffect,
+                                              cx: frame.midX, cy: frame.midY)
+        let x = m.a * bounds.midX + m.c * bounds.midY + m.e
+        let y = m.b * bounds.midX + m.d * bounds.midY + m.f
+        let w = abs(m.a) * bounds.width + abs(m.c) * bounds.height
+        let h = abs(m.b) * bounds.width + abs(m.d) * bounds.height
+        bounds = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h)
+    }
+    // beginBlur adds the outermost spread itself.
+    if nested, let hint = node.hostHints.first(where: { $0.0 == "blur" }),
+       let radius = Double(hint.1), radius.isFinite, radius > 0 {
+        bounds = bounds.insetBy(dx: -3 * radius, dy: -3 * radius)
+    }
+    return bounds
+}
+
 private func _drawNode(_ node: RenderNode, pass: RenderPass) {
     let host = pass.host
     switch node.kind {
@@ -2734,7 +2800,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // `.rotationEffect` / `.scaleEffect` push an affine transform about the
         // node's center for the duration of its drawing.
         let blur = node.hostHints.first { $0.0 == "blur" }.flatMap { Double($0.1) }
-        let isolated = blur.map { host.beginBlur($0, in: node.frame) } ?? false
+        let isolated = blur.map { radius in
+            let area = blurBounds(node) ?? CGRect(x: 0, y: 0, width: Runtime.shared.width, height: Runtime.shared.height)
+            return host.beginBlur(radius, in: area)
+        } ?? false
         let transformed = node.rotation != 0 || node.scaleEffect != 1
         if transformed {
             let m = AffineTransform.rotationScale(

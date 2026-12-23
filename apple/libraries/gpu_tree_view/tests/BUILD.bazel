@@ -3,7 +3,11 @@ load("@rules_swift//swift:swift.bzl", "swift_test")
 swift_test(
     name = "tree_font_tests",
     package_name = "isomer",
-    srcs = ["TreeFontTests.swift"],
+    srcs = [
+        "TreeFontTests.swift",
+        "TreeBlurTests.swift",
+        "//shared/metal_renderer:offscreen",
+    ],
     target_compatible_with = ["@platforms//os:macos"],
     linkopts = [
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
@@ -12,6 +16,8 @@ swift_test(
     ],
     deps = [
         "//apple/libraries/gpu_tree_view",
+        "//apple/libraries/compiled_swift_ui:swift_ui",
+        "//shared/metal_renderer:drawing",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
     ],
 )
