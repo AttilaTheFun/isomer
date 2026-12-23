@@ -1009,9 +1009,9 @@ private fun strokeOf(style: String, widthPx: Float, density: Float): Stroke {
     return Stroke(width = widthPx, miter = miter, cap = cap, join = join, pathEffect = dashes)
 }
 
-private fun pathShape(text: String, pathFor: String? = null, density: Float = 1f): androidx.compose.ui.graphics.Shape =
+private fun pathShape(text: String, ready: Boolean): androidx.compose.ui.graphics.Shape =
     androidx.compose.foundation.shape.GenericShape { size, _ ->
-        if (pathFor == null || pathFor == pathSizeKey(size.width, size.height, density)) addPath(customPath(text, size.width, size.height))
+        if (ready) addPath(customPath(text, size.width, size.height))
     }
 
 /** A shape's laid-out size as its host reports it on the ".pathsize" id and
@@ -1467,12 +1467,12 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             }
             val custom = j.params.str("path") ?: ""
             // An app's own shape whose path depends on its size: report the
-            // size Compose lays it out at (the ".pathsize" id) and draw the
-            // path only once it comes back asked in that size ("pathFor"),
-            // not the unit square's stretched to the box.
+            // actual size at each change. Only the initial unit-square
+            // placeholder is hidden. Resize the last fitted outline until
+            // the next reply arrives, for both fills and open strokes.
             val pathSizeID = j.params.str("pathSize") ?: ""
             val density = LocalDensity.current.density
-            val pathFor = if (pathSizeID.isEmpty()) null else j.params.str("pathFor") ?: ""
+            val pathReady = pathSizeID.isEmpty() || !j.params.str("pathFor").isNullOrEmpty()
             var shapeModifier = m
             if (pathSizeID.isNotEmpty()) {
                 val lastSent = remember(pathSizeID) { arrayOf("") }
@@ -1488,7 +1488,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             }
             val shape = when {
                 // An app's own shape: its path in the unit square, scaled to the box.
-                custom.isNotEmpty() -> pathShape(custom, pathFor, density)
+                custom.isNotEmpty() -> pathShape(custom, pathReady)
                 j.shape == "circle" -> CircleShape
                 j.shape == "capsule" -> RoundedCornerShape(50)
                 else -> RoundedCornerShape(j.radius.orElse(0.0).dp)
@@ -1516,7 +1516,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                     val stroke = strokeOf(j.params.str("strokeStyle") ?: "", width.dp.toPx(), density)
                     // An app's own path as it drew it, open or closed.
                     if (custom.isNotEmpty()) {
-                        if (pathFor == null || pathFor == pathSizeKey(size.width, size.height, density)) {
+                        if (pathReady) {
                             drawPath(customPath(custom, size.width, size.height), color, style = stroke)
                         }
                     }

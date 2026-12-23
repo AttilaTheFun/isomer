@@ -69,7 +69,7 @@ extension TextField: _PrimitiveView {
             node.textSubmit = ctx.env.onSubmit
             node.keyPress = ctx.env.keyPressHandlers.reversed()
             if let selection {
-                connect(selection, to: node, at: ctx.path)
+                selection.connect(text: text, to: node, at: ctx.path)
             }
         }
         return node
@@ -124,6 +124,7 @@ extension SecureField: View {}
 /// keyboard/autocorrection modifiers apply as on a TextField.
 public struct TextEditor {
     let text: Binding<String>
+    var selection: FieldSelectionBinding?
 
     public init(text: Binding<String>) {
         self.text = text
@@ -158,6 +159,7 @@ extension TextEditor: _PrimitiveView {
             let binding = text
             node.textGet = { binding.wrappedValue }
             node.textSet = { binding.wrappedValue = $0 }
+            selection?.connect(text: text, to: node, at: ctx.path)
             node.keyPress = ctx.env.keyPressHandlers.reversed()
         }
         return node
