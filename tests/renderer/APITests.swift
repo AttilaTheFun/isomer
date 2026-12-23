@@ -1096,6 +1096,19 @@ func checkMagnifyReset(_ mock: MockRenderer) {
 
 @MainActor
 func checkDragReset(_ mock: MockRenderer) {
+    Runtime.shared.installRootView {
+        VStack {
+            Text("Local").gesture(DragGesture())
+            Text("Global").gesture(DragGesture(coordinateSpace: .global))
+            Text("Named").gesture(DragGesture(coordinateSpace: .named("board")))
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 200, height: 200)
+    let drags = flatNodes(lastFlatTree(mock)) { $0.drag != nil }
+    expect(drags.count == 3 && param(drags[0], "dragSpace") == nil &&
+           param(drags[1], "dragSpace") == "global" && param(drags[2], "dragSpace") == "global",
+           "global and named drags use screen coordinates, local drags stay local")
+
     for decoded in [false, true] {
         var ends = 0
         Runtime.shared.installRootView { UpdatingDrag(ended: { ends += 1 }) }
