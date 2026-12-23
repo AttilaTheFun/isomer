@@ -138,8 +138,8 @@ package final class MetalDrawingPass {
         // Metal validates the scissor against the attachment bounds.
         let clampedX = max(0, min(x, targetWidth))
         let clampedY = max(0, min(y, targetHeight))
-        let clampedW = max(0, min(width, targetWidth - clampedX))
-        let clampedH = max(0, min(height, targetHeight - clampedY))
+        let clampedW = max(0, min(x + width, targetWidth) - clampedX)
+        let clampedH = max(0, min(y + height, targetHeight) - clampedY)
         encoder.setScissorRect(MTLScissorRect(x: clampedX, y: clampedY, width: clampedW, height: clampedH))
     }
 

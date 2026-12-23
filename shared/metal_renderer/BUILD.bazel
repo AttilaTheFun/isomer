@@ -15,7 +15,7 @@ swift_library(
 swift_library(
     name = "drawing",
     package_name = "isomer",
-    srcs = ["DrawingShaders.swift", "MetalDrawing.swift", "MetalFrameSurface.swift"],
+    srcs = ["DrawingShaders.swift", "ImageVertices.swift", "MetalDrawing.swift", "MetalFrameSurface.swift"],
     copts = LIBRARY_EVOLUTION_COPTS,
     module_name = "IsomerMetalDrawing",
     visibility = ["//visibility:public"],
