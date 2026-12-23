@@ -297,42 +297,42 @@ held = {}
 
 
 def exports(text):
-    """A lease's SHIREWORKS_* exports (`export SHIREWORKS_ID=…` lines)."""
+    """A lease's NIMBUS_* exports (`export NIMBUS_ID=…` lines)."""
     env = {}
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("export "):
             line = line[len("export "):]
         name, sep, value = line.partition("=")
-        if sep and re.fullmatch(r"SHIREWORKS_[A-Z0-9_]+", name):
+        if sep and re.fullmatch(r"NIMBUS_[A-Z0-9_]+", name):
             env[name] = shlex.split(value)[0] if value else ""
     return env
 
 
 def lease(platform, *flags):
-    """A lease's exports (SHIREWORKS_ID, SHIREWORKS_SSH, SHIREWORKS_UDID…)."""
+    """A lease's exports (NIMBUS_ID, NIMBUS_SSH, NIMBUS_UDID…)."""
     if platform in held:
         env = exports(open(held[platform]).read())
         env["held"] = True
-        log(f"using held {platform} {env['SHIREWORKS_ID']}")
+        log(f"using held {platform} {env['NIMBUS_ID']}")
         return env
     # It waits: CI's leases queue for a machine other runs hold.
     out = sh([SHIREWORKS, "lease", platform, "--minutes=180", *flags]).stdout
     env = exports(out)
     # Its VNC password never in CI's log (a workflow command; the line itself isn't shown).
-    if os.environ.get("GITHUB_ACTIONS") and env.get("SHIREWORKS_VNC_PASSWORD"):
-        print(f"::add-mask::{env['SHIREWORKS_VNC_PASSWORD']}", flush=True)
-    log(f"leased {platform} {env['SHIREWORKS_ID']}")
+    if os.environ.get("GITHUB_ACTIONS") and env.get("NIMBUS_VNC_PASSWORD"):
+        print(f"::add-mask::{env['NIMBUS_VNC_PASSWORD']}", flush=True)
+    log(f"leased {platform} {env['NIMBUS_ID']}")
     return env
 
 
 def release(env):
     if env and not env.get("held"):
-        sh([SHIREWORKS, "release", env["SHIREWORKS_ID"]], check=False)
+        sh([SHIREWORKS, "release", env["NIMBUS_ID"]], check=False)
 
 
 def ssh(env, command, check=True):
-    command_line = shlex.split(env["SHIREWORKS_SSH"]) + [command]
+    command_line = shlex.split(env["NIMBUS_SSH"]) + [command]
     result = sh(command_line, check=False)
     if check and result.returncode != 0:
         raise failed(command_line, result)
@@ -341,14 +341,14 @@ def ssh(env, command, check=True):
 
 def scp(env, source, destination):
     # The known-hosts file the lease's ssh command names.
-    known = re.search(r"UserKnownHostsFile=(\S+)", env["SHIREWORKS_SSH"])
-    sh(["scp", "-q", "-P", env["SHIREWORKS_SSH_PORT"], "-o", f"UserKnownHostsFile={known.group(1) if known else '/dev/null'}",
+    known = re.search(r"UserKnownHostsFile=(\S+)", env["NIMBUS_SSH"])
+    sh(["scp", "-q", "-P", env["NIMBUS_SSH_PORT"], "-o", f"UserKnownHostsFile={known.group(1) if known else '/dev/null'}",
         "-o", "StrictHostKeyChecking=accept-new", source,
-        f"{env.get('SHIREWORKS_SSH_USER', 'runner')}@{env['SHIREWORKS_HOST']}:{destination}"])
+        f"{env.get('NIMBUS_SSH_USER', 'runner')}@{env['NIMBUS_HOST']}:{destination}"])
 
 
 def machine_shot(env, path):
-    sh([SHIREWORKS, "screenshot", env["SHIREWORKS_ID"], path])
+    sh([SHIREWORKS, "screenshot", env["NIMBUS_ID"], path])
 
 
 # --- The review store
@@ -520,7 +520,7 @@ def shoot_apps(review, platform, device, orientation, launcher, story_list, wait
 # --- iOS (a simulator lease: since Shireworks put its `ios` leases in
 # its primary macOS VM, the simulator isn't on this Mac, so everything goes
 # through Shireworks' API: simctl, put, get, screenshot. PROOF_IOS=local:
-# simctl here, against the lease's SHIREWORKS_UDID, for a server whose simulators
+# simctl here, against the lease's NIMBUS_UDID, for a server whose simulators
 # are its own Mac's, primary.macos.simulators 0.)
 
 def build_ios():
@@ -609,7 +609,7 @@ class LeasedSimulator:
 
 class LocalSimulator:
     """PROOF_IOS=local: the lease's simulator on this Mac, by simctl here
-    (SHIREWORKS_UDID), its control file this Mac's."""
+    (NIMBUS_UDID), its control file this Mac's."""
 
     def __init__(self, udid):
         self.udid = udid
@@ -682,7 +682,7 @@ def here_simulator():
     sh(["xcrun", "simctl", "boot", udid])
     sh(["xcrun", "simctl", "bootstatus", udid, "-b"])
     log(f"made {device}, iOS {runtime['version']}: {udid}")
-    return {"SHIREWORKS_ID": udid, "SHIREWORKS_UDID": udid, "here": True}
+    return {"NIMBUS_ID": udid, "NIMBUS_UDID": udid, "here": True}
 
 
 def ios(review, story_list, builds):
@@ -692,7 +692,7 @@ def ios(review, story_list, builds):
                            f"folder's files); this server's is {api}. PROOF_IOS=local for a server whose simulators are its Mac's")
     env = here_simulator() if HERE else lease("ios")
     try:
-        simulator = LocalSimulator(env["SHIREWORKS_UDID"]) if local else LeasedSimulator(env["SHIREWORKS_ID"])
+        simulator = LocalSimulator(env["NIMBUS_UDID"]) if local else LeasedSimulator(env["NIMBUS_ID"])
         for app, ipa in builds.items():
             if local:
                 work = tempfile.mkdtemp(prefix=f"proof-ios-{app}-")
@@ -752,8 +752,8 @@ def ios(review, story_list, builds):
             simulator.terminate(app["bundle"])
     finally:
         if env.get("here"):
-            sh(["xcrun", "simctl", "shutdown", env["SHIREWORKS_UDID"]], check=False)
-            sh(["xcrun", "simctl", "delete", env["SHIREWORKS_UDID"]], check=False)
+            sh(["xcrun", "simctl", "shutdown", env["NIMBUS_UDID"]], check=False)
+            sh(["xcrun", "simctl", "delete", env["NIMBUS_UDID"]], check=False)
         else:
             release(env)
 
@@ -942,7 +942,7 @@ def macos_slot(review, story_list, builds):
     fresh VM; and the scroll bars are set in
     the apps' argument domain rather than the session's defaults."""
     env = lease("mac")
-    slot = env["SHIREWORKS_ID"]
+    slot = env["NIMBUS_ID"]
     running = []
 
     def run(*command, check=True):
@@ -1102,7 +1102,7 @@ def android(review, story_list, builds):
         if HERE:
             adb = [os.environ.get("PROOF_ADB", "adb"), "-s", os.environ["PROOF_ANDROID_SERIAL"]]
         else:
-            adb = [SHIREWORKS, "adb", env["SHIREWORKS_ID"]]
+            adb = [SHIREWORKS, "adb", env["NIMBUS_ID"]]
         for app, apk in builds.items():
             sh(adb + ["install", "-r", apk])
             sh(adb + ["shell", "pm", "clear", APPS[app]["bundle"]], check=False)
