@@ -1104,6 +1104,8 @@ package struct BuildContext {
     /// Nearest enclosing navigation stack (for NavigationLink / titles).
     var navigation: NavigationState?
     var navigationLevel = 0
+    /// Reserve the detail's bar even while the split toggle is on the other side.
+    var regularSplitDetail = false
     var sidebarToggle: (show: Bool, action: () -> Void)?
     /// Nearest enclosing TabView's bar (for `.toolbarVisibility(_:for: .tabBar)`).
     var tabBar: TabBarState?

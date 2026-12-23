@@ -56,6 +56,7 @@ extension Color {
 
 /// A scrollable area registered during the draw pass (topmost last).
 struct ScrollRegion {
+    var hittable = true
     let rect: CGRect
     // Restrict input to the visible region without shrinking the viewport
     // reported by onScrollPhaseChange or changing the scroll range.
@@ -70,18 +71,21 @@ struct ScrollRegion {
 }
 
 struct SliderRegion {
+    var hittable = true
     let rect: CGRect
     let path: String
     let set: (Double) -> Void
 }
 
 struct DragRegion {
+    var hittable = true
     let rect: CGRect
     let gesture: DragGesture
     let finished: (() -> Void)?
 }
 
 struct TapRegion {
+    var hittable = true
     let rect: CGRect
     let action: () -> Void
     let feedback: PressFeedback
@@ -90,6 +94,7 @@ struct TapRegion {
 }
 
 struct TextFieldRegion {
+    var hittable = true
     let rect: CGRect
     let path: String
     let get: () -> String
@@ -147,6 +152,28 @@ final class RenderPass {
     var dragRegions: [DragRegion] = []
     var textFieldRegions: [TextFieldRegion] = []
     var hostViews: [(spec: HostViewSpec, frame: CGRect)] = []
+    var coveredViews: Set<String> = []
+
+    // Focus, scroll physics and events from embedded views outlive hit
+    // testing. Leave those registrations in place behind a cover.
+    struct RegionStart {
+        var taps = 0, drags = 0, sliders = 0, fields = 0, scrolls = 0, views = 0
+    }
+
+    var regionStart: RegionStart {
+        RegionStart(taps: tapRegions.count, drags: dragRegions.count, sliders: sliderRegions.count,
+                    fields: textFieldRegions.count, scrolls: scrollRegions.count, views: hostViews.count)
+    }
+
+    func cover(since start: RegionStart = RegionStart()) {
+        for i in start.taps..<tapRegions.count { tapRegions[i].hittable = false }
+        for i in start.drags..<dragRegions.count { dragRegions[i].hittable = false }
+        for i in start.sliders..<sliderRegions.count { sliderRegions[i].hittable = false }
+        for i in start.fields..<textFieldRegions.count { textFieldRegions[i].hittable = false }
+        for i in start.scrolls..<scrollRegions.count { scrollRegions[i].hittable = false }
+        for i in start.views..<hostViews.count { coveredViews.insert(hostViews[i].spec.id) }
+    }
+
     /// Ids of host views the renderer drew inline (`drawHostView` returned
     /// true, e.g. SwiftMap tile scenes): kept in `hostViews` for regions and
     /// handlers, but excluded from the native host-view sync — a host that
@@ -600,6 +627,7 @@ package final class Runtime {
     // Unbound regular-width splits remember visibility per split, separately
     // from the compact column selected by navigation.
     var hiddenSidebars: Set<String> = []
+    var openOverlaySidebars: Set<String> = []
     /// Self-drawing hosts at compact width: which column each split view
     /// shows ("sidebar" / "content" / "detail"); advances on selection, and
     /// the shown column's bar gets a Back to the previous one.
@@ -697,6 +725,11 @@ package final class Runtime {
     package var compactWidth: Bool {
         hostHorizontalSizeClass.map { $0 == .compact } ?? (width < 700)
     }
+
+    // On the small regular iPad in portrait the default sidebar shrinks
+    // to 296 points. Rebuild only across the width boundary, so rotating
+    // within the regular size class does not reuse the old column width.
+    var narrowSidebar: Bool { !compactWidth && width < 768 }
 
     /// The host reports its system's size classes here (Apple's WasmView
     /// from SwiftUI's own environment). A change builds every view afresh,
@@ -1053,10 +1086,13 @@ package final class Runtime {
         // that starts the app before it knows its size, an iPad window made
         // narrow) changes what views build, as SwiftUI's trait change does.
         let compactBefore = compactWidth, landscapeBefore = self.height < self.width
+        let narrowBefore = narrowSidebar
         self.width = width
         self.height = height
         measureCache = [:]
-        if compactBefore != compactWidth || (hostVerticalSizeClass == nil && compactWidth && landscapeBefore != (height < width)) {
+        if compactBefore != compactWidth
+            || (!Renderer.hostRendersNavigation && !splitViewPaths.isEmpty && narrowBefore != narrowSidebar)
+            || (hostVerticalSizeClass == nil && compactWidth && landscapeBefore != (height < width)) {
             // Every view is built afresh: one reused as it was would keep
             // the size class it was built with (the size classes are read
             // from the width, so no view's inputs look changed).
@@ -1649,7 +1685,10 @@ package final class Runtime {
         // background and presentation native views so the background ones are
         // dropped from the native sync while a sheet/alert is up (only the
         // presentation's own native views stay, above the scrim).
-        let bgHostViews = pass.hostViews.count
+        var bgHostViews = 0
+        var finishedDismissal: (() -> Void)?
+        defer { finishedDismissal?() }
+        sheetTarget = nil
 
         // Presentations on top: each fills the screen (scrim + panel),
         // animating in with an eased present progress.
@@ -1662,16 +1701,42 @@ package final class Runtime {
             let presentation = pendingPresentations[index]
             index += 1
             livePresentations.insert(presentation.id)
-            let progress = presentationProgress(id: presentation.id)
+            // Only the front presentation receives input. A tap shield
+            // alone can't stop drags, wheel input or underlying sliders.
+            bgHostViews = pass.hostViews.count
+            pass.cover()
+            var progress = presentationProgress(id: presentation.id)
             if progress < 1 { pass.wantsContinuousRender = true }
+            if sheetPull?.id == presentation.id {
+                if presentation.content.presentationDismissDisabled {
+                    sheetPull = nil
+                } else if let pull = sheetPull {
+                    let amount = pull.offset(at: animationTime)
+                    progress = min(progress, max(0, 1 - amount / max(1, height)))
+                    if let start = pull.released {
+                        if animationTime - start >= SheetPull.duration {
+                            if pull.dismiss { finishedDismissal = presentation.dismiss }
+                            sheetPull = nil
+                        } else {
+                            pass.wantsContinuousRender = true
+                        }
+                    }
+                }
+            }
+            var panel: RenderNode?
             let overlay = buildPresentationNode(
                 presentation, screen: CGSize(width: width, height: height), progress: progress
-            )
+            ) { panel = $0 }
             expandDrawnChrome(overlay)
             _ = measure(overlay, proposal: ProposedSize(width: width, height: height), ctx: layoutCtx)
             place(overlay, in: screen, ctx: layoutCtx)
             draw(overlay, pass: pass)
+            sheetTarget = nil
+            if let panel, !presentation.content.presentationDismissDisabled {
+                sheetTarget = (presentation.id, panel.frame)
+            }
         }
+        if sheetPull?.id != sheetTarget?.id { sheetPull = nil }
         topPresentationDismiss = pendingPresentations.last?.dismiss
         presentationStart = presentationStart.filter { livePresentations.contains($0.key) }
         let hasPresentation = !pendingPresentations.isEmpty
@@ -1687,10 +1752,10 @@ package final class Runtime {
         hostViewHandlers = [:]
         var hostViewJSON: [String] = []
         for (index, (spec, frame)) in pass.hostViews.enumerated() {
-            if hasPresentation && index < bgHostViews { continue }
             if let onChange = spec.onChange {
                 hostViewHandlers[spec.id] = onChange
             }
+            if hasPresentation && index < bgHostViews { continue }
             if pass.hostDrawnViewIDs.contains(spec.id) { continue }
             hostViewJSON.append(hostViewEntryJSON(spec, frame: frame))
         }
@@ -1724,6 +1789,10 @@ package final class Runtime {
         host.endFrame()
         tapRegions = pass.tapRegions
         scrollRegions = pass.scrollRegions
+        // A removed or hidden scroller never draws the end of its fade.
+        for (path, last) in indicatorActivity where animationTime - last >= 0.65 {
+            indicatorActivity[path] = nil
+        }
         sliderRegions = pass.sliderRegions
         dragRegions = pass.dragRegions
         textFieldRegions = pass.textFieldRegions
@@ -1731,7 +1800,7 @@ package final class Runtime {
         // pointerEvent/wheelEvent); commands reach the view's camera binding
         // through its onChange handler.
         mapRegions = pass.hostViews.compactMap { spec, frame in
-            spec.kind == "map" && spec.onChange != nil ? (id: spec.id, rect: frame) : nil
+            spec.kind == "map" && spec.onChange != nil && !pass.coveredViews.contains(spec.id) ? (id: spec.id, rect: frame) : nil
         }
 
         // Phase callbacks need the new viewport and clamped offset. Run
@@ -1880,6 +1949,28 @@ package final class Runtime {
     /// Eased present progress (0->1) for a presentation, started on first show.
     var presentationStart: [String: Double] = [:]
 
+    // A gesture belongs to the sheet it started on, even if a retained
+    // tree patch replaces the content before the finger comes up.
+    private var sheetTarget: (id: String, frame: CGRect)?
+    private var sheetCandidate: String?
+    private var sheetPull: SheetPull?
+
+    private struct SheetPull {
+        static let duration = 0.22
+        let id: String
+        var distance: Double
+        var released: Double?
+        var dismiss = false
+        var travel = 0.0
+
+        func offset(at time: Double) -> Double {
+            guard let released else { return distance }
+            let left = 1 - min(1, max(0, (time - released) / Self.duration))
+            let destination = dismiss ? travel : 0
+            return destination + (distance - destination) * left * left * left
+        }
+    }
+
     func presentationProgress(id: String, duration: Double = 0.28) -> Double {
         let start = presentationStart[id] ?? animationTime
         presentationStart[id] = start
@@ -2023,6 +2114,26 @@ package final class Runtime {
         }
     }
 
+    // A stopped pane fades independently of any other moving panes.
+    // The motion already drives redraws. Only the tail asks for frames.
+    private var indicatorActivity: [String: Double] = [:]
+
+    fileprivate func indicatorOpacity(path: String, pass: RenderPass) -> Double {
+        if dragScrollPath == path || scrollVelocity[path] != nil || edgePulls[path] != nil
+            || overscrollOffsets[path] != nil {
+            indicatorActivity[path] = animationTime
+            return 0.35
+        }
+        guard let last = indicatorActivity[path] else { return 0 }
+        let elapsed = animationTime - last
+        guard elapsed < 0.65 else {
+            indicatorActivity[path] = nil
+            return 0
+        }
+        pass.wantsContinuousRender = true
+        return 0.35 * min(1, (0.65 - elapsed) / 0.3)
+    }
+
     func applyScroll(path: String, delta: CGFloat, dragging: Bool) {
         guard delta != 0 else { return }
         guard let region = scrollRegions.first(where: { $0.path == path }) else { return }
@@ -2036,6 +2147,7 @@ package final class Runtime {
         }
         if updated != current || previous != nil || edgePulls[path] != nil {
             scrollOffsets[path] = updated
+            indicatorActivity[path] = host?.now() ?? animationTime
             setNeedsRender()
         }
     }
@@ -2063,7 +2175,7 @@ package final class Runtime {
     func scrollRegion(at point: CGPoint, axis preferred: StackAxis?, dragging: Bool = false) -> ScrollRegion? {
         // Children register before their ancestors (a scroll node appends
         // itself after drawing its content), so plain order = innermost first.
-        for region in scrollRegions where region.hitRect.contains(point) {
+        for region in scrollRegions where region.hittable && region.hitRect.contains(point) {
             if let preferred, region.axis != preferred {
                 continue
             }
@@ -2112,13 +2224,17 @@ package final class Runtime {
             pointerIsDown = true
             pointerStart = point
             pointerLast = point
+            sheetCandidate = nil
+            if let target = sheetTarget, target.frame.contains(point), sheetPull == nil {
+                sheetCandidate = target.id
+            }
             isDragScrolling = false
             dragScrollPath = nil
             pressedTap = nil
             // Touching a pane stops its scroll and any enclosing scrolls,
             // without cutting short an independent pane's deceleration.
             if !scrollVelocity.isEmpty || !edgePulls.isEmpty {
-                for region in scrollRegions where region.hitRect.contains(point) {
+                for region in scrollRegions where region.hittable && region.hitRect.contains(point) {
                     if let pull = edgePulls[region.path] {
                         edgePulls[region.path] = EdgePull(distance: pull.distance)
                         reportScrollPhase(region.path, .interacting)
@@ -2133,7 +2249,7 @@ package final class Runtime {
             dragVelocityTracker.reset()
             _ = dragVelocityTracker.add(point, at: pointerLastTime)
             activeSlider = sliderRegions.reversed().first {
-                $0.rect.insetBy(dx: -6, dy: -6).contains(point)
+                $0.hittable && $0.rect.insetBy(dx: -6, dy: -6).contains(point)
             }
             if let slider = activeSlider {
                 applySlider(slider, x: point.x)
@@ -2141,7 +2257,7 @@ package final class Runtime {
             }
             activeDrag = nil
             pendingHorizontalDrag = nil
-            if let candidate = dragRegions.reversed().first(where: { $0.rect.contains(point) }) {
+            if let candidate = dragRegions.reversed().first(where: { $0.hittable && $0.rect.contains(point) }) {
                 // A horizontal swipe waits to see the drag direction before
                 // engaging: only a clearly horizontal drag engages it, so taps
                 // still fire and vertical drags scroll. A free drag (e.g. the
@@ -2153,7 +2269,7 @@ package final class Runtime {
                     dragStartPoint = point
                 }
             }
-            pressedTap = tapRegions.reversed().first { $0.rect.contains(point) }
+            pressedTap = tapRegions.last { $0.hittable && $0.rect.contains(point) }
             if let tap = pressedTap, tap.feedback != .none, activeDrag == nil {
                 showPressFeedback(tap, at: point)
             }
@@ -2214,6 +2330,26 @@ package final class Runtime {
                 setNeedsRender()
                 return
             }
+            if !isDragScrolling, let target = sheetTarget, sheetCandidate == target.id {
+                if sheetPull == nil, abs(totalDx) + abs(totalDy) > 6 {
+                    // A scrolled Form first pulls its own content back to
+                    // the top. Do not change owners partway through a drag.
+                    let region = scrollRegion(at: pointerStart, axis: .vertical)
+                    let offset = region.flatMap { scrollOffsets[$0.path] } ?? 0
+                    if totalDy > abs(totalDx), offset <= 0 {
+                        sheetPull = SheetPull(id: target.id, distance: 0)
+                    } else {
+                        sheetCandidate = nil
+                    }
+                }
+                if sheetPull != nil {
+                    sheetPull?.distance = max(0, Double(totalDy))
+                    _ = dragVelocityTracker.add(point, at: host?.now() ?? 0)
+                    pointerLast = point
+                    setNeedsRender()
+                    return
+                }
+            }
             if !isDragScrolling, abs(totalDx) + abs(totalDy) > 6 {
                 let vertical = abs(totalDy) >= abs(totalDx)
                 if let region = scrollRegion(
@@ -2255,7 +2391,12 @@ package final class Runtime {
             guard pointerIsDown else { return }
             defer {
                 pointerIsDown = false
+                sheetCandidate = nil
                 releaseEdges()
+                if let path = dragScrollPath {
+                    indicatorActivity[path] = host?.now() ?? animationTime
+                    setNeedsRender()
+                }
                 isDragScrolling = false
                 dragScrollPath = nil
                 mapDragID = nil
@@ -2264,6 +2405,17 @@ package final class Runtime {
                 activeDrag = nil
                 pendingHorizontalDrag = nil
                 releasePressFeedback()
+            }
+            if let target = sheetTarget, sheetCandidate == target.id, var pull = sheetPull {
+                let now = host?.now() ?? 0
+                let velocity = dragVelocityTracker.add(point, at: now)
+                let projected = pull.distance + Double(velocity.height) * 0.15
+                pull.dismiss = kind == 1 && projected > Double(target.frame.height) / 3
+                pull.travel = height
+                pull.released = now
+                sheetPull = pull
+                setNeedsRender()
+                return
             }
             if kind == 3 {
                 activeDrag?.gesture.onCancelledAction?()
@@ -2298,16 +2450,18 @@ package final class Runtime {
             guard activeSlider == nil, !wasDragScrolling, !wasMapDragging else { return }
 
             // Focus/blur text fields on tap.
-            if let field = textFieldRegions.reversed().first(where: { $0.rect.contains(point) }) {
+            if let field = textFieldRegions.reversed().first(where: { $0.hittable && $0.rect.contains(point) }) {
                 focusTextField(field)
                 return
             }
             if focusedFieldPath != nil {
                 blurTextInput()
             }
-            guard let tap = pressedTap, tap.rect.contains(point) else {
-                return
-            }
+            // A finger may drift inside a button, but crossing onto the
+            // panel must not trigger the scrim underneath it.
+            guard let pressed = pressedTap,
+                  let tap = tapRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
+                  tap.id == pressed.id else { return }
             tap.action()
             // A tap may mutate plain (non-@State) runtime state such as the
             // TabView selection, so always schedule a frame after handling it.
@@ -2515,14 +2669,10 @@ func hostViewEntryJSON(_ spec: HostViewSpec, frame: CGRect) -> String {
 // MARK: - Draw pass
 
 func draw(_ node: RenderNode, pass: RenderPass) {
-    // `.allowsHitTesting(false)`: drawn, but the touch targets made inside
-    // it are dropped.
     if node.hitTestingDisabled {
-        let taps = pass.tapRegions.count, drags = pass.dragRegions.count, sliders = pass.sliderRegions.count
+        let start = pass.regionStart
         _draw(node, pass: pass)
-        pass.tapRegions.removeSubrange(taps...)
-        pass.dragRegions.removeSubrange(drags...)
-        pass.sliderRegions.removeSubrange(sliders...)
+        pass.cover(since: start)
         return
     }
     _draw(node, pass: pass)
@@ -2861,25 +3011,27 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         )) }
 
         if node.showsIndicators, !node.scrollDisabled, contentLength > viewportLength {
+            let opacity = Runtime.shared.indicatorOpacity(path: path, pass: pass)
+            guard opacity > 0 else { break }
             let offset = Runtime.shared.scrollOffsets[path] ?? 0
             let fraction = viewportLength / contentLength
             if axis == .vertical {
-                let barHeight = max(24, node.frame.height * fraction)
+                let barHeight = min(viewportLength, max(24, viewportLength * fraction))
                 let track = node.frame.height - barHeight
                 let barY = node.frame.minY + track * (offset / max(1, contentLength - viewportLength))
                 host.fillRect(
                     CGRect(x: node.frame.maxX - 5, y: barY, width: 3, height: barHeight),
                     cornerRadius: 1.5,
-                    color: Color(white: 0, opacity: 0.25)
+                    color: Color.primary.opacity(opacity)
                 )
             } else {
-                let barWidth = max(24, node.frame.width * fraction)
+                let barWidth = min(viewportLength, max(24, viewportLength * fraction))
                 let track = node.frame.width - barWidth
                 let barX = node.frame.minX + track * (offset / max(1, contentLength - viewportLength))
                 host.fillRect(
                     CGRect(x: barX, y: node.frame.maxY - 5, width: barWidth, height: 3),
                     cornerRadius: 1.5,
-                    color: Color(white: 0, opacity: 0.25)
+                    color: Color.primary.opacity(opacity)
                 )
             }
         }

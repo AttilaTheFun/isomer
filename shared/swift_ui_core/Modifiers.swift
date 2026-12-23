@@ -399,16 +399,11 @@ extension View {
         }
     }
 
-    /// `.navigationSplitViewStyle`: accepted; hosts keep their column layout.
-    /// `.navigationSplitViewStyle`: how a split view shares its width out
-    /// (param "style" on the split, for hosts that have the styles).
+    /// Pass the policy in before the split lays out its columns. Semantic
+    /// hosts receive the same style parameter on their navsplit node.
     nonisolated public func navigationSplitViewStyle<S: NavigationSplitViewStyle>(_ style: S) -> some View {
-        _ModifiedView(child: self, descend: "splitstyle", pure: true) { inner, _ in
-            if case .hostView(var spec) = inner.kind, spec.kind == "navsplit" {
-                spec.params["style"] = styleName(style, otherwise: "automatic")
-                inner.kind = .hostView(spec)
-            }
-            return inner
+        _EnvironmentModifier(child: self, descend: "splitstyle") { env in
+            env[SplitStyleKey.self] = styleName(style, otherwise: "automatic")
         }
     }
 
