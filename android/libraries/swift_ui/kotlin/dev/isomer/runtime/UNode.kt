@@ -198,7 +198,12 @@ class NodeAttrs internal constructor() {
     var edit: String = ""; internal set
     var view: String = ""; internal set
     var options: List<String>? = null; internal set
-    var params: Params = Params.EMPTY; internal set
+    private var transformModifiers = 0
+    var params: Params = Params.EMPTY
+        internal set(value) {
+            field = value
+            transformModifiers = GestureLayers.modifiers(value.str("fx"))
+        }
     var growW: Boolean = false; internal set
     var growH: Boolean = false; internal set
     var alignH: String = ""; internal set
@@ -243,8 +248,7 @@ class NodeAttrs internal constructor() {
     /** Which of the drawn transform and opacity the node has: what its
      *  modifiers' shape depends on. */
     val layerMask: Int get() =
-        (if (wireOffsetX != null) MASK_OFFSET_X else 0) or (if (wireOffsetY != null) MASK_OFFSET_Y else 0) or
-            (if (wireScale != null) MASK_SCALE else 0) or (if (wireRotation != null) MASK_ROTATION else 0) or
+        GestureLayers.mask(transformModifiers, wireOffsetX, wireOffsetY, wireScale, wireRotation) or
             (if (wireOpacity != null) MASK_OPACITY else 0)
 
     fun hasTransform(): Boolean = layerMask and (MASK_OFFSET_X or MASK_OFFSET_Y or MASK_SCALE or MASK_ROTATION) != 0
@@ -358,10 +362,10 @@ class NodeAttrs internal constructor() {
     }
 
     companion object {
-        const val MASK_OFFSET_X = 1
-        const val MASK_OFFSET_Y = 2
-        const val MASK_SCALE = 4
-        const val MASK_ROTATION = 8
+        const val MASK_OFFSET_X = GestureLayers.X
+        const val MASK_OFFSET_Y = GestureLayers.Y
+        const val MASK_SCALE = GestureLayers.SCALE
+        const val MASK_ROTATION = GestureLayers.ROTATION
         const val MASK_OPACITY = 16
 
         /** A node the renderer makes itself. */

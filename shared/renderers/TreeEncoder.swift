@@ -1930,6 +1930,8 @@ package final class FlatTreeEncoder {
                 }
             })
             out.drag = id
+            // Old hosts and local drags retain local coordinates.
+            if gesture.usesGlobalSpace { out.params = (out.params ?? []) + [("dragSpace", "global")] }
             // How far the pointer moves before the drag begins: a press that
             // moves less stays a tap for the views inside.
             out.params = (out.params ?? []) + [("dragMin", formatNumber(Double(gesture.minimumDistance)))]

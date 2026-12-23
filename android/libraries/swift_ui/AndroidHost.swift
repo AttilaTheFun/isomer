@@ -102,6 +102,10 @@ struct AndroidHostBridge: HostBridge {
             fontSize: fontSize, secure: secure, multiline: multiline, monospaced: monospaced)
     }
 
+    func setTextSelection(_ text: String, start: Int, end: Int) {
+        host.setTextSelection(text: text, start: Int32(clamping: start), end: Int32(clamping: end))
+    }
+
     func endTextInput() {
         host.endTextInput()
     }

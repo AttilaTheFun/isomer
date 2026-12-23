@@ -8,6 +8,16 @@ import XCTest
 /// in place and nothing above it, a change of only the drawn transforms and
 /// opacity reaches the node's layer alone, and kept nodes keep their objects.
 final class FlatPatchTreeTests: XCTestCase {
+    @MainActor
+    func testGuestDragSpace() {
+        let gesture = OuterDecorations.guestDrag(space: "global")
+        guard case .global = gesture.coordinateSpace else { return XCTFail("Lost global translation") }
+        XCTAssertEqual(gesture.minimumDistance, 6)
+        guard case .local = OuterDecorations.guestDrag(space: nil).coordinateSpace else {
+            return XCTFail("The default must stay local when the guest omits dragSpace")
+        }
+    }
+
     private func node(_ key: String, kind: Wire_Kind = .box, text: String? = nil, children: [Wire_Node] = [],
                       _ configure: (inout Wire_Node) -> Void = { _ in }) -> Wire_Node {
         var node = Wire_Node()
