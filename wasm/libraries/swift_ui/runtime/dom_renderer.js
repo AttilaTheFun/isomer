@@ -2371,13 +2371,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // An app's own shape whose path depends on its size (a fixed radius, an
   // arc of a set size): its box reports the size it is laid out at
   // ("<w>x<h>" in points, to a tenth, on the shape's `.pathsize` id) and
-  // draws the path only once it comes back asked in that size (`pathFor`),
-  // not the unit square's stretched to the box.
+  // draws nothing until a path asked in a size comes back (`pathFor`), not
+  // the unit square's stretched to the box. While the box is resized, the last
+  // such path stays, stretched, until the one asked in the new size.
   function pathSizeKey(w, h) { return `${w.toFixed(1)}x${h.toFixed(1)}`; }
   function PathSizeBox({ divProps, sizeId, pathFor, drawn, children }) {
     const ref = R.useRef(null);
     const lastSent = R.useRef("");
-    const [laidOut, setLaidOut] = R.useState("");
     R.useLayoutEffect(() => {
       const el = ref.current;
       if (!el) return undefined;
@@ -2385,7 +2385,6 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const box = el.getBoundingClientRect();
         if (box.width <= 0 || box.height <= 0) return;
         const value = pathSizeKey(box.width, box.height);
-        setLaidOut(value);
         if (lastSent.current === value) return;
         lastSent.current = value;
         sendEvent(sizeId, value);
@@ -2395,7 +2394,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       observer.observe(el);
       return () => observer.disconnect();
     }, [sizeId]);
-    return h("div", { ...divProps, ref }, pathFor && pathFor === laidOut ? drawn : null, ...children);
+    return h("div", { ...divProps, ref }, pathFor ? drawn : null, ...children);
   }
 
   // starts at the newest content and follows growth while the user is at the
