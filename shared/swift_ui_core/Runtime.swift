@@ -1987,8 +1987,11 @@ package final class Runtime {
         let offset = min(max(0, scrollOffsets[path] ?? 0), maxOffset)
         // A former edge may now be in the middle, or the content may
         // have shrunk past the old offset. Retire the old spring here.
+        // The drag and placement compute the edge from separate geometry.
+        // Ignore subpixel rounding, but compare the pre-clamp offset so a
+        // genuine shrink still retires a trailing return.
         if let pull = edgePulls[path],
-           (pull.distance < 0 ? scrollOffsets[path] != maxOffset : offset > 0) {
+           abs((scrollOffsets[path] ?? 0) - (pull.distance < 0 ? maxOffset : 0)) > 0.000_001 {
             edgePulls[path] = nil
             if pull.lastTime != nil { settledDuringLayout.append(path) }
         }
