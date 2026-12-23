@@ -36,6 +36,7 @@ extension Color {
 
 /// A scrollable area registered during the draw pass (topmost last).
 struct ScrollRegion {
+    var hittable = true
     let rect: CGRect
     // Restrict input to the visible region without shrinking the viewport
     // reported by onScrollPhaseChange or changing the scroll range.
@@ -50,18 +51,21 @@ struct ScrollRegion {
 }
 
 struct SliderRegion {
+    var hittable = true
     let rect: CGRect
     let path: String
     let set: (Double) -> Void
 }
 
 struct DragRegion {
+    var hittable = true
     let rect: CGRect
     let gesture: DragGesture
     let finished: (() -> Void)?
 }
 
 struct TapRegion {
+    var hittable = true
     let rect: CGRect
     let action: () -> Void
     let feedback: PressFeedback
@@ -70,6 +74,7 @@ struct TapRegion {
 }
 
 struct TextFieldRegion {
+    var hittable = true
     let rect: CGRect
     let path: String
     let get: () -> String
@@ -127,6 +132,28 @@ final class RenderPass {
     var dragRegions: [DragRegion] = []
     var textFieldRegions: [TextFieldRegion] = []
     var hostViews: [(spec: HostViewSpec, frame: CGRect)] = []
+    var coveredViews: Set<String> = []
+
+    // Focus, scroll physics and events from embedded views outlive hit
+    // testing. Leave those registrations in place behind a cover.
+    struct RegionStart {
+        var taps = 0, drags = 0, sliders = 0, fields = 0, scrolls = 0, views = 0
+    }
+
+    var regionStart: RegionStart {
+        RegionStart(taps: tapRegions.count, drags: dragRegions.count, sliders: sliderRegions.count,
+                    fields: textFieldRegions.count, scrolls: scrollRegions.count, views: hostViews.count)
+    }
+
+    func cover(since start: RegionStart = RegionStart()) {
+        for i in start.taps..<tapRegions.count { tapRegions[i].hittable = false }
+        for i in start.drags..<dragRegions.count { dragRegions[i].hittable = false }
+        for i in start.sliders..<sliderRegions.count { sliderRegions[i].hittable = false }
+        for i in start.fields..<textFieldRegions.count { textFieldRegions[i].hittable = false }
+        for i in start.scrolls..<scrollRegions.count { scrollRegions[i].hittable = false }
+        for i in start.views..<hostViews.count { coveredViews.insert(hostViews[i].spec.id) }
+    }
+
     /// Ids of host views the renderer drew inline (`drawHostView` returned
     /// true, e.g. SwiftMap tile scenes): kept in `hostViews` for regions and
     /// handlers, but excluded from the native host-view sync — a host that
@@ -1649,11 +1676,7 @@ package final class Runtime {
             // Only the front presentation receives input. A tap shield
             // alone can't stop drags, wheel input or underlying sliders.
             bgHostViews = pass.hostViews.count
-            pass.tapRegions.removeAll(keepingCapacity: true)
-            pass.dragRegions.removeAll(keepingCapacity: true)
-            pass.scrollRegions.removeAll(keepingCapacity: true)
-            pass.sliderRegions.removeAll(keepingCapacity: true)
-            pass.textFieldRegions.removeAll(keepingCapacity: true)
+            pass.cover()
             var progress = presentationProgress(id: presentation.id)
             if progress < 1 { pass.wantsContinuousRender = true }
             if sheetPull?.id == presentation.id {
@@ -1701,10 +1724,10 @@ package final class Runtime {
         hostViewHandlers = [:]
         var hostViewJSON: [String] = []
         for (index, (spec, frame)) in pass.hostViews.enumerated() {
-            if hasPresentation && index < bgHostViews { continue }
             if let onChange = spec.onChange {
                 hostViewHandlers[spec.id] = onChange
             }
+            if hasPresentation && index < bgHostViews { continue }
             if pass.hostDrawnViewIDs.contains(spec.id) { continue }
             hostViewJSON.append(hostViewEntryJSON(spec, frame: frame))
         }
@@ -1748,8 +1771,8 @@ package final class Runtime {
         // Host-drawn map nodes take drag-pan and wheel-zoom (see
         // pointerEvent/wheelEvent); commands reach the view's camera binding
         // through its onChange handler.
-        mapRegions = pass.hostViews.dropFirst(bgHostViews).compactMap { spec, frame in
-            spec.kind == "map" && spec.onChange != nil ? (id: spec.id, rect: frame) : nil
+        mapRegions = pass.hostViews.compactMap { spec, frame in
+            spec.kind == "map" && spec.onChange != nil && !pass.coveredViews.contains(spec.id) ? (id: spec.id, rect: frame) : nil
         }
 
         // Focused field disappeared (e.g. navigation) -> end the session.
@@ -2112,7 +2135,7 @@ package final class Runtime {
     func scrollRegion(at point: CGPoint, axis preferred: StackAxis?, dragging: Bool = false) -> ScrollRegion? {
         // Children register before their ancestors (a scroll node appends
         // itself after drawing its content), so plain order = innermost first.
-        for region in scrollRegions where region.hitRect.contains(point) {
+        for region in scrollRegions where region.hittable && region.hitRect.contains(point) {
             if let preferred, region.axis != preferred {
                 continue
             }
@@ -2171,7 +2194,7 @@ package final class Runtime {
             // Touching a pane stops its scroll and any enclosing scrolls,
             // without cutting short an independent pane's deceleration.
             if !scrollVelocity.isEmpty || !edgePulls.isEmpty {
-                for region in scrollRegions where region.hitRect.contains(point) {
+                for region in scrollRegions where region.hittable && region.hitRect.contains(point) {
                     if let pull = edgePulls[region.path] {
                         edgePulls[region.path] = EdgePull(distance: pull.distance)
                         reportScrollPhase(region.path, .interacting)
@@ -2186,7 +2209,7 @@ package final class Runtime {
             dragVelocityTracker.reset()
             _ = dragVelocityTracker.add(point, at: pointerLastTime)
             activeSlider = sliderRegions.reversed().first {
-                $0.rect.insetBy(dx: -6, dy: -6).contains(point)
+                $0.hittable && $0.rect.insetBy(dx: -6, dy: -6).contains(point)
             }
             if let slider = activeSlider {
                 applySlider(slider, x: point.x)
@@ -2194,7 +2217,7 @@ package final class Runtime {
             }
             activeDrag = nil
             pendingHorizontalDrag = nil
-            if let candidate = dragRegions.reversed().first(where: { $0.rect.contains(point) }) {
+            if let candidate = dragRegions.reversed().first(where: { $0.hittable && $0.rect.contains(point) }) {
                 // A horizontal swipe waits to see the drag direction before
                 // engaging: only a clearly horizontal drag engages it, so taps
                 // still fire and vertical drags scroll. A free drag (e.g. the
@@ -2206,7 +2229,7 @@ package final class Runtime {
                     dragStartPoint = point
                 }
             }
-            pressedTap = tapRegions.reversed().first { $0.rect.contains(point) }
+            pressedTap = tapRegions.last { $0.hittable && $0.rect.contains(point) }
             if let tap = pressedTap, tap.feedback != .none, activeDrag == nil {
                 showPressFeedback(tap, at: point)
             }
@@ -2266,12 +2289,6 @@ package final class Runtime {
                 pointerLast = point
                 setNeedsRender()
                 return
-            }
-            if pressedTap != nil, abs(totalDx) + abs(totalDy) > 6 {
-                // Crossing the panel edge cancels the scrim's tap even
-                // when there is no scroll view to claim the gesture.
-                pressedTap = nil
-                releasePressFeedback()
             }
             if !isDragScrolling, let target = sheetTarget, sheetCandidate == target.id {
                 if sheetPull == nil, abs(totalDx) + abs(totalDy) > 6 {
@@ -2393,16 +2410,18 @@ package final class Runtime {
             guard activeSlider == nil, !wasDragScrolling, !wasMapDragging else { return }
 
             // Focus/blur text fields on tap.
-            if let field = textFieldRegions.reversed().first(where: { $0.rect.contains(point) }) {
+            if let field = textFieldRegions.reversed().first(where: { $0.hittable && $0.rect.contains(point) }) {
                 focusTextField(field)
                 return
             }
             if focusedFieldPath != nil {
                 blurTextInput()
             }
-            guard let tap = pressedTap, tap.rect.contains(point) else {
-                return
-            }
+            // A finger may drift inside a button, but crossing onto the
+            // panel must not trigger the scrim underneath it.
+            guard let pressed = pressedTap,
+                  let tap = tapRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
+                  tap.id == pressed.id else { return }
             tap.action()
             // A tap may mutate plain (non-@State) runtime state such as the
             // TabView selection, so always schedule a frame after handling it.
@@ -2610,19 +2629,10 @@ func hostViewEntryJSON(_ spec: HostViewSpec, frame: CGRect) -> String {
 // MARK: - Draw pass
 
 func draw(_ node: RenderNode, pass: RenderPass) {
-    // `.allowsHitTesting(false)`: drawn, but the touch targets made inside
-    // it are dropped.
     if node.hitTestingDisabled {
-        let taps = pass.tapRegions.count, drags = pass.dragRegions.count, sliders = pass.sliderRegions.count
-        let scrolls = pass.scrollRegions.count, fields = pass.textFieldRegions.count
-        let views = pass.hostViews.count
+        let start = pass.regionStart
         _draw(node, pass: pass)
-        pass.scrollRegions.removeSubrange(scrolls...)
-        pass.textFieldRegions.removeSubrange(fields...)
-        for i in views..<pass.hostViews.count { pass.hostViews[i].spec.onChange = nil }
-        pass.tapRegions.removeSubrange(taps...)
-        pass.dragRegions.removeSubrange(drags...)
-        pass.sliderRegions.removeSubrange(sliders...)
+        pass.cover(since: start)
         return
     }
     _draw(node, pass: pass)

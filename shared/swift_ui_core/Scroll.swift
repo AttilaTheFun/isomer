@@ -257,7 +257,7 @@ extension List: _PrimitiveView {
         // rows as they come on screen); the rest go as keyed placeholders.
         let semantic = Renderer.hostRendersNavigation
         // The implicit sidebar style belongs only to the regular split.
-        // Phones and explicit plain lists keep their edge-to-edge rows.
+        // Explicit sidebar style applies at any width. Plain rows stay edge-to-edge.
         let sidebar = !semantic && (scroll.listStyle == "sidebar"
             || ((scroll.listStyle ?? "automatic") == "automatic"
                 && Runtime.shared.splitColumnBuilding == "sidebar" && !Runtime.shared.compactWidth))
@@ -403,6 +403,8 @@ extension List: _PrimitiveView {
                 let inset: CGFloat = sidebar ? 32 : 16
                 let standard = EdgeInsets(top: 11, leading: inset, bottom: 11, trailing: inset)
                 cell.padding = row.node.listRowInsets?.resolvingListDefaults(standard) ?? standard
+                // An explicitly supplied 44 is indistinguishable from the
+                // default, so both use the taller sidebar minimum.
                 cell.minHeight = sidebar && ctx.env.defaultMinListRowHeight == 44 ? 52 : ctx.env.defaultMinListRowHeight
                 if let background = row.node.listRowBackground, row.node.listRowBackgroundNode == nil { cell.background = [filledSelection(background)] }
             }

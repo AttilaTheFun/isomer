@@ -64,6 +64,8 @@ extension _PresentationModifier: _InternalPrimitiveView {
         }
         if isPresented.wrappedValue {
             var contentCtx = ctx.descend("sheet-content")
+            contentCtx.regularSplitDetail = false
+            contentCtx.sidebarToggle = nil
             let binding = isPresented
             // Make `@Environment(\.dismiss)` inside the presented content close it.
             contentCtx.env.dismiss = DismissAction(action: { binding.wrappedValue = false })
