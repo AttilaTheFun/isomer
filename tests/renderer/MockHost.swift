@@ -57,7 +57,10 @@ final class StubHost: HostBridge {
             onTextCenter?(text, Double(rect.midX), Double(rect.midY))
         }
     }
-    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {}
+    var onImage: ((String) -> Void)?
+    func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
+        onImage?(source)
+    }
     func pushClip(_ rect: CGRect, cornerRadius: Double) {}
     func popClip() {}
     func syncHostViews(_ viewsJSON: String) {}

@@ -33,7 +33,7 @@ func expandDrawnChrome(_ node: RenderNode) {
                 )
                 continue
             default:
-                if let view = drawnChromeView(for: spec, parent: node) {
+                if let view = drawnChromeView(for: spec, parent: node, replacing: child) {
                     node.children[index] = drawnSubtree(view, spec: spec, replacing: child)
                     // (Its layout kept from before is not its layout now.)
                     node.layoutMutations &+= 1
@@ -47,7 +47,8 @@ func expandDrawnChrome(_ node: RenderNode) {
 
 /// The drawn implementation of a semantic chrome spec, or nil for specs the
 /// host owns natively (maps via `drawHostView`, app-authored representables).
-private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode) -> (any View)? {
+@MainActor
+private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replacing child: RenderNode) -> (any View)? {
     let value = spec.value
     let onChange = spec.onChange
     switch spec.kind {
@@ -116,16 +117,20 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode) -> (any
             ? spec.options[selected] : (spec.params["title"] ?? "")
         return DrawnPopUpList(
             label: label,
-            accented: false,
             rows: spec.options,
             selectedIndex: selected,
             onSelect: { onChange?(String($0)) }
         )
     case "menu":
+        // The drawn button reuses the label. Expand its own controls and
+        // native image nodes before the button takes the menu's place.
+        expandDrawnChrome(child)
         // Options carry the label at index 0; actions are 1-based.
         return DrawnPopUpList(
             label: spec.params["label"] ?? "Menu",
-            accented: true,
+            menuStyle: spec.params["menuStyle"] ?? "automatic",
+            menuLabel: child.children.first,
+            hideIndicator: spec.params["indicator"] == "hidden",
             rows: Array(spec.options.dropFirst()),
             selectedIndex: nil,
             onSelect: { onChange?(String($0 + 1)) }
