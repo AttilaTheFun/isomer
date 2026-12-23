@@ -245,6 +245,7 @@ public struct DragGesture {
     }
 
     let minimumDistance: CGFloat
+    let usesGlobalSpace: Bool
     // A decoded drag reports cancellation separately from a successful end.
     var onCancelledAction: (() -> Void)?
     var onChangedAction: ((Value) -> Void)?
@@ -256,6 +257,9 @@ public struct DragGesture {
 
     public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace = .local) {
         self.minimumDistance = minimumDistance
+        // Named spaces use window coordinates, as in GeometryProxy.frame(in:).
+        if case .local = coordinateSpace { usesGlobalSpace = false }
+        else { usesGlobalSpace = true }
     }
 
     @MainActor

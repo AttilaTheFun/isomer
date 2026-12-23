@@ -2932,6 +2932,11 @@ struct TapDecorations: ViewModifier, NodeDecorating {
 /// Outside the transforms: the gestures, identity, accessibility, safe
 /// area, popover, scheme and layout priority.
 struct OuterDecorations: ViewModifier, NodeDecorating {
+    // Global translation stays independent of a node moving under the finger.
+    static func guestDrag(space: String?) -> DragGesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: space == "global" ? .global : .local)
+    }
+
     let node: IsoFlat_Node
     let send: (String, String) -> Void
 
@@ -2951,7 +2956,7 @@ struct OuterDecorations: ViewModifier, NodeDecorating {
         // on the node's drag id; the guest's onChanged/onEnded run from them.
         if let drag = node.drag {
             view = AnyView(view.contentShape(Rectangle()).gesture(
-                DragGesture(minimumDistance: 6)
+                Self.guestDrag(space: paramValue("dragSpace"))
                     .onChanged { value in
                         send(drag, "changed:\(value.translation.width),\(value.translation.height)")
                     }
