@@ -44,6 +44,7 @@ struct ScrollRegion {
     let axis: StackAxis
     let contentLength: CGFloat
     let viewportLength: CGFloat
+    let alwaysBounces: Bool
     /// The scroll's `onScrollPhaseChange` handlers.
     var phaseHandlers: [(key: String, handler: @MainActor (ScrollPhase, ScrollGeometry?, CGVector?) -> Void)] = []
 }
@@ -837,6 +838,30 @@ package final class Runtime {
     var pointerLastTime: Double = 0
     var scrollVelocity: [String: CGFloat] = [:]
     var flingLastTime: Double = 0
+
+    // Raw distance beyond the edge, in finger coordinates. Compress only
+    // for display, so retracing a drag consumes exactly the original pull.
+    private struct EdgePull {
+        var distance: CGFloat
+        var velocity: CGFloat = 0
+        var lastTime: Double? // nil while held by the current touch
+
+        // A critically damped return, integrated over the actual frame
+        // interval. A dropped frame must not leave the content hanging.
+        mutating func step(now: Double) -> Bool {
+            guard let lastTime else { return true }
+            let t = CGFloat(max(0, now - lastTime))
+            self.lastTime = now
+            let rate: CGFloat = 16
+            let decay = CGFloat(exp(-Double(rate * t)))
+            let slope = velocity + rate * distance
+            distance = (distance + slope * t) * decay
+            velocity = (velocity - rate * slope * t) * decay
+            return abs(distance) > 0.1 || abs(velocity) > 1
+        }
+    }
+    private var edgePulls: [String: EdgePull] = [:]
+
     /// Scrolls the wheel last moved, by path, and when: idle once it has
     /// been still a while.
     var wheelScrolls: [String: Double] = [:]
@@ -852,7 +877,12 @@ package final class Runtime {
     public func nativeOverscroll(path: String, amount: Double) {
         let v = CGFloat(amount)
         if (overscrollOffsets[path] ?? 0) == v { return }
-        if v == 0 { overscrollOffsets[path] = nil } else { overscrollOffsets[path] = v }
+        if v == 0 {
+            overscrollOffsets[path] = nil
+        } else {
+            edgePulls[path] = nil
+            overscrollOffsets[path] = v
+        }
         setNeedsRender()
     }
 
@@ -1855,8 +1885,33 @@ package final class Runtime {
         let viewportLength = axis == .vertical ? viewport.height : viewport.width
         let maxOffset = max(0, contentLength - viewportLength)
         let offset = min(max(0, scrollOffsets[path] ?? 0), maxOffset)
+        // A resize or a change of content can put a former edge in the
+        // middle. The old spring no longer owns any displacement there.
+        if let pull = edgePulls[path], pull.distance < 0 ? offset < maxOffset : offset > 0 {
+            edgePulls[path] = nil
+            if pull.lastTime != nil { reportScrollPhase(path, .idle) }
+        }
         scrollOffsets[path] = offset
         return offset
+    }
+
+    /// Never add our own rubber band to a native host's edge effect.
+    /// The content moves, but the viewport and logical offset stay put.
+    func edgeDisplacement(path: String, viewport: CGFloat) -> CGFloat {
+        if let native = overscrollOffsets[path] { return native }
+        guard let pull = edgePulls[path], viewport > 0 else { return 0 }
+        let distance = 0.55 * pull.distance
+        return distance / (1 + abs(distance) / viewport)
+    }
+
+    // A down may catch both a nested scroll and its parent. Release
+    // every held edge, even if this touch never crossed the drag slop.
+    private func releaseEdges() {
+        for (path, pull) in edgePulls where pull.lastTime == nil {
+            edgePulls[path]?.lastTime = host?.now() ?? 0
+            reportScrollPhase(path, .decelerating)
+            setNeedsRender()
+        }
     }
 
     /// Advances inertial scrolling by the time elapsed since the last frame,
@@ -1870,44 +1925,76 @@ package final class Runtime {
             }
             if !wheelScrolls.isEmpty { host?.scheduleRender() }
         }
+        for (path, var pull) in edgePulls {
+            guard scrollRegions.contains(where: { $0.path == path }) else {
+                edgePulls[path] = nil
+                continue
+            }
+            guard pull.lastTime != nil else { continue }
+            if pull.step(now: now) {
+                edgePulls[path] = pull
+                host?.scheduleRender()
+            } else {
+                edgePulls[path] = nil
+                reportScrollPhase(path, .idle)
+            }
+        }
         guard !scrollVelocity.isEmpty else {
             flingLastTime = now
             return
         }
         let dt = min(0.05, max(0, now - flingLastTime))
         flingLastTime = now
-        let tau: CGFloat = 0.35 // velocity time constant (~exponential decay)
+        let tau: CGFloat = 0.35 // velocity time constant, in seconds
+        let decay = CGFloat(exp(-dt / Double(tau)))
         for (path, velocity) in scrollVelocity {
             guard let region = scrollRegions.first(where: { $0.path == path }) else {
                 scrollVelocity[path] = nil
                 continue
             }
             let maxOffset = max(0, region.contentLength - region.viewportLength)
-            var offset = (scrollOffsets[path] ?? 0) + velocity * CGFloat(dt)
-            var next = velocity * (1 - min(1, CGFloat(dt) / tau))
-            if offset <= 0 {
-                offset = 0
-                next = 0
-            } else if offset >= maxOffset {
-                offset = maxOffset
-                next = 0
-            }
+            let current = scrollOffsets[path] ?? 0
+            let proposed = current + velocity * tau * (1 - decay)
+            let offset = min(maxOffset, max(0, proposed))
             scrollOffsets[path] = offset
-            scrollVelocity[path] = abs(next) < 12 ? nil : next
-            if scrollVelocity[path] == nil { reportScrollPhase(path, .idle) }
+            let next = velocity * decay
+            if offset != proposed && maxOffset > 0 && overscrollOffsets[path] == nil {
+                // Split the frame at impact. Starting the spring at the
+                // next frame boundary makes 60 and 120 Hz disagree.
+                let impact = velocity - (offset - current) / tau
+                let remaining = dt + Double(tau) * log(Double(impact / velocity))
+                var pull = EdgePull(distance: 0, velocity: -impact, lastTime: now - remaining)
+                scrollVelocity[path] = nil
+                if pull.step(now: now) {
+                    edgePulls[path] = pull
+                    host?.scheduleRender()
+                } else {
+                    reportScrollPhase(path, .idle)
+                }
+            } else if abs(next) < 12 || offset != proposed || maxOffset == 0 {
+                scrollVelocity[path] = nil
+                reportScrollPhase(path, .idle)
+            } else {
+                scrollVelocity[path] = next
+            }
         }
         if !scrollVelocity.isEmpty {
             host?.scheduleRender()
         }
     }
 
-    func applyScroll(path: String, axis: StackAxis, delta: CGFloat) {
+    func applyScroll(path: String, delta: CGFloat, dragging: Bool) {
         guard delta != 0 else { return }
         guard let region = scrollRegions.first(where: { $0.path == path }) else { return }
         let maxOffset = max(0, region.contentLength - region.viewportLength)
         let current = scrollOffsets[path] ?? 0
-        let updated = min(max(0, current + delta), maxOffset)
-        if updated != current {
+        let previous = edgePulls.removeValue(forKey: path)
+        let proposed = current + delta - (dragging ? previous?.distance ?? 0 : 0)
+        let updated = min(max(0, proposed), maxOffset)
+        if dragging && (maxOffset > 0 || region.alwaysBounces) && updated != proposed && overscrollOffsets[path] == nil {
+            edgePulls[path] = EdgePull(distance: updated - proposed)
+        }
+        if updated != current || previous != nil || edgePulls[path] != nil {
             scrollOffsets[path] = updated
             setNeedsRender()
         }
@@ -1933,14 +2020,14 @@ package final class Runtime {
         }
     }
 
-    func scrollRegion(at point: CGPoint, axis preferred: StackAxis?) -> ScrollRegion? {
+    func scrollRegion(at point: CGPoint, axis preferred: StackAxis?, dragging: Bool = false) -> ScrollRegion? {
         // Children register before their ancestors (a scroll node appends
         // itself after drawing its content), so plain order = innermost first.
         for region in scrollRegions where region.hitRect.contains(point) {
             if let preferred, region.axis != preferred {
                 continue
             }
-            if region.contentLength > region.viewportLength {
+            if region.contentLength > region.viewportLength || (dragging && region.alwaysBounces) {
                 return region
             }
         }
@@ -1961,10 +2048,11 @@ package final class Runtime {
         }
         let vertical = abs(deltaY) >= abs(deltaX)
         if let region = scrollRegion(at: point, axis: vertical ? .vertical : .horizontal) {
+            scrollVelocity[region.path] = nil
             applyScroll(
                 path: region.path,
-                axis: region.axis,
-                delta: region.axis == .vertical ? deltaY : deltaX
+                delta: region.axis == .vertical ? deltaY : deltaX,
+                dragging: false
             )
             if !region.phaseHandlers.isEmpty {
                 wheelScrolls[region.path] = host?.now() ?? 0
@@ -1989,8 +2077,12 @@ package final class Runtime {
             pressedTap = nil
             // Touching a pane stops its scroll and any enclosing scrolls,
             // without cutting short an independent pane's deceleration.
-            if !scrollVelocity.isEmpty {
+            if !scrollVelocity.isEmpty || !edgePulls.isEmpty {
                 for region in scrollRegions where region.hitRect.contains(point) {
+                    if let pull = edgePulls[region.path] {
+                        edgePulls[region.path] = EdgePull(distance: pull.distance)
+                        reportScrollPhase(region.path, .interacting)
+                    }
                     if scrollVelocity.removeValue(forKey: region.path) != nil {
                         reportScrollPhase(region.path, .idle)
                     }
@@ -2086,11 +2178,15 @@ package final class Runtime {
                 let vertical = abs(totalDy) >= abs(totalDx)
                 if let region = scrollRegion(
                     at: pointerStart,
-                    axis: vertical ? .vertical : .horizontal
+                    axis: vertical ? .vertical : .horizontal, dragging: true
                 ) {
+                    // Preserve the distance travelled inside tap slop,
+                    // independent of how many move events we received.
+                    pointerLast = pointerStart
                     isDragScrolling = true
                     dragScrollPath = region.path
                     dragScrollAxis = region.axis
+                    wheelScrolls[region.path] = nil
                     pressedTap = nil
                     releasePressFeedback()
                     reportScrollPhase(region.path, .interacting)
@@ -2100,13 +2196,16 @@ package final class Runtime {
                 let delta = dragScrollAxis == .vertical
                     ? pointerLast.y - point.y
                     : pointerLast.x - point.x
-                applyScroll(path: path, axis: dragScrollAxis, delta: delta)
+                applyScroll(path: path, delta: delta, dragging: true)
                 // Track a smoothed velocity (points/sec) for the release fling.
                 let now = host?.now() ?? 0
                 let dt = now - pointerLastTime
                 if dt > 0.0001 {
                     let instantaneous = delta / CGFloat(dt)
-                    dragVelocity = dragVelocity * 0.6 + instantaneous * 0.4
+                    // The former 60% weight at 60 Hz, scaled by elapsed
+                    // time so a 120 Hz stream doesn't fling further.
+                    let retained = CGFloat(pow(0.6, dt * 60))
+                    dragVelocity = dragVelocity * retained + instantaneous * (1 - retained)
                     pointerLastTime = now
                 }
             }
@@ -2116,6 +2215,7 @@ package final class Runtime {
             guard pointerIsDown else { return }
             defer {
                 pointerIsDown = false
+                releaseEdges()
                 isDragScrolling = false
                 dragScrollPath = nil
                 mapDragID = nil
@@ -2128,7 +2228,7 @@ package final class Runtime {
             if kind == 3 {
                 activeDrag?.gesture.onCancelledAction?()
                 activeDrag?.finished?()
-                if let path = dragScrollPath { reportScrollPhase(path, .idle) }
+                if let path = dragScrollPath, edgePulls[path] == nil { reportScrollPhase(path, .idle) }
                 return
             }
             if let drag = activeDrag {
@@ -2144,6 +2244,7 @@ package final class Runtime {
             // A stationary finger produces no move events. Discard a stale
             // sample after the same 100 ms window as DragGesture.
             let now = host?.now() ?? 0
+            if let path = dragScrollPath, edgePulls[path] != nil { return } // released in defer
             if isDragScrolling, let path = dragScrollPath, abs(dragVelocity) > 60, now - pointerLastTime <= 0.1 {
                 if scrollVelocity.isEmpty { flingLastTime = now }
                 scrollVelocity[path] = dragVelocity
@@ -2706,6 +2807,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             axis: axis,
             contentLength: contentLength,
             viewportLength: viewportLength,
+            alwaysBounces: node.scrollBounce == "always:vh"
+                || node.scrollBounce == (axis == .vertical ? "always:v" : "always:h"),
             phaseHandlers: node.scrollPhaseHandlers
         )) }
 

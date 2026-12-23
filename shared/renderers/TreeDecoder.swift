@@ -159,6 +159,7 @@ package final class FlatTreeDecoder {
             for pair in n.params {
                 switch pair.key {
                 case "scrollID": out.identityPath = pair.value
+                case "bounce": out.scrollBounce = pair.value
                 case "scrollDisabled": out.scrollDisabled = pair.value == "1"
                 case "indicators": out.showsIndicators = pair.value != "hidden"
                 default: break

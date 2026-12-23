@@ -1056,6 +1056,154 @@ func checkDragReset(_ mock: MockRenderer) {
     }
 }
 
+/// Exercise the placed text, not just the scroll model. The logical offset
+/// stays in bounds while a finger or a returning spring displaces the content.
+@MainActor
+func checkScrollEdges(_ mock: MockRenderer) {
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    for horizontal in [false, true] {
+        stubHostNow = 1
+        Runtime.shared.installRootView {
+            ScrollView(horizontal ? .horizontal : .vertical) {
+                if horizontal {
+                    HStack(spacing: 0) {
+                        Text("First").frame(width: 120)
+                        Color.clear.frame(width: 240)
+                        Text("Last").frame(width: 120)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        Text("First").frame(height: 120)
+                        Color.clear.frame(height: 240)
+                        Text("Last").frame(height: 120)
+                    }
+                }
+            }
+        }
+        Runtime.shared.start(host: StubHost(), width: 240, height: 240)
+        let decoder = FlatTreeDecoder { _, _ in }
+        let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+        let drawn = Runtime()
+        let host = StubHost()
+        var centers: [String: Double] = [:]
+        host.onTextCenter = { text, x, y in centers[text] = horizontal ? x : y }
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: host, width: 240, height: 240)
+            @MainActor func frame(_ elapsed: Double = 0) {
+                stubHostNow += elapsed
+                centers.removeAll()
+                drawn.drawTree(root: decoder.prepareForDrawing(tree))
+            }
+            @MainActor func pointer(_ kind: Int, _ value: Double) {
+                drawn.pointerEvent(kind: kind, x: horizontal ? value : 80, y: horizontal ? 80 : value)
+            }
+            frame()
+            expect(near(centers["First"], 60), "starts at leading edge: \(centers)")
+            pointer(0, 60)
+            stubHostNow += 0.04
+            pointer(2, 140)
+            frame()
+            let pulled = centers["First"] ?? 0
+            expect(pulled > 60 && pulled < 140, "resisted leading pull (horizontal: \(horizontal)): \(centers)")
+            pointer(2, 100)
+            frame()
+            let halfway = centers["First"] ?? 0
+            expect(halfway > 60 && halfway < pulled, "reversal unwinds resistance before scrolling")
+            pointer(2, 40)
+            frame()
+            expect(near(centers["First"], 40), "crossing the edge preserves the leftover drag")
+            pointer(2, 140)
+            frame()
+            expect(near(centers["First"], pulled), "same pull at any event cadence")
+            pointer(3, 140)
+            frame(0.04)
+            let returning = centers["First"] ?? 0
+            expect(returning > 60 && returning < pulled, "cancel starts a spring back")
+            pointer(0, 100)
+            frame(0.25)
+            expect(near(centers["First"], returning), "a stationary touch holds the return at its visible position")
+            pointer(1, 100)
+            frame(0.8)
+            expect(near(centers["First"], 60), "lifting without a move lets the spring settle")
+
+            @MainActor func fling(hz: Int) -> Double {
+                drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? 220 : 0, deltaY: horizontal ? 0 : 220)
+                frame()
+                expect(near(centers["Last"], 200), "wheel scrolls normally: \(centers)")
+                pointer(0, 200)
+                let interval = 1 / Double(hz)
+                for i in 1...(hz / 30) {
+                    stubHostNow += interval
+                    pointer(2, 200 - 450 * interval * Double(i))
+                }
+                pointer(1, 185)
+                for _ in 0..<(hz / 20) { frame(interval) }
+                let end = centers["Last"] ?? 180
+                expect(end < 180 && end > 120, "fling carries momentum through the edge at \(hz) Hz: \(centers)")
+                return end
+            }
+            let end60 = fling(hz: 60)
+            frame(0.8)
+            expect(near(centers["Last"], 180), "the last item returns fully into view")
+            drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? -240 : 0, deltaY: horizontal ? 0 : -240)
+            let end120 = fling(hz: 120)
+            expect(near(end60, end120), "same displacement at 60 and 120 Hz: \(end60) vs \(end120)")
+            drawn.resize(width: horizontal ? 210 : 240, height: horizontal ? 240 : 210)
+            frame()
+            expect(near(centers["Last"], 180), "a former edge in the interior loses its spring")
+            drawn.resize(width: 240, height: 240)
+            frame()
+            drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? 60 : 0, deltaY: horizontal ? 0 : 60)
+            frame()
+            expect(near(centers["Last"], 180), "wheel events don't add touch elasticity")
+        }
+    }
+}
+
+/// A short vertical view must not steal its parent's drags unless explicitly
+/// told to bounce on the vertical axis. The host needs the modifier too.
+@MainActor
+func checkBouncePolicy(_ mock: MockRenderer) {
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    for mode in 0...3 {
+        Runtime.shared.installRootView {
+            ScrollView {
+                Text("Short").frame(height: 60)
+            }
+            .scrollBounceBehavior(mode == 0 ? .basedOnSize : .always,
+                                  axes: mode == 1 ? .horizontal : .vertical)
+            .scrollDisabled(mode == 3)
+        }
+        Runtime.shared.start(host: StubHost(), width: 240, height: 240)
+        let root = mock.lastTree!
+        let decoder = FlatTreeDecoder { _, _ in }
+        for tree in [root, decoder.decode(bytes: FlatTreeEncoder().encode(root: root))] {
+            let runtime = Runtime()
+            let host = StubHost()
+            var y = 0.0
+            host.onTextCenter = { _, _, center in y = center }
+            Runtime.run(in: runtime) {
+                Renderer.bind(MockRenderer())
+                runtime.start(host: host, width: 240, height: 240)
+                @MainActor func draw() { runtime.drawTree(root: decoder.prepareForDrawing(tree)) }
+                draw()
+                let rest = y
+                runtime.pointerEvent(kind: 0, x: 60, y: 30)
+                runtime.pointerEvent(kind: 2, x: 60, y: 90)
+                draw()
+                expect(mode == 2 ? y > rest : near(y, rest), "short scroll bounce policy \(mode): \(rest) -> \(y)")
+                runtime.pointerEvent(kind: 1, x: 60, y: 90)
+                stubHostNow += 1
+                draw()
+                expect(near(y, rest), "a released short scroll settles")
+            }
+        }
+    }
+}
+
 /// A touch arrests inertia in its own pane. A pause or cancellation ends
 /// the gesture without reviving the previous motion or activating the row.
 @MainActor
@@ -1365,6 +1513,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedScrollPanes(mock)
     checkDecodedNestedScroll(mock)
     checkScrollRelease(mock)
+    checkScrollEdges(mock)
+    checkBouncePolicy(mock)
     checkDragReset(mock)
     checkMagnifyReset(mock)
     checkDecodedLayers(mock)

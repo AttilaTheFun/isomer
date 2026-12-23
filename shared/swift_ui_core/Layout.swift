@@ -543,12 +543,12 @@ private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: Layout
             content: contentSize,
             viewport: frame.size
         )
-        // Edge overscroll rubber-band (driven by the host's native EdgeEffect):
-        // shifts the content past the clamped scroll edge and springs back.
-        let over = Runtime.shared.overscrollOffsets[node.identityPath ?? ""] ?? 0
+        let over = Runtime.shared.edgeDisplacement(
+            path: node.identityPath ?? "", viewport: axis == .vertical ? frame.height : frame.width
+        )
         let origin = axis == .vertical
             ? CGPoint(x: frame.minX, y: frame.minY - offset + over)
-            : CGPoint(x: frame.minX - offset, y: frame.minY)
+            : CGPoint(x: frame.minX - offset + over, y: frame.minY)
         place(content, in: CGRect(
             origin: origin,
             size: CGSize(
