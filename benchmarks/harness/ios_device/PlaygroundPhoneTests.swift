@@ -331,6 +331,12 @@ extension PlaygroundPhoneTests {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchEnvironment = ["ISO_STORYBOOK_RENDERER": "metal"]
+        // Keep the normal captures clear. Enable both flags only for a
+        // separate diagnostics pass with the very same gestures.
+        if ProcessInfo.processInfo.environment["ISO_TEST_STORYBOOK_HUD"] == "1" {
+            app.launchEnvironment["MTL_HUD_ENABLED"] = "1"
+            app.launchEnvironment["MTL_HUD_LOG_ENABLED"] = "1"
+        }
         if let story { app.launchEnvironment["ISO_STORYBOOK_STORY"] = story }
         app.launch()
         front(app)
@@ -380,4 +386,5 @@ extension PlaygroundPhoneTests {
     func testStorybookMetalLaunch() throws { try storybook() }
     func testStorybookMetalMaterials() throws { try storybook("shapes.materials") }
     func testStorybookMetalEffects() throws { try storybook("shapes.effects") }
+    func testStorybookMetalControl() throws { try storybook("state.observable") }
 }
