@@ -199,11 +199,13 @@ func checkDrawnInput(_ mock: MockRenderer) {
 
 nonisolated(unsafe) var composerText = ""
 nonisolated(unsafe) var composerSelection: Any?
+/// What the app does as an edit is set (a completion).
+nonisolated(unsafe) var composerEdited: (() -> Void)?
 
 @available(macOS 15.0, *)
 struct SelectionScreen: View {
     var body: some View {
-        TextField("Message", text: Binding(get: { composerText }, set: { composerText = $0 }),
+        TextField("Message", text: Binding(get: { composerText }, set: { composerText = $0; composerEdited?() }),
                   selection: Binding(get: { composerSelection as? TextSelection }, set: { composerSelection = $0 }))
     }
 }
@@ -212,6 +214,7 @@ struct SelectionScreen: View {
 @available(macOS 15.0, *)
 func selectionOffsets() -> String {
     guard let selection = composerSelection as? TextSelection, case .selection(let range) = selection.indices else { return "none" }
+    guard range.upperBound <= composerText.endIndex else { return "past the end" }
     return "\(range.lowerBound.utf16Offset(in: composerText)),\(range.upperBound.utf16Offset(in: composerText))"
 }
 
@@ -260,6 +263,48 @@ func checkTextFieldSelection(_ mock: MockRenderer) {
     composerSelection = TextSelection(insertionPoint: composerText.endIndex)
     frame()
     expect(field().flatMap { param($0, "sel") } == "6,6,2", "the same selection asked for again is a new request")
+
+    // An input method's edit that keeps the caret's offset: the host has
+    // nothing new to report, and the old text's index is inside a character
+    // of the new one.
+    func edit(_ value: String) {
+        guard let id = field()?.edit else { return }
+        Runtime.shared.hostViewEvent(id: id, value: value)
+        frame()
+    }
+    edit("にほn")
+    report("3,3")
+    edit("にほん")
+    expect(selectionOffsets() == "3,3", "an edit that keeps the offset keeps the caret (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "6,6,2", "and is not a request for the host to move it")
+    edit("日本")
+    expect(selectionOffsets() == "2,2", "a shorter text holds the caret at its end (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "6,6,2", "which is no request either")
+    report("1,2")
+    edit("é本")
+    expect(selectionOffsets() == "1,2", "both ends of a selection stay where the host has them (\(selectionOffsets()))")
+
+    // The insertion point the app asked for, shown without a report.
+    composerSelection = TextSelection(insertionPoint: composerText.startIndex)
+    frame()
+    expect(field().flatMap { param($0, "sel") } == "0,0,3", "the app asks for the start")
+    composerSelection = TextSelection(insertionPoint: composerText.index(after: composerText.startIndex))
+    frame()
+    expect(field().flatMap { param($0, "sel") } == "1,1,4", "then for after the first character")
+    edit("e本")
+    expect(selectionOffsets() == "1,1", "an edit after a request keeps the place asked for (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "1,1,4", "and asks for nothing new")
+
+    // A completion the app makes while the edit is being set wins.
+    report("1,1")
+    composerEdited = {
+        composerText = "/goal "
+        composerSelection = TextSelection(insertionPoint: composerText.endIndex)
+    }
+    edit("/g")
+    composerEdited = nil
+    expect(selectionOffsets() == "6,6", "a selection set during the edit stays (\(selectionOffsets()))")
+    expect(field().flatMap { param($0, "sel") } == "6,6,5", "and is a request")
 
     // A host that reports nothing: the binding follows the end as it types.
     Runtime.shared.fieldSelections = [:]
@@ -830,6 +875,33 @@ func checkDecodedSymbol(_ mock: MockRenderer) {
            "a decoded project label preserves its standalone symbol")
 }
 
+/// A mixed listing stays one text. The wire counts Characters and the
+/// rasterizer indexes UTF-16, including an unstyled span between tokens.
+@MainActor
+func checkDecodedTextColors(_ mock: MockRenderer) {
+    let red = Color(red: 1, green: 0, blue: 0)
+    let blue = Color(red: 0, green: 0, blue: 1)
+    Runtime.shared.installRootView {
+        Text("let").foregroundColor(red) + Text(" 🐦 ") + Text("42").foregroundColor(blue)
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    let decoder = FlatTreeDecoder { _, _ in }
+    let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    let drawn = Runtime()
+    let host = StubHost()
+    var spans: [HostTextColor] = []
+    host.onTextColors = { text, runs in
+        if text == "let 🐦 42" { spans = runs }
+    }
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 400, height: 240)
+        drawn.drawTree(root: decoder.prepareForDrawing(tree))
+    }
+    expect(spans.map(\.range) == [0..<3, 7..<9] && spans.first?.color.red == 1 && spans.last?.color.blue == 1,
+           "a listing retains token colours around an uncoloured emoji: \(spans)")
+}
+
 /// The draft scroller measures both the draft and a hidden line of text
 /// with background readers. Untold, the feature uses the window height.
 @MainActor
@@ -1052,6 +1124,181 @@ func checkDragReset(_ mock: MockRenderer) {
             send(end, 100)
             expect(findTextInTree(mock.lastTree!, "Idle"), "drag resets gesture state on \(end) (decoded: \(decoded))")
             expect(ends == (end == 3 ? 0 : 1), "only a completed drag calls onEnded (decoded: \(decoded))")
+        }
+    }
+}
+
+/// Exercise the placed text, not just the scroll model. The logical offset
+/// stays in bounds while a finger or a returning spring displaces the content.
+@MainActor
+func checkScrollEdges(_ mock: MockRenderer) {
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    for horizontal in [false, true] {
+        stubHostNow = 1
+        Runtime.shared.installRootView {
+            ScrollView(horizontal ? .horizontal : .vertical) {
+                if horizontal {
+                    HStack(spacing: 0) {
+                        Text("First").frame(width: 120)
+                        Color.clear.frame(width: 240)
+                        Text("Last").frame(width: 120)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        Text("First").frame(height: 120)
+                        Color.clear.frame(height: 240)
+                        Text("Last").frame(height: 120)
+                    }
+                }
+            }
+            .onScrollPhaseChange { _, _, _ in }
+        }
+        Runtime.shared.start(host: StubHost(), width: 240, height: 240)
+        var idle: [[Double]] = []
+        let decoder = FlatTreeDecoder { _, value in
+            let parts = value.split(separator: ";")
+            if parts.count > 1, parts[0] == "idle" {
+                idle.append(parts[1].split(separator: ",").compactMap { Double($0) })
+            }
+        }
+        let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+        let drawn = Runtime()
+        let host = StubHost()
+        var centers: [String: Double] = [:]
+        host.onTextCenter = { text, x, y in centers[text] = horizontal ? x : y }
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: host, width: 240, height: 240)
+            @MainActor func frame(_ elapsed: Double = 0) {
+                stubHostNow += elapsed
+                centers.removeAll()
+                drawn.drawTree(root: decoder.prepareForDrawing(tree))
+            }
+            @MainActor func pointer(_ kind: Int, _ value: Double) {
+                drawn.pointerEvent(kind: kind, x: horizontal ? value : 80, y: horizontal ? 80 : value)
+            }
+            frame()
+            expect(near(centers["First"], 60), "starts at leading edge: \(centers)")
+            pointer(0, 60)
+            stubHostNow += 0.04
+            pointer(2, 140)
+            frame()
+            let pulled = centers["First"] ?? 0
+            expect(pulled > 60 && pulled < 140, "resisted leading pull (horizontal: \(horizontal)): \(centers)")
+            pointer(2, 100)
+            frame()
+            let halfway = centers["First"] ?? 0
+            expect(halfway > 60 && halfway < pulled, "reversal unwinds resistance before scrolling")
+            pointer(2, 40)
+            frame()
+            expect(near(centers["First"], 40), "crossing the edge preserves the leftover drag")
+            pointer(2, 140)
+            frame()
+            expect(near(centers["First"], pulled), "same pull at any event cadence")
+            pointer(3, 140)
+            frame(0.04)
+            let returning = centers["First"] ?? 0
+            expect(returning > 60 && returning < pulled, "cancel starts a spring back")
+            pointer(0, 100)
+            frame(0.25)
+            expect(near(centers["First"], returning), "a stationary touch holds the return at its visible position")
+            pointer(1, 100)
+            frame(0.8)
+            expect(near(centers["First"], 60), "lifting without a move lets the spring settle")
+
+            @MainActor func fling(hz: Int) -> Double {
+                drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? 220 : 0, deltaY: horizontal ? 0 : 220)
+                frame()
+                expect(near(centers["Last"], 200), "wheel scrolls normally: \(centers)")
+                pointer(0, 200)
+                let interval = 1 / Double(hz)
+                for i in 1...(hz / 30) {
+                    stubHostNow += interval
+                    pointer(2, 200 - 450 * interval * Double(i))
+                }
+                pointer(1, 185)
+                for _ in 0..<(hz / 20) { frame(interval) }
+                let end = centers["Last"] ?? 180
+                expect(end < 180 && end > 120, "fling carries momentum through the edge at \(hz) Hz: \(centers)")
+                return end
+            }
+            let end60 = fling(hz: 60)
+            frame(0.8)
+            expect(near(centers["Last"], 180), "the last item returns fully into view")
+            drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? -240 : 0, deltaY: horizontal ? 0 : -240)
+            let end120 = fling(hz: 120)
+            expect(near(end60, end120), "same displacement at 60 and 120 Hz: \(end60) vs \(end120)")
+            let axis = horizontal ? 0 : 1
+            idle.removeAll()
+            let fractional = 240.0 - 0.000_000_1
+            drawn.resize(width: horizontal ? fractional : 240, height: horizontal ? 240 : fractional)
+            frame()
+            expect(near(centers["Last"], end120) && idle.isEmpty,
+                   "fractional edge rounding preserves the spring on either axis")
+            drawn.resize(width: horizontal ? 210 : 240, height: horizontal ? 240 : 210)
+            frame()
+            expect(near(centers["Last"], 180), "a former edge in the interior loses its spring")
+            expect(idle.count == 1 && idle[0].count == 10 && idle[0][axis] == 240 && idle[0][axis + 4] == 210,
+                   "idle uses this frame's smaller viewport: \(idle)")
+            drawn.resize(width: 240, height: 240)
+            frame()
+            drawn.wheelEvent(x: 80, y: 80, deltaX: horizontal ? 60 : 0, deltaY: horizontal ? 0 : 60)
+            frame()
+            expect(near(centers["Last"], 180), "wheel events don't add touch elasticity")
+
+            pointer(0, 160)
+            pointer(2, 90)
+            pointer(1, 90)
+            idle.removeAll()
+            drawn.resize(width: horizontal ? 300 : 240, height: horizontal ? 240 : 300)
+            frame()
+            expect(idle.count == 1 && idle[0].count == 10 && idle[0][axis] == 180 && idle[0][axis + 4] == 300,
+                   "resize reports idle immediately with the clamped offset and new viewport: \(idle)")
+            frame(0.8)
+            expect(idle.count == 1, "the cancelled spring does not report idle twice")
+        }
+    }
+}
+
+/// A short vertical view must not steal its parent's drags unless explicitly
+/// told to bounce on the vertical axis. The host needs the modifier too.
+@MainActor
+func checkBouncePolicy(_ mock: MockRenderer) {
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    for mode in 0...3 {
+        Runtime.shared.installRootView {
+            ScrollView {
+                Text("Short").frame(height: 60)
+            }
+            .scrollBounceBehavior(mode == 0 ? .basedOnSize : .always,
+                                  axes: mode == 1 ? .horizontal : .vertical)
+            .scrollDisabled(mode == 3)
+        }
+        Runtime.shared.start(host: StubHost(), width: 240, height: 240)
+        let root = mock.lastTree!
+        let decoder = FlatTreeDecoder { _, _ in }
+        for tree in [root, decoder.decode(bytes: FlatTreeEncoder().encode(root: root))] {
+            let runtime = Runtime()
+            let host = StubHost()
+            var y = 0.0
+            host.onTextCenter = { _, _, center in y = center }
+            Runtime.run(in: runtime) {
+                Renderer.bind(MockRenderer())
+                runtime.start(host: host, width: 240, height: 240)
+                @MainActor func draw() { runtime.drawTree(root: decoder.prepareForDrawing(tree)) }
+                draw()
+                let rest = y
+                runtime.pointerEvent(kind: 0, x: 60, y: 30)
+                runtime.pointerEvent(kind: 2, x: 60, y: 90)
+                draw()
+                expect(mode == 2 ? y > rest : near(y, rest), "short scroll bounce policy \(mode): \(rest) -> \(y)")
+                runtime.pointerEvent(kind: 1, x: 60, y: 90)
+                stubHostNow += 1
+                draw()
+                expect(near(y, rest), "a released short scroll settles")
+            }
         }
     }
 }
@@ -1360,11 +1607,14 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedPatchLayout(mock)
     checkDecodedSpacerAxis(mock)
     checkDecodedSymbol(mock)
+    checkDecodedTextColors(mock)
     checkDecodedLayerGeometry(mock)
     checkDecodedFrameLimits(mock)
     checkDecodedScrollPanes(mock)
     checkDecodedNestedScroll(mock)
     checkScrollRelease(mock)
+    checkScrollEdges(mock)
+    checkBouncePolicy(mock)
     checkDragReset(mock)
     checkMagnifyReset(mock)
     checkDecodedLayers(mock)

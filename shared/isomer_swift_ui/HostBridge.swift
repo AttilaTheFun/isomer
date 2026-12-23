@@ -27,6 +27,18 @@ public struct HostColor: Hashable, Sendable {
     }
 }
 
+/// A foreground colour within a single laid-out string. Offsets count
+/// UTF-16 code units, as in NSAttributedString and JavaScript strings.
+public struct HostTextColor: Hashable, Sendable {
+    public let range: Range<Int>
+    public let color: HostColor
+
+    public init(range: Range<Int>, color: HostColor) {
+        self.range = range
+        self.color = color
+    }
+}
+
 /// An image's state, as a host reports it: loading, failed, or ready at a
 /// size in points.
 public enum ImageStatus: Sendable {
@@ -63,6 +75,8 @@ public protocol HostBridge {
     )
     /// Draw with the measured face. The default ignores both family and design.
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor)
+    /// Colour ranges share the text’s line breaks. Hosts without styled drawing use the base colour.
+    func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor])
     /// Draw an image into `dest` (its aspect-fit/fill rect, which may overflow
     /// `clip`), clipped to the rounded rect `clip` / `cornerRadius`.
     func drawImage(
@@ -218,6 +232,9 @@ extension HostBridge {
     public func drawShadow(
         _ rect: CGRect, cornerRadius: Double, color: HostColor, radius: Double, x: Double, y: Double
     ) {}
+    public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
+        drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color)
+    }
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
         drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color)
     }

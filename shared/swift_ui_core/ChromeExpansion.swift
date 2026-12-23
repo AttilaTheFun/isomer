@@ -76,6 +76,8 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode) -> (any
             scrollPath: scroll.map { $0.identityPath ?? "" },
             leadingSymbols: symbols("leading"),
             trailingSymbols: symbols("trailing"),
+            sidebar: spec.params["sidebar"] == "1",
+            splitDetail: spec.params["splitDetail"] == "1",
             showsBack: spec.params["back"] == "1",
             leading: leading,
             trailing: trailing,
