@@ -1159,6 +1159,11 @@ func checkScrollEdges(_ mock: MockRenderer) {
             expect(near(end60, end120), "same displacement at 60 and 120 Hz: \(end60) vs \(end120)")
             let axis = horizontal ? 0 : 1
             idle.removeAll()
+            let fractional = 240.0 - 0.000_000_1
+            drawn.resize(width: horizontal ? fractional : 240, height: horizontal ? 240 : fractional)
+            frame()
+            expect(near(centers["Last"], end120) && idle.isEmpty,
+                   "fractional edge rounding preserves the spring on either axis")
             drawn.resize(width: horizontal ? 210 : 240, height: horizontal ? 240 : 210)
             frame()
             expect(near(centers["Last"], 180), "a former edge in the interior loses its spring")
