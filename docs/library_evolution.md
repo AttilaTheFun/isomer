@@ -190,7 +190,7 @@ resilient (`@unknown default` wanted).
 
 On a Shireworks Android emulator (API 35, 1080×2400, 4 vCPUs), each APK
 installed in turn, the order alternating each round, the same steps every
-run (a shell script on the device, driven over `sw machine adb`):
+run (a shell script on the device, driven over `nimbus machine adb`):
 
 - **the story walk**: 41 stories opened in turn through `iso://story/<id>`
   (no network content, nothing animating forever), 1.5 s each;

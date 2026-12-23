@@ -1699,8 +1699,10 @@ package final class FlatTreeEncoder {
 
         // A shape/gradient background collapses onto the node as a fill.
         var bgRadius: Double? = nil
+        var collapsedEdges: Edge.Set?
         if let background = node.background.first, !Self.isCustomShape(background) {
             func backgroundRadius(_ shapeKind: ShapeKind) -> Double? {
+                collapsedEdges = background.ignoresSafeArea ? background.ignoredContainerEdges : background.fillEdges
                 guard node.cornerRadius == 0 else { return nil }
                 switch shapeKind {
                 case .roundedRectangle(let radius): return Double(radius)
@@ -1821,6 +1823,14 @@ package final class FlatTreeEncoder {
             // `.glassEffect(in:)` don't clip what is in front (a glass's
             // rim and shadow lie on its edge).
             out.params = (out.params ?? []) + [("radiusOf", "bg")]
+        }
+        // Resolve the default against the radius the decoder actually sees.
+        // Older guests omit the mask on both plain fills and rounded cards.
+        if let edges = collapsedEdges {
+            let implied: Edge.Set = (out.radius ?? 0) > 0 ? [] : .all
+            if edges != implied {
+                out.params = (out.params ?? []) + [("bgEdges", String(edges.rawValue))]
+            }
         }
         if node.opacity != 1 { out.opacity = node.opacity }
         // Visual transforms: the animator has already interpolated these
@@ -1988,6 +1998,9 @@ package final class FlatTreeEncoder {
         }
         if node.ignoresSafeArea {
             out.params = (out.params ?? []) + [("safeArea", "ignore")]
+            if node.ignoredContainerEdges != .all {
+                out.params = (out.params ?? []) + [("safeEdges", String(node.ignoredContainerEdges.rawValue))]
+            }
         }
         var a11y: [(String, String)] = []
         if let target = node.scrollTarget { a11y.append(("vid", target)) }

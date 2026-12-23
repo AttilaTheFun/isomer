@@ -303,12 +303,13 @@ extension View {
     }
 
     /// A background of `style` (`.background(.red)`, `.background(.thinMaterial)`).
-    /// Edges are not tracked: the background fills the view's box.
+    /// A style touching a safe edge extends under that system bar by default.
     nonisolated public func background<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
         _ModifiedView(child: self, descend: "bg", pure: true) { inner, ctx in
             let box = RenderNode.box(child: inner)
             var sub = ctx.descend("bg-content")
             box.background = buildChildren(of: _styleView(style), ctx: &sub)
+            for layer in box.background { layer.fillEdges = edges }
             return box
         }
     }
@@ -566,12 +567,13 @@ extension View {
     }
 
     /// `.ignoresSafeArea()`: lets this view extend under the host's safe
-    /// areas (status bar, home indicator, a navigation bar). The regions and
-    /// edges are accepted for source compatibility; hosts extend all edges.
+    /// areas. Drawn hosts extend the requested container edges. The keyboard
+    /// region alone never extends a view under the status bar or home indicator.
     nonisolated public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View {
         _ModifiedView(child: self, descend: "safearea", pure: true) { inner, ctx in
             let box = RenderNode.box(child: inner)
             box.ignoresSafeArea = true
+            box.ignoredContainerEdges = regions.contains(.container) ? edges : []
             box.expandsWidth = true
             box.expandsHeight = true
             return box

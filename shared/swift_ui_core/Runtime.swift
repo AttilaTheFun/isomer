@@ -114,6 +114,31 @@ struct TextFieldRegion {
     let submit: (() -> Void)?
 }
 
+struct SurfaceMargins {
+    // Extend only edges touching the safe boundary. Nested scrollers
+    // and floating panels must keep their own clips.
+    let safe: CGRect
+    let screen: CGRect
+
+    // The scrolling axis has no fixed safe edge. Keep the cross-axis
+    // margins, including for a nested scroll in the same direction.
+    func scrolling(_ axis: StackAxis) -> SurfaceMargins {
+        let bounds = axis == .vertical
+            ? CGRect(x: screen.minX, y: safe.minY, width: screen.width, height: safe.height)
+            : CGRect(x: safe.minX, y: screen.minY, width: safe.width, height: screen.height)
+        return SurfaceMargins(safe: safe, screen: bounds)
+    }
+
+    func extended(_ rect: CGRect, edges: Edge.Set) -> CGRect {
+        guard !edges.isEmpty else { return rect }
+        let left = edges.contains(.leading) && abs(rect.minX - safe.minX) < 0.01 ? screen.minX : rect.minX
+        let top = edges.contains(.top) && abs(rect.minY - safe.minY) < 0.01 ? screen.minY : rect.minY
+        let right = edges.contains(.trailing) && abs(rect.maxX - safe.maxX) < 0.01 ? screen.maxX : rect.maxX
+        let bottom = edges.contains(.bottom) && abs(rect.maxY - safe.maxY) < 0.01 ? screen.maxY : rect.maxY
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+}
+
 /// Mutable per-frame output of the draw pass.
 final class RenderPass {
     /// The host drawn to: the platform's, or it through a `_FadingHost`
@@ -207,6 +232,11 @@ final class RenderPass {
     /// Effective clip rects (already intersected) for the current draw position,
     /// so tap regions can be clipped to their scroll container (correct
     /// hit-testing + press feedback that doesn't bleed past the viewport).
+    var margins: SurfaceMargins?
+    func extended(_ rect: CGRect, edges: Edge.Set) -> CGRect {
+        margins?.extended(rect, edges: edges) ?? rect
+    }
+
     var clipStack: [CGRect] = []
     var currentClip: CGRect? { clipStack.last }
     func pushClipRect(_ rect: CGRect) {
@@ -556,6 +586,13 @@ package final class Runtime {
     }
     package var width: Double = 0
     package var height: Double = 0
+    // Physical edge insets. Embedded and desktop surfaces default to zero.
+    package var surfaceInsets = EdgeInsets()
+    private var contentBounds: CGRect {
+        CGRect(x: surfaceInsets.leading, y: surfaceInsets.top,
+               width: max(0, width - surfaceInsets.horizontal),
+               height: max(0, height - surfaceInsets.vertical))
+    }
     var tapRegions: [TapRegion] = []
     var scrollRegions: [ScrollRegion] = []
     var sliderRegions: [SliderRegion] = []
@@ -1654,11 +1691,13 @@ package final class Runtime {
     package func layoutTree(root: RenderNode) -> [() -> Void] {
         frameImageStatuses.removeAll(keepingCapacity: true)
         expandDrawnChrome(root)
-        let layoutCtx = layoutContext()
-        let proposal = ProposedSize(width: width, height: height)
-        let size = measure(root, proposal: proposal, ctx: layoutCtx)
+        var layoutCtx = layoutContext()
+        let bounds = contentBounds
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
-        let frame = alignedRect(size: size, container: screen, alignment: .center)
+        if bounds != screen { layoutCtx.margins = SurfaceMargins(safe: bounds, screen: screen) }
+        let proposal = ProposedSize(width: bounds.width, height: bounds.height)
+        let size = measure(root, proposal: proposal, ctx: layoutCtx)
+        let frame = alignedRect(size: size, container: bounds, alignment: .center)
         place(root, in: frame, ctx: layoutCtx)
         var reports: [() -> Void] = []
         // (A subtree as it was, which had none, isn't walked again.)
@@ -1726,7 +1765,9 @@ package final class Runtime {
             cornerRadius: 0,
             color: Color.windowBackground
         )
+        if contentBounds != screen { pass.margins = SurfaceMargins(safe: contentBounds, screen: screen) }
         draw(root, pass: pass)
+        pass.margins = nil
 
         // The background's native overlays (recycler lists, native scrollers,
         // navigation/tab bars) float above the GL surface, so a presentation's
@@ -2876,6 +2917,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 y: shadow.y
             )
         }
+        // A background inside an explicit clip ends at that view's edge.
+        let savedMargins = pass.margins
+        if node.clipsContent { pass.margins = nil }
+        defer { pass.margins = savedMargins }
         for background in node.background {
             drawDecoration(background, radius: node.cornerRadius, pass: pass)
         }
@@ -2978,7 +3023,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
     case .shape(let kind, let fill, let stroke):
         let radius = shapeRadius(kind, frame: node.frame)
         if let fill {
-            host.fillRect(node.frame, cornerRadius: radius, color: fill)
+            let frame = pass.extended(node.frame, edges: node.ignoresSafeArea ? node.ignoredContainerEdges : node.fillEdges)
+            host.fillRect(frame, cornerRadius: radius, color: fill)
         }
         if let (color, lineWidth) = stroke {
             host.strokeRect(node.frame, cornerRadius: radius, lineWidth: lineWidth, color: color)
@@ -3021,7 +3067,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         host.fillRect(node.frame, cornerRadius: 0, color: node.color)
 
     case .gradient(let shape, let paint):
-        pass.fill(paint, in: node.frame, cornerRadius: shapeRadius(shape, frame: node.frame))
+        let frame = pass.extended(node.frame, edges: node.fillEdges)
+        pass.fill(paint, in: frame, cornerRadius: shapeRadius(shape, frame: frame))
 
     case .hostView(let spec):
         // A host may draw this view's content inline right here (SwiftMap
@@ -3132,11 +3179,18 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         break
 
     case .scroll(let axis):
-        host.pushClip(node.frame, cornerRadius: node.cornerRadius)
-        pass.pushClipRect(node.frame)
+        // Paint under the home indicator. The resting offset and the
+        // last reachable row still use the unobscured viewport.
+        let clip = axis == .vertical && node.cornerRadius == 0
+            ? pass.extended(node.frame, edges: .bottom) : node.frame
+        host.pushClip(clip, cornerRadius: node.cornerRadius)
+        pass.pushClipRect(clip)
+        let outside = pass.margins
+        pass.margins = outside?.scrolling(axis)
         for child in node.children {
             draw(child, pass: pass)
         }
+        pass.margins = outside
         pass.popClipRect()
         host.popClip()
 
