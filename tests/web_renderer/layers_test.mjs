@@ -1,6 +1,7 @@
 // The component renderer's layer writes (docs/host_updates.md, "Web now")
 // among the changes that render: patches in the wire's own bytes, through
 // flat_tree's applyPatch, as boot.js applies them.
+// And an app's own shapes, asked for in the size they are laid out at.
 
 let failures = 0;
 function check(name, found, expected) {
@@ -41,7 +42,17 @@ class FakeNode {
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener() {}
   removeEventListener() {}
+  getBoundingClientRect() { return { left: 0, top: 0, ...laidOut }; }
 }
+// What every element measures, and those watching for it to change.
+let laidOut = { width: 100, height: 40 };
+const observers = new Set();
+globalThis.ResizeObserver = class {
+  constructor(callback) { this.callback = callback; }
+  observe() { observers.add(this); }
+  unobserve() {}
+  disconnect() { observers.delete(this); }
+};
 const body = new FakeNode("body");
 globalThis.document = {
   body, head: new FakeNode("head"), documentElement: new FakeNode("html"),
@@ -61,7 +72,7 @@ const bytes = (field, value) => [...varint(field * 8 + 2), ...varint(value.lengt
 const string = (field, value) => bytes(field, [...new TextEncoder().encode(value)]);
 const number = (field, value) => [...varint(field * 8), ...varint(value)];
 const double = (field, value) => [...varint(field * 8 + 1), ...new Uint8Array(new Float64Array([value]).buffer)];
-const BOX = 0, TEXT = 1, STACK = 3, Z = 2;
+const BOX = 0, TEXT = 1, SHAPE = 2, STACK = 3, Z = 2;
 /** One line of an article: text in a frame, moved to its place. */
 function line({ x, width = 100, opacity, text }) {
   return [
@@ -136,6 +147,48 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   patch(attributes("n.0", line({ x: 40 })));
   await committed();
   check("moved while a render is pending", lines(), [at(40, "replaced"), at(0, "slow")]);
+}
+
+{
+  // An app's own shape whose path depends on its size: asked for in the size
+  // its box is laid out at, drawn once it comes, and kept while the box is
+  // resized until the path in the new size comes.
+  const container = body.appendChild(new FakeNode("div"));
+  const sent = [];
+  const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => sent.push([id, value]) });
+  const param = (key, value) => bytes(24, [...string(1, key), ...string(2, value)]);
+  let tree = null;
+  const show = async (pathFor, right) => {
+    tree = applyPatch(tree, Uint8Array.from(whole("n", [
+      ...number(1, SHAPE), ...param("pathSize", "s"), ...param("pathFor", pathFor), ...param("path", `M 0 0 L ${right} 1 Z`),
+    ])), renderer.layers);
+    renderer.render(tree);
+    await committed();
+  };
+  const resize = async (width) => {
+    laidOut = { width, height: 40 };
+    for (const observer of observers) observer.callback([]);
+    await committed();
+  };
+  const paths = () => {
+    const found = [];
+    (function walk(node) {
+      if (node.localName === "path") found.push(node.attributes.d);
+      node.childNodes.forEach(walk);
+    })(container);
+    return found;
+  };
+  await show("", 0);
+  check("a shape with no path in its size yet is not drawn", paths(), []);
+  check("and its size is asked for", sent, [["s", "100.0x40.0"]]);
+  await show("100.0x40.0", 0.5);
+  check("the path in its size is drawn", paths(), ["M 0 0 L 0.5 1 Z"]);
+  await resize(160);
+  check("resized, it stays", paths(), ["M 0 0 L 0.5 1 Z"]);
+  check("and the new size is asked for once", sent, [["s", "100.0x40.0"], ["s", "160.0x40.0"]]);
+  await show("160.0x40.0", 0.8);
+  check("until the path in the new size comes", paths(), ["M 0 0 L 0.8 1 Z"]);
+  check("which asks for nothing more", sent.length, 2);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
