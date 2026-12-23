@@ -132,6 +132,7 @@ export function createSessionHost({
     beginTextInput(text, x, y, width, height, fontSize) {
       post(serverMessage.textInput({ text, x, y, width, height, fontSize }));
     },
+    setTextSelection() {}, // Remote input sessions transmit edits only.
     endTextInput() { post(serverMessage.endTextInput()); },
     scheduleRender,
     setColorScheme(dark) { post(serverMessage.dark(dark)); },

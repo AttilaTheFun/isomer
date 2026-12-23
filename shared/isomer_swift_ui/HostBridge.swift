@@ -144,6 +144,9 @@ public protocol HostBridge {
     /// Set password masking before assigning text. Secure entry takes precedence over multiline.
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool)
+    /// Apply a programmatic edit and its UTF-16 range to the active input.
+    /// Hosts without a native selection API keep their own caret.
+    func setTextSelection(_ text: String, start: Int, end: Int)
     func endTextInput()
 
     /// Rasterize content for MetalRenderer: `spec` is a JSON object
@@ -195,6 +198,8 @@ public protocol HostBridge {
 }
 
 extension HostBridge {
+    public func setTextSelection(_ text: String, start: Int, end: Int) {}
+
     // Existing hosts keep their input implementation. Hosts displaying a
     // native editor must implement the trait-aware overload to mask secrets.
     public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,

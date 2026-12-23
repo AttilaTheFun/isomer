@@ -1,6 +1,5 @@
 // What of a text is selected, or where its caret is (SwiftUI's
-// TextSelection, iOS 18), and the text field that reports it
-// (`TextField(_:text:selection:)`).
+// TextSelection, iOS 18), and the TextField and TextEditor bindings that report it.
 //
 // Hosts that report a field's selection (the web's, Android's, the Apple
 // tree view's on iOS 18 and macOS 15) set the binding as the person moves
@@ -81,7 +80,28 @@ extension TextField {
         _ title: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil
     ) {
         self.init(prompt?.content ?? String(title), text: text, axis: axis ?? .horizontal)
-        self.selection = FieldSelectionBinding(
+        self.selection = FieldSelectionBinding(text: text, selection: selection)
+    }
+}
+
+#if !ISOMER_COMPILED_FEATURE
+@available(iOS 18.0, macOS 15.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
+#endif
+extension TextEditor {
+    /// A multiline editor that reports selection changes and applies
+    /// programmatic caret moves in the same text.
+    public init(text: Binding<String>, selection: Binding<TextSelection?>) {
+        self.init(text: text)
+        self.selection = FieldSelectionBinding(text: text, selection: selection)
+    }
+}
+
+#if !ISOMER_COMPILED_FEATURE
+@available(iOS 18.0, macOS 15.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
+#endif
+extension FieldSelectionBinding {
+    init(text: Binding<String>, selection: Binding<TextSelection?>) {
+        self.init(
             get: {
                 guard let value = selection.wrappedValue else { return nil }
                 return value.utf16Offsets(in: text.wrappedValue)
@@ -155,9 +175,10 @@ package final class FieldSelectionState {
     var hostReports = false
 }
 
-extension TextField {
+extension FieldSelectionBinding {
     /// Connects `selection` to the field's node (`selectionGet`/`selectionSet`).
-    func connect(_ selection: FieldSelectionBinding, to node: RenderNode, at path: String) {
+    func connect(text: Binding<String>, to node: RenderNode, at path: String) {
+        let selection = self
         let state = Runtime.shared.fieldSelections[path] ?? FieldSelectionState()
         Runtime.shared.fieldSelections[path] = state
         node.selectionGet = {
@@ -184,7 +205,6 @@ extension TextField {
         // is set, or it would read as the app moving the caret (and an
         // index past the new text's end would trap in the app).
         let setText = node.textSet
-        let text = self.text
         node.textSet = { value in
             let shown = state.reportedSinceRequest || state.requested == nil ? state.reported : state.requested
             let followsHost = state.hostReports && shown != nil && selection.get().map { [$0.0, $0.1] } == shown
