@@ -12,6 +12,7 @@ import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
 import { createDOMTreeRenderer } from "./dom_renderer.js";
+import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
 import { pageDark, setPageScheme } from "./render_style.js";
@@ -304,7 +305,13 @@ export async function boot({
       node: null,
       starting: false,
       detachTimer: 0,
+      // The maps drawn as images, once WebGPU has turned out to be missing.
+      images: null,
       attach(el, node) {
+        if (this.images) {
+          this.images.attach(el, node);
+          return;
+        }
         if (el) {
           clearTimeout(this.detachTimer);
           this.node = node;
@@ -342,21 +349,20 @@ export async function boot({
           await ensureMetalHost();
           this.draw();
         } catch (err) {
-          // No WebGPU (older browser): leave a legible pane instead of a
-          // dead canvas; the map's DOM controls still render above it.
-          console.warn("[map] WebGPU unavailable — map tiles disabled:", err);
-          if (this.el) {
-            canvas.remove();
-            canvas.style.display = "none";
-            this.el.style.cssText +=
-              ";display:grid;place-items:center;background:#e9e5dc;" +
-              "color:#8a8377;font:14px -apple-system,sans-serif";
-            this.el.textContent = "Map tiles need WebGPU";
-          }
+          // No WebGPU (an iPhone before iOS 26): the page draws the maps as
+          // images instead, for as long as it is open.
+          console.warn("[map] WebGPU unavailable, drawing the tiles as images:", err);
+          const { el, node } = this;
+          clearTimeout(this.detachTimer);
+          this.el = this.node = null;
+          canvas.remove();
+          canvas.style.display = "none";
+          this.images = createMapSurface({ tiles: new URLSearchParams(location.search).get("ISO_MAP_TILES") || undefined });
+          if (el) this.images.attach(el, node);
         }
       },
       draw() {
-        if (!this.el || !this.node || !bridge) return;
+        if (this.images || !this.el || !this.node || !bridge) return;
         if (!gpuHost) {
           this.ensure();
           return;

@@ -251,6 +251,7 @@ exports_files([
     "runtime/hot_host.js",
     "runtime/dom_renderer.js",
     "runtime/dom_core.js",
+    "runtime/map_surface.js",
     "runtime/render_style.js",
     "runtime/react_embed.js",
     "runtime/raster.js",
