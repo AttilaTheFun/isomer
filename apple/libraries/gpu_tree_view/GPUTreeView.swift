@@ -150,6 +150,10 @@ public final class GPUTreeView: GPUTreeViewBase {
                      secure: secure, multiline: multiline, monospaced: monospaced, path: path)
     }
 
+    func setSelection(_ text: String, start: Int, end: Int) {
+        editor.select(text, start: start, end: end)
+    }
+
     func endEditingField() { editor.end() }
 
     #if os(macOS)

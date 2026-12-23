@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -36,7 +37,20 @@ class IsomerView(context: Context) : FrameLayout(context) {
     // GL current on the main thread, where the main-actor runtime runs.
     private val renderer = UIRenderer()
     private val surface = MainThreadGLSurface(context, renderer).also { renderer.surfaceID = it.surfaceID }
-    private val textInput = EditText(context)
+    private val textInput = object : EditText(context) {
+        override fun onSelectionChanged(start: Int, end: Int) {
+            super.onSelectionChanged(start, end)
+            if (suppressWatcher || !hasFocus() || start < 0 || end < 0) return
+            // Let TextWatcher send the edited string before its UTF-16 offsets.
+            post {
+                if (hasFocus() && selectionStart == start && selectionEnd == end) {
+                    surface.queueEvent {
+                        if (NativeBridge.nativeTextSelectionChanged(start, end)) surface.requestRender()
+                    }
+                }
+            }
+        }
+    }
     private var suppressWatcher = false
     /** Isomer's controls and the app's host views over the GL surface. */
     private val hostViews: HostViewManager
@@ -193,6 +207,21 @@ class IsomerView(context: Context) : FrameLayout(context) {
                 textInput.visibility = View.VISIBLE
                 textInput.requestFocus()
                 imm().showSoftInput(textInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+
+        override fun select(text: String, start: Int, end: Int) {
+            post {
+                if (textInput.visibility != View.VISIBLE) return@post
+                // Never replace the IME's marked text with a pending render.
+                if (BaseInputConnection.getComposingSpanStart(textInput.text) >= 0) return@post
+                suppressWatcher = true
+                try {
+                    if (textInput.text.toString() != text) textInput.setText(text)
+                    textInput.setSelection(start, end)
+                } finally {
+                    suppressWatcher = false
+                }
             }
         }
 

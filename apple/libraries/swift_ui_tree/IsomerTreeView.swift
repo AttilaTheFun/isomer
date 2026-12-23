@@ -674,11 +674,19 @@ struct NodeView: View, Equatable {
         // as the app's own field has), else its size.
         let fieldFont: Font = nodeParam("textStyle").flatMap(hostTextStyle).map { .system($0, design: design) }
             ?? .system(size: size, design: design)
+        let selectionID = nodeParam("selId"), selectionRequest = nodeParam("sel"), guestText = node.v ?? ""
         if nodeParam("editor") == "1" {
             // `TextEditor`: a container-filling text view.
-            var editor = AnyView(EchoedText(value: node.v ?? "", send: sendEdit) { text in
-                TextEditor(text: text).font(fieldFont)
-            })
+            var editor = AnyView(EchoedText(value: guestText, send: sendEdit) { text in
+                if #available(iOS 18.0, macOS 15.0, *), let selectionID {
+                    SelectionTextField(
+                        placeholder: "", text: text, vertical: true, minLines: 1, maxLines: nil,
+                        request: selectionRequest, guestText: guestText, report: { send(selectionID, $0) },
+                        editor: true)
+                } else {
+                    TextEditor(text: text)
+                }
+            }.font(fieldFont))
             #if os(iOS)
             if let keyboard = nodeParam("keyboard") { editor = AnyView(editor.keyboardType(hostKeyboardType(keyboard))) }
             if let autocap = nodeParam("autocap") { editor = AnyView(editor.textInputAutocapitalization(hostAutocapitalization(autocap))) }
@@ -694,7 +702,6 @@ struct NodeView: View, Equatable {
         let maxLines = nodeParam("maxLines").flatMap(Int.init)
         // `TextField(_:text:selection:)` in the guest: the selection goes back
         // and forth too (SelectionTextField), where SwiftUI has it.
-        let selectionID = nodeParam("selId"), selectionRequest = nodeParam("sel"), guestText = node.v ?? ""
         let field = EchoedText(value: guestText, send: sendEdit) { text in
             if #available(iOS 18.0, macOS 15.0, *), let selectionID {
                 SelectionTextField(
@@ -1020,8 +1027,8 @@ struct NodeShape: Shape {
     var exact: String? = nil
     var outline: String? = nil
     /// For an app's own shape whose path depends on its size: the size the
-    /// path was asked in ("" before the host's report comes back). The path
-    /// is drawn only in that size, never the unit square's stretched.
+    /// path was asked in. Hide the unit-square placeholder until the first
+    /// reply, then scale the last fitted outline while a resize is in flight.
     var pathFor: String? = nil
 
     /// A laid-out size as the host reports it and the core echoes it:
@@ -1032,7 +1039,7 @@ struct NodeShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        if let pathFor, pathFor != Self.pathSizeKey(rect.size) { return Path() }
+        if pathFor == "" { return Path() }
         let toRect = CGAffineTransform(a: rect.width, b: 0, c: 0, d: rect.height, tx: rect.minX, ty: rect.minY)
         if let exact, let unit = Self.exactPath(exact) { return unit.applying(toRect) }
         if let outline, let unit = Self.outlinePath(outline) { return unit.applying(toRect) }
@@ -4235,6 +4242,7 @@ struct SelectionTextField: View {
     let request: String?
     let guestText: String
     let report: (String) -> Void
+    var editor = false
 
     struct Waiting: Equatable {
         let start: Int, end: Int, request: Int, text: String
@@ -4264,7 +4272,9 @@ struct SelectionTextField: View {
     }
 
     @ViewBuilder private var field: some View {
-        if vertical, let maxLines {
+        if editor {
+            TextEditor(text: $text, selection: $selection)
+        } else if vertical, let maxLines {
             TextField(placeholder, text: $text, selection: $selection, axis: .vertical).lineLimit(minLines...max(minLines, maxLines))
         } else if vertical {
             TextField(placeholder, text: $text, selection: $selection, axis: .vertical).lineLimit(minLines...)

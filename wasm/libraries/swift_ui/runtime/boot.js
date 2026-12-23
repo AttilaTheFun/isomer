@@ -15,6 +15,7 @@ import { createDOMTreeRenderer } from "./dom_renderer.js";
 import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
+import { pageDark, setPageScheme } from "./render_style.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
 // (default) binds the self-drawing MetalRenderer; "dom" ("react", its
@@ -514,11 +515,29 @@ export async function boot({
       fontSize: `${fontSize}px`, width: `${w}px`, height: `${h}px`,
       left: `${bounds.left + x}px`, top: `${bounds.top + y}px`,
     });
+    input.addEventListener("compositionstart", () => { input.isComposing = true; });
+    input.addEventListener("compositionend", () => { input.isComposing = false; });
     textOverlay = window.__isoTextOverlay = input;
     colorTextOverlay();
     input.value = text;
+    function reportSelection() {
+      if (input !== textOverlay) return;
+      const start = input.selectionStart, end = input.selectionEnd;
+      if (start == null || (start === input.reportedStart && end === input.reportedEnd)) return;
+      input.reportedStart = start;
+      input.reportedEnd = end;
+      bridge.isoTextSelectionChanged(start, end);
+    }
+    // Some engines only send selectionchange to the document. Read
+    // keyboard and pointer results after the control has handled them.
+    for (const name of ["selectionchange", "select", "keyup", "pointerup"]) {
+      input.addEventListener(name, reportSelection);
+    }
     input.addEventListener("input", () => {
-      if (input === textOverlay) bridge.isoTextChanged(input.value);
+      if (input !== textOverlay) return;
+      bridge.isoTextChanged(input.value);
+      input.reportedStart = input.reportedEnd = undefined;
+      reportSelection();
     });
     input.addEventListener("keydown", (event) => {
       if (input === textOverlay && !editor && event.key === "Enter" && !event.isComposing) {
@@ -646,6 +665,15 @@ export async function boot({
       return raster ? raster.rasterize(spec) : new Uint8Array(0);
     },
     beginTextInput: showTextOverlay,
+    setTextSelection(text, start, end) {
+      if (!textOverlay || textOverlay.isComposing) return;
+      if (textOverlay.value !== text) textOverlay.value = text;
+      textOverlay.setSelectionRange(start, end);
+      // If the next key returns to the last reported range, it is still
+      // a change from this programmatic move. Some browsers only give us keyup.
+      textOverlay.reportedStart = textOverlay.selectionStart;
+      textOverlay.reportedEnd = textOverlay.selectionEnd;
+    },
     endTextInput() { hideTextOverlay(); },
     scheduleRender() { scheduleRender(); },
     setColorScheme(dark) {
@@ -691,6 +719,13 @@ export async function boot({
         return;
       }
       if (key === "windowTitle") document.title = value;
+      // `.preferredColorScheme`: the page is the app's window, so it takes
+      // the app's scheme over the system's, and gives it back for "".
+      if (key === "preferredColorScheme") {
+        setPageScheme(value);
+        darkMode = pageDark();
+        colorTextOverlay();
+      }
       // A page hook for app-specific commands (`platformCommand("splash",
       // "demo:2048", on: .wasm)` → the page runs the demo).
       if (typeof window.isoPlatformCommand === "function") window.isoPlatformCommand(key, value);

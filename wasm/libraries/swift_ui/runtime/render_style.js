@@ -204,8 +204,25 @@ export function namedFillCSS(name, color, ctx) {
 }
 export const CELL_BACKGROUND = (dark) => dark ? (isDesktop() ? "#2e2e30" : "#1c1c1e") : "#ffffff";
 export const SEPARATOR = (dark) => dark ? "rgba(84,84,88,0.65)" : "rgba(60,60,67,0.29)";
-export const pageDark = () => document.documentElement.dataset.theme === "dark"
-  || (!!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+/** Whether the page is dark: as the app has it (setPageScheme), else as the
+ *  system does. */
+export const pageDark = () => {
+  const { theme } = document.documentElement.dataset;
+  return theme ? theme === "dark" : !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+};
+/** The window's ground (Color.windowBackground), the page's own under a
+ *  component renderer. */
+export const pageGround = () => (pageDark() ? "rgb(18, 18, 20)" : "#ffffff");
+/** Makes the page the app's `.preferredColorScheme` ("light" or "dark"), as
+ *  Apple's makes its window, or the system's again (""): what the renderer
+ *  draws in either scheme, the browser's own controls and the ground. */
+export function setPageScheme(scheme) {
+  const root = document.documentElement;
+  if (scheme) root.dataset.theme = scheme;
+  else delete root.dataset.theme;
+  root.style.colorScheme = pageDark() ? "dark" : "light";
+  document.body.style.background = pageGround();
+}
 // The web is a phone when narrow and a desktop when wide: narrow canvases
 // take the iOS shapes (large titles, 44pt bars, inset-grouped lists,
 // bottom sheets), wide ones the macOS shapes (an inline title in one

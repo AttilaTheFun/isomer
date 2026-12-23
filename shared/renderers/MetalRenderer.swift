@@ -566,6 +566,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                                 multiline: multiline, monospaced: monospaced)
     }
+    public func setTextSelection(_ text: String, start: Int, end: Int) {
+        services.setTextSelection(text, start: start, end: end)
+    }
     public func endTextInput() { services.endTextInput() }
     public func scheduleRender() { services.scheduleRender() }
     public func now() -> Double { services.now() }
