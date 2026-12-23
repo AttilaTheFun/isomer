@@ -71,6 +71,9 @@ struct ScrollRegion {
     let contentLength: CGFloat
     let viewportLength: CGFloat
     let alwaysBounces: Bool
+    // Scrolls register in postorder. Only regions in this subtree are
+    // eligible to pass a new drag up to this scroll at their boundary.
+    let firstDescendant: Int
     /// The scroll's `onScrollPhaseChange` handlers.
     var phaseHandlers: [(key: String, handler: @MainActor (ScrollPhase, ScrollGeometry?, CGVector?) -> Void)] = []
 }
@@ -2278,18 +2281,36 @@ package final class Runtime {
         }
     }
 
-    func scrollRegion(at point: CGPoint, axis preferred: StackAxis?, dragging: Bool = false) -> ScrollRegion? {
+    func scrollRegion(at point: CGPoint, axis preferred: StackAxis?, dragging: Bool = false,
+                      initialDelta: CGFloat = 0) -> ScrollRegion? {
         // Children register before their ancestors (a scroll node appends
         // itself after drawing its content), so plain order = innermost first.
-        for region in scrollRegions where region.hittable && region.hitRect.contains(point) {
-            if let preferred, region.axis != preferred {
-                continue
-            }
-            if region.contentLength > region.viewportLength || (dragging && region.alwaysBounces) {
-                return region
+        // A scroll follows its content in paint order. Reading backwards
+        // visits a parent first, then the frontmost branch below it. Once
+        // a branch wins, a sibling behind it must never take the gesture.
+        var first = 0
+        var deepest: ScrollRegion?
+        var movable: ScrollRegion?
+        for index in scrollRegions.indices.reversed() {
+            if index < first { break }
+            let region = scrollRegions[index]
+            guard region.hittable, region.hitRect.contains(point) else { continue }
+            // Even if this scroll fits or uses the other axis, only its
+            // descendants and ancestors are eligible, never a sibling.
+            first = region.firstDescendant
+            if let preferred, region.axis != preferred { continue }
+            let limit = region.contentLength - region.viewportLength
+            guard limit > 0 || (dragging && region.alwaysBounces) else { continue }
+            deepest = region
+            // Only a new drag can pass to an ancestor. Allow half a
+            // point at a fractional edge. A caught pull stays put.
+            let offset = scrollOffsets[region.path] ?? 0
+            if !dragging || initialDelta == 0 || edgePulls[region.path] != nil
+                || (initialDelta > 0 ? offset < limit - 0.5 : offset > 0.5) {
+                movable = region
             }
         }
-        return nil
+        return movable ?? deepest
     }
 
     /// Mouse-wheel / trackpad scrolling. Over a host-drawn map the wheel
@@ -2460,7 +2481,8 @@ package final class Runtime {
                 let vertical = abs(totalDy) >= abs(totalDx)
                 if let region = scrollRegion(
                     at: pointerStart,
-                    axis: vertical ? .vertical : .horizontal, dragging: true
+                    axis: vertical ? .vertical : .horizontal, dragging: true,
+                    initialDelta: vertical ? -totalDy : -totalDx
                 ) {
                     // Preserve the distance travelled inside tap slop,
                     // independent of how many move events we received.
@@ -3179,6 +3201,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         break
 
     case .scroll(let axis):
+        let firstDescendant = pass.scrollRegions.count
         // Paint under the home indicator. The resting offset and the
         // last reachable row still use the unobscured viewport.
         let clip = axis == .vertical && node.cornerRadius == 0
@@ -3210,6 +3233,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             viewportLength: viewportLength,
             alwaysBounces: node.scrollBounce == "always:vh"
                 || node.scrollBounce == (axis == .vertical ? "always:v" : "always:h"),
+            firstDescendant: firstDescendant,
             phaseHandlers: node.scrollPhaseHandlers
         )) }
 
