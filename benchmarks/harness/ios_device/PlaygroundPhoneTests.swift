@@ -18,6 +18,7 @@
 // Metal shell's did in 0.58.1) is what the pictures are for.
 
 import XCTest
+import UIKit
 
 @MainActor
 final class PlaygroundPhoneTests: XCTestCase {
@@ -311,4 +312,79 @@ final class PlaygroundPhoneTests: XCTestCase {
         }
         capture("after-action")
     }
+}
+
+// The installed Storybook uses the same signed device runner. On the XS,
+// landscape leaves enough room to see the effect but forces the article to
+// scroll. The Metal text has no accessibility labels to wait for.
+extension PlaygroundPhoneTests {
+    private func storybook(_ story: String? = nil) throws {
+        guard ProcessInfo.processInfo.environment["ISO_TEST_STORYBOOK"] == "1" else {
+            throw XCTSkip("Set ISO_TEST_STORYBOOK=1 with the Storybook installed")
+        }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Storybook")
+        app.terminate()
+        XCUIDevice.shared.orientation = story == nil ? .portrait : .landscapeLeft
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        app.launchEnvironment = ["ISO_STORYBOOK_RENDERER": "metal"]
+        // Keep the normal captures clear. Enable both flags only for a
+        // separate diagnostics pass with the very same gestures.
+        if ProcessInfo.processInfo.environment["ISO_TEST_STORYBOOK_HUD"] == "1" {
+            app.launchEnvironment["MTL_HUD_ENABLED"] = "1"
+            app.launchEnvironment["MTL_HUD_LOG_ENABLED"] = "1"
+        }
+        if let story { app.launchEnvironment["ISO_STORYBOOK_STORY"] = story }
+        app.launch()
+        front(app)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(app.state, .runningForeground)
+        guard let story else {
+            capture("metal-catalog")
+            return
+        }
+
+        // Keep the full pictures for review, but compare only the middle
+        // of the screen so the clock and scroll indicator cannot pass a
+        // stalled page. This checks movement, not a frame rate.
+        func picture(_ name: String) throws -> Data {
+            XCTAssertEqual(app.state, .runningForeground)
+            let shot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = "\(story)-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let pixels = try XCTUnwrap(shot.image.cgImage)
+            let rect = CGRect(x: 0, y: 0, width: CGFloat(pixels.width), height: CGFloat(pixels.height))
+            let middle = rect.insetBy(dx: rect.width * 0.2, dy: rect.height * 0.2)
+            let crop = try XCTUnwrap(pixels.cropping(to: middle.integral))
+            return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+        }
+
+        var previous = try picture("start")
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        for pass in 1...2 {
+            for down in [false, true] {
+                let (from, to) = down ? (high, low) : (low, high)
+                for _ in 0..<3 {
+                    from.press(forDuration: 0.05, thenDragTo: to,
+                               withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.2)
+                }
+                Thread.sleep(forTimeInterval: 1)
+                let page = try picture(down ? "back-\(pass)" : "end-\(pass)")
+                XCTAssertFalse(page == previous, "No movement in \(story)")
+                previous = page
+            }
+        }
+    }
+
+    func testStorybookMetalLaunch() throws { try storybook() }
+    func testStorybookMetalMaterials() throws { try storybook("shapes.materials") }
+    func testStorybookMetalEffects() throws { try storybook("shapes.effects") }
+    func testStorybookMetalControl() throws { try storybook("state.observable") }
 }
