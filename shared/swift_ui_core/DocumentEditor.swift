@@ -94,47 +94,35 @@ final class DocumentEditor {
     private(set) var selection: Range<Int>?
     private var activeStart = false
     private var followSelection = false
-    private var readingOffset: Int?
+    // A previously read page may no longer end at the same word once a
+    // shape has moved. Back uses the source offset we left, including word splits.
+    private var history: [Int] = []
+    private var requestedPage: Int?
 
-    func select(_ range: Range<Int>, draggingStart: Bool = false) {
+    func select(_ range: Range<Int>, draggingStart: Bool = false, keepPage: Bool = false) {
         if selection != range || activeStart != draggingStart {
-            followSelection = true
-            readingOffset = nil
+            followSelection = !keepPage
+            requestedPage = nil
         }
         selection = range
         activeStart = draggingStart
     }
 
-    private var lastWheelTime: Double?
-    private var wheelDistance: Double = 0
 
-    var canPage: Bool {
+    func canTurn(forward: Bool) -> Bool {
         guard let layout else { return false }
-        return layout.start > 0 || layout.hasMore
+        return forward ? layout.hasMore && layout.end > layout.start : !history.isEmpty
     }
 
     func turnPage(forward: Bool) -> Bool {
-        guard let layout else { return false }
+        guard let layout, requestedPage == nil, canTurn(forward: forward) else { return false }
         if forward {
-            guard layout.hasMore, layout.end > layout.start else { return false }
-            readingOffset = layout.end
+            history.append(layout.start)
+            requestedPage = layout.next.offset
         } else {
-            guard layout.start > 0 else { return false }
-            readingOffset = layout.start - 1
+            requestedPage = history.popLast()
         }
         return true
-    }
-
-    func wheel(_ delta: Double, at time: Double) -> Bool {
-        // A trackpad gesture can deliver dozens of events with momentum.
-        // Advance once until the gesture stops or reverses direction.
-        if let lastWheelTime, time - lastWheelTime > 0.2 || delta * wheelDistance < 0 {
-            wheelDistance = 0
-        }
-        lastWheelTime = time
-        guard abs(wheelDistance) < 24 else { return false }
-        wheelDistance += delta
-        return abs(wheelDistance) >= 24 && turnPage(forward: wheelDistance > 0)
     }
 
     private var visibleOffset: Int {
@@ -171,11 +159,13 @@ final class DocumentEditor {
         let span = TextTypesetter.Span(text, font: font, color: node.color)
         var keepStart = true
         if base != span || base?.text.utf16.elementsEqual(text.utf16) != true {
-            let textChanged = base?.text.utf16.elementsEqual(text.utf16) != true
-            if textChanged, let start = layout?.start, let old = base?.text {
+            let changed = base?.text.utf16.elementsEqual(text.utf16) != true
+            if changed, let start = layout?.start, let old = base?.text {
                 keepStart = old.utf16.prefix(start).elementsEqual(text.utf16.prefix(start))
+                if !keepStart { history.removeAll(keepingCapacity: true) }
             }
-            if textChanged && focused { followSelection = true }
+            if changed && focused { followSelection = true }
+            requestedPage = nil
             base = span
             storage = TextTypesetter([span], reusing: storage, measure: measure)
             storage?.caretPositions = host.caretPositions
@@ -184,16 +174,28 @@ final class DocumentEditor {
         let box = container.layout(in: node.frame, font: font)
         // Reflow this page in place when only an exclusion moves. A
         // navigation gesture, edit or selection move can choose another page.
-        let target = readingOffset ?? (focused && followSelection ? visibleOffset : layout?.start ?? 0)
-        var first = TextTypesetter.Cursor()
-        if let old = layout, keepStart, target >= old.start,
-           let anchor = old.storage === storage ? old.first : storage.cursor(at: old.start, measure: measure) {
-            first = anchor
+        let target = requestedPage ?? (focused && followSelection ? visibleOffset : layout?.start ?? 0)
+        var first: TextTypesetter.Cursor
+        if let requestedPage, let requested = storage.cursor(at: requestedPage, measure: measure) {
+            first = requested
+        } else if let old = layout, keepStart, target >= old.start,
+                  old.storage !== storage || target == old.start || target < old.end || (target == old.end && !old.hasMore),
+                  let anchored = old.storage === storage ? old.first : storage.cursor(at: old.start, measure: measure),
+                  anchored.offset < storage.length || anchored.needsEmptyLine {
+            // A page emptied by deletion at a soft wrap has no caret
+            // line left. A real final newline still owns an empty line.
+            // Typing below the first visible character or changing style
+            // preserves the anchor. Never reuse a suffix shaped in old text.
+            first = anchored
+        } else {
+            history.removeAll(keepingCapacity: true)
+            first = TextTypesetter.Cursor()
         }
         let layout = TextLayoutManager(storage: storage, container: box, startingAt: first,
                                        containing: target, measure: measure)
+        history.append(contentsOf: layout.preceding.map { $0.offset })
         self.layout = layout
-        readingOffset = nil
+        requestedPage = nil
         followSelection = false
         host.pushClip(node.frame, cornerRadius: 0)
         defer { host.popClip() }
@@ -218,6 +220,17 @@ final class DocumentEditor {
                 let frame = CGRect(x: x, y: fragment.frame.minY, width: width, height: fragment.frame.height)
                 host.drawText(run.text, in: frame, fontSize: style.font.size, weight: style.font.weight.value,
                               family: style.font.family, design: style.font.hostDesign, color: style.color.hostColor)
+            }
+        }
+        if layout.hasMore || !history.isEmpty {
+            let track = node.frame.insetBy(dx: 2, dy: 3)
+            let length = CGFloat(max(1, storage.length))
+            if track.height > 0 && track.width > 2 {
+                let height = min(track.height, max(8, track.height * CGFloat(layout.end - layout.start) / length))
+                let remaining = max(1, length - CGFloat(layout.end - layout.start))
+                let y = track.minY + (track.height - height) * CGFloat(layout.start) / remaining
+                host.fillRect(CGRect(x: track.maxX - 2, y: y, width: 2, height: height),
+                              cornerRadius: 1, color: node.color.opacity(0.4))
             }
         }
         if focused, let selection, selection.isEmpty,

@@ -65,6 +65,8 @@ package struct TextLayoutManager {
     // A retained cursor lets the next frame resume at a page boundary,
     // even when that boundary splits an overlong word.
     private(set) var first = TextTypesetter.Cursor()
+    private(set) var next = TextTypesetter.Cursor()
+    private(set) var preceding: [TextTypesetter.Cursor] = []
 
     package init(storage: TextTypesetter, container: TextContainer,
                  containing offset: Int = 0, measure: TextTypesetter.Measure) {
@@ -81,6 +83,7 @@ package struct TextLayoutManager {
         // entire viewport; advancing to another identical page then cannot
         // make progress. At a wrap the caret belongs to the following page.
         repeat {
+            if position.offset > cursor.offset { preceding.append(first) }
             first = position
             start = position.offset
             end = start
@@ -103,6 +106,7 @@ package struct TextLayoutManager {
             }
             if start == position.offset { break }
         } while (position.offset < storage.length || position.needsEmptyLine) && position.offset <= offset
+        next = position
         hasMore = end < storage.length || position.needsEmptyLine
     }
 

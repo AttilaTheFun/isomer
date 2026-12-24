@@ -80,7 +80,7 @@ package enum LinuxWasmLoop {
         // regions are populated by `drawTree`); a hit fires the node's
         // synthesized `tapAction`, which echoes the id into the reactor.
         iso_set_pointer_callback { kind, x, y in
-            Runtime.shared.pointerEvent(kind: Int(kind), x: x, y: y)
+            Runtime.shared.pointerEvent(kind: kind == 0 ? 4 : Int(kind), x: x, y: y)
         }
         iso_set_wheel_callback { x, y, dx, dy in
             Runtime.shared.wheelEvent(x: x, y: y, deltaX: dx, deltaY: dy)

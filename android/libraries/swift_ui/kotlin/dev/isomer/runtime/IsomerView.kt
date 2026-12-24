@@ -76,7 +76,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
         NativeBridge.onImageLoaded = { NativeBridge.surface?.requestRender() }
         surface.setOnTouchListener { _, event ->
             val kind = when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> 0
+                MotionEvent.ACTION_DOWN -> if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) 4 else 0
                 MotionEvent.ACTION_UP -> 1
                 MotionEvent.ACTION_MOVE -> 2
                 // The system took the touch (a parent intercepting it, the
@@ -86,7 +86,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
                 else -> -1
             }
             if (kind >= 0) {
-                if (kind == 0 || kind == 3) editMenu?.finish()
+                if (kind == 0 || kind == 4 || kind == 3) editMenu?.finish()
                 // Anchor at UP (kind 1): the action-triggering event (see WasmGpuView).
                 UIRenderer.lastInputAt = if (kind == 1) System.nanoTime() else 0L
                 val density = NativeBridge.density
@@ -184,7 +184,11 @@ class IsomerView(context: Context) : FrameLayout(context) {
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 mode.finish()
                 if (!textInput.hasFocus() || BaseInputConnection.getComposingSpanStart(textInput.text) >= 0) return false
-                return textInput.onTextContextMenuItem(item.itemId)
+                val handled = textInput.onTextContextMenuItem(item.itemId)
+                if (handled && item.itemId == android.R.id.selectAll) {
+                    post { if (textInput.hasSelection()) showEditMenu(x, y) }
+                }
+                return handled
             }
 
             override fun onDestroyActionMode(mode: ActionMode) {

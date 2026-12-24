@@ -2949,7 +2949,7 @@ func checkDrawnSelection(_ mock: MockRenderer) {
     func selectLine() {
         let left = CGPoint(x: line.x - 62, y: line.y)
         let right = CGPoint(x: line.x + 62, y: line.y)
-        pointer(0, left)
+        pointer(4, left)
         pointer(2, right)
         pointer(1, right)
         redraw()
@@ -2977,13 +2977,14 @@ func checkReadingPages(_ mock: MockRenderer) {
     defer { stubHostNow = saved }
     var words: [String] = []
     host.onTextCenter = { value, _, _ in words.append(value) }
-    let text = "one\ntwo\nthree\nfour\nfive"
+    var text = "one\ntwo\nthree\nfour\nfive"
+    var size: CGFloat = 12
     var covered = false
     runtime.installRootView {
         TextEditor(text: .constant(text))
             .withTextContainer(columns: 1, spacing: 0, lineHeight: 24, excluding: covered
                 ? [.rectangle(CGRect(x: 0, y: 0, width: 120, height: 24))] : [])
-            .font(.system(size: 12))
+            .font(.system(size: size))
     }
     runtime.start(host: host, width: 120, height: 48)
     var tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
@@ -3004,15 +3005,50 @@ func checkReadingPages(_ mock: MockRenderer) {
         runtime.pointerEvent(kind: 2, x: 40, y: 8)
         runtime.pointerEvent(kind: cancel ? 3 : 1, x: 40, y: 8)
     }
+    _ = page()
+    runtime.pointerEvent(kind: 0, x: 2, y: 6)
+    stubHostNow += 0.02
+    runtime.pointerEvent(kind: 2, x: 18, y: 42)
+    runtime.pointerEvent(kind: 1, x: 18, y: 42)
+    expect(host.drawsInput == nil, "a fast swipe past the first page does not select or focus")
     expect(page() == "one two", "a reader starts at the beginning")
+    let document = text
+    text = "single"
+    coverFirstLine(false)
+    expect(page() == "single", "a standalone editor with no overflow")
+    swipe()
+    expect(page() == "single" && host.drawsInput == nil,
+           "swiping a single page does not select or open the keyboard")
+    text = document
+    coverFirstLine(false)
+    _ = page()
     swipe(cancel: true)
     expect(page() == "one two", "a cancelled swipe keeps the page")
     swipe()
     expect(page() == "three four" && host.drawsInput == nil, "read the next page without editing")
+    // Read three pages, then move the exclusion. With only one line per
+    // page, recomputing from zero would return "four" instead of "three".
+    swipe()
+    expect(page() == "five", "a second swipe reaches page three")
+    swipe()
+    expect(page() == "five" && host.drawsInput == nil,
+           "swiping beyond the last page leaves the editor unfocused")
+    coverFirstLine(true)
+    expect(page() == "five", "an exclusion cannot turn the page while reading")
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -55)
+    expect(page() == "three", "back restores the exact previous page start after reflow")
+    stubHostNow += 0.05
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -55)
+    expect(page() == "three", "momentum does not turn another page")
+    coverFirstLine(false)
+    expect(page() == "three four", "removing the exclusion keeps the same start")
+    stubHostNow += 0.4
     runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -55)
     expect(page() == "one two", "a reverse wheel step returns to the first page")
     runtime.pointerEvent(kind: 0, x: 4, y: 12)
     runtime.pointerEvent(kind: 1, x: 4, y: 12)
+    runtime.textSelectionChanged(start: 0, end: text.utf16.count)
+    expect(page() == "one two", "select all keeps the current page")
     runtime.textSelectionChanged(start: 0, end: 8)
     expect(page() == "one two", "selecting through the last character keeps the current page")
     runtime.textSelectionChanged(start: 8, end: 8)
@@ -3023,8 +3059,37 @@ func checkReadingPages(_ mock: MockRenderer) {
     expect(page() == "three", "moving a shape cannot turn the page to follow an unmoved caret")
     runtime.textSelectionChanged(start: 16, end: 16)
     expect(page() == "four", "the next caret move follows the new insertion point")
+    // The caret jumped after the exclusion changed the page size.
+    // Reading backwards must now include line two on its own page.
+    for word in ["three", "two"] {
+        stubHostNow += 0.4
+        runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -55)
+        expect(page() == word, "rebuild page history before \(word) after a caret jump")
+    }
+    for word in ["three", "four"] {
+        stubHostNow += 0.4
+        runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: 55)
+        expect(page() == word, "return to \(word) after a caret jump")
+    }
     coverFirstLine(false)
     expect(page() == "four five", "removing a shape keeps the first visible offset")
+    // The previous page started at four. Rebreaking from the beginning
+    // with two visible lines would start at three.
+    size = 13
+    coverFirstLine(false)
+    expect(page() == "four five", "a style change keeps the first word on the page")
+    text = "one\ntwo\nthree\nfouXr\nfive"
+    runtime.textSelectionChanged(start: 18, end: 18)
+    coverFirstLine(false)
+    expect(page() == "fouXr five", "typing on this page preserves its start when an exclusion moves")
+    text = "one\ntwo\nthree\nfour\nfive"
+    size = 12
+    coverFirstLine(false)
+    runtime.textSelectionChanged(start: 20, end: 20)
+    _ = page()
+    // UIKit, AppKit and a browser normally report an ordered range.
+    runtime.textSelectionChanged(start: 9, end: 20)
+    expect(page() == "three four", "shift-left follows the moving lower endpoint")
     runtime.textSelectionChanged(start: 20, end: 9)
     expect(page() == "three four", "a backwards selection follows its lower endpoint")
     runtime.textSelectionChanged(start: 16, end: 16)
@@ -3035,6 +3100,103 @@ func checkReadingPages(_ mock: MockRenderer) {
     runtime.textInputEnded()
     coverFirstLine(false)
     expect(page() == "four five", "without focus the last page stays in view")
+
+    // A soft break after the first 32 characters. Deleting the suffix
+    // leaves no word or newline on the second page to anchor a caret.
+    text = String(repeating: "a", count: 40)
+    coverFirstLine(false)
+    _ = page()
+    runtime.pointerEvent(kind: 0, x: 4, y: 12)
+    runtime.pointerEvent(kind: 1, x: 4, y: 12)
+    runtime.textSelectionChanged(start: 40, end: 40)
+    expect(page() == String(repeating: "a", count: 8), "caret follows soft wrap onto second page")
+    text = String(text.prefix(32))
+    runtime.textSelectionChanged(start: 32, end: 32)
+    coverFirstLine(false)
+    expect(page().filter { $0 == "a" }.count == 32, "deleting the last soft-wrapped page leaves visible text")
+    runtime.textInputEnded()
+    host.drawsInput = nil
+
+    // Keep this same controller, but install an editor with three pages
+    // inside a taller scroll. Page boundaries hand off to the parent.
+    let article = "one\ntwo\nthree\nfour\nfive\nsix"
+    var firstY: Double?
+    host.onTextCenter = { word, _, y in
+        if firstY == nil { firstY = y }
+        words.append(word)
+    }
+    runtime.installRootView {
+        ScrollView {
+            VStack(spacing: 0) {
+                TextEditor(text: .constant(article))
+                    .withTextContainer(columns: 1, spacing: 0, lineHeight: 24, excluding: [])
+                    .font(.system(size: 12))
+                    .frame(width: 120, height: 48)
+                Color.clear.frame(height: 300)
+            }
+        }
+    }
+    runtime.start(host: host, width: 120, height: 96)
+    tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    _ = page()
+    // Other scroll tests use the same runtime. Reset its parent offset
+    // with a wheel step below the editor.
+    runtime.wheelEvent(x: 20, y: 80, deltaX: 0, deltaY: -200)
+    firstY = nil
+    expect(page() == "one two", "first nested page")
+    let initialY = firstY
+    stubHostNow += 0.4
+    runtime.wheelEvent(x: 20, y: 80, deltaX: 0, deltaY: 2)
+    _ = page()
+    stubHostNow += 0.04
+    runtime.wheelEvent(x: 20, y: 18, deltaX: 0, deltaY: 26)
+    expect(page() == "two", "a parent wheel gesture stays with the parent on entering the editor")
+    stubHostNow += 0.4
+    runtime.wheelEvent(x: 20, y: 80, deltaX: 0, deltaY: -200)
+    _ = page()
+    swipe()
+    firstY = nil
+    expect(page() == "three four" && firstY == initialY, "nested editor takes the swipe before its parent")
+    stubHostNow += 0.4
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: 12)
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: 20)
+    firstY = nil
+    expect(page() == "five six" && firstY == initialY, "wheel pages before scrolling its parent")
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: 25)
+    firstY = nil
+    expect(page() == "five six" && firstY == initialY, "inertia stays with the editor at the boundary")
+    stubHostNow += 0.35
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: 7)
+    firstY = nil
+    _ = page()
+    expect((firstY ?? 100) < (initialY ?? 0), "next wheel at the end scrolls the parent")
+    runtime.wheelEvent(x: 20, y: 80, deltaX: 0, deltaY: -200)
+    _ = page()
+    runtime.pointerEvent(kind: 0, x: 20, y: 36)
+    stubHostNow += 0.04
+    runtime.pointerEvent(kind: 2, x: 20, y: 21)
+    runtime.pointerEvent(kind: 3, x: 20, y: 21)
+    firstY = nil
+    _ = page()
+    expect((firstY ?? 100) < (initialY ?? 0), "swiping past the last page scrolls the parent")
+    runtime.wheelEvent(x: 20, y: 80, deltaX: 0, deltaY: -200)
+    _ = page()
+    stubHostNow += 0.4  // a new gesture starts over the editor
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -60)
+    expect(page() == "three four", "reverse wheel goes back one page")
+    stubHostNow += 0.4
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -60)
+    expect(page() == "one two", "two reverse gestures go back to the beginning")
+    var selected = 0
+    host.onSelection = { _, start, end in selected = end - start }
+    host.drawsInput = nil
+    runtime.pointerEvent(kind: 4, x: 2, y: 4)
+    stubHostNow += 0.02
+    runtime.pointerEvent(kind: 2, x: 18, y: 35)
+    runtime.pointerEvent(kind: 1, x: 18, y: 35)
+    expect(page() == "one two" && host.drawsInput == true && selected > 0,
+           "a quick downward mouse drag selects text in a nested editor")
+    runtime.textInputEnded()
     host.onTextCenter = nil
 }
 

@@ -1111,7 +1111,14 @@ package final class Runtime {
     var documents: [String: DocumentEditor] = [:]
     private var documentDrag: (field: TextFieldRegion, anchor: Int, previous: Range<Int>?, began: Double)?
     private var selectingDocument = false
+    private var mouseDown = false
     private var pagingDocument: DocumentEditor?
+    // Decide once at the start, before scrolling can move a document
+    // under the pointer. A nil owner means the gesture started outside
+    // an editor or at one of its boundaries.
+    private var lastWheelTime: Double?
+    private var wheelDistance = 0.0
+    private weak var wheelDocument: DocumentEditor?
     // Let touch hosts present their system edit menu at the drawn selection.
     // The native input owns the edit actions but has no visible hit target.
     package private(set) var showDocumentMenu = false
@@ -2362,6 +2369,26 @@ package final class Runtime {
     /// zooms about the cursor instead (the camera binding applies the math).
     public func wheelEvent(x: Double, y: Double, deltaX: Double, deltaY: Double) {
         let point = CGPoint(x: x, y: y)
+        let vertical = abs(deltaY) >= abs(deltaX)
+        if vertical && deltaY != 0, let host {
+            let time = host.now()
+            if lastWheelTime == nil || time - (lastWheelTime ?? 0) > 0.2 ||
+                time < (lastWheelTime ?? 0) || deltaY * wheelDistance < 0 {
+                let field = textFieldRegions.last { $0.hittable && $0.rect.contains(point) }
+                let editor = field?.document
+                wheelDocument = editor?.canTurn(forward: deltaY > 0) == true ? editor : nil
+                wheelDistance = 0
+            }
+            lastWheelTime = time
+            let previous = wheelDistance
+            wheelDistance += deltaY
+            if let editor = wheelDocument, textFieldRegions.contains(where: { $0.hittable && $0.document === editor }) {
+                if abs(previous) < 24 && abs(wheelDistance) >= 24 && editor.turnPage(forward: deltaY > 0) {
+                    setNeedsRender()
+                }
+                return
+            }
+        }
         if let map = mapRegions.reversed().first(where: { $0.rect.contains(point) }),
            let handler = hostViewHandlers[map.id] {
             handler(
@@ -2370,7 +2397,6 @@ package final class Runtime {
             setNeedsRender()
             return
         }
-        let vertical = abs(deltaY) >= abs(deltaX)
         if let region = scrollRegion(at: point, axis: vertical ? .vertical : .horizontal) {
             scrollVelocity[region.path] = nil
             applyScroll(
@@ -2383,20 +2409,20 @@ package final class Runtime {
                 reportScrollPhase(region.path, .interacting)
                 host?.scheduleRender()
             }
-        } else if vertical, let host,
-                  let editor = textFieldRegions.last(where: { $0.hittable && $0.rect.contains(point) })?.document,
-                  editor.wheel(deltaY, at: host.now()) {
-            setNeedsRender()
         }
     }
 
-    /// kind: 0 = down, 1 = up, 2 = move, 3 = cancel. Taps fire on `up` within slop;
+    /// kind: 0 = touch down, 1 = up, 2 = move, 3 = cancel, 4 = mouse down.
+    /// A mouse always selects in text. Taps fire on `up` within slop;
     /// dragging beyond the slop scrolls the innermost scrollable ancestor;
     /// sliders capture the pointer from `down`.
     public func pointerEvent(kind: Int, x: Double, y: Double) {
         let point = CGPoint(x: x, y: y)
         switch kind {
-        case 0:
+        case 0, 4:
+            lastWheelTime = nil
+            wheelDocument = nil
+            mouseDown = kind == 4
             showDocumentMenu = false
             pagingDocument = nil
             documentDrag = nil
@@ -2479,16 +2505,18 @@ package final class Runtime {
             if let drag = documentDrag, let host,
                let offset = drag.field.document?.index(at: point, host: host),
                selectingDocument || abs(point.x - pointerStart.x) + abs(point.y - pointerStart.y) > 4 {
-                if !selectingDocument, host.now() - drag.began < 0.35,
+                if !mouseDown, !selectingDocument, host.now() - drag.began < 0.35,
                    abs(point.y - pointerStart.y) > abs(point.x - pointerStart.x) {
-                    if scrollRegions.contains(where: { $0.hittable && $0.hitRect.contains(pointerStart) }) {
-                        documentDrag = nil
-                    } else if let editor = drag.field.document, editor.canPage {
+                    if let editor = drag.field.document,
+                       editor.canTurn(forward: point.y < pointerStart.y) ||
+                       scrollRegion(at: pointerStart, axis: .vertical, dragging: true) == nil {
                         pagingDocument = editor
                         documentDrag = nil
                         sheetCandidate = nil
                         pressedTap = nil
                         return
+                    } else {
+                        documentDrag = nil
                     }
                 }
                 if documentDrag != nil {
@@ -2501,7 +2529,7 @@ package final class Runtime {
                 }
             }
             if let host, drawnSelection.move(from: pointerStart, to: point, host: host,
-                inScroll: scrollRegions.contains(where: { $0.hittable && $0.hitRect.contains(pointerStart) })) {
+                inScroll: !mouseDown && scrollRegions.contains(where: { $0.hittable && $0.hitRect.contains(pointerStart) })) {
                 pressedTap = nil
                 sheetCandidate = nil
                 setNeedsRender()
@@ -2656,7 +2684,7 @@ package final class Runtime {
                     }
                     return
                 }
-                if kind == 1, let host, host.now() - drag.began >= 0.35 {
+                if !mouseDown, kind == 1, let host, host.now() - drag.began >= 0.35 {
                     showDocumentMenu = true
                     selectDocument(drag.field, range: wordRange(in: drag.field.get(), at: drag.anchor))
                     return
@@ -2880,7 +2908,8 @@ package final class Runtime {
             let lowerMoved = document.selection.map {
                 $0.upperBound == range.upperBound && $0.lowerBound != range.lowerBound
             } ?? false
-            document.select(range, draggingStart: !range.isEmpty && (start > end || lowerMoved))
+            let selectAll = !range.isEmpty && range.lowerBound == 0 && range.upperBound == field.get().utf16.count
+            document.select(range, draggingStart: !range.isEmpty && (start > end || lowerMoved), keepPage: selectAll)
             setNeedsRender()
         }
         field.selectionSet?(range.lowerBound, range.upperBound)

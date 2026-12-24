@@ -867,7 +867,7 @@ export async function boot({
       if (textOverlay?.style.pointerEvents === "none" && event.cancelable) event.preventDefault();
       // Synthetic events (tests) carry pointer ids the browser doesn't own.
       try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
-      bridge.isoPointerEvent(0, ...localPoint(event));
+      bridge.isoPointerEvent(event.pointerType === "mouse" ? 4 : 0, ...localPoint(event));
     });
     canvas.addEventListener("pointermove", (event) => {
       bridge.isoPointerEvent(2, ...localPoint(event));
