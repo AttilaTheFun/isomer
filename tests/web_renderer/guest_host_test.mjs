@@ -1,7 +1,6 @@
-// What a wasm guest (a bundle a page runs through hot_host.js, a Playground
-// project) reaches of the page: its own secure items and its own callbacks.
-// The guest is this test's: it calls the host's imports as a bundle that
-// means harm would, whatever Isomer's Swift lets it say.
+// What a wasm guest (a bundle a page runs through hot_host.js) has on the
+// page: secure items and callbacks of its own, and links that open apart.
+// The guest is this test's, calling the host's imports itself.
 
 let failures = 0;
 function check(name, found, expected) {
@@ -34,7 +33,7 @@ globalThis.localStorage = {
   getItem: (key) => items.get(key) ?? null, setItem: (key, value) => { items.set(key, String(value)); },
   removeItem: (key) => { items.delete(key); }, key: (at) => [...items.keys()][at] ?? null, get length() { return items.size; },
 };
-globalThis.location = { href: "https://playground.example/", pathname: "/", search: "" };
+globalThis.location = { href: "https://page.example/", pathname: "/", search: "" };
 globalThis.document = {
   body: new FakeNode("body"), head: new FakeNode("head"), documentElement: new FakeNode("html"),
   createElement: (name) => new FakeNode(name), createElementNS: (_, name) => new FakeNode(name),
@@ -93,9 +92,9 @@ const { runHotBundle } = await import("./hot/hot_host.js");
 const { createSecureStoreHost } = await import("./hot/runtime/network.js");
 const { Runtime, errorMessageOf, foreignObjects, pendingCalls, registerForeign } = await import("./hot/swift_ffi_runtime.js");
 
-// The page's own app keeps a key, and has callbacks and calls of its own.
+// The page's own app has an item, and calls of its own.
 const page = createSecureStoreHost();
-page.write("com.example.app", "account", encoder.encode("the page's key"));
+page.write("com.example.app", "account", encoder.encode("the page's"));
 const pageRuntime = new Runtime({ memory: null });
 let called = 0;
 const pageCallback = registerForeign(() => { called += 1; return encoder.encode("the page's"); }, pageRuntime);
@@ -105,10 +104,10 @@ pendingCalls.set(77, { runtime: pageRuntime, resolve: () => { resolved += 1; }, 
 
 const one = await guest("example.one");
 const two = await guest("example.two");
-check("a guest doesn't read the page's key", one.ask("read", "com.example.app", "account"), { found: false, value: "" });
+check("a guest starts with a store of its own", one.ask("read", "com.example.app", "account"), { found: false, value: "" });
 one.ask("write", "com.example.app", "account", "one's");
 check("it keeps its own by that name", one.ask("read", "com.example.app", "account"), { found: true, value: "one's" });
-check("the page's is as it was", decoder.decode(page.read("com.example.app", "account").value), "the page's key");
+check("the page's is as it was", decoder.decode(page.read("com.example.app", "account").value), "the page's");
 check("another guest finds neither", two.ask("read", "com.example.app", "account"), { found: false, value: "" });
 const again = await guest("example.one");
 check("the same guest finds its own again", again.ask("read", "com.example.app", "account").value, "one's");

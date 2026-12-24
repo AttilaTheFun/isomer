@@ -605,8 +605,7 @@ own changes, and this page gathers them.
   An app's own compiled code is not limited, except in web-view mode, where
   it is drawn as a remote app is.
 - **A bundle run with `runHotBundle` has a `SecureStore` of its own**, by its
-  `bundleIdentifier` (the page's path without one). Before, it read and wrote
-  the page's own items, and every other bundle's. What a bundle had kept
+  `bundleIdentifier` (the page's path without one). What a bundle had kept
   isn't found any more: its person signs in again. To give one bundle the
   page's store on purpose, pass it as `dependencies.isomerSecureStore`.
 - **Build a page's bindings and its runtime with the same Isomer.** A bundle
