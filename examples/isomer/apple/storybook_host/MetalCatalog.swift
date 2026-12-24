@@ -1,5 +1,6 @@
 // Drive the linked Storybook through the native feature ABI. The host owns
 // the Metal surface and never loads an interpreter or a downloadable bundle.
+import enum Isomer.Clipboard
 import class IsomerGPUTreeView.GPUTreeView
 import IsomerNativeRuntime
 import IsomerWasmHost
@@ -38,6 +39,13 @@ private struct CatalogSurface {
         private func makeTree() -> GPUTreeView {
             let view = GPUTreeView(frame: .zero)
             feature.drawnNavigation = true
+            // Clipboard calls from the linked feature go through its runtime.
+            feature.onPlatformCommand = { key, value in
+                if key == "copy" { Clipboard.string = value }
+            }
+            feature.hostValue = { key in
+                key == "pasteboard" ? Clipboard.string : nil
+            }
             feature.onTree = { [weak view] patch in view?.apply(patch: patch) }
             view.onEvent = { [weak self] id, value in self?.feature.send(id: id, value: value) }
             return view

@@ -1,5 +1,6 @@
 // Text input: fields, secure fields, multi-line entry and focus.
 
+import Isomer
 import SwiftUI
 
 extension StoryCatalog {
@@ -20,6 +21,10 @@ extension StoryCatalog {
             "input.focus", "Focus",
             summary: "Which field has the keyboard, as state: read it, and move it from code."
         ) { FocusStory() },
+        Story(
+            "input.flow", "Text around a shape", resultFirst: true,
+            summary: "Edit the letter. In drawn editors, drag the sun to reflow the text and swipe to turn a page. Native editors scroll."
+        ) { TextFlowStory() },
     ])
 }
 
@@ -106,6 +111,61 @@ struct FocusStory: View {
             Text("Focused: \(focus.map { "\($0)" } ?? "none")")
                 .font(.footnote)
                 .foregroundColor(.secondary)
+        }
+    }
+}
+// end story
+
+// story: input.flow
+struct TextFlowStory: View {
+    @State private var letter = """
+    Dear June,
+
+    We reached the island before sunrise. There was no wind at the pier, and the water was so still that we could see the ferry reflected all the way down to its red stripe.
+
+    The first boat home leaves on Friday. I have two more mornings to walk the cliffs and find the little path you marked on the map.
+
+    Yesterday I took the wrong turn at the footbridge and found a sheltered beach instead. A row of tiny footprints led from the dunes to the water. I sat on a rock until the tide came in, hoping to see who had made them.
+
+    I will bring the sketchbook home so you can see the view from here.
+
+    Love, Sam
+    """
+    @State private var pages = TextContainerController()
+    @State private var width: CGFloat = 0
+    @State private var x: CGFloat = 72
+    @GestureState private var shift: CGFloat = 0
+
+    var body: some View {
+        let limit = max(0, width - 64)
+        let left = min(limit, max(0, x + shift))
+        let sun = CGRect(x: left, y: 56, width: 64, height: 64)
+        VStack(spacing: 12) {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $letter)
+                    .textContainer(excluding: [.ellipse(sun)], controller: pages)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 202)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                if pages.visibleRange != nil {
+                    Circle().fill(Color.orange)
+                        .frame(width: 52, height: 52)
+                        .gesture(DragGesture(coordinateSpace: .global)
+                            .updating($shift) { value, offset, _ in offset = value.translation.width }
+                            .onEnded { value in
+                                x = min(limit, max(0, x + value.translation.width))
+                            })
+                        .accessibilityLabel("Sun")
+                        .offset(x: left + 6, y: 62)
+                }
+            }
+            if pages.canGoBack || pages.canGoForward {
+                HStack {
+                    Button("Back") { pages.goBack() }.disabled(!pages.canGoBack)
+                    Spacer()
+                    Button("Next") { pages.goForward() }.disabled(!pages.canGoForward)
+                }
+            }
         }
     }
 }

@@ -34,6 +34,7 @@ isomer_feature_library(
     name = "metal_storybook",
     srcs = _CATALOG,
     module_name = "MetalStorybook",
+    deps = ["//isomer/shared/platform_services"],
     tags = ["manual"],
 )
 
@@ -45,6 +46,7 @@ swift_library(
     data = [":videos"],
     module_name = "Storybook",
     deps = [
+        "//isomer/shared/platform_services",
         "@isomer//:foundation",
         "@isomer//:isomer",
         "@isomer//:isomer_map_kit",

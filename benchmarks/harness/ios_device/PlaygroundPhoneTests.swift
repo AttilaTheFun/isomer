@@ -318,14 +318,14 @@ final class PlaygroundPhoneTests: XCTestCase {
 // landscape leaves enough room to see the effect but forces the article to
 // scroll. The Metal text has no accessibility labels to wait for.
 extension PlaygroundPhoneTests {
-    private func storybook(_ story: String? = nil) throws {
+    private func storybook(_ story: String? = nil, steps: [Step]? = nil) throws {
         guard ProcessInfo.processInfo.environment["ISO_TEST_STORYBOOK"] == "1" else {
             throw XCTSkip("Set ISO_TEST_STORYBOOK=1 with the Storybook installed")
         }
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Storybook")
         app.terminate()
-        XCUIDevice.shared.orientation = story == nil ? .portrait : .landscapeLeft
+        XCUIDevice.shared.orientation = story == nil || steps != nil ? .portrait : .landscapeLeft
         defer {
             app.terminate()
             XCUIDevice.shared.orientation = .portrait
@@ -346,6 +346,8 @@ extension PlaygroundPhoneTests {
             capture("metal-catalog")
             return
         }
+
+        if let steps { return try perform(steps, in: app) }
 
         // Keep the full pictures for review, but compare only the middle
         // of the screen so the clock and scroll indicator cannot pass a
@@ -382,6 +384,63 @@ extension PlaygroundPhoneTests {
             }
         }
     }
+
+    // Set ISO_TEST_STORYBOOK=1 and ISO_TEST_STORYBOOK_ID in the runner's
+    // EnvironmentVariables, e.g. input.flow. Optional ISO_TEST_STORYBOOK_GESTURES
+    // is a JSON array in screen fractions, for example
+    // [{"tap":{"x":0.8,"y":0.6}},{"drag":{"x":0.3,"y":0.4,"toX":0.7,"toY":0.4}}].
+    // Capture before and after each step. Verify the story and its response
+    // in those pictures, since the drawn surface has no queryable labels.
+    private enum Step: Decodable {
+        case tap(x: Double, y: Double)
+        case hold(x: Double, y: Double, seconds: Double)
+        case drag(x: Double, y: Double, toX: Double, toY: Double, hold: Double?)
+        case type(text: String)
+        case wait(seconds: Double)
+    }
+
+    func testStorybookMetalStory() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let id = env["ISO_TEST_STORYBOOK_ID"], !id.isEmpty else {
+            throw XCTSkip("Set ISO_TEST_STORYBOOK_ID to a story's catalogue ID")
+        }
+        let script = env["ISO_TEST_STORYBOOK_GESTURES"] ?? "[]"
+        let steps = try JSONDecoder().decode([Step].self, from: Data(script.utf8))
+        try storybook(id, steps: steps)
+    }
+
+    private func perform(_ steps: [Step], in app: XCUIApplication) throws {
+        func point(_ x: Double, _ y: Double) throws -> XCUICoordinate {
+            guard (0...1).contains(x), (0...1).contains(y) else { throw ScriptError.outsideScreen }
+            return app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func duration(_ s: Double) throws -> Double {
+            guard (0...30).contains(s) else { throw ScriptError.invalidDuration }
+            return s
+        }
+        capture("story-start")
+        for (index, step) in steps.enumerated() {
+            XCTAssertEqual(app.state, .runningForeground)
+            switch step {
+            case let .tap(x, y):
+                try point(x, y).tap()
+            case let .hold(x, y, seconds):
+                try point(x, y).press(forDuration: duration(seconds))
+            case let .drag(x, y, toX, toY, hold):
+                try point(x, y).press(forDuration: duration(hold ?? 0.05), thenDragTo: point(toX, toY),
+                                      withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.2)
+            case let .type(text):
+                app.typeText(text)
+            case let .wait(seconds):
+                Thread.sleep(forTimeInterval: try duration(seconds))
+            }
+            Thread.sleep(forTimeInterval: 0.8)
+            capture("story-step-\(index + 1)")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    private enum ScriptError: Error { case outsideScreen, invalidDuration }
 
     func testStorybookMetalLaunch() throws { try storybook() }
     func testStorybookMetalMaterials() throws { try storybook("shapes.materials") }
