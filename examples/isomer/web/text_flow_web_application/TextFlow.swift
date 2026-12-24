@@ -13,6 +13,7 @@ private struct Spread: View {
 
     Outside, a bicycle rattles over the cobbles. The printer is two streets away. Clara picks up the sheet, checks the silver line against the window and thinks of a better ending. There is just enough room.
     """
+    @State private var pages = TextContainerController()
     @State private var selection: TextSelection?
     @State private var origin = CGPoint(x: 200, y: 130)
     @GestureState private var drag = CGSize.zero
@@ -27,7 +28,9 @@ private struct Spread: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
+        let back = pages.canGoBack
+        let next = pages.canGoForward
+        return GeometryReader { proxy in
             let width = max(120, min(720, proxy.size.width - 40))
             let height = max(120, min(width < 580 ? 560 : 420, proxy.size.height - 142))
             VStack(alignment: .leading, spacing: 14) {
@@ -35,7 +38,15 @@ private struct Spread: View {
                     .font(.system(size: width > 360 ? 32 : 25, weight: .bold, design: .serif))
                 Rectangle().fill(Color.black).frame(height: 1)
                 document(width: width, height: height)
-                Text(status).font(.system(size: 13, design: .monospaced))
+                if back || next {
+                    HStack {
+                        Button("Back") { pages.goBack() }.disabled(!back)
+                        Spacer()
+                        Button("Next") { pages.goForward() }.disabled(!next)
+                    }
+                } else {
+                    Text(status).font(.system(size: 13, design: .monospaced))
+                }
             }
             .frame(width: width)
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -52,7 +63,7 @@ private struct Spread: View {
         return ZStack(alignment: .topLeading) {
             TextEditor(text: $text, selection: $selection)
                 .textContainer(columns: width >= 580 ? 2 : 1, spacing: 28, lineHeight: 25,
-                               excluding: [.ellipse(hole)])
+                               excluding: [.ellipse(hole)], controller: pages)
                 .font(.system(size: 17, design: .serif))
                 .frame(width: width, height: height)
             Circle().fill(RadialGradient(colors: [.white, .blue],
