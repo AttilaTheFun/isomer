@@ -3,6 +3,7 @@ import IsomerRemoteHead
 import IsomerServing
 @testable import IsomerTree
 import IsomerWire
+import SwiftUI
 import XCTest
 
 /// An app at the far end of a session, played by the test.
@@ -52,6 +53,41 @@ final class RemoteLimitsTests: XCTestCase {
         let start = try Wire_ClientMessage(serializedBytes: try XCTUnwrap(first)).start
         XCTAssertEqual(start.environment, ["ISO_STORYBOOK_STORY": "text.styles"])
         session.close()
+    }
+
+    /// SwiftUI opens a text's link by itself: clicked, a guest's goes to the
+    /// app's own `openURL` only where a guest may open it.
+    @MainActor
+    func testALinkInAGuestsTextOpensNoFile() throws {
+        func clicked(_ address: String, guest: Bool) throws -> [String] {
+            var opened: [String] = []
+            var text = AttributedString(String(repeating: "link ", count: 40))
+            text.link = URL(string: address)
+            let link = Text(text).frame(width: 200, height: 100)
+            let root = Group { if guest { link.treeOfGuest() } else { link } }
+                .environment(\.openURL, OpenURLAction { opened.append($0.absoluteString); return .handled })
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: root)
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: 60, y: 50), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            }
+            return opened
+        }
+        _ = NSApplication.shared
+        let file = "file:///System/Applications/Calculator.app"
+        XCTAssertEqual(try clicked(file, guest: false), [file], "the click reaches the link")
+        XCTAssertEqual(try clicked("https://example.com/", guest: true), ["https://example.com/"])
+        XCTAssertEqual(try clicked(file, guest: true), [])
+        XCTAssertEqual(try clicked("x-apple.systempreferences:", guest: true), [])
     }
 
     /// What the tree renderer opens with no command from the app.
