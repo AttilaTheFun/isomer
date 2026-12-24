@@ -16,21 +16,26 @@ public struct WebView: UIViewRepresentable {
     /// A `WebPage` (iOS 17, macOS 14): held untyped, so `WebView(url:)`
     /// keeps the module's minimum (iOS 16, macOS 13).
     let page: AnyObject?
-    public init(url: URL?) {
+    /// Keep nothing this view's page stores (cookies, local storage) on
+    /// disk: a non-persistent data store, gone when the view is.
+    let ephemeral: Bool
+    public init(url: URL?, ephemeral: Bool = false) {
         self.url = url
         self.page = nil
+        self.ephemeral = ephemeral
     }
     /// The page's contents, loaded and driven through `page`.
     @available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
     public init(_ page: WebPage) {
         self.url = nil
         self.page = page
+        self.ephemeral = false
     }
     public func makeUIView(context: Context) -> WKWebView {
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *), let page = page as? WebPage {
             return page.webView
         }
-        return WKWebView()
+        return WebViewSupport.make(ephemeral: ephemeral)
     }
     public func updateUIView(_ webView: WKWebView, context: Context) {
         guard page == nil, let url, webView.url != url else { return }
@@ -43,21 +48,26 @@ public struct WebView: NSViewRepresentable {
     /// A `WebPage` (iOS 17, macOS 14): held untyped, so `WebView(url:)`
     /// keeps the module's minimum (iOS 16, macOS 13).
     let page: AnyObject?
-    public init(url: URL?) {
+    /// Keep nothing this view's page stores (cookies, local storage) on
+    /// disk: a non-persistent data store, gone when the view is.
+    let ephemeral: Bool
+    public init(url: URL?, ephemeral: Bool = false) {
         self.url = url
         self.page = nil
+        self.ephemeral = ephemeral
     }
     /// The page's contents, loaded and driven through `page`.
     @available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
     public init(_ page: WebPage) {
         self.url = nil
         self.page = page
+        self.ephemeral = false
     }
     public func makeNSView(context: Context) -> WKWebView {
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *), let page = page as? WebPage {
             return page.webView
         }
-        return WKWebView()
+        return WebViewSupport.make(ephemeral: ephemeral)
     }
     public func updateNSView(_ webView: WKWebView, context: Context) {
         guard page == nil, let url, webView.url != url else { return }
@@ -65,6 +75,33 @@ public struct WebView: NSViewRepresentable {
     }
 }
 #endif
+
+/// Shared across the iOS and macOS `WebView`s: making a plain `WKWebView`,
+/// optionally with a non-persistent data store, and clearing what a
+/// persistent one kept on disk for a given host.
+public enum WebViewSupport {
+    static func make(ephemeral: Bool) -> WKWebView {
+        guard ephemeral else { return WKWebView() }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        return WKWebView(frame: .zero, configuration: configuration)
+    }
+
+    /// Removes every kind of website data WebKit's default (on-disk) store
+    /// kept for `host`, and only that host. For clearing what earlier,
+    /// persistent web views left before a view used an ephemeral store.
+    /// `host` is matched as WebKit groups records (by host, e.g. "127.0.0.1"),
+    /// so every scheme and port under it goes. Returns once the removal is
+    /// done, so a caller can record that it ran only after it succeeded.
+    @MainActor
+    public static func removePersistedData(forHost host: String) async {
+        let store = WKWebsiteDataStore.default()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let matching = await store.dataRecords(ofTypes: types).filter { $0.displayName == host }
+        guard !matching.isEmpty else { return }
+        await store.removeData(ofTypes: types, for: matching)
+    }
+}
 
 /// A web page's content and its navigation, shown by `WebView(_:)`: WebKit's
 /// `WebPage` (the subset Isomer has everywhere), over a WKWebView. Observable
