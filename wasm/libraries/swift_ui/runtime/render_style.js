@@ -127,7 +127,9 @@ export function layerTransform(n) {
 }
 
 // The one view in `n`, where it is an opaque filled box as large as `n` and
-// drawn where it lies: what `n` casts a shadow of is then that box.
+// drawn where it lies: what `n` casts a shadow of is then that box. (Known
+// difference: SwiftUI also shades what sticks out of a card that doesn't
+// clip, a badge moved past its edge; a box's shadow is the box's alone.)
 function filledChild(n) {
   const c = n.ch && n.ch.length === 1 && !n.padding && n.width == null && n.height == null ? n.ch[0] : null;
   if (!c || c.k !== "box" || !c.bg || c.bg[3] !== 1 || c.opacity != null || layerTransform(c)) return null;
