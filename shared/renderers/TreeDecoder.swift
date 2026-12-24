@@ -218,6 +218,13 @@ package final class FlatTreeDecoder {
             for kv in n.params {
                 switch kv.key {
                 case "secure": out.secureEntry = kv.value == "1"
+                case "container":
+                    out.document = kv.value.flatMap(DocumentContainer.init)
+                    if let color = n.color { out.color = self.color(color) }
+                    out.font.weight = Font.Weight(value: Int(n.weight ?? 400))
+                case "design" where kv.value == "serif": out.font.design = .serif
+                case "design" where kv.value == "rounded": out.font.design = .rounded
+                case "family": out.font.family = kv.value
                 case "selId":
                     guard let id = kv.value, !id.isEmpty else { break }
                     let route = self.send

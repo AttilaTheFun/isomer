@@ -2032,6 +2032,9 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkRowSeparatorTrait(mock)
     checkTextFieldSelection(mock)
     checkDocumentLayout()
+    checkFlowEditor(mock)
+    checkContainerInput(mock)
+    checkReadingPages(mock)
     checkDrawnSelection(mock)
     checkToggleStyles(mock)
     checkWebPage(mock)
@@ -2964,4 +2967,200 @@ func checkDrawnSelection(_ mock: MockRenderer) {
     if let copy { pointer(0, copy); pointer(1, copy) }
     expect(host.copied == paragraph, "the retained range still maps to the same text")
 
+}
+
+@MainActor
+func checkReadingPages(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    var words: [String] = []
+    host.onTextCenter = { value, _, _ in words.append(value) }
+    let text = "one\ntwo\nthree\nfour\nfive"
+    var covered = false
+    runtime.installRootView {
+        TextEditor(text: .constant(text))
+            .withTextContainer(columns: 1, spacing: 0, lineHeight: 24, excluding: covered
+                ? [.rectangle(CGRect(x: 0, y: 0, width: 120, height: 24))] : [])
+            .font(.system(size: 12))
+    }
+    runtime.start(host: host, width: 120, height: 48)
+    var tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    func coverFirstLine(_ value: Bool) {
+        covered = value
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    }
+    func page() -> String {
+        words.removeAll()
+        runtime.drawTree(root: tree)
+        return words.joined(separator: " ")
+    }
+    func swipe(cancel: Bool = false) {
+        runtime.pointerEvent(kind: 0, x: 40, y: 42)
+        stubHostNow += 0.04
+        runtime.pointerEvent(kind: 2, x: 40, y: 8)
+        runtime.pointerEvent(kind: cancel ? 3 : 1, x: 40, y: 8)
+    }
+    expect(page() == "one two", "a reader starts at the beginning")
+    swipe(cancel: true)
+    expect(page() == "one two", "a cancelled swipe keeps the page")
+    swipe()
+    expect(page() == "three four" && host.drawsInput == nil, "read the next page without editing")
+    runtime.wheelEvent(x: 20, y: 30, deltaX: 0, deltaY: -55)
+    expect(page() == "one two", "a reverse wheel step returns to the first page")
+    runtime.pointerEvent(kind: 0, x: 4, y: 12)
+    runtime.pointerEvent(kind: 1, x: 4, y: 12)
+    runtime.textSelectionChanged(start: 0, end: 8)
+    expect(page() == "one two", "selecting through the last character keeps the current page")
+    runtime.textSelectionChanged(start: 8, end: 8)
+    expect(page() == "three four", "a caret at the same boundary follows the next line")
+    runtime.textSelectionChanged(start: 15, end: 15)
+    expect(page() == "three four", "the caret is on the second line of page two")
+    coverFirstLine(true)
+    expect(page() == "three", "moving a shape cannot turn the page to follow an unmoved caret")
+    runtime.textSelectionChanged(start: 16, end: 16)
+    expect(page() == "four", "the next caret move follows the new insertion point")
+    coverFirstLine(false)
+    expect(page() == "four five", "removing a shape keeps the first visible offset")
+    runtime.textSelectionChanged(start: 20, end: 9)
+    expect(page() == "three four", "a backwards selection follows its lower endpoint")
+    runtime.textSelectionChanged(start: 16, end: 16)
+    _ = page()
+    coverFirstLine(true)
+    runtime.textSelectionChanged(start: 17, end: 17)
+    expect(page() == "four", "a later caret chooses the visible page")
+    runtime.textInputEnded()
+    coverFirstLine(false)
+    expect(page() == "four five", "without focus the last page stays in view")
+    host.onTextCenter = nil
+}
+
+@MainActor
+func checkContainerInput(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    var text = "one two three four five six seven"
+    var positions: [Double] = []
+    host.onTextCenter = { word, _, y in if word == "one" { positions.append(y) } }
+    runtime.installRootView {
+        ScrollView {
+            VStack(spacing: 0) {
+                TextEditor(text: Binding(get: { text }, set: { text = $0 }))
+                    .withTextContainer(columns: 1, spacing: 0, lineHeight: nil, excluding: [])
+                    .font(.system(size: 12))
+                    .frame(width: 160, height: 100)
+                Color.clear.frame(height: 400)
+            }
+        }
+    }
+    runtime.start(host: host, width: 160, height: 120)
+    let source = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    let tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    runtime.drawTree(root: tree)
+    runtime.pointerEvent(kind: 0, x: 20, y: 54)
+    stubHostNow += 0.04
+    runtime.pointerEvent(kind: 2, x: 20, y: 48)
+    runtime.pointerEvent(kind: 2, x: 20, y: 44)
+    runtime.pointerEvent(kind: 3, x: 20, y: 44)
+    runtime.drawTree(root: tree)
+    expect(host.drawsInput == nil && positions.count >= 2 && positions.last! < positions.first!,
+           "a quick vertical editor drag scrolls the page without starting input: \(positions)")
+    runtime.pointerEvent(kind: 0, x: 18, y: 22)
+    runtime.pointerEvent(kind: 1, x: 18, y: 22)
+    expect(host.drawsInput == true, "begin input hides the native field even without a selection binding")
+    runtime.textChanged("入力中")
+    runtime.textSelectionChanged(start: 3, end: 3)
+    expect(text == "入力中", "editing an unbound selection still updates the document")
+    runtime.textInputEnded()
+    host.onTextCenter = nil
+}
+
+@MainActor
+func checkFlowEditor(_ mock: MockRenderer) {
+    guard #available(macOS 15.0, *) else { return }
+    let runtime = Runtime.shared
+    let host = StubHost()
+    var applied: [String] = []
+    host.onSelection = { _, start, end in applied.append("\(start),\(end)") }
+    runtime.fieldSelections = [:]
+    composerSelection = nil
+    composerText = "ab cd ef gh"
+    var left = 20.0
+    runtime.installRootView {
+        TextEditor(text: Binding(get: { composerText }, set: { composerText = $0 }),
+                   selection: Binding(get: { composerSelection as? TextSelection }, set: { composerSelection = $0 }))
+            .withTextContainer(columns: 1, spacing: 0, lineHeight: 20,
+                               excluding: [.rectangle(CGRect(x: 0, y: 0, width: CGFloat.nan, height: 20)),
+                                           .ellipse(CGRect(x: left, y: 0, width: 40, height: 20)),
+                                           .rectangle(CGRect(x: 0, y: 40, width: 20, height: 20))])
+            .font(.system(size: 10))
+    }
+    runtime.start(host: host, width: 120, height: 80)
+    let bytes = FlatTreeEncoder().encode(root: mock.lastTree!)
+    func containerValue(_ data: [UInt8]) -> String? {
+        var buffer = ByteBuffer(bytes: data)
+        let root: IsoFlat_Node = getRoot(byteBuffer: &buffer)
+        return flatNodes(root) { $0.kind == .textfield }.first.flatMap { param($0, "container") }
+    }
+    func roundTrip(_ data: [UInt8]) -> String? {
+        let decoded = FlatTreeDecoder { _, _ in }.decode(bytes: data)
+        return containerValue(FlatTreeEncoder().encode(root: decoded))
+    }
+    if let encoded = containerValue(bytes), encoded.contains(",e,"), encoded.contains(",r,"),
+       let range = Data(bytes).range(of: Data(encoded.utf8)) {
+        expect(roundTrip(bytes) == encoded, "both exclusions survive a wire round trip")
+        for (part, replacement) in [(",e,", "x"), (",r,", "q"), ("20.0", "n")] {
+            guard let start = encoded.range(of: part)?.lowerBound else { continue }
+            var bad = bytes
+            let offset = encoded.distance(from: encoded.startIndex, to: start) + (part.first == "," ? 1 : 0)
+            bad[range.lowerBound + offset] = replacement.utf8.first!
+            expect(roundTrip(bad) == nil, "bad geometry or unknown shape drops just the container")
+        }
+    } else {
+        expect(false, "both exclusion shapes must be encoded")
+    }
+    let source = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    var tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    // The word measures 12 pt and gets a 1 pt raster margin.
+    var wordX: Double?
+    host.onTextCenter = { value, x, _ in if value == "cd" { wordX = x } }
+    runtime.drawTree(root: tree)
+    expect(wordX == 66.5, "the second word starts after the widest chord of the exclusion")
+    runtime.pointerEvent(kind: 0, x: 60, y: 10)
+    runtime.pointerEvent(kind: 2, x: 72, y: 10)
+    runtime.pointerEvent(kind: 1, x: 72, y: 10)
+    expect(selectionOffsets() == "3,5" && applied.last == "3,5", "dragging over cd selects the underlying range")
+    expect(runtime.showDocumentMenu, "release offers actions on the selected word")
+    left = 70
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: tree)
+    runtime.drawTree(root: tree)
+    expect(wordX == 24.5 && selectionOffsets() == "3,5", "moving an exclusion moves the same selected word")
+    runtime.pointerEvent(kind: 0, x: 30, y: 20)
+    runtime.pointerEvent(kind: 2, x: 48, y: 10)
+    expect(selectionOffsets() == "3,8", "dragging the trailing handle extends the selection")
+    expect(!runtime.showDocumentMenu, "handles move without opening the menu")
+    runtime.pointerEvent(kind: 3, x: 48, y: 10)
+    expect(selectionOffsets() == "3,5", "a cancelled handle drag restores both endpoints")
+    expect(!runtime.showDocumentMenu, "cancellation does not offer an edit")
+    let time = stubHostNow
+    runtime.pointerEvent(kind: 0, x: 55, y: 10)
+    stubHostNow += 0.5
+    runtime.pointerEvent(kind: 1, x: 55, y: 10)
+    expect(selectionOffsets() == "9,11", "a long press selects the word at the insertion point")
+    expect(runtime.showDocumentMenu, "a long press offers the edit menu")
+    stubHostNow = time
+    runtime.textChanged("ab 🌐 ef gh")
+    runtime.textSelectionChanged(start: 5, end: 5)
+    expect(composerText == "ab 🌐 ef gh" && selectionOffsets() == "5,5", "replacement and caret after emoji")
+    runtime.textInputEnded()
+    host.onTextCenter = nil
 }

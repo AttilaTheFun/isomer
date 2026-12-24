@@ -123,6 +123,7 @@ extension SecureField: View {}
 /// comes from the environment font (`.font(.system(size:design:))`), the
 /// keyboard/autocorrection modifiers apply as on a TextField.
 public struct TextEditor {
+    var container: DocumentContainer?
     let text: Binding<String>
     var selection: FieldSelectionBinding?
 
@@ -155,6 +156,8 @@ extension TextEditor: _PrimitiveView {
         node.autocorrectionDisabled = ctx.env.autocorrectionDisabled
         node.textAxis = .vertical
         node.textEditor = true
+        node.document = container
+        node.color = ctx.env.foregroundColor.opacity(ctx.env.opacity)
         if ctx.env.isEnabled {
             let binding = text
             node.textGet = { binding.wrappedValue }

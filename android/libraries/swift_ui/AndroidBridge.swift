@@ -56,7 +56,7 @@ package protocol AndroidHost {
     func openURL(url: String)
     func platformCommand(key: String, value: String)
     func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
-                        secure: Bool, multiline: Bool, monospaced: Bool)
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
     func setTextSelection(text: String, start: Int32, end: Int32)
     func endTextInput()
     func syncHostViews(viewsJSON: String)
@@ -538,6 +538,11 @@ package func nativeWantsRender() -> Bool {
 package func nativePointer(kind: Int32, x: Double, y: Double) -> Bool {
     Runtime.shared.pointerEvent(kind: Int(kind), x: x, y: y)
     return AndroidHostState.shared.renderScheduled
+}
+
+@ExportedFunction
+package func nativeWantsDocumentMenu() -> Bool {
+    Runtime.shared.showDocumentMenu
 }
 
 @ExportedFunction

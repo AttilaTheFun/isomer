@@ -492,7 +492,7 @@ export async function boot({
     textOverlay.style.background = darkMode ? "#1c1c1e" : "#fff";
     textOverlay.style.color = darkMode ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)";
   }
-  function showTextOverlay(text, x, y, w, h, fontSize, secure, multiline, mono) {
+  function showTextOverlay(text, x, y, w, h, fontSize, secure, multiline, mono, drawn) {
     if (disposed) return;
     hideTextOverlay();
     const editor = multiline && !secure;
@@ -515,6 +515,10 @@ export async function boot({
       fontSize: `${fontSize}px`, width: `${w}px`, height: `${h}px`,
       left: `${bounds.left + x}px`, top: `${bounds.top + y}px`,
     });
+    if (drawn) {
+      input.style.opacity = "0";
+      input.style.pointerEvents = "none";
+    }
     input.addEventListener("compositionstart", () => { input.isComposing = true; });
     input.addEventListener("compositionend", () => { input.isComposing = false; });
     textOverlay = window.__isoTextOverlay = input;
@@ -858,6 +862,9 @@ export async function boot({
       return [event.clientX - rect.left, event.clientY - rect.top];
     };
     canvas.addEventListener("pointerdown", (event) => {
+      // Dragging an exclusion changes the layout, not the DOM focus. Let
+      // Runtime decide on pointer-up whether the editor should resign.
+      if (textOverlay?.style.pointerEvents === "none" && event.cancelable) event.preventDefault();
       // Synthetic events (tests) carry pointer ids the browser doesn't own.
       try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
       bridge.isoPointerEvent(0, ...localPoint(event));

@@ -281,9 +281,14 @@ final class GPUTreeServicesHost: HostBridge {
 
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                       multiline: multiline, monospaced: monospaced, drawn: false)
+    }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
         MainActor.assumeIsolated {
             treeView?.beginEditing(text: text, rect: rect, fontSize: fontSize,
-                                   secure: secure, multiline: multiline, monospaced: monospaced)
+                                   secure: secure, multiline: multiline, monospaced: monospaced, drawn: drawn)
         }
     }
 

@@ -134,6 +134,27 @@ package final class TextTypesetter {
                    whitespace: run.whitespace, newline: false, reversed: run.reversed)
     }
 
+    // The same UTF-16 position can move to a different run after an edit.
+    // Resolve against the new runs, including a soft break inside a word.
+    func cursor(at offset: Int, measure: Measure) -> Cursor? {
+        guard offset >= 0, offset <= length else { return nil }
+        var low = 0, high = words.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if words[mid].range.upperBound <= offset { low = mid + 1 } else { high = mid }
+        }
+        var result = Cursor(index: low, offset: offset, needsEmptyLine: low == 0 || words[low - 1].newline)
+        if low < words.count {
+            let run = words[low]
+            if offset > run.range.lowerBound {
+                let start = String.Index(utf16Offset: offset - run.range.lowerBound, in: run.text)
+                guard start.samePosition(in: run.text) != nil else { return nil }
+                result.suffix = slice(run, run.text[start...], at: offset, measure: measure)
+            }
+        }
+        return result
+    }
+
     // Skip a narrow crescent if a wider line can take the next word
     // intact. Only split words that exceed the column itself.
     func skipsBand(_ cursor: Cursor, width: CGFloat, column: CGFloat) -> Bool {

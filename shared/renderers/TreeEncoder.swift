@@ -1464,6 +1464,11 @@ package final class FlatTreeEncoder {
             }
             // `TextEditor`: a multi-line editor that FILLS its container
             // (no line cap) — hosts render a full-height text view.
+            if let document = node.document {
+                out.params = (out.params ?? []) + [("container", document.encoded)]
+                out.color = flatColor(node.color)
+                out.weight = Int32(node.font.weight.value)
+            }
             if node.textEditor {
                 out.params = (out.params ?? []) + [("editor", "1")]
             }

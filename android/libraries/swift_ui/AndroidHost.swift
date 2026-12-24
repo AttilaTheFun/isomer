@@ -117,9 +117,14 @@ struct AndroidHostBridge: HostBridge {
 
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                       multiline: multiline, monospaced: monospaced, drawn: false)
+    }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
         host.beginTextInput(
             text: text, x: rect.minX, y: rect.minY, width: rect.width, height: rect.height,
-            fontSize: fontSize, secure: secure, multiline: multiline, monospaced: monospaced)
+            fontSize: fontSize, secure: secure, multiline: multiline, monospaced: monospaced, drawn: drawn)
     }
 
     func setTextSelection(_ text: String, start: Int, end: Int) {

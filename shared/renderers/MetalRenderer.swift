@@ -573,6 +573,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                                 multiline: multiline, monospaced: monospaced)
     }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                                multiline: multiline, monospaced: monospaced, drawn: drawn)
+    }
     public func setTextSelection(_ text: String, start: Int, end: Int) {
         services.setTextSelection(text, start: start, end: end)
     }

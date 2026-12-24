@@ -26,6 +26,7 @@ swift_library(
         "//shared/isomer:Exports.swift",
         "//shared/swift_ui_extensions:JSON.swift",
         "//shared/swift_ui_extensions:SecureStore.swift",
+        "//shared/swift_ui_extensions:TextContainer.swift",
     ],
     module_name = "Isomer",
     deps = [
