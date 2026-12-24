@@ -78,7 +78,8 @@ until curl -s -m 2 "http://localhost:$PORT/version" >/dev/null 2>&1; do sleep 2;
 step "Launching both apps"
 SIMCTL_CHILD_ISO_HOT_RELOAD_SERVER="http://localhost:$PORT" \
     xcrun simctl launch "$SIM_UDID" "$IOS_BUNDLE_ID"
-open -a Simulator 2>/dev/null || true
+# The simulator's window: Device Hub from Xcode 27.2, Simulator before it.
+open -a "$(dirname "$(xcode-select -p)")/Applications/DeviceHub.app" 2>/dev/null || open -a Simulator 2>/dev/null || true
 adbd reverse "tcp:$PORT" "tcp:$PORT"
 adbd shell am start -n "$ANDROID_PKG/.MainActivity" \
     --es hotReloadServer "http://localhost:$PORT"

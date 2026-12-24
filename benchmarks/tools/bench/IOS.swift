@@ -4,7 +4,7 @@
 // run, and the run's .xcresult comes back: each test prints
 // `BENCH <name> <json>` (scrolling's too, from the bench host's frames).
 //
-// Through `sw`, Nimbus' CLI, where one is configured for the lab's Nimbus server (a key
+// Through `nimbus`, Nimbus' CLI, where one is configured for the lab's Nimbus server (a key
 // or a terminal session). Elsewhere (an agent's container) the runner
 // prints the same steps for whoever drives the phone (an agent, through
 // Nimbus' MCP tools), and a second run with --ios-results reads the
@@ -12,15 +12,15 @@
 
 import Foundation
 
-/// The iPhone leased through `sw` for the whole run, released at its end.
+/// The iPhone leased through `nimbus` for the whole run, released at its end.
 final class LeasedIPhone {
     let id: String
 
-    /// Leases the phone Device Utility names `name`; nil when no `sw` is
+    /// Leases the phone Device Utility names `name`; nil when no `nimbus` is
     /// configured here.
     init?(name: String) {
-        guard (try? run(["sw", "status"])) != nil else { return nil }
-        guard let output = try? run(["sw", "machine", "lease", "device", "--config=\(name)", "--kind=agent",
+        guard (try? run(["nimbus", "status"])) != nil else { return nil }
+        guard let output = try? run(["nimbus", "machine", "lease", "device", "--config=\(name)", "--kind=agent",
                                      "--label=bench ios", "--minutes=120", "--json"], quiet: false),
               let object = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any],
               let id = object["id"] as? String else { return nil }
@@ -29,11 +29,11 @@ final class LeasedIPhone {
     }
 
     deinit {
-        _ = try? run(["sw", "machine", "release", id])
+        _ = try? run(["nimbus", "machine", "release", id])
     }
 
     func sw(_ arguments: [String]) throws {
-        try run(["sw", "machine"] + arguments, quiet: false)
+        try run(["nimbus", "machine"] + arguments, quiet: false)
     }
 }
 
@@ -228,7 +228,7 @@ struct IOSBench {
             try read("\(resultsDirectory)/\(results)", into: &measurement)
         } else {
             log("""
-                \(subject.label): no `sw` here. On the leased iPhone (Nimbus' MCP tools):
+                \(subject.label): no `nimbus` here. On the leased iPhone (Nimbus' MCP tools):
                   upload \(ipa) as \(stem).ipa, then devicectl device install app @\(stem).ipa
                   upload \(zip) as \(stem).zip, then xctest @\(stem).zip only_testing \(tests.joined(separator: ","))
                   download \(results) into a directory, and run again with --ios-results <that directory>

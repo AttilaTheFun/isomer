@@ -109,9 +109,9 @@ The runner builds each app optimized (each framework's own release build),
 installs it on the phone Nimbus lends, measures, and writes
 `results/<platform>.json` and the table below. Android goes through adb
 (`--serial`, the phone attached by default). The iPhone goes through
-Nimbus' CLI, `sw`, where one is configured: the phone leased by its name
+Nimbus' CLI, `nimbus`, where one is configured: the phone leased by its name
 in Device Utility, each app's .ipa and its own zip of the XCUITest bundle
-uploaded, the tests run there, the .xcresult read back. Without `sw` (an
+uploaded, the tests run there, the .xcresult read back. Without `nimbus` (an
 agent's container) the runner prints those steps for Nimbus' MCP tools,
 and `--ios-results <directory>` reads the results they downloaded;
 `--android-results <directory>` does the same for the Android harness's
