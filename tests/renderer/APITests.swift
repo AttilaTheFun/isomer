@@ -2879,16 +2879,38 @@ func checkDocumentLayout() {
     // Each edit must agree with a fresh layout, including UTF-16 offsets
     // after the replaced paragraph, soft wraps, and empty terminal lines.
     var prior: TextTypesetter?
-    for value in ["a\nb", "a\nx\nb", "a\nb", "abc\nbee 🌐\nend", "abc\nbeet\nend", "abc\n\nend", "go\nabc\n\nend",
-                  "go\nabc\n\nend!", "go\r\nA\nend!", "go\r\nA\nend!\n", "日本\n", "", "e\u{301}"] {
+    var values = ["a\nb", "a\nx\nb", "a\nb", "abc\nbee 🌐\nend", "abc\nbeet\nend", "abc\n\nend", "go\nabc\n\nend",
+                  "go\nabc\n\nend!", "go\r\nA\nend!", "go\r\nA\nend!\n", "日本\n", "", "e\u{301}", "é"]
+    // Fixed-seed edits spanning soft and hard breaks, Unicode clusters and
+    // insertion/deletion at the buffer boundaries. Keep the sequence small
+    // enough to run in the mock suite on every host.
+    var seed: UInt32 = 0x42c0ffee
+    func pick(_ limit: Int) -> Int {
+        seed = seed &* 1664525 &+ 1013904223
+        return Int(seed >> 8) % limit
+    }
+    let pieces = ["", "x", " ", "\r", "\n", "\r\n", "🌐", "日本語", "fi", "e\u{301}", "🧑🏽‍💻"]
+    var buffer = Array("one two\r\nthree four\nfive")
+    for _ in 0..<300 {
+        let start = pick(buffer.count + 1)
+        let end = start + pick(min(3, buffer.count - start) + 1)
+        buffer.replaceSubrange(start..<end, with: pieces[pick(pieces.count)])
+        values.append(String(buffer))
+    }
+    for (step, value) in values.enumerated() {
         let next = TextTypesetter([.init(value, font: font)], reusing: prior, measure: measure)
         let whole = TextTypesetter([.init(value, font: font)], measure: measure)
-        let space = TextContainer(columns: [CGRect(x: 0, y: 0, width: 48, height: 800)], lineHeight: 14)
+        let height: CGFloat = step.isMultiple(of: 2) ? 42 : 800
+        let space = TextContainer(columns: [CGRect(x: 0, y: 0, width: 48, height: height)], lineHeight: 14)
         let edited = TextLayoutManager(storage: next, container: space, measure: measure)
         let fresh = TextLayoutManager(storage: whole, container: space, measure: measure)
-        expect(edited.fragments.map(\.range) == fresh.fragments.map(\.range) &&
-               edited.fragments.flatMap(\.runs).map(\.text) == fresh.fragments.flatMap(\.runs).map(\.text),
-               "reusing paragraphs gives the same fragments as fresh layout")
+        let actual = edited.fragments.flatMap(\.runs)
+        let reference = fresh.fragments.flatMap(\.runs)
+        expect(next.length == value.utf16.count && edited.hasMore == fresh.hasMore &&
+               edited.end == fresh.end && edited.fragments.map(\.range) == fresh.fragments.map(\.range) &&
+               actual.map(\.width) == reference.map(\.width) && actual.map(\.range) == reference.map(\.range) &&
+               actual.map(\.text) == reference.map(\.text),
+               "edited and fresh layouts agree at step \(step)")
         prior = next
     }
 
@@ -3030,8 +3052,9 @@ func checkPageCommands(_ mock: MockRenderer) {
     // Exercise the public binding through the real encoder. Keep the tree
     // carrying the last request, as a guest that redraws more slowly would.
     let pages = TextContainerController()
+    var text = "one\ntwo\nthree\nfour\nfive"
     runtime.installRootView {
-        TextEditor(text: .constant("one\ntwo\nthree\nfour\nfive"))
+        TextEditor(text: .constant(text))
             .textContainer(lineHeight: 24, controller: pages)
             .font(.system(size: 12))
     }
@@ -3055,6 +3078,15 @@ func checkPageCommands(_ mock: MockRenderer) {
     expect(pages.visibleRange == 8..<14, "an older resize cannot acknowledge the next request")
     runtime.drawTree(root: currentTree())
     expect(pages.visibleRange == 0..<8 && !pages.canGoBack, "the pending back request still works")
+
+    // The spellings compare equal as Swift strings, but have different
+    // source lengths. The same editor must update its UTF-16 offsets.
+    text = "e\u{301}"
+    runtime.drawTree(root: currentTree())
+    expect(pages.visibleRange == 0..<2, "decomposed accent occupies two UTF-16 units")
+    text = "é"
+    runtime.drawTree(root: currentTree())
+    expect(pages.visibleRange == 0..<1, "composed replacement updates the visible range")
 }
 
 @MainActor
