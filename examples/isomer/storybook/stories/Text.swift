@@ -46,6 +46,10 @@ extension StoryCatalog {
             "text.label", "Label",
             summary: "A title with an icon, shown whole, as its icon or as its title. Lists, menus and toolbars choose a style for the labels in them."
         ) { LabelStory() },
+        Story(
+            "text.selection", "Selectable text", resultFirst: true,
+            summary: "Select a few words, copy them and paste into the field below."
+        ) { SelectableTextStory() },
     ])
 }
 
@@ -237,6 +241,24 @@ struct TextFitStory: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .frame(width: 220, alignment: .leading)
+        }
+    }
+}
+// end story
+
+// story: text.selection
+struct SelectableTextStory: View {
+    @State private var pasted = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The lighthouse keeper").font(.headline)
+                Text("At dusk the keeper climbs the spiral stairs and lights the lamp. A band of gold sweeps across the harbour.")
+            }
+            .textSelection(.enabled)
+            TextField("Paste the copied words here", text: $pasted)
+                .textFieldStyle(.roundedBorder)
         }
     }
 }
