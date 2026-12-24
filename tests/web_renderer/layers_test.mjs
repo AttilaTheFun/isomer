@@ -371,6 +371,14 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   check("a clipped card moved", layered(), ["transform, opacity, filter"]);
   await new Promise((resolve) => setTimeout(resolve, 450));
   check("and still again", layered(), ["filter"]);
+  // Its border, an overlay, is round the clip: the shadow's box has no corners.
+  const param = (key, value) => bytes(24, [...string(1, key), ...string(2, value)]);
+  const bordered = [
+    ...number(1, BOX), ...bytes(45, [...number(1, BOX), ...double(RADIUS, 28), ...bytes(45, words)]),
+    ...bytes(45, [...number(1, SHAPE), ...double(12, 1), ...bytes(11, rgba(0, 0, 0, 1)), ...param("layer", "overlay")]),
+  ];
+  await shadows(whole("n", shaded(bordered)));
+  check("a clipped card with a border has one", layered(), ["filter"]);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
