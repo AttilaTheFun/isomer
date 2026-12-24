@@ -78,7 +78,9 @@ public struct WebView: NSViewRepresentable {
 
 /// Shared across the iOS and macOS `WebView`s: making a plain `WKWebView`,
 /// optionally with a non-persistent data store, and clearing what a
-/// persistent one kept on disk for a given host.
+/// persistent one kept on disk for a given host. Main-actor: `WKWebView`'s
+/// init and `WKWebsiteDataStore` are.
+@MainActor
 public enum WebViewSupport {
     static func make(ephemeral: Bool) -> WKWebView {
         guard ephemeral else { return WKWebView() }
@@ -93,7 +95,6 @@ public enum WebViewSupport {
     /// `host` is matched as WebKit groups records (by host, e.g. "127.0.0.1"),
     /// so every scheme and port under it goes. Returns once the removal is
     /// done, so a caller can record that it ran only after it succeeded.
-    @MainActor
     public static func removePersistedData(forHost host: String) async {
         let store = WKWebsiteDataStore.default()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
