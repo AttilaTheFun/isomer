@@ -62,6 +62,16 @@ js_test(
     entry_point = "surface_mount_test.mjs",
 )
 
+# A `.tabViewCustomization` sidebar: the page's own arrangement persists under
+# a fixed prefix, and a guest's storage key never reaches the page's
+# localStorage (it keeps its arrangement in the guest's own files).
+js_test(
+    name = "sidebar_storage_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "sidebar_storage_test.mjs",
+)
+
 # What a wasm guest reaches through hot_host.js: its own secure items and
 # callbacks, never the page's.
 genrule(

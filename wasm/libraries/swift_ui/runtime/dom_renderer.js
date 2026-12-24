@@ -127,6 +127,9 @@ function symbolSVG(h, name, size, color, weight, extraStyle, secondary) {
 const HITS = "var(--iso-hits,auto)";
 const NO_HITS = { "--iso-hits": "none", pointerEvents: "none" };
 const PRESENTED_HITS = { "--iso-hits": "auto", pointerEvents: "auto" };
+// The page's `.tabViewCustomization` @AppStorage arrangement is kept under
+// this prefix, so its key is the renderer's own and never names another item.
+const ARRANGEMENT_PREFIX = "iso-tab-arrangement:";
 
 /** The address to open when code that isn't the page's own asks for it (a
  *  wasm guest, an app on a server): a web page, an email or a phone number;
@@ -1844,13 +1847,18 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const dark = p.dark === "1";
     const count = Number(p.count || 0);
     const selected = Number(p.selected || 0);
+    // The page's own sidebar remembers whether it is collapsed; a guest's is
+    // this renderer's alone, in memory, never the page's localStorage.
     const [collapsed, setCollapsed] = R.useState(() => {
+      if (guest) return false;
       try { return localStorage.getItem("iso-sidebar-collapsed") === "1"; }
       catch (_) { return false; }
     });
     const toggle = () => setCollapsed((value) => {
-      try { localStorage.setItem("iso-sidebar-collapsed", value ? "0" : "1"); }
-      catch (_) {}
+      if (!guest) {
+        try { localStorage.setItem("iso-sidebar-collapsed", value ? "0" : "1"); }
+        catch (_) {}
+      }
       return !value;
     });
     // The macOS sidebar.leading control, inline SVG (crisper than a glyph).
@@ -1884,10 +1892,18 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // `.tabViewCustomization`: root items (ungrouped tabs, sections) and
     // the tabs inside a section drag-reorder; the new arrangement goes to
     // the guest as "reorder:<raw>" (guest applies it and re-emits ordered
-    // entries) and, when the binding is an @AppStorage, persists in
-    // localStorage under the storage key so it survives reloads.
+    // entries) and, when the binding is an @AppStorage, persists so it
+    // survives reloads.
+    //
+    // Only the page's own app persists here, and under a fixed prefix so its
+    // key is its own and can't name another localStorage item. A guest never
+    // touches localStorage for this: its @AppStorage already keeps the
+    // arrangement in the guest's own files, and the arrangement still reaches
+    // it through the reorder event — so the key the guest sends can neither
+    // read nor write the page's storage.
     const custom = p.custom === "1";
-    const storageKey = custom ? (p.storageKey || "") : "";
+    const rawKey = custom ? (p.storageKey || "") : "";
+    const storageKey = (!guest && rawKey) ? (ARRANGEMENT_PREFIX + rawKey) : "";
     const [dragging, setDragging] = R.useState(null);
     const [over, setOver] = R.useState(null);
     // Root items in the guest's (already arranged) order.
@@ -1928,6 +1944,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     };
     R.useEffect(() => {
       if (!storageKey) return;
+      // Move the page's own pre-prefix value to the prefixed key once, so an
+      // arrangement saved before this change isn't lost (page only; a guest
+      // has no storageKey here).
+      try {
+        if (rawKey && localStorage.getItem(storageKey) == null) {
+          const old = localStorage.getItem(rawKey);
+          if (old != null) { localStorage.setItem(storageKey, old); localStorage.removeItem(rawKey); }
+        }
+      } catch (_) {}
       let stored = null;
       try { stored = localStorage.getItem(storageKey); } catch (_) {}
       if (stored != null && stored !== (p.arrangement || "")) {
