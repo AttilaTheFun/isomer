@@ -40,5 +40,3 @@ The typesetter records runs with font, colour and UTF-16 ranges. It reuses advan
 On Apple, insertion offsets within a word come from the same Core Text line. Android uses Paint with the whole run as context. The browser positions a collapsed range at each grapheme boundary in the same word and scales the result to the canvas width. Hosts without shaped positions measure prefixes at character boundaries. Single right-to-left words have reversed stops. Full bidirectional paragraph layout and language-specific hyphenation remain outside this subset.
 
 The selection binding uses the plain-string `TextEditor(text:selection:)` initializer. On an overflowing document, swipe vertically or scroll the wheel to read on without editing. A quick vertical drag inside an enclosing scroll view scrolls that view. Hold before dragging to select text on a touch screen.
-
-The drawing path packs rasterized text runs into texture pages. The cache reuses a shaped run across draws and pads its edges to prevent linear filtering from sampling an adjacent run.
