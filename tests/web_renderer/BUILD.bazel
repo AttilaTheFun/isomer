@@ -52,6 +52,16 @@ js_test(
     entry_point = "guest_links_test.mjs",
 )
 
+# A "surface" host view is the page's to mount (window.isoSurfaceMount); a
+# guest's own never calls the hook, on mount or removal, while the page's
+# does.
+js_test(
+    name = "surface_mount_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "surface_mount_test.mjs",
+)
+
 # What a wasm guest reaches through hot_host.js: its own secure items and
 # callbacks, never the page's.
 genrule(
