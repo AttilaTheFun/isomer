@@ -52,7 +52,8 @@ private final class OpenHost {
         #expect(host.guestReads("env:ISO_FRAME_LOG") == "answered")
         #expect(host.guestReads("pasteboard") == "answered")
         for key in ["env:PATH", "env:HOME", "env:GITHUB_TOKEN", "env:", "env:iso_frame_log", "env: ISO_FRAME_LOG",
-                    "env:ISO_DRIVER_TOKEN", "env:ISO_DRIVE_TOKEN", "env:ISO_DRIVE_TOKEN_FILE", "env:ISO_drive_token"] {
+                    "env:ISO_DRIVER_TOKEN", "env:ISO_DRIVE_TOKEN", "env:ISO_DRIVE_TOKEN_FILE", "env:ISO_drive_token",
+                    "env:ISO_APP_API_KEY", "env:ISO_APP_SECRET", "env:ISO_APP_PASSWORD"] {
             #expect(host.guestReads(key) == nil, "\(key)")
         }
         #expect(host.asked == ["env:ISO_FRAME_LOG", "pasteboard"], "the host was asked for more")

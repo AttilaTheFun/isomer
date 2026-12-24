@@ -11,7 +11,7 @@ import { Dependencies, load } from "../app_bridge.js";
 import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
-import { createDOMTreeRenderer } from "./dom_renderer.js";
+import { createDOMTreeRenderer, guestLink } from "./dom_renderer.js";
 import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
@@ -698,7 +698,11 @@ export async function boot({
     },
     now() { return performance.now() / 1000; },
     log(message) { console.log("[swiftui]", message); },
-    openURL(url) { window.open(url, "_blank"); },
+    openURL(url) {
+      // A project's own (project_renderer.js) is a guest's.
+      if (!project) window.open(url, "_blank");
+      else if (guestLink(url)) window.open(url, "_blank", "noopener");
+    },
     // Generic platform-configuration channel (window title, platform
     // modifiers). Unknown keys are ignored by design.
     platformCommand(key, value) {

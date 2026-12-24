@@ -9,10 +9,12 @@
 
 public enum GuestAccess {
     /// Whether a guest may read this environment variable: Isomer's own
-    /// switches (`ISO_FRAME_LOG`), none of them a token
+    /// switches (`ISO_FRAME_LOG`), none of them a secret by its name
     /// (`ISO_DRIVER_TOKEN`), and nothing else a person's session holds.
     public static func mayRead(environmentVariable name: String) -> Bool {
-        name.hasPrefix("ISO_") && !name.uppercased().contains("TOKEN")
+        guard name.hasPrefix("ISO_") else { return false }
+        let upper = name.uppercased()
+        return !["TOKEN", "KEY", "SECRET", "PASSWORD"].contains { upper.contains($0) }
     }
 
     /// Whether the host answers this `hostValue` key for a guest: any but

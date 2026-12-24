@@ -108,13 +108,24 @@ export function resumeAsync(runtime, callId, blob) {
 // DISPATCHERS (closures, foreign interface objects, and injected
 // dependencies all cross the one `swift_ffi.closure_invoke` channel);
 // Swift's proxy releases its entry via `foreign_release` when ARC drops it.
+// Every module a page loads shares the one registry, so an entry knows the
+// runtime it was made for (`ownedBy`): a host that runs code it doesn't
+// trust calls nothing else for it.
 export const foreignObjects = new Map();
+const foreignOwners = new WeakMap(); // dispatcher -> its Runtime
 let foreignId = 0;
 
-export function registerForeign(dispatcher) {
+export function registerForeign(dispatcher, runtime) {
   foreignId += 1;
   foreignObjects.set(foreignId, dispatcher);
+  if (runtime) foreignOwners.set(dispatcher, runtime);
   return foreignId;
+}
+
+/** Whether the registry's entry `id` was made for `runtime`. */
+export function ownedBy(id, runtime) {
+  const dispatcher = foreignObjects.get(id);
+  return !!runtime && !!dispatcher && foreignOwners.get(dispatcher) === runtime;
 }
 
 const WASI_SUCCESS = 0;

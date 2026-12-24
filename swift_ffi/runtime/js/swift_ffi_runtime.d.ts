@@ -46,6 +46,8 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: SwiftError 
 export type PendingCall = {
   resolve: (value: unknown) => void;
   decode: (blob: Uint8Array) => unknown;
+  /** The runtime called: only it may answer. */
+  runtime?: Runtime;
 };
 export declare const pendingCalls: Map<number, PendingCall>;
 export declare function nextCallId(): number;
@@ -59,7 +61,9 @@ export declare function resumeAsync(runtime: Runtime, callId: number, blob: Uint
 
 export type ForeignDispatcher = (args: Uint8Array) => Uint8Array;
 export declare const foreignObjects: Map<number, ForeignDispatcher>;
-export declare function registerForeign(dispatcher: ForeignDispatcher): number;
+export declare function registerForeign(dispatcher: ForeignDispatcher, runtime?: Runtime): number;
+/** Whether the registry's entry `id` was made for `runtime`. */
+export declare function ownedBy(id: number, runtime: Runtime | null): boolean;
 
 /** WASI calls a host adds or replaces (wasiShim's `overrides`). */
 export type WasiOverrides = Record<string, (...args: any[]) => number>;

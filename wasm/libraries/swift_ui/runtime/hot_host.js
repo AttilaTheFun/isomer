@@ -18,7 +18,7 @@
 // (dependency lookups answer "absent"); a v3 reactor that never touches
 // `dependencies[...]` runs exactly as it does under a host without DI.
 
-import { BlobWriter, Runtime, Tags, Types, decoder as ffiDecoder, encodeErrorBlob, foreignObjects, pendingCalls, registerForeign, wasiShim } from "./swift_ffi_runtime.js";
+import { BlobWriter, Runtime, Tags, Types, decoder as ffiDecoder, encodeErrorBlob, foreignObjects, ownedBy, pendingCalls, registerForeign, wasiShim } from "./swift_ffi_runtime.js";
 import { createDOMTreeRenderer, guestLink } from "./runtime/dom_renderer.js";
 import { applyPatch } from "./runtime/flat_tree.js";
 import { appFilesKey, openAppFiles } from "./runtime/file_system.js";
@@ -56,9 +56,10 @@ async function pageNetworkHosts(options) {
  *  factory to opt in (see project_renderer.js). If unavailable, the same
  *  guest starts with the DOM renderer and onStatus reports the fallback. */
 export async function runHotBundle({ wasm, container, webGPUHost = null, dependencies = {}, bundleIdentifier = undefined, environment = {}, fetch = undefined, WebSocket = undefined, onLog = null, onStatus = null }) {
-  const files = await openAppFiles(appFilesKey(bundleIdentifier));
+  const home = appFilesKey(bundleIdentifier);
+  const files = await openAppFiles(home);
   // The page's own entries replace the network hosts, as under boot.js.
-  dependencies = { ...(await pageNetworkHosts({ fetch, WebSocket })), ...dependencies };
+  dependencies = { ...(await pageNetworkHosts({ fetch, WebSocket, guest: home })), ...dependencies };
   let memory = null;
   let exports = null;
   let retainedTree = null;
@@ -102,7 +103,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   // The feature's `.preferredColorScheme`: "light", "dark", or "" for none.
   let appScheme = "";
   const mapSurface = createMapSurface({ tiles: environment.ISO_MAP_TILES });
-  const makeDOM = () => createDOMTreeRenderer({ container, sendEvent, mapSurface, readFile: (path) => files.read(path) });
+  const makeDOM = () => createDOMTreeRenderer({ container, sendEvent, guest: true, mapSurface, readFile: (path) => files.read(path) });
   let renderer = webGPUHost ? null : makeDOM();
 
   let renderQueued = false;
@@ -142,7 +143,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
       platform_command(kp, kl, vp, vl) {
         const key = guestString(kp, kl), value = guestString(vp, vl);
         if (key === "copy") navigator.clipboard?.writeText(value).catch(() => {});
-        else if (key === "openURL") { if (guestLink(value)) window.open(value, "_blank"); }
+        else if (key === "openURL") { if (guestLink(value)) window.open(value, "_blank", "noopener"); }
         else if (key === "share" && navigator.share) navigator.share({ text: value }).catch(() => {});
         else if (key === "haptic") playHaptic(value);
         else if (key === "preferredColorScheme") {
@@ -166,8 +167,10 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     // async answers come back through resumeAsync/async_complete. With no
     // table, lookups return "absent" and the guest runs without DI.
     swift_ffi: {
+      // The page's own app and every guest share one table of callbacks:
+      // this one calls, frees and answers only those made for it.
       closure_invoke(id, argsPtr, argsLen) {
-        const dispatcher = foreignObjects.get(id);
+        const dispatcher = ownedBy(id, ffiRuntime) ? foreignObjects.get(id) : null;
         let result;
         try {
           if (!dispatcher) throw new Error(`no foreign object ${id}`);
@@ -177,7 +180,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
         }
         return packForeignBytes(result);
       },
-      foreign_release(id) { foreignObjects.delete(id); },
+      foreign_release(id) { if (ownedBy(id, ffiRuntime)) foreignObjects.delete(id); },
       dependency_get(keyPtr, keyLen) {
         const dep = dependencies[foreignString(keyPtr, keyLen)];
         if (!dep) return 0n;
@@ -186,7 +189,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
         w.i64(3n);
         Types.bool.encode(w, dep.factory);
         Types.string.encode(w, dep.key);
-        Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => ffiRuntime)));
+        Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => ffiRuntime), ffiRuntime));
         return packForeignBytes(w.data());
       },
       task_enqueue(job) {
@@ -202,8 +205,9 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
       },
       async_complete(callId, blobPtr, blobLen) {
         const pending = pendingCalls.get(callId);
+        if (!pending || pending.runtime !== ffiRuntime) return;
         pendingCalls.delete(callId);
-        if (pending) pending.resolve(pending.decode(foreignBytes(blobPtr, blobLen)));
+        pending.resolve(pending.decode(foreignBytes(blobPtr, blobLen)));
       },
     },
     wasi_snapshot_preview1: wasiShim(() => {

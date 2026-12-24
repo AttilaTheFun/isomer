@@ -214,6 +214,16 @@ check("an unknown connection", await reason(() => sockets.next(999)), "networkCo
   check("SecureStore: by service", store.read("other", "token").found, false);
   check("SecureStore: kept in the storage by service and key", [...items.keys()], ["isomer-secure-store:app\u001ftoken"]);
   check("SecureStore: a removal", [store.remove("app", "token"), store.read("app", "token").found], ["", false]);
+  // A guest's items are apart from the page's and from another guest's.
+  store.write("app", "token", encoder.encode("the page's"));
+  const guest = createSecureStoreHost({ storage, guest: "one" });
+  const other = createSecureStoreHost({ storage, guest: "two" });
+  check("SecureStore: a guest doesn't find the page's item", guest.read("app", "token").found, false);
+  guest.write("app", "token", encoder.encode("the guest's"));
+  check("SecureStore: each keeps its own",
+    [store, guest].map((host) => decoder.decode(host.read("app", "token").value)), ["the page's", "the guest's"]);
+  check("SecureStore: nor another guest's", other.read("app", "token").found, false);
+  check("SecureStore: nor removes the page's", [guest.remove("app", "token"), store.read("app", "token").found], ["", true]);
   const memory = createSecureStoreHost({ storage: null });
   memory.write("app", "k", encoder.encode("v"));
   check("SecureStore: memory without storage", decoder.decode(memory.read("app", "k").value), "v");

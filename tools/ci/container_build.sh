@@ -644,7 +644,7 @@ if has linux; then
         //shared/isomer_location_host/tests:location_host_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test \
         //tests/web_files:file_system_test //tests/web_files:blocks_test //tests/web_renderer:layers_test //tests/web_renderer:map_surface_test \
-        //tests/web_renderer:guest_links_test
+        //tests/web_renderer:guest_links_test //tests/web_renderer:guest_host_test
     results+=($?)
     cd "$root/examples"
 fi

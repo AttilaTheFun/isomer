@@ -16,6 +16,11 @@ _MODULES = [
     "symbols.js",
 ]
 
+_HOT_HOST_MODULES = _MODULES + [
+    "haptics.js",
+    "network.js",
+]
+
 # The modules under test beside the test, which imports them as "./….js".
 genrule(
     name = "modules",
@@ -45,4 +50,36 @@ js_test(
     size = "small",
     data = [":modules"],
     entry_point = "guest_links_test.mjs",
+)
+
+# What a wasm guest reaches through hot_host.js: its own secure items and
+# callbacks, never the page's.
+genrule(
+    name = "hot_host_modules",
+    srcs = [
+        "guest_app_bridge.js",
+        "//swift_ffi/runtime/js:swift_ffi_runtime.js",
+        "//wasm/libraries/swift_ui:runtime/hot_host.js",
+    ] + ["//wasm/libraries/swift_ui:runtime/" + module for module in _HOT_HOST_MODULES],
+    outs = [
+        "hot/app_bridge.js",
+        "hot/hot_host.js",
+        "hot/swift_ffi_runtime.js",
+    ] + ["hot/runtime/" + module for module in _HOT_HOST_MODULES],
+    cmd = """
+for f in $(SRCS); do
+  case $$f in
+    */guest_app_bridge.js) cp $$f $(RULEDIR)/hot/app_bridge.js ;;
+    */hot_host.js|*/swift_ffi_runtime.js) cp $$f $(RULEDIR)/hot/ ;;
+    *) cp $$f $(RULEDIR)/hot/runtime/ ;;
+  esac
+done
+""",
+)
+
+js_test(
+    name = "guest_host_test",
+    size = "small",
+    data = [":hot_host_modules"],
+    entry_point = "guest_host_test.mjs",
 )

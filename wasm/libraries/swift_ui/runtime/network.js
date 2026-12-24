@@ -50,8 +50,9 @@ const EMPTY = new Uint8Array(0);
 /** The page's networking as the injected dependencies the guest's runtime
  *  installs (`installInjectedNetworkHosts`), built with `Dependencies`, the
  *  generated builders of the page's bindings (app_bridge.js). Empty when
- *  the bindings have none (a module without IsomerNetworkHost). */
-export function browserNetworkHosts(Dependencies, { fetch, WebSocket } = {}) {
+ *  the bindings have none (a module without IsomerNetworkHost). `guest`
+ *  names a bundle that isn't the page's own app: its SecureStore is its own. */
+export function browserNetworkHosts(Dependencies, { fetch, WebSocket, guest } = {}) {
   if (!Dependencies || !Dependencies.hTTPHost || !Dependencies.webSocketHost) return {};
   const hosts = {
     isomerHTTP: Dependencies.hTTPHost(() => createHTTPHost({ fetch })),
@@ -64,7 +65,7 @@ export function browserNetworkHosts(Dependencies, { fetch, WebSocket } = {}) {
   // The Isomer module's SecureStore, beside them (IsomerNetworkHost's
   // `SecureStoreHost`), where the bindings have it.
   if (Dependencies.secureStoreHost) {
-    hosts.isomerSecureStore = Dependencies.secureStoreHost(() => createSecureStoreHost());
+    hosts.isomerSecureStore = Dependencies.secureStoreHost(() => createSecureStoreHost({ guest }));
   }
   return hosts;
 }
@@ -72,10 +73,15 @@ export function browserNetworkHosts(Dependencies, { fetch, WebSocket } = {}) {
 /** `SecureStoreHost` over the origin's localStorage: what a page can keep
  *  and read back at once (a browser offers nothing more secure to a page).
  *  Items by service and key, values base64. No storage (a sandboxed frame):
- *  memory, for the page's life. */
-export function createSecureStoreHost({ storage = globalThis.localStorage } = {}) {
+ *  memory, for the page's life.
+ *
+ *  A `guest`'s items (a bundle the page runs, by its identifier) are kept
+ *  apart: whatever service and key it names, it finds neither the page's own
+ *  nor another guest's. */
+export function createSecureStoreHost({ storage = globalThis.localStorage, guest } = {}) {
   const memory = new Map();
-  const slot = (service, key) => `isomer-secure-store:${service}\u001f${key}`;
+  const slot = (service, key) => guest === undefined ? `isomer-secure-store:${service}\u001f${key}`
+    : `isomer-guest-secure-store:${JSON.stringify([guest, service, key])}`;
   const get = (name) => { try { return storage ? storage.getItem(name) : memory.get(name) ?? null; } catch { return memory.get(name) ?? null; } };
   const put = (name, value) => { try { if (storage) { storage.setItem(name, value); return; } } catch { /* memory below */ } memory.set(name, value); };
   const drop = (name) => { try { storage?.removeItem(name); } catch { /* memory below */ } memory.delete(name); };
