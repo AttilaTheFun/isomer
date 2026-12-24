@@ -502,9 +502,14 @@ extension NavigationStack: _PrimitiveView {
             titleText.font = Font.system(size: 34, weight: .bold)
             titleText.color = Color.primary.opacity(transT)
             let titleBox = RenderNode.box(child: titleText)
-            titleBox.padding = EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16)
+            // In a regular split the large title occupies the 62 points
+            // below the detail toolbar. Align it with the content margin.
+            // A wrapped title can still grow beyond that minimum.
+            let margin: CGFloat = ctx.regularSplitDetail ? 20 : 16
+            titleBox.padding = EdgeInsets(top: 6, leading: margin, bottom: 8, trailing: margin)
             titleBox.expandsWidth = true
-            titleBox.alignment = .leading
+            if ctx.regularSplitDetail { titleBox.minHeight = 62 }
+            titleBox.alignment = ctx.regularSplitDetail ? .bottomLeading : .leading
             var headerChildren: [RenderNode] = [titleBox]
             // Inject the `.searchable` field as a scrolling header directly
             // below the large title (like iOS): the canonical `search`
@@ -529,7 +534,7 @@ extension NavigationStack: _PrimitiveView {
                 // the host-view frame the field is positioned at is exactly the
                 // visible field rect.
                 let searchBox = RenderNode.box(child: searchNode)
-                searchBox.padding = EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16)
+                searchBox.padding = EdgeInsets(top: 0, leading: margin, bottom: 8, trailing: margin)
                 searchBox.expandsWidth = true
                 headerChildren.append(searchBox)
                 Runtime.shared.pendingSearch = nil
