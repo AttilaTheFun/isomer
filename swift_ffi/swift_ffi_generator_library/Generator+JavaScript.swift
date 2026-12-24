@@ -171,7 +171,7 @@ extension Generator {
             let name = jsParameterName(parameter.label, index)
             if let closure = parameter.closure {
                 lines.append(
-                    "const c\(index) = registerForeign(\(jsClosureWrapper(name, closure, generics: generics)));")
+                    "const c\(index) = registerForeign(\(jsClosureWrapper(name, closure, generics: generics)), this.runtime);")
                 args.append("c\(index)")
                 continue
             }
@@ -204,7 +204,7 @@ extension Generator {
                 // Swift calls back into (and releases when done with it).
                 lines.append(
                     "const f\(index) = \(name) instanceof Swift\(parameter.type) "
-                        + "? [\(name).borrowHandle(), 0] : [0, registerForeign(makeDispatcher_\(parameter.type)(\(name), () => this.runtime))];")
+                        + "? [\(name).borrowHandle(), 0] : [0, registerForeign(makeDispatcher_\(parameter.type)(\(name), () => this.runtime), this.runtime)];")
                 args.append("f\(index)[0]")
                 args.append("f\(index)[1]")
             }
@@ -285,7 +285,7 @@ extension Generator {
         if let closure = parameter.closure {
             // A consumer closure: a dispatcher id Swift releases when done.
             return [
-                "writeForeign(w, \"closure\", registerForeign(\(jsClosureWrapper(name, closure, generics: []))));",
+                "writeForeign(w, \"closure\", registerForeign(\(jsClosureWrapper(name, closure, generics: [])), this.runtime));",
             ]
         }
         if module.interfaceNames.contains(parameter.type) {
@@ -293,7 +293,7 @@ extension Generator {
             // other implementation as a dispatcher id.
             return [
                 "if (\(name) instanceof Swift\(parameter.type)) { writeHandle(w, \"\(parameter.type)\", \(name).borrowHandle()); }",
-                "else { writeForeign(w, \"\(parameter.type)\", registerForeign(makeDispatcher_\(parameter.type)(\(name), () => this.runtime))); }",
+                "else { writeForeign(w, \"\(parameter.type)\", registerForeign(makeDispatcher_\(parameter.type)(\(name), () => this.runtime), this.runtime)); }",
             ]
         }
         return ["\(jsToken(parameter.type)).encode(w, \(name));"]
@@ -326,6 +326,7 @@ extension Generator {
             }
             lines.append("const promise = new Promise((resolve, reject) => {")
             lines.append("  pendingCalls.set(callId, {")
+            lines.append("    runtime: this.runtime,")
             lines.append("    resolve: resolve,")
             lines.append("    decode: (blob) => {")
             lines.append("      const failure = errorMessageOf(blob);")
@@ -393,6 +394,7 @@ extension Generator {
         lines.append("const callId = nextCallId();")
         lines.append("const promise = new Promise((resolve) => {")
         lines.append("  pendingCalls.set(callId, {")
+        lines.append("    runtime: this.runtime,")
         lines.append("    resolve: resolve,")
         lines.append("    decode: (blob) => {")
         lines.append(contentsOf: decode.map { "      \($0)" })
@@ -426,7 +428,7 @@ extension Generator {
                   w.i64(3n);
                   Types.bool.encode(w, dep.factory);
                   Types.string.encode(w, dep.key);
-                  Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => runtime)));
+                  Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => runtime), runtime));
                   return packForeignBytes(w.data());
         """
     }

@@ -19,9 +19,9 @@ import { clientMessage, readServerMessage } from "./session_messages.js";
 
 export { clientMessage, readServerMessage };
 
-// The page's ISO_ query parameters.
+// The page's ISO_ query parameters, but none that names a secret.
 export function launchEnvironment(search = location.search) {
-  return Object.fromEntries([...new URLSearchParams(search)].filter(([key]) => key.startsWith("ISO_") && !/token/i.test(key)));
+  return Object.fromEntries([...new URLSearchParams(search)].filter(([key]) => key.startsWith("ISO_") && !/token|key|secret|password/i.test(key)));
 }
 
 // Connects to `url` (an app's /session: one built headless, served on a
@@ -43,7 +43,7 @@ export function connectIsomer({
   const send = (bytes) => { if (socket.readyState === 1) socket.send(bytes); };
   const reactTree = createDOMTreeRenderer({
     container: surface,
-    remote: true,
+    guest: true,
     sendEvent: (id, value) => send(clientMessage.event(id, value)),
     // The app's answer comes too late to keep a key from its field.
     sendKey: (id, value) => { send(clientMessage.key(id, value)); return false; },

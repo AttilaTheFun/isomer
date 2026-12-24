@@ -73,7 +73,7 @@ object SessionMessages {
         // The app's launch hooks alone, no token of this app's (as
         // GuestAccess.mayRead, shared/guest_access).
         for ((key, value) in environment) {
-            if (key.startsWith("ISO_") && !key.contains("TOKEN", ignoreCase = true)) {
+            if (key.startsWith("ISO_") && listOf("TOKEN", "KEY", "SECRET", "PASSWORD").none { key.contains(it, ignoreCase = true) }) {
                 start.message(4, Writer().string(1, key).string(2, value))
             }
         }

@@ -130,7 +130,8 @@ same):
 - **Preview a file**: on Apple's, only one the person picked for it.
 - **Know what the head tells it**: its size, scale, appearance and scene phase,
   what the person does in it, and the `ISO_` launch variables, less any with
-  `TOKEN` in its name. The web's client also sends the page's address.
+  `TOKEN`, `KEY`, `SECRET` or `PASSWORD` in its name. The web's
+  client also sends the page's address.
 
 An app in web-view mode is drawn by the same heads, so it has the same limits.
 

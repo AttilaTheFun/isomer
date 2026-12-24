@@ -588,16 +588,27 @@ own changes, and this page gathers them.
 - **A wasm guest, or an app shown from another computer, reads less of the
   host's environment and opens fewer links** (`GuestAccess`,
   docs/remote_sessions.md). It can be code the app doesn't know, so:
-  - it reads only the `ISO_` environment variables, and none with `TOKEN` in
-    its name. Before, a guest in `WasmView` could read any variable of the
-    app's, and `IsomerRemoteView` sent its app every one it was given;
+  - it reads only the `ISO_` environment variables, and none with `TOKEN`,
+    `KEY`, `SECRET` or `PASSWORD` in its name. Before, a guest in
+    `WasmView` could read any variable of the app's, and `IsomerRemoteView`
+    sent its app every one it was given;
   - it opens only `http`, `https`, `mailto` and `tel` links. On an iPhone or
     iPad it still opens other apps' schemes, but no longer a `file:` URL. On
     a Mac every other scheme is refused: open those from the app. Links in a
     text are held to the same;
   - on Apple's platforms its web views load no `file:` page, and it previews
     only files the person picked for it;
-  - in the web's remote client, a `WebPage`'s HTML runs in an origin of its
-    own, so the app sees no title for it.
+  - on the web, the HTML it shows (`WebPage.load(html:)`) runs in an origin of
+    its own: no storage, no cookies, and nothing of the page around it. An
+    embedded player that needs its own storage may not work there; show its
+    address with `WebView(url:)`.
   An app's own compiled code is not limited, except in web-view mode, where
   it is drawn as a remote app is.
+- **A bundle run with `runHotBundle` has a `SecureStore` of its own**, by its
+  `bundleIdentifier` (the page's path without one). Before, it read and wrote
+  the page's own items, and every other bundle's. What a bundle had kept
+  isn't found any more: its person signs in again. To give one bundle the
+  page's store on purpose, pass it as `dependencies.isomerSecureStore`.
+- **Build a page's bindings and its runtime with the same Isomer.** A bundle
+  now calls only the JavaScript callbacks made for it, and the generated
+  bindings say whose each one is (`registerForeign(dispatcher, runtime)`).

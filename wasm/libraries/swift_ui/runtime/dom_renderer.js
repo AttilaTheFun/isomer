@@ -147,10 +147,26 @@ function guestPage(address) {
   }
 }
 
-// `remote`: the tree is an app's on a server, which may be anyone's: the
-// HTML it shows in a web view runs in an origin of its own, not this page's
-// (so its title isn't seen).
-export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, value) => { sendEvent(id, value); return false; }, assetBase = "assets/", mapSurface = null, metalViews = null, documentScroll = false, readFile = null, remote = false }) {
+// Put before the HTML a guest shows: its origin is not this page's, so the
+// frame says its title itself: as it changes, and when asked.
+const TITLE_MESSAGE = "isomer:title";
+const TITLE_SCRIPT = `<script>(() => {
+  let told;
+  const tell = () => { if (document.title !== told) parent.postMessage({ type: "${TITLE_MESSAGE}", title: told = document.title }, "*"); };
+  new MutationObserver(tell).observe(document.head, { subtree: true, childList: true, characterData: true });
+  addEventListener("load", tell);
+  addEventListener("message", (event) => {
+    if (event.source !== parent || event.data?.type !== "${TITLE_MESSAGE}") return;
+    told = undefined;
+    tell();
+  });
+})()</script>`;
+
+// `guest`: the tree is not the page's own app's but a wasm bundle's the page
+// runs, or an app's on a server, which may be anyone's: the HTML it shows in
+// a web view runs in an origin of its own, not this page's, whose storage and
+// document it can't reach.
+export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, value) => { sendEvent(id, value); return false; }, assetBase = "assets/", mapSurface = null, metalViews = null, documentScroll = false, readFile = null, guest = false }) {
   const h = R.createElement;
   const root = RD.createRoot(container);
 
@@ -945,12 +961,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function webFrameController() {
     const c = {
       node: null, frame: null,
-      load: null, command: null, requested: "", html: null, loading: false, items: [], index: -1, going: null,
+      load: null, command: null, requested: "", html: null, title: "", loading: false, items: [], index: -1, going: null,
     };
     const report = (message) => { if (c.node) sendEvent(c.node.edit, JSON.stringify(message)); };
     const history = () => ({ items: c.items.map(({ url, initialURL, title }) => ({ url, initialURL, title })), index: c.index });
     // The URL and title of the frame's page where its origin is the app's
-    // (or it is an HTML string's); null where they are another origin's.
+    // (or it is an HTML string's); null where they are another origin's, as a
+    // guest's HTML is: that one tells its title (`titled`).
     const seen = () => {
       try {
         const w = c.frame.contentWindow;
@@ -964,15 +981,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       c.loading = true;
       c.requested = url;
       c.html = html;
+      c.title = "";
       report({ event: "start", url });
       if (html != null) {
         const base = url && url !== "about:blank" ? `<base href="${url.replace(/"/g, "&quot;")}">` : "";
-        if (remote) c.frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
-        c.frame.srcdoc = base + html;
+        if (guest) c.frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+        c.frame.srcdoc = base + (guest ? TITLE_SCRIPT : "") + html;
       } else {
         if (c.frame.hasAttribute("srcdoc")) c.frame.removeAttribute("srcdoc");
-        if (remote) c.frame.removeAttribute("sandbox");
-        c.frame.src = remote ? guestPage(url) : url;
+        if (guest) c.frame.removeAttribute("sandbox");
+        c.frame.src = guest ? guestPage(url) : url;
       }
     };
     const perform = (verb) => {
@@ -998,8 +1016,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (!c.requested && c.html == null && c.index < 0) return;
       const known = seen();
       const url = known ? known.url : c.requested;
-      const title = known ? known.title : "";
-      if (!c.loading) report({ event: "start", url });
+      // Likely another page than the one asked for (a link followed in the
+      // frame): a guest's HTML answers with its title, another page doesn't.
+      if (!c.loading) {
+        c.title = "";
+        if (guest && c.html != null) c.frame.contentWindow.postMessage({ type: TITLE_MESSAGE }, "*");
+        report({ event: "start", url });
+      }
+      const title = known ? known.title : c.title;
       c.loading = false;
       if (c.going != null) {
         c.index = c.going;
@@ -1014,6 +1038,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
       report({ event: "commit", url });
       report({ event: "finish", url, title, history: history() });
+    };
+    // The title of a guest's HTML, from its frame and no other: plain text,
+    // whatever the page there sent. It may come before or after the load.
+    const titled = (event) => {
+      if (!c.frame || event.source !== c.frame.contentWindow || c.html == null) return;
+      const { type, title } = event.data || {};
+      if (type !== TITLE_MESSAGE || typeof title !== "string") return;
+      c.title = title.slice(0, 1024);
+      if (c.loading || !c.items[c.index]) return;
+      c.items[c.index] = { ...c.items[c.index], title: c.title };
+      report({ title: c.title, history: history() });
     };
     // What the node asks that hasn't been done, once the frame is there.
     c.sync = () => {
@@ -1033,9 +1068,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
     };
     c.ref = (el) => {
-      if (c.frame) c.frame.removeEventListener("load", loaded);
+      if (c.frame) {
+        c.frame.removeEventListener("load", loaded);
+        if (guest) window.removeEventListener("message", titled);
+      }
       c.frame = el;
       if (el) {
+        if (guest) window.addEventListener("message", titled);
         el.addEventListener("load", loaded);
         c.sync();
       }
@@ -1056,7 +1095,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // and Edge), unless it sends COEP and CORP itself. Set before its src.
     if (globalThis.crossOriginIsolated) props.credentialless = "";
     if (page) props.ref = c.ref;
-    else props.src = remote ? guestPage(n.v) : n.v;
+    else props.src = guest ? guestPage(n.v) : n.v;
     props.style = { ...props.style, border: "none", width: "100%", height: "100%", flex: 1, alignSelf: "stretch" };
     return h("iframe", props);
   }
