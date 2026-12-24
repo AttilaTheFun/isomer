@@ -142,6 +142,35 @@ final class PlaygroundPhoneTests: XCTestCase {
         app.terminate()
     }
 
+    /// Exercise the installed app's loopback page, separate from native Run
+    /// and from the hosted Playground in Safari.
+    func testCounterOnWeb() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication(bundleIdentifier: Self.playground)
+        app.launchEnvironment = [
+            "ISO_PLAYGROUND_RENDERER": "component",
+            "ISO_PLAYGROUND_TEMPLATE": "Counter",
+            "ISO_PLAYGROUND_OPEN_PROJECT": "Counter",
+            "ISO_PLAYGROUND_KEEP_AWAKE": "1",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        front(app)
+        let run = app.buttons["run-web"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 30))
+        capture("counter-project")
+        run.tap()
+        guard item(app, "Tapped 0 times").waitForExistence(timeout: 120) else {
+            capture("counter-web-missing")
+            throw ProbeFailure.missing("Tapped 0 times")
+        }
+        capture("counter-web-before")
+        try tap(app, "Tap me")
+        XCTAssertTrue(item(app, "Tapped 1 times").waitForExistence(timeout: 10))
+        capture("counter-web-after")
+    }
+
     func testSwiftUIShellPortrait() { installed(shell: "component", .portrait, named: "portrait") }
     func testMetalShellPortrait() { installed(shell: "metal", .portrait, named: "portrait") }
     func testSwiftUIShellLandscape() { installed(shell: "component", .landscapeLeft, named: "landscape") }
