@@ -1112,6 +1112,9 @@ package struct BuildContext {
     var navigationLevel = 0
     /// Reserve the detail's bar even while the split toggle is on the other side.
     var regularSplitDetail = false
+    /// List insets follow the column even when its own NavigationStack
+    /// has consumed the split view's toolbar settings.
+    var inRegularDetailColumn = false
     var sidebarToggle: (show: Bool, action: () -> Void)?
     /// Nearest enclosing TabView's bar (for `.toolbarVisibility(_:for: .tabBar)`).
     var tabBar: TabBarState?

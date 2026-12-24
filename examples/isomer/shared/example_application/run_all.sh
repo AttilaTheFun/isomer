@@ -38,7 +38,8 @@ open "$WORK/macos/"*.app
     note "iOS: booting simulator $UDID"
     xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
   fi
-  open -a Simulator
+  # The simulator's window: Device Hub from Xcode 27.2, Simulator before it.
+  open -a "$(dirname "$(xcode-select -p)")/Applications/DeviceHub.app" 2>/dev/null || open -a Simulator 2>/dev/null || true
   xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
   xcrun simctl install "$UDID" "$APP_DIR"
   xcrun simctl launch "$UDID" dev.isomer.example >/dev/null
