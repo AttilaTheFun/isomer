@@ -7,6 +7,12 @@
 // the host applies display scaling.
 
 import Foundation
+#if canImport(Darwin)
+// Foundation alone gives CGSize's width as Double here, CoreGraphics as
+// CGFloat. An optimized client that sees CGFloat then crashes the compiler
+// reading textAdvance's default (Swift 6.4.2).
+import CoreGraphics
+#endif
 
 /// A colour as a host draws it: resolved for the color scheme in effect, in
 /// sRGB, with the system colour's name where it is one ("blue",
