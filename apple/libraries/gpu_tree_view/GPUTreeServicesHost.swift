@@ -327,3 +327,12 @@ final class GPUTreeServicesHost: HostBridge {
 
     func log(_ message: String) { NSLog("%@", message) }
 }
+
+// Use the same font metrics and texture sizes in offscreen benchmarks.
+extension MetalRenderer {
+    package static func textServices(scale: Double) -> any HostBridge {
+        let services = GPUTreeServicesHost()
+        services.displayScale = { scale }
+        return services
+    }
+}
