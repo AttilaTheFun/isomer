@@ -3093,14 +3093,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // A page-owned surface: the host mounts its own DOM into this
         // element (`window.isoSurfaceMount(name, element | null, send)`),
         // e.g. the Playground's running build; `send` reports back through
-        // the host view's value channel.
+        // the host view's value channel. Only the page's own app calls the
+        // hook: a guest could declare a `surface` host view too (the type is
+        // public), but the page's hook is the page's to call, never a
+        // guest's, so a guest's surface stays an inert element.
         props.style = {
           ...props.style, width: "100%", height: "100%", flex: 1,
           alignSelf: "stretch", position: "relative", overflow: "hidden", display: "flex", flexDirection: "column",
         };
         const name = n.v;
         const send = (value) => sendEvent(n.edit, value);
-        props.ref = (el) => { if (window.isoSurfaceMount) window.isoSurfaceMount(name, el, send); };
+        props.ref = (el) => { if (!guest && window.isoSurfaceMount) window.isoSurfaceMount(name, el, send); };
         return h("div", props);
       }
       case "metal": {
