@@ -40,3 +40,31 @@ The typesetter records runs with font, colour and UTF-16 ranges. It reuses advan
 On Apple, insertion offsets within a word come from the same Core Text line. Android uses Paint with the whole run as context. The browser positions a collapsed range at each grapheme boundary in the same word and scales the result to the canvas width. Hosts without shaped positions measure prefixes at character boundaries. Single right-to-left words have reversed stops. Full bidirectional paragraph layout and language-specific hyphenation remain outside this subset.
 
 The selection binding uses the plain-string `TextEditor(text:selection:)` initializer. Turning back restores the first character of the previous page even if an exclusion has moved.
+
+## Back and Next controls
+
+Keep a separate controller for each editor. On a drawn surface it reports
+which directions are available after the first frame. Buttons follow those
+flags independently of changes to the visible range.
+
+```swift
+@State private var pages = TextContainerController()
+@State private var text = "…"
+
+var body: some View {
+    VStack {
+        TextEditor(text: $text)
+            .textContainer(columns: 2, controller: pages)
+        HStack {
+            Button("Back") { pages.goBack() }.disabled(!pages.canGoBack)
+            Button("Next") { pages.goForward() }.disabled(!pages.canGoForward)
+        }
+    }
+}
+```
+
+The optional `visibleRange` measures UTF-16 offsets in the source string.
+A moving shape can change the end of that range without turning a page.
+A request takes effect once, after the next layout. A second request while
+one is pending has no effect. Native editors scroll independently, so the
+range stays nil and both flags stay false.

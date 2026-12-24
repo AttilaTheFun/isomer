@@ -145,6 +145,7 @@ struct SurfaceMargins {
 
 /// Mutable per-frame output of the draw pass.
 final class RenderPass {
+    var pageReports: [() -> Void] = []
     /// The host drawn to: the platform's, or it through a `_FadingHost`
     /// while a faded subtree (`.opacity`) is drawn.
     private(set) var host: HostBridge
@@ -1999,6 +2000,7 @@ package final class Runtime {
         aliveLifecycle = nowAlive
         for handler in appeared { handler() }
         for handler in disappeared { handler() }
+        for report in pass.pageReports { report() }
 
         // Keep animating while a presentation/spinner drawn this pass is in
         // motion (transitions and implicit animations are scheduled by
@@ -3316,7 +3318,9 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
            let path = node.identityPath, let get = node.textGet, let set = node.textSet {
             let editor = Runtime.shared.documents[path] ?? DocumentEditor()
             Runtime.shared.documents[path] = editor
+            editor.apply(container.pageControl)
             editor.draw(node: node, text: get(), container: container, host: host, focused: focused)
+            if let report = editor.pageReport(container.pageControl) { pass.pageReports.append(report) }
             pass.textFieldRegions.append(TextFieldRegion(
                 rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
                 secure: false, multiline: true, textEditor: true, document: editor,

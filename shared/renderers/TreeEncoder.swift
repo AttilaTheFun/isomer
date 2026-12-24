@@ -1466,6 +1466,17 @@ package final class FlatTreeEncoder {
             // (no line cap) — hosts render a full-height text view.
             if let document = node.document {
                 out.params = (out.params ?? []) + [("container", document.encoded)]
+                if let control = document.pageControl {
+                    let id = "\(handle()).page.\(control.id)"
+                    register(id, { value in
+                        let fields = value.split(separator: ",", omittingEmptySubsequences: false)
+                        guard fields.count == 5, let start = Int(fields[0]), let end = Int(fields[1]),
+                              start >= 0, end >= start, let request = Int(fields[4]),
+                              fields[2] == "0" || fields[2] == "1", fields[3] == "0" || fields[3] == "1" else { return }
+                        control.report(start..<end, fields[2] == "1", fields[3] == "1", request)
+                    })
+                    out.params = (out.params ?? []) + [("pageId", id), ("pageRequest", String(control.request))]
+                }
                 out.color = flatColor(node.color)
                 out.weight = Int32(node.font.weight.value)
             }

@@ -220,6 +220,14 @@ package final class FlatTreeDecoder {
                 case "secure": out.secureEntry = kv.value == "1"
                 case "container":
                     out.document = kv.value.flatMap(DocumentContainer.init)
+                    if let id = n.params.first(where: { $0.key == "pageId" })?.value, !id.isEmpty,
+                       let value = n.params.first(where: { $0.key == "pageRequest" })?.value,
+                       let request = Int(value), request != Int.min {
+                        let route = self.send
+                        out.document?.pageControl = .init(id: id, request: request) { range, back, forward, seq in
+                            route(id, "\(range.lowerBound),\(range.upperBound),\(back ? 1 : 0),\(forward ? 1 : 0),\(seq)")
+                        }
+                    }
                     if let color = n.color { out.color = self.color(color) }
                     out.font.weight = Font.Weight(value: Int(n.weight ?? 400))
                 case "design" where kv.value == "serif": out.font.design = .serif

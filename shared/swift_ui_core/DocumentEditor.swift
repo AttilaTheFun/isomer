@@ -8,6 +8,14 @@ struct DocumentContainer {
     let spacing: CGFloat
     let lineHeight: CGFloat?
     let exclusions: [TextContainer.Exclusion]
+    var pageControl: PageControl?
+
+    struct PageControl {
+        let id: String
+        // The sign is the direction. Zero means no pending command.
+        let request: Int
+        let report: (Range<Int>, Bool, Bool, Int) -> Void
+    }
 
     init(columns: Int, spacing: CGFloat, lineHeight: CGFloat?, exclusions: [TextContainer.Exclusion]) {
         self.columns = min(8, max(1, columns))
@@ -81,6 +89,13 @@ struct DocumentContainer {
 }
 
 extension TextEditor {
+    package func withPageControl(_ id: String, request: Int,
+                                 report: @escaping (Range<Int>, Bool, Bool, Int) -> Void) -> Self {
+        var editor = self
+        editor.container?.pageControl = .init(id: id, request: request, report: report)
+        return editor
+    }
+
     package func withTextContainer(columns: Int, spacing: CGFloat, lineHeight: CGFloat?,
                                    excluding: [TextContainer.Exclusion]) -> Self {
         var result = self
@@ -98,6 +113,38 @@ final class DocumentEditor {
     // shape has moved. Back uses the source offset we left, including word splits.
     private var history: [Int] = []
     private var requestedPage: Int?
+
+    private struct Page: Equatable {
+        let id: String
+        let range: Range<Int>
+        let back: Bool
+        let forward: Bool
+    }
+    private var lastPage: Page?
+    private var lastRequest = 0
+
+    func apply(_ control: DocumentContainer.PageControl?) {
+        if control?.id != lastPage?.id {
+            lastRequest = 0
+            lastPage = nil
+        }
+        guard let command = control?.request, command != 0, command != Int.min,
+              abs(command) > abs(lastRequest) else { return }
+        lastRequest = command
+        awaitingReceipt = true
+        _ = turnPage(forward: command > 0)
+    }
+
+    func pageReport(_ control: DocumentContainer.PageControl?) -> (() -> Void)? {
+        guard let control, let layout else { return nil }
+        let page = Page(id: control.id, range: layout.start..<layout.end,
+                        back: canTurn(forward: false), forward: canTurn(forward: true))
+        guard page != lastPage || awaitingReceipt else { return nil }
+        lastPage = page
+        awaitingReceipt = false
+        return { control.report(page.range, page.back, page.forward, control.request) }
+    }
+    private var awaitingReceipt = false
 
     func select(_ range: Range<Int>, draggingStart: Bool = false, keepPage: Bool = false) {
         if selection != range || activeStart != draggingStart {
