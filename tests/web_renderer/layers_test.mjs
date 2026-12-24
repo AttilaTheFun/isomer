@@ -348,6 +348,29 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   check("and filled again", await shadows(whole("n.0", card(1))), [[box, "", ""]]);
   check("a moved card's", await shadows(whole("n.0", card(1, double(46, 5)))), [["", shape, ""]]);
   check("words'", await shadows(whole("n.0", words)), [["", shape, ""]]);
+
+  // Clipped to a rounded shape with no fill: a filter, on a layer of its own,
+  // which moving the card adds to and leaves as it was.
+  const layered = () => {
+    const found = [];
+    (function walk(node) {
+      if (node.style && node.style.willChange) found.push(node.style.willChange);
+      node.childNodes.forEach(walk);
+    })(container);
+    return found;
+  };
+  check("words' has no layer", layered(), []);
+  const clipped = (inside, ...more) => [
+    ...number(1, BOX), ...bytes(SHADOW, [...bytes(1, rgba(0, 0, 0, 0.25)), ...float(2, 24), ...float(3, 0), ...float(4, 12)]),
+    ...double(RADIUS, 28), ...double(46, 0), ...double(47, 0), ...inside, ...more.flat(),
+  ];
+  check("a clipped card's shadow", await shadows(whole("n", clipped(bytes(45, words)))), [["", shape, "28px"]]);
+  check("on a layer of its own", layered(), ["filter"]);
+  tree = applyPatch(tree, Uint8Array.from(attributes("n", clipped([], double(46, 5)))), renderer.layers);
+  renderer.render(tree);
+  check("a clipped card moved", layered(), ["transform, opacity, filter"]);
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  check("and still again", layered(), ["filter"]);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

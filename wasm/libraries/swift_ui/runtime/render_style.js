@@ -168,7 +168,14 @@ export function baseStyle(n, ctx) {
     const card = n.bg || gradient ? null : filledChild(n);
     if (card && s.borderRadius == null && card.radius) s.borderRadius = card.radius;
     if (n.bg || gradient || card) s.boxShadow = `${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius * 2}px ${rgba(n.shadow.color)}`;
-    else s.filter = `drop-shadow(${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius}px ${rgba(n.shadow.color)})`;
+    else {
+      s.filter = `drop-shadow(${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius}px ${rgba(n.shadow.color)})`;
+      // A view clipped to a rounded shape, with no fill to say what it casts
+      // (a card by `.clipShape`): the filter stays, on a layer of the card's
+      // own, where Safari leaves no such rectangle. Not for words and
+      // symbols, small and many: each layer has its memory.
+      if (n.radius) s.willChange = "filter";
+    }
   }
   // A `Material` / `.glassEffect` fill: its tint over a blur of what lies
   // behind, with a hairline — the bar buttons' material.
