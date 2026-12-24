@@ -18,7 +18,7 @@ The target opens with `?renderer=webGPU`. A browser without WebGPU gets the DOM 
 
 The same Swift source works in an Apple compiled feature with the Isomer renderer. The keyboard can change the available height, so use the sphere's current position after focusing the editor.
 
-When text fills the last column of a standalone editor, swipe up or scroll down to read the next page. Reverse the gesture for the previous page. Reading this way leaves the keyboard closed. Inside a scroll view the outer view owns vertical scrolling. Hold before dragging to select instead. A new selection or edit brings the active range back into view.
+When text fills the last column of a standalone editor, swipe up or scroll down to read the next page. Reverse the gesture for the previous page. Reading this way leaves the keyboard closed. A narrow indicator shows how much text remains. When the editor is inside a scroll view, a new gesture at the first or last page moves the parent. Hold before dragging to select with a finger. A mouse drag always selects. A new selection or edit brings the active range back into view.
 
 ## Use a text container
 
@@ -39,4 +39,4 @@ The typesetter records runs with font, colour and UTF-16 ranges. It reuses advan
 
 On Apple, insertion offsets within a word come from the same Core Text line. Android uses Paint with the whole run as context. The browser positions a collapsed range at each grapheme boundary in the same word and scales the result to the canvas width. Hosts without shaped positions measure prefixes at character boundaries. Single right-to-left words have reversed stops. Full bidirectional paragraph layout and language-specific hyphenation remain outside this subset.
 
-The selection binding uses the plain-string `TextEditor(text:selection:)` initializer. On an overflowing document, swipe vertically or scroll the wheel to read on without editing. A quick vertical drag inside an enclosing scroll view scrolls that view. Hold before dragging to select text on a touch screen.
+The selection binding uses the plain-string `TextEditor(text:selection:)` initializer. Turning back restores the first character of the previous page even if an exclusion has moved.

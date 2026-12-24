@@ -346,7 +346,14 @@ extension TreeTextInput: UIEditMenuInteractionDelegate {
             items.append(UIAction(title: "Paste") { [weak editor] _ in editor?.paste(nil) })
         }
         if editor.selectedRange.length < editor.text.utf16.count {
-            items.append(UIAction(title: "Select All") { [weak editor] _ in editor?.selectAll(nil) })
+            let point = configuration.sourcePoint
+            items.append(UIAction(title: "Select All") { [weak self, weak editor, weak interaction] _ in
+                guard let editor, let view = interaction?.view as? GPUTreeView else { return }
+                editor.selectAll(nil)
+                // Rebuild at the same anchor so Cut and Copy are available
+                // without another tap, which would collapse the range.
+                self?.showMenu(at: point, in: view)
+            })
         }
         return items.isEmpty ? nil : UIMenu(children: items)
     }
