@@ -157,4 +157,13 @@ func checkWebPage(_ mock: MockRenderer) {
     web = frame.hostViews("webview").first
     expect(web?.v == "https://example.com/plain" && web.flatMap { param($0, "page") } == nil,
            "WebView(url:) sends only its URL")
+    expect(web.flatMap { param($0, "ephemeral") } == nil, "a plain WebView(url:) is not marked ephemeral")
+
+    // WebView(url:ephemeral:) marks its view so the host keeps nothing it
+    // stores on disk (Apple honors it with a non-persistent WKWebView store).
+    Runtime.shared.installRootView { WebView(url: URL(string: "http://127.0.0.1/"), ephemeral: true) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    frame = HostFrame(mock.lastTree!)
+    expect(frame.hostViews("webview").first.flatMap { param($0, "ephemeral") } == "1",
+           "WebView(url:ephemeral:true) marks its view ephemeral")
 }
