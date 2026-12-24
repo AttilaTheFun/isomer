@@ -611,3 +611,15 @@ own changes, and this page gathers them.
 - **Build a page's bindings and its runtime with the same Isomer.** A bundle
   now calls only the JavaScript callbacks made for it, and the generated
   bindings say whose each one is (`registerForeign(dispatcher, runtime)`).
+- **`Clipboard.string` reads on every drawn renderer now**, where it read as
+  empty: MetalRenderer on every platform, and Isomer's Linux and Windows
+  apps, whose Copy also works now. An app that took empty for "nothing
+  copied" there gets the text.
+- **On drawn hosts, lists, titles and text move a little closer to SwiftUI's.**
+  An automatic `List` without sections is a grouped card on iPhone and iPad,
+  with its insets. A large title beside a split view's sidebar sits lower. On
+  Apple's drawn host text is as tall as its measured line, slightly less than
+  before, and text snaps to whole device pixels. Expect all four in
+  snapshot tests.
+- **On the web, a filled card's `.shadow` is a `box-shadow`**, not a filter.
+  Content that sticks out of such a card has no shadow of its own.
