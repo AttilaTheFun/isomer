@@ -330,6 +330,14 @@ extension List: _PrimitiveView {
         column.stackSpacing = 0
         column.expandsWidth = true
 
+        // An iOS List with no explicit sections is a single
+        // inset group. Its margins scroll with the rows and count toward
+        // the inner viewport's scroll range. Keep explicit styles and
+        // hosts without a horizontal size class on their own layout.
+        let grouped = !semantic && !sidebar && Runtime.shared.hostHorizontalSizeClass != nil
+            && (scroll.listStyle ?? "automatic") == "automatic"
+            && !rows.isEmpty && !rows.contains(where: { $0.isHeader })
+
         for (index, row) in rows.enumerated() {
             // A span of rows off screen: the cell as made (or kept) above.
             if row.node.rowSpan != nil {
@@ -400,12 +408,12 @@ extension List: _PrimitiveView {
                 // line under this cell.
                 cell.hidesRowSeparator = row.node.hidesRowSeparator
             } else {
-                let inset: CGFloat = sidebar ? 32 : 16
+                let inset: CGFloat = sidebar ? 32 : grouped ? 20 : 16
                 let standard = EdgeInsets(top: 11, leading: inset, bottom: 11, trailing: inset)
                 cell.padding = row.node.listRowInsets?.resolvingListDefaults(standard) ?? standard
                 // An explicitly supplied 44 is indistinguishable from the
                 // default, so both use the taller sidebar minimum.
-                cell.minHeight = sidebar && ctx.env.defaultMinListRowHeight == 44 ? 52 : ctx.env.defaultMinListRowHeight
+                cell.minHeight = (sidebar || grouped) && ctx.env.defaultMinListRowHeight == 44 ? 52 : ctx.env.defaultMinListRowHeight
                 if let background = row.node.listRowBackground, row.node.listRowBackgroundNode == nil { cell.background = [filledSelection(background)] }
             }
             cell.expandsWidth = true
@@ -436,23 +444,63 @@ extension List: _PrimitiveView {
                     }
                 }
             }
+            if grouped, (index == 0 || index == rows.count - 1),
+               let background = cell.background.first,
+               case .shape(.rectangle, let color?, nil) = background.kind {
+                // Round only the outside corners. Push the opposite two
+                // past the row boundary and clip the fill to the row.
+                let fill = RenderNode(kind: .shape(.roundedRectangle(24), fill: color, stroke: nil))
+                let visible = RenderNode.box(child: fill)
+                visible.padding = EdgeInsets(top: index == 0 ? 0 : -24, leading: 0,
+                                             bottom: index == rows.count - 1 ? 0 : -24, trailing: 0)
+                visible.mask = [filledSelection(.black)]
+                cell.background = [visible]
+            }
             column.children.append(cell)
             // A divider after a row, except before a section header or at the
             // end — only for hosts that draw their own chrome (semantic
             // hosts add native separators).
             let nextIsHeader = index + 1 < rows.count && rows[index + 1].isHeader
             if !semantic, !sidebar, ctx.env.listRowSeparators, !row.node.hidesRowSeparator, index < rows.count - 1, !nextIsHeader {
-                let separator = RenderNode(kind: .divider)
-                separator.color = Color.separator
-                let inset = RenderNode.box(child: separator)
-                inset.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+                let inset: RenderNode
+                if grouped {
+                    // A divider does not carry its color through the tree.
+                    // Use a one-point fill to preserve the hairline's tint.
+                    let tint = Color.dynamic(light: (0, 0, 0, 0.12), dark: (1, 1, 1, 0.18))
+                    inset = RenderNode.box(child: filledSelection(tint))
+                    inset.fixedHeight = 1
+                } else {
+                    let separator = RenderNode(kind: .divider)
+                    separator.color = Color.separator
+                    inset = RenderNode.box(child: separator)
+                }
+                let margin: CGFloat = grouped ? 20 : 16
+                inset.padding = EdgeInsets(top: 0, leading: margin, bottom: 0, trailing: margin)
                 inset.expandsWidth = true
                 inset.buildPath = row.path + "~separator"
-                column.children.append(inset)
+                if grouped {
+                    // Separators occupy the last point of a row.
+                    cell.overlayAlignment = .bottom
+                    cell.overlay = [inset]
+                } else {
+                    column.children.append(inset)
+                }
             }
         }
 
-        scroll.children = [column]
+        if grouped {
+            let card = RenderNode.box(child: column)
+            card.expandsWidth = true
+            card.background = [filledSelection(ctx.env.inSheet ? .elevatedSecondaryBackground : .secondaryBackground)]
+            card.cornerRadius = 24
+            let margins = RenderNode.box(child: card)
+            margins.expandsWidth = true
+            let side: CGFloat = ctx.inRegularDetailColumn ? 8 : Runtime.shared.compactWidth ? 16 : 20
+            margins.padding = EdgeInsets(top: 35, leading: side, bottom: 20, trailing: side)
+            scroll.children = [margins]
+        } else {
+            scroll.children = [column]
+        }
         // Its cells stay cached while a view around the list is reused.
         let touched = rows.map(\.path)
         let list = ctx.path
@@ -461,6 +509,13 @@ extension List: _PrimitiveView {
             Runtime.shared.listCellsTouched.formUnion(touched)
             // A lazy list in the tree this frame: what it built still is.
             if lazy { Runtime.shared.lazyListsInTree.insert(list) }
+        }
+        if grouped, !scroll.contentBackgroundHidden {
+            // Only boxes paint decorations. Keep the ground fixed behind
+            // the moving card, and leave an empty list on the page ground.
+            let ground = RenderNode.box(child: scroll)
+            ground.background = [filledSelection(ctx.env.inSheet ? .elevatedGroupedBackground : .groupedBackground)]
+            return ground
         }
         return scroll
     }

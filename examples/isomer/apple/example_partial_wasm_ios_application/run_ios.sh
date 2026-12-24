@@ -31,7 +31,8 @@ if [ -z "$DEV" ]; then
     echo "==> Booting simulator $DEV..."
     xcrun simctl boot "$DEV"
 fi
-open -a Simulator
+# The simulator's window: Device Hub from Xcode 27.2, Simulator before it.
+open -a "$(dirname "$(xcode-select -p)")/Applications/DeviceHub.app" 2>/dev/null || open -a Simulator 2>/dev/null || true
 
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 unzip -oq "$IPA" -d "$STAGE"

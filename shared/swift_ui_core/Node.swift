@@ -267,6 +267,9 @@ package final class RenderNode {
     /// host to extend this node; the self-drawing path already fills the
     /// canvas edge to edge.
     var ignoresSafeArea = false
+    var ignoredContainerEdges: Edge.Set = .all
+    /// Background style fills can extend to just some window edges.
+    var fillEdges: Edge.Set = []
     var shadow: ShadowSpec?
     /// `.accessibilityLabel/Hint/Value/Identifier/Hidden`: cross the wire as
     /// params ("a11yLabel", "a11yHint", "a11yValue", "a11yId", "a11yHidden")
@@ -1109,6 +1112,9 @@ package struct BuildContext {
     var navigationLevel = 0
     /// Reserve the detail's bar even while the split toggle is on the other side.
     var regularSplitDetail = false
+    /// List insets follow the column even when its own NavigationStack
+    /// has consumed the split view's toolbar settings.
+    var inRegularDetailColumn = false
     var sidebarToggle: (show: Bool, action: () -> Void)?
     /// Nearest enclosing TabView's bar (for `.toolbarVisibility(_:for: .tabBar)`).
     var tabBar: TabBarState?

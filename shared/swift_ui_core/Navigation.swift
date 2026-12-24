@@ -1578,6 +1578,7 @@ extension NavigationSplitView: _PrimitiveView {
             var sub = ctx.descend(suffix)
             if style != nil { sub.env[SplitStyleKey.self] = nil }
             sub.regularSplitDetail = suffix == "detail" && !Runtime.shared.compactWidth
+            sub.inRegularDetailColumn = sub.regularSplitDetail
             sub.sidebarToggle = nil
             // Keep the underlying detail bar in place under the overlay.
             if canToggle && suffix == "detail" && (hidden || overlaysDetail) {
@@ -1734,12 +1735,15 @@ extension NavigationSplitView: _PrimitiveView {
 }
 
 private func splitFill(_ color: Color) -> RenderNode {
-    RenderNode(kind: .shape(.rectangle, fill: color, stroke: nil))
+    let fill = RenderNode(kind: .shape(.rectangle, fill: color, stroke: nil))
+    fill.ignoresSafeArea = true
+    return fill
 }
 
 private func splitDivider() -> RenderNode {
     let d = RenderNode(kind: .shape(.rectangle, fill: Color.separator, stroke: nil))
     d.fixedWidth = 1
+    d.ignoresSafeArea = true
     d.expandsHeight = true
     return d
 }

@@ -9,6 +9,11 @@ struct MetalCatalog: View {
     var body: some View {
         GeometryReader { geometry in
             CatalogSurface(size: geometry.size)
+                #if os(iOS)
+                // The guest still sees its usable size. The host paints
+                // behind the status bar and home indicator as well.
+                .ignoresSafeArea(.container)
+                #endif
         }
     }
 }

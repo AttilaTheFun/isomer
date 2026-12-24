@@ -65,6 +65,7 @@ extension _PresentationModifier: _InternalPrimitiveView {
         if isPresented.wrappedValue {
             var contentCtx = ctx.descend("sheet-content")
             contentCtx.regularSplitDetail = false
+            contentCtx.inRegularDetailColumn = false
             contentCtx.sidebarToggle = nil
             let binding = isPresented
             // Make `@Environment(\.dismiss)` inside the presented content close it.
@@ -592,6 +593,7 @@ func buildPresentationNode(
         // The whole screen: the content over an opaque panel, no scrim.
         let panel = RenderNode.box(child: presentation.content)
         panel.background = [filledRect(Color.windowBackground)]
+        panel.padding = Runtime.shared.surfaceInsets
         panel.expandsWidth = true
         panel.expandsHeight = true
         panel.offsetY = (1 - progress) * screen.height
@@ -630,6 +632,12 @@ func buildPresentationNode(
             overlay.children.append(panel)
             break
         }
+        // The panel is shifted down by its corner radius. Keep the
+        // content above the home indicator even after that shift.
+        let insets = Runtime.shared.surfaceInsets
+        panel.padding.bottom = max(panel.padding.bottom, insets.bottom + corner)
+        panel.padding.leading = max(panel.padding.leading, insets.leading)
+        panel.padding.trailing = max(panel.padding.trailing, insets.trailing)
         panel.expandsWidth = true
         panel.minHeight = screen.height * 0.45
         panel.maxHeight = maxPanel
@@ -693,7 +701,11 @@ func buildPresentationNode(
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = 14
         panel.shadow = ShadowSpec(color: Color(white: 0, opacity: 0.3), radius: 24, x: 0, y: 6)
-        panel.fixedWidth = min(320, screen.width - 48)
+        let insets = Runtime.shared.surfaceInsets
+        panel.fixedWidth = max(0, min(320, screen.width - insets.horizontal - 48))
+        panel.maxHeight = max(0, screen.height - insets.vertical - 32)
+        panel.offsetX = (insets.leading - insets.trailing) / 2
+        panel.offsetY = (insets.top - insets.bottom) / 2
         panel.opacity = progress
         overlay.children.append(panel)
     }

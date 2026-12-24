@@ -75,6 +75,11 @@ public final class GPUTreeView: GPUTreeViewBase {
         resizeTree()
     }
     #else
+    public override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
+
     public override func layoutSubviews() {
         super.layoutSubviews()
         resizeTree()
@@ -86,6 +91,10 @@ public final class GPUTreeView: GPUTreeViewBase {
         let width = Double(bounds.width), height = Double(bounds.height)
         guard width > 0, height > 0 else { return }
         Runtime.run(in: root) {
+            #if !os(macOS)
+            let safe = safeAreaInsets
+            root.surfaceInsets = .init(top: safe.top, leading: safe.left, bottom: safe.bottom, trailing: safe.right)
+            #endif
             if !started {
                 started = true
                 // The feature supplies the tree. This root lays it out and draws it.

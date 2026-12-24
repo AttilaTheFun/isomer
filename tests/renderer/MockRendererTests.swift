@@ -1373,6 +1373,151 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
 }
 
 @MainActor
+func checkSurfaceMargins(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    let host = StubHost()
+    runtime.installRootView { ScrollView { Color.blue.frame(height: 600) }.background(Color.red) }
+    runtime.start(host: host, width: 320, height: 420)
+    var paper: CGRect?
+    host.onRect = { rect, color in if color.name == "red" || (color.red == 1 && color.green < 0.5) { paper = rect } }
+    runtime.surfaceInsets = .init(top: 24, leading: 8, bottom: 20, trailing: 12)
+    defer { runtime.surfaceInsets = .init() }
+    var clips: [CGRect] = []
+    host.onClip = { clips.append($0) }
+    let root = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    runtime.drawTree(root: root)
+    expect(paper == CGRect(x: 0, y: 0, width: 320, height: 420), "a default style background spans all four edges")
+    expect(clips.contains(CGRect(x: 8, y: 24, width: 300, height: 396)), "scroll extends only under home indicator")
+    for (edges, expected) in [(Edge.Set.bottom, CGRect(x: 8, y: 24, width: 300, height: 396)),
+                              (Edge.Set(), CGRect(x: 8, y: 24, width: 300, height: 376))] {
+        runtime.installRootView {
+            Color.blue.background(Color.red, ignoresSafeAreaEdges: edges)
+        }
+        runtime.start(host: host, width: 320, height: 420)
+        paper = nil
+        runtime.drawTree(root: FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!)))
+        expect(paper == expected, "only requested edges extend to the window")
+    }
+    let whole = CGRect(x: 0, y: 0, width: 320, height: 420)
+    let inset = CGRect(x: 8, y: 24, width: 300, height: 376)
+    func drawSurface() {
+        runtime.start(host: host, width: 320, height: 420)
+        paper = nil
+        runtime.drawTree(root: FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!)))
+    }
+    runtime.installRootView { Color.blue.background(Color.red) }
+    drawSurface()
+    expect(flatNodes(lastFlatTree(mock)) { param($0, "bgEdges") != nil }.isEmpty,
+           "default style backgrounds need no edge parameter")
+    runtime.installRootView { Color.red.ignoresSafeArea() }
+    drawSurface()
+    expect(paper == whole, "a colour fills the explicit safe-area wrapper")
+    runtime.installRootView { Color.red.ignoresSafeArea(.keyboard) }
+    drawSurface()
+    expect(paper == inset, "ignoring the keyboard preserves container margins")
+    runtime.installRootView { Color.red.ignoresSafeArea(edges: .top) }
+    drawSurface()
+    expect(paper == CGRect(x: 8, y: 0, width: 300, height: 400), "ignore only the top edge")
+    runtime.installRootView {
+        Color.blue.background(Color.red, in: RoundedRectangle(cornerRadius: 16))
+    }
+    drawSurface()
+    expect(flatNodes(lastFlatTree(mock)) { param($0, "bgEdges") != nil }.isEmpty,
+           "rounded fills need no edge parameter")
+    expect(paper == inset, "a card without an edge mask stays inside the safe bounds")
+
+    var gradient: CGRect?
+    host.onGradient = { gradient = $0 }
+    runtime.installRootView {
+        LinearGradient(colors: [.blue, .red], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+    }
+    drawSurface()
+    expect(gradient == whole, "a gradient fills the explicit safe-area wrapper")
+    var image: CGRect?
+    host.onImageClip = { image = $0 }
+    runtime.installRootView { Image("landscape").resizable().ignoresSafeArea() }
+    drawSurface()
+    expect(image == whole, "an image receives the expanded frame")
+    runtime.installRootView { Color.blue.background(Color.red).clipped() }
+    drawSurface()
+    expect(paper == inset, "a clipped background stops at the view's edges")
+    runtime.installRootView { Color.blue.background(Color.red).cornerRadius(12) }
+    drawSurface()
+    expect(paper == inset, "a rounded background stops at the view's edges")
+    runtime.installRootView {
+        ScrollView {
+            Color.red.ignoresSafeArea().frame(height: 600)
+                .background(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom))
+        }
+    }
+    runtime.start(host: host, width: 320, height: 420)
+    let scroller = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    for offset in [CGFloat(0), CGFloat(1)] {
+        paper = nil
+        gradient = nil
+        runtime.drawTree(root: scroller)
+        let row = CGRect(x: 0, y: 24 - offset, width: 320, height: 600)
+        expect(paper == row, "an explicit wrapper keeps its height while scrolling")
+        expect(gradient == row, "a row background extends only on the fixed axis")
+        if offset == 0 { runtime.wheelEvent(x: 150, y: 100, deltaX: 0, deltaY: 1) }
+    }
+    runtime.surfaceInsets = .init()
+    clips.removeAll()
+    runtime.drawTree(root: root)
+    expect(paper == CGRect(x: 0, y: 0, width: 320, height: 420), "embedded surface has no extra margins")
+
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(mock) }
+    runtime.installRootView {
+        NavigationSplitView { List { Text("Item") } } detail: { Text("Detail") }
+    }
+    runtime.start(host: host, width: 1376, height: 1032)
+    runtime.surfaceInsets = .init(top: 32, leading: 0, bottom: 20, trailing: 0)
+    var rects: [CGRect] = []
+    host.onRect = { rect, _ in rects.append(rect) }
+    let split = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+    runtime.drawTree(root: split)
+    expect(rects.contains { $0.minX == 0 && $0.minY == 0 && $0.height == 1032 && $0.width > 200 && $0.width < 500 },
+           "the collapsed sidebar fill spans both safe areas after a wire round trip")
+    expect(rects.contains { $0.minY == 0 && $0.height == 1032 && $0.width == 1 },
+           "the split divider spans both safe areas")
+
+    // At rest the sheet continues beneath the home indicator, while its
+    // last line stays above it. An alert centres in the usable rectangle.
+    let clock = stubHostNow
+    defer { stubHostNow = clock }
+    runtime.surfaceInsets = .init(top: 24, leading: 44, bottom: 40, trailing: 8)
+    func centres() -> [String: CGPoint] {
+        runtime.start(host: host, width: 390, height: 800)
+        let decoder = FlatTreeDecoder { _, _ in }
+        let tree = decoder.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+        runtime.drawTree(root: decoder.prepareForDrawing(tree))
+        stubHostNow += 1
+        var labels: [String: CGPoint] = [:]
+        host.onTextCenter = { text, x, y in labels[text] = CGPoint(x: x, y: y) }
+        rects.removeAll()
+        runtime.drawTree(root: decoder.prepareForDrawing(tree))
+        host.onTextCenter = nil
+        return labels
+    }
+    runtime.installRootView {
+        Text("Page").sheet(isPresented: .constant(true)) {
+            VStack { Spacer(); Text("Done") }.frame(maxHeight: .infinity)
+        }
+    }
+    let sheet = centres()
+    expect(rects.contains { $0.width == 390 && $0.maxY > 800 }, "the panel continues under the home indicator")
+    expect(sheet["Done"].map { $0.y + 10 <= 760 && $0.y > 600 } == true,
+           "the bottom action clears the home indicator: \(sheet)")
+    runtime.installRootView { RoleAlertScreen() }
+    let alert = centres()
+    expect(rects.contains { abs($0.midX - 213) < 0.01 && abs($0.midY - 392) < 0.01 && $0.width == 290 },
+           "the alert centres between all four insets: \(rects)")
+    expect(alert["Later"] != nil, "the alert still shows its cancel action: \(alert)")
+}
+
+@MainActor
 func checkWindowGround(_ mock: MockRenderer) {
     let host = StubHost()
     let runtime = Runtime.shared
@@ -3275,6 +3420,7 @@ struct Main {
         checkSizedCustomShape(mock)
         checkDecodedCustomShape(mock)
         checkWindowGround(mock)
+        checkSurfaceMargins(mock)
         checkOpenURL(mock)
         checkLink(mock)
         checkRegistrationReplay(mock)

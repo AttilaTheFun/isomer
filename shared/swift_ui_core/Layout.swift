@@ -9,6 +9,7 @@ struct LayoutContext {
     let measureText: (String, Font, CGFloat?) -> CGSize
     let imageInfo: (String, Bool) -> ImageStatus
     var usesDrawnSymbols = false
+    var margins: SurfaceMargins?
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
     var parentAxis: StackAxis = .vertical
     /// The layout pass this context is for, each context made a pass of its
@@ -499,7 +500,17 @@ func place(_ node: RenderNode, in frame: CGRect, ctx: LayoutContext) {
     _layoutCounts.placed &+= 1
     let outer = _placeImpure
     _placeImpure = false
-    placeUnremembered(node, in: frame, ctx: ctx)
+    // An explicit safe-area wrapper changes the proposal to its child,
+    // including geometry readers and images. Moving it away from an edge
+    // cannot be implemented by translating last frame's expanded subtree.
+    var local = ctx
+    if node.clipsContent { local.margins = nil }
+    if node.ignoresSafeArea, case .box = node.kind {
+        _placeImpure = true
+        placeUnremembered(node, in: local.margins?.extended(frame, edges: node.ignoredContainerEdges) ?? frame, ctx: local)
+    } else {
+        placeUnremembered(node, in: frame, ctx: local)
+    }
     switch node.kind {
     case .geometryReader, .scroll: _placeImpure = true
     default: break
@@ -549,13 +560,15 @@ private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: Layout
         let origin = axis == .vertical
             ? CGPoint(x: frame.minX, y: frame.minY - offset + over)
             : CGPoint(x: frame.minX - offset + over, y: frame.minY)
+        var contentContext = ctx
+        contentContext.margins = ctx.margins?.scrolling(axis)
         place(content, in: CGRect(
             origin: origin,
             size: CGSize(
                 width: max(contentSize.width, axis == .vertical ? frame.width : 0),
                 height: max(contentSize.height, axis == .horizontal ? frame.height : 0)
             )
-        ), ctx: ctx)
+        ), ctx: contentContext)
 
     case .box:
         let content = CGRect(
