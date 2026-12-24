@@ -59,6 +59,10 @@ final class RemoteLimitsTests: XCTestCase {
     /// app's own `openURL` only where a guest may open it.
     @MainActor
     func testALinkInAGuestsTextOpensNoFile() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+        app.activate(ignoringOtherApps: true)
         func clicked(_ address: String, guest: Bool) throws -> [String] {
             var opened: [String] = []
             var text = AttributedString(String(repeating: "link ", count: 40))
@@ -73,16 +77,20 @@ final class RemoteLimitsTests: XCTestCase {
             window.makeKeyAndOrderFront(nil)
             defer { window.close() }
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+            // Queued, and dealt out as the app's own loop does: a click is
+            // followed from its press to its release.
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                app.postEvent(try XCTUnwrap(NSEvent.mouseEvent(
                     with: type, location: CGPoint(x: 60, y: 50), modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)), atStart: false)
+            }
+            let end = Date(timeIntervalSinceNow: 0.5)
+            while let event = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) {
+                app.sendEvent(event)
             }
             return opened
         }
-        _ = NSApplication.shared
         let file = "file:///System/Applications/Calculator.app"
         XCTAssertEqual(try clicked(file, guest: false), [file], "the click reaches the link")
         XCTAssertEqual(try clicked("https://example.com/", guest: true), ["https://example.com/"])
