@@ -68,8 +68,8 @@ genrule(
     ] + ["hot/runtime/" + module for module in _HOT_HOST_MODULES],
     cmd = """
 for f in $(SRCS); do
-  case $f in
-    */guest_app_bridge.js) cp $f $(RULEDIR)/hot/app_bridge.js ;;
+  case $$f in
+    */guest_app_bridge.js) cp $$f $(RULEDIR)/hot/app_bridge.js ;;
     */hot_host.js|*/swift_ffi_runtime.js) cp $$f $(RULEDIR)/hot/ ;;
     *) cp $$f $(RULEDIR)/hot/runtime/ ;;
   esac
