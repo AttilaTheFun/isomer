@@ -1179,7 +1179,117 @@ private func checkNestedListScroll(_ mock: MockRenderer) {
             }
             expect(near(centers["Page"], plain ? page - 10 : page), "wrong scroll owner, plain=\(plain): \(first) to \(centers)")
             expect(near(centers["Row 0"], row - 10), "first row follows the drag")
+            if !plain {
+                // Finish the inner list with the wheel. A fresh upward drag
+                // moves the page. A fresh downward drag returns to the list.
+                drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: 100)
+                drawn.drawTree(root: tree)
+                let end = centers["Row 0"] ?? row
+                expect(end < row - 10 && near(centers["Page"], page), "inner list reached its end")
+                @MainActor func drag(_ y: Double) {
+                    drawn.pointerEvent(kind: 0, x: 160, y: 160)
+                    drawn.pointerEvent(kind: 2, x: 160, y: y)
+                    drawn.pointerEvent(kind: 3, x: 160, y: y)
+                    centers.removeAll()
+                    drawn.drawTree(root: tree)
+                }
+                drag(150)
+                expect(near(centers["Page"], page - 10) && near(centers["Row 0"], end - 10),
+                       "the page takes a new drag beyond the end of its inner list")
+                drag(170)
+                expect(near(centers["Page"], page - 10) && near(centers["Row 0"], end),
+                       "the inner list takes a fresh drag back toward its start")
+            }
         }
+    }
+}
+
+// The front sibling has 15.25 pt of travel. A new drag after a
+// 15 pt wheel movement may move its parent, never its sibling.
+private enum FrontScroll { case fractional, fitting, horizontal }
+
+@MainActor
+private func checkOverlappingScrollEdges(_ mock: MockRenderer, _ frontKind: FrontScroll) {
+    let runtime = Runtime.shared
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(mock) }
+    runtime.installRootView {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("Outside").frame(height: 60)
+                ZStack {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            Text("Behind").frame(height: 120)
+                            Color.clear.frame(height: 500)
+                        }
+                    }
+                    if frontKind == .horizontal {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 0) {
+                                Text("Front").frame(width: 200, height: 300)
+                                Color.clear.frame(width: 1000, height: 300)
+                            }
+                        }
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                Text("Front").frame(height: 120)
+                                Color.clear.frame(height: frontKind == .fitting ? 145 : 195.25)
+                            }
+                        }
+                    }
+                }.frame(height: 300)
+                Color.clear.frame(height: 400)
+            }
+        }
+    }
+    runtime.start(host: StubHost(), width: 800, height: 420)
+    let tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+    let host = StubHost()
+    let drawn = Runtime()
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: host, width: 800, height: 420)
+        var centers: [String: Double] = [:]
+        host.onTextCenter = { text, _, y in centers[text] = y }
+        drawn.drawTree(root: tree)
+        guard let page = centers["Outside"], let front = centers["Front"], let behind = centers["Behind"] else {
+            expect(false, "overlapping scroll fixture missing its row labels")
+            return
+        }
+        @MainActor func draw() {
+            centers.removeAll()
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func drag(_ y: Double) {
+            drawn.pointerEvent(kind: 0, x: 160, y: 160)
+            drawn.pointerEvent(kind: 2, x: 160, y: y)
+            drawn.pointerEvent(kind: 3, x: 160, y: y)
+            draw()
+        }
+        if frontKind != .fractional {
+            drag(150)
+            expect(near(centers["Outside"], page - 10) && near(centers["Behind"], behind - 10)
+                   && near(centers["Front"], front - 10),
+                   "a vertical drag on a \(frontKind) scroll reaches the parent, never the sibling behind")
+            return
+        }
+        drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: 15)
+        draw()
+        expect(near(centers["Front"], front - 15) && near(centers["Behind"], behind),
+               "wheel reaches front scroll first")
+        drag(150)
+        expect(near(centers["Outside"], page - 10) && near(centers["Behind"], behind - 10)
+               && near(centers["Front"], front - 25),
+               "at the fractional end only the enclosing page should scroll")
+        drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: -14.75)
+        draw()
+        drag(170)
+        expect(near(centers["Outside"], page) && near(centers["Behind"], behind)
+               && near(centers["Front"], front - 0.25),
+               "a new downward drag near the leading edge belongs to the parent")
     }
 }
 
@@ -1894,6 +2004,9 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedNestedScroll(mock)
     checkNestedListScroll(mock)
     checkAutomaticListMetrics(mock)
+    checkOverlappingScrollEdges(mock, .fractional)
+    checkOverlappingScrollEdges(mock, .fitting)
+    checkOverlappingScrollEdges(mock, .horizontal)
     checkScrollRelease(mock)
     checkScrollEdges(mock)
     checkBouncePolicy(mock)
