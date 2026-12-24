@@ -95,8 +95,14 @@ public final class WasmFeatureRuntime {
     /// The platform channel the embedding serves (`HostBridge.platformCommand`
     /// / `hostValue` in the guest): "copy" to the clipboard, "openURL", … and
     /// "pasteboard", the clipboard's text. Unset: commands dropped, no values.
+    /// They hear only what a guest may ask (`WasmGuestAccess`): no
+    /// environment variable but Isomer's switches, no link to a file.
     public var onPlatformCommand: ((String, String) -> Void)?
     public var hostValue: ((String) -> String?)?
+    /// Whether the guest's links may name any scheme but `file:`, as an
+    /// iPhone app's do to open another app; off, only a web page's, an
+    /// email's and a phone number's (`WasmGuestAccess.link`).
+    public var opensCustomSchemes = false
     /// The wall clock the guest's animations read (`iso_hot.epoch_millis`),
     /// in milliseconds since the epoch, for the bundles loaded after it is
     /// set: the system's by default; a test fixes it, so frames don't depend
@@ -318,10 +324,20 @@ public final class WasmFeatureRuntime {
             onLog: { [weak self] message in self?.log("[wasm] \(message)") },
             epochMillis: epochMillis,
             onScheduleRender: { [weak self] in self?.requestRender() },
-            onPlatformCommand: { [weak self] key, value in self?.onPlatformCommand?(key, value) },
-            hostValue: { [weak self] key in self?.hostValue?(key) ?? nil }
+            onPlatformCommand: { [weak self] key, value in self?.guestCommand(key, value) },
+            hostValue: { [weak self] key in WasmGuestAccess.mayRead(hostValue: key) ? self?.hostValue?(key) ?? nil : nil }
         )
         return Launch(runtime: runtime, wasm: wasm, sideModule: sideModule, hostImports: hostImports, label: bundle.label)
+    }
+
+    /// A guest's platform command, for the host if a guest may ask it.
+    private func guestCommand(_ key: String, _ value: String) {
+        guard key == "openURL" else { onPlatformCommand?(key, value); return }
+        guard let link = WasmGuestAccess.link(value, customSchemes: opensCustomSchemes) else {
+            log("[wasm] not opened, a link a guest may not open: \(value)")
+            return
+        }
+        onPlatformCommand?(key, link)
     }
 
     /// A side-module bundle's feature, loaded over the launched runtime
