@@ -298,6 +298,12 @@ struct SnapshotRunner {
 
     @MainActor
     static func checkSplitTitle() {
+        checkSplitTitle("Article", wraps: false)
+        checkSplitTitle(String(repeating: "A long article title ", count: 4), wraps: true)
+    }
+
+    @MainActor
+    static func checkSplitTitle(_ title: String, wraps: Bool) {
         let runtime = Runtime()
         Runtime.run(in: runtime) {
             let host = RecordingHost()
@@ -309,16 +315,26 @@ struct SnapshotRunner {
                 NavigationSplitView(columnVisibility: Binding(get: { visibility }, set: { visibility = $0 })) {
                     Text("Sidebar")
                 } detail: {
-                    ScrollView { Text("First paragraph") }.navigationTitle("Article")
+                    ScrollView { Text("First paragraph") }.navigationTitle(title)
                 }
             }
             runtime.start(host: host, width: 1024, height: 768)
             let first = frames["First paragraph"]
+            // The 44-point toolbar precedes the scrolling large title.
+            guard let heading = frames[title], let first,
+                  abs(heading.maxY + 8 - first.minY) < 0.01,
+                  wraps ? first.minY > 106 : abs(first.minY - 106) < 0.01 else {
+                failures += 1
+                print("FAIL split heading and first paragraph: \(frames)")
+                return
+            }
             visibility = .detailOnly
             frames.removeAll()
             runtime.setNeedsRender()
             runtime.renderFrame()
-            guard let first, let expanded = frames["First paragraph"], first.minY == expanded.minY,
+            guard let expanded = frames["First paragraph"], let wideHeading = frames[title],
+                  abs(wideHeading.minX - 20) < 0.01, abs(wideHeading.maxY + 8 - expanded.minY) < 0.01,
+                  wraps || first.minY == expanded.minY,
                   first.minY >= 80, first.minX > expanded.minX else {
                 failures += 1
                 print("FAIL hiding the sidebar moved the article down")

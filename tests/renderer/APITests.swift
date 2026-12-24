@@ -1130,6 +1130,187 @@ func checkDecodedNestedScroll(_ mock: MockRenderer) {
     }
 }
 
+/// The five rows in Storybook's Row actions overflow their 300-point
+/// viewport on a regular iPad. A drag on them must leave the page still.
+@MainActor
+private func checkNestedListScroll(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    let drawing = DrawingMockRenderer()
+    let oldWidth = runtime.hostHorizontalSizeClass
+    let oldHeight = runtime.hostVerticalSizeClass
+    Renderer.bind(drawing)
+    runtime.setHostSizeClasses(horizontal: .regular, vertical: .regular)
+    defer {
+        runtime.setHostSizeClasses(horizontal: oldWidth, vertical: oldHeight)
+        Renderer.bind(mock)
+    }
+    for plain in [false, true] {
+        runtime.installRootView {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Page").frame(height: 60)
+                    let rows = List { ForEach(0..<5, id: \.self) { i in Text("Row \(i)") } }
+                    if plain {
+                        rows.listStyle(.plain).frame(height: 300)
+                    } else {
+                        rows.frame(height: 300)
+                    }
+                    Color.clear.frame(height: 400)
+                }
+            }
+        }
+        runtime.start(host: StubHost(), width: 800, height: 420)
+        let tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+        let host = StubHost()
+        let drawn = Runtime()
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: host, width: 800, height: 420)
+            var centers: [String: Double] = [:]
+            host.onTextCenter = { text, _, y in centers[text] = y }
+            drawn.drawTree(root: tree)
+            let first = centers
+            drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: 10)
+            centers.removeAll()
+            drawn.drawTree(root: tree)
+            guard let page = first["Page"], let row = first["Row 0"] else {
+                expect(false, "the nested list has no visible first row")
+                return
+            }
+            expect(near(centers["Page"], plain ? page - 10 : page), "wrong scroll owner, plain=\(plain): \(first) to \(centers)")
+            expect(near(centers["Row 0"], row - 10), "first row follows the drag")
+        }
+    }
+}
+
+/// Native iOS 27.2 measurements from a standalone automatic List on
+/// iPhone 17 and iPad Pro 13-inch. Measure the decoded output as drawn.
+@MainActor
+private func checkAutomaticListMetrics(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    let oldWidth = runtime.hostHorizontalSizeClass
+    let oldHeight = runtime.hostVerticalSizeClass
+    defer {
+        runtime.setHostSizeClasses(horizontal: oldWidth, vertical: oldHeight)
+        Renderer.bind(mock)
+    }
+    for compact in [true, false] {
+        let width: Double = compact ? 402 : 1032
+        let side: Double = compact ? 16 : 20
+        let drawing = DrawingMockRenderer()
+        Renderer.bind(drawing)
+        runtime.setHostSizeClasses(horizontal: compact ? .compact : .regular, vertical: .regular)
+        runtime.installRootView {
+            List { ForEach(0..<5, id: \.self) { i in Text("Entry \(i)") } }
+        }
+        runtime.start(host: StubHost(), width: width, height: 300)
+        let tree = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+        let host = StubHost()
+        let drawn = Runtime()
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: host, width: width, height: 300)
+            var centers: [String: Double] = [:]
+            var groupedGround = false
+            var hairlines = 0
+            var rectangles: [(x: Double, y: Double, width: Double, height: Double)] = []
+            host.onTextCenter = { text, _, y in centers[text] = y }
+            host.onRect = { r, color in
+                if r.width == width && r.height == 300 && color.red < 1 { groupedGround = true }
+                if near(r.height, 1) && near(color.opacity, 0.12) { hairlines += 1 }
+                rectangles.append((r.minX, r.minY, r.width, r.height))
+            }
+            drawn.drawTree(root: tree)
+            expect(groupedGround, "populated list paints its ground around the card")
+            let first = centers["Entry 0"] ?? -100
+            let second = centers["Entry 1"] ?? -100
+            expect(near(second - first, 52), "52 point row pitch including separator")
+            expect(near(first - 26, 35), "35 points before the first row")
+            let card = rectangles.first { near($0.height, 260) }
+            expect(near(card?.x, side) && near(card?.width, width - 2 * side),
+                   "automatic list inset on each side is \(side)")
+            let separators = rectangles.filter { near($0.height, 1) }
+            expect(hairlines == 4, "all four hairlines retain their tint after decoding")
+            expect(separators.count == 4, "five rows have four separators")
+            expect(separators.allSatisfy { near($0.x, side + 20) && near($0.width, width - 2 * (side + 20)) },
+                   "separator starts and ends 20 points inside the card")
+            expect(near(separators.first?.y, 86), "first separator overlaps the last point of its row")
+            drawn.wheelEvent(x: 160, y: 160, deltaX: 0, deltaY: 200)
+            centers.removeAll()
+            drawn.drawTree(root: tree)
+            let last = centers["Entry 4"] ?? -100
+            expect(near(300 - (last + 26), 20), "20 points after the last row at the limit")
+        }
+
+        Renderer.bind(drawing)
+        runtime.installRootView {
+            List {
+                Text("First").listRowBackground(Color.orange)
+                Text("Second")
+                Text("Last").listRowBackground(Color.blue)
+            }.scrollContentBackground(.hidden)
+        }
+        runtime.start(host: StubHost(), width: width, height: 300)
+        let hidden = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            var ground = false
+            var rows = 0
+            var clips = 0
+            host.onRect = { r, color in
+                if r.width == width && r.height == 300 && color.red < 1 { ground = true }
+                if near(r.width, width - 2 * side) && near(r.height, 76) { rows += 1 }
+            }
+            host.onClip = { r in if near(r.height, 52) { clips += 1 } }
+            drawn.drawTree(root: hidden)
+            expect(!ground, "hidden content background leaves the margins clear")
+            expect(rows == 2 && clips == 2, "two edge fills rounded and clipped to their rows")
+            host.onClip = nil
+        }
+
+        if !compact {
+            Renderer.bind(drawing)
+            runtime.installRootView {
+                NavigationSplitView {
+                    Text("Sidebar")
+                } detail: {
+                    NavigationStack {
+                        List { Text("One"); Text("Two") }.frame(width: 500, height: 200)
+                    }
+                }
+            }
+            runtime.start(host: StubHost(), width: width, height: 600)
+            let split = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+            Runtime.run(in: drawn) {
+                Renderer.bind(MockRenderer())
+                var cardWidth: Double?
+                host.onRect = { r, _ in if near(r.height, 104) { cardWidth = r.width } }
+                drawn.start(host: host, width: width, height: 600)
+                drawn.drawTree(root: split)
+                expect(near(cardWidth, 484), "8 point detail insets inside a navigation stack, got \(String(describing: cardWidth))")
+            }
+        }
+
+        // Deleting the last row leaves the light window white, including
+        // the space formerly occupied by the card and its margins.
+        Renderer.bind(drawing)
+        runtime.installRootView { List { EmptyView() } }
+        runtime.start(host: StubHost(), width: width, height: 300)
+        let empty = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: drawing.lastTree!))
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            var white = false
+            host.onRect = { r, color in
+                if r.width > 0 && r.height > 0 && color.opacity > 0 {
+                    white = color.red == 1 && color.green == 1 && color.blue == 1
+                }
+            }
+            drawn.drawTree(root: empty)
+            expect(white, "empty automatic list leaves its white ground, inset \(side)")
+        }
+    }
+}
+
 private struct UpdatingDrag: View {
     @GestureState private var moving = false
     let ended: () -> Void
@@ -1711,6 +1892,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedFrameLimits(mock)
     checkDecodedScrollPanes(mock)
     checkDecodedNestedScroll(mock)
+    checkNestedListScroll(mock)
+    checkAutomaticListMetrics(mock)
     checkScrollRelease(mock)
     checkScrollEdges(mock)
     checkBouncePolicy(mock)

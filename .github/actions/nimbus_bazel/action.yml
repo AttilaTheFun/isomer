@@ -1,4 +1,4 @@
-# Bazel's settings for a job on a Nimbus runner (`[self-hosted, isomer-ci]`:
+# Bazel's settings for a job on a Nimbus runner (`[self-hosted, ci]`:
 # a single-use Linux container of Nimbus' ci-github controller), as the
 # .bazelrc.user of isomer's module and of the examples' (both try-import
 # it), so every Bazel the job runs reads them, its scripts' alike:

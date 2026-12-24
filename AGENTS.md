@@ -509,10 +509,9 @@ isomer-site.tar.gz (the web Storybook,
 //isomer/web/storybook_web_application:isomer_site), attached to the draft for
 the release job to deploy to Pages when the release is published. A proposal's draft carries its Alphas the same way (alpha's
 attach_release.sh). The Mac icon's dark appearance is read on Linux
-(tools/ci/check_mac_icons.sh), and the proof-diff backfill runs on
-GitHub's Ubuntu runner. The proof's comparison
+(tools/ci/check_mac_icons.sh). The proof's comparison
 (proof-diff.json) is build_tools' `proof-diff` (examples'
-//tools/ci_tools:proof_diff), made in `proof-compare` and by the backfill.
+//tools/ci_tools:proof_diff), made in the release job.
 
 **Adoption levels** (docs/adoption_levels.md): (1) rules_swift — raw Swift
 on the platform; (2) swift_ffi — idiomatic bindings; (3) embedded Isomer
