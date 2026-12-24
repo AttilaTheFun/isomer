@@ -2035,6 +2035,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkFlowEditor(mock)
     checkContainerInput(mock)
     checkReadingPages(mock)
+    checkPageCommands(mock)
     checkDrawnSelection(mock)
     checkToggleStyles(mock)
     checkWebPage(mock)
@@ -2983,6 +2984,77 @@ func checkDrawnSelection(_ mock: MockRenderer) {
     if let copy { pointer(0, copy); pointer(1, copy) }
     expect(host.copied == paragraph, "the retained range still maps to the same text")
 
+}
+
+@MainActor
+func checkPageCommands(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    var reports: [(Range<Int>, Bool, Bool, Int)] = []
+    var command = 0
+    runtime.installRootView {
+        TextEditor(text: .constant("one\ntwo\nthree\nfour\nfive"))
+            .withTextContainer(columns: 1, spacing: 0, lineHeight: 24, excluding: [])
+            .withPageControl("reader", request: command) { range, back, forward, request in
+                expect(!host.drawing, "report page state after the draw")
+                reports.append((range, back, forward, request))
+            }
+            .font(.system(size: 12))
+    }
+    runtime.start(host: host, width: 120, height: 48)
+    let source = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { id, value in source.handlers[id]?(value) }
+    func show(_ request: Int) {
+        command = request
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let tree = reader.decode(bytes: source.encode(root: mock.lastTree!))
+        runtime.drawTree(root: tree)
+        runtime.drawTree(root: tree)
+    }
+    show(0)
+    expect(reports.count == 1 && reports.last?.0.lowerBound == 0 && reports.last?.1 == false &&
+           reports.last?.2 == true, "first page reports forward only")
+    show(1)
+    let second = reports.last?.0
+    show(1)
+    expect(reports.count == 2 && second?.lowerBound == 8 && reports.last?.1 == true &&
+           reports.last?.2 == true, "repeated request advances only once")
+    show(2)
+    expect(reports.count == 3 && reports.last?.2 == false, "last page reports back only")
+    show(-3)
+    expect(reports.count == 4 && reports.last?.0 == second && reports.last?.3 == -3,
+           "numbered back request returns to the same source range")
+
+    show(-4) // Return to the first page before attaching the public controller.
+    // Exercise the public binding through the real encoder. Keep the tree
+    // carrying the last request, as a guest that redraws more slowly would.
+    let pages = TextContainerController()
+    runtime.installRootView {
+        TextEditor(text: .constant("one\ntwo\nthree\nfour\nfive"))
+            .textContainer(lineHeight: 24, controller: pages)
+            .font(.system(size: 12))
+    }
+    func currentTree() -> RenderNode {
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        return reader.decode(bytes: source.encode(root: mock.lastTree!))
+    }
+    runtime.drawTree(root: currentTree())
+    expect(pages.visibleRange == 0..<8 && pages.canGoForward, "controller receives first page")
+    pages.goForward()
+    let retained = currentTree()
+    runtime.drawTree(root: retained)
+    expect(pages.visibleRange == second, "controller acknowledges the page turn")
+    runtime.resize(width: 120, height: 24)
+    runtime.drawTree(root: retained)
+    expect(pages.visibleRange == 8..<14, "controller takes a resize from the acknowledged tree")
+    pages.goBack()
+    runtime.resize(width: 120, height: 48)
+    runtime.drawTree(root: retained)
+    expect(pages.visibleRange == 8..<14, "an older resize cannot acknowledge the next request")
+    runtime.drawTree(root: currentTree())
+    expect(pages.visibleRange == 0..<8 && !pages.canGoBack, "the pending back request still works")
 }
 
 @MainActor
