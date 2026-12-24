@@ -136,6 +136,17 @@ function filledChild(n) {
   return c;
 }
 
+// Whether `n` is a view with rounded corners, or modifiers' boxes round one
+// (their backgrounds and overlays aside).
+function isCard(n) {
+  for (let depth = 0; n && n.k === "box" && depth < 8; depth++) {
+    if (n.radius) return true;
+    const content = (n.ch || []).filter((c) => !(c.params && c.params.layer));
+    n = content.length === 1 ? content[0] : null;
+  }
+  return false;
+}
+
 export function baseStyle(n, ctx) {
   const s = { boxSizing: "border-box" };
   if (n.padding) {
@@ -168,7 +179,14 @@ export function baseStyle(n, ctx) {
     const card = n.bg || gradient ? null : filledChild(n);
     if (card && s.borderRadius == null && card.radius) s.borderRadius = card.radius;
     if (n.bg || gradient || card) s.boxShadow = `${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius * 2}px ${rgba(n.shadow.color)}`;
-    else s.filter = `drop-shadow(${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius}px ${rgba(n.shadow.color)})`;
+    else {
+      s.filter = `drop-shadow(${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius}px ${rgba(n.shadow.color)})`;
+      // A card with no fill to say what it casts (by `.clipShape`), or with
+      // more round its fill (a border's overlay): the filter stays, on a
+      // layer of the card's own, where Safari leaves no such rectangle. Not
+      // for words and symbols, small and many: each layer has its memory.
+      if (isCard(n)) s.willChange = "filter";
+    }
   }
   // A `Material` / `.glassEffect` fill: its tint over a blur of what lies
   // behind, with a hairline — the bar buttons' material.
