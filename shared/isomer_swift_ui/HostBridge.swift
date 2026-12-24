@@ -158,6 +158,10 @@ public protocol HostBridge {
     /// Set password masking before assigning text. Secure entry takes precedence over multiline.
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool)
+    /// Begin input for a drawn document without displaying the native
+    /// overlay. Existing hosts keep the ordinary input path by default.
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
     /// Apply a programmatic edit and its UTF-16 range to the active input.
     /// Hosts without a native selection API keep their own caret.
     func setTextSelection(_ text: String, start: Int, end: Int)
@@ -218,6 +222,10 @@ extension HostBridge {
     }
     public func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         fontSize * 1.3
+    }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: secure, multiline: multiline, monospaced: monospaced)
     }
     public func setTextSelection(_ text: String, start: Int, end: Int) {}
 

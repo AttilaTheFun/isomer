@@ -154,10 +154,10 @@ public final class GPUTreeView: GPUTreeViewBase {
     }
 
     func beginEditing(text: String, rect: CoreFoundation.CGRect, fontSize: Double,
-                      secure: Bool, multiline: Bool, monospaced: Bool) {
+                      secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
         guard let path = root.editingPath else { return }
         editor.begin(in: self, text: text, rect: rect, fontSize: fontSize,
-                     secure: secure, multiline: multiline, monospaced: monospaced, path: path)
+                     secure: secure, multiline: multiline, monospaced: monospaced, drawn: drawn, path: path)
     }
 
     func setSelection(_ text: String, start: Int, end: Int) {
@@ -171,7 +171,7 @@ public final class GPUTreeView: GPUTreeViewBase {
     // flipped parent so hit testing uses the tree's top-left origin.
     public override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        return hit === surfaceView ? self : hit
+        return hit === surfaceView || editor.ownsHiddenView(hit) ? self : hit
     }
 
     public override func mouseDown(with event: NSEvent) { forward(event, kind: 0) }
@@ -205,6 +205,10 @@ public final class GPUTreeView: GPUTreeViewBase {
         guard let touch = touches.first else { return }
         let point = touch.location(in: self)
         Runtime.run(in: root) { root.pointerEvent(kind: kind, x: Double(point.x), y: Double(point.y)) }
+        if #available(iOS 16, *) {
+            if kind == 0 { editor.dismissMenu() }
+            if kind == 1, root.showDocumentMenu { editor.showMenu(at: point, in: self) }
+        }
         scheduleRender()
     }
     #endif

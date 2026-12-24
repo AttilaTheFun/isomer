@@ -51,6 +51,7 @@ final class StubHost: HostBridge {
     var onTextCenter: ((String, Double, Double) -> Void)?
     var onVisibleText: ((String) -> Void)?
     var onTextColors: ((String, [HostTextColor]) -> Void)?
+    var onInk: ((String, Int, HostColor) -> Void)?
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?,
                   design: String?, color: HostColor, colors: [HostTextColor]) {
         onTextColors?(text, colors)
@@ -58,6 +59,7 @@ final class StubHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if rect.width > 0 && rect.height > 0 {
+            onInk?(text, weight, color)
             onVisibleText?(text)
             onTextCenter?(text, Double(rect.midX), Double(rect.midY))
         }
@@ -79,6 +81,12 @@ final class StubHost: HostBridge {
     var copied: String?
     func platformCommand(_ key: String, _ value: String) {
         if key == "copy" { copied = value }
+    }
+    var drawsInput: Bool?
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        drawsInput = drawn
+        onInput?(secure, multiline, monospaced)
     }
     var onSelection: ((String, Int, Int) -> Void)?
     func setTextSelection(_ text: String, start: Int, end: Int) {

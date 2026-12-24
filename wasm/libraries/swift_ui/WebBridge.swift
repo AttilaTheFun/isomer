@@ -43,7 +43,7 @@ package protocol WebHost {
     // host-canvas drawing methods were removed with HostDrawnRenderer.
     func syncHostViews(viewsJSON: String)
     func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
-                        secure: Bool, multiline: Bool, monospaced: Bool)
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
     func setTextSelection(text: String, start: Int32, end: Int32)
     func endTextInput()
     func scheduleRender()

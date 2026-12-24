@@ -3,12 +3,16 @@ package dev.isomer.runtime
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.ActionMode
 import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
@@ -52,6 +56,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
         }
     }
     private var suppressWatcher = false
+    private var editMenu: ActionMode? = null
     /** Isomer's controls and the app's host views over the GL surface. */
     private val hostViews: HostViewManager
 
@@ -81,6 +86,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
                 else -> -1
             }
             if (kind >= 0) {
+                if (kind == 0 || kind == 3) editMenu?.finish()
                 // Anchor at UP (kind 1): the action-triggering event (see WasmGpuView).
                 UIRenderer.lastInputAt = if (kind == 1) System.nanoTime() else 0L
                 val density = NativeBridge.density
@@ -88,6 +94,10 @@ class IsomerView(context: Context) : FrameLayout(context) {
                 val y = event.y / density
                 surface.queueEvent {
                     if (NativeBridge.nativePointer(kind, x, y)) surface.requestRender()
+                    if (kind == 1 && NativeBridge.nativeWantsDocumentMenu()) {
+                        // begin() and select() post to this same view.
+                        post { showEditMenu((x * density).toInt(), (y * density).toInt()) }
+                    }
                 }
             }
             true
@@ -144,6 +154,45 @@ class IsomerView(context: Context) : FrameLayout(context) {
         }
     }
 
+    // The drawn editor's EditText is a 1 px IME target. Anchor its
+    // floating toolbar to the touch on the surface instead of that field.
+    private fun showEditMenu(x: Int, y: Int) {
+        if (!textInput.hasFocus() || textInput.alpha != 0f ||
+            BaseInputConnection.getComposingSpanStart(textInput.text) >= 0) return
+        editMenu?.finish()
+        editMenu = startActionMode(object : ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                if (textInput.hasSelection()) {
+                    menu.add(0, android.R.id.cut, 0, android.R.string.cut)
+                    menu.add(0, android.R.id.copy, 1, android.R.string.copy)
+                }
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                if (clipboard.hasPrimaryClip()) menu.add(0, android.R.id.paste, 2, android.R.string.paste)
+                if (textInput.length() > 0 && kotlin.math.abs(textInput.selectionEnd - textInput.selectionStart) < textInput.length()) {
+                    menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
+                }
+                return menu.hasVisibleItems()
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+            override fun onGetContentRect(mode: ActionMode, view: View, rect: Rect) {
+                val pad = dp(12)
+                rect.set(x - pad, y - pad, x + pad, y + pad)
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                mode.finish()
+                if (!textInput.hasFocus() || BaseInputConnection.getComposingSpanStart(textInput.text) >= 0) return false
+                return textInput.onTextContextMenuItem(item.itemId)
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                if (editMenu === mode) editMenu = null
+            }
+        }, ActionMode.TYPE_FLOATING)
+    }
+
     private fun configureTextInput() {
         textInput.visibility = View.GONE
         textInput.isSaveEnabled = false
@@ -153,6 +202,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(editable: Editable?) {
+                editMenu?.finish()
                 if (suppressWatcher) return
                 val text = editable?.toString() ?: ""
                 surface.queueEvent {
@@ -174,13 +224,14 @@ class IsomerView(context: Context) : FrameLayout(context) {
 
     private fun textInputBridge() = object : NativeBridge.TextInput {
         override fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float,
-                           secure: Boolean, multiline: Boolean, monospaced: Boolean) {
+                           secure: Boolean, multiline: Boolean, monospaced: Boolean, drawn: Boolean) {
             post {
                 val density = NativeBridge.density
                 val params = LayoutParams((w * density).toInt(), (h * density).toInt())
                 params.leftMargin = (x * density).toInt()
                 params.topMargin = (y * density).toInt()
-                textInput.layoutParams = params
+                textInput.alpha = if (drawn) 0f else 1f
+                textInput.layoutParams = if (drawn) LayoutParams(1, 1) else params
                 textInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * density)
                 suppressWatcher = true
                 // Clear the previous value before changing the password transformation.
@@ -227,6 +278,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
 
         override fun end() {
             post {
+                editMenu?.finish()
                 imm().hideSoftInputFromWindow(textInput.windowToken, 0)
                 textInput.visibility = View.GONE
                 suppressWatcher = true

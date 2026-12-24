@@ -29,6 +29,15 @@ final class TreeTextInput: NSObject {
     private var editor: Editor?
     #if os(macOS)
     private var scrollView: NSScrollView?
+
+    // The field still owns keyboard input. Pointer gestures belong to
+    // the drawn surface even if AppKit hits the transparent scroll view.
+    func ownsHiddenView(_ hit: NSView) -> Bool {
+        guard let scrollView, scrollView.alphaValue == 0 else { return false }
+        return hit === scrollView || hit.isDescendant(of: scrollView)
+    }
+    #else
+    private var editMenu: UIInteraction?
     #endif
     private var path: String?
     private var applyingSelection = false
@@ -37,14 +46,14 @@ final class TreeTextInput: NSObject {
     #endif
 
     func begin(in view: GPUTreeView, text: String, rect: CoreFoundation.CGRect,
-               fontSize: Double, secure: Bool, multiline: Bool, monospaced: Bool, path: String) {
+               fontSize: Double, secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool, path: String) {
         end()
         self.path = path
         let font = monospaced
             ? PlatformFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
             : PlatformFont.systemFont(ofSize: fontSize)
         if multiline && !secure {
-            beginEditor(in: view, text: text, rect: rect, font: font, code: monospaced)
+            beginEditor(in: view, text: text, rect: rect, font: font, code: monospaced, drawn: drawn)
             return
         }
         #if os(macOS)
@@ -82,7 +91,7 @@ final class TreeTextInput: NSObject {
     }
 
     private func beginEditor(in view: GPUTreeView, text: String, rect: CoreFoundation.CGRect,
-                             font: PlatformFont, code: Bool) {
+                             font: PlatformFont, code: Bool, drawn: Bool) {
         #if os(macOS)
         let scroll = NSTextView.scrollableTextView()
         guard let input = scroll.documentView as? NSTextView else {
@@ -104,6 +113,7 @@ final class TreeTextInput: NSObject {
             input.isAutomaticSpellingCorrectionEnabled = false
         }
         input.string = text
+        if drawn { scroll.alphaValue = 0 }
         scrollView = scroll
         view.addSubview(scroll)
         #else
@@ -120,6 +130,7 @@ final class TreeTextInput: NSObject {
             input.spellCheckingType = .no
         }
         input.text = text
+        if drawn { input.alpha = 0.001 }
         view.addSubview(input)
         #endif
         editor = input
@@ -208,6 +219,7 @@ final class TreeTextInput: NSObject {
             scrollView?.removeFromSuperview()
             scrollView = nil
             #else
+            if #available(iOS 16, *) { dismissMenu() }
             input.resignFirstResponder()
             input.removeFromSuperview()
             #endif
@@ -301,6 +313,52 @@ extension TreeTextInput: NSTextFieldDelegate {
     }
 }
 #else
+// The drawn view owns the gesture and supplies the anchor. UIKit resolves
+// Cut, Copy and Paste against the first responder, including undo and IME.
+@available(iOS 16, *)
+extension TreeTextInput: UIEditMenuInteractionDelegate {
+    func showMenu(at point: CGPoint, in view: GPUTreeView) {
+        guard let editor, editor.isFirstResponder, editor.markedTextRange == nil else { return }
+        dismissMenu()
+        let menu = UIEditMenuInteraction(delegate: self)
+        view.addInteraction(menu)
+        editMenu = menu
+        // UIKit can still be installing the first responder at touch-up.
+        DispatchQueue.main.async { [weak self, weak menu] in
+            guard let self, let menu, self.editMenu === menu,
+                  self.editor?.isFirstResponder == true, self.editor?.markedTextRange == nil else { return }
+            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+        }
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction,
+                             menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        // The surface hosts the interaction, but its text view is a child,
+        // outside the surface's responder chain. Route actions to it.
+        guard let editor, editor.isFirstResponder, editor.markedTextRange == nil else { return nil }
+        var items: [UIMenuElement] = []
+        if editor.selectedRange.length > 0 {
+            items.append(UIAction(title: "Cut") { [weak editor] _ in editor?.cut(nil) })
+            items.append(UIAction(title: "Copy") { [weak editor] _ in editor?.copy(nil) })
+        }
+        if editor.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil) {
+            items.append(UIAction(title: "Paste") { [weak editor] _ in editor?.paste(nil) })
+        }
+        if editor.selectedRange.length < editor.text.utf16.count {
+            items.append(UIAction(title: "Select All") { [weak editor] _ in editor?.selectAll(nil) })
+        }
+        return items.isEmpty ? nil : UIMenu(children: items)
+    }
+
+    func dismissMenu() {
+        guard let menu = editMenu as? UIEditMenuInteraction else { return }
+        menu.dismissMenu()
+        menu.view?.removeInteraction(menu)
+        editMenu = nil
+    }
+}
+
 extension TreeTextInput: UITextViewDelegate {
     func textViewDidChangeSelection(_ input: UITextView) {
         if input === editor { report(input.selectedRange) }
@@ -308,6 +366,7 @@ extension TreeTextInput: UITextViewDelegate {
 
     func textViewDidChange(_ input: UITextView) {
         guard input === editor else { return }
+        if #available(iOS 16, *) { dismissMenu() }
         Runtime.run(in: root) { root.textChanged(input.text ?? "") }
         report(input.selectedRange)
     }

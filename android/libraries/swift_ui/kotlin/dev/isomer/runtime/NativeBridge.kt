@@ -117,11 +117,11 @@ object NativeBridge {
 
         override fun beginTextInput(
             text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
-            secure: Boolean, multiline: Boolean, monospaced: Boolean,
+            secure: Boolean, multiline: Boolean, monospaced: Boolean, drawn: Boolean,
         ) {
             textInput?.begin(
                 text, x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat(),
-                fontSize.toFloat(), secure, multiline, monospaced)
+                fontSize.toFloat(), secure, multiline, monospaced, drawn)
         }
 
         override fun setTextSelection(text: String, start: Int, end: Int) {
@@ -208,6 +208,8 @@ object NativeBridge {
 
     fun nativePointer(kind: Int, x: Float, y: Float): Boolean =
         SwiftUIBridge.nativePointer(kind, x.toDouble(), y.toDouble())
+
+    fun nativeWantsDocumentMenu(): Boolean = SwiftUIBridge.nativeWantsDocumentMenu()
 
     fun nativeWheel(x: Float, y: Float, deltaX: Float, deltaY: Float): Boolean =
         SwiftUIBridge.nativeWheel(x.toDouble(), y.toDouble(), deltaX.toDouble(), deltaY.toDouble())
@@ -315,7 +317,7 @@ object NativeBridge {
     /** Set by MainActivity; manages the EditText overlay used by TextField. */
     interface TextInput {
         fun begin(text: String, x: Float, y: Float, w: Float, h: Float, fontSize: Float,
-                  secure: Boolean, multiline: Boolean, monospaced: Boolean)
+                  secure: Boolean, multiline: Boolean, monospaced: Boolean, drawn: Boolean)
         fun select(text: String, start: Int, end: Int)
         fun end()
     }
