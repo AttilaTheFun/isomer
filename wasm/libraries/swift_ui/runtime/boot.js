@@ -626,7 +626,10 @@ export async function boot({
       updateHostView(entry, spec, bounds);
       // Match the DOM renderer's page-owned surface contract. Mount only
       // after layout, so the guest can measure the container immediately.
-      if (spec.kind === "surface" && !entry.detach && window.isoSurfaceMount) {
+      // Only the page's own app (no `project`) mounts a surface: a guest
+      // project could declare a `surface` host view too (the type is public),
+      // but the page's hook is the page's to call, never a guest's.
+      if (spec.kind === "surface" && !entry.detach && window.isoSurfaceMount && !project) {
         const mount = window.isoSurfaceMount;
         Object.assign(entry.el.style, { display: "flex", flexDirection: "column", overflow: "hidden" });
         const send = value => {
