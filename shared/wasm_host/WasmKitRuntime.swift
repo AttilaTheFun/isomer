@@ -205,6 +205,8 @@ public final class WasmKitRuntime: WasmRuntime {
     private var instance: Instance?
     private var memory: Memory?
     private var wasi: WASIBridgeToHost?
+    /// This run's private `/tmp` on disk, removed when the runtime goes.
+    private var guestTemporaryDirectory: URL?
     private var threads: WASIThreads?
     private var exports: [String: Function] = [:]
     private var pendingDependencies: [String: SwiftFFIDependency] = [:]
@@ -237,8 +239,16 @@ public final class WasmKitRuntime: WasmRuntime {
 
     deinit {
         // A single-threaded instance closes its WASI (WasmKit requires it
-        // before the bridge goes); a threaded one was kept (see `launch`).
-        if threads == nil { try? wasi?.close() }
+        // before the bridge goes) and removes its private /tmp with it. A
+        // threaded one was kept (see `launch`): its WASI — and so its /tmp,
+        // which the still-running guest uses — lives on to the process's end,
+        // each run's own directory, so runs still never share one.
+        if threads == nil {
+            try? wasi?.close()
+            if let guestTemporaryDirectory {
+                try? FileManager.default.removeItem(at: guestTemporaryDirectory)
+            }
+        }
     }
 
     public func installDependencies(prefix: String, _ dependencies: [String: SwiftFFIDependency]) {
@@ -656,8 +666,15 @@ public final class WasmKitRuntime: WasmRuntime {
         // with EACCES): the guest has no file system there.
         let home: String? = nil
         #else
-        let temporary = files.temporaryDirectory.appendingPathComponent("isomer-guest", isDirectory: true)
+        // A fresh private /tmp per run: one run's temp files never outlive it
+        // or reach the next (a shared folder leaked them, most visibly on
+        // Linux, whose guest gets no home and so writes only here). Removed in
+        // `deinit`.
+        let temporary = files.temporaryDirectory
+            .appendingPathComponent("isomer-guest", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? files.createDirectory(at: temporary, withIntermediateDirectories: true)
+        guestTemporaryDirectory = temporary
         preopens.append(.init(guestPath: "/tmp", hostPath: temporary.path))
         let home = homeDirectory
         #endif

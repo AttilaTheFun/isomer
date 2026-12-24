@@ -96,3 +96,24 @@ swift_test(
     }),
     deps = ["@isomer//shared/wasm_host:wasmkit_runtime"],
 )
+
+# Each run gets its own private /tmp on disk, made as it launches and removed
+# when the runtime goes, so one run's temp files never reach the next. WasmKit
+# alone, wherever it runs natively (the Mac and Linux: most relevant on Linux,
+# whose guest gets no home and writes only to /tmp).
+swift_test(
+    name = "wasmkit_guest_temp_dir_test",
+    size = "small",
+    srcs = ["WasmKitGuestTempDirTests.swift"],
+    data = ["//isomer/wasm/tap_counter_feature:tap_counter_release.wasm"],
+    module_name = "WasmKitGuestTempDirTests",
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@isomer//shared/wasm_host:wasm_runtime",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
+    ],
+)
