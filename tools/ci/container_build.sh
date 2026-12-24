@@ -254,6 +254,16 @@ if [ $targets -eq 1 ]; then
             --@isomer//:swift_protobuf_in_app_configuration \
             //isomer/apple/storybook_macos_application:storybook_macos_application \
             //isomer/apple/example_full_wasm_macos_application || built=1
+        # Optimized, as an app ships: the compiler reads the bodies of the
+        # modules beneath only then, and can crash there. The Storybooks and
+        # the app of IsomerView cover the modules an app links.
+        if [[ $mode == pr || $mode == checks || $mode == all ]]; then
+            bazel build -c opt --keep_going --ios_multi_cpus=sim_arm64 --experimental_convenience_symlinks=ignore \
+                //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
+                //isomer/apple/storybook_isomer_ios_application \
+                //isomer/apple/storybook_macos_application:storybook_macos_application \
+                //isomer/apple/example_partial_compiled_ios_application || built=1
+        fi
     fi
 fi
 if [ "$mode" = package ]; then
@@ -291,7 +301,21 @@ results+=($?)
 # fetch copies benchmarks/bazel-* too, links into an execroot it cannot copy.
 if [ "$mode" != headful ]; then
     rm -f "$root"/benchmarks/bazel-*
-    (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?; bazel shutdown; exit $status)
+    # And, where the Apple platforms are built, its iPhone apps of Isomer as
+    # bench-sign builds them. The settings of the builder that name Xcode are
+    # in the examples; this module reads the same.
+    bench_apps=()
+    if has apple; then
+        [ -e "$root/benchmarks/.bazelrc.user" ] || [ ! -e "$root/examples/.bazelrc.user" ] ||
+            cp "$root/examples/.bazelrc.user" "$root/benchmarks/.bazelrc.user"
+        bench_apps=(//tap_counter/isomer:tap_counter_ios //tap_counter/isomer:tap_counter_direct_metal_ios
+                    //tap_counter/isomer:tap_counter_metal_renderer_ios //contacts/isomer:contacts_ios
+                    //harness/ios_device:text_packing)
+    fi
+    (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?
+     [ ${#bench_apps[@]} -eq 0 ] || bazel build -c opt --config=ci_device --keep_going \
+         --experimental_convenience_symlinks=ignore "${bench_apps[@]}" || status=1
+     bazel shutdown; exit $status)
     results+=($?)
 fi
 # The mode setting (--@isomer//:mode, docs/modes.md) picks each platform
