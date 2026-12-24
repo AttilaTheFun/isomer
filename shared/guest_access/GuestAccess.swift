@@ -1,11 +1,13 @@
-// What a guest may ask of the computer it runs on. A guest can be code the
-// app downloaded, with the network to send things to, so its platform
-// channel (`iso_hot.host_value`, `iso_hot.platform_command`) and its WASI
-// environment carry less than the app's own calls do. Every embedding gets
-// these limits: `WasmFeatureRuntime` applies them before the host's
-// `hostValue` and `onPlatformCommand`, `WasmKitRuntime` to the environment.
+// What a guest may ask of the computer it is shown on: a wasm bundle, which
+// can be code the app downloaded, with the network to send things to, or an
+// app that runs on another computer (a remote session). Its platform channel
+// and its launch environment carry less than the app's own calls do.
+// `WasmFeatureRuntime` applies these limits before a host's `hostValue` and
+// `onPlatformCommand`, `WasmKitRuntime` to the guest's WASI environment,
+// `IsomerRemoteSession` to a session, and Apple's tree renderer to what a
+// guest's tree opens by itself (`treeOfGuest`).
 
-public enum WasmGuestAccess {
+public enum GuestAccess {
     /// Whether a guest may read this environment variable: Isomer's own
     /// switches (`ISO_FRAME_LOG`), none of them a token
     /// (`ISO_DRIVER_TOKEN`), and nothing else a person's session holds.
@@ -20,15 +22,24 @@ public enum WasmGuestAccess {
         return mayRead(environmentVariable: String(key.dropFirst(4)))
     }
 
+    /// Whether a guest may open any scheme but `file:` here, unless its host
+    /// says otherwise. On a phone a link opens an app and starts no program;
+    /// a desktop's opens what the scheme names.
+    #if os(macOS) || os(Linux) || os(Windows)
+    public static let opensCustomSchemes = false
+    #else
+    public static let opensCustomSchemes = true
+    #endif
+
     /// The address to open when a guest asks for `address`, nil for one it
     /// may not open: a web page, an email or a phone number. Windows and the
     /// Mac start whatever program or file they are given, so a path or a
     /// `file:` URL is never opened. With `customSchemes`, any other scheme
-    /// is (an iPhone's links into apps).
+    /// is (a phone's links into apps).
     ///
     /// Spaces, control characters and quotes come back percent-encoded: a
     /// system may put the address on another program's command line.
-    public static func link(_ address: String, customSchemes: Bool = false) -> String? {
+    public static func link(_ address: String, customSchemes: Bool = opensCustomSchemes) -> String? {
         guard let colon = address.firstIndex(of: ":") else { return nil }
         let scheme = address[..<colon].lowercased()
         // A scheme's own characters (RFC 3986); one letter is a drive.

@@ -7,6 +7,7 @@
 // `connectIsomer` and Android's `IsomerRemote` are its peers.
 
 import Foundation
+import IsomerGuestAccess
 import IsomerRemote
 import IsomerServing
 import IsomerTree
@@ -36,13 +37,16 @@ public final class IsomerRemoteSession {
     private var call: IsomerCall<Wire_ClientMessage, Wire_ServerMessage>?
     private var reading: Task<Void, Never>?
     private var started = false
-    /// What the app asks of the platform (a window's title, the clipboard,
-    /// a URL to open): the host's to act on.
+    /// What the app asks of the platform (a window's title, text to copy):
+    /// the host's to act on, from an app that may be anyone's.
     public var onCommand: (String, String) -> Void = { _, _ in }
+    /// A link the app opens, one a guest may (`GuestAccess.link`): never a
+    /// file, and on a Mac a web page, an email or a phone number alone.
     public var onOpenURL: (URL) -> Void = { _ in }
 
     /// `url` names the app (ws://host:port, grpc://host:port/target,
-    /// unix:/path); `environment` its launch hooks (ISO_ only).
+    /// unix:/path); `environment` its launch hooks (ISO_ only,
+    /// and no token of this app's: the rest isn't sent).
     public init(url: String, token: String? = nil, environment: [String: String] = [:]) {
         self.url = url
         self.connection = nil
@@ -83,7 +87,7 @@ public final class IsomerRemoteSession {
                 start.displayScale = displayScale
                 start.dark = dark
                 start.renderer = "swiftui"
-                start.environment = environment
+                start.environment = environment.filter { GuestAccess.mayRead(environmentVariable: $0.key) }
                 try await call.write(.with { $0.start = start })
                 for try await message in call.inbound {
                     self.handle(message)
@@ -115,7 +119,7 @@ public final class IsomerRemoteSession {
         case .command(let command):
             onCommand(command.key, command.value)
         case .openURL(let link):
-            if let url = URL(string: link) { onOpenURL(url) }
+            if let allowed = GuestAccess.link(link), let url = URL(string: allowed) { onOpenURL(url) }
         case .dark(let dark):
             appDark = dark
         case .log(let line):

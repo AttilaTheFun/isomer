@@ -210,10 +210,6 @@ public final class WasmViewModel: ObservableObject {
                 DispatchQueue.main.async { core?.pumpRender() }
             }
         }
-        #if canImport(UIKit)
-        // Links into other apps, as an iPhone app's own.
-        core.opensCustomSchemes = true
-        #endif
         core.onPlatformCommand = { key, value in
             switch key {
             case "copy":
@@ -238,7 +234,7 @@ public final class WasmViewModel: ObservableObject {
         }
         core.hostValue = { key in
             // "env:<NAME>": the app's environment variable, for the guest's
-            // debug switches (ISO_FRAME_LOG; WasmGuestAccess lets no other by).
+            // debug switches (ISO_FRAME_LOG; GuestAccess lets no other by).
             if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
             guard key == "pasteboard" else { return nil }
             #if canImport(UIKit)

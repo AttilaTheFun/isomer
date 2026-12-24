@@ -1,6 +1,6 @@
 load("@rules_swift//swift:swift_test.bzl", "swift_test")
 
-# What a guest may ask of the computer it runs on (WasmGuestAccess), through
+# What a guest may ask of the computer it runs on (GuestAccess), through
 # WasmFeatureRuntime as every native host embeds it, with an engine that runs
 # no wasm and asks what a guest would.
 swift_test(

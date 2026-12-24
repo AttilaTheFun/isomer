@@ -18,6 +18,15 @@ struct TreeWebViewRequest {
     var load: String?
     var html: String?
     var command: String?
+
+    /// The request as a guest may make it: no page from the computer's
+    /// files, nor an HTML string's that is taken for one of them.
+    func ofGuest() -> TreeWebViewRequest {
+        guard URL(string: url)?.scheme?.lowercased() == "file" else { return self }
+        var request = self
+        request.url = ""
+        return request
+    }
 }
 
 @MainActor

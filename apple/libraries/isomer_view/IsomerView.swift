@@ -83,6 +83,7 @@ public struct IsomerView: View {
                     IsomerTreeView(root: tree) { id, value in
                         wasm.send(id: id, value: value)
                     }
+                    .treeOfGuest()
                     .id(wasm.generation)
                 } else if let tree = compiled.tree {
                     IsomerTreeView(root: tree) { id, value in
