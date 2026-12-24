@@ -2875,6 +2875,22 @@ func checkDocumentLayout() {
     expect(full.fragments.count == 3 && full.end == small.length, "fractional height retains the third line")
     expect(full.selectionRects(0..<small.length, measure: measure).count == 3, "select through the last fractional line")
 
+    // Each edit must agree with a fresh layout, including UTF-16 offsets
+    // after the replaced paragraph, soft wraps, and empty terminal lines.
+    var prior: TextTypesetter?
+    for value in ["a\nb", "a\nx\nb", "a\nb", "abc\nbee 🌐\nend", "abc\nbeet\nend", "abc\n\nend", "go\nabc\n\nend",
+                  "go\nabc\n\nend!", "go\r\nA\nend!", "go\r\nA\nend!\n", "日本\n", "", "e\u{301}"] {
+        let next = TextTypesetter([.init(value, font: font)], reusing: prior, measure: measure)
+        let whole = TextTypesetter([.init(value, font: font)], measure: measure)
+        let space = TextContainer(columns: [CGRect(x: 0, y: 0, width: 48, height: 800)], lineHeight: 14)
+        let edited = TextLayoutManager(storage: next, container: space, measure: measure)
+        let fresh = TextLayoutManager(storage: whole, container: space, measure: measure)
+        expect(edited.fragments.map(\.range) == fresh.fragments.map(\.range) &&
+               edited.fragments.flatMap(\.runs).map(\.text) == fresh.fragments.flatMap(\.runs).map(\.text),
+               "reusing paragraphs gives the same fragments as fresh layout")
+        prior = next
+    }
+
 }
 
 @MainActor
