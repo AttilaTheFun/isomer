@@ -18,6 +18,7 @@ swift_library(
         # In the tree renderer's configuration: one SwiftProtobuf.
         "//drive/remote:beside_own_swift_ui",
         "//drive/serving:beside_own_swift_ui",
+        "//shared/guest_access",
         "//shared/wire/swift:beside_own_swift_ui",
     ],
 )

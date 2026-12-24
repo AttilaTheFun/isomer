@@ -35,6 +35,7 @@ public struct IsomerRemoteView: View {
                     IsomerTreeView(root: tree) { id, value in
                         session.send(id: id, value: value)
                     }
+                    .treeOfGuest()
                 } else {
                     VStack(spacing: 12) {
                         ProgressView()

@@ -108,6 +108,32 @@ browser's fonts, not a fixed-width estimate); the app's files, networking and
 SecureStore are the page's, as on the web; one session a page (a new session
 loads it again).
 
+## What a remote app may ask of the head
+
+The app may be anyone's: a head draws what it is sent and does little else
+for it. No message asks the head for a value, so an app can't read the
+clipboard, the head's environment, its screen or its files.
+
+What it can do, and the limits (shared/guest_access; a wasm guest's are the
+same):
+
+- **Open a link** (`openURL`, or a link in a text): a web page, an email or a
+  phone number. On a phone, any other app's scheme too. Never a file: a Mac
+  starts the program a file names.
+- **Send a command** (`onCommand`): the app that shows it decides. Apple's
+  `IsomerRemoteView` acts on `preferredColorScheme` alone; the web's client also
+  sets the page's title and copies text the app sends.
+- **Show a web view**: any web page, or its own HTML, but no `file:` page on
+  Apple's. On the web that HTML runs in an origin of its own, not the page's.
+- **Ask the person for a file, a photo or a picture from the camera**: they
+  choose, in the system's own picker, and only what they chose is read.
+- **Preview a file**: on Apple's, only one the person picked for it.
+- **Know what the head tells it**: its size, scale, appearance and scene phase,
+  what the person does in it, and the `ISO_` launch variables, less any with
+  `TOKEN` in its name. The web's client also sends the page's address.
+
+An app in web-view mode is drawn by the same heads, so it has the same limits.
+
 ## What a remote app can't know
 
 - **Text is measured on the server**, as the headless host measures it (a

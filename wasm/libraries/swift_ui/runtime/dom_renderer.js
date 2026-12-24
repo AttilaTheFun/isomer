@@ -128,7 +128,29 @@ const HITS = "var(--iso-hits,auto)";
 const NO_HITS = { "--iso-hits": "none", pointerEvents: "none" };
 const PRESENTED_HITS = { "--iso-hits": "auto", pointerEvents: "auto" };
 
-export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, value) => { sendEvent(id, value); return false; }, assetBase = "assets/", mapSurface = null, metalViews = null, documentScroll = false, readFile = null }) {
+/** The address to open when code that isn't the page's own asks for it (a
+ *  wasm guest, an app on a server): a web page, an email or a phone number;
+ *  null for any other, `javascript:` above all, which would run in this page
+ *  (GuestAccess.link's twin, shared/guest_access). */
+export function guestLink(address) {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(address);
+  return scheme && ["http", "https", "mailto", "tel"].includes(scheme[1].toLowerCase()) ? address : null;
+}
+
+/** An address a guest's web view may show. */
+function guestPage(address) {
+  try {
+    const { protocol } = new URL(address, globalThis.location?.href);
+    return ["http:", "https:", "data:", "about:"].includes(protocol) ? address : "about:blank";
+  } catch {
+    return "about:blank";
+  }
+}
+
+// `remote`: the tree is an app's on a server, which may be anyone's: the
+// HTML it shows in a web view runs in an origin of its own, not this page's
+// (so its title isn't seen).
+export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, value) => { sendEvent(id, value); return false; }, assetBase = "assets/", mapSurface = null, metalViews = null, documentScroll = false, readFile = null, remote = false }) {
   const h = R.createElement;
   const root = RD.createRoot(container);
 
@@ -945,10 +967,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       report({ event: "start", url });
       if (html != null) {
         const base = url && url !== "about:blank" ? `<base href="${url.replace(/"/g, "&quot;")}">` : "";
+        if (remote) c.frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
         c.frame.srcdoc = base + html;
       } else {
         if (c.frame.hasAttribute("srcdoc")) c.frame.removeAttribute("srcdoc");
-        c.frame.src = url;
+        if (remote) c.frame.removeAttribute("sandbox");
+        c.frame.src = remote ? guestPage(url) : url;
       }
     };
     const perform = (verb) => {
@@ -1032,7 +1056,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // and Edge), unless it sends COEP and CORP itself. Set before its src.
     if (globalThis.crossOriginIsolated) props.credentialless = "";
     if (page) props.ref = c.ref;
-    else props.src = n.v;
+    else props.src = remote ? guestPage(n.v) : n.v;
     props.style = { ...props.style, border: "none", width: "100%", height: "100%", flex: 1, alignSelf: "stretch" };
     return h("iframe", props);
   }

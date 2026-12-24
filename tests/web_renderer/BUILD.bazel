@@ -38,3 +38,11 @@ js_test(
     data = [":modules"],
     entry_point = "map_surface_test.mjs",
 )
+
+# What a guest's tree may open: nothing that runs as the page.
+js_test(
+    name = "guest_links_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "guest_links_test.mjs",
+)

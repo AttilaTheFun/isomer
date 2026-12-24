@@ -11,7 +11,7 @@
 // (`?ISO_STORYBOOK_STORY=controls.toggle`), as boot.js's are. The messages
 // are session_messages.js's.
 
-import { createDOMTreeRenderer } from "./dom_renderer.js";
+import { createDOMTreeRenderer, guestLink } from "./dom_renderer.js";
 import { applyPatch } from "./flat_tree.js";
 import { registerImageBytes } from "./raster.js";
 import { setPageScheme } from "./render_style.js";
@@ -21,7 +21,7 @@ export { clientMessage, readServerMessage };
 
 // The page's ISO_ query parameters.
 export function launchEnvironment(search = location.search) {
-  return Object.fromEntries([...new URLSearchParams(search)].filter(([key]) => key.startsWith("ISO_")));
+  return Object.fromEntries([...new URLSearchParams(search)].filter(([key]) => key.startsWith("ISO_") && !/token/i.test(key)));
 }
 
 // Connects to `url` (an app's /session: one built headless, served on a
@@ -43,6 +43,7 @@ export function connectIsomer({
   const send = (bytes) => { if (socket.readyState === 1) socket.send(bytes); };
   const reactTree = createDOMTreeRenderer({
     container: surface,
+    remote: true,
     sendEvent: (id, value) => send(clientMessage.event(id, value)),
     // The app's answer comes too late to keep a key from its field.
     sendKey: (id, value) => { send(clientMessage.key(id, value)); return false; },
@@ -84,7 +85,8 @@ export function connectIsomer({
     } else if (message.image) {
       registerImageBytes(message.image.source, message.image.bytes);
     } else if (message.openURL) {
-      window.open(message.openURL, "_blank");
+      const link = guestLink(message.openURL);
+      if (link) window.open(link, "_blank", "noopener");
     } else if (message.dark !== undefined) {
       document.documentElement.style.colorScheme = message.dark ? "dark" : "light";
       document.body.style.background = message.dark ? "rgb(18, 18, 20)" : "#ffffff";

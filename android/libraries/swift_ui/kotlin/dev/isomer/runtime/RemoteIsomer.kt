@@ -70,7 +70,13 @@ object SessionMessages {
 
     fun start(width: Double, height: Double, displayScale: Double, dark: Boolean, environment: Map<String, String>): ByteArray {
         val start = Writer().message(1, size(width, height)).double(2, displayScale).bool(3, dark)
-        for ((key, value) in environment) start.message(4, Writer().string(1, key).string(2, value))
+        // The app's launch hooks alone, no token of this app's (as
+        // GuestAccess.mayRead, shared/guest_access).
+        for ((key, value) in environment) {
+            if (key.startsWith("ISO_") && !key.contains("TOKEN", ignoreCase = true)) {
+                start.message(4, Writer().string(1, key).string(2, value))
+            }
+        }
         start.string(5, "compose")
         // What this head takes beyond the tree (session.proto's capabilities):
         // IsoNavStack keeps a stack's levels under the top.

@@ -45,6 +45,7 @@
 // process-scoped), so a threaded instance is kept, not torn down.
 
 import Foundation
+import IsomerGuestAccess
 import IsomerWasmRuntime
 import SwiftFFIWasmHost
 @_spi(OnlyForCLI) import WasmKit
@@ -645,7 +646,7 @@ public final class WasmKitRuntime: WasmRuntime {
     private func makeWASI() throws -> WASIBridgeToHost {
         var environment: [String: String] = [:]
         for (key, value) in ProcessInfo.processInfo.environment
-        where WasmGuestAccess.mayRead(environmentVariable: key) {
+        where GuestAccess.mayRead(environmentVariable: key) {
             environment[key] = value
         }
         var preopens: [WASIBridgeToHost.Preopen] = []

@@ -1,0 +1,21 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# What an app that runs elsewhere may open and learn on the Mac that shows
+# it, over a session played by the test.
+swift_test(
+    name = "remote_limits_test",
+    package_name = "isomer",
+    srcs = ["RemoteLimitsTests.swift"],
+    linkopts = [
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
+    ],
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        "//apple/libraries/remote_head",
+        "//apple/libraries/swift_ui_tree",
+        "//drive/serving:beside_own_swift_ui",
+        "//shared/wire/swift:beside_own_swift_ui",
+    ],
+)

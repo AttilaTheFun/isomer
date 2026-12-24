@@ -10,6 +10,7 @@ swift_library(
     srcs = [
         "BridgedViewRegistry.swift",
         "FlatPatchTree.swift",
+        "GuestTree.swift",
         "IsomerTreeView.swift",
         "PickerRequests.swift",
         "TreeHostViews.swift",
@@ -17,6 +18,7 @@ swift_library(
     module_name = "IsomerTree",
     visibility = ["//visibility:public"],
     deps = [
+        "//shared/guest_access",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
     ],
 )

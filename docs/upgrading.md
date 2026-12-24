@@ -585,12 +585,19 @@ own changes, and this page gathers them.
 
 ## From 0.76 to 0.77
 
-- **A wasm guest reads less of the host's environment and opens fewer links**
-  (`WasmGuestAccess`). It can be code the app downloaded, so:
+- **A wasm guest, or an app shown from another computer, reads less of the
+  host's environment and opens fewer links** (`GuestAccess`,
+  docs/remote_sessions.md). It can be code the app doesn't know, so:
   - it reads only the `ISO_` environment variables, and none with `TOKEN` in
     its name. Before, a guest in `WasmView` could read any variable of the
-    app's;
+    app's, and `IsomerRemoteView` sent its app every one it was given;
   - it opens only `http`, `https`, `mailto` and `tel` links. On an iPhone or
     iPad it still opens other apps' schemes, but no longer a `file:` URL. On
-    a Mac every other scheme is refused: open those from the app.
-  An app's own compiled code is not limited.
+    a Mac every other scheme is refused: open those from the app. Links in a
+    text are held to the same;
+  - on Apple's platforms its web views load no `file:` page, and it previews
+    only files the person picked for it;
+  - in the web's remote client, a `WebPage`'s HTML runs in an origin of its
+    own, so the app sees no title for it.
+  An app's own compiled code is not limited, except in web-view mode, where
+  it is drawn as a remote app is.

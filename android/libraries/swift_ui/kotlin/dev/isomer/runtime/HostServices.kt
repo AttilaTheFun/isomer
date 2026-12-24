@@ -228,12 +228,27 @@ object HostServices {
         }
     }
 
-    /** Open a URL in the browser (SwiftUI Link / openURL). */
+    /**
+     * Open a URL in the browser (SwiftUI Link / openURL). The link may be a
+     * remote app's, so one Android can't open does nothing: `startActivity`
+     * throws for a file's (FileUriExposedException), and where no app takes
+     * the address.
+     */
     fun openUrl(url: String) {
         val context = appContext ?: return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val uri = Uri.parse(url)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == null || scheme == "file") {
+            android.util.Log.w("Isomer", "not opened, not a link: $url")
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        try {
+            context.startActivity(intent)
+        } catch (error: android.content.ActivityNotFoundException) {
+            android.util.Log.w("Isomer", "no app opens $url", error)
+        }
     }
 
     // MARK: Bundled fonts (`Font.custom`)

@@ -554,7 +554,7 @@ if has web; then
     # WASI Threads of WasmKit the threaded tap counter frame for frame with the
     # single-threaded one. And a
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
-    # what a guest may ask of its host (WasmGuestAccess),
+    # what a guest may ask of its host (GuestAccess),
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
     # threaded (its tasks off the main actor run too). And threads in the
@@ -643,7 +643,8 @@ if has linux; then
         //frameworks/core_location/tests:core_location_test //frameworks/map_kit/tests:camera_test \
         //shared/isomer_location_host/tests:location_host_test \
         //shared/isomer_network_host/urlsession/tests:stream_host_test \
-        //tests/web_files:file_system_test //tests/web_files:blocks_test //tests/web_renderer:layers_test //tests/web_renderer:map_surface_test
+        //tests/web_files:file_system_test //tests/web_files:blocks_test //tests/web_renderer:layers_test //tests/web_renderer:map_surface_test \
+        //tests/web_renderer:guest_links_test
     results+=($?)
     cd "$root/examples"
 fi

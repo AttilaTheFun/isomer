@@ -19,7 +19,7 @@
 // `dependencies[...]` runs exactly as it does under a host without DI.
 
 import { BlobWriter, Runtime, Tags, Types, decoder as ffiDecoder, encodeErrorBlob, foreignObjects, pendingCalls, registerForeign, wasiShim } from "./swift_ffi_runtime.js";
-import { createDOMTreeRenderer } from "./runtime/dom_renderer.js";
+import { createDOMTreeRenderer, guestLink } from "./runtime/dom_renderer.js";
 import { applyPatch } from "./runtime/flat_tree.js";
 import { appFilesKey, openAppFiles } from "./runtime/file_system.js";
 import { playHaptic } from "./runtime/haptics.js";
@@ -142,7 +142,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
       platform_command(kp, kl, vp, vl) {
         const key = guestString(kp, kl), value = guestString(vp, vl);
         if (key === "copy") navigator.clipboard?.writeText(value).catch(() => {});
-        else if (key === "openURL") window.open(value, "_blank");
+        else if (key === "openURL") { if (guestLink(value)) window.open(value, "_blank"); }
         else if (key === "share" && navigator.share) navigator.share({ text: value }).catch(() => {});
         else if (key === "haptic") playHaptic(value);
         else if (key === "preferredColorScheme") {
