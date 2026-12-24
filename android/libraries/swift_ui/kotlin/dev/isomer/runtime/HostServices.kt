@@ -391,17 +391,39 @@ object HostServices {
         if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(base, weight.coerceIn(1, 1000), false)
         else android.graphics.Typeface.create(base, if (weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
 
-    fun configurePaint(paint: android.graphics.Paint, sizePoints: Float, weight: Int, family: String? = null) {
+    fun configurePaint(paint: android.graphics.Paint, sizePoints: Float, weight: Int, family: String? = null,
+                       design: String? = null) {
         paint.textSize = sizePoints * density
-        val base = if (family.isNullOrEmpty()) android.graphics.Typeface.DEFAULT
-            else bundledTypeface(family) ?: android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
+        val base = when {
+            !family.isNullOrEmpty() -> bundledTypeface(family) ?: android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
+            design == "serif" -> android.graphics.Typeface.SERIF
+            design == "monospaced" -> android.graphics.Typeface.MONOSPACE
+            else -> android.graphics.Typeface.DEFAULT
+        }
         paint.typeface = weighted(base, weight)
+    }
+
+    // Shape with the entire run as context, so kerning at a caret
+    // agrees with the text on screen. Swift caches the resulting stops.
+    fun caretPositions(text: String, fontSize: Double, weight: Int, family: String, design: String,
+                       offsets: List<Int>): List<Double> {
+        if (text.isEmpty()) return listOf(0.0)
+        configurePaint(measurePaint, fontSize.toFloat(), weight, family, design)
+        val rtl = android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, 0, text.length)
+        fun advance(offset: Int) =
+            measurePaint.getRunAdvance(text, 0, text.length, 0, text.length, rtl, offset)
+        val right = if (rtl) advance(text.length) else 0f
+        return offsets.map {
+            val width = advance(it)
+            (if (rtl) right - width else width).toDouble() / density
+        }
     }
 
     /** Measure wrapped text; returns {width, height} in logical points.
      *  `wrapWidth` in points, < 0 = unwrapped. */
-    fun measureText(text: String, fontSize: Double, weight: Int, wrapWidth: Double, family: String? = null): DoubleArray {
-        configurePaint(measurePaint, fontSize.toFloat(), weight, family)
+    fun measureText(text: String, fontSize: Double, weight: Int, wrapWidth: Double, family: String? = null,
+                    design: String? = null): DoubleArray {
+        configurePaint(measurePaint, fontSize.toFloat(), weight, family, design)
         val wrapPx = if (wrapWidth < 0) null else wrapWidth.toFloat() * density
         val lines = wrapLines(measurePaint, text, wrapPx)
         var maxWidth = 0f
@@ -522,7 +544,7 @@ object HostServices {
                 // configurePaint scales textSize by density: the paint
                 // measures and draws in DEVICE PIXELS (no canvas scale).
                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                configurePaint(paint, size, weight, json.optString("family"))
+                configurePaint(paint, size, weight, json.optString("family"), json.optString("design"))
                 paint.color = argbColor(json.getDouble("r"), json.getDouble("g"), json.getDouble("b"), json.getDouble("a"))
                 // +1px epsilon: the wrap width is usually the measured
                 // width itself; density rounding must not re-wrap it.

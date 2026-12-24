@@ -389,6 +389,7 @@ package final class FlatTreeDecoder {
             case "posX": out.positionX = Double(kv.value).map { CGFloat($0) }
             case "posY": out.positionY = Double(kv.value).map { CGFloat($0) }
             case "clip": out.clipsContent = kv.value == "1"
+            case "select": out.textSelection = kv.value == "1"
             case "nohit": out.hitTestingDisabled = kv.value == "1"
             // A template image's colour ("#rrggbbaa").
             case "template": out.imageTint = kv.value.flatMap(Self.hexColor)

@@ -2031,6 +2031,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkAttributedText(mock)
     checkRowSeparatorTrait(mock)
     checkTextFieldSelection(mock)
+    checkDocumentLayout()
+    checkDrawnSelection(mock)
     checkToggleStyles(mock)
     checkWebPage(mock)
     checkAccessibilityText(mock)
@@ -2801,4 +2803,165 @@ func checkDatePickerValue(_ mock: MockRenderer) {
     let both = DatePickerValue.date(start, changedBy: "2027-01-02T09:15").map(DatePickerValue.init)
     expect(both?.date == "2027-01-02" && both?.time == "09:15", "both at once")
     expect(DatePickerValue.date(start, changedBy: "nonsense") == nil, "a value of neither form is refused")
+}
+@MainActor
+func checkDocumentLayout() {
+    var calls = 0
+    let measure: TextTypesetter.Measure = { text, font in
+        calls += 1
+        return text == "fi" ? 15 : CGFloat(text.count) * font.size
+    }
+    let font = Font.system(size: 10)
+    let storage = TextTypesetter([.init("ab cd ", font: font), .init("ef gh", font: font, color: .red)], measure: measure)
+    let measured = calls
+    var misses: [String] = []
+    _ = TextTypesetter([.init("ab cd ef gh new", font: font)], reusing: storage) { text, font in
+        misses.append(text)
+        return measure(text, font)
+    }
+    expect(misses == ["new"], "an edit only measures words missing from the previous text: \(misses)")
+    let page = CGRect(x: 0, y: 0, width: 100, height: 72)
+    var box = TextContainer(columns: [page], lineHeight: 12,
+                            exclusions: [.ellipse(CGRect(x: 30, y: 0, width: 40, height: 24))])
+    var layout = TextLayoutManager(storage: storage, container: box, measure: measure)
+    expect(layout.fragments.map(\.range) == [0..<3, 3..<6, 6..<9, 9..<11], "two fragments fit on each side of the exclusion")
+    expect(layout.index(at: CGPoint(x: 73, y: 2), measure: measure) == 3, "hit on the far side of the exclusion")
+    let selection = layout.selectionRects(1..<5, measure: measure)
+    expect(selection.count == 2 && selection.first?.maxX == 30 && selection.last?.minX == 70, "selection skips the sphere")
+    expect(layout.caret(at: 3, measure: measure)?.minX == 70, "soft break belongs to the following fragment")
+    let afterSelection = calls
+    box.exclusions = []
+    layout = TextLayoutManager(storage: storage, container: box, measure: measure)
+    expect(calls == afterSelection && measured > 0, "moving the exclusion reuses shaped advances")
+    expect(layout.caret(at: 3, measure: measure)?.minX == 30, "caret follows the same word through reflow")
+    expect(layout.selectionRects(1..<5, measure: measure).count == 1, "the two pieces of a selection join again")
+    let string = "a🌐e\u{301}\nfi\n"
+    let complex = TextTypesetter([.init(string, font: font)], measure: measure)
+    layout = TextLayoutManager(storage: complex, container: box, measure: measure)
+    expect(layout.end == string.utf16.count && !layout.hasMore, "all UTF-16 units accounted for")
+    expect(layout.index(at: CGPoint(x: 18, y: 5), measure: measure) == 3, "caret skips a surrogate pair")
+    expect(layout.index(at: CGPoint(x: 27, y: 5), measure: measure) == 5, "caret skips the combining accent")
+    expect(layout.caret(at: 8, measure: measure)?.minX == 15, "whole ligature width governs placement")
+    expect(layout.caret(at: 9, measure: measure)?.minY == 24, "a terminal newline leaves an insertion line")
+    let tiny = TextContainer(columns: [CGRect(x: 0, y: 0, width: 3, height: 24),
+                                       CGRect(x: 20, y: 0, width: 3, height: 12)], lineHeight: 12)
+    layout = TextLayoutManager(storage: complex, container: tiny, measure: measure)
+    expect(layout.fragments.map(\.range) == [0..<1, 1..<3, 3..<5] && layout.hasMore,
+           "an unbreakable word wraps by cluster across columns")
+    let twoLines = TextContainer(columns: [CGRect(x: 0, y: 0, width: 100, height: 24)], lineHeight: 12)
+    layout = TextLayoutManager(storage: complex, container: twoLines, containing: 9, measure: measure)
+    expect(layout.start == 9 && layout.caret(at: 9, measure: measure)?.minY == 0 && !layout.hasMore,
+           "typing a final newline at the page boundary opens an empty line")
+    var requests = 0
+    let shaped = TextTypesetter([.init("AV", font: font)], measure: measure)
+    shaped.caretPositions = { _, _, _, _, _ in requests += 1; return [0, 7, 20] }
+    let pair = TextLayoutManager(storage: shaped, container: twoLines, measure: measure)
+    expect(pair.caret(at: 1, measure: measure)?.minX == 7 &&
+           pair.index(at: CGPoint(x: 4, y: 6), measure: measure) == 1 && requests == 1,
+           "placement and hit testing share the shaped caret positions across kerning")
+    let rtl = TextTypesetter([.init("אבג", font: font)], measure: measure)
+    layout = TextLayoutManager(storage: rtl, container: box, measure: measure)
+    expect(layout.index(at: CGPoint(x: 1, y: 6), measure: measure) == 3 &&
+           layout.caret(at: 0, measure: measure)?.minX == 30, "visual order of a right-to-left run")
+    box.exclusions = [.rectangle(page)]
+    layout = TextLayoutManager(storage: storage, container: box, measure: measure)
+    expect(layout.hasMore && layout.fragments.isEmpty, "fully excluded lines consume no text")
+    let small = TextTypesetter([.init("one\ntwo\nthree", font: .system(size: 13))], measure: measure)
+    let tight = TextContainer(columns: [CGRect(x: 5, y: 20, width: 180, height: 3 * 16.9)], lineHeight: 13 * 1.3)
+    let full = TextLayoutManager(storage: small, container: tight, measure: measure)
+    expect(full.fragments.count == 3 && full.end == small.length, "fractional height retains the third line")
+    expect(full.selectionRects(0..<small.length, measure: measure).count == 3, "select through the last fractional line")
+
+}
+
+@MainActor
+func checkDrawnSelection(_ mock: MockRenderer) {
+    let host = StubHost()
+    var shaped = 0
+    host.caretPositions = { word, size, _, _, _ in
+        if word == "alpha" { shaped += 1 }
+        return (0...word.count).map { Double($0) * size * 0.6 }
+    }
+    let runtime = Runtime.shared
+    var start = CGPoint.zero
+    var copy: CGPoint?
+    host.onTextCenter = { [weak host] value, x, y in
+        if value == "alpha beta" { start = CGPoint(x: x - 60, y: y) }
+        if value == "Copy" && host?.drawing == true { copy = CGPoint(x: x, y: y) }
+    }
+    runtime.installRootView {
+        Text("alpha beta").font(.system(size: 20)).textSelection(.enabled)
+    }
+    runtime.start(host: host, width: 300, height: 200)
+    let source = FlatTreeEncoder()
+    let reader = FlatTreeDecoder { _, _ in }
+    let tree = reader.applyPatch(bytes: source.encodePatch(root: mock.lastTree!), to: nil)
+    func draw() { copy = nil; runtime.drawTree(root: tree) }
+    func pointer(_ kind: Int, _ point: CGPoint) {
+        runtime.pointerEvent(kind: kind, x: point.x, y: point.y)
+    }
+    draw()
+    let from = CGPoint(x: start.x + 1, y: start.y)
+    let to = CGPoint(x: start.x + 60, y: start.y)
+    pointer(0, from)
+    pointer(2, to)
+    pointer(3, to)
+    draw()
+    expect(copy == nil, "pointer cancellation drops a pending text selection")
+    shaped = 0
+    pointer(0, from)
+    pointer(2, CGPoint(x: from.x + 24, y: from.y))
+    draw()
+    draw()
+    expect(shaped == 1, "drawn selection reuses shaped stops across pointer moves and frames (got \(shaped))")
+    pointer(2, to)
+    pointer(1, to)
+    draw()
+    if let copy {
+        pointer(0, copy)
+        draw()
+        pointer(1, copy)
+    }
+    expect(host.copied == "alpha", "select and copy a decoded Text range (got \(host.copied ?? "nil"))")
+    draw()
+    expect(copy == nil, "copy closes the menu")
+    let paragraph = "alpha beta gamma"
+    var line = CGPoint.zero
+    host.onTextCenter = { value, x, y in
+        if value == paragraph { line = CGPoint(x: x, y: y) }
+        if value == "Copy" { copy = CGPoint(x: x, y: y) }
+    }
+    runtime.installRootView {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("above").frame(height: 24)
+                Text(paragraph).font(.system(size: 13)).frame(height: 60)
+                Color.clear.frame(height: 400)
+            }.textSelection(.enabled)
+        }
+    }
+    runtime.start(host: host, width: 300, height: 180)
+    let doc = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    func redraw() { copy = nil; runtime.drawTree(root: doc) }
+    func selectLine() {
+        let left = CGPoint(x: line.x - 62, y: line.y)
+        let right = CGPoint(x: line.x + 62, y: line.y)
+        pointer(0, left)
+        pointer(2, right)
+        pointer(1, right)
+        redraw()
+    }
+    redraw()
+    selectLine()
+    if let copy { pointer(0, copy); pointer(1, copy) }
+    expect(host.copied == paragraph, "a precisely fitted line includes its last word")
+    redraw()
+    selectLine()
+    expect(copy != nil, "select a visible line in a scroll view")
+    runtime.wheelEvent(x: 12, y: 64, deltaX: 0, deltaY: 31)
+    redraw()
+    expect(copy != nil, "clipping an earlier Text preserves the visible selection")
+    if let copy { pointer(0, copy); pointer(1, copy) }
+    expect(host.copied == paragraph, "the retained range still maps to the same text")
+
 }

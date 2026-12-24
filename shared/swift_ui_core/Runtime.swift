@@ -193,6 +193,8 @@ final class RenderPass {
         imageStatuses[key] = status
         return status
     }
+    var selectable = false
+    var selectableText: [SelectableText] = []
     var tapRegions: [TapRegion] = []
     var scrollRegions: [ScrollRegion] = []
     var sliderRegions: [SliderRegion] = []
@@ -290,6 +292,13 @@ final class _CullingHost: HostBridge {
         return shown
     }
 
+    var caretPositions: HostCaretPositions? { base.caretPositions }
+    func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
+    }
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textLineHeight(fontSize: fontSize, weight: weight, family: family, design: design)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
@@ -404,6 +413,13 @@ struct _FadingHost: HostBridge {
         return faded
     }
 
+    var caretPositions: HostCaretPositions? { base.caretPositions }
+    func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
+    }
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textLineHeight(fontSize: fontSize, weight: weight, family: family, design: design)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
@@ -1080,6 +1096,7 @@ package final class Runtime {
     }
 
     // Text-input focus.
+    let drawnSelection = DrawnTextSelection()
     var focusedFieldPath: String?
     var focusedFieldSet: ((String) -> Void)?
     private var appliedSelections: [String: Int] = [:]
@@ -1381,6 +1398,10 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.lineHeight = { [weak self] font in
+            self?.host?.textLineHeight(fontSize: font.size, weight: font.weight.value, family: font.family,
+                                       design: font.hostDesign) ?? font.size * 1.3
+        }
         ctx.usesDrawnSymbols = true
         ctx.inputs = layoutInputsEpoch
         return ctx
@@ -1805,6 +1826,7 @@ package final class Runtime {
             case .popover, .request: break
             }
             pass.cover()
+            pass.selectableText.removeAll(keepingCapacity: true)
             var progress = presentationProgress(id: presentation.id)
             if progress < 1 { pass.wantsContinuousRender = true }
             if sheetPull?.id == presentation.id {
@@ -1843,6 +1865,8 @@ package final class Runtime {
 
         // Drawn press feedback (self-drawing renderers) sits above all content.
         drawPressFeedback(pass)
+        // Metal closes the drawing pass before native overlay reconciliation.
+        drawnSelection.draw(pass.selectableText, in: CGRect(x: 0, y: 0, width: width, height: height), host: host)
 
         // Reconcile native host views (Picker, DatePicker, representables).
         // Behind a presentation, the background's host views are occluded.
@@ -2397,12 +2421,32 @@ package final class Runtime {
                 }
             }
             pressedTap = tapRegions.last { $0.hittable && $0.rect.contains(point) }
+            if let host {
+                let showing = drawnSelection.copyButton != nil
+                let available = activeDrag == nil && pendingHorizontalDrag == nil &&
+                    (pressedTap == nil || pressedTap?.feedback == PressFeedback.none)
+                if drawnSelection.begin(at: point, host: host, enabled: available) {
+                    pressedTap = nil
+                    activeDrag = nil
+                    pendingHorizontalDrag = nil
+                    sheetCandidate = nil
+                    return
+                }
+                if showing { setNeedsRender() }
+            }
             if let tap = pressedTap, tap.feedback != .none, activeDrag == nil {
                 showPressFeedback(tap, at: point)
             }
 
         case 2:
             guard pointerIsDown else { return }
+            if let host, drawnSelection.move(from: pointerStart, to: point, host: host,
+                inScroll: scrollRegions.contains(where: { $0.hitRect.contains(pointerStart) })) {
+                pressedTap = nil
+                sheetCandidate = nil
+                setNeedsRender()
+                return
+            }
             if let slider = activeSlider {
                 applySlider(slider, x: point.x)
                 pointerLast = point
@@ -2533,6 +2577,10 @@ package final class Runtime {
                 activeDrag = nil
                 pendingHorizontalDrag = nil
                 releasePressFeedback()
+            }
+            if let host, drawnSelection.finish(at: point, host: host, cancelled: kind == 3) {
+                setNeedsRender()
+                return
             }
             if let target = sheetTarget, sheetCandidate == target.id, var pull = sheetPull {
                 let now = host?.now() ?? 0
@@ -2818,7 +2866,9 @@ func hostViewEntryJSON(_ spec: HostViewSpec, frame: CGRect) -> String {
 func draw(_ node: RenderNode, pass: RenderPass) {
     if node.hitTestingDisabled {
         let start = pass.regionStart
+        let selections = pass.selectableText.count
         _draw(node, pass: pass)
+        pass.selectableText.removeSubrange(selections...)
         pass.cover(since: start)
         return
     }
@@ -2835,6 +2885,9 @@ func _drawOrder(_ children: [RenderNode]) -> [RenderNode] {
 }
 
 private func _draw(_ node: RenderNode, pass: RenderPass) {
+    let wasSelectable = pass.selectable
+    if let selectable = node.textSelection { pass.selectable = selectable }
+    defer { pass.selectable = wasSelectable }
     // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
     // opacity is its own, drawn below).
     if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil {
@@ -2982,6 +3035,12 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if isolated { host.endBlur() }
 
     case .text(let string):
+        if pass.selectable && !string.isEmpty && pass.alpha > 0 {
+            let rect = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
+            // Keep offscreen pieces in document order. Only hit testing
+            // and painting depend on which lines are inside the clip.
+            pass.selectableText.append(SelectableText(text: string, font: node.font, frame: node.frame, hitRect: rect))
+        }
         // A line-limited run is clipped to its capped frame so wrapped overflow
         // lines don't spill past the reserved height.
         let clipped = node.lineLimit != nil
@@ -3129,7 +3188,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 ? Color.secondary.opacity(0.6 * node.opacity)
                 : Color.primary.opacity(node.opacity)
             let width = max(0, node.frame.width - 16)
-            let line = node.font.size * 1.3
+            let line = host.textLineHeight(fontSize: node.font.size, weight: node.font.weight.value,
+                                           family: node.font.family, design: node.font.hostDesign)
             if multiline {
                 let clip = CGRect(x: node.frame.minX + 8, y: node.frame.minY + 7,
                                   width: width, height: max(0, node.frame.height - 14))

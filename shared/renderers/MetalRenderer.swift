@@ -533,6 +533,13 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // MARK: - Forwarded services
 
+    public var caretPositions: HostCaretPositions? { services.caretPositions }
+    public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        services.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
+    }
+    public func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        services.textLineHeight(fontSize: fontSize, weight: weight, family: family, design: design)
+    }
     public func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         services.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }

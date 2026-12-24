@@ -29,6 +29,19 @@ struct WasmHostBridge: HostBridge {
         return CGSize(width: metrics.width, height: metrics.height)
     }
 
+    var caretPositions: HostCaretPositions? {
+        { text, size, weight, family, design in
+            var offsets: [Int32] = [0]
+            var end: Int32 = 0
+            for character in text {
+                end += Int32(character.utf16.count)
+                offsets.append(end)
+            }
+            return host.caretPositions(text: text, fontSize: size, weight: Int32(weight),
+                                       family: family ?? "", design: design ?? "", offsets: offsets)
+        }
+    }
+
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
         let info = host.imageInfo(source: source, isRemote: isRemote)
         switch info.state {

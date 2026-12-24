@@ -49,7 +49,9 @@ package struct ImageInfoValue {
 @ExportedInterface
 package protocol AndroidHost {
     /// `family`: `Font.custom`'s name ("" for the system's font).
-    func measureText(text: String, fontSize: Double, weight: Int32, family: String, wrapWidth: Double) -> TextMetrics
+    func measureText(text: String, fontSize: Double, weight: Int32, family: String, design: String, wrapWidth: Double) -> TextMetrics
+    /// Insertion points for a single shaped run, at UTF-16 offsets.
+    func caretPositions(text: String, fontSize: Double, weight: Int32, family: String, design: String, offsets: [Int32]) -> [Double]
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     func openURL(url: String)
     func platformCommand(key: String, value: String)

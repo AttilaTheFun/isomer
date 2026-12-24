@@ -3,6 +3,28 @@ import IsomerSwiftUI
 import XCTest
 
 final class TreeFontTests: XCTestCase {
+    func testUnroundedAdvances() {
+        let host: any HostBridge = GPUTreeServicesHost()
+        let words = ["alpha", " ", "beta", " ", "gamma"]
+        func width(_ word: String) -> Double {
+            host.textAdvance(word, fontSize: 13, weight: 400, family: nil, design: nil)
+        }
+        let separate = words.reduce(0.0) { $0 + width($1) }
+        XCTAssertEqual(separate, width(words.joined()), accuracy: 0.5)
+        XCTAssertLessThan(separate, words.reduce(0.0) { $0 + ceil(width($1)) })
+    }
+
+    func testCaretPositions() throws {
+        let host: any HostBridge = GPUTreeServicesHost()
+        let shape = try XCTUnwrap(host.caretPositions)
+        let word = try XCTUnwrap(shape("AV🌐e\u{301}", 32, 400, nil, "serif"))
+        XCTAssertEqual(word.count, 5)
+        XCTAssertEqual(word.first, 0)
+        XCTAssertTrue(zip(word, word.dropFirst()).allSatisfy { $0 < $1 })
+        let rtl = try XCTUnwrap(shape("אבג", 32, 400, nil, nil))
+        XCTAssertTrue(zip(rtl, rtl.dropFirst()).allSatisfy { $0 > $1 })
+    }
+
     func testMeasuredWidthMatchesTextTexture() throws {
         let host: any HostBridge = GPUTreeServicesHost()
         let text = "Living Typography WWW iii"
@@ -23,6 +45,22 @@ final class TreeFontTests: XCTestCase {
         XCTAssertNotEqual(try width(design: "serif"), plain)
         XCTAssertNotEqual(try width(family: "Courier"), plain)
         XCTAssertEqual(try width(family: "IsomerMissingFont-12345"), plain)
+    }
+
+    func testLineSpacingMatchesRaster() {
+        let host = GPUTreeServicesHost()
+        for design in [nil, "monospaced", "serif"] as [String?] {
+            func height(_ count: Int) -> Double {
+                let text = Array(repeating: "Ag", count: count).joined(separator: "\n")
+                return host.measureText(text, fontSize: 13, weight: 400, family: nil,
+                                        design: design, wrapWidth: nil).height
+            }
+            let spacing = host.textLineHeight(fontSize: 13, weight: 400, family: nil, design: design)
+            // Texture extents are rounded out to whole points.
+            XCTAssertEqual(height(6) - height(5), spacing, accuracy: 1)
+            XCTAssertEqual(height(1), height(1).rounded(.up))
+            XCTAssertEqual(height(1), height(6) - 5 * spacing, accuracy: 1)
+        }
     }
 
     func testListingHeightMatchesTextTexture() throws {

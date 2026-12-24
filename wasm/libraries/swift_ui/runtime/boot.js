@@ -645,6 +645,9 @@ export async function boot({
   // structs are real values; Swift retains this object through its foreign
   // proxy for the life of the app.
   const host = {
+    caretPositions(text, fontSize, weight, family, design, offsets) {
+      return raster?.caretPositions(text, fontSize, weight, family, design, offsets) ?? [];
+    },
     measureText(text, fontSize, weight, wrapWidth, family, design) {
       if (!raster) {
         // DOMRenderer: the component system owns layout; a rough

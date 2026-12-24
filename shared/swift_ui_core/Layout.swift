@@ -8,6 +8,7 @@ internal import IsomerSwiftUI
 struct LayoutContext {
     let measureText: (String, Font, CGFloat?) -> CGSize
     let imageInfo: (String, Bool) -> ImageStatus
+    var lineHeight: (Font) -> CGFloat = { $0.size * 1.3 }
     var usesDrawnSymbols = false
     var margins: SurfaceMargins?
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
@@ -215,8 +216,8 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         // stretch the whole column past the screen (the glyphs clip instead).
         if let w = wrap { size.width = min(size.width, w) }
         if let limit = node.lineLimit, limit > 0 {
-            // Cap to N lines (line height mirrors the hosts' 1.3 factor).
-            size.height = min(size.height, CGFloat(limit) * node.font.size * 1.3)
+            // Use the same line spacing as the host raster.
+            size.height = min(size.height, CGFloat(limit) * ctx.lineHeight(node.font))
         }
         return size
 
@@ -261,7 +262,7 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
 
     case .textField:
         let width = proposal.width ?? 200
-        let line = node.font.size * 1.3
+        let line = ctx.lineHeight(node.font)
         if node.textEditor {
             return CGSize(width: width, height: max(line + 14, proposal.height ?? 0))
         }
