@@ -52,6 +52,16 @@ import SwiftFFIWasmHost
 import WasmKitWASI
 import WasmKitWASIThreads
 
+// For `kill`/`errno`/`ESRCH` (clearing dead runs' temp folders); not on
+// Windows, where the guest has no file system.
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Android)
+    import Android
+#endif
+
 /// Wasm modules parsed once a process. Parsing is most of a launch (a 29 MB
 /// runtime module takes WasmKit 230 to 300 ms on a Mac, longer on a phone),
 /// and a parsed `Module` is stateless, instantiated afresh in each store: a
@@ -205,6 +215,8 @@ public final class WasmKitRuntime: WasmRuntime {
     private var instance: Instance?
     private var memory: Memory?
     private var wasi: WASIBridgeToHost?
+    /// This run's private `/tmp` on disk, removed when the runtime goes.
+    private var guestTemporaryDirectory: URL?
     private var threads: WASIThreads?
     private var exports: [String: Function] = [:]
     private var pendingDependencies: [String: SwiftFFIDependency] = [:]
@@ -237,8 +249,16 @@ public final class WasmKitRuntime: WasmRuntime {
 
     deinit {
         // A single-threaded instance closes its WASI (WasmKit requires it
-        // before the bridge goes); a threaded one was kept (see `launch`).
-        if threads == nil { try? wasi?.close() }
+        // before the bridge goes) and removes its private /tmp with it. A
+        // threaded one was kept (see `launch`): its WASI — and so its /tmp,
+        // which the still-running guest uses — lives on to the process's end,
+        // each run's own directory, so runs still never share one.
+        if threads == nil {
+            try? wasi?.close()
+            if let guestTemporaryDirectory {
+                try? FileManager.default.removeItem(at: guestTemporaryDirectory)
+            }
+        }
     }
 
     public func installDependencies(prefix: String, _ dependencies: [String: SwiftFFIDependency]) {
@@ -656,8 +676,23 @@ public final class WasmKitRuntime: WasmRuntime {
         // with EACCES): the guest has no file system there.
         let home: String? = nil
         #else
-        let temporary = files.temporaryDirectory.appendingPathComponent("isomer-guest", isDirectory: true)
-        try? files.createDirectory(at: temporary, withIntermediateDirectories: true)
+        // A fresh private /tmp per run: one run's temp files never outlive it
+        // or reach the next (a shared folder leaked them, most visibly on
+        // Linux, whose guest gets no home and so writes only here). A single
+        // folder right in the temp directory (no shared parent that another
+        // user could own on a shared /tmp), named with this process's pid so a
+        // later launch can clear what runs of dead processes left. Removed in
+        // `deinit`; owner-only (0700); a failure to make it fails the launch,
+        // since the guest must have its /tmp.
+        Self.removeOrphanedGuestTemporaries(in: files.temporaryDirectory)
+        // A second launch on one runtime isn't a supported pattern, but would
+        // leak the first run's folder; remove it first.
+        if let previous = guestTemporaryDirectory { try? files.removeItem(at: previous) }
+        let temporary = files.temporaryDirectory.appendingPathComponent(
+            "isomer-guest-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(
+            at: temporary, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guestTemporaryDirectory = temporary
         preopens.append(.init(guestPath: "/tmp", hostPath: temporary.path))
         let home = homeDirectory
         #endif
@@ -684,6 +719,29 @@ public final class WasmKitRuntime: WasmRuntime {
             throw WasmKitRuntimeError.launchFailed("WASI: \(error)")
         }
     }
+
+    #if !os(Windows)
+    /// Remove `isomer-guest-<pid>-<uuid>` folders left by runs whose process
+    /// is gone — a threaded reactor's (kept to its process's end) and a
+    /// crash's. Never a folder of a process that is still running, nor this
+    /// process's own. What a build before the per-pid name left (the old
+    /// `isomer-guest` folder) is not ours to judge and is left alone; the
+    /// system clears its temp directory.
+    private static func removeOrphanedGuestTemporaries(in temporary: URL) {
+        let files = FileManager.default
+        let mine = ProcessInfo.processInfo.processIdentifier
+        guard let entries = try? files.contentsOfDirectory(atPath: temporary.path) else { return }
+        for entry in entries where entry.hasPrefix("isomer-guest-") {
+            // "isomer-guest-<pid>-<uuid>": the pid is the field after the prefix.
+            let fields = entry.dropFirst("isomer-guest-".count).split(separator: "-", maxSplits: 1)
+            guard let field = fields.first, let pid = Int32(field), pid != mine else { continue }
+            // kill(pid, 0) touches nothing: 0 means alive; it fails with ESRCH
+            // only when no such process exists (EPERM means alive, not ours).
+            if kill(pid, 0) == 0 || errno != ESRCH { continue }
+            try? files.removeItem(at: temporary.appendingPathComponent(entry, isDirectory: true))
+        }
+    }
+    #endif
 
     /// Calls each dependency's register export once, so the guest's proxy
     /// factories exist before its first lookup (the C host's

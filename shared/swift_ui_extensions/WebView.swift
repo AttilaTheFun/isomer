@@ -27,21 +27,29 @@ import SwiftUI
 public struct WebView: PlatformViewRepresentable {
     let urlString: String
     let page: WebPage?
+    /// Keep nothing this view's page stores (cookies, local storage) on disk.
+    /// Honored on Apple (a non-persistent WKWebView data store); forwarded to
+    /// the host elsewhere (the web's `<iframe>` keeps nothing of its own
+    /// already; Android does not yet honor it).
+    let ephemeral: Bool
 
-    public init(url: URL?) {
+    public init(url: URL?, ephemeral: Bool = false) {
         self.urlString = url?.absoluteString ?? ""
         self.page = nil
+        self.ephemeral = ephemeral
     }
 
-    public init(urlString: String) {
+    public init(urlString: String, ephemeral: Bool = false) {
         self.urlString = urlString
         self.page = nil
+        self.ephemeral = ephemeral
     }
 
     /// The page's contents, loaded and driven through `page`.
     public init(_ page: WebPage) {
         self.urlString = ""
         self.page = page
+        self.ephemeral = false
     }
 
     public var kind: String { "webview" }
@@ -49,7 +57,11 @@ public struct WebView: PlatformViewRepresentable {
     /// page's is its last request's, loaded when `load` (in `parameters`)
     /// changes.
     public var value: String { page?._request.url ?? urlString }
-    public var parameters: [String: String] { page?._hostParameters ?? [:] }
+    public var parameters: [String: String] {
+        var parameters = page?._hostParameters ?? [:]
+        if ephemeral { parameters["ephemeral"] = "1" }
+        return parameters
+    }
     public func onValueChanged(_ value: String) { page?._hostReported(value) }
 }
 
