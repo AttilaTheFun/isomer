@@ -118,6 +118,29 @@ struct LinuxHostBridge: HostBridge {
         iso_end_text_input()
     }
 
+    func openURL(_ url: String) {
+        withUTF8Pointer(url) { iso_bridge_open_url($0, $1) }
+    }
+
+    /// The desktop's clipboard (`Clipboard.string`, Copy on selected text).
+    func platformCommand(_ key: String, _ value: String) {
+        switch key {
+        case "copy": withUTF8Pointer(value) { iso_clipboard_set($0, $1) }
+        case "openURL": openURL(value)
+        default: break
+        }
+    }
+
+    func hostValue(_ key: String) -> String? {
+        if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
+        guard key == "pasteboard" else { return nil }
+        var length: Int32 = 0
+        guard let text = iso_clipboard_text(&length) else { return nil }
+        return text.withMemoryRebound(to: UInt8.self, capacity: Int(length)) {
+            String(decoding: UnsafeBufferPointer(start: $0, count: Int(length)), as: UTF8.self)
+        }
+    }
+
     // Render on demand: the runtime calls this when a frame is needed (input,
     // an async load completing, or an animation in flight). The loop renders
     // only when this flag is set, so an idle window uses ~no CPU.

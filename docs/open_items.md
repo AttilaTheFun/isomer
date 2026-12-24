@@ -118,11 +118,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   CGColor; CGFloat, CGPoint, CGSize and CGRect are corelibs'). Moving them
   onto Isomer's Foundation would make every platform's Foundation one
   source.
-- **The desktop wasm hosts give a guest no home or platform channel** on
-  Linux and Windows (their `WasmKitRuntime` gets no `homeDirectory` or
-  `bundleIdentifier`, their `WasmFeatureRuntime` no `onPlatformCommand` or
-  `hostValue`): a guest's FileManager directories are not writable,
-  `@AppStorage` does not persist, the clipboard does nothing. Their
+- **The desktop wasm hosts give a guest no home** on Linux and Windows
+  (their `WasmKitRuntime` gets no `homeDirectory` or `bundleIdentifier`): a
+  guest's FileManager directories are not writable and `@AppStorage` does
+  not persist. Their
   network transports are URLSession's (0.38, as Apple's WasmView's).
 
 - **SF Symbols on the GPU renderer** (Linux, Windows, the web's WebGPU) are

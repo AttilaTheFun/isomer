@@ -162,6 +162,11 @@ void iso_bridge_log(const char* message, int len);
 double iso_bridge_epoch_millis(void);
 void iso_bridge_open_url(const char* url, int len);
 
+// The system clipboard's text, UTF-8. A read answers null where it holds no
+// text; its bytes last until the next read.
+void iso_clipboard_set(const char* text, int len);
+const char* iso_clipboard_text(int* len);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif
