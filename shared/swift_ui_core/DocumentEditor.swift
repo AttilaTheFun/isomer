@@ -205,8 +205,11 @@ final class DocumentEditor {
         let measure = measure(host)
         let span = TextTypesetter.Span(text, font: font, color: node.color)
         var keepStart = true
-        if base != span || base?.text.utf16.elementsEqual(text.utf16) != true {
-            let changed = base?.text.utf16.elementsEqual(text.utf16) != true
+        // Swift equality can treat two spellings as equivalent even though
+        // their selection offsets differ. Compare the exact representation
+        // once, without transcoding the document to UTF-16 for every frame.
+        let changed = base?.text.utf8.elementsEqual(text.utf8) != true
+        if changed || base?.font != font || base?.color != node.color {
             if changed, let start = layout?.start, let old = base?.text {
                 keepStart = old.utf16.prefix(start).elementsEqual(text.utf16.prefix(start))
                 if !keepStart { history.removeAll(keepingCapacity: true) }
