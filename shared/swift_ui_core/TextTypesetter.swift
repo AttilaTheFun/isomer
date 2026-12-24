@@ -51,40 +51,102 @@ package final class TextTypesetter {
 
     package init(_ spans: [Span], reusing previous: TextTypesetter? = nil, measure: Measure) {
         self.spans = spans
-        for (index, span) in spans.enumerated() {
-            let text = span.text
-            var start = text.startIndex
-            while start < text.endIndex {
-                let first = text[start]
-                let rtl = Self.rtl(first)
-                var end = text.index(after: start)
-                var size = first.utf16.count
-                var boundary = Self.canBreak(after: first)
-                // Limit a pathological unspaced run (e.g. a pasted URL).
-                while end != text.endIndex && !boundary && size < 256 {
-                    let next = text[end]
-                    if next.isWhitespace && next != "\u{00a0}" { break }
-                    if Self.ideograph(next) { boundary = true; break }
-                    if next.isLetter && Self.rtl(next) != rtl { break }
-                    size += next.utf16.count
-                    end = text.index(after: end)
-                    boundary = Self.canBreak(after: next)
-                }
-                let slice = String(text[start..<end])
-                // Retain advances for unchanged words, without retaining
-                // deleted text or a chain of previous typesetters.
-                if let previous {
-                    let key = Key(text: slice, font: span.font)
-                    if let width = previous.advances[key] { advances[key] = width }
-                }
-                let advance = first.isNewline ? 0 : width(slice, span: index, measure: measure)
-                words.append(Run(text: slice, span: index, range: length..<(length + size),
-                                 width: advance, breakAfter: boundary,
-                                 whitespace: first.isWhitespace && first != "\u{00a0}",
-                                 newline: first.isNewline, reversed: rtl))
-                length += size
-                start = end
+        if let previous, spans.count == 1, previous.spans.count == 1,
+           spans[0].font == previous.spans[0].font {
+            update(previous, measure: measure)
+        } else {
+            for (index, span) in spans.enumerated() {
+                append(span.text, index: index, previous: previous, measure: measure)
             }
+        }
+    }
+
+    // LF is a hard break even in a CRLF pair. Reuse complete paragraphs
+    // on both sides of a plain editor change. Compare bytes so equivalent
+    // Unicode spellings never reuse indices from another representation.
+    private func update(_ old: TextTypesetter, measure: Measure) {
+        let a = old.spans[0].text.utf8
+        let b = spans[0].text.utf8
+        var left = a.startIndex, right = b.startIndex
+        var oldFront = left, front = right
+        var cut = 0
+        while left != a.endIndex && right != b.endIndex && a[left] == b[right] {
+            let newline = b[right] == 10
+            a.formIndex(after: &left)
+            b.formIndex(after: &right)
+            if newline {
+                oldFront = left
+                front = right
+                while cut < old.words.count {
+                    let run = old.words[cut]
+                    cut += 1
+                    if run.newline && run.text.utf8.last == 10 { break }
+                }
+            }
+        }
+        words.append(contentsOf: old.words[..<cut])
+        length = words.last?.range.upperBound ?? 0
+        var back = b.endIndex
+        var suffix = old.words.count
+        var scan = suffix
+        left = a.endIndex
+        right = b.endIndex
+        while left > oldFront && right > front {
+            a.formIndex(before: &left)
+            b.formIndex(before: &right)
+            if a[left] != b[right] { break }
+            if b[right] == 10 {
+                back = b.index(after: right)
+                while scan > cut {
+                    scan -= 1
+                    if old.words[scan].newline && old.words[scan].text.utf8.last == 10 { break }
+                }
+                suffix = scan + 1
+            }
+        }
+        append(String(decoding: b[front..<back], as: UTF8.self), index: 0, previous: old, measure: measure)
+        for run in old.words[suffix...] {
+            let next = length + run.range.count
+            words.append(Run(text: run.text, span: 0, range: length..<next, width: run.width,
+                             breakAfter: run.breakAfter, whitespace: run.whitespace,
+                             newline: run.newline, reversed: run.reversed))
+            length = next
+        }
+    }
+
+    private func append(_ text: String, index: Int, previous: TextTypesetter?, measure: Measure) {
+        let span = spans[index]
+        var start = text.startIndex
+        while start < text.endIndex {
+            let first = text[start]
+            let rtl = Self.rtl(first)
+            var end = text.index(after: start)
+            var size = first.utf16.count
+            var boundary = Self.canBreak(after: first)
+            // Limit a pathological unspaced run (e.g. a pasted URL).
+            while end != text.endIndex && !boundary && size < 256 {
+                let next = text[end]
+                if next.isWhitespace && next != "\u{00a0}" { break }
+                if Self.ideograph(next) { boundary = true; break }
+                if next.isLetter && Self.rtl(next) != rtl { break }
+                size += next.utf16.count
+                end = text.index(after: end)
+                boundary = Self.canBreak(after: next)
+            }
+            let slice = String(text[start..<end])
+            // Retain advances for unchanged words, without retaining
+            // deleted text or a chain of previous typesetters.
+            if let previous {
+                let key = Key(text: slice, font: span.font)
+                if let width = previous.advances[key] { advances[key] = width }
+            }
+            let advance = first.isNewline ? 0 : width(slice, span: index, measure: measure)
+            words.append(Run(text: slice, span: index, range: length..<(length + size),
+                             width: advance, breakAfter: boundary,
+                             whitespace: first.isWhitespace && first != "\u{00a0}",
+                             newline: first.isNewline, reversed: rtl))
+            length += size
+            start = end
         }
     }
 
