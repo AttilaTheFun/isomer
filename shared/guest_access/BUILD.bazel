@@ -1,0 +1,12 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# What code that isn't the app's own may ask of the computer it is shown on:
+# a wasm guest (//shared/wasm_host) and an app run elsewhere
+# (//apple/libraries/remote_head). No dependencies.
+swift_library(
+    name = "guest_access",
+    package_name = "isomer",
+    srcs = ["GuestAccess.swift"],
+    module_name = "IsomerGuestAccess",
+    visibility = ["//visibility:public"],
+)

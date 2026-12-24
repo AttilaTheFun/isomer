@@ -122,6 +122,25 @@ struct WindowsHostBridge: HostBridge {
         }
     }
 
+    /// The desktop's clipboard (`Clipboard.string`, Copy on selected text).
+    func platformCommand(_ key: String, _ value: String) {
+        switch key {
+        case "copy": withUTF8Pointer(value) { iso_clipboard_set($0, $1) }
+        case "openURL": openURL(value)
+        default: break
+        }
+    }
+
+    func hostValue(_ key: String) -> String? {
+        if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
+        guard key == "pasteboard" else { return nil }
+        var length: Int32 = 0
+        guard let text = iso_clipboard_text(&length) else { return nil }
+        return text.withMemoryRebound(to: UInt8.self, capacity: Int(length)) {
+            String(decoding: UnsafeBufferPointer(start: $0, count: Int(length)), as: UTF8.self)
+        }
+    }
+
     // MetalRenderer's raster service: text via DirectWrite, gradients
     // via an offscreen D2D target, shadows via a CPU Gaussian, images via WIC
     // — [w u32 LE][h u32 LE][premultiplied RGBA], empty when unavailable.

@@ -54,6 +54,14 @@ public enum IsomerPickedFiles {
         }
         return URL(fileURLWithPath: path)
     }
+
+    /// `hostURL` for a guest: what a person picked for it alone, never
+    /// another file of the computer's, through a link or `..` either.
+    static func guestURL(_ path: String) -> URL? {
+        let url = hostURL(path).resolvingSymlinksInPath().standardizedFileURL
+        let picked = folder.host.resolvingSymlinksInPath().standardizedFileURL
+        return url.path.hasPrefix(picked.path + "/") ? url : nil
+    }
 }
 
 #if os(iOS) || os(macOS)
@@ -269,14 +277,19 @@ private struct PhotosPickerRequest: ViewModifier {
 private struct QuickLookRequest: ViewModifier {
     let open: Binding<Bool>
     let path: String?
+    @Environment(\.isGuestTree) private var isGuestTree
 
     func body(content: Content) -> some View {
         content.quickLookPreview(Binding(
             get: {
                 guard open.wrappedValue, let path, !path.isEmpty else { return nil }
-                return IsomerPickedFiles.hostURL(path)
+                return isGuestTree ? IsomerPickedFiles.guestURL(path) : IsomerPickedFiles.hostURL(path)
             },
             set: { if $0 == nil { open.wrappedValue = false } }))
+            // A file a guest may not show: answered as a preview closed.
+            .onChange(of: open.wrappedValue) { opening in
+                if opening, isGuestTree, IsomerPickedFiles.guestURL(path ?? "") == nil { open.wrappedValue = false }
+            }
     }
 }
 

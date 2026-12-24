@@ -1333,6 +1333,7 @@ struct MenuItems: View {
 struct HostViewBody: View {
     let node: IsoFlat_Node
     let send: (String, String) -> Void
+    @Environment(\.isGuestTree) private var isGuestTree
 
     private func param(_ key: String) -> String? {
         for kv in node.params where kv.key == key { return kv.value }
@@ -1348,10 +1349,11 @@ struct HostViewBody: View {
         case "webview":
             // `WebView(url:)` and `WebView(_ page:)`: a WKWebView, as an app
             // built against Apple's SwiftUI shows it.
+            let request = TreeWebViewRequest(
+                url: node.v ?? "", page: param("page") == "1", load: param("load"), html: param("html"),
+                command: param("command"))
             TreeWebView(
-                request: TreeWebViewRequest(
-                    url: node.v ?? "", page: param("page") == "1", load: param("load"), html: param("html"),
-                    command: param("command")),
+                request: isGuestTree ? request.ofGuest() : request,
                 report: { value in if let edit = node.edit { send(edit, value) } })
         case "video":
             // `VideoPlayer(url:)`: AVKit's, as the Isomer module's on Apple.

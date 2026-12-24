@@ -31,6 +31,16 @@ func storybookToDrive() -> Bool {
     #endif
 }
 
+/// Whether the app driven is a Linux or Windows one with a window.
+func drivesDesktopClipboard() -> Bool {
+    #if os(Linux) || os(Windows)
+    let environment = ProcessInfo.processInfo.environment
+    return !(environment["ISOMER_LINUX_APP"] ?? environment["ISOMER_WINDOWS_APP"] ?? "").isEmpty
+    #else
+    return false
+    #endif
+}
+
 @Suite(.serialized, .enabled("an app to drive here") { storybookToDrive() })
 struct StorybookHeadlessTests {
 
@@ -177,6 +187,18 @@ struct StorybookHeadlessTests {
         let screen = try app.tap("Profile")
         #expect(screen.texts.contains("Profile"), "the Profile tab's content shows: \(screen.texts)")
         #expect(!screen.texts.contains("Home"), "the Home tab's content is gone: \(screen.texts)")
+    }
+
+    /// Text copied to the desktop's clipboard and read back (isomer.clipboard).
+    /// Linux and Windows headful alone: a headless app has no clipboard, and
+    /// an iPhone asks the person before a paste.
+    @Test(.enabled("a desktop app with a clipboard") { drivesDesktopClipboard() })
+    func clipboardHoldsWhatWasCopied() throws {
+        let app = try launch(story: "isomer.clipboard")
+        defer { app.quit() }
+        try app.tap("Copy")
+        try app.tap("Paste")
+        try app.wait(for: "Pasted: Copied from the Storybook")
     }
 
     /// A trip to the background and back (`scene`): the app comes back as

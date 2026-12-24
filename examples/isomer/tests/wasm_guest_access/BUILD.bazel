@@ -1,0 +1,20 @@
+load("@rules_swift//swift:swift_test.bzl", "swift_test")
+
+# What a guest may ask of the computer it runs on (GuestAccess), through
+# WasmFeatureRuntime as every native host embeds it, with an engine that runs
+# no wasm and asks what a guest would.
+swift_test(
+    name = "wasm_guest_access_test",
+    size = "small",
+    srcs = ["WasmGuestAccessTests.swift"],
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@isomer//shared/wasm_host",
+        "@isomer//shared/wasm_host:wasm_runtime",
+        "@isomer//swift_ffi/runtime/swift_wasm_host",
+    ],
+)

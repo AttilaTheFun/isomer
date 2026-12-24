@@ -55,6 +55,7 @@ public struct WasmPageView: View {
             Group {
                 if let tree = model.tree {
                     IsomerTreeView(root: tree) { id, value in model.page?.send(id: id, value: value) }
+                        .treeOfGuest()
                 } else if let failure = model.failure {
                     Text(failure).foregroundStyle(.secondary).padding()
                 } else {

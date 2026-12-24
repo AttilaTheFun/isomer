@@ -105,6 +105,7 @@ public struct WasmView: View {
                     IsomerTreeView(root: tree) { id, value in
                         runtime.send(id: id, value: value)
                     }
+                    .treeOfGuest()
                     .id(runtime.generation)
                 } else {
                     ProgressView()
@@ -114,6 +115,7 @@ public struct WasmView: View {
                     IsomerTreeView(root: tree) { id, value in
                         runtime.send(id: id, value: value)
                     }
+                    .treeOfGuest()
                     .id(runtime.generation)
                 } else {
                     ProgressView()

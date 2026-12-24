@@ -75,7 +75,11 @@ for it. One `WebView` shows a page at a time, as in WebKit.
    last asked for.
 2. A page of the app's own origin, or HTML loaded with `load(html:)`, gives
    its address and title; another origin's gives neither (`title` stays
-   `""`, `url` is the address asked for).
+   `""`, `url` is the address asked for). The HTML of a wasm guest
+   (`runHotBundle`) or of an app on a server runs in an origin of its own,
+   so it can't reach the page or what the page keeps: it has no storage or
+   cookies, and its `fetch`, modules and fonts load only what a server lets
+   any site read. It still gives its title.
 3. An iframe fires `load` for a page that didn't load as for one that did;
    `stopLoading()` ends the navigation with an error.
 

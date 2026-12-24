@@ -582,3 +582,44 @@ own changes, and this page gathers them.
   back.** On Apple's drawn host, multiline text no longer has extra line
   spacing in its height, so views below it move up a little. Expect both in
   snapshot tests.
+
+## From 0.76 to 0.77
+
+- **A wasm guest, or an app shown from another computer, reads less of the
+  host's environment and opens fewer links** (`GuestAccess`,
+  docs/remote_sessions.md). It can be code the app doesn't know, so:
+  - it reads only the `ISO_` environment variables, and none with `TOKEN`,
+    `KEY`, `SECRET` or `PASSWORD` in its name. Before, a guest in
+    `WasmView` could read any variable of the app's, and `IsomerRemoteView`
+    sent its app every one it was given;
+  - it opens only `http`, `https`, `mailto` and `tel` links. On an iPhone or
+    iPad it still opens other apps' schemes, but no longer a `file:` URL. On
+    a Mac every other scheme is refused: open those from the app. Links in a
+    text are held to the same;
+  - on Apple's platforms its web views load no `file:` page, and it previews
+    only files the person picked for it;
+  - on the web, the HTML it shows (`WebPage.load(html:)`) runs in an origin of
+    its own: no storage, no cookies, and nothing of the page around it. An
+    embedded player that needs its own storage may not work there; show its
+    address with `WebView(url:)`.
+  An app's own compiled code is not limited, except in web-view mode, where
+  it is drawn as a remote app is.
+- **A bundle run with `runHotBundle` has a `SecureStore` of its own**, by its
+  `bundleIdentifier` (the page's path without one). What a bundle had kept
+  isn't found any more: its person signs in again. To give one bundle the
+  page's store on purpose, pass it as `dependencies.isomerSecureStore`.
+- **Build a page's bindings and its runtime with the same Isomer.** A bundle
+  now calls only the JavaScript callbacks made for it, and the generated
+  bindings say whose each one is (`registerForeign(dispatcher, runtime)`).
+- **`Clipboard.string` reads on every drawn renderer now**, where it read as
+  empty: MetalRenderer on every platform, and Isomer's Linux and Windows
+  apps, whose Copy also works now. An app that took empty for "nothing
+  copied" there gets the text.
+- **On drawn hosts, lists, titles and text move a little closer to SwiftUI's.**
+  An automatic `List` without sections is a grouped card on iPhone and iPad,
+  with its insets. A large title beside a split view's sidebar sits lower. On
+  Apple's drawn host text is as tall as its measured line, slightly less than
+  before, and text snaps to whole device pixels. Expect all four in
+  snapshot tests.
+- **On the web, a filled card's `.shadow` is a `box-shadow`**, not a filter.
+  Content that sticks out of such a card has no shadow of its own.
