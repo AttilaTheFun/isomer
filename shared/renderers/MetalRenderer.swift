@@ -307,13 +307,12 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let textHeight = Double(texture.height) / scale
         let overflows = textHeight > rect.height + 0.5 || textWidth > rect.width + 0.5
         let offsetY = textHeight <= rect.height ? (rect.height - textHeight) / 2 : 0
-        let dest = CGRect(
-            x: rect.minX,
-            y: rect.minY + offsetY,
-            width: textWidth,
-            height: textHeight
-        )
-        if overflows { pushClip(rect, cornerRadius: 0) }
+        let origin = CGPoint(x: rect.minX, y: rect.minY + offsetY)
+        let dest = CGRect(origin: transform.textOrigin(origin, scale: scale),
+                          size: CGSize(width: textWidth, height: textHeight))
+        // Move the clip with the raster. At a half-pixel origin the old
+        // frame can otherwise cut off the last column or row.
+        if overflows { pushClip(CGRect(origin: dest.origin, size: rect.size), cornerRadius: 0) }
         pass.drawTextured(vertices: imageVertices(dest), texture: texture)
         if overflows { popClip() }
     }

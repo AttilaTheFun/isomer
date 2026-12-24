@@ -53,6 +53,14 @@ package struct DrawingTransform: Equatable, Sendable {
                       width: abs(u) + abs(v), height: abs(w) + abs(h))
     }
 
+    // Keep rasterized glyphs on pixel centres even inside translated layers.
+    // Rotation and magnification need sampling, so preserve their geometry.
+    package func textOrigin(_ point: CGPoint, scale: Double) -> CGPoint {
+        guard a == 1, b == 0, c == 0, d == 1, scale > 0 else { return point }
+        return CGPoint(x: ((point.x + e) * scale).rounded() / scale - e,
+                       y: ((point.y + f) * scale).rounded() / scale - f)
+    }
+
     package static func pixelBounds(_ rect: CGRect, scale: Double) -> CGRect {
         guard !rect.isEmpty else { return .zero }
         let x = floor(rect.origin.x * scale), y = floor(rect.origin.y * scale)
