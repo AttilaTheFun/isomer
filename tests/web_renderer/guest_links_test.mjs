@@ -75,7 +75,7 @@ async function frame(node, remote) {
 }
 const address = (iframe) => iframe.src ?? iframe.attributes.src;
 const SCRIPT = "javascript:parent.document.title='taken'";
-const webView = (v, params) => ({ t: "host", view: "webview", v, edit: "e", params });
+const webView = (v, params) => ({ k: "hostView", view: "webview", v, edit: "e", params });
 check("a remote web view's page", address(await frame(webView("https://example.com/"), true)), "https://example.com/");
 check("a remote web view runs no script here", address(await frame(webView(SCRIPT), true)), "about:blank");
 check("nor hidden behind a space and a line break",
