@@ -2105,10 +2105,22 @@ double iso_bridge_epoch_millis(void) {
 }
 
 void iso_bridge_open_url(const char *url, int len) {
+  // SDL runs xdg-open with the URL as its argument, no shell between.
   char *u = dupstr(url, len);
-  char cmd[4200];
-  snprintf(cmd, sizeof(cmd), "xdg-open '%s' >/dev/null 2>&1 &", u);
-  int rc = system(cmd);
-  (void)rc;
+  if (u && SDL_OpenURL(u) != 0) fprintf(stderr, "[iso] open URL failed: %s\n", SDL_GetError());
   free(u);
+}
+
+void iso_clipboard_set(const char *text, int len) {
+  char *t = dupstr(text ? text : "", text ? len : 0);
+  if (SDL_SetClipboardText(t) != 0) fprintf(stderr, "[iso] copy failed: %s\n", SDL_GetError());
+  free(t);
+}
+
+const char *iso_clipboard_text(int *len) {
+  static char *held = NULL;
+  SDL_free(held);
+  held = SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+  *len = held ? (int)strlen(held) : 0;
+  return *len > 0 ? held : NULL;
 }

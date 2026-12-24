@@ -582,3 +582,15 @@ own changes, and this page gathers them.
   back.** On Apple's drawn host, multiline text no longer has extra line
   spacing in its height, so views below it move up a little. Expect both in
   snapshot tests.
+
+## From 0.76 to 0.77
+
+- **A wasm guest reads less of the host's environment and opens fewer links**
+  (`WasmGuestAccess`). It can be code the app downloaded, so:
+  - it reads only the `ISO_` environment variables, and none with `TOKEN` in
+    its name. Before, a guest in `WasmView` could read any variable of the
+    app's;
+  - it opens only `http`, `https`, `mailto` and `tel` links. On an iPhone or
+    iPad it still opens other apps' schemes, but no longer a `file:` URL. On
+    a Mac every other scheme is refused: open those from the app.
+  An app's own compiled code is not limited.

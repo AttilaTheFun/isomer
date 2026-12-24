@@ -554,6 +554,7 @@ if has web; then
     # WASI Threads of WasmKit the threaded tap counter frame for frame with the
     # single-threaded one. And a
     # text field key reaching a wasm page under WasmKit (iso_hot_key_event),
+    # what a guest may ask of its host (WasmGuestAccess),
     # the parsed modules WasmKit keeps, dropped with the last view, and the
     # network probe through an injected HTTP host, single-threaded and
     # threaded (its tasks off the main actor run too). And threads in the
@@ -567,7 +568,8 @@ if has web; then
     results+=($?)
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
-        //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_engines:wasmkit_modules_test \
+        //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_guest_access:wasm_guest_access_test \
+        //isomer/tests/wasm_engines:wasmkit_modules_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
         //isomer/tests/wasm_reverse_cxx:all
     results+=($?)

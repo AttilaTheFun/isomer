@@ -24,6 +24,7 @@ swift_library(
     package_name = "isomer",
     srcs = [
         "TypingSignposts.swift",
+        "WasmGuestAccess.swift",
         "WasmRuntime.swift",
     ],
     module_name = "IsomerWasmRuntime",

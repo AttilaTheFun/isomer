@@ -588,6 +588,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public func log(_ message: String) { services.log(message) }
     public func openURL(_ url: String) { services.openURL(url) }
     public func platformCommand(_ key: String, _ value: String) { services.platformCommand(key, value) }
+    public func hostValue(_ key: String) -> String? { services.hostValue(key) }
+    public func hostRequest(_ key: String, _ value: String) async -> String? { await services.hostRequest(key, value) }
+    public func captureScreenshot() async -> [UInt8]? { await services.captureScreenshot() }
+    public func registerImage(_ source: String, bytes: [UInt8]) { services.registerImage(source, bytes: bytes) }
 
     // MARK: - SwiftMap tile scenes (the `Map` view's host renderer)
 

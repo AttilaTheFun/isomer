@@ -1958,6 +1958,60 @@ void iso_bridge_open_url(const char* url, int len) {
   ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+// Another program may hold the clipboard for a moment: a few tries.
+static bool OpenClipboardSoon() {
+  for (int i = 0; i < 5; ++i) {
+    if (OpenClipboard(g.hwnd)) return true;
+    Sleep(10);
+  }
+  return false;
+}
+
+// Windows' clipboard text is UTF-16 with CRLF line ends, Swift's has LF.
+void iso_clipboard_set(const char* text, int len) {
+  std::wstring wide;
+  wchar_t last = 0;
+  for (wchar_t c : Widen(text, len)) {
+    if (c == L'\n' && last != L'\r') wide += L'\r';
+    wide += c;
+    last = c;
+  }
+  const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+  HGLOBAL block = GlobalAlloc(GMEM_MOVEABLE, bytes);
+  if (!block) return;
+  void* target = GlobalLock(block);
+  if (!target) { GlobalFree(block); return; }
+  memcpy(target, wide.c_str(), bytes);
+  GlobalUnlock(block);
+  if (!OpenClipboardSoon()) { GlobalFree(block); return; }
+  EmptyClipboard();
+  // The clipboard owns the block once it is set. An empty copy only clears.
+  if (wide.empty() || !SetClipboardData(CF_UNICODETEXT, block)) GlobalFree(block);
+  CloseClipboard();
+}
+
+const char* iso_clipboard_text(int* len) {
+  static std::string held;
+  held.clear();
+  *len = 0;
+  if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !OpenClipboardSoon()) return nullptr;
+  if (HANDLE block = GetClipboardData(CF_UNICODETEXT)) {
+    if (const wchar_t* text = static_cast<const wchar_t*>(GlobalLock(block))) {
+      const size_t limit = GlobalSize(block) / sizeof(wchar_t);
+      std::wstring wide;
+      for (size_t i = 0; i < limit && text[i]; ++i) {
+        if (text[i] == L'\r' && i + 1 < limit && text[i + 1] == L'\n') continue;
+        wide += text[i];
+      }
+      GlobalUnlock(block);
+      held = Narrow(wide);
+    }
+  }
+  CloseClipboard();
+  *len = static_cast<int>(held.size());
+  return held.empty() ? nullptr : held.c_str();
+}
+
 // --- Native host views (WebView + form controls) -------------------------
 // Each frame the runtime calls iso_host_sync_begin, then iso_webview_sync /
 // iso_control_sync for every native host view present, then iso_host_sync_end

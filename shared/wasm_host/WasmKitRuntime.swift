@@ -641,10 +641,11 @@ public final class WasmKitRuntime: WasmRuntime {
     }
 
     /// The guest's environment and preopened directories: the host's ISO_*
-    /// variables, /tmp, and (with a home directory) /home/app.
+    /// variables (no token), /tmp, and (with a home directory) /home/app.
     private func makeWASI() throws -> WASIBridgeToHost {
         var environment: [String: String] = [:]
-        for (key, value) in ProcessInfo.processInfo.environment where key.hasPrefix("ISO_") {
+        for (key, value) in ProcessInfo.processInfo.environment
+        where WasmGuestAccess.mayRead(environmentVariable: key) {
             environment[key] = value
         }
         var preopens: [WASIBridgeToHost.Preopen] = []

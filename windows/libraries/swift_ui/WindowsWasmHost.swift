@@ -127,6 +127,10 @@ package enum WindowsWasmLoop {
                 // host views as the compiled app does).
                 core.drawnMaps = true
                 #endif
+                // The guest's platform channel: the clipboard and links, as
+                // the compiled app's.
+                core.onPlatformCommand = { key, value in Runtime.shared.host?.platformCommand(key, value) }
+                core.hostValue = { key in Runtime.shared.host?.hostValue(key) }
                 core.onTree = { bytes in cell.pendingBytes.append(bytes) }
                 core.onScheduleRender = { cell.renderDue = true }
                 core.resize(width: width, height: height)
