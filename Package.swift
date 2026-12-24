@@ -312,6 +312,7 @@ let package = Package(
                 "apple/libraries/swift_ui/SwiftUIShim.swift",
                 "shared/swift_ui_extensions/JSON.swift",
                 "shared/swift_ui_extensions/SecureStore.swift",
+                "shared/swift_ui_extensions/TextContainer.swift",
             ]
         ),
         // IsomerMapKit on Apple platforms: Isomer's map view (`Map`, its

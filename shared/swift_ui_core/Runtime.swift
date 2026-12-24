@@ -111,6 +111,7 @@ struct TextFieldRegion {
     let secure: Bool
     let multiline: Bool
     let textEditor: Bool
+    let document: DocumentEditor?
     let selectionGet: (() -> (start: Int, end: Int, request: Int)?)?
     let selectionSet: ((Int, Int) -> Void)?
     let monospaced: Bool
@@ -193,6 +194,8 @@ final class RenderPass {
         imageStatuses[key] = status
         return status
     }
+    var selectable = false
+    var selectableText: [SelectableText] = []
     var tapRegions: [TapRegion] = []
     var scrollRegions: [ScrollRegion] = []
     var sliderRegions: [SliderRegion] = []
@@ -290,6 +293,13 @@ final class _CullingHost: HostBridge {
         return shown
     }
 
+    var caretPositions: HostCaretPositions? { base.caretPositions }
+    func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
+    }
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textLineHeight(fontSize: fontSize, weight: weight, family: family, design: design)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
@@ -371,6 +381,11 @@ final class _CullingHost: HostBridge {
         base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                             multiline: multiline, monospaced: monospaced)
     }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                            multiline: multiline, monospaced: monospaced, drawn: drawn)
+    }
     func setTextSelection(_ text: String, start: Int, end: Int) {
         base.setTextSelection(text, start: start, end: end)
     }
@@ -404,6 +419,13 @@ struct _FadingHost: HostBridge {
         return faded
     }
 
+    var caretPositions: HostCaretPositions? { base.caretPositions }
+    func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
+    }
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        base.textLineHeight(fontSize: fontSize, weight: weight, family: family, design: design)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
@@ -472,6 +494,11 @@ struct _FadingHost: HostBridge {
                         secure: Bool, multiline: Bool, monospaced: Bool) {
         base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                             multiline: multiline, monospaced: monospaced)
+    }
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        base.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                            multiline: multiline, monospaced: monospaced, drawn: drawn)
     }
     func setTextSelection(_ text: String, start: Int, end: Int) {
         base.setTextSelection(text, start: start, end: end)
@@ -1080,6 +1107,21 @@ package final class Runtime {
     }
 
     // Text-input focus.
+    let drawnSelection = DrawnTextSelection()
+    var documents: [String: DocumentEditor] = [:]
+    private var documentDrag: (field: TextFieldRegion, anchor: Int, previous: Range<Int>?, began: Double)?
+    private var selectingDocument = false
+    private var mouseDown = false
+    private var pagingDocument: DocumentEditor?
+    // Decide once at the start, before scrolling can move a document
+    // under the pointer. A nil owner means the gesture started outside
+    // an editor or at one of its boundaries.
+    private var lastWheelTime: Double?
+    private var wheelDistance = 0.0
+    private weak var wheelDocument: DocumentEditor?
+    // Let touch hosts present their system edit menu at the drawn selection.
+    // The native input owns the edit actions but has no visible hit target.
+    package private(set) var showDocumentMenu = false
     var focusedFieldPath: String?
     var focusedFieldSet: ((String) -> Void)?
     private var appliedSelections: [String: Int] = [:]
@@ -1381,6 +1423,10 @@ package final class Runtime {
                 self?.frameImageInfo(source, isRemote: isRemote) ?? .loading
             }
         )
+        ctx.lineHeight = { [weak self] font in
+            self?.host?.textLineHeight(fontSize: font.size, weight: font.weight.value, family: font.family,
+                                       design: font.hostDesign) ?? font.size * 1.3
+        }
         ctx.usesDrawnSymbols = true
         ctx.inputs = layoutInputsEpoch
         return ctx
@@ -1805,6 +1851,7 @@ package final class Runtime {
             case .popover, .request: break
             }
             pass.cover()
+            pass.selectableText.removeAll(keepingCapacity: true)
             var progress = presentationProgress(id: presentation.id)
             if progress < 1 { pass.wantsContinuousRender = true }
             if sheetPull?.id == presentation.id {
@@ -1843,6 +1890,8 @@ package final class Runtime {
 
         // Drawn press feedback (self-drawing renderers) sits above all content.
         drawPressFeedback(pass)
+        // Metal closes the drawing pass before native overlay reconciliation.
+        drawnSelection.draw(pass.selectableText, in: CGRect(x: 0, y: 0, width: width, height: height), host: host)
 
         // Reconcile native host views (Picker, DatePicker, representables).
         // Behind a presentation, the background's host views are occluded.
@@ -1896,6 +1945,9 @@ package final class Runtime {
         sliderRegions = pass.sliderRegions
         dragRegions = pass.dragRegions
         textFieldRegions = pass.textFieldRegions
+        if !documents.isEmpty {
+            documents = documents.filter { key, _ in textFieldRegions.contains { $0.path == key && $0.document != nil } }
+        }
         // Host-drawn map nodes take drag-pan and wheel-zoom (see
         // pointerEvent/wheelEvent); commands reach the view's camera binding
         // through its onChange handler.
@@ -2317,6 +2369,26 @@ package final class Runtime {
     /// zooms about the cursor instead (the camera binding applies the math).
     public func wheelEvent(x: Double, y: Double, deltaX: Double, deltaY: Double) {
         let point = CGPoint(x: x, y: y)
+        let vertical = abs(deltaY) >= abs(deltaX)
+        if vertical && deltaY != 0, let host {
+            let time = host.now()
+            if lastWheelTime == nil || time - (lastWheelTime ?? 0) > 0.2 ||
+                time < (lastWheelTime ?? 0) || deltaY * wheelDistance < 0 {
+                let field = textFieldRegions.last { $0.hittable && $0.rect.contains(point) }
+                let editor = field?.document
+                wheelDocument = editor?.canTurn(forward: deltaY > 0) == true ? editor : nil
+                wheelDistance = 0
+            }
+            lastWheelTime = time
+            let previous = wheelDistance
+            wheelDistance += deltaY
+            if let editor = wheelDocument, textFieldRegions.contains(where: { $0.hittable && $0.document === editor }) {
+                if abs(previous) < 24 && abs(wheelDistance) >= 24 && editor.turnPage(forward: deltaY > 0) {
+                    setNeedsRender()
+                }
+                return
+            }
+        }
         if let map = mapRegions.reversed().first(where: { $0.rect.contains(point) }),
            let handler = hostViewHandlers[map.id] {
             handler(
@@ -2325,7 +2397,6 @@ package final class Runtime {
             setNeedsRender()
             return
         }
-        let vertical = abs(deltaY) >= abs(deltaX)
         if let region = scrollRegion(at: point, axis: vertical ? .vertical : .horizontal) {
             scrollVelocity[region.path] = nil
             applyScroll(
@@ -2341,13 +2412,21 @@ package final class Runtime {
         }
     }
 
-    /// kind: 0 = down, 1 = up, 2 = move, 3 = cancel. Taps fire on `up` within slop;
+    /// kind: 0 = touch down, 1 = up, 2 = move, 3 = cancel, 4 = mouse down.
+    /// A mouse always selects in text. Taps fire on `up` within slop;
     /// dragging beyond the slop scrolls the innermost scrollable ancestor;
     /// sliders capture the pointer from `down`.
     public func pointerEvent(kind: Int, x: Double, y: Double) {
         let point = CGPoint(x: x, y: y)
         switch kind {
-        case 0:
+        case 0, 4:
+            lastWheelTime = nil
+            wheelDocument = nil
+            mouseDown = kind == 4
+            showDocumentMenu = false
+            pagingDocument = nil
+            documentDrag = nil
+            selectingDocument = false
             pointerIsDown = true
             pointerStart = point
             pointerLast = point
@@ -2397,12 +2476,65 @@ package final class Runtime {
                 }
             }
             pressedTap = tapRegions.last { $0.hittable && $0.rect.contains(point) }
+            if let host {
+                let showing = drawnSelection.copyButton != nil
+                let available = activeDrag == nil && pendingHorizontalDrag == nil &&
+                    (pressedTap == nil || pressedTap?.feedback == PressFeedback.none)
+                if drawnSelection.begin(at: point, host: host, enabled: available) {
+                    pressedTap = nil
+                    activeDrag = nil
+                    pendingHorizontalDrag = nil
+                    sheetCandidate = nil
+                    return
+                }
+                if showing { setNeedsRender() }
+                if available,
+                   let field = textFieldRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
+                   let document = field.document, let offset = document.index(at: point, host: host) {
+                    let fixed = document.anchor(at: point)
+                    documentDrag = (field, fixed ?? offset, document.selection, host.now())
+                    selectingDocument = fixed != nil
+                }
+            }
             if let tap = pressedTap, tap.feedback != .none, activeDrag == nil {
                 showPressFeedback(tap, at: point)
             }
 
         case 2:
-            guard pointerIsDown else { return }
+            guard pointerIsDown, pagingDocument == nil else { return }
+            if let drag = documentDrag, let host,
+               let offset = drag.field.document?.index(at: point, host: host),
+               selectingDocument || abs(point.x - pointerStart.x) + abs(point.y - pointerStart.y) > 4 {
+                if !mouseDown, !selectingDocument, host.now() - drag.began < 0.35,
+                   abs(point.y - pointerStart.y) > abs(point.x - pointerStart.x) {
+                    if let editor = drag.field.document,
+                       editor.canTurn(forward: point.y < pointerStart.y) ||
+                       scrollRegion(at: pointerStart, axis: .vertical, dragging: true) == nil {
+                        pagingDocument = editor
+                        documentDrag = nil
+                        sheetCandidate = nil
+                        pressedTap = nil
+                        return
+                    } else {
+                        documentDrag = nil
+                    }
+                }
+                if documentDrag != nil {
+                    selectingDocument = true
+                    sheetCandidate = nil
+                    pressedTap = nil
+                    selectDocument(drag.field, range: min(drag.anchor, offset)..<max(drag.anchor, offset),
+                                   draggingStart: offset < drag.anchor)
+                    return
+                }
+            }
+            if let host, drawnSelection.move(from: pointerStart, to: point, host: host,
+                inScroll: !mouseDown && scrollRegions.contains(where: { $0.hittable && $0.hitRect.contains(pointerStart) })) {
+                pressedTap = nil
+                sheetCandidate = nil
+                setNeedsRender()
+                return
+            }
             if let slider = activeSlider {
                 applySlider(slider, x: point.x)
                 pointerLast = point
@@ -2534,6 +2666,34 @@ package final class Runtime {
                 pendingHorizontalDrag = nil
                 releasePressFeedback()
             }
+            if let editor = pagingDocument {
+                pagingDocument = nil
+                let distance = pointerStart.y - point.y
+                if kind == 1, abs(distance) >= 24, editor.turnPage(forward: distance > 0) {
+                    setNeedsRender()
+                }
+                return
+            }
+            if let drag = documentDrag {
+                documentDrag = nil
+                if selectingDocument {
+                    if kind == 3 {
+                        selectDocument(drag.field, range: drag.previous ?? (drag.anchor..<drag.anchor))
+                    } else {
+                        showDocumentMenu = true
+                    }
+                    return
+                }
+                if !mouseDown, kind == 1, let host, host.now() - drag.began >= 0.35 {
+                    showDocumentMenu = true
+                    selectDocument(drag.field, range: wordRange(in: drag.field.get(), at: drag.anchor))
+                    return
+                }
+            }
+            if let host, drawnSelection.finish(at: point, host: host, cancelled: kind == 3) {
+                setNeedsRender()
+                return
+            }
             if let target = sheetTarget, sheetCandidate == target.id, var pull = sheetPull {
                 let now = host?.now() ?? 0
                 let velocity = dragVelocityTracker.add(point, at: now)
@@ -2579,7 +2739,12 @@ package final class Runtime {
 
             // Focus/blur text fields on tap.
             if let field = textFieldRegions.reversed().first(where: { $0.hittable && $0.rect.contains(point) }) {
-                focusTextField(field)
+                if let host, let offset = field.document?.index(at: point, host: host) {
+                    showDocumentMenu = focusedFieldPath == field.path && field.document?.selection == (offset..<offset)
+                    selectDocument(field, range: offset..<offset)
+                } else {
+                    focusTextField(field)
+                }
                 return
             }
             if focusedFieldPath != nil {
@@ -2695,6 +2860,14 @@ package final class Runtime {
 
     // MARK: - Text input
 
+    private func selectDocument(_ field: TextFieldRegion, range: Range<Int>, draggingStart: Bool = false) {
+        focusTextField(field)
+        field.document?.select(range, draggingStart: draggingStart)
+        field.selectionSet?(range.lowerBound, range.upperBound)
+        host?.setTextSelection(field.get(), start: range.lowerBound, end: range.upperBound)
+        setNeedsRender()
+    }
+
     func focusTextField(_ field: TextFieldRegion) {
         if focusedFieldPath == field.path { return }
         if focusedFieldPath != nil {
@@ -2703,7 +2876,8 @@ package final class Runtime {
         focusedFieldPath = field.path
         focusedFieldSet = field.set
         host?.beginTextInput(field.get(), in: field.rect, fontSize: field.fontSize,
-                             secure: field.secure, multiline: field.multiline, monospaced: field.monospaced)
+                             secure: field.secure, multiline: field.multiline, monospaced: field.monospaced,
+                             drawn: field.document != nil)
         updateSelection(field)
         setNeedsRender()
     }
@@ -2717,13 +2891,28 @@ package final class Runtime {
         let text = field.get()
         let start = text.utf16Index(range.start).utf16Offset(in: text)
         let end = text.utf16Index(max(range.start, range.end)).utf16Offset(in: text)
+        if let editor = field.document, editor.selection != start..<end {
+            editor.select(start..<end)
+            setNeedsRender()
+        }
         host?.setTextSelection(text, start: start, end: end)
     }
 
     /// A selection or caret move reported by the active native editor.
     public func textSelectionChanged(start: Int, end: Int) {
         guard let path = focusedFieldPath, start >= 0, end >= 0 else { return }
-        textFieldRegions.last(where: { $0.path == path })?.selectionSet?(min(start, end), max(start, end))
+        guard let field = textFieldRegions.last(where: { $0.path == path }) else { return }
+        let range = min(start, end)..<max(start, end)
+        if let document = field.document, document.selection != range {
+            // An ordered range from the system does not identify its anchor.
+            let lowerMoved = document.selection.map {
+                $0.upperBound == range.upperBound && $0.lowerBound != range.lowerBound
+            } ?? false
+            let selectAll = !range.isEmpty && range.lowerBound == 0 && range.upperBound == field.get().utf16.count
+            document.select(range, draggingStart: !range.isEmpty && (start > end || lowerMoved), keepPage: selectAll)
+            setNeedsRender()
+        }
+        field.selectionSet?(range.lowerBound, range.upperBound)
     }
 
     func blurTextInput() {
@@ -2818,7 +3007,9 @@ func hostViewEntryJSON(_ spec: HostViewSpec, frame: CGRect) -> String {
 func draw(_ node: RenderNode, pass: RenderPass) {
     if node.hitTestingDisabled {
         let start = pass.regionStart
+        let selections = pass.selectableText.count
         _draw(node, pass: pass)
+        pass.selectableText.removeSubrange(selections...)
         pass.cover(since: start)
         return
     }
@@ -2835,6 +3026,9 @@ func _drawOrder(_ children: [RenderNode]) -> [RenderNode] {
 }
 
 private func _draw(_ node: RenderNode, pass: RenderPass) {
+    let wasSelectable = pass.selectable
+    if let selectable = node.textSelection { pass.selectable = selectable }
+    defer { pass.selectable = wasSelectable }
     // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
     // opacity is its own, drawn below).
     if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil {
@@ -2982,6 +3176,12 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if isolated { host.endBlur() }
 
     case .text(let string):
+        if pass.selectable && !string.isEmpty && pass.alpha > 0 {
+            let rect = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
+            // Keep offscreen pieces in document order. Only hit testing
+            // and painting depend on which lines are inside the clip.
+            pass.selectableText.append(SelectableText(text: string, font: node.font, frame: node.frame, hitRect: rect))
+        }
         // A line-limited run is clipped to its capped frame so wrapped overflow
         // lines don't spill past the reserved height.
         let clipped = node.lineLimit != nil
@@ -3112,6 +3312,19 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
     case .textField(let placeholder):
         let multiline = !node.secureEntry && (node.textEditor || node.textAxis == .vertical)
         let focused = Runtime.shared.focusedFieldPath == node.identityPath
+        if let container = node.document, node.textEditor, !node.secureEntry,
+           let path = node.identityPath, let get = node.textGet, let set = node.textSet {
+            let editor = Runtime.shared.documents[path] ?? DocumentEditor()
+            Runtime.shared.documents[path] = editor
+            editor.draw(node: node, text: get(), container: container, host: host, focused: focused)
+            pass.textFieldRegions.append(TextFieldRegion(
+                rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
+                secure: false, multiline: true, textEditor: true, document: editor,
+                selectionGet: node.selectionGet, selectionSet: node.selectionSet,
+                monospaced: node.font.design == .monospaced, submit: node.textSubmit
+            ))
+            return
+        }
         host.fillRect(node.frame, cornerRadius: 6, color: Color.secondaryBackground.opacity(node.opacity))
         host.strokeRect(
             node.frame,
@@ -3129,7 +3342,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 ? Color.secondary.opacity(0.6 * node.opacity)
                 : Color.primary.opacity(node.opacity)
             let width = max(0, node.frame.width - 16)
-            let line = node.font.size * 1.3
+            let line = host.textLineHeight(fontSize: node.font.size, weight: node.font.weight.value,
+                                           family: node.font.family, design: node.font.hostDesign)
             if multiline {
                 let clip = CGRect(x: node.frame.minX + 8, y: node.frame.minY + 7,
                                   width: width, height: max(0, node.frame.height - 14))
@@ -3155,7 +3369,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         if let path = node.identityPath, let get = node.textGet, let set = node.textSet {
             pass.textFieldRegions.append(TextFieldRegion(
                 rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
-                secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor,
+                secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor, document: nil,
                 selectionGet: node.selectionGet, selectionSet: node.selectionSet,
                 monospaced: node.font.design == .monospaced,
                 submit: node.textSubmit

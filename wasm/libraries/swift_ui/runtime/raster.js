@@ -186,6 +186,45 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
   }
 
   return {
+    // Canvas can measure a complete word but not reliably report interior
+    // offsets. Use collapsed ranges on the same shaped word at the Swift
+    // grapheme boundaries. Only words touched by a selection need a probe.
+    caretPositions(text, size, weight, family, design, offsets) {
+      if (!text || typeof document === "undefined" || !document.body) return [];
+      const word = document.createElement("span");
+      word.style.cssText = "all:initial;position:fixed;top:0;left:0;white-space:pre;visibility:hidden;pointer-events:none";
+      const font = fontString(size, weight, family, design);
+      word.style.font = font;
+      word.textContent = text;
+      document.body.appendChild(word);
+      try {
+        const bounds = word.getBoundingClientRect();
+        if (!bounds.width) return [];
+        measureCtx.font = font;
+        const width = measureCtx.measureText(text).width;
+        const scale = width / bounds.width;
+        const range = document.createRange();
+        const points = [];
+        for (const offset of offsets) {
+          range.setStart(word.firstChild, offset);
+          range.collapse(true);
+          const rect = range.getBoundingClientRect();
+          if (!rect.height) return [];
+          // WebKit rounds caret rectangles to CSS pixels. Pin outside
+          // stops to the measured advance without imposing a direction.
+          let x = (rect.left - bounds.left) * scale;
+          if (offset === 0 || offset === text.length) {
+            if (Math.abs(x - width) < 1 && x > width / 2) x = width;
+            else if (Math.abs(x) < 1) x = 0;
+          }
+          points.push(x);
+        }
+        return points;
+      } finally {
+        word.remove();
+      }
+    },
+
     measureText(text, fontSize, weight, wrapWidth, family, design) {
       const layout = layoutLines(measureCtx, text, fontSize, weight, wrapWidth, family, design);
       return { width: layout.width, height: layout.height };

@@ -1,0 +1,31 @@
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+swift_library(
+    name = "fixture",
+    package_name = "isomer",
+    srcs = ["PackingApp.swift", "PackingWorkload.swift", "TimedSurface.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "TextPacking",
+    tags = ["manual"],
+    deps = [
+        "@isomer//apple/libraries/compiled_swift_ui:swift_ui",
+        "@isomer//apple/libraries/gpu_tree_view",
+        "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
+        "@isomer//shared/metal_renderer:drawing",
+    ],
+)
+
+ios_application(
+    name = "text_packing",
+    bundle_id = "com.LoganShire.Isomer.Benchmarks.textpacking",
+    families = ["iphone"],
+    infoplists = ["//host/ios:Info.plist", "Scene.plist"],
+    minimum_os_version = "17.0",
+    provisioning_profile = select({
+        "//tools/ci_device": "//tools/ci_device:ci_placeholder_profile",
+        "//conditions:default": None,
+    }),
+    tags = ["manual"],
+    deps = [":fixture"],
+)

@@ -3756,15 +3756,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   // Elements being moved now, and when they last were: `will-change` keeps
   // each on a compositor layer of its own while it moves (its content not
-  // painted again each frame), dropped once it has been still a while.
+  // painted again each frame), dropped once it has been still a while for
+  // what it was rendered with (a clipped card's shadow has one).
   const moving = new Map();
   let stillTimer = 0;
   function sweepStill() {
     stillTimer = 0;
     const now = performance.now();
-    for (const [el, at] of moving) {
+    for (const [el, { at, rendered }] of moving) {
       if (now - at < 200) continue;
-      el.style.willChange = "";
+      el.style.willChange = rendered;
       moving.delete(el);
     }
     if (moving.size) stillTimer = setTimeout(sweepStill, 200);
@@ -3778,8 +3779,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     el.style.opacity = n.opacity == null ? "" : String(n.opacity);
     const style = layerStyles.get(n);
     if (style) { style.transform = transform; style.opacity = n.opacity; }
-    if (!moving.has(el)) el.style.willChange = "transform, opacity";
-    moving.set(el, performance.now());
+    const rendered = moving.has(el) ? moving.get(el).rendered : el.style.willChange || "";
+    if (!moving.has(el)) el.style.willChange = rendered ? `transform, opacity, ${rendered}` : "transform, opacity";
+    moving.set(el, { at: performance.now(), rendered });
     if (!stillTimer) stillTimer = setTimeout(sweepStill, 200);
   }
   const layers = {

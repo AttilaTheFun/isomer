@@ -300,6 +300,7 @@ package final class RenderNode {
     var textAxis: Axis?
     /// `TextEditor`: a container-filling multi-line editor (no line cap).
     var textEditor = false
+    var document: DocumentContainer?
     /// Line bounds for a growing text field (`.lineLimit(1...6)`).
     var lineRange: ClosedRange<Int>?
 

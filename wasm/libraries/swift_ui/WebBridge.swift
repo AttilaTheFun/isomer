@@ -35,13 +35,15 @@ package struct ImageInfoValue {
 @ExportedInterface
 package protocol WebHost {
     func measureText(text: String, fontSize: Double, weight: Int32, wrapWidth: Double, family: String, design: String) -> TextMetrics
+    func caretPositions(text: String, fontSize: Double, weight: Int32, family: String, design: String,
+                        offsets: [Int32]) -> [Double]
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     // Drawing is MetalRenderer's job (it draws every pixel through Isomer's
     // WebGPU backend); the host only supplies the services below. The old
     // host-canvas drawing methods were removed with HostDrawnRenderer.
     func syncHostViews(viewsJSON: String)
     func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
-                        secure: Bool, multiline: Bool, monospaced: Bool)
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
     func setTextSelection(text: String, start: Int32, end: Int32)
     func endTextInput()
     func scheduleRender()

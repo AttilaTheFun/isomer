@@ -49,12 +49,14 @@ package struct ImageInfoValue {
 @ExportedInterface
 package protocol AndroidHost {
     /// `family`: `Font.custom`'s name ("" for the system's font).
-    func measureText(text: String, fontSize: Double, weight: Int32, family: String, wrapWidth: Double) -> TextMetrics
+    func measureText(text: String, fontSize: Double, weight: Int32, family: String, design: String, wrapWidth: Double) -> TextMetrics
+    /// Insertion points for a single shaped run, at UTF-16 offsets.
+    func caretPositions(text: String, fontSize: Double, weight: Int32, family: String, design: String, offsets: [Int32]) -> [Double]
     func imageInfo(source: String, isRemote: Bool) -> ImageInfoValue
     func openURL(url: String)
     func platformCommand(key: String, value: String)
     func beginTextInput(text: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double,
-                        secure: Bool, multiline: Bool, monospaced: Bool)
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
     func setTextSelection(text: String, start: Int32, end: Int32)
     func endTextInput()
     func syncHostViews(viewsJSON: String)
@@ -536,6 +538,11 @@ package func nativeWantsRender() -> Bool {
 package func nativePointer(kind: Int32, x: Double, y: Double) -> Bool {
     Runtime.shared.pointerEvent(kind: Int(kind), x: x, y: y)
     return AndroidHostState.shared.renderScheduled
+}
+
+@ExportedFunction
+package func nativeWantsDocumentMenu() -> Bool {
+    Runtime.shared.showDocumentMenu
 }
 
 @ExportedFunction

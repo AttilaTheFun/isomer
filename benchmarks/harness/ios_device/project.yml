@@ -16,6 +16,7 @@ targets:
     platform: iOS
     sources:
       - PlaygroundPhoneTests.swift
+      - TextPackingTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.LoganShire.Isomer.Benchmarks.devicetests

@@ -47,11 +47,21 @@ public enum ImageStatus: Sendable {
     case ready(CGSize)
 }
 
+/// Positions in points for every Character boundary in a shaped run.
+/// Arguments match measureText's text, size, weight, family and design.
+public typealias HostCaretPositions = (String, Double, Int, String?, String?) -> [Double]?
+
 public protocol HostBridge {
     /// Plain window ground in dark appearance. A nil answer keeps the
     /// shared dark grey. Elevated surfaces use their own palette.
     var darkWindowBackground: HostColor? { get }
 
+    /// Hosts without access to the shaping engine use measured prefixes.
+    var caretPositions: HostCaretPositions? { get }
+    /// Horizontal advance before rounding a bitmap out to whole pixels.
+    func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double
+    /// Distance between the baselines of consecutive lines in a text raster.
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double
     /// Measure a single- or multi-line text run, wrapping at `wrapWidth`.
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize
     /// The same, set in `family` (`Font.custom`'s name: a host measures
@@ -148,6 +158,10 @@ public protocol HostBridge {
     /// Set password masking before assigning text. Secure entry takes precedence over multiline.
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool)
+    /// Begin input for a drawn document without displaying the native
+    /// overlay. Existing hosts keep the ordinary input path by default.
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
     /// Apply a programmatic edit and its UTF-16 range to the active input.
     /// Hosts without a native selection API keep their own caret.
     func setTextSelection(_ text: String, start: Int, end: Int)
@@ -202,6 +216,17 @@ public protocol HostBridge {
 }
 
 extension HostBridge {
+    public var caretPositions: HostCaretPositions? { nil }
+    public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: nil).width
+    }
+    public func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        fontSize * 1.3
+    }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        beginTextInput(text, in: rect, fontSize: fontSize, secure: secure, multiline: multiline, monospaced: monospaced)
+    }
     public func setTextSelection(_ text: String, start: Int, end: Int) {}
 
     // Existing hosts keep their input implementation. Hosts displaying a

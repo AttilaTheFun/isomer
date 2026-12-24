@@ -27,11 +27,12 @@ final class MockRenderer: TreeRenderer {
 
 /// A do-nothing services host: enough for build + serialize (no layout).
 final class StubHost: HostBridge {
+    var caretPositions: HostCaretPositions?
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         CGSize(width: fontSize * 0.6 * Double(text.count), height: fontSize * 1.3)
     }
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
-    func beginFrame(width: Double, height: Double) {}
+    func beginFrame(width: Double, height: Double) { drawing = true }
     var darkWindowBackground: HostColor?
     var onRect: ((CGRect, HostColor) -> Void)?
     var onPanelLeft: ((Double) -> Void)?
@@ -50,6 +51,7 @@ final class StubHost: HostBridge {
     var onTextCenter: ((String, Double, Double) -> Void)?
     var onVisibleText: ((String) -> Void)?
     var onTextColors: ((String, [HostTextColor]) -> Void)?
+    var onInk: ((String, Int, HostColor) -> Void)?
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?,
                   design: String?, color: HostColor, colors: [HostTextColor]) {
         onTextColors?(text, colors)
@@ -57,6 +59,7 @@ final class StubHost: HostBridge {
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if rect.width > 0 && rect.height > 0 {
+            onInk?(text, weight, color)
             onVisibleText?(text)
             onTextCenter?(text, Double(rect.midX), Double(rect.midY))
         }
@@ -73,6 +76,18 @@ final class StubHost: HostBridge {
     func syncHostViews(_ viewsJSON: String) {}
     func endFrame() {}
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+    var drawing = false
+    func beginHostViewSync() { drawing = false }
+    var copied: String?
+    func platformCommand(_ key: String, _ value: String) {
+        if key == "copy" { copied = value }
+    }
+    var drawsInput: Bool?
+    func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                        secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        drawsInput = drawn
+        onInput?(secure, multiline, monospaced)
+    }
     var onSelection: ((String, Int, Int) -> Void)?
     func setTextSelection(_ text: String, start: Int, end: Int) {
         onSelection?(text, start, end)

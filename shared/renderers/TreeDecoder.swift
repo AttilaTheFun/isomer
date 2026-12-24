@@ -218,6 +218,13 @@ package final class FlatTreeDecoder {
             for kv in n.params {
                 switch kv.key {
                 case "secure": out.secureEntry = kv.value == "1"
+                case "container":
+                    out.document = kv.value.flatMap(DocumentContainer.init)
+                    if let color = n.color { out.color = self.color(color) }
+                    out.font.weight = Font.Weight(value: Int(n.weight ?? 400))
+                case "design" where kv.value == "serif": out.font.design = .serif
+                case "design" where kv.value == "rounded": out.font.design = .rounded
+                case "family": out.font.family = kv.value
                 case "selId":
                     guard let id = kv.value, !id.isEmpty else { break }
                     let route = self.send
@@ -389,6 +396,7 @@ package final class FlatTreeDecoder {
             case "posX": out.positionX = Double(kv.value).map { CGFloat($0) }
             case "posY": out.positionY = Double(kv.value).map { CGFloat($0) }
             case "clip": out.clipsContent = kv.value == "1"
+            case "select": out.textSelection = kv.value == "1"
             case "nohit": out.hitTestingDisabled = kv.value == "1"
             // A template image's colour ("#rrggbbaa").
             case "template": out.imageTint = kv.value.flatMap(Self.hexColor)

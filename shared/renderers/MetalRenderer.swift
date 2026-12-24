@@ -68,7 +68,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let content: RasterKey
         let scale: Double
     }
-    private var glyphs = GlyphAtlas<ScaledRasterKey>()
+    private var glyphs: GlyphAtlas<ScaledRasterKey>?
+    // Only the device benchmark observes the fraction of runs packed.
+    package var onTextRun: ((_ packed: Bool) -> Void)?
     private var rasterCache: [ScaledRasterKey: CachedRaster] = [:]
     /// The surface's device the cache's textures are from.
     private var deviceGeneration = 0
@@ -81,7 +83,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
-    package init(services: HostBridge, surface: MetalRenderSurface) {
+    package init(services: HostBridge, surface: MetalRenderSurface, packText: Bool = false) {
+        if packText { glyphs = GlyphAtlas() }
         self.services = services
         self.surface = surface
     }
@@ -95,7 +98,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         if surface.deviceGeneration != deviceGeneration {
             deviceGeneration = surface.deviceGeneration
             rasterCache = [:]
-            glyphs = GlyphAtlas()
+            if glyphs != nil { glyphs = GlyphAtlas() }
             #if canImport(SwiftMap)
             mapStates.removeAll()
             #endif
@@ -298,7 +301,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
         let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design, wrap: Double(rect.width), color: color, colors: colors)
-        guard pass != nil, let tile = rasterTile(key: key, pack: true, spec: {
+        if glyphs == nil { flushPending() }
+        guard let pass, let tile = rasterTile(key: key, atlas: glyphs, spec: {
             let face = family.map { ",\"family\":\"\(jsonEscapedGPU($0))\"" } ?? ""
             let style = design.map { ",\"design\":\"\(jsonEscapedGPU($0))\"" } ?? ""
             let spans = colors.isEmpty ? "" : ",\"colors\":[" + colors.map { run in
@@ -308,6 +312,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
             return "{\"kind\":\"text\"\(face)\(style)\(spans),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
                 + ",\"wrap\":\(rect.width),\"r\":\(color.red),\"g\":\(color.green),\"b\":\(color.blue),\"a\":\(color.opacity)}"
         }) else { return }
+        onTextRun?(tile.x != 0)
         // The raster is the text's natural size, which can differ from the
         // frame: narrower (a placeholder in a wide field — draw leading-
         // aligned, vertically centered) or taller (wrapped lines capped by
@@ -321,14 +326,22 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let origin = CGPoint(x: rect.minX, y: rect.minY + offsetY)
         let dest = CGRect(origin: transform.textOrigin(origin, scale: scale),
                           size: CGSize(width: textWidth, height: textHeight))
-        if transformStack.isEmpty && imageClips.isEmpty {
+        // At 3x the half-point overflow tolerance can include a whole
+        // pixel. Shorten the quad only when we would use a scissor.
+        let clip = overflows ? CGRect(origin: dest.origin, size: rect.size) : dest
+        if glyphs == nil {
+            // Keep the standalone draw and its scissor when packing is off.
+            if overflows { pushClip(clip, cornerRadius: 0) }
+            pass.drawTextured(vertices: imageVertices(dest), texture: tile.texture)
+            if overflows { popClip() }
+        } else if transformStack.isEmpty && imageClips.isEmpty {
             // Skip a scissor change for each line or Apple's one-point
             // trailing text margin. The surrounding viewport still clips.
             beginGlyphs(tile.texture, count: 24)
             tile.appendQuad(to: &pendingGlyphs, left: dest.minX, top: dest.minY,
-                            right: rect.maxX, bottom: rect.maxY, scale: scale)
+                            right: clip.maxX, bottom: clip.maxY, scale: scale)
         } else {
-            if overflows { pushClip(rect, cornerRadius: 0) }
+            if overflows { pushClip(clip, cornerRadius: 0) }
             var vertices = imageVertices(dest)
             tile.remap(&vertices)
             beginGlyphs(tile.texture, count: vertices.count)
@@ -492,15 +505,16 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// (the colour part of `key`). `spec`, the host's JSON, is made only
     /// when the raster isn't cached.
     private func rasterTexture(key: RasterKey, spec: () -> String, recolor: HostColor? = nil) -> RasterTexture? {
-        rasterTile(key: key, pack: false, spec: spec, recolor: recolor)?.texture
+        rasterTile(key: key, atlas: nil, spec: spec, recolor: recolor)?.texture
     }
 
-    private func rasterTile(key: RasterKey, pack: Bool, spec: () -> String, recolor: HostColor? = nil) -> GlyphTile? {
+    private func rasterTile(key: RasterKey, atlas: GlyphAtlas<ScaledRasterKey>?,
+                            spec: () -> String, recolor: HostColor? = nil) -> GlyphTile? {
+        // Check standalone textures first. Long lines that cannot fit
+        // in a page then need only one lookup on subsequent frames.
+        if let cached = cachedRaster(key) { return GlyphTile(texture: cached) }
         let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
-        if pack, let tile = glyphs.lookup(scaled, frame: frameNumber) { return tile }
-        if let cached = cachedRaster(key) {
-            return GlyphTile(texture: cached)
-        }
+        if let tile = atlas?.lookup(scaled, frame: frameNumber) { return tile }
         let payload = services.rasterize(spec())
         guard payload.count > 8 else { return nil }
         let width = Int(payload[0]) | Int(payload[1]) << 8 | Int(payload[2]) << 16 | Int(payload[3]) << 24
@@ -517,8 +531,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
                 rgba[i + 3] = UInt8(min(255, (alpha * 255).rounded()))
             }
         }
-        if pack, width <= 384, height <= 128,
-           let tile = glyphs.insert(scaled, frame: frameNumber, width: width, height: height,
+        if width <= 384, height <= 128,
+           let tile = atlas?.insert(scaled, frame: frameNumber, width: width, height: height,
                                     rgba: rgba, device: surface.pipelines.device) {
             return tile
         }
@@ -572,6 +586,13 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // MARK: - Forwarded services
 
+    public var caretPositions: HostCaretPositions? { services.caretPositions }
+    public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        services.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
+    }
+    public func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        services.textLineHeight(fontSize: fontSize, weight: weight, family: family, design: design)
+    }
     public func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         services.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
@@ -604,6 +625,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
                                secure: Bool, multiline: Bool, monospaced: Bool) {
         services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
                                 multiline: multiline, monospaced: monospaced)
+    }
+    public func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
+                               secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool) {
+        services.beginTextInput(text, in: rect, fontSize: fontSize, secure: secure,
+                                multiline: multiline, monospaced: monospaced, drawn: drawn)
     }
     public func setTextSelection(_ text: String, start: Int, end: Int) {
         services.setTextSelection(text, start: start, end: end)
