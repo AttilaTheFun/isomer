@@ -267,15 +267,6 @@ struct BenchCommand: ParsableCommand {
                 log("\(subject.label): \(destination)")
             }
         }
-        // The UI test bundle drives a separate Metal process on the lab phone.
-        if apps.contains(.tapCounter), frameworks.contains(.metalRenderer) {
-            let probe = try builder.bazelOutput("//harness/ios_device:text_packing",
-                                                flags: ["-c", "opt", "--config=ci_device"], suffix: ".ipa")
-            let path = "\(out)/bench-text-packing.ipa"
-            try? FileManager.default.removeItem(atPath: path)
-            try FileManager.default.copyItem(atPath: probe, toPath: path)
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
-        }
         try IOSBench.unsignedTests(root: root, out: out)
     }
 

@@ -17,53 +17,6 @@ final class MetalBackendTests: XCTestCase {
         XCTAssertEqual(DrawingTransform(0, 1, -1, 0, 0, 0).textOrigin(origin, scale: 2), origin)
     }
 
-    func testTextQuadClipsTextureAndKeepsLastPartialPixel() throws {
-        guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba8Unorm, width: 11, height: 8, mipmapped: false)
-        let tile = GlyphTile(texture: try XCTUnwrap(metal.makeTexture(descriptor: descriptor)))
-        var vertices: [Float] = []
-        // The first pixel starts at x = 1 after snapping from x = 0.5.
-        // A 10.2-pixel label still needs all 11 columns. Cap it at 4 rows.
-        tile.appendQuad(to: &vertices, left: 1, top: 2, right: 11.2, bottom: 6, scale: 1)
-        XCTAssertEqual(vertices.count, 24)
-        XCTAssertEqual(Array(vertices.prefix(12)), [1, 2, 0, 0, 12, 2, 1, 0, 1, 6, 0, 0.5])
-    }
-
-    func testGlyphAtlasKeepsTilesSeparateAndRetiresOnlyIdlePages() throws {
-        guard let metal = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
-        let atlas = GlyphAtlas<String>(side: 8, capacity: 1)
-        func put(_ key: String, _ red: UInt8, frame: Int = 1) -> GlyphTile? {
-            atlas.insert(key, frame: frame, width: 2, height: 2,
-                         rgba: Array(repeating: [red, 0, 0, 255], count: 4).flatMap { $0 }, device: metal)
-        }
-        let a = try XCTUnwrap(put("fi", 80))
-        let b = try XCTUnwrap(put("b", 255))
-        XCTAssertTrue(a.texture === b.texture)
-        var clipped: [Float] = []
-        b.appendQuad(to: &clipped, left: 3.5, top: 5, right: 3.95, bottom: 5.7, scale: 2)
-        XCTAssertEqual(clipped.count, 24)
-        XCTAssertEqual(Array(clipped.prefix(12)),
-                       [3.5, 5, 0.625, 0.125, 4, 5, 0.75, 0.125, 3.5, 6, 0.625, 0.375])
-        XCTAssertEqual(atlas.lookup("fi", frame: 1)?.x, a.x)
-        var vertices: [Float] = [20, 30, 0, 0, 22, 32, 1, 1]
-        b.remap(&vertices)
-        XCTAssertEqual(vertices, [20, 30, 0.625, 0.125, 22, 32, 0.875, 0.375])
-        var pixels = [UInt8](repeating: 0, count: 8 * 4 * 4)
-        pixels.withUnsafeMutableBytes {
-            a.texture.getBytes($0.baseAddress!, bytesPerRow: 32, from: MTLRegionMake2D(0, 0, 8, 4), mipmapLevel: 0)
-        }
-        for i in 0..<32 {
-            XCTAssertEqual(pixels[i * 4], i % 8 < 4 ? 80 : 255, "including the gutter at pixel \(i)")
-        }
-        XCTAssertNotNil(put("c", 1))
-        XCTAssertNotNil(put("d", 2))
-        XCTAssertNil(put("e", 3))
-        let e = try XCTUnwrap(put("e", 3, frame: 2))
-        XCTAssertFalse(e.texture === a.texture)
-        XCTAssertNil(atlas.lookup("fi", frame: 2))
-    }
-
     @MainActor
     func testDrawingRestoresZeroLayerScaleInWindow() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device") }

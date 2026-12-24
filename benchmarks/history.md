@@ -395,6 +395,46 @@ to Windows (in-process `DesktopBench`, 4 cold runs, first dropped). The
 
 ---
 
+## Text packing experiment, 24 December 2026
+
+We removed the opt-in packing path from #703. It put short rasterized text
+runs on shared texture pages to reduce draw calls. On the iPhone XS the
+editor reflowed at about the same median speed, and the slowest frame took
+longer in every pair. The Pixel 3a improved in all 12 reflow pairs.
+
+Each row compares packing off → on, in milliseconds. Median and p95 are
+the medians of those statistics across runs. The paired change is the
+median of the differences within pairs, with negative values indicating
+less time. We balanced which mode ran first, discarded 20 warm-up moves
+per run and timed the next 100.
+
+| Device and scale | Workload | Pairs | Median | Paired change | p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mac VM 1× | Article | 24 | 1.203 → 1.142 | −0.032 | 1.757 → 1.575 |
+| Mac VM 3× | Article | 12 | 1.292 → 1.305 | +0.025 | 2.026 → 2.103 |
+| Mac VM 3× | Short lines | 12 | 1.099 → 1.127 | +0.012 | 1.824 → 1.763 |
+| Pixel 3a 2.75× | Article | 12 | 21.303 → 20.800 | −0.210 | 25.876 → 25.866 |
+| Pixel 3a 2.75× | Editor reflow | 12 | 24.295 → 20.264 | −4.230 | 30.794 → 26.545 |
+| iPhone XS 3× | Article | 12 | 8.617 → 8.539 | −0.132 | 11.335 → 11.203 |
+| iPhone XS 3× | Short lines | 12 | 7.331 → 7.228 | −0.093 | 9.948 → 9.626 |
+| iPhone XS 3× | Editor reflow | 12 | 8.457 → 8.466 | −0.099 | 13.297 → 12.770 |
+
+These optimized builds timed pointer input through offscreen Metal
+completion on the Mac VM and XS, and through the OpenGL draw callback
+before buffer swap on the Pixel. Compare modes within a row. The Mac used
+a virtual GPU. None of these measurements includes display presentation.
+
+The line workloads scroll 120 labels. On the XS, the 384-pixel width
+limit excluded every long line. Packing covered 79.98% of short runs and
+all runs in the editor, which flowed 582 UTF-16 units around a moving
+circle. The [XS build](https://github.com/AttilaTheFun/isomer/actions/runs/51533604409)
+used commit `95fe2d85`. Its reflow p95 improved in 10 of 12 pairs, but the
+paired increase in the maximum ranged from 5.103 to 9.406 ms (median
+7.519 ms). The slowest observed frame went from 16.917 to 25.648 ms.
+Investigate that spike before trying packing again.
+
+---
+
 ## Open work
 
 - **Fill the blank cells**: macOS, web, RN-Windows, Valdi-Linux.

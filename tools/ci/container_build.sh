@@ -309,8 +309,7 @@ if [ "$mode" != headful ]; then
         [ -e "$root/benchmarks/.bazelrc.user" ] || [ ! -e "$root/examples/.bazelrc.user" ] ||
             cp "$root/examples/.bazelrc.user" "$root/benchmarks/.bazelrc.user"
         bench_apps=(//tap_counter/isomer:tap_counter_ios //tap_counter/isomer:tap_counter_direct_metal_ios
-                    //tap_counter/isomer:tap_counter_metal_renderer_ios //contacts/isomer:contacts_ios
-                    //harness/ios_device:text_packing)
+                    //tap_counter/isomer:tap_counter_metal_renderer_ios //contacts/isomer:contacts_ios)
     fi
     (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?
      [ ${#bench_apps[@]} -eq 0 ] || bazel build -c opt --config=ci_device --keep_going \

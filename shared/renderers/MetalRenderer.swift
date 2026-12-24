@@ -44,11 +44,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var frameWidth: Double = 0
     private var frameHeight: Double = 0
 
-    // Only one batch can be live. A different primitive, clip, transform
-    // or render pass flushes it before any state changes.
+    // Pending SDF rect instances, flushed before any other draw or state
+    // change so paint order holds.
     private var pendingRects: [Float] = []
-    private var pendingGlyphs: [Float] = []
-    private var glyphPage: RasterTexture?
 
     // Transform stack: affine (a,b,c,d,e,f) rows composed over the base
     // NDC mapping.
@@ -68,9 +66,6 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let content: RasterKey
         let scale: Double
     }
-    private var glyphs: GlyphAtlas<ScaledRasterKey>?
-    // Only the device benchmark observes the fraction of runs packed.
-    package var onTextRun: ((_ packed: Bool) -> Void)?
     private var rasterCache: [ScaledRasterKey: CachedRaster] = [:]
     /// The surface's device the cache's textures are from.
     private var deviceGeneration = 0
@@ -83,8 +78,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
-    package init(services: HostBridge, surface: MetalRenderSurface, packText: Bool = false) {
-        if packText { glyphs = GlyphAtlas() }
+    package init(services: HostBridge, surface: MetalRenderSurface) {
         self.services = services
         self.surface = surface
     }
@@ -98,7 +92,6 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         if surface.deviceGeneration != deviceGeneration {
             deviceGeneration = surface.deviceGeneration
             rasterCache = [:]
-            if glyphs != nil { glyphs = GlyphAtlas() }
             #if canImport(SwiftMap)
             mapStates.removeAll()
             #endif
@@ -109,14 +102,12 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         clipStack = []
         imageClips.removeAll(keepingCapacity: true)
         pendingRects = []
-        glyphPage = nil
-        pendingGlyphs.removeAll(keepingCapacity: true)
         pass = surface.openPass(width: width, height: height)
         pass?.setTransform(currentMatrix())
     }
 
     public func endFrame() {
-        flushPending()
+        flushRects()
         pass = nil
         surface.endFrame()
     }
@@ -154,7 +145,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let scale = surface.displayScale
         let sigma = min(radius * scale, 96)
         guard let area = filterBounds(rect, padding: 3 * sigma / scale) else { return false }
-        flushPending()
+        flushRects()
         guard let layer = parent.beginLayer(width: Int((area.width * scale).rounded()),
                                             height: Int((area.height * scale).rounded())) else { return false }
         // Ancestor clips apply to the composited layer, not its source.
@@ -169,7 +160,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func endBlur() {
         guard let layer = pass, let previous = layers.popLast() else { return }
-        flushPending()
+        flushRects()
         pass = previous.parent
         clipStack = previous.clips
         imageClips = previous.imageClips
@@ -182,7 +173,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard let pass, transformStack.isEmpty, radius.isFinite, radius > 0,
               let area = filterBounds(rect, padding: 3 * radius) else { return false }
         let scale = surface.displayScale
-        flushPending()
+        flushRects()
         guard let image = pass.backdrop(
             x: Int(((area.minX - viewport.minX) * scale).rounded()),
             y: Int(((area.minY - viewport.minY) * scale).rounded()),
@@ -213,19 +204,19 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     public func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
-        flushPending()
+        flushRects()
         transformStack.append(transform.composing(DrawingTransform(a, b, c, d, e, f)))
         pass?.setTransform(currentMatrix())
     }
 
     public func popTransform() {
-        flushPending()
+        flushRects()
         if !transformStack.isEmpty { transformStack.removeLast() }
         pass?.setTransform(currentMatrix())
     }
 
     public func pushClip(_ rect: CGRect, cornerRadius: Double) {
-        flushPending()
+        flushRects()
         // Keep each rounded boundary at its original size. The scissor's
         // intersection with a scroll viewport must not move the corners.
         let bounds = transform.bounds(of: rect)
@@ -238,7 +229,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     public func popClip() {
-        flushPending()
+        flushRects()
         if imageClips.last?.depth == clipStack.count { imageClips.removeLast() }
         if !clipStack.isEmpty { clipStack.removeLast() }
         applyScissor()
@@ -267,7 +258,6 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     private func appendRect(_ rect: CGRect, cornerRadius: Double, border: Double, color: HostColor) {
-        if glyphPage != nil { flushPending() }
         // A sentinel radius (fully rounded) clamps to the half-size.
         let radius = min(cornerRadius, min(rect.width, rect.height) / 2)
         pendingRects += [
@@ -278,15 +268,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         ]
     }
 
-    private func flushPending() {
-        if let glyphPage {
-            pass?.drawTextured(vertices: pendingGlyphs, texture: glyphPage)
-            pendingGlyphs.removeAll(keepingCapacity: true)
-            self.glyphPage = nil
-        } else if !pendingRects.isEmpty {
-            pass?.drawRects(instances: pendingRects)
-            pendingRects.removeAll(keepingCapacity: true)
-        }
+    private func flushRects() {
+        guard !pendingRects.isEmpty, let pass else { return }
+        pass.drawRects(instances: pendingRects)
+        pendingRects = []
     }
 
     // MARK: - Rasterized content (host raster -> texture -> quad)
@@ -300,9 +285,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
+        flushRects()
         let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design, wrap: Double(rect.width), color: color, colors: colors)
-        if glyphs == nil { flushPending() }
-        guard let pass, let tile = rasterTile(key: key, atlas: glyphs, spec: {
+        guard let pass, let texture = rasterTexture(key: key, spec: {
             let face = family.map { ",\"family\":\"\(jsonEscapedGPU($0))\"" } ?? ""
             let style = design.map { ",\"design\":\"\(jsonEscapedGPU($0))\"" } ?? ""
             let spans = colors.isEmpty ? "" : ",\"colors\":[" + colors.map { run in
@@ -312,51 +297,24 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
             return "{\"kind\":\"text\"\(face)\(style)\(spans),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
                 + ",\"wrap\":\(rect.width),\"r\":\(color.red),\"g\":\(color.green),\"b\":\(color.blue),\"a\":\(color.opacity)}"
         }) else { return }
-        onTextRun?(tile.x != 0)
         // The raster is the text's natural size, which can differ from the
         // frame: narrower (a placeholder in a wide field — draw leading-
         // aligned, vertically centered) or taller (wrapped lines capped by
         // .lineLimit — top-align and clip to the frame, exactly like the
         // per-platform renderers' hard text clip). Never stretch.
         let scale = max(surface.displayScale, 0.001)
-        let textWidth = Double(tile.width) / scale
-        let textHeight = Double(tile.height) / scale
+        let textWidth = Double(texture.width) / scale
+        let textHeight = Double(texture.height) / scale
         let overflows = textHeight > rect.height + 0.5 || textWidth > rect.width + 0.5
         let offsetY = textHeight <= rect.height ? (rect.height - textHeight) / 2 : 0
         let origin = CGPoint(x: rect.minX, y: rect.minY + offsetY)
         let dest = CGRect(origin: transform.textOrigin(origin, scale: scale),
                           size: CGSize(width: textWidth, height: textHeight))
-        // At 3x the half-point overflow tolerance can include a whole
-        // pixel. Shorten the quad only when we would use a scissor.
-        let clip = overflows ? CGRect(origin: dest.origin, size: rect.size) : dest
-        if glyphs == nil {
-            // Keep the standalone draw and its scissor when packing is off.
-            if overflows { pushClip(clip, cornerRadius: 0) }
-            pass.drawTextured(vertices: imageVertices(dest), texture: tile.texture)
-            if overflows { popClip() }
-        } else if transformStack.isEmpty && imageClips.isEmpty {
-            // Skip a scissor change for each line or Apple's one-point
-            // trailing text margin. The surrounding viewport still clips.
-            beginGlyphs(tile.texture, count: 24)
-            tile.appendQuad(to: &pendingGlyphs, left: dest.minX, top: dest.minY,
-                            right: clip.maxX, bottom: clip.maxY, scale: scale)
-        } else {
-            if overflows { pushClip(clip, cornerRadius: 0) }
-            var vertices = imageVertices(dest)
-            tile.remap(&vertices)
-            beginGlyphs(tile.texture, count: vertices.count)
-            pendingGlyphs.append(contentsOf: vertices)
-            if overflows { popClip() }
-        }
-    }
-
-    private func beginGlyphs(_ page: RasterTexture, count: Int) {
-        // Consecutive fragments on one page share a texture and a draw.
-        // Leave oversized clipped polygons to the pass's buffer path.
-        if glyphPage !== page || pendingGlyphs.count + count > 4096 / MemoryLayout<Float>.stride {
-            flushPending()
-            glyphPage = page
-        }
+        // Move the clip with the raster. At a half-pixel origin the old
+        // frame can otherwise cut off the last column or row.
+        if overflows { pushClip(CGRect(origin: dest.origin, size: rect.size), cornerRadius: 0) }
+        pass.drawTextured(vertices: imageVertices(dest), texture: texture)
+        if overflows { popClip() }
     }
 
     public func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {
@@ -389,7 +347,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         _ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect,
         cornerRadius: Double, opacity: Double
     ) {
-        flushPending()
+        flushRects()
         guard let pass else { return }
         let key = RasterKey.image(source: source, isRemote: isRemote, template: nil)
         guard let texture = rasterTexture(key: key, spec: { imageSpec(source, isRemote: isRemote) }) else { return }
@@ -403,7 +361,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         _ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect,
         cornerRadius: Double, opacity: Double, tint: HostColor
     ) {
-        flushPending()
+        flushRects()
         guard let pass else { return }
         let key = RasterKey.image(source: source, isRemote: isRemote, template: tint)
         guard let texture = rasterTexture(
@@ -449,7 +407,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         hasher.combine(width)
         hasher.combine(height)
         let key = RasterKey.path(hasher.finalize())
-        flushPending()
+        flushRects()
         guard let pass else { return }
         func rasterizePath() -> RasterTexture? {
             // The points in device pixels, from the raster's corner.
@@ -493,7 +451,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     private func drawRaster(key: RasterKey, in rect: CGRect, spec: () -> String) {
-        flushPending()
+        flushRects()
         guard let pass, let texture = rasterTexture(key: key, spec: spec) else { return }
         pass.drawTextured(vertices: imageVertices(rect), texture: texture)
     }
@@ -505,16 +463,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// (the colour part of `key`). `spec`, the host's JSON, is made only
     /// when the raster isn't cached.
     private func rasterTexture(key: RasterKey, spec: () -> String, recolor: HostColor? = nil) -> RasterTexture? {
-        rasterTile(key: key, atlas: nil, spec: spec, recolor: recolor)?.texture
-    }
-
-    private func rasterTile(key: RasterKey, atlas: GlyphAtlas<ScaledRasterKey>?,
-                            spec: () -> String, recolor: HostColor? = nil) -> GlyphTile? {
-        // Check standalone textures first. Long lines that cannot fit
-        // in a page then need only one lookup on subsequent frames.
-        if let cached = cachedRaster(key) { return GlyphTile(texture: cached) }
-        let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
-        if let tile = atlas?.lookup(scaled, frame: frameNumber) { return tile }
+        if let cached = cachedRaster(key) {
+            return cached
+        }
         let payload = services.rasterize(spec())
         guard payload.count > 8 else { return nil }
         let width = Int(payload[0]) | Int(payload[1]) << 8 | Int(payload[2]) << 16 | Int(payload[3]) << 24
@@ -531,14 +482,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
                 rgba[i + 3] = UInt8(min(255, (alpha * 255).rounded()))
             }
         }
-        if width <= 384, height <= 128,
-           let tile = atlas?.insert(scaled, frame: frameNumber, width: width, height: height,
-                                    rgba: rgba, device: surface.pipelines.device) {
-            return tile
-        }
         guard let texture = surface.upload(width: width, height: height, rgba: rgba) else { return nil }
         keepRaster(texture, key: key)
-        return GlyphTile(texture: texture)
+        return texture
     }
 
     /// A cached raster's texture, marked as drawn this frame.
@@ -608,7 +554,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     public func syncHostViews(_ viewsJSON: String) { services.syncHostViews(viewsJSON) }
     public func beginHostViewSync() {
         // The tree is drawn: the host's own drawing goes over it.
-        flushPending()
+        flushRects()
         surface.finishDrawing()
         pass = nil
         services.beginHostViewSync()
@@ -675,7 +621,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         guard let texture = frame(token, Int((rect.width * scale).rounded()), Int((rect.height * scale).rounded())) else {
             return false
         }
-        flushPending()
+        flushRects()
         let quad: [Float] = [
             Float(rect.minX), Float(rect.minY), 0, 0,
             Float(rect.maxX), Float(rect.minY), 1, 0,
@@ -694,7 +640,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     #if canImport(SwiftMap)
     private func drawMap(id: String, cameraCSV: String, params: [String: String], rect: CGRect) {
         guard let pass, rect.width > 1, rect.height > 1 else { return }
-        flushPending()
+        flushRects()
 
         let state: MapHostState
         if let existing = mapStates[id] {
