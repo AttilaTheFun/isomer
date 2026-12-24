@@ -27,11 +27,12 @@ final class MockRenderer: TreeRenderer {
 
 /// A do-nothing services host: enough for build + serialize (no layout).
 final class StubHost: HostBridge {
+    var caretPositions: HostCaretPositions?
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         CGSize(width: fontSize * 0.6 * Double(text.count), height: fontSize * 1.3)
     }
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
-    func beginFrame(width: Double, height: Double) {}
+    func beginFrame(width: Double, height: Double) { drawing = true }
     var darkWindowBackground: HostColor?
     var onRect: ((CGRect, HostColor) -> Void)?
     var onPanelLeft: ((Double) -> Void)?
@@ -73,6 +74,12 @@ final class StubHost: HostBridge {
     func syncHostViews(_ viewsJSON: String) {}
     func endFrame() {}
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+    var drawing = false
+    func beginHostViewSync() { drawing = false }
+    var copied: String?
+    func platformCommand(_ key: String, _ value: String) {
+        if key == "copy" { copied = value }
+    }
     var onSelection: ((String, Int, Int) -> Void)?
     func setTextSelection(_ text: String, start: Int, end: Int) {
         onSelection?(text, start, end)

@@ -1,5 +1,6 @@
 // Native font metrics, text and image rasters for the Metal tree host.
 import Foundation
+import CoreText
 #if os(macOS)
 import AppKit
 private typealias HostFont = NSFont
@@ -21,7 +22,13 @@ private typealias CFRect = CoreFoundation.CGRect
 // MARK: - Host services (measurement and rasterization)
 
 final class GPUTreeServicesHost: HostBridge {
-    static let lineHeight: CGFloat = 1.3
+    private struct Face: Hashable {
+        var size: Double
+        var weight: Int
+        var family: String?
+        var design: String?
+    }
+    private var heights: [Face: Double] = [:]
 
     var displayScale: () -> Double = { 1 }
 
@@ -72,8 +79,45 @@ final class GPUTreeServicesHost: HostBridge {
             with: bounds, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
         // Use the height the text occupies in its texture. Estimating a
         // line count and applying a second line spacing adds empty space
-        // above and below long listings. Keep the single-line minimum.
-        return CGSize(width: ceil(rect.width), height: max(fontSize * Self.lineHeight, ceil(rect.height)))
+        // above and below long listings. Only an empty text needs a minimum.
+        return CGSize(width: ceil(rect.width), height: text.isEmpty ? fontSize * 1.3 : ceil(rect.height))
+    }
+
+    func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        let face = font(size: fontSize, weight: weight, family: family, design: design)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: face]))
+        return CTLineGetTypographicBounds(line, nil, nil, nil)
+    }
+
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        let key = Face(size: fontSize, weight: weight, family: family, design: design)
+        if let height = heights[key] { return height }
+        let face = font(size: fontSize, weight: weight, family: family, design: design)
+        // The distance between baselines need not equal the ink height
+        // or NSLayoutManager's integer default. Measure before rounding.
+        let bounds = CFSize(width: Double.greatestFiniteMagnitude, height: Double.greatestFiniteMagnitude)
+        func height(_ sample: NSString) -> Double {
+            sample.boundingRect(with: bounds, options: [.usesLineFragmentOrigin],
+                                attributes: [.font: face], context: nil).height
+        }
+        let advance = height("Ag\nAg") - height("Ag")
+        if heights.count >= 256 { heights.removeAll(keepingCapacity: true) }
+        let result = advance > 0 ? advance : fontSize * 1.3
+        heights[key] = result
+        return result
+    }
+
+    // Ask Core Text for insertion positions on the fully shaped line.
+    // Measuring “A” on its own misses the kerning it gets in “AV”.
+    var caretPositions: HostCaretPositions? {
+        { [weak self] text, size, weight, family, design in
+            guard let self else { return nil }
+            let face = self.font(size: size, weight: weight, family: family, design: design)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: face]))
+            return (Array(text.indices) + [text.endIndex]).map { index in
+                Double(CTLineGetOffsetForStringIndex(line, index.utf16Offset(in: text), nil))
+            }
+        }
     }
 
     // MARK: Images
@@ -245,6 +289,18 @@ final class GPUTreeServicesHost: HostBridge {
 
     func setTextSelection(_ text: String, start: Int, end: Int) {
         MainActor.assumeIsolated { treeView?.setSelection(text, start: start, end: end) }
+    }
+
+    func platformCommand(_ key: String, _ value: String) {
+        guard key == "copy" else { return }
+        MainActor.assumeIsolated {
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+            #else
+            UIPasteboard.general.string = value
+            #endif
+        }
     }
 
     func endTextInput() {

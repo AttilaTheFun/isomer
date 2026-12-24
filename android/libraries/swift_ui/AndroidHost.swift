@@ -69,10 +69,30 @@ struct AndroidHostBridge: HostBridge {
     /// `Font.custom`'s family: measured with the app's bundled typeface by
     /// that name (HostServices.bundledTypeface), the one Compose draws.
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, wrapWidth: Double?) -> CGSize {
+        measureText(text, fontSize: fontSize, weight: weight, family: family, design: nil, wrapWidth: wrapWidth)
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?,
+                     wrapWidth: Double?) -> CGSize {
         let metrics = host.measureText(
-            text: text, fontSize: fontSize, weight: Int32(weight), family: family ?? "",
+            text: text, fontSize: fontSize, weight: Int32(weight), family: family ?? "", design: design ?? "",
             wrapWidth: wrapWidth ?? -1)
         return CGSize(width: metrics.width, height: metrics.height)
+    }
+
+    var caretPositions: HostCaretPositions? {
+        { text, size, weight, family, design in
+            // Choose grapheme boundaries here, with the same Swift Unicode
+            // tables used for line breaking, then measure in context in Paint.
+            var offsets: [Int32] = [0]
+            var end: Int32 = 0
+            for character in text {
+                end += Int32(character.utf16.count)
+                offsets.append(end)
+            }
+            return androidHost?.caretPositions(text: text, fontSize: size, weight: Int32(weight),
+                                               family: family ?? "", design: design ?? "", offsets: offsets)
+        }
     }
 
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {

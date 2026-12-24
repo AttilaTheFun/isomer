@@ -44,10 +44,14 @@ object NativeBridge {
 
     /** The Swift-facing host: measurement, chrome, and services. */
     internal val host = object : AndroidHost {
-        override fun measureText(text: String, fontSize: Double, weight: Int, family: String, wrapWidth: Double): TextMetrics {
-            val wh = HostServices.measureText(text, fontSize, weight, wrapWidth, family)
+        override fun measureText(text: String, fontSize: Double, weight: Int, family: String, design: String, wrapWidth: Double): TextMetrics {
+            val wh = HostServices.measureText(text, fontSize, weight, wrapWidth, family, design)
             return TextMetrics(wh[0], wh[1])
         }
+
+        override fun caretPositions(text: String, fontSize: Double, weight: Int, family: String,
+                                    design: String, offsets: List<Int>): List<Double> =
+            HostServices.caretPositions(text, fontSize, weight, family, design, offsets)
 
         override fun imageInfo(source: String, isRemote: Boolean): ImageInfoValue {
             if (surface == null) {
