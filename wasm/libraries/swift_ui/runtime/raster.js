@@ -104,8 +104,8 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
 
   /// Render `draw` into an offscreen canvas at the display scale and pack
   /// the result as [w u32 LE][h u32 LE][RGBA8...].
-  function packCanvas(cssWidth, cssHeight, draw) {
-    const width = Math.max(1, Math.round(cssWidth * scale));
+  function packCanvas(cssWidth, cssHeight, draw, roundWidth = Math.round) {
+    const width = Math.max(1, roundWidth(cssWidth * scale));
     const height = Math.max(1, Math.round(cssHeight * scale));
     const surface = new OffscreenCanvas(width, height);
     const ctx = surface.getContext("2d");
@@ -251,7 +251,7 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
           layout.lines.forEach((line, index) => {
             ctx.fillText(line, 0, (index + 0.5) * spec.size * LINE_HEIGHT);
           });
-        });
+        }, Math.ceil); // Keep the last partial pixel of a shaped run.
       }
       if (spec.kind === "gradient") {
         const radius = Math.min(spec.radius ?? 0, spec.w / 2, spec.h / 2);

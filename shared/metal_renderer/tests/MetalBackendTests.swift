@@ -5,6 +5,18 @@ import Metal
 import XCTest
 
 final class MetalBackendTests: XCTestCase {
+    func testTextOriginsUseDevicePixelsAfterTranslation() {
+        let origin = CGPoint(x: 4.24, y: 7.27)
+        XCTAssertEqual(DrawingTransform.identity.textOrigin(origin, scale: 2), CGPoint(x: 4, y: 7.5))
+        // Rounding the far edge of the original frame would lose the last pixel.
+        let snapped = DrawingTransform.identity.textOrigin(CGPoint(x: 0.5, y: 0.5), scale: 1)
+        let clip = CGRect(origin: snapped, size: CGSize(width: 10.2, height: 5.2))
+        XCTAssertEqual(DrawingTransform.pixelBounds(clip, scale: 1), CGRect(x: 1, y: 1, width: 11, height: 6))
+        let translated = DrawingTransform(1, 0, 0, 1, 0.25, -0.25)
+        XCTAssertEqual(translated.textOrigin(origin, scale: 2), CGPoint(x: 4.25, y: 7.25))
+        XCTAssertEqual(DrawingTransform(0, 1, -1, 0, 0, 0).textOrigin(origin, scale: 2), origin)
+    }
+
     @MainActor
     func testDrawingRestoresZeroLayerScaleInWindow() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device") }
