@@ -1,4 +1,4 @@
-load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_ui_test", "ios_unit_test")
 load("@build_bazel_rules_apple//apple:macos.bzl", "macos_command_line_application")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_xctestrun_runner.bzl", "ios_xctestrun_runner")
 load("@rules_swift//swift:swift.bzl", "swift_library")
@@ -300,4 +300,37 @@ ios_unit_test(
     tags = ["manual"],
     test_host = "//isomer/apple/storybook_ios_application:storybook_test_host",
     deps = [":storybook_hosted_tests"],
+)
+
+# Paired GPU and SwiftUI pictures and interaction checks on the same iPad.
+# See StorybookReplay.swift for the simulator settings and invocation.
+ios_xctestrun_runner(
+    name = "ipad_replay_runner",
+    attachment_lifetime = "keepAlways",
+    clean_up_simulator_action = "//isomer/headless/storybook_headless_application/simulator:keep_simulator",
+    create_simulator_action = "//isomer/headless/storybook_headless_application/simulator:job_simulator",
+    create_xcresult_bundle = True,
+    device_type = "iPad Pro 13-inch (M5)",
+    tags = ["manual"],
+)
+
+swift_library(
+    name = "storybook_replay_tests",
+    testonly = True,
+    srcs = [
+        "StorybookReplay.swift",
+        "//isomer/storybook:snippets",
+    ],
+    module_name = "StorybookReplayTests",
+    tags = ["manual"],
+)
+
+ios_ui_test(
+    name = "storybook_ipad_replay",
+    env_inherit = ["ISOMER_REPLAY_STORIES", "ISOMER_REPLAY_APPEARANCE"],
+    minimum_os_version = "17.0",
+    runner = ":ipad_replay_runner",
+    tags = ["manual"],
+    test_host = "//isomer/apple/storybook_ios_application:storybook_ios_sim_application",
+    deps = [":storybook_replay_tests"],
 )
