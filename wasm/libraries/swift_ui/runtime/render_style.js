@@ -126,6 +126,16 @@ export function layerTransform(n) {
   return out;
 }
 
+// The one view in `n`, where it is an opaque filled box as large as `n` and
+// drawn where it lies: what `n` casts a shadow of is then that box. (Known
+// difference: SwiftUI also shades what sticks out of a card that doesn't
+// clip, a badge moved past its edge; a box's shadow is the box's alone.)
+function filledChild(n) {
+  const c = n.ch && n.ch.length === 1 && !n.padding && n.width == null && n.height == null ? n.ch[0] : null;
+  if (!c || c.k !== "box" || !c.bg || c.bg[3] !== 1 || c.opacity != null || layerTransform(c)) return null;
+  return c;
+}
+
 export function baseStyle(n, ctx) {
   const s = { boxSizing: "border-box" };
   if (n.padding) {
@@ -147,11 +157,17 @@ export function baseStyle(n, ctx) {
   if (n.radius) { s.borderRadius = n.radius; s.overflow = "hidden"; }
   if (n.opacity != null) s.opacity = n.opacity;
   if (n.shadow) {
-    // On a view with a fill, its box's shadow; on what is drawn alone (a
-    // symbol, words) the shape's, as SwiftUI shades what is drawn (a box
-    // around a symbol's glyph cast a square). drop-shadow's third length
-    // is the deviation, half box-shadow's blur.
-    if (n.bg || gradient) s.boxShadow = `${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius * 2}px ${rgba(n.shadow.color)}`;
+    // On a view with a fill, or round one alone (a card: its `.shadow` is a
+    // box of its own round the `.background`'s), the box's shadow; on what
+    // is drawn alone (a symbol, words) the shape's, as SwiftUI shades what
+    // is drawn (a box around a symbol's glyph cast a square). drop-shadow's
+    // third length is the deviation, half box-shadow's blur. A filter only
+    // where it has to be: a page whose cards had one, with scrolling and
+    // blurs inside, had a stray dark rectangle at its top left in the
+    // iPhone's Safari (iOS 18).
+    const card = n.bg || gradient ? null : filledChild(n);
+    if (card && s.borderRadius == null && card.radius) s.borderRadius = card.radius;
+    if (n.bg || gradient || card) s.boxShadow = `${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius * 2}px ${rgba(n.shadow.color)}`;
     else s.filter = `drop-shadow(${n.shadow.x}px ${n.shadow.y}px ${n.shadow.radius}px ${rgba(n.shadow.color)})`;
   }
   // A `Material` / `.glassEffect` fill: its tint over a blur of what lies

@@ -318,6 +318,38 @@ const at = (x, text, width = 100, opacity = "") => [`translate(${x}px, 0px)`, `$
   delete window.matchMedia;
 }
 
+{
+  // A card's shadow is its box's, not a filter over all that is in it (which
+  // the iPhone's Safari drew a stray rectangle for); words' is their shape's.
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent() {} });
+  const float = (field, value) => [...varint(field * 8 + 5), ...new Uint8Array(new Float32Array([value]).buffer)];
+  const rgba = (...parts) => parts.flatMap((part, i) => float(i + 1, part));
+  const SHADOW = 29, RADIUS = 35, FILL = 37, words = [...number(1, TEXT), ...string(2, "words")];
+  const card = (alpha, ...more) => [...number(1, BOX), ...bytes(FILL, rgba(1, 1, 1, alpha)), ...more.flat(), ...bytes(45, words)];
+  const shaded = (view) => [
+    ...number(1, BOX), ...bytes(SHADOW, [...bytes(1, rgba(0, 0, 0, 0.25)), ...float(2, 24), ...float(3, 0), ...float(4, 12)]), ...bytes(45, view),
+  ];
+  let tree = null;
+  const shadows = async (...ops) => {
+    tree = applyPatch(tree, Uint8Array.from(ops.flat()), renderer.layers);
+    renderer.render(tree);
+    await committed();
+    const found = [];
+    (function walk(node) {
+      if (node.style && (node.style.boxShadow || node.style.filter)) found.push([node.style.boxShadow || "", node.style.filter || "", node.style.borderRadius || ""]);
+      node.childNodes.forEach(walk);
+    })(container);
+    return found;
+  };
+  const box = "0px 12px 48px rgba(0,0,0,0.25)", shape = "drop-shadow(0px 12px 24px rgba(0,0,0,0.25))";
+  check("a filled card's shadow", await shadows(whole("n", shaded(card(1, double(RADIUS, 28))))), [[box, "", "28px"]]);
+  check("the card made see-through", await shadows(whole("n.0", card(0.5))), [["", shape, ""]]);
+  check("and filled again", await shadows(whole("n.0", card(1))), [[box, "", ""]]);
+  check("a moved card's", await shadows(whole("n.0", card(1, double(46, 5)))), [["", shape, ""]]);
+  check("words'", await shadows(whole("n.0", words)), [["", shape, ""]]);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 // The DOM core's message ports would keep Node running.
 process.exit(failures ? 1 : 0);
