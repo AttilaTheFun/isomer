@@ -29,6 +29,7 @@ android_library(
         "@isomer_maven//:androidx_fragment_fragment",
         "@isomer_maven//:androidx_lifecycle_lifecycle_common",
         "@isomer_maven//:androidx_profileinstaller_profileinstaller",
+        "@isomer_maven//:androidx_webkit_webkit",
         "@isomer_maven//:com_google_guava_listenablefuture",
         "@isomer_maven//:org_jetbrains_kotlinx_kotlinx_coroutines_android",
         "@isomer_maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core",

@@ -69,6 +69,7 @@ android_library(
         "@maven//:androidx_fragment_fragment",
         "@maven//:androidx_lifecycle_lifecycle_common",
         "@maven//:androidx_profileinstaller_profileinstaller",
+        "@maven//:androidx_webkit_webkit",
         "@maven//:com_google_guava_listenablefuture",
         "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_android",
         "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core",
