@@ -30,9 +30,9 @@ public struct WebView: PlatformViewRepresentable {
     /// Keep nothing this view's page stores (cookies, local storage) on disk.
     /// On Apple a non-persistent WKWebView data store; on Android a WebView
     /// profile of its own, or, where the device's WebView has none, the app's
-    /// one store emptied before and after (EphemeralWebStorage.kt); forwarded
-    /// to the host elsewhere (the web's `<iframe>` keeps nothing of its own
-    /// already).
+    /// one store emptied before and after (EphemeralWebStorage.kt). Not
+    /// followed yet on the web, Linux and Windows: a page there keeps what it
+    /// stores, as in any other web view (docs/web_view.md).
     let ephemeral: Bool
 
     public init(url: URL?, ephemeral: Bool = false) {
