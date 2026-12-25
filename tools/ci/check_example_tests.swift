@@ -1,0 +1,93 @@
+// Every test of the examples runs in CI, or tools/ci/example_tests_elsewhere.txt
+// says where it runs instead. The examples' tests are named one by one in
+// tools/ci/container_build.sh, as each platform takes flags of its own, so a
+// new test that nobody named would be skipped and nothing would say so.
+//
+//   swift tools/ci/check_example_tests.swift <what bazel test was given>…
+//   swift tools/ci/check_example_tests.swift --at mac   # the labels run there
+
+import Foundation
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("check_example_tests: \(message)\n".utf8))
+    exit(1)
+}
+
+let root = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+let listName = "tools/ci/example_tests_elsewhere.txt"
+let places = ["mac", "release", "hand", "nowhere"]
+
+/// The list: each label with its place.
+func elsewhere() -> [String: String] {
+    guard let text = try? String(contentsOf: root.appendingPathComponent(listName), encoding: .utf8) else {
+        fail("no \(listName)")
+    }
+    var found: [String: String] = [:]
+    for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+        let words = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+        guard words.count == 3, places.contains(String(words[0])), words[1].hasPrefix("//") else {
+            fail("\(listName): not \"<\(places.joined(separator: "|"))> <label> <why>\": \(line)")
+        }
+        guard found.updateValue(String(words[0]), forKey: String(words[1])) == nil else {
+            fail("\(listName): \(words[1]) is there twice")
+        }
+    }
+    return found
+}
+
+/// The labels a query in the examples' module finds.
+func query(_ expression: String) -> Set<String> {
+    let bazel = Process()
+    bazel.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    bazel.arguments = ["bazel", "query", "--noshow_progress", expression]
+    bazel.currentDirectoryURL = root.appendingPathComponent("examples")
+    // A file, not a pipe: a Bazel server started here would hold the pipe
+    // open for as long as it lives, and its end would never come.
+    let output = FileManager.default.temporaryDirectory.appendingPathComponent("example_tests.\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: output) }
+    guard FileManager.default.createFile(atPath: output.path, contents: nil),
+          let file = try? FileHandle(forWritingTo: output) else { fail("no file at \(output.path)") }
+    bazel.standardOutput = file
+    do { try bazel.run() } catch { fail("bazel didn't start: \(error)") }
+    bazel.waitUntilExit()
+    guard bazel.terminationStatus == 0 else { fail("bazel query failed: \(expression)") }
+    guard let text = try? String(contentsOf: output, encoding: .utf8) else { fail("nothing read from \(output.path)") }
+    return Set(text.split(separator: "\n").map(String.init))
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let list = elsewhere()
+
+if arguments.first == "--at" {
+    guard arguments.count == 2, places.contains(arguments[1]) else { fail("--at takes one of \(places)") }
+    print(list.filter { $0.value == arguments[1] }.keys.sorted().joined(separator: "\n"))
+    exit(0)
+}
+
+// Flags and excluded targets (-//…) aside. A pattern takes no manual test,
+// as in `bazel test`; a label takes the test it names.
+let given = arguments.filter { $0.hasPrefix("//") }
+let patterns = given.filter { $0.hasSuffix("/...") || $0.hasSuffix(":all") }
+let labels = given.filter { !patterns.contains($0) }
+guard !given.isEmpty else { fail("no tests given") }
+
+let all = query("tests(//...)")
+var run = Set<String>()
+if !labels.isEmpty { run.formUnion(query("tests(set(\(labels.joined(separator: " "))))")) }
+if !patterns.isEmpty {
+    let tests = "tests(set(\(patterns.joined(separator: " "))))"
+    run.formUnion(query("\(tests) except attr(tags, manual, \(tests))"))
+}
+
+let listed = Set(list.keys)
+var problems: [String] = []
+func report(_ tests: Set<String>, _ what: String) {
+    if !tests.isEmpty { problems.append(([what] + tests.sorted()).joined(separator: "\n  ")) }
+}
+report(all.subtracting(run).subtracting(listed),
+       "no job runs these; run them in tools/ci/container_build.sh, or say in \(listName) where they run and why:")
+report(run.intersection(listed), "these run on a pull request; take them out of \(listName):")
+report(listed.subtracting(all), "\(listName) names these, which are no longer tests:")
+guard problems.isEmpty else { fail(problems.joined(separator: "\n")) }
+print("check_example_tests: \(all.count) tests: \(run.count) run here, \(listed.count) elsewhere (\(listName))")

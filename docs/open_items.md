@@ -49,7 +49,8 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   (#347, which brought the threads SDK back) shipped with it failing. 0.68
   sends those jobs to the host's queue, as a single-threaded reactor's go
   (swift_ffi's executor factory); the test is now wasmkit_networking_test,
-  run on every pull request, and wasm_engine_tests runs at verification. A
+  run on every pull request, and wasm_engine_tests runs on the release job's
+  Mac (tools/ci/container_build.sh mac; until 0.79 no job ran it). A
   pool of guest threads for Swift's tasks is a later step.
 - **Known issue in Swift 6.4, fixed in Swift's main branch: "pattern that
   the region-based isolation checker does not understand how to check".**

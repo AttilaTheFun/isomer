@@ -34,6 +34,8 @@
 #                                     # (the owner, 2026-11-08: headless tests
 #                                     # before a merge, builds after one)
 #   tools/ci/container_build.sh headful  # the tests that draw (web, linux)
+#   tools/ci/container_build.sh mac   # on a Mac: the tests that need macOS,
+#                                     # isomer's own and the examples'
 #   tools/ci/container_build.sh package <dir> <bazel build args>…
 #                                     # the build, then the targets' packages
 #                                     # (.ipa, a Mac app's .zip, the .apk, the
@@ -101,6 +103,21 @@ if [ "$(uname -s)" != Darwin ]; then
         { echo "container_build.sh: Windows on Linux takes Microsoft's sysroot: name it in ISOMER_WINDOWS_SDKS (tools/ci/ci_bazel.sh), or ISOMER_WINDOWS_ON_LINUX=1 where the builder's downloader serves it (a Nimbus runner)" >&2; exit 2; }
 fi
 has() { [[ $platforms == *" $1 "* ]]; }
+
+# The tests that need macOS, which the container leaves out: isomer's own by
+# what they say they run on (target_compatible_with), the examples' as listed.
+if [ "$*" = mac ]; then
+    [ "$(uname -s)" = Darwin ] || { echo "container_build.sh: mac runs on a Mac" >&2; exit 2; }
+    status=0
+    cd "$ROOT"
+    tests="$(bazel query 'attr(target_compatible_with, "os:macos", tests(//...))')" || exit
+    [ -n "$tests" ] || { echo "container_build.sh: no Mac tests found in isomer's module" >&2; exit 1; }
+    bazel test --test_output=errors $tests || status=1
+    tests="$(swift "$ROOT/tools/ci/check_example_tests.swift" --at mac)" || exit
+    cd "$ROOT/examples"
+    bazel test --test_output=errors $tests || status=1
+    exit $status
+fi
 echo "container_build.sh: the platforms here:$platforms"
 
 # An app in each of its modes (docs/modes.md), each by its own name in this
@@ -344,7 +361,12 @@ if [ "$mode" != headful ]; then
 fi
 results+=($built $picked)
 # all: the tests built, not run (main: builds alone, to fill the cache).
-run_tests() { if [ "$mode" = all ]; then bazel build "$@"; else bazel test "$@"; fi; }
+# What the examples run is kept, for the check that no test is forgotten.
+example_tests=()
+run_tests() {
+    [ "$PWD" != "$root/examples" ] || example_tests+=("$@")
+    if [ "$mode" = all ]; then bazel build "$@"; else bazel test "$@"; fi
+}
 # What the tests on Linux need beyond the image: Xvfb, the Mesa drivers,
 # and the libraries Chrome for Testing loads.
 root_do() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
@@ -506,7 +528,8 @@ if has android; then
         //isomer/tests/implicit_frameworks:undeclared_microphone_test \
         //isomer/tests/implicit_frameworks:frameworks_unused_test \
         //isomer/tests/implicit_frameworks:coordinates_need_no_permission_test \
-        //isomer/tests/implicit_frameworks:places_permissions_test
+        //isomer/tests/implicit_frameworks:places_permissions_test \
+        //swift_ffi/kotlin:app_build_test //swift_ffi/shared:long_name_analysis_test
     results+=($?)
     # An Android app whose libraries use CLLocationManager without declaring
     # location: the build must stop before linking, naming the attribute.
@@ -530,21 +553,6 @@ if has android; then
         results+=(1)
     fi
 fi
-if has apple && [ "$(uname -s)" = Darwin ]; then
-    # Mixed mode on the Mac (docs/side_modules.md): the Storybook as a side
-    # module over its runtime module, native code beside WasmKit, and
-    # interpreted throughout (ISO_MIXED_NATIVE=0), each rendering what its
-    # reactor renders, byte for byte. Nothing drawn. On a Mac alone: on Linux
-    # (a Nimbus runner) the analysis of them finds a cycle through the wasm
-    # build of the side module, so the apple job runs them in its macOS VM.
-    run_tests --test_output=errors //isomer/tests/side_modules:mixed_render_test //isomer/tests/side_modules:mixed_interpreted_render_test
-    results+=($?)
-    # The engine seam on a Mac: every WasmRuntime (WasmKit, JSC, WasmEdge)
-    # runs the tap counter frame for frame, and the full app the same where
-    # it can. A Mac test alone, which ran in no job until 0.68.
-    run_tests --test_output=errors //isomer/tests/wasm_engines:wasm_engine_tests
-    results+=($?)
-fi
 if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook
     # in Chrome, the headful apps) in headful mode, container-verify, at
@@ -566,10 +574,15 @@ if has web; then
     # CoreLocation and its provider for the web, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
     results+=($?)
+    # And, by their name, the check every web site has of its own imports.
+    site_tests="$(bazel query --noshow_progress "filter(_site_imports_test\$, tests(//...))")" && [ -n "$site_tests" ]
+    results+=($?)
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
         //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_guest_access:wasm_guest_access_test \
-        //isomer/tests/wasm_engines:wasmkit_modules_test \
+        //isomer/tests/wasm_engines:wasmkit_modules_test //isomer/tests/wasm_engines:wasmkit_guest_temp_dir_test \
+        //isomer/tests/side_modules:side_module_render_test //isomer/tests/side_modules:side_module_render_node_test \
+        $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
         //isomer/tests/wasm_reverse_cxx:all
     results+=($?)
@@ -621,32 +634,20 @@ if has linux; then
     bazel build --nobuild --features=swift.emit_symbol_graph \
         --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
     results+=($?)
-    # And the checks built for wasm, each a WASI command run in headless
-    # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,
-    # the Metal translator, and a program built out of band against a
-    # wasm_sdk_bundle (the Playground SDK, the Swift SDK Foundation in it).
-    run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/host_view_kinds:host_view_kinds_test \
-        //tests/feature_import:feature_import_test //tests/hub:hub_test //tests/portable_macros:portable_macros_test //swift_ui_macros:tests \
-        //tests/android_timed_wake:timed_wake_test //tests/android_wake:wake_coalescer_test \
-        //tests/android_gestures:guest_gesture_test \
-        //foundation/tests:foundation_test //foundation/tests:internationalization_test \
-        //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
-        //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
-        //swift_ffi/swift_ffi_plugin_library_tests \
-        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //metal/quartz_core/tests:quartz_core_test \
-        //metal/metal/tests:library_test //metal/metal/tests:capabilities_test //metal/cpp/tests:library_data_test \
-        //swift_ffi/swift_ffi/tests:bridgeable_tests \
-        //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
-        //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi/tests:closure_tests //swift_ffi/swift_ffi/tests:data_tests \
-        //swift_ffi/swift_ffi_generator_library_tests \
-        //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
-        //frameworks/core_location/tests:core_location_test //frameworks/map_kit/tests:camera_test \
-        //shared/isomer_location_host/tests:location_host_test \
-        //shared/isomer_network_host/urlsession/tests:stream_host_test \
-        //tests/web_files:file_system_test //tests/web_files:blocks_test //tests/web_renderer:layers_test //tests/web_renderer:map_surface_test \
-        //tests/web_renderer:guest_links_test //tests/web_renderer:guest_host_test
+    # And every test of the isomer module, by pattern, so that a new one runs
+    # with nothing to add here. Bazel leaves out the manual ones and those of
+    # another system (target_compatible_with; the Mac runs its own: mode
+    # mac). Those built for wasm are WASI commands run in headless Chrome
+    # (//tools/wasm/wasi_run_browser).
+    run_tests --test_output=errors --build_tests_only //...
     results+=($?)
     cd "$root/examples"
+fi
+# The examples have no such pattern, as each platform takes flags of its own:
+# a test that neither ran above nor is listed as run elsewhere fails here.
+if has web && has linux && has android; then
+    swift "$root/tools/ci/check_example_tests.swift" "${example_tests[@]}"
+    results+=($?)
 fi
 echo "container_build.sh: the tests took $((SECONDS - start)) s"
 

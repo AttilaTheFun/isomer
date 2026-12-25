@@ -165,6 +165,34 @@ const TITLE_SCRIPT = `<script>(() => {
   });
 })()</script>`;
 
+// Renderers share a page, one inside another's view when the page's app shows
+// a guest's. Each marks its container, so that what is looked up by an
+// attribute is taken from the renderer that drew it.
+
+/** The mark ({ guest }) of the renderer that drew `node`, or null. */
+function rendererOf(node) {
+  for (let at = node; at; at = at.parentNode) if (at.__isoRenderer) return at.__isoRenderer;
+  return null;
+}
+
+/** The button a shortcut presses. In a guest that has the focus, its own
+ *  first; then the page's; then any guest's. So a guest answers a shortcut of
+ *  the page's only while someone is typing or tapping in it. The last one
+ *  marked wins, as the one on top. */
+export function shortcutButton(marked, target) {
+  const found = [];
+  for (const view of marked) {
+    const renderer = rendererOf(view);
+    const button = view.matches("[data-tap]") ? view
+      : [...view.querySelectorAll("[data-tap]")].find((inner) => rendererOf(inner) === renderer);
+    if (button) found.unshift({ button, renderer });
+  }
+  const focused = rendererOf(target);
+  const best = (focused?.guest && found.find(({ renderer }) => renderer === focused))
+    || found.find(({ renderer }) => !renderer?.guest) || found[0];
+  return best ? best.button : null;
+}
+
 // `guest`: the tree is not the page's own app's but a wasm bundle's the page
 // runs, or an app's on a server, which may be anyone's: the HTML it shows in
 // a web view runs in an origin of its own, not this page's, whose storage and
@@ -172,6 +200,14 @@ const TITLE_SCRIPT = `<script>(() => {
 export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, value) => { sendEvent(id, value); return false; }, assetBase = "assets/", mapSurface = null, metalViews = null, documentScroll = false, readFile = null, guest = false }) {
   const h = R.createElement;
   const root = RD.createRoot(container);
+  const self = container.__isoRenderer = { guest };
+  // The first element this renderer drew that matches: not one of a guest's
+  // shown inside it.
+  const findOwn = (selector) => {
+    const first = container.querySelector(selector);
+    if (!first || rendererOf(first) === self) return first;
+    return [...container.querySelectorAll(selector)].find((el) => rendererOf(el) === self) || null;
+  };
 
   // `.keyboardShortcut`: a key press finds the view marked with it on the
   // page now and presses the button in it (⌘ is Ctrl off the Mac).
@@ -188,9 +224,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (e.shiftKey) parts.push("shift");
       parts.push(names[e.key] || (e.key || "").toLowerCase());
       const marked = document.querySelectorAll(`[data-shortcut="${CSS.escape(parts.join("+"))}"]`);
-      const view = marked[marked.length - 1];
-      if (!view) return;
-      const button = view.matches("[data-tap]") ? view : view.querySelector("[data-tap]");
+      const button = shortcutButton(marked, e.target);
       if (!button) return;
       e.preventDefault();
       button.click();
@@ -2687,7 +2721,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // a bottom `.safeAreaInset` bar stuck over it.
   function documentVisibleBottom() {
     let bottom = window.innerHeight;
-    for (const bar of document.querySelectorAll('[data-iso-inset-bar="bottom"]')) {
+    for (const bar of container.querySelectorAll('[data-iso-inset-bar="bottom"]')) {
+      if (rendererOf(bar) !== self) continue;
       const r = bar.getBoundingClientRect();
       if (r.height > 0) bottom = Math.min(bottom, r.top);
     }
@@ -3696,7 +3731,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     R.useLayoutEffect(() => {
       if (!n.key || (n.params || {}).placeholder) return;
       const escaped = window.CSS && CSS.escape ? CSS.escape(n.key) : n.key.replace(/"/g, '\\"');
-      const el = document.querySelector(`[data-iso-key="${escaped}"]`);
+      const el = findOwn(`[data-iso-key="${escaped}"]`);
       if (el) rowHeights.set(n.key, el.getBoundingClientRect().height);
     });
     if ((n.params || {}).placeholder) {
