@@ -305,6 +305,10 @@ _app_assets = rule(
     doc = "An app's assets/ directory: its assets at the root, its fonts in fonts/, its bundle resources in bundle/, a web app's site in site/.",
 )
 
+# IsomerThirdPartyNotices.txt, in the assets/ of every app that has one of
+# the libraries below (docs/third_party_notices.md).
+_NOTICES = Label("//notices")
+
 def isomer_android_webview_app(
         name,
         site,
@@ -403,7 +407,10 @@ def isomer_android_webview_app(
         manifest = ":%s_manifest" % name,
         plugins = [Label("//swift_ui:compose_compiler_plugin")],
         tags = tags,
-        deps = [androidx],
+        deps = [
+            androidx,
+            _NOTICES,
+        ],
         **kt_kwargs
     )
     android_binary(
@@ -913,6 +920,7 @@ def _android_library(name, swift_library, extra_kotlin_srcs = [], extra_deps = [
             ":%s_bindings" % name,
             # Isomer's AndroidX, or the app's own (//android/maven).
             androidx,
+            _NOTICES,
         ] + _without(extra_deps, [androidx]),
     )
 
@@ -1087,6 +1095,7 @@ def isomer_wasm_android_library(name, swift_library, visibility = None):
             ":%s_wasm_bindings" % name,
             # Isomer's AndroidX, or the app's own (//android/maven).
             Label("@isomer//android/maven:androidx"),
+            _NOTICES,
         ],
     )
 
@@ -1779,7 +1788,9 @@ def isomer_android_aar(
     )
     _app_assets(
         name = name + "_assets",
-        assets = asset_list,
+        # An AAR's assets/ is this directory alone, not what its libraries
+        # bring: Isomer's notices are put in it here.
+        assets = asset_list + [Label("@isomer//shared/notices:IsomerThirdPartyNotices.txt")],
         fonts = fonts,
         resources = resources + [":%s_swift_resources" % name],
         tags = ["manual"],

@@ -16,7 +16,7 @@ func fail(_ message: String) -> Never {
 let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let listName = "tools/ci/example_tests_elsewhere.txt"
-let places = ["mac", "release", "hand", "nowhere"]
+let places = ["apple", "mac", "release", "hand", "nowhere"]
 
 /// The list: each label with its place.
 func elsewhere() -> [String: String] {

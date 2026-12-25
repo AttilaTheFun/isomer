@@ -15,6 +15,8 @@ swift_library(
         "PickerRequests.swift",
         "TreeHostViews.swift",
     ],
+    # What every app carries (docs/third_party_notices.md): in its bundle's resources.
+    data = ["//shared/notices:IsomerThirdPartyNotices.txt"],
     module_name = "IsomerTree",
     visibility = ["//visibility:public"],
     deps = [

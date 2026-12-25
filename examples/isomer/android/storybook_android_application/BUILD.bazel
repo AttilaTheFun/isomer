@@ -44,7 +44,10 @@ flat_assets(
 # //isomer/android/example_full_wasm_android_application.
 isomer_android_app(
     name = "storybook_android_application",
-    assets = ":flat_assets",
+    assets = [
+        ":flat_assets",
+        "//isomer/storybook:notices",
+    ],
     default_renderer = "jetpackCompose",
     # Font.custom's fonts (the text.custom story), in assets/fonts/.
     fonts = ["//isomer/storybook:fonts"],

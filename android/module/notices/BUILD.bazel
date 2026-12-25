@@ -1,0 +1,21 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_android//rules:rules.bzl", "android_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# Isomer's third-party notices (docs/third_party_notices.md) as an Android
+# library's asset. One target, which every library and app the macros make
+# depends on: an app with several of them has the file once.
+copy_file(
+    name = "copy",
+    src = "@isomer//shared/notices:IsomerThirdPartyNotices.txt",
+    out = "assets/IsomerThirdPartyNotices.txt",
+)
+
+android_library(
+    name = "notices",
+    assets = [":copy"],
+    assets_dir = "assets",
+    custom_package = "dev.isomer.notices",
+    manifest = "AndroidManifest.xml",
+)
