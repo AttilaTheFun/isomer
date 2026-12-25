@@ -804,7 +804,7 @@ acceptable.
     by digest) on GitHub's arm64 Ubuntu: the web in headless Chrome (Chrome
     for Testing for linux-arm64, MODULE.bazel;
     //tools/testing/browser_check), Linux under Xvfb with Mesa's llvmpipe
-    (the host's ISO_SHOT frame dumps; built, run by hand), the GL backend's
+    (the host's ISO_SHOT frame dumps), the GL backend's
     checks on Mesa's EGL, and the core's tests (`//isomer/tests/platforms:all` in
     the examples);
   - Android, built in Swift's image on GitHub's x86_64 Ubuntu (Google's SDK

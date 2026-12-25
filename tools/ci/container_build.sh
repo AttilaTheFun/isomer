@@ -55,12 +55,10 @@
 #                    the default: the GitHub Ubuntu runner; arm64-v8a: Waydroid
 #                    on a Nimbus Android runner)
 #
-# With no arguments (verify's run) the tests run after the build: the core's
-# (the mock renderer's and the snapshots', isomer's own module) and the
-# web's Storybook in headless Chrome (//isomer/tests/platforms in the examples),
-# their output in the log. Linux's Storybook test (under Xvfb) and the GL
-# backend's check (on Mesa's EGL) are built, not run, for now (2026-11-05:
-# CI runs the tier-1 platforms). The apps tested on GitHub's other machines
+# With no arguments (verify's run) the tests run after the build, as in pr:
+# isomer's own, the examples' headless ones, Linux's Storybook under Xvfb and
+# the GL backend's checks on Mesa's EGL, their output in the log (the web's
+# Storybook in Chrome is headful's). The apps tested on GitHub's other machines
 # are put in .ci/platforms: the iPhone's and the Mac's (apple, for the
 # `xcode-27` Macs), Android's for x86_64 (android, for the Ubuntu runner's
 # emulator) and Windows' (windows). Any build or test failing fails the run.
@@ -109,13 +107,17 @@ has() { [[ $platforms == *" $1 "* ]]; }
 if [ "$*" = mac ]; then
     [ "$(uname -s)" = Darwin ] || { echo "container_build.sh: mac runs on a Mac" >&2; exit 2; }
     status=0
+    # No convenience links, nor any left here: the examples take the checkout
+    # as a Swift package, and can't read one with bazel-* links in it.
+    rm -f "$ROOT"/bazel-* "$ROOT"/examples/bazel-*
+    links=--experimental_convenience_symlinks=ignore
     cd "$ROOT"
     tests="$(bazel query 'attr(target_compatible_with, "os:macos", tests(//...))')" || exit
     [ -n "$tests" ] || { echo "container_build.sh: no Mac tests found in isomer's module" >&2; exit 1; }
-    bazel test --test_output=errors $tests || status=1
+    bazel test $links --test_output=errors $tests || status=1
     tests="$(swift "$ROOT/tools/ci/check_example_tests.swift" --at mac)" || exit
     cd "$ROOT/examples"
-    bazel test --test_output=errors $tests || status=1
+    bazel test $links --test_output=errors $tests || status=1
     exit $status
 fi
 echo "container_build.sh: the platforms here:$platforms"
@@ -588,9 +590,11 @@ if has web; then
     results+=($?)
 fi
 if has linux; then
-    # The tier-1 platforms run (the web here); the Linux tests are built
-    # but, for now (2026-11-05), not run.
+    # The tests of the Storybooks as apps: the web one is built here and run
+    # in headful mode; the Linux one runs here, under Xvfb.
     bazel build //isomer/tests/platforms:all
+    results+=($?)
+    run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test
     results+=($?)
     # The headless tests: the Storybook built for the headless host and
     # driven through its runtime (//isomer/headless in the examples), nothing
