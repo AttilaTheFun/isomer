@@ -664,3 +664,6 @@ own changes, and this page gathers them.
   circular ones they gave before. A snapshot test of a shape drawn from its
   path, such as a turned one, may need a new picture. A filled
   `RoundedRectangle` and `.cornerRadius` look as they did.
+- **A toolbar `Menu` whose label is a symbol shows the symbol**, off Apple's
+  platforms, where it said "Menu". It is read by its label's title: a UI test
+  that looked for a button called Menu looks for that title.
