@@ -631,3 +631,14 @@ own changes, and this page gathers them.
   snapshot tests.
 - **On the web, a filled card's `.shadow` is a `box-shadow`**, not a filter.
   Content that sticks out of such a card has no shadow of its own.
+
+## From 0.78 to 0.79
+
+- **An app with an AndroidX set of its own adds `androidx.webkit:webkit`**
+  (1.12.1 or later) and exports it (`@maven//:androidx_webkit_webkit`,
+  docs/android_maven.md): without it Isomer's Android runtime doesn't
+  compile. An app on `isomer_android_maven` has it already.
+- **`WebView(url:ephemeral: true)` keeps nothing on Android now**, as on
+  Apple's platforms. Where the device's WebView is too old for profiles, the
+  app's cookies and web storage are emptied before and after such a view,
+  those of its other web views too.

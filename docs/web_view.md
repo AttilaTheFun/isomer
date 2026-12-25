@@ -55,6 +55,12 @@ struct Browser: View {
   snapshots and PDFs, and the rest of WebKit's `WebPage` and `WebView`
   modifiers.
 
+`WebView(url:ephemeral: true)` keeps none of what its page stores (cookies,
+local storage, databases) once it closes, and finds none of what other web
+views kept: a non-persistent data store on Apple's platforms, a WebView
+profile of its own on Android. An Android device whose WebView is too old for
+profiles has one store for the app, emptied before and after such a view.
+
 A page loads once its `WebView` is on screen: a `load` made before then waits
 for it. One `WebView` shows a page at a time, as in WebKit.
 
