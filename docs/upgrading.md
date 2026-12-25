@@ -642,3 +642,6 @@ own changes, and this page gathers them.
   Apple's platforms. Where the device's WebView is too old for profiles, the
   app's cookies and web storage are emptied before and after such a view,
   those of its other web views too.
+- **A `WebView` takes the space it is offered** off Apple's platforms too. In
+  a stack beside other views it was as tall as its page: give it a
+  `.frame(height:)` where that is what you want.
