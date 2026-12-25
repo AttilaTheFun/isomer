@@ -344,7 +344,12 @@ if [ "$mode" != headful ]; then
 fi
 results+=($built $picked)
 # all: the tests built, not run (main: builds alone, to fill the cache).
-run_tests() { if [ "$mode" = all ]; then bazel build "$@"; else bazel test "$@"; fi; }
+# What the examples run is kept, for the check that no test is forgotten.
+example_tests=()
+run_tests() {
+    [ "$PWD" != "$root/examples" ] || example_tests+=("$@")
+    if [ "$mode" = all ]; then bazel build "$@"; else bazel test "$@"; fi
+}
 # What the tests on Linux need beyond the image: Xvfb, the Mesa drivers,
 # and the libraries Chrome for Testing loads.
 root_do() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
@@ -506,7 +511,8 @@ if has android; then
         //isomer/tests/implicit_frameworks:undeclared_microphone_test \
         //isomer/tests/implicit_frameworks:frameworks_unused_test \
         //isomer/tests/implicit_frameworks:coordinates_need_no_permission_test \
-        //isomer/tests/implicit_frameworks:places_permissions_test
+        //isomer/tests/implicit_frameworks:places_permissions_test \
+        //swift_ffi/kotlin:app_build_test //swift_ffi/shared:long_name_analysis_test
     results+=($?)
     # An Android app whose libraries use CLLocationManager without declaring
     # location: the build must stop before linking, naming the attribute.
@@ -566,10 +572,15 @@ if has web; then
     # CoreLocation and its provider for the web, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
     results+=($?)
+    # And, by their name, the check every web site has of its own imports.
+    site_tests="$(bazel query --noshow_progress "filter(_site_imports_test\$, tests(//...))")" && [ -n "$site_tests" ]
+    results+=($?)
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
         //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_guest_access:wasm_guest_access_test \
-        //isomer/tests/wasm_engines:wasmkit_modules_test \
+        //isomer/tests/wasm_engines:wasmkit_modules_test //isomer/tests/wasm_engines:wasmkit_guest_temp_dir_test \
+        //isomer/tests/side_modules:side_module_render_test //isomer/tests/side_modules:side_module_render_node_test \
+        $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
         //isomer/tests/wasm_reverse_cxx:all
     results+=($?)
@@ -629,6 +640,12 @@ if has linux; then
     run_tests --test_output=errors --build_tests_only //...
     results+=($?)
     cd "$root/examples"
+fi
+# The examples have no such pattern, as each platform takes flags of its own:
+# a test that neither ran above nor is listed as run elsewhere fails here.
+if has web && has linux && has android; then
+    swift "$root/tools/ci/check_example_tests.swift" "${example_tests[@]}"
+    results+=($?)
 fi
 echo "container_build.sh: the tests took $((SECONDS - start)) s"
 

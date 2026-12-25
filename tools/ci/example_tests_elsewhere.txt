@@ -1,0 +1,33 @@
+# The tests of the examples that tools/ci/container_build.sh doesn't run on a
+# pull request: where each runs, its label, and why. A test neither run there
+# nor here fails the build (tools/ci/check_example_tests.swift), and so does
+# one that is in both.
+#
+#   mac      container_build.sh mac: needs macOS
+#   release  the release job: draws, or needs a phone or a simulator
+#   hand     a tool or a measurement someone starts
+#   nowhere  no job runs it: the reason says what is missing
+
+mac      //isomer/tests/platform_services_di:platform_services_di  the Mac's compiled services
+mac      //isomer/tests/side_modules:mixed_render_test  on Linux its analysis finds a cycle through the side module's wasm build
+mac      //isomer/tests/side_modules:mixed_interpreted_render_test  as mixed_render_test
+mac      //isomer/tests/wasm_engines:wasm_engine_tests  JavaScriptCore and WasmEdge, which are the Mac's
+
+release  //isomer/tests/platforms:storybook_web_test  draws, in Chrome (container_build.sh headful)
+release  //isomer/remote:headful_web_test  draws, in Chrome (container_build.sh headful)
+release  //isomer/headless/storybook_headless_application:storybook_headful_web_test  draws, in Chrome (container_build.sh headful)
+release  //isomer/headless/storybook_headless_application:storybook_headful_linux_test  draws, under Xvfb (container_build.sh headful)
+release  //isomer/headless/storybook_headless_application:storybook_headful_android_test  needs an Android device (hosted_headful_test.sh)
+release  //isomer/headless/storybook_headless_application:storybook_hosted_ios_test  needs a simulator (hosted_headful_test.sh)
+release  //isomer/headless/storybook_headless_application:storybook_headful_ios_test  its tests run as storybook_headful_apple_runner (hosted_headful_test.sh)
+release  //isomer/headless/storybook_headless_application:storybook_headful_macos_test  its tests run as storybook_headful_apple_runner (hosted_headful_test.sh)
+
+hand     //isomer/headless/nav_levels_probe:nav_levels_probe_headful_android_test  needs a device with the probe's app; nav_levels_probe_test runs the same tests headless
+hand     //isomer/headless/storybook_headless_application:storybook_ipad_replay  pictures of an iPad to compare (docs/ipad_renderer_replay.md)
+hand     //isomer/tests/safari_probe:safari_driver  a driver of Safari that takes commands, not a check
+hand     //isomer/tests/side_modules:corpus_profile  a measurement (docs/side_modules.md)
+hand     //isomer/tests/side_modules:launch_profile  a measurement (docs/side_modules.md)
+hand     //swift_ffi/c/host:smoke_test  on Linux it needs the Swift runtime's folder on the command line (its BUILD file)
+
+nowhere  //isomer/headless/storybook_headless_application:storybook_headful_windows_test  built on every pull request; no job has a Windows machine
+nowhere  //isomer/tests/platforms:storybook_linux_test  built on every pull request; storybook_headful_linux_test drives the same app at a release
