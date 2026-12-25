@@ -1094,7 +1094,8 @@ whose own SwiftProtobuf is one module several of its binaries share (a
 framework of its own) points `--@isomer//:swift_protobuf` at it, and Isomer
 links that one in place of the graph's (BUILD.bazel says what it must
 provide). On Apple's platforms, an app that links SwiftProtobuf itself
-beside Isomer's tree views also sets
+beside Isomer's tree views, or beside its driver in a build made to be
+driven (`--@isomer//drive:headful`), also sets
 `--@isomer//:swift_protobuf_in_app_configuration`, so the two are one build
 (docs/compatibility.md, "Swift packages"). docs/compatibility.md lists every
 Bazel module isomer asks for, at what version and why.

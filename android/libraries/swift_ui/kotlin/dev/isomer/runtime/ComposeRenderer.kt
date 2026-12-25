@@ -246,6 +246,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Popup
@@ -2143,6 +2144,20 @@ private fun Modifier.extendedInto(extension: SafeExtension): Modifier = layout {
     layout(placeable.width, height) { placeable.place(0, -top) }
 }
 
+/** Asked for its intrinsic size, a view that takes the space it is offered
+ *  says none: its layout is a subcomposition, which can't answer (the app
+ *  stopped there). */
+private object TakesWhatItIsOffered : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = 0
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = 0
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = 0
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = 0
+}
+
 /** The navigation stack: its top level in its bar's layout, and the levels
  *  the guest keeps under the top (params "hiddenLevels", "hiddenKeys": its
  *  last children) composed at one place of their own, neither measured nor
@@ -2209,7 +2224,7 @@ private fun IsoNavStack(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         moves.onward -> listOf(leaving, levelKey)
         else -> listOf(levelKey, leaving)
     }
-    Box(m.fillMaxSize()) {
+    Box(m.then(TakesWhatItIsOffered).fillMaxSize()) {
         for (shownKey in order) key(shownKey) {
             val isLeaving = shownKey == leaving
             Box(
@@ -2473,99 +2488,120 @@ private fun IsoNavStackShown(
     // content, as on iOS: the content runs up under it to the top of the
     // screen, and the screen's scroll takes the bar's height as its inset.
     val pinned = bar != null && (inline || title.isEmpty()) && p.str("searchPrompt").isEmpty()
-    if (pinned) {
-        val target = edgeScroll(content.singleOrNull())
-        val chrome = LocalChrome.current
-        val density = LocalDensity.current
-        // The page's ground (the content's own backdrop, a Form's grouped
-        // fill, when it paints one): what the scroll edge washes toward.
-        val ground = backdropColor(content.singleOrNull()) ?: pageGround()
-        // `.scrollEdgeEffectStyle(.hard, for: .top)` on the scroll: a band.
-        val hardEdge = target?.attrs?.params?.str("edgeTop") == "hard"
-        // Only a scroll passes under the bar (other content sits below it):
-        // the bar is then on an opaque band, in Material's scrolled colour
-        // while the scroll has content under it (the scroll says: BarScroll).
-        val underBar = target != null
-        // `.toolbarBackground(.hidden, for: .navigationBar)`: no band, so
-        // what is behind the stack (a full-screen background) shows through.
-        val barBackgroundHidden = p.str("barBackground") == "hidden"
-        val barScroll = remember { BarScroll() }
-        // The bar is measured first and the content composed with its height
-        // in the same pass (as in IsoInsetStack): its inset is right in the
-        // first frame.
-        SubcomposeLayout(m.fillMaxSize()) { constraints ->
-            val barPlaceables = subcompose("bar") {
+    // What stands over the content and isn't pinned: the bar in a row of its
+    // own, the large title, the search field.
+    val header: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            // Below the status bar: the rows here sit on the page, not over it.
+            Spacer(Modifier.height(safe.top))
+            bar?.invoke()
+            if (!inline && title.isNotEmpty() && barVisibility != "hidden") {
+                // A top-level screen's title as Material's large top app bar
+                // sets it: the headline type, regular weight, room above it.
+                Text(
+                    title,
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = if (bar == null) 28.dp else 8.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            if (p.str("searchPrompt").isNotEmpty()) {
+                IsoTextField(
+                    id = "$edit#search",
+                    value = p.str("searchValue"),
+                    placeholder = p.str("searchPrompt"),
+                    editID = edit,
+                    search = true,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    eventPrefix = "search:",
+                )
+            }
+        }
+    }
+    val target = if (pinned) edgeScroll(content.singleOrNull()) else null
+    val chrome = LocalChrome.current
+    val edgeScrollAround = LocalEdgeScroll.current
+    val barScrollAround = LocalBarScroll.current
+    val density = LocalDensity.current
+    // The page's ground (the content's own backdrop, a Form's grouped
+    // fill, when it paints one): what the scroll edge washes toward.
+    val ground = backdropColor(content.singleOrNull()) ?: pageGround()
+    // `.scrollEdgeEffectStyle(.hard, for: .top)` on the scroll: a band.
+    val hardEdge = target?.attrs?.params?.str("edgeTop") == "hard"
+    // Only a scroll passes under the bar (other content sits below it):
+    // the bar is then on an opaque band, in Material's scrolled colour
+    // while the scroll has content under it (the scroll says: BarScroll).
+    val underBar = target != null
+    // `.toolbarBackground(.hidden, for: .navigationBar)`: no band, so
+    // what is behind the stack (a full-screen background) shows through.
+    val barBackgroundHidden = p.str("barBackground") == "hidden"
+    val barScroll = remember { BarScroll() }
+    // One layout whether or not the bar is pinned, or there is one at all, so
+    // the content keeps its place when that changes (a split's detail whose
+    // empty root has no bar and whose first selection has one). It had two,
+    // and the content moved between their compositions as it was given its new
+    // views: Compose lost those, and the old ones stayed on the screen.
+    //
+    // What stands over the content is measured first and the content composed
+    // with its height in the same pass (as in IsoInsetStack): its inset is
+    // right in the first frame.
+    SubcomposeLayout(m.fillMaxSize()) { constraints ->
+        val barPlaceables = subcompose("bar") {
+            if (pinned) {
                 Box(Modifier.fillMaxWidth().padding(top = safe.top)) {
                     bar!!()
                 }
-            }.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-            val barHeight = with(density) { (barPlaceables.maxOfOrNull { it.height } ?: 0).toDp() }
-            val inner = EdgeInsets(barHeight, chrome.bottom)
-            val mainPlaceables = subcompose("main") {
-                CompositionLocalProvider(
-                    // A page below the bar (not a scroll under it): a view in
-                    // it that ignores the safe area reaches up under the bar
-                    // and the status bar (the bar's height counts both).
-                    LocalSafeExtension provides (if (underBar) SafeExtension.None
-                        else SafeExtension(inner.top + outerExtension.top, inner.bottom + outerExtension.bottom)),
-                    LocalSplitBack provides null,
-                    LocalSafeArea provides safe.copy(top = 0.dp),
-                    LocalChrome provides (if (target != null) inner else EdgeInsets()),
-                    LocalEdgeScroll provides target,
-                    LocalBarScroll provides (if (underBar) barScroll else null),
-                ) {
-                    Box(Modifier.fillMaxSize()
-                        .then(if (underBar) Modifier else Modifier.padding(top = inner.top, bottom = inner.bottom))) {
-                        slots.Top(levelKey, content, bw, bh, leaving)
-                    }
+            } else {
+                header()
+            }
+        }.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val barBottom = barPlaceables.maxOfOrNull { it.height } ?: 0
+        val barHeight = with(density) { barBottom.toDp() }
+        val inner = EdgeInsets(barHeight, chrome.bottom)
+        // Pinned, the content has the whole height, from under the bar; else
+        // what is left below what stands over it.
+        val mainTop = if (pinned) 0 else barBottom
+        val mainConstraints = if (pinned || !constraints.hasBoundedHeight) constraints else {
+            val left = (constraints.maxHeight - mainTop).coerceAtLeast(0)
+            constraints.copy(minHeight = left, maxHeight = left)
+        }
+        val mainPlaceables = subcompose("main") {
+            CompositionLocalProvider(
+                // A page below the bar (not a scroll under it): a view in
+                // it that ignores the safe area reaches up under the bar
+                // and the status bar (the bar's height counts both).
+                LocalSafeExtension provides (when {
+                    !pinned -> outerExtension
+                    underBar -> SafeExtension.None
+                    else -> SafeExtension(inner.top + outerExtension.top, inner.bottom + outerExtension.bottom)
+                }),
+                LocalSplitBack provides null,
+                LocalSafeArea provides safe.copy(top = 0.dp),
+                LocalChrome provides (if (!pinned) chrome else if (underBar) inner else EdgeInsets()),
+                LocalEdgeScroll provides (if (pinned) target else edgeScrollAround),
+                LocalBarScroll provides (if (!pinned) barScrollAround else if (underBar) barScroll else null),
+            ) {
+                Box(Modifier.fillMaxSize()
+                    .then(if (pinned && !underBar) Modifier.padding(top = inner.top, bottom = inner.bottom) else Modifier)) {
+                    slots.Top(levelKey, content, bw, bh, leaving)
                 }
-            }.map { it.measure(constraints) }
-            val width = maxOf(constraints.minWidth, mainPlaceables.maxOfOrNull { it.width } ?: 0)
-            val height = maxOf(constraints.minHeight, mainPlaceables.maxOfOrNull { it.height } ?: 0)
-            // What the bar sits on, from the top of the screen (the status
-            // bar's area with it) to the bar's bottom; hard: and its line
-            // below.
-            val barBottom = barPlaceables.maxOfOrNull { it.height } ?: 0
-            val edgePlaceables = subcompose("edge") {
-                if (underBar && !barBackgroundHidden) BarBand(ground, barScroll.under, hardEdge)
-            }.map { it.measure(Constraints.fixed(width, barBottom + if (hardEdge) with(density) { HardEdgeLine.roundToPx().coerceAtLeast(1) } else 0)) }
-            layout(width, height) {
-                mainPlaceables.forEach { it.place(0, 0) }
-                edgePlaceables.forEach { it.place(0, 0) }
-                barPlaceables.forEach { it.place(0, 0) }
             }
-        }
-        return
-    }
-    Column(m.fillMaxSize()) {
-        // Below the status bar: the rows here sit on the page, not over it.
-        Spacer(Modifier.height(safe.top))
-        bar?.invoke()
-        if (!inline && title.isNotEmpty() && barVisibility != "hidden") {
-            // A top-level screen's title as Material's large top app bar
-            // sets it: the headline type, regular weight, room above it.
-            Text(
-                title,
-                Modifier.padding(start = 16.dp, end = 16.dp, top = if (bar == null) 28.dp else 8.dp, bottom = 12.dp),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        if (p.str("searchPrompt").isNotEmpty()) {
-            IsoTextField(
-                id = "$edit#search",
-                value = p.str("searchValue"),
-                placeholder = p.str("searchPrompt"),
-                editID = edit,
-                search = true,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-                eventPrefix = "search:",
-            )
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalSplitBack provides null, LocalSafeArea provides safe.copy(top = 0.dp)) {
-                slots.Top(levelKey, content, bw, bh, leaving)
-            }
+        }.map { it.measure(mainConstraints) }
+        val width = maxOf(constraints.minWidth, mainPlaceables.maxOfOrNull { it.width } ?: 0)
+        val height = maxOf(constraints.minHeight, mainTop + (mainPlaceables.maxOfOrNull { it.height } ?: 0))
+        // What the bar sits on, from the top of the screen (the status
+        // bar's area with it) to the bar's bottom; hard: and its line
+        // below.
+        val edgePlaceables = subcompose("edge") {
+            if (underBar && !barBackgroundHidden) BarBand(ground, barScroll.under, hardEdge)
+        }.map { it.measure(Constraints.fixed(width, barBottom + if (hardEdge) with(density) { HardEdgeLine.roundToPx().coerceAtLeast(1) } else 0)) }
+        layout(width, height) {
+            // A pinned bar is drawn over the content; other content over
+            // what stands above it, as in a column.
+            if (!pinned) barPlaceables.forEach { it.place(0, 0) }
+            mainPlaceables.forEach { it.place(0, mainTop) }
+            edgePlaceables.forEach { it.place(0, 0) }
+            if (pinned) barPlaceables.forEach { it.place(0, 0) }
         }
     }
 }

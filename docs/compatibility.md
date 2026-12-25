@@ -163,7 +163,8 @@ are), and point `--@isomer//:swift_protobuf` at its library in each root.
 Keep it at 1.38.1 or later, Isomer's floor.
 
 On Apple's platforms, an app that shows Isomer's tree views beside Apple's
-SwiftUI (`WasmView`, a remote head) also sets
+SwiftUI (`WasmView`, a remote head), or that links Isomer's driver
+(`--@isomer//drive:headful`), and that links SwiftProtobuf itself also sets
 `--@isomer//:swift_protobuf_in_app_configuration`. Isomer's package's
 modules are built there in a configuration of their own
 (`@isomer//shared/isomer_swift_ui:beside_own_swift_ui`), and without the flag

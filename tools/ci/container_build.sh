@@ -839,6 +839,18 @@ if has android; then
         done
     fi
     [ -f "$platforms_out/android-$abi/wasm_page.apk" ] || { echo "no wasm page APK"; results+=(1); }
+    # A split view whose first selection gives its detail a bar, for the check
+    # on a wide screen after the wasm page there.
+    split_pane=//isomer/android/split_pane_probe_android_application:split_pane_probe_android_application_apk
+    if bazel build "${x86[@]}" "$split_pane"; then
+        for f in $(files "${x86[@]}" "$split_pane"); do
+            case "$f" in
+                *_unsigned.apk) ;;
+                *.apk) cp "$exec_root/$f" "$platforms_out/android-$abi/split_pane.apk" ;;
+            esac
+        done
+    fi
+    [ -f "$platforms_out/android-$abi/split_pane.apk" ] || { echo "no split pane APK"; results+=(1); }
 fi
 if has windows; then
     # The plain app kept before its headful build (above), for

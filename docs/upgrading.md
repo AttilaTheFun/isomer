@@ -570,6 +570,13 @@ own changes, and this page gathers them.
   drawing and texture storage. The internal Metal scene has no public
   replacement API for drawing frames into a custom surface.
 
+- **An Apple app built with Isomer's driver** (`--@isomer//drive:headful`)
+  that links SwiftProtobuf itself: add
+  `build --@isomer//:swift_protobuf_in_app_configuration` to that build's
+  configuration. Without it the app links two builds of SwiftProtobuf, and
+  linking fails with thousands of duplicate symbols. The app's other builds
+  don't need it for the driver.
+
 ## From 0.75 to 0.76
 
 - **On the web, the page follows the app's `preferredColorScheme`.** Isomer
@@ -645,3 +652,18 @@ own changes, and this page gathers them.
 - **A `WebView` takes the space it is offered** off Apple's platforms too. In
   a stack beside other views it was as tall as its page: give it a
   `.frame(height:)` where that is what you want.
+- **`Isomer.WebView` is a plain `View` on Apple's platforms**, no longer a
+  `UIViewRepresentable` or `NSViewRepresentable`. Its `makeUIView`,
+  `updateUIView`, `makeNSView` and `updateNSView` are gone: code that called
+  them, or passed it where a representable is asked for, uses it as a view.
+- **Apps carry `IsomerThirdPartyNotices.txt`**, the notices of the other
+  people's work in them. Isomer's rules put it in. An app assembled another
+  way copies it itself: docs/third_party_notices.md says when.
+- **`RoundedRectangle`, `Capsule` and `Path(roundedRect:)` give Apple's
+  outline**, whose continuous corners differ by a few pixels from the
+  circular ones they gave before. A snapshot test of a shape drawn from its
+  path, such as a turned one, may need a new picture. A filled
+  `RoundedRectangle` and `.cornerRadius` look as they did.
+- **A toolbar `Menu` whose label is a symbol shows the symbol**, off Apple's
+  platforms, where it said "Menu". It is read by its label's title: a UI test
+  that looked for a button called Menu looks for that title.
