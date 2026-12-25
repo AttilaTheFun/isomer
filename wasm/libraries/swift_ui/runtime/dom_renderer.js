@@ -1296,7 +1296,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     });
     const [leading, centre, trailing] = R.Children.toArray(children);
     return h("div", { ref, style }, leading,
-      h("div", { style: { position: "absolute", left: insets.left, right: insets.right, top: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center", minWidth: 0, pointerEvents: "none" } },
+      h("div", { style: { position: "absolute", left: insets.left, right: insets.right, top: style.paddingTop || 0, bottom: style.paddingBottom || 0, display: "flex", alignItems: "center", justifyContent: "center", minWidth: 0, pointerEvents: "none" } },
         h("div", { ref: titleRef, style: { pointerEvents: HITS, minWidth: 0, maxWidth: "100%", display: "flex", justifyContent: "center" } }, centre)),
       trailing);
   }
@@ -1314,7 +1314,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       display: "flex", justifyContent: "space-between", alignItems: "center", position: "relative", width: "100%", height: barHeight(), flex: "none",
       // In a sheet, clear of its rounded corners: the buttons 16pt from its
       // top and its sides, as iOS has them.
-      boxSizing: "border-box", padding: inSheetBar() ? "16px 14px 10px" : "0 8px",
+      boxSizing: "border-box", paddingTop: inSheetBar() ? 16 : 0, paddingBottom: inSheetBar() ? 10 : 0, paddingLeft: inSheetBar() ? 14 : 8, paddingRight: inSheetBar() ? 14 : 8,
       // Transparent, no hairline: the bar is its buttons and title over the
       // content on every canvas (the web apps' choice); a principal
       // view may reach above or below the row.
