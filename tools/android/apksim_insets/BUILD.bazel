@@ -1,0 +1,15 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# Views keep their state when the window's insets change (ApksimInsets.swift):
+# the insets probe's screens on apksim, the system bars and the keyboard
+# coming and going. container_build.sh runs it on a pull request.
+swift_binary(
+    name = "apksim_insets",
+    srcs = ["ApksimInsets.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "ApksimInsets",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/android/apksim"],
+)
