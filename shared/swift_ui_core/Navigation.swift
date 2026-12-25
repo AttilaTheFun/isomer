@@ -2953,17 +2953,24 @@ func _presentBarMenu(_ item: _BarItem, path: String, ctx: inout BuildContext) {
     ))
 }
 
-/// A bar Menu's actions as a dialog's buttons, and a way out.
+/// A bar Menu's actions as a dialog's buttons, one under another as a menu's
+/// rows are (it may have many), each a finger's height, and a way out.
 struct _BarMenuActions: View {
     let titles: [String]
     let select: (Int) -> Void
     let cancel: () -> Void
 
     var body: some View {
-        ForEach(Array(titles.enumerated()), id: \.offset) { entry in
-            Button(entry.element) { select(entry.offset) }
+        VStack(spacing: 0) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { entry in
+                Button { select(entry.offset) } label: { row(entry.element) }
+            }
+            Button(role: .cancel, action: cancel) { row("Cancel") }
         }
-        Button("Cancel", role: .cancel, action: cancel)
+    }
+
+    private func row(_ title: String) -> some View {
+        Text(title).frame(minWidth: 240, minHeight: 44)
     }
 }
 

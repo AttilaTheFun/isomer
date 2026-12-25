@@ -11,27 +11,44 @@ import IsomerSwiftUI
 
 nonisolated(unsafe) var ownStateCalls: [String] = []
 
+/// Where a toolbar's menu is written.
+enum MenuPlace: String, CaseIterable {
+    case item = "a toolbar item's menu", group = "a toolbar group's menu"
+    /// In a view of the app's own, which a frame can build again alone,
+    /// without the toolbar item around it.
+    case ownView = "a menu in a view of its own"
+}
+
 struct ToolbarMenuScreen: View {
-    let group: Bool
+    let place: MenuPlace
 
     var body: some View {
         NavigationStack {
             Text("Hello").toolbar {
-                if group {
-                    ToolbarItemGroup(placement: .primaryAction) { menu }
-                } else {
-                    ToolbarItem(placement: .primaryAction) { menu }
+                switch place {
+                case .item: ToolbarItem(placement: .primaryAction) { callMenu() }
+                case .group: ToolbarItemGroup(placement: .primaryAction) { callMenu() }
+                case .ownView: ToolbarItem(placement: .primaryAction) { CallMenu() }
                 }
             }
         }
     }
+}
 
-    private var menu: some View {
-        Menu {
-            Button("Audio Call", systemImage: "phone") { ownStateCalls.append("audio") }
-            Button("Video Call", systemImage: "video") { ownStateCalls.append("video") }
-        } label: { Label("Call", systemImage: "phone") }
+struct CallMenu: View {
+    @State private var calling = false
+
+    var body: some View {
+        if calling { Text("Calling") } else { callMenu() }
     }
+}
+
+@MainActor
+func callMenu() -> some View {
+    Menu {
+        Button("Audio Call", systemImage: "phone") { ownStateCalls.append("audio") }
+        Button("Video Call", systemImage: "video") { ownStateCalls.append("video") }
+    } label: { Label("Call", systemImage: "phone") }
 }
 
 struct WordedMenuScreen: View {
@@ -65,7 +82,14 @@ struct TabsScreen: View {
 @MainActor
 func checkOwnState(_ mock: MockRenderer) {
     Renderer.bind(levelsRenderer(keeps: false, SentPatches()))
-    defer { Renderer.bind(mock) }
+    // As an app's frames are: checked against a whole build, a frame shows
+    // that build, and what a frame alone misses isn't seen.
+    let verified = Runtime.shared.verifyPartialFrames
+    Runtime.shared.verifyPartialFrames = false
+    defer {
+        Runtime.shared.verifyPartialFrames = verified
+        Renderer.bind(mock)
+    }
     func start<V: View>(_ view: @escaping () -> V) -> HostFrame {
         Runtime.shared.installRootView(view)
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
@@ -84,10 +108,10 @@ func checkOwnState(_ mock: MockRenderer) {
         return HostFrame(Runtime.shared.retainedTree!)
     }
 
-    for group in [false, true] {
-        let place = group ? "a toolbar group's menu" : "a toolbar's menu"
+    for menu in MenuPlace.allCases {
+        let place = menu.rawValue
         ownStateCalls = []
-        var frame = start { ToolbarMenuScreen(group: group) }
+        var frame = start { ToolbarMenuScreen(place: menu) }
         let bar = (frame.hostViews("navbar") + frame.hostViews("navstack")).first
         expect(findParam(frame.root, key: "trailingSymbols") == "phone", "\(place) shows its label's symbol (\(findParam(frame.root, key: "trailingSymbols") ?? "nil"))")
         expect(findParam(frame.root, key: "trailingItems") != "Menu", "\(place) isn't called Menu")
