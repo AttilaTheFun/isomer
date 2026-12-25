@@ -533,6 +533,16 @@ if has android; then
         //isomer/tests/implicit_frameworks:places_permissions_test \
         //swift_ffi/kotlin:app_build_test //swift_ffi/shared:long_name_analysis_test
     results+=($?)
+    # Views keep their state when the system bars or the keyboard come and
+    # go (tools/android/apksim_insets), where the image has apksim: the
+    # project CI does, a fork running on a runner of GitHub does not.
+    if [ -x /opt/apksim/apksim ]; then
+        bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/apksim-insets" \
+            --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
+        results+=($?)
+    else
+        echo "container_build.sh: no apksim here, so the insets check was not run"
+    fi
     # An Android app whose libraries use CLLocationManager without declaring
     # location: the build must stop before linking, naming the attribute.
     location_log="$(bazel build //isomer/tests/implicit_frameworks:location_undeclared_android_application_apk 2>&1)"
