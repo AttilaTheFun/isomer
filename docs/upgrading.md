@@ -570,6 +570,13 @@ own changes, and this page gathers them.
   drawing and texture storage. The internal Metal scene has no public
   replacement API for drawing frames into a custom surface.
 
+- **An Apple app built with Isomer's driver** (`--@isomer//drive:headful`)
+  that links SwiftProtobuf itself: add
+  `build --@isomer//:swift_protobuf_in_app_configuration` to that build's
+  configuration. Without it the app links two builds of SwiftProtobuf, and
+  linking fails with thousands of duplicate symbols. The app's other builds
+  don't need it for the driver.
+
 ## From 0.75 to 0.76
 
 - **On the web, the page follows the app's `preferredColorScheme`.** Isomer
