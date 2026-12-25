@@ -15,6 +15,7 @@ swift_binary(
         "MockRendererTests.swift",
         "NavigationLevelTests.swift",
         "ObservableObjectTests.swift",
+        "OwnStateTests.swift",
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",
