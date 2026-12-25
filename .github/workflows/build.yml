@@ -653,8 +653,8 @@ jobs:
                 "$(ls .ci/platforms/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple "$(ls .ci/platforms/*webview_ios*.ipa 2>/dev/null | head -1)" || failed=1
               HEADFUL_APPLE_PARTS="ios macos hosted" tools/ci/hosted_headful_test.sh apple "$(ls .ci/platforms/headful/*storybook_ios*.ipa | head -1)" \
                 "$(ls .ci/platforms/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || failed=1
-              (cd examples && bazel test --test_output=errors //isomer/tests/side_modules:mixed_render_test \
-                //isomer/tests/side_modules:mixed_interpreted_render_test) || failed=1
+              # Every test that needs macOS, isomer's own and the examples'.
+              tools/ci/container_build.sh mac || failed=1
             fi
             if [ "$PROOF" = true ]; then
               tools/ci/proof.sh --stage shoot --platform ios --kind "$PROOF_KIND" \
