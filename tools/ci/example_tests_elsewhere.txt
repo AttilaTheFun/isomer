@@ -30,4 +30,3 @@ hand     //isomer/tests/side_modules:launch_profile  a measurement (docs/side_mo
 hand     //swift_ffi/c/host:smoke_test  on Linux it needs the Swift runtime's folder on the command line (its BUILD file)
 
 nowhere  //isomer/headless/storybook_headless_application:storybook_headful_windows_test  built on every pull request; no job has a Windows machine
-nowhere  //isomer/tests/platforms:storybook_linux_test  built on every pull request; storybook_headful_linux_test drives the same app at a release

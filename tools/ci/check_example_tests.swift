@@ -65,11 +65,12 @@ if arguments.first == "--at" {
     exit(0)
 }
 
-// Flags and excluded targets (-//…) aside. A pattern takes no manual test,
-// as in `bazel test`; a label takes the test it names.
+// Flags aside. A pattern takes no manual test, as in `bazel test`; a label
+// takes the test it names; what is excluded (-//…) doesn't run.
 let given = arguments.filter { $0.hasPrefix("//") }
 let patterns = given.filter { $0.hasSuffix("/...") || $0.hasSuffix(":all") }
 let labels = given.filter { !patterns.contains($0) }
+let excluded = arguments.filter { $0.hasPrefix("-//") }.map { String($0.dropFirst()) }
 guard !given.isEmpty else { fail("no tests given") }
 
 let all = query("tests(//...)")
@@ -79,6 +80,7 @@ if !patterns.isEmpty {
     let tests = "tests(set(\(patterns.joined(separator: " "))))"
     run.formUnion(query("\(tests) except attr(tags, manual, \(tests))"))
 }
+if !excluded.isEmpty { run.subtract(query("tests(set(\(excluded.joined(separator: " "))))")) }
 
 let listed = Set(list.keys)
 var problems: [String] = []
