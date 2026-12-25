@@ -3,7 +3,7 @@
 What comes next, in order. The north star: an iOS or macOS app's Swift,
 written against Apple's frameworks, builds for Android, the web, Linux and
 Windows against Isomer's without changes, or with as few as possible
-(UIKit, AppKit and Objective-C aside). Progress is measured by the apps we
+(AppKit and Objective-C aside, and UIKit until later: below). Progress is measured by the apps we
 onboard and what each one needs: the Storybook, the Playground, Visor,
 Convo, downstream apps' pass-backs, and later an Android Shireworks and the
 Nimbus iPhone app.
@@ -155,6 +155,43 @@ runtime of its own and starts slower.
    first launch while `MixedWasmKitRuntime.isAvailable` takes it, and a
    view that needs it more (the page, not the sheet) releases the other's
    runtime first, as a reload does.
+
+## Later: UIKit, in Swift
+
+After the SwiftUI and Metal implementations are mature, not before. Real
+SwiftUI apps reach for some of UIKit (`UIImage`, `UIApplication`,
+`UIPasteboard`), and many apps are UIKit still. It would be Isomer's own
+`NSObject` (in Foundation), `UIView`, `UIViewController` and the rest, as
+Swift classes: no Objective-C and no Objective-C runtime.
+
+**What that leaves out,** tried with Swift 6.4.2 on Linux:
+
+- Subclassing, overriding and `UIAction`'s closures compile and run.
+- `@objc`, `#selector`, `@IBOutlet` and `@objc optional` don't compile, nor
+  does an override in an extension. An app that uses them needs changes, or
+  a build step or compiler that turns a selector into a table of closures.
+- A delegate's optional methods become a protocol extension's defaults. If a
+  class conforms and only its subclass has the method, Swift calls the
+  default and never the subclass's: the design has to deal with it.
+- A `UIKit` module makes `canImport(UIKit)` true, and portable code then
+  takes its UIKit branch: an app opts in.
+
+**In steps,** each worth having without the next:
+
+1. The small types SwiftUI apps use: `UIImage`, `UIColor`, `UIFont`,
+   `UIApplication`, `UIDevice`, `UIPasteboard`.
+2. `NSObject`, `UIView` and `UIViewController`, and the representables that
+   put them in SwiftUI.
+3. Controls, Auto Layout, tables and collections, as an app we onboard
+   needs them.
+
+**Could it be faster than Apple's?** Perhaps: drawn by the Metal renderer in
+batches, not through a layer a view, with layout off the main thread and
+Swift's dispatch, which the compiler can see through. Core Animation is hard
+to beat at moving what is already drawn, at power, and at staying smooth
+while the main thread is busy. The first step is a measurement that needs
+none of UIKit: one long list of mixed cells, in Apple's UIKit and in the
+Metal renderer, on an iPhone: missed frames, CPU, GPU and power.
 
 ## Research: running an app's own Apple build on Android
 
