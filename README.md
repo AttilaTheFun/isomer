@@ -2031,6 +2031,10 @@ tools/
   wasm/               static_site rule, dev server, Electron wrapper
 ```
 
+One file carries another project's license, in its header and for that file
+alone: `shared/swift_ui_core/ContinuousCorners.swift` (MIT), adapted from
+[OpenPeach](https://github.com/Indosaram/openpeach).
+
 ## How it works
 
 1. **One Swift engine.** `shared/swift_ui_core` resolves the view tree into

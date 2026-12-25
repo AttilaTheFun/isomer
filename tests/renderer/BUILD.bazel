@@ -17,6 +17,7 @@ swift_binary(
         "ObservableObjectTests.swift",
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
+        "RoundedCornerTests.swift",
         "WebPageTests.swift",
         # The Isomer module's WebView and WebPage, with what they stand on.
         "//shared/swift_ui_extensions:JSON.swift",

@@ -352,14 +352,18 @@ public struct Rectangle {
 
 public struct RoundedRectangle {
     package let cornerRadius: CGFloat
+    public var style: RoundedCornerStyle
 
     public init(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) {
         self.cornerRadius = cornerRadius
+        self.style = style
     }
 
     public typealias Body = Never
     var primitiveKind: ShapeKind { .roundedRectangle(cornerRadius) }
-    nonisolated public func path(in rect: CGRect) -> Path { Path(primitiveKind, in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path {
+        Path(roundedRect: rect, cornerRadius: cornerRadius, style: style)
+    }
 }
 
 public struct Circle {
@@ -370,10 +374,14 @@ public struct Circle {
 }
 
 public struct Capsule {
-    public init(style: RoundedCornerStyle = .continuous) {}
+    public var style: RoundedCornerStyle
+
+    public init(style: RoundedCornerStyle = .continuous) { self.style = style }
     public typealias Body = Never
     var primitiveKind: ShapeKind { .capsule }
-    nonisolated public func path(in rect: CGRect) -> Path { Path(primitiveKind, in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path {
+        Path(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2, style: style)
+    }
 }
 
 /// `Ellipse`: the ellipse that fills its frame.
@@ -406,7 +414,7 @@ public struct Path: Equatable, Sendable {
         case move(to: CGPoint)
         case line(to: CGPoint)
         case rect(CGRect)
-        case roundedRect(CGRect, cornerRadius: CGFloat)
+        case roundedRect(CGRect, cornerRadius: CGFloat, continuous: Bool)
         case ellipse(in: CGRect)
         case closeSubpath
     }
@@ -499,7 +507,7 @@ public struct Path: Equatable, Sendable {
         for element in elements {
             switch element {
             case .move(let p), .line(let p): take(p)
-            case .rect(let r), .roundedRect(let r, _), .ellipse(let r): take(r)
+            case .rect(let r), .roundedRect(let r, _, _), .ellipse(let r): take(r)
             case .closeSubpath: break
             }
         }
@@ -522,7 +530,7 @@ public struct Path: Equatable, Sendable {
         in rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .continuous,
         transform: CGAffineTransform = .identity
     ) {
-        append(.roundedRect(rect, cornerRadius: min(cornerSize.width, cornerSize.height)), transform)
+        append(.roundedRect(rect, cornerRadius: min(cornerSize.width, cornerSize.height), continuous: style == .continuous), transform)
         record(.roundedRect(rect, cornerSize: cornerSize, continuous: style == .continuous, transform))
     }
     public mutating func addEllipse(in rect: CGRect, transform: CGAffineTransform = .identity) {
@@ -579,7 +587,24 @@ public struct Path: Equatable, Sendable {
                 return CGPoint(x: r.midX + r.width / 2 * CGFloat(_cosine(angle)),
                                y: r.midY + r.height / 2 * CGFloat(_sine(angle)))
             }
-        case .roundedRect(let r, let radius):
+        case .roundedRect(let r, let radius, continuous: true):
+            var points: [CGPoint] = []
+            for part in ContinuousCorners.path(in: r, radius: radius) {
+                switch part {
+                case .move(let p), .line(let p): if p != points.last { points.append(p) }
+                case .curve(let to, let c1, let c2):
+                    let from = points[points.count - 1]
+                    for step in 1...4 {
+                        let t = CGFloat(step) / 4, u = 1 - t
+                        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+                        points.append(CGPoint(x: a * from.x + b * c1.x + c * c2.x + d * to.x,
+                                              y: a * from.y + b * c1.y + c * c2.y + d * to.y))
+                    }
+                case .quadCurve, .closeSubpath: break
+                }
+            }
+            return points
+        case .roundedRect(let r, let radius, continuous: false):
             let radius = min(radius, min(r.width, r.height) / 2)
             var points: [CGPoint] = []
             let corners: [(CGPoint, Double)] = [
@@ -622,17 +647,25 @@ public struct Path: Equatable, Sendable {
                 body(.curve(to: CGPoint(x: cx, y: cy - ry), control1: CGPoint(x: cx - rx, y: cy - ry * k), control2: CGPoint(x: cx - rx * k, y: cy - ry)))
                 body(.curve(to: CGPoint(x: cx + rx, y: cy), control1: CGPoint(x: cx + rx * k, y: cy - ry), control2: CGPoint(x: cx + rx, y: cy - ry * k)))
                 body(.closeSubpath)
-            case .roundedRect(let r, let radius):
+            case .roundedRect(let r, let radius, continuous: true):
+                ContinuousCorners.path(in: r, radius: radius).forEach(body)
+            case .roundedRect(let r, let radius, continuous: false):
+                // From the middle of the right side, clockwise, as Apple's.
                 let c = min(radius, min(r.width, r.height) / 2), d = c * k
-                body(.move(to: CGPoint(x: r.minX + c, y: r.minY)))
-                body(.line(to: CGPoint(x: r.maxX - c, y: r.minY)))
-                body(.curve(to: CGPoint(x: r.maxX, y: r.minY + c), control1: CGPoint(x: r.maxX - c + d, y: r.minY), control2: CGPoint(x: r.maxX, y: r.minY + c - d)))
+                guard c > 0 else {
+                    for (i, p) in Path.outline(.rect(r)).enumerated() { body(i == 0 ? .move(to: p) : .line(to: p)) }
+                    body(.closeSubpath)
+                    continue
+                }
+                body(.move(to: CGPoint(x: r.maxX, y: r.midY)))
                 body(.line(to: CGPoint(x: r.maxX, y: r.maxY - c)))
                 body(.curve(to: CGPoint(x: r.maxX - c, y: r.maxY), control1: CGPoint(x: r.maxX, y: r.maxY - c + d), control2: CGPoint(x: r.maxX - c + d, y: r.maxY)))
                 body(.line(to: CGPoint(x: r.minX + c, y: r.maxY)))
                 body(.curve(to: CGPoint(x: r.minX, y: r.maxY - c), control1: CGPoint(x: r.minX + c - d, y: r.maxY), control2: CGPoint(x: r.minX, y: r.maxY - c + d)))
                 body(.line(to: CGPoint(x: r.minX, y: r.minY + c)))
                 body(.curve(to: CGPoint(x: r.minX + c, y: r.minY), control1: CGPoint(x: r.minX, y: r.minY + c - d), control2: CGPoint(x: r.minX + c - d, y: r.minY)))
+                body(.line(to: CGPoint(x: r.maxX - c, y: r.minY)))
+                body(.curve(to: CGPoint(x: r.maxX, y: r.minY + c), control1: CGPoint(x: r.maxX - c + d, y: r.minY), control2: CGPoint(x: r.maxX, y: r.minY + c - d)))
                 body(.closeSubpath)
             }
         }
@@ -648,7 +681,7 @@ public struct Path: Equatable, Sendable {
             case .move(let p): start = p; current = p
             case .line(let p): current = p
             case .closeSubpath: current = start
-            case .rect(let r), .roundedRect(let r, _), .ellipse(let r): start = r.origin; current = r.origin
+            case .rect(let r), .roundedRect(let r, _, _), .ellipse(let r): start = r.origin; current = r.origin
             }
         }
         return current
@@ -847,8 +880,8 @@ public struct Path: Equatable, Sendable {
             case .line(let p): out.elements.append(.line(to: point(p)))
             case .rect(let r): out.elements.append(.rect(box(r)))
             case .ellipse(let r): out.elements.append(.ellipse(in: box(r)))
-            case .roundedRect(let r, let radius) where w == h:
-                out.elements.append(.roundedRect(box(r), cornerRadius: radius / w))
+            case .roundedRect(let r, let radius, let continuous) where w == h:
+                out.elements.append(.roundedRect(box(r), cornerRadius: radius / w, continuous: continuous))
             case .roundedRect:
                 for (i, p) in Path.outline(segment).enumerated() {
                     out.elements.append(i == 0 ? .move(to: point(p)) : .line(to: point(p)))
@@ -883,7 +916,8 @@ public struct Path: Equatable, Sendable {
             case .move(let p): out.elements.append(.move(to: point(p)))
             case .line(let p): out.elements.append(.line(to: point(p)))
             case .rect(let r): out.elements.append(.rect(box(r)))
-            case .roundedRect(let r, let radius): out.elements.append(.roundedRect(box(r), cornerRadius: radius * min(rect.width, rect.height)))
+            case .roundedRect(let r, let radius, let continuous):
+                out.elements.append(.roundedRect(box(r), cornerRadius: radius * min(rect.width, rect.height), continuous: continuous))
             case .ellipse(let r): out.elements.append(.ellipse(in: box(r)))
             case .closeSubpath: out.elements.append(.closeSubpath)
             }
@@ -908,7 +942,7 @@ public struct Path: Equatable, Sendable {
             case .move(let p): parts.append("M \(f(p.x)) \(f(p.y))")
             case .line(let p): parts.append("L \(f(p.x)) \(f(p.y))")
             case .rect(let r): parts.append("R \(f(r.minX)) \(f(r.minY)) \(f(r.width)) \(f(r.height))")
-            case .roundedRect(let r, let radius): parts.append("Q \(f(r.minX)) \(f(r.minY)) \(f(r.width)) \(f(r.height)) \(f(radius))")
+            case .roundedRect(let r, let radius, _): parts.append("Q \(f(r.minX)) \(f(r.minY)) \(f(r.width)) \(f(r.height)) \(f(radius))")
             case .ellipse(let r): parts.append("E \(f(r.minX)) \(f(r.minY)) \(f(r.width)) \(f(r.height))")
             case .closeSubpath: parts.append("Z")
             }
@@ -964,7 +998,7 @@ public struct Path: Equatable, Sendable {
             case "M": guard let x = number(), let y = number() else { return nil }; move(to: CGPoint(x: x, y: y))
             case "L": guard let x = number(), let y = number() else { return nil }; addLine(to: CGPoint(x: x, y: y))
             case "R": guard let x = number(), let y = number(), let w = number(), let h = number() else { return nil }; addRect(CGRect(x: x, y: y, width: w, height: h))
-            case "Q": guard let x = number(), let y = number(), let w = number(), let h = number(), let r = number() else { return nil }; elements.append(.roundedRect(CGRect(x: x, y: y, width: w, height: h), cornerRadius: r))
+            case "Q": guard let x = number(), let y = number(), let w = number(), let h = number(), let r = number() else { return nil }; elements.append(.roundedRect(CGRect(x: x, y: y, width: w, height: h), cornerRadius: r, continuous: false))
             case "E": guard let x = number(), let y = number(), let w = number(), let h = number() else { return nil }; addEllipse(in: CGRect(x: x, y: y, width: w, height: h))
             case "Z": closeSubpath()
             default: return nil
@@ -995,7 +1029,9 @@ func _sine(_ x: Double) -> Double {
 
 func _cosine(_ x: Double) -> Double { _sine(x + .pi / 2) }
 
-/// How a rounded corner curves (accepted; hosts draw circular corners).
+/// How a rounded corner curves: a quarter circle, or eased into the sides
+/// (ContinuousCorners.swift). A `Path` has the one asked for; the renderers
+/// off Apple's platforms still draw a whole rounded rect's as circular.
 public enum RoundedCornerStyle: Sendable {
     case circular
     case continuous
