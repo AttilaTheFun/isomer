@@ -72,6 +72,30 @@ js_test(
     entry_point = "sidebar_storage_test.mjs",
 )
 
+# No component a guest can ask for touches the page's storage: every kind and
+# parameter the renderer reads, drawn and pressed.
+js_test(
+    name = "guest_storage_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "guest_storage_test.mjs",
+)
+
+# Two renderers on one page: each finds its own shortcuts and rows, not the
+# other's.
+js_test(
+    name = "renderer_scope_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "renderer_scope_test.mjs",
+)
+
 # What a wasm guest reaches through hot_host.js: its own secure items and
 # callbacks, never the page's.
 genrule(
