@@ -61,7 +61,7 @@ isomer_android_app(
     swift_library = ":app_swift",
     url_scheme = "iso",
     version_code = 65000,
-    version_name = "0.78.1",
+    version_name = "0.79.1",
     visibility = ["//isomer/shared/example_application:__pkg__"],
 )
 
