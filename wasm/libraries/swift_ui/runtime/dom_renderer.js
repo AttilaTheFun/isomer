@@ -1311,8 +1311,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const bar = {
       // Three columns with equal sides: the title is centred on the bar,
       // not between clusters of different width (a Back pill and a glyph).
-      display: "flex", justifyContent: "space-between", alignItems: "center", position: "relative", width: "100%", height: 52, flex: "none",
-      boxSizing: "border-box", padding: "0 8px",
+      display: "flex", justifyContent: "space-between", alignItems: "center", position: "relative", width: "100%", height: barHeight(), flex: "none",
+      // In a sheet, clear of its rounded corners: the buttons 16pt from its
+      // top and its sides, as iOS has them.
+      boxSizing: "border-box", padding: inSheetBar() ? "16px 14px 10px" : "0 8px",
       // Transparent, no hairline: the bar is its buttons and title over the
       // content on every canvas (the web apps' choice); a principal
       // view may reach above or below the row.
@@ -1736,7 +1738,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // An iPhone's large title sits under its bar's row even when the row
     // holds nothing.
     if (!isDesktop() && !showBar && !barHidden && !inline && p.title) {
-      rows.push(h("div", { key: "emptybar", style: { height: 52, flex: "none" } }));
+      rows.push(h("div", { key: "emptybar", style: { height: barHeight(), flex: "none" } }));
     }
     if (!inline && p.title && !barHidden) {
       rows.push(h("div", {
@@ -1830,7 +1832,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         display: "flex", flexDirection: "column", flex: 1, position: "relative",
         minHeight: 0, minWidth: 0, alignSelf: "stretch", width: "100%",
         color: dark ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)",
-        ...(pinned ? { "--iso-inset-top": `calc(52px + ${SAFE_TOP})` } : {}),
+        ...(pinned ? { "--iso-inset-top": `calc(${barHeight()}px + ${SAFE_TOP})` } : {}),
       },
     }, rows);
   }
@@ -2566,6 +2568,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // them and behind the keyboard), and the screen's chrome is fixed over it.
   // Presentations (sheets) keep scrolling inside themselves.
   let presentationDepth = 0;
+  // Whether the innermost of them is a sheet, not a cover, which is a screen.
+  let inSheet = false;
+  const inSheetBar = () => inSheet && !isDesktop();
+  /// The navigation bar's row, below the safe area.
+  const barHeight = () => inSheetBar() ? 70 : 52;
   const docScroll = () => documentScroll && !isDesktop() && presentationDepth === 0;
   // Where each document-scrolled screen was, by its scroll's identity, so
   // moving between screens (they share the page's one scroll) comes back.
@@ -3716,7 +3723,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       onClick: (e) => e.stopPropagation(),
       onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp,
       style: panelStyle,
-    }, grabber ? h("div", { key: "grab", style: { alignSelf: "center", width: 36, height: 5, borderRadius: 3, background: "rgba(120,120,128,0.45)", margin: "6px 0 2px", flex: "none" } }) : null,
+    }, grabber ? h("div", {
+         key: "grab",
+         style: {
+           width: 60, height: 4, borderRadius: 2, background: "rgba(120,120,128,0.45)",
+           // Over a screen of its own (a navigation bar, a list), as iOS has
+           // it; above any other content, which takes no inset for it.
+           ...(greedy ? { position: "absolute", top: 6, left: "calc(50% - 30px)", zIndex: 6, pointerEvents: "none" }
+             : { alignSelf: "center", margin: "6px 0 2px", flex: "none" }),
+         },
+       }) : null,
        // The body keeps the home indicator's inset below its last row.
        h("div", { key: "body", className: "iso-sheet-body", style: { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", alignItems: "stretch", overflowY: greedy ? "hidden" : "auto", "--iso-safe-top": "0px", ...(pageDark() && !(compact && detent === "medium") ? { "--iso-sheet-grouped-bg": compact ? "#1c1c1e" : MAC_DARK_PAGE, "--iso-sheet-cell-bg": compact ? "#2c2c2e" : "#2b2b2d" } : {}), "--iso-inset-bottom": compact ? "var(--iso-safe-bottom, env(safe-area-inset-bottom, 0px))" : "0px" } }, kids)));
   }
@@ -3779,14 +3795,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return {
       listStyle: currentListStyle, separators: currentListSeparators, minRow: currentListMinRowHeight,
       sidebar: inSidebar, splitBack: currentSplitBack, column: currentDesktopColumn, depth: renderDepth,
-      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, presented: presentationDepth,
+      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, presented: presentationDepth, sheet: inSheet,
       pill: pendingTabPill, page: pageKey,
     };
   }
   function restoreContext(c) {
     currentListStyle = c.listStyle; currentListSeparators = c.separators; currentListMinRowHeight = c.minRow;
     inSidebar = c.sidebar; currentSplitBack = c.splitBack; currentDesktopColumn = c.column; renderDepth = c.depth;
-    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; presentationDepth = c.presented;
+    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; presentationDepth = c.presented; inSheet = c.sheet;
     pendingTabPill = c.pill;
   }
   // Whether a child would render the same under either context. A split
@@ -3796,7 +3812,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function sameContext(a, b) {
     return a.listStyle === b.listStyle && a.separators === b.separators && a.minRow === b.minRow
       && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell
-      && a.capped === b.capped && a.presented === b.presented && a.page === b.page
+      && a.capped === b.capped && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
       && (a.sized === b.sized || (!!a.sized && !!b.sized && a.sized.w === b.sized.w && a.sized.h === b.sized.h))
       && (a.column ? a.column.column : null) === (b.column ? b.column.column : null);
   }
@@ -3932,7 +3948,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     renderDepth += 1;
     renderStats.nodes += 1;
     const presented = n.k === "presentation";
-    if (presented) presentationDepth += 1;
+    const sheetBefore = inSheet;
+    if (presented) {
+      presentationDepth += 1;
+      inSheet = (n.params || {}).cover !== "1";
+    }
     // A Form's row is a row as a List's is (`inListCell`).
     const formRow = !!(n.params && n.params.form === "row");
     const cellBefore = inListCell;
@@ -3955,6 +3975,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     } finally {
       renderDepth -= 1;
       if (presented) presentationDepth -= 1;
+      inSheet = sheetBefore;
       if (formRow) inListCell = cellBefore;
     }
   }
