@@ -14,6 +14,10 @@ package dev.isomer.runtime
 // `_hostReported`): `event` (start, commit, finish, fail with `error`),
 // `url`, `title`, `progress` (0 to 1) and `history` (the web view's
 // back-forward list: `items` of url, initialURL and title, and `index`).
+//
+// `ephemeral` "1" (`WebView(url:ephemeral:)`) keeps nothing the page stores
+// (EphemeralWebStorage.kt): said when the view is made, and `close` when it
+// goes.
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -27,8 +31,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @SuppressLint("SetJavaScriptEnabled")
-class IsomerPageWebView(context: Context, var report: (String) -> Unit = {}) {
+class IsomerPageWebView(context: Context, ephemeral: Boolean = false, var report: (String) -> Unit = {}) {
     val webView: WebView = WebView(context)
+    private val ephemeralStorage = if (ephemeral) EphemeralWebStorage(webView) else null
 
     /** A page's: the load number done and the command seen (null until the
      *  first update); a plain view's: the URL it loaded. */
@@ -80,7 +85,7 @@ class IsomerPageWebView(context: Context, var report: (String) -> Unit = {}) {
             reporting = false
             if (value.isNotEmpty() && value != loaded) {
                 loaded = value
-                webView.loadUrl(value)
+                if (ephemeralStorage != null) ephemeralStorage.whenEmpty { webView.loadUrl(value) } else webView.loadUrl(value)
             }
             return
         }
@@ -100,6 +105,11 @@ class IsomerPageWebView(context: Context, var report: (String) -> Unit = {}) {
             command = next
             if (!first && next.isNotEmpty()) perform(next.substringAfter(':'))
         }
+    }
+
+    /** The host view is gone, for good. */
+    fun close() {
+        ephemeralStorage?.close()
     }
 
     private fun perform(verb: String) {

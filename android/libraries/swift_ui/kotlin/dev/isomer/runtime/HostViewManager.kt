@@ -88,9 +88,9 @@ class HostViewManager(
 
             var entry = entries[id]
             if (entry == null || entry.kind != kind) {
-                entry?.let { root.removeView(it.view) }
+                entry?.let(::remove)
                 val factory = AppHostViews.factories[kind]
-                entry = factory?.let { appHostViewOrPlaceholder(id, kind, spec, it) } ?: Entry(kind, makeView(id, kind))
+                entry = factory?.let { appHostViewOrPlaceholder(id, kind, spec, it) } ?: Entry(kind, makeView(id, kind, spec))
                 entries[id] = entry
                 root.addView(entry.view)
             }
@@ -114,10 +114,15 @@ class HostViewManager(
         while (iterator.hasNext()) {
             val e = iterator.next()
             if (!seen.contains(e.key)) {
-                root.removeView(e.value.view)
+                remove(e.value)
                 iterator.remove()
             }
         }
+    }
+
+    private fun remove(entry: Entry) {
+        root.removeView(entry.view)
+        (entry.view.tag as? IsomerPageWebView)?.close()
     }
 
     /** The node an app host view's composable reads, as the Compose host's
@@ -262,7 +267,7 @@ class HostViewManager(
         }
     }
 
-    private fun makeView(id: String, kind: String): View = when (kind) {
+    private fun makeView(id: String, kind: String, spec: org.json.JSONObject): View = when (kind) {
         "picker" -> Spinner(activity).also { spinner ->
             spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, lid: Long) {
@@ -286,7 +291,7 @@ class HostViewManager(
                 override fun onNothingSelected(p: AdapterView<*>?) {}
             }
         }
-        "webview" -> IsomerPageWebView(activity) { sendEvent(id, it) }.let { page ->
+        "webview" -> IsomerPageWebView(activity, spec.optJSONObject("params")?.optString("ephemeral") == "1") { sendEvent(id, it) }.let { page ->
             page.webView.also { it.tag = page }
         }
         "video" -> android.widget.VideoView(activity).also { video ->
