@@ -14,6 +14,7 @@ swift_test(
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
     ],
+    target_compatible_with = ["@platforms//os:macos"],
     deps = ["//apple/libraries/swift_ui_tree"],
 )
 
@@ -28,5 +29,6 @@ swift_test(
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
     ],
+    target_compatible_with = ["@platforms//os:macos"],
     deps = ["//apple/libraries/swift_ui_tree"],
 )

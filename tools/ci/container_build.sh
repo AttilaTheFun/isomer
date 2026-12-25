@@ -621,29 +621,12 @@ if has linux; then
     bazel build --nobuild --features=swift.emit_symbol_graph \
         --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
     results+=($?)
-    # And the checks built for wasm, each a WASI command run in headless
-    # Chrome (//tools/wasm/wasi_run_browser): Foundation, Combine, OSLog,
-    # the Metal translator, and a program built out of band against a
-    # wasm_sdk_bundle (the Playground SDK, the Swift SDK Foundation in it).
-    run_tests --test_output=errors //tests/renderer:mock_renderer_test //tests/snapshot:snapshot_test //tests/host_view_kinds:host_view_kinds_test \
-        //tests/feature_import:feature_import_test //tests/hub:hub_test //tests/portable_macros:portable_macros_test //swift_ui_macros:tests \
-        //tests/android_timed_wake:timed_wake_test //tests/android_wake:wake_coalescer_test \
-        //tests/android_gestures:guest_gesture_test \
-        //foundation/tests:foundation_test //foundation/tests:internationalization_test \
-        //foundation/tests:internationalization_trimmed_test //frameworks/combine/tests:combine_test \
-        //frameworks/os_log/tests:os_log_test //metal/isomer_metal/tests:translator_test \
-        //swift_ffi/swift_ffi_plugin_library_tests \
-        //tools/wasm/sdk_bundle_test //metal/isomer_metal/tests:command_reader_test //metal/cpp/tests:wait_test //metal/quartz_core/tests:quartz_core_test \
-        //metal/metal/tests:library_test //metal/metal/tests:capabilities_test //metal/cpp/tests:library_data_test \
-        //swift_ffi/swift_ffi/tests:bridgeable_tests \
-        //swift_ffi/swift_ffi/tests:blob_tests //swift_ffi/swift_ffi/tests:async_calls_tests \
-        //swift_ffi/swift_ffi/tests:hand_off_tests //swift_ffi/swift_ffi/tests:closure_tests //swift_ffi/swift_ffi/tests:data_tests \
-        //swift_ffi/swift_ffi_generator_library_tests \
-        //frameworks/core_transferable/tests:transferable_test //tests/wasi_shim:wasi_shim_test \
-        //frameworks/core_location/tests:core_location_test //frameworks/map_kit/tests:camera_test \
-        //shared/isomer_location_host/tests:location_host_test \
-        //shared/isomer_network_host/urlsession/tests:stream_host_test \
-        //tests/web_files:file_system_test //tests/web_files:blocks_test //tests/web_renderer:all
+    # And every test of the isomer module, by pattern, so that a new one runs
+    # with nothing to add here. Bazel leaves out the manual ones and those of
+    # another system (target_compatible_with; the Mac runs its own: mode
+    # mac). Those built for wasm are WASI commands run in headless Chrome
+    # (//tools/wasm/wasi_run_browser).
+    run_tests --test_output=errors --build_tests_only //...
     results+=($?)
     cd "$root/examples"
 fi

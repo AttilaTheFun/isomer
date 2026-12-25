@@ -20,8 +20,10 @@ genrule(
     name = "json_internal",
     srcs = ["//shared/swift_ui_extensions:JSON.swift"],
     outs = ["JSONInternal.generated.swift"],
+    # The source opens with the import it needs elsewhere; the copy starts
+    # after it.
     cmd = """{ echo '// GENERATED from //shared/swift_ui_extensions:JSON.swift (internal copy).';
-              grep -v '^import ' $(location //shared/swift_ui_extensions:JSON.swift) | sed -E 's/(^|[[:space:]])public[[:space:]]/\\1/g'; } > $@""",
+              sed -e '1,/^#endif/d' $(location //shared/swift_ui_extensions:JSON.swift) | sed -E 's/(^|[[:space:]])public[[:space:]]/\\1/g'; } > $@""",
 )
 
 diff_test(
