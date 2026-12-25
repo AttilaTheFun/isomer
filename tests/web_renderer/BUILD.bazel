@@ -84,6 +84,17 @@ js_test(
     entry_point = "guest_storage_test.mjs",
 )
 
+# A sheet's bar on a phone, clear of the sheet's corners, and every other bar.
+js_test(
+    name = "sheet_bar_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "sheet_bar_test.mjs",
+)
+
 # Two renderers on one page: each finds its own shortcuts and rows, not the
 # other's.
 js_test(
