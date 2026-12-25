@@ -31,7 +31,7 @@ previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null 
         echo "Isomer $version, a pre-release made by run $run on $sha (no tests or proof)."
     fi
     echo
-    echo "The Storybook $version for the iPhone, the Mac and Android, in Applications: an Alpha until this release is published, the same build Production after. The web site (isomer-site.tar.gz) goes to this repository's Pages when the release is published."
+    echo "The Storybook $version for the iPhone, the Mac and Android, in Applications. The web site (isomer-site.tar.gz) goes to this repository's Pages when the release is published."
     # The README's Upgrading bullets for this minor ("(since 0.54)"): what
     # an app on the release before changes.
     minor="$(echo "$version" | cut -d. -f1,2)"
