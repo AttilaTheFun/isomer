@@ -41,6 +41,7 @@ isomer_android_app(
     services_deps = ["@isomer//android/maven:androidx"],
     swift_library = ":app_swift",
     tags = ["manual"],
+    visibility = ["//isomer/tests/notices:__pkg__"],
 )
 
 build_test(

@@ -255,6 +255,9 @@ if [ $targets -eq 1 ]; then
     if has apple; then
         rm -f bazel-*
         if [ $built -eq 0 ] && [[ $mode == pr || $mode == checks ]]; then
+            # The tests of the examples that open the built Apple apps.
+            apple_tests="$(swift "$root/tools/ci/check_example_tests.swift" --at apple)" && [ -n "$apple_tests" ] &&
+                bazel test --experimental_convenience_symlinks=ignore --test_output=errors "${options[@]}" $apple_tests || built=1
             bazel test "${options[@]}" @isomer//tools/ci/apple_modules:tests &&
                 bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples \
                     --experimental_convenience_symlinks=ignore "${options[@]}" || built=1
@@ -428,6 +431,11 @@ if has windows; then
         [ -e "$windows_plain/$f" ] || { echo "container_build.sh: no $f staged from the plain Windows build" >&2; windows_staged=1; }
     done
     results+=($windows_staged)
+    # The third-party notices are among the files that go with the app.
+    if ! grep -q "/shared/notices/IsomerThirdPartyNotices.txt" "$windows_plain/storybook_windows_application.exe.runfiles_manifest"; then
+        echo "container_build.sh: the Windows app has no IsomerThirdPartyNotices.txt among its files (docs/third_party_notices.md)" >&2
+        results+=(1)
+    fi
     # And the Windows Storybook with its driver built in (its headful
     # build), with the Storybook tests built for Windows to drive it there.
     bazel build "${windows[@]}" --@isomer//drive:headful //isomer/windows/storybook_windows_application \
@@ -518,6 +526,7 @@ if has android; then
     # for Android and the web).
     run_tests --test_output=errors //isomer/tests/foundation_networking:networking_test //isomer/tests/cxx_interop:cxx_interop_test \
         //isomer/tests/android_app_attributes:android_app_attributes_test //isomer/tests/android_aar:android_aar_test \
+        //isomer/tests/notices:android_notices_test \
         //isomer/tests/android_app_attributes:android_app_permissions_test \
         //isomer/tests/android_permissions:library_permissions_stay_out_test \
         //isomer/tests/android_permissions:declared_permissions_test \
@@ -586,7 +595,7 @@ if has web; then
         //isomer/tests/side_modules:side_module_render_test //isomer/tests/side_modules:side_module_render_node_test \
         $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
-        //isomer/tests/wasm_reverse_cxx:all
+        //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test
     results+=($?)
 fi
 if has linux; then
@@ -594,7 +603,7 @@ if has linux; then
     # in headful mode; the Linux one runs here, under Xvfb.
     bazel build //isomer/tests/platforms:all
     results+=($?)
-    run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test
+    run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test //isomer/tests/notices:linux_notices_test
     results+=($?)
     # The headless tests: the Storybook built for the headless host and
     # driven through its runtime (//isomer/headless in the examples), nothing

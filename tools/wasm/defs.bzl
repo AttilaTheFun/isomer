@@ -56,6 +56,21 @@ def _static_site_impl(ctx):
         out = out.path,
     ))
 
+    # The notices of the third-party parts in the app, Isomer's list and then
+    # the app's own, at the site's root (docs/third_party_notices.md).
+    for notice in [ctx.file._isomer_notices] + ctx.files.notices:
+        commands.append(
+            "{{ [ ! -e {out}/{name} ] || {{ echo 'static_site: two files of the site are named {name}' >&2; exit 1; }}; }}".format(
+                name = notice.basename,
+                out = out.path,
+            ),
+        )
+        commands.append("cp {src} {out}/{name}".format(
+            src = notice.path,
+            out = out.path,
+            name = notice.basename,
+        ))
+
     # Verify every relative ES-module import in the served JS resolves to a
     # file in the site. A broken module graph evaluates NOTHING at runtime —
     # the page renders as a silent blank — so turn the miss into a build
@@ -90,7 +105,7 @@ perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.ht
 """)
 
     ctx.actions.run_shell(
-        inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts,
+        inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
         outputs = [out],
         command = " && ".join(commands),
         mnemonic = "AssembleStaticSite",
@@ -112,6 +127,12 @@ static_site = rule(
         "assets": attr.label_list(allow_files = True),
         # .ttf/.otf files for `Font.custom`, served from fonts/.
         "fonts": attr.label_list(allow_files = [".ttf", ".otf"]),
+        # The app's own third-party notices, beside Isomer's.
+        "notices": attr.label_list(allow_files = True),
+        "_isomer_notices": attr.label(
+            allow_single_file = True,
+            default = Label("//shared/notices:IsomerThirdPartyNotices.txt"),
+        ),
     },
     doc = "Assembles index.html + app.wasm + JS runtime + assets into one directory.",
 )
@@ -378,6 +399,7 @@ def isomer_web_app(
         index,
         assets = [],
         fonts = [],
+        notices = [],
         extra_pages = [],
         query = "renderer=dom",
         icu_locales = None,
@@ -393,7 +415,10 @@ def isomer_web_app(
     data in an app that has ICU. `fonts` are .ttf/.otf files for
     `Font.custom`, served from the site's fonts/ and loaded before the first
     frame; a font is found by its PostScript, full or family name (as on
-    iOS) or its file's name (runtime/fonts.js).
+    iOS) or its file's name (runtime/fonts.js). `notices` are the files with
+    the app's own third-party notices, served from the site's root beside
+    IsomerThirdPartyNotices.txt, which every site has
+    (docs/third_party_notices.md).
 
     Declares:
       <name>       `bazel run` dev server opening `index` with `query`
@@ -449,6 +474,7 @@ def isomer_web_app(
         ],
         fonts = fonts,
         index = index,
+        notices = notices,
         # The generic iso_hot host sits at the site root beside the ffi
         # runtime it imports (it runs feature bundles compiled outside bazel —
         # the web Playground's user builds).

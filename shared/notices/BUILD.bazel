@@ -1,0 +1,15 @@
+package(default_visibility = ["//visibility:public"])
+
+# What every app built with Isomer carries: the notices of the third-party
+# parts in it (docs/third_party_notices.md). tools/notices writes the file
+# from parts.json.
+exports_files(["IsomerThirdPartyNotices.txt"])
+
+filegroup(
+    name = "notices",
+    srcs = [
+        "IsomerThirdPartyNotices.txt",
+        "parts.json",
+    ],
+    visibility = ["//tools/notices:__pkg__"],
+)

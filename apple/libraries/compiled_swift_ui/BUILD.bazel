@@ -38,6 +38,8 @@ swift_library(
         "-framework",
         "SwiftUI",
     ],
+    # What every app carries (docs/third_party_notices.md): in its bundle's resources.
+    data = ["//shared/notices:IsomerThirdPartyNotices.txt"],
     module_name = "IsomerSwiftUICore",
     target_compatible_with = _APPLE,
     deps = [

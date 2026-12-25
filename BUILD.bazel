@@ -7,6 +7,12 @@ load("//foundation:defs.bzl", "in_app_configuration")
 # own builds and the examples'; see MODULE.bazel), which requires the root to
 # be a loadable package. (Isomer's AndroidX lock file is android/maven_module's.)
 
+# Read by //tools/notices:check_test.
+exports_files(
+    ["MODULE.bazel"],
+    visibility = ["//tools/notices:__pkg__"],
+)
+
 # The reimplementation's `SwiftUI` module for the current platform — ONE
 # label a SwiftPM package's generated target (rules_swift_package_manager
 # `target_deps`) can depend on: the per-platform SDK group (SwiftUI and the
