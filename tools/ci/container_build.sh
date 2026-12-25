@@ -107,13 +107,17 @@ has() { [[ $platforms == *" $1 "* ]]; }
 if [ "$*" = mac ]; then
     [ "$(uname -s)" = Darwin ] || { echo "container_build.sh: mac runs on a Mac" >&2; exit 2; }
     status=0
+    # No convenience links, nor any left here: the examples take the checkout
+    # as a Swift package, and can't read one with bazel-* links in it.
+    rm -f "$ROOT"/bazel-* "$ROOT"/examples/bazel-*
+    links=--experimental_convenience_symlinks=ignore
     cd "$ROOT"
     tests="$(bazel query 'attr(target_compatible_with, "os:macos", tests(//...))')" || exit
     [ -n "$tests" ] || { echo "container_build.sh: no Mac tests found in isomer's module" >&2; exit 1; }
-    bazel test --test_output=errors $tests || status=1
+    bazel test $links --test_output=errors $tests || status=1
     tests="$(swift "$ROOT/tools/ci/check_example_tests.swift" --at mac)" || exit
     cd "$ROOT/examples"
-    bazel test --test_output=errors $tests || status=1
+    bazel test $links --test_output=errors $tests || status=1
     exit $status
 fi
 echo "container_build.sh: the platforms here:$platforms"
