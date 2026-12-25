@@ -1,0 +1,12 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# An app launched on apksim and driven by its control channel (Apksim.swift):
+# what apksim_storybook and apksim_insets share.
+swift_library(
+    name = "apksim",
+    srcs = ["Apksim.swift"],
+    module_name = "Apksim",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//tools/android:__subpackages__"],
+)

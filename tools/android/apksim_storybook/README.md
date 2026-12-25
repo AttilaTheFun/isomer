@@ -86,3 +86,19 @@ apksim is not a whole Android system. These run on a real Android
   renderer and SwiftMap's map surface are affected.
 - **The release's Android proof,** with the system bars as a phone draws
   them.
+
+## Insets
+
+`tools/android/apksim_insets` is another check on apksim. Android tells an
+app the window's insets just after the first frame, and again whenever a
+system bar or the keyboard comes or goes, and no view may lose its state at
+that. The check opens one screen for each container
+(`examples/isomer/android/insets_probe_android_application`), changes the
+insets, and fails if a view that was on screen is made again.
+`tools/ci/container_build.sh pr` runs it.
+
+```sh
+cd examples
+bazel run @isomer//tools/android/apksim_insets -- --out ../.ci/apksim-insets \
+  --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
+```
