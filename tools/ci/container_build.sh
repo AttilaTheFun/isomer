@@ -34,6 +34,8 @@
 #                                     # (the owner, 2026-11-08: headless tests
 #                                     # before a merge, builds after one)
 #   tools/ci/container_build.sh headful  # the tests that draw (web, linux)
+#   tools/ci/container_build.sh mac   # on a Mac: the tests that need macOS,
+#                                     # isomer's own and the examples'
 #   tools/ci/container_build.sh package <dir> <bazel build args>…
 #                                     # the build, then the targets' packages
 #                                     # (.ipa, a Mac app's .zip, the .apk, the
@@ -101,6 +103,21 @@ if [ "$(uname -s)" != Darwin ]; then
         { echo "container_build.sh: Windows on Linux takes Microsoft's sysroot: name it in ISOMER_WINDOWS_SDKS (tools/ci/ci_bazel.sh), or ISOMER_WINDOWS_ON_LINUX=1 where the builder's downloader serves it (a Nimbus runner)" >&2; exit 2; }
 fi
 has() { [[ $platforms == *" $1 "* ]]; }
+
+# The tests that need macOS, which the container leaves out: isomer's own by
+# what they say they run on (target_compatible_with), the examples' as listed.
+if [ "$*" = mac ]; then
+    [ "$(uname -s)" = Darwin ] || { echo "container_build.sh: mac runs on a Mac" >&2; exit 2; }
+    status=0
+    cd "$ROOT"
+    tests="$(bazel query 'attr(target_compatible_with, "os:macos", tests(//...))')" || exit
+    [ -n "$tests" ] || { echo "container_build.sh: no Mac tests found in isomer's module" >&2; exit 1; }
+    bazel test --test_output=errors $tests || status=1
+    tests="$(swift "$ROOT/tools/ci/check_example_tests.swift" --at mac)" || exit
+    cd "$ROOT/examples"
+    bazel test --test_output=errors $tests || status=1
+    exit $status
+fi
 echo "container_build.sh: the platforms here:$platforms"
 
 # An app in each of its modes (docs/modes.md), each by its own name in this
@@ -535,21 +552,6 @@ if has android; then
         printf "%s\n" "$unset_log" | tail -20 >&2
         results+=(1)
     fi
-fi
-if has apple && [ "$(uname -s)" = Darwin ]; then
-    # Mixed mode on the Mac (docs/side_modules.md): the Storybook as a side
-    # module over its runtime module, native code beside WasmKit, and
-    # interpreted throughout (ISO_MIXED_NATIVE=0), each rendering what its
-    # reactor renders, byte for byte. Nothing drawn. On a Mac alone: on Linux
-    # (a Nimbus runner) the analysis of them finds a cycle through the wasm
-    # build of the side module, so the apple job runs them in its macOS VM.
-    run_tests --test_output=errors //isomer/tests/side_modules:mixed_render_test //isomer/tests/side_modules:mixed_interpreted_render_test
-    results+=($?)
-    # The engine seam on a Mac: every WasmRuntime (WasmKit, JSC, WasmEdge)
-    # runs the tap counter frame for frame, and the full app the same where
-    # it can. A Mac test alone, which ran in no job until 0.68.
-    run_tests --test_output=errors //isomer/tests/wasm_engines:wasm_engine_tests
-    results+=($?)
 fi
 if has web; then
     # The tests that draw nothing run here; those that do (the web Storybook

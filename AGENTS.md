@@ -786,6 +786,14 @@ Mac's own screen.
 Tier 2's pictures may differ from real hardware (Wine's fonts), which is
 acceptable.
 
+- **Every test runs, or says where it does.** A pull request runs every
+  test of isomer's own module by pattern (tools/ci/container_build.sh), so
+  a new one needs no line there. The examples' are named there by label,
+  since each platform takes flags of its own; one that is not is listed in
+  tools/ci/example_tests_elsewhere.txt with where it runs and why, or the
+  build fails (tools/ci/check_example_tests.swift). A test that needs a Mac
+  has `target_compatible_with = ["@platforms//os:macos"]`, and
+  `tools/ci/container_build.sh mac` runs those.
 - **Every platform's tests on GitHub's runners (2026-11-15).** Each
   platform is built where its tools run (tools/ci/container_build.sh with
   ISOMER_PLATFORMS) and its Storybook tested there or on a runner of its
