@@ -13,10 +13,12 @@ nonisolated(unsafe) var ownStateCalls: [String] = []
 
 /// Where a toolbar's menu is written.
 enum MenuPlace: String, CaseIterable {
-    case item = "a toolbar item's menu", group = "a toolbar group's menu"
     /// In a view of the app's own, which a frame can build again alone,
-    /// without the toolbar item around it.
+    /// without the toolbar item around it. First: the runtime keeps a menu's
+    /// being open by its place, the same for all three, and one that another
+    /// left open would hide that this one never opens.
     case ownView = "a menu in a view of its own"
+    case item = "a toolbar item's menu", group = "a toolbar group's menu"
 }
 
 struct ToolbarMenuScreen: View {
