@@ -86,6 +86,15 @@ func stage(_ options: Options, into folder: URL) throws -> (exe: URL, manifest: 
     return (staged, manifest)
 }
 
+/// How an app that ended by itself did, and the last of what it and Wine
+/// wrote: a CI job's own files go with its machine.
+func ending(of process: Process, log: URL) -> String {
+    let how = process.terminationReason == .uncaughtSignal ? "signal" : "exit"
+    let data = (try? Data(contentsOf: log)) ?? Data()
+    let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).suffix(80)
+    return " (\(how) \(process.terminationStatus)). The end of its log:\n" + lines.joined(separator: "\n")
+}
+
 func smoke() throws {
     let options = try Options(Array(CommandLine.arguments.dropFirst()))
     let files = FileManager.default
@@ -112,8 +121,8 @@ func smoke() throws {
     // A path starting "/" is absolute to the Storybook (others are its
     // home's), and Wine resolves it through the Z: drive, the Linux root.
     appEnvironment["ISO_STORYBOOK_CONTROL"] = control.path
-    let process = try start([options.wine, exe.path], environment: appEnvironment,
-                            log: out.appendingPathComponent("storybook.log"))
+    let log = out.appendingPathComponent("storybook.log")
+    let process = try start([options.wine, exe.path], environment: appEnvironment, log: log)
     appProcess = process
 
     var failures: [String] = []
@@ -127,7 +136,7 @@ func smoke() throws {
             Thread.sleep(forTimeInterval: 0.25)
         }
         guard process.isRunning else {
-            throw Failure("the Storybook ended at \(story) (storybook.log)")
+            throw Failure("the Storybook ended at \(story)\(ending(of: process, log: log))")
         }
         guard shown == story else {
             failures.append("\(story): never shown")
@@ -145,7 +154,7 @@ func smoke() throws {
             continue
         }
         guard process.isRunning else {
-            throw Failure("the Storybook ended while \(story) was captured (storybook.log)")
+            throw Failure("the Storybook ended while \(story) was captured\(ending(of: process, log: log))")
         }
         let colours = Int(output(["identify", "-format", "%k", picture], environment: environment)) ?? 0
         if colours <= 1 {
