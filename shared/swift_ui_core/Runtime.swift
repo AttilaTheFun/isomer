@@ -3221,7 +3221,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             let (rect, radius): (CGRect, CGFloat)
             switch element {
             case .rect(let r): (rect, radius) = (r, 0)
-            case .roundedRect(let r, let cornerRadius): (rect, radius) = (r, cornerRadius)
+            case .roundedRect(let r, let cornerRadius, _): (rect, radius) = (r, cornerRadius)
             case .ellipse(let r): (rect, radius) = (r, min(r.width, r.height) / 2)
             case .move(let p):
                 move(to: p)

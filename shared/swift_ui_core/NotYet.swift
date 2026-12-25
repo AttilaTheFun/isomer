@@ -488,16 +488,6 @@ extension RoundedRectangle {
     public var cornerSize: CGSize { fatalError() }
 }
 
-extension RoundedRectangle {
-    @available(*, unavailable, message: "Not yet in Isomer: Shapes, colors and geometry (docs/parity/SwiftUI.md)")
-    public var style: RoundedCornerStyle { fatalError() }
-}
-
-extension Capsule {
-    @available(*, unavailable, message: "Not yet in Isomer: Shapes, colors and geometry (docs/parity/SwiftUI.md)")
-    public var style: RoundedCornerStyle { fatalError() }
-}
-
 extension Shape where Self == Ellipse {
     @available(*, unavailable, message: "Not yet in Isomer: Shapes, colors and geometry (docs/parity/SwiftUI.md)")
     public static var ellipse: Ellipse { fatalError() }

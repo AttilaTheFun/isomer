@@ -3397,6 +3397,7 @@ struct Main {
         checkScenesByID(mock)
         checkHandlePrefix(mock)
         checkForgottenSceneIsReleased(mock)
+        checkRoundedCorners()
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)
