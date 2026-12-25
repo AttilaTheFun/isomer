@@ -566,7 +566,12 @@ extension Menu: _PrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var items: [(title: String, symbol: String?, role: ButtonRole?, action: () -> Void)] = []
+        // A toolbar's Labels are icons alone, but a menu's rows have their
+        // titles wherever the menu is.
+        let styles = Runtime.shared.labelStyleStack
+        if styles.last?.kind == .iconOnly { Runtime.shared.labelStyleStack = [] }
         collectMenuButtons(content, ctx: &ctx, into: &items)
+        if styles.last?.kind == .iconOnly { Runtime.shared.labelStyleStack = styles }
 
         // The label, built once: its words name the menu; a label that is
         // more than its words (an icon beside them, a chevron, a symbol in
@@ -574,7 +579,8 @@ extension Menu: _PrimitiveView {
         var labelCtx = ctx.descend("menulabel")
         let labelNode = buildNode(view: label, ctx: &labelCtx)
         let words = firstTextIn(labelNode) ?? ""
-        let labelText = words.isEmpty ? "Menu" : words
+        // (An icon alone has its accessible name, a Label's title.)
+        let labelText = words.isEmpty ? firstAccessibilityLabel(labelNode) ?? "Menu" : words
         let plainWords: Bool = {
             guard case .text = labelNode.kind else { return false }
             return labelNode.symbolName == nil && labelNode.children.isEmpty
