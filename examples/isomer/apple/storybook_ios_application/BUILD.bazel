@@ -112,7 +112,10 @@ ios_application(
         "//conditions:default": ":_development_profile",
     }),
     # Font.custom's fonts (the text.custom story), named in UIAppFonts.
-    resources = ["//isomer/storybook:fonts"],
+    resources = [
+        "//isomer/storybook:fonts",
+        "//isomer/storybook:notices",
+    ],
     visibility = ["//visibility:public"],
     deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
 )
@@ -152,7 +155,10 @@ ios_application(
         "@apple_support//constraints:simulator": None,
         "//conditions:default": ":_development_profile",
     }),
-    resources = ["//isomer/storybook:fonts"],
+    resources = [
+        "//isomer/storybook:fonts",
+        "//isomer/storybook:notices",
+    ],
     tags = ["manual"],
     deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
 )
@@ -177,7 +183,10 @@ ios_application(
         ":variant_plist",
     ],
     minimum_os_version = "17.0",
-    resources = ["//isomer/storybook:fonts"],
+    resources = [
+        "//isomer/storybook:fonts",
+        "//isomer/storybook:notices",
+    ],
     tags = ["manual"],
     visibility = ["//visibility:public"],
     deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],
@@ -219,7 +228,10 @@ ios_application(
         ":variant_plist",
     ],
     minimum_os_version = "17.0",
-    resources = ["//isomer/storybook:fonts"],
+    resources = [
+        "//isomer/storybook:fonts",
+        "//isomer/storybook:notices",
+    ],
     tags = ["manual"],
     visibility = ["//visibility:public"],
     deps = [":storybook_ios_application_lib", "//isomer/apple/storybook_host:feature"],

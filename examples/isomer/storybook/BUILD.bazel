@@ -87,3 +87,22 @@ filegroup(
 )
 
 exports_files(["fonts/OFL.txt"])
+
+# The Storybook's own third-party notices, which its apps carry beside
+# Isomer's (docs/third_party_notices.md).
+genrule(
+    name = "notices",
+    srcs = [
+        "fonts/OFL.txt",
+        "notices/KSCrash.txt",
+    ],
+    outs = ["StorybookThirdPartyNotices.txt"],
+    cmd = """{
+        echo "Third-party notices of Isomer's Storybook. Those of the parts it has from"
+        echo "Isomer are in IsomerThirdPartyNotices.txt, beside this file."
+        printf '\\n%s\\n\\n' "=============================================================================="
+        echo "The Karla fonts"; echo; cat $(location fonts/OFL.txt)
+        printf '\\n%s\\n\\n' "=============================================================================="
+        cat $(location notices/KSCrash.txt)
+    } > $@""",
+)

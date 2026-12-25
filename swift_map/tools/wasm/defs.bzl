@@ -21,8 +21,11 @@ def _static_site_impl(ctx):
             name = js.basename,
         ))
 
+    # The third-party notices (docs/third_party_notices.md).
+    commands.append("cp {src} {out}/".format(src = ctx.file._isomer_notices.path, out = out.path))
+
     ctx.actions.run_shell(
-        inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.runtime_js + ctx.files.root_js,
+        inputs = [ctx.file.index, ctx.file.wasm, ctx.file._isomer_notices] + ctx.files.runtime_js + ctx.files.root_js,
         outputs = [out],
         command = " && ".join(commands),
         mnemonic = "AssembleStaticSite",
@@ -37,6 +40,10 @@ static_site = rule(
         "wasm": attr.label(allow_single_file = [".wasm"], mandatory = True),
         "runtime_js": attr.label_list(allow_files = [".js"]),
         "root_js": attr.label_list(allow_files = [".js"]),
+        "_isomer_notices": attr.label(
+            allow_single_file = True,
+            default = Label("//shared/notices:IsomerThirdPartyNotices.txt"),
+        ),
     },
     doc = "Assembles index.html + map.wasm + the JS runtime into one directory.",
 )

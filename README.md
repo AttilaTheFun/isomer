@@ -1852,6 +1852,14 @@ host also supplies ProfileInstaller's concurrent-futures and Guava's
 `ListenableFuture`, and on Material 3 1.4 or later material-icons-core
 (docs/android_maven.md).
 
+## Third-party notices
+
+Every app built with Isomer's rules carries `IsomerThirdPartyNotices.txt`: the
+licenses of the parts in it that aren't Isomer's.
+[docs/third_party_notices.md](docs/third_party_notices.md) says where it is on
+each platform, how to add your own beside it, and when you have to copy it
+yourself (Isomer as a Swift package, or a program taken out of Bazel's output).
+
 ## Requirements
 
 * macOS with **Xcode** (the only system dependency — required by any Bazel

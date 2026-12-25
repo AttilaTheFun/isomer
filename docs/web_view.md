@@ -55,6 +55,22 @@ struct Browser: View {
   snapshots and PDFs, and the rest of WebKit's `WebPage` and `WebView`
   modifiers.
 
+`WebView(url:ephemeral: true)` keeps none of what its page stores (cookies,
+local storage, databases) once it closes, and finds none of what other web
+views kept: a non-persistent data store on Apple's platforms, a WebView
+profile of its own on Android. An Android device whose WebView is too old for
+profiles has one store for the app, emptied before and after such a view.
+
+**The web, Linux and Windows don't follow `ephemeral` yet**, so don't rely on
+it for privacy there. On the web the page is in an `<iframe>`, and the browser
+keeps its cookies, local storage and databases as it does for any embedded
+page. It may keep them apart for each site that embeds the page, but they are
+there the next time. (An app on a cross-origin isolated page is the exception
+in Chrome and Edge, `ephemeral` or not: its frames are `credentialless`,
+docs/web_threads.md, so the page finds nothing stored before, and what it
+stores goes when the app's own page closes.) Linux's WebKitGTK view and
+Windows' web browser control use their ordinary stores.
+
 A page loads once its `WebView` is on screen: a `load` made before then waits
 for it. One `WebView` shows a page at a time, as in WebKit.
 

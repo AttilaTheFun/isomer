@@ -22,7 +22,10 @@ flat_assets(
 
 isomer_android_webview_app(
     name = "webview_android_application",
-    assets = ":flat_assets",
+    assets = [
+        ":flat_assets",
+        "//isomer/storybook:notices",
+    ],
     # Font.custom's fonts (the text.custom story), for the Compose head.
     fonts = ["//isomer/storybook:fonts"],
     icon = "//isomer/storybook/artwork/storybook_icon:ic_launcher.png",
@@ -31,4 +34,5 @@ isomer_android_webview_app(
     package = "com.LoganShire.IsomerExamples.WebView",
     site = "//isomer/web/storybook_web_application:storybook_web_application_site",
     tags = ["manual"],
+    visibility = ["//isomer/tests/notices:__pkg__"],
 )

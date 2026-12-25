@@ -53,9 +53,11 @@ ios_application(
     # Font.custom's fonts (the text.custom story), named in UIAppFonts.
     resources = [
         "//isomer/storybook:fonts",
+        "//isomer/storybook:notices",
         "//isomer/storybook:videos",
     ],
     tags = ["manual"],
+    visibility = ["//isomer/tests/notices:__pkg__"],
     deps = [
         ":app_lib",
         ":feature",

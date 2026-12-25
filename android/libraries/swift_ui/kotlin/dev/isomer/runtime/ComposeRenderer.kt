@@ -3105,20 +3105,24 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
             // A web view (IsomerPageWebView: a WebPage's loads and commands,
             // its state reported back as the view's value).
             val context = LocalContext.current
-            val web = remember { IsomerPageWebView(context) }
             val webParams = remember(n.params) { n.params.toJson() }
-            web.report = { events.send(edit, it) }
+            val ephemeral = webParams?.optString("ephemeral") == "1"
             // It fills the height it's given, as SwiftUI's WebView does (the
             // core lays it out so: IsomerHostViewKinds.fillHeight). Wrapping
             // its page's content height left the page centred in its box, a
             // blank band above it (under a navigation bar, for a web view
             // that is the screen). Unbounded, as in a scroll, fillMaxHeight
             // does nothing and the page keeps its own height.
-            AndroidView(
-                factory = { web.webView },
-                update = { web.update(n.vText, webParams) },
-                modifier = m.fillMaxWidth().fillMaxHeight(),
-            )
+            key(ephemeral) {
+                val web = remember { IsomerPageWebView(context, ephemeral) }
+                web.report = { events.send(edit, it) }
+                AndroidView(
+                    factory = { web.webView },
+                    update = { web.update(n.vText, webParams) },
+                    onRelease = { web.close() },
+                    modifier = m.fillMaxWidth().fillMaxHeight(),
+                )
+            }
         }
         "video" -> Surface(
             m.fillMaxWidth().clickable { HostServices.openUrl(n.vText) },
