@@ -134,6 +134,7 @@ swift_library_group(
         ":swift_ui",
         "//frameworks/av_foundation",
         "//frameworks/core_location",
+        "//frameworks/core_transferable",
         "//frameworks/map_kit:overlay",
         "//frameworks/os_log",
         "//frameworks/os_log/os",
