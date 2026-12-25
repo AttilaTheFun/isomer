@@ -143,6 +143,7 @@ swift_library_group(
         ":isomer",
         ":photos_ui",
         ":swift_ui",
+        "//frameworks/core_transferable",
         "//frameworks/os_log",
         "//frameworks/os_log/os",
         "//frameworks/quick_look",

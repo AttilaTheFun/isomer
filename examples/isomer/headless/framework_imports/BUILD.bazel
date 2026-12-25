@@ -1,0 +1,26 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# An app's library that names only @isomer//:swift_ui and imports the
+# frameworks that come with it, built for the building machine's own SwiftUI
+# and, with the flag, for the headless one:
+#
+#   bazel test --@isomer//headless //isomer/headless/framework_imports:framework_imports_test
+#
+# On Linux no toolchain supplies these modules, as the Android and web ones
+# do (//isomer/tests/implicit_frameworks), so @isomer//:swift_ui must.
+swift_library(
+    name = "framework_imports",
+    srcs = ["FrameworkImports.swift"],
+    module_name = "FrameworkImports",
+    # On a Mac, headless has no PhotosUI (Apple's would bring Apple's
+    # SwiftUI with it).
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@isomer//:swift_ui"],
+)
+
+build_test(
+    name = "framework_imports_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    targets = [":framework_imports"],
+)

@@ -473,6 +473,12 @@ own changes, and this page gathers them.
   `Isomer` and `IsomerMapKit` are now small modules that re-export them, so
   app source, `SwiftUI.Text`-style qualification and Bazel labels are
   unchanged. SwiftPM also offers the new names as products.
+- On Linux, Windows and headless, a library that imports CoreTransferable
+  and depends only on `@isomer//:swift_ui` fails in 0.73 to 0.78 with
+  "no such module 'CoreTransferable'". Add
+  `@isomer//frameworks/core_transferable` to its `deps` on those platforms.
+  Later releases supply it with `@isomer//:swift_ui` again, and naming it
+  stays harmless.
 - `String(reflecting:)` of an Isomer type now begins with the real module
   name, for example `IsomerSwiftUICore.Text` instead of `SwiftUI.Text`.
   Update code that compares those strings.
@@ -485,8 +491,10 @@ own changes, and this page gathers them.
 - Declare each compiled feature library with `isomer_feature_library` and
   set `entry_point = True` on the one containing `@main`. Pass those
   libraries in `deps` to `isomer_compiled_feature`. Only feature targets
-  receive the framework aliases. Root aliases no longer switch with
-  `//apple/compiled:feature_on`. See [Build modes](modes.md).
+  receive the framework aliases. The `//apple/compiled:feature_on` setting
+  is removed, and root aliases no longer switch with it. Remove it from
+  your own `select()`s, which otherwise fail before anything is built. See
+  [Build modes](modes.md).
 - If you load the SwiftUI macro plugin manually, change the module suffix
   of `-load-plugin-executable` from `#SwiftUIMacros` to
   `#IsomerSwiftUIMacros`. Use a matching SDK and plugin. The Bazel plugin

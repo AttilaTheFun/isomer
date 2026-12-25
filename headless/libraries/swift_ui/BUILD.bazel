@@ -117,6 +117,7 @@ swift_library_group(
         "@platforms//os:macos": [],
         "//conditions:default": [
             ":photos_ui",
+            "//frameworks/core_transferable",
             "//frameworks/uniform_type_identifiers",
         ],
     }),
