@@ -18,6 +18,8 @@ struct TreeWebViewRequest {
     var load: String?
     var html: String?
     var command: String?
+    /// Whether the web view keeps nothing its page stores.
+    var ephemeral = false
 
     /// The request as a guest may make it: no page from the computer's
     /// files, nor an HTML string's that is taken for one of them.
@@ -31,7 +33,7 @@ struct TreeWebViewRequest {
 
 @MainActor
 final class TreeWebViewHost: NSObject, WKNavigationDelegate {
-    let webView = WKWebView()
+    let webView: WKWebView
     var report: (String) -> Void = { _ in }
     /// A page's: the load number done and the command seen (nil until the
     /// first update); a plain view's: the URL it loaded.
@@ -41,7 +43,10 @@ final class TreeWebViewHost: NSObject, WKNavigationDelegate {
     private var reporting = false
     private var observations: [NSKeyValueObservation] = []
 
-    override init() {
+    init(ephemeral: Bool) {
+        let configuration = WKWebViewConfiguration()
+        if ephemeral { configuration.websiteDataStore = .nonPersistent() }
+        webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         webView.navigationDelegate = self
         observations = [
@@ -135,11 +140,21 @@ final class TreeWebViewHost: NSObject, WKNavigationDelegate {
     }
 }
 
-#if os(iOS) || os(tvOS) || os(visionOS)
-struct TreeWebView: UIViewRepresentable {
+struct TreeWebView: View {
     let request: TreeWebViewRequest
     let report: (String) -> Void
-    func makeCoordinator() -> TreeWebViewHost { TreeWebViewHost() }
+    var body: some View {
+        // A WKWebView keeps the data store it is made with, so a view whose
+        // `ephemeral` changes gets another.
+        TreeNativeWebView(request: request, report: report).id(request.ephemeral)
+    }
+}
+
+#if os(iOS) || os(tvOS) || os(visionOS)
+private struct TreeNativeWebView: UIViewRepresentable {
+    let request: TreeWebViewRequest
+    let report: (String) -> Void
+    func makeCoordinator() -> TreeWebViewHost { TreeWebViewHost(ephemeral: request.ephemeral) }
     func makeUIView(context: Context) -> WKWebView { context.coordinator.webView }
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.report = report
@@ -147,10 +162,10 @@ struct TreeWebView: UIViewRepresentable {
     }
 }
 #elseif os(macOS)
-struct TreeWebView: NSViewRepresentable {
+private struct TreeNativeWebView: NSViewRepresentable {
     let request: TreeWebViewRequest
     let report: (String) -> Void
-    func makeCoordinator() -> TreeWebViewHost { TreeWebViewHost() }
+    func makeCoordinator() -> TreeWebViewHost { TreeWebViewHost(ephemeral: request.ephemeral) }
     func makeNSView(context: Context) -> WKWebView { context.coordinator.webView }
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.report = report

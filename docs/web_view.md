@@ -60,6 +60,8 @@ local storage, databases) once it closes, and finds none of what other web
 views kept: a non-persistent data store on Apple's platforms, a WebView
 profile of its own on Android. An Android device whose WebView is too old for
 profiles has one store for the app, emptied before and after such a view.
+On those platforms a view whose `ephemeral` changes gets a new web view, and
+loads its page again.
 
 **The web, Linux and Windows don't follow `ephemeral` yet**, so don't rely on
 it for privacy there. On the web the page is in an `<iframe>`, and the browser
