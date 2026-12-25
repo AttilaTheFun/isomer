@@ -3473,6 +3473,7 @@ struct Main {
         checkIDsInPaths()
         checkListRowSpans(mock)
         checkNavigationLevels(mock)
+        checkOwnState(mock)
 
         // Row actions: the tagged row is a tap target and carries its menu.
         Runtime.shared.installRootView { RowScreen() }

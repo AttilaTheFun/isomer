@@ -10,8 +10,7 @@ import Observation
 import SwiftUI
 import WebKit
 
-#if os(iOS) || os(tvOS) || os(visionOS)
-public struct WebView: UIViewRepresentable {
+public struct WebView: View {
     let url: URL?
     /// A `WebPage` (iOS 17, macOS 14): held untyped, so `WebView(url:)`
     /// keeps the module's minimum (iOS 16, macOS 13).
@@ -31,52 +30,46 @@ public struct WebView: UIViewRepresentable {
         self.page = page
         self.ephemeral = false
     }
-    public func makeUIView(context: Context) -> WKWebView {
+    public var body: some View {
+        // A WKWebView keeps the data store it is made with, so a view whose
+        // `ephemeral` changes gets another.
+        NativeWebView(url: url, page: page, ephemeral: ephemeral).id(ephemeral)
+    }
+}
+
+private struct NativeWebView {
+    let url: URL?
+    let page: AnyObject?
+    let ephemeral: Bool
+
+    @MainActor
+    func make() -> WKWebView {
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *), let page = page as? WebPage {
             return page.webView
         }
         return WebViewSupport.make(ephemeral: ephemeral)
     }
-    public func updateUIView(_ webView: WKWebView, context: Context) {
+
+    @MainActor
+    func update(_ webView: WKWebView) {
         guard page == nil, let url, webView.url != url else { return }
         webView.load(URLRequest(url: url))
     }
 }
+
+#if os(iOS) || os(tvOS) || os(visionOS)
+extension NativeWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { make() }
+    func updateUIView(_ webView: WKWebView, context: Context) { update(webView) }
+}
 #elseif os(macOS)
-public struct WebView: NSViewRepresentable {
-    let url: URL?
-    /// A `WebPage` (iOS 17, macOS 14): held untyped, so `WebView(url:)`
-    /// keeps the module's minimum (iOS 16, macOS 13).
-    let page: AnyObject?
-    /// Keep nothing this view's page stores (cookies, local storage) on
-    /// disk: a non-persistent data store, gone when the view is.
-    let ephemeral: Bool
-    public init(url: URL?, ephemeral: Bool = false) {
-        self.url = url
-        self.page = nil
-        self.ephemeral = ephemeral
-    }
-    /// The page's contents, loaded and driven through `page`.
-    @available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *)
-    public init(_ page: WebPage) {
-        self.url = nil
-        self.page = page
-        self.ephemeral = false
-    }
-    public func makeNSView(context: Context) -> WKWebView {
-        if #available(iOS 17.0, macOS 14.0, tvOS 17.0, visionOS 1.0, *), let page = page as? WebPage {
-            return page.webView
-        }
-        return WebViewSupport.make(ephemeral: ephemeral)
-    }
-    public func updateNSView(_ webView: WKWebView, context: Context) {
-        guard page == nil, let url, webView.url != url else { return }
-        webView.load(URLRequest(url: url))
-    }
+extension NativeWebView: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { make() }
+    func updateNSView(_ webView: WKWebView, context: Context) { update(webView) }
 }
 #endif
 
-/// Shared across the iOS and macOS `WebView`s: making a plain `WKWebView`,
+/// What `WebView` is made with: making a plain `WKWebView`,
 /// optionally with a non-persistent data store, and clearing what a
 /// persistent one kept on disk for a given host. Main-actor: `WKWebView`'s
 /// init and `WKWebsiteDataStore` are.

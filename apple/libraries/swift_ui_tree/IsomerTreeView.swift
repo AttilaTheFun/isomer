@@ -1351,7 +1351,7 @@ struct HostViewBody: View {
             // built against Apple's SwiftUI shows it.
             let request = TreeWebViewRequest(
                 url: node.v ?? "", page: param("page") == "1", load: param("load"), html: param("html"),
-                command: param("command"))
+                command: param("command"), ephemeral: param("ephemeral") == "1")
             TreeWebView(
                 request: isGuestTree ? request.ofGuest() : request,
                 report: { value in if let edit = node.edit { send(edit, value) } })

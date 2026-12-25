@@ -2910,11 +2910,14 @@ package struct _BarItemStyle {
 func _menuBarItem(_ menu: HostViewSpec, in node: RenderNode, path: String) -> _BarItem {
     let actions = Array(menu.options.dropFirst())
     let symbol = firstSymbolName(node)
-    let words = firstText(node) ?? menu.options.first.flatMap { $0.isEmpty ? nil : $0 }
+    let name = menu.options.first.flatMap { $0.isEmpty ? nil : $0 }
+    // A label that is a symbol alone shows it, and has the menu's name to
+    // be read by.
+    let words = firstText(node) ?? (symbol == nil ? name : nil)
     return _BarItem(
         title: words ?? symbolGlyphIn(node) ?? "•",
-        action: { Runtime.shared.barMenuOpen[path] = true },
-        accessibilityLabel: firstAccessibilityLabel(node) ?? (symbol != nil ? words : nil),
+        action: { _setBarMenuOpen(true, path: path) },
+        accessibilityLabel: firstAccessibilityLabel(node) ?? (symbol != nil ? words ?? name : nil),
         accessibilityIdentifier: firstAccessibilityIdentifier(node),
         symbolName: words == nil ? symbol : nil,
         onSelect: { menu.onChange?(String($0 + 1)) },
@@ -2922,17 +2925,26 @@ func _menuBarItem(_ menu: HostViewSpec, in node: RenderNode, path: String) -> _B
         font: firstText(node) != nil ? firstTextFont(node) : nil)
 }
 
+/// Opens or closes a toolbar Menu's fallback, and has its item built again
+/// as a `@State` of its own would: a frame builds only what changed.
+@MainActor
+private func _setBarMenuOpen(_ open: Bool, path: String) {
+    Runtime.shared.barMenuOpen[path] = open
+    Runtime.shared.stateDidChange(key: path + "#barmenu")
+    Runtime.shared.requestFrame()
+}
+
 /// While a toolbar Menu's fallback is open (`Runtime.barMenuOpen`): its
 /// actions as a confirmation dialog, each closing it and doing its action.
 @MainActor
 func _presentBarMenu(_ item: _BarItem, path: String, ctx: inout BuildContext) {
     guard Runtime.shared.barMenuOpen[path] == true, let actions = item.menuItems else { return }
-    let close = { Runtime.shared.barMenuOpen[path] = false }
+    let close = { _setBarMenuOpen(false, path: path) }
     var sub = ctx.descend("barmenu")
     let content = buildNode(view: _BarMenuActions(titles: actions, select: { index in
         close()
         item.onSelect(index)
-    }), ctx: &sub)
+    }, cancel: close), ctx: &sub)
     Runtime.shared.pendingPresentations.append(PendingPresentation(
         id: path + "#barmenu",
         style: .alert(title: "", message: ""),
@@ -2941,16 +2953,24 @@ func _presentBarMenu(_ item: _BarItem, path: String, ctx: inout BuildContext) {
     ))
 }
 
-/// A bar Menu's actions as a dialog's buttons, and a way out.
+/// A bar Menu's actions as a dialog's buttons, one under another as a menu's
+/// rows are (it may have many), each a finger's height, and a way out.
 struct _BarMenuActions: View {
     let titles: [String]
     let select: (Int) -> Void
+    let cancel: () -> Void
 
     var body: some View {
-        ForEach(Array(titles.enumerated()), id: \.offset) { entry in
-            Button(entry.element) { select(entry.offset) }
+        VStack(spacing: 0) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { entry in
+                Button { select(entry.offset) } label: { row(entry.element) }
+            }
+            Button(role: .cancel, action: cancel) { row("Cancel") }
         }
-        Button("Cancel", role: .cancel) {}
+    }
+
+    private func row(_ title: String) -> some View {
+        Text(title).frame(minWidth: 240, minHeight: 44)
     }
 }
 
