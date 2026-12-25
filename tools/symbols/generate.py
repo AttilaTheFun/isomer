@@ -76,11 +76,11 @@ MAP = {
     "target": "target", "scope": "crosshair", "arrow.triangle.branch": "git-branch", "square.on.square": "copy",
     "rectangle": "rectangle-horizontal", "capsule": "rectangle-horizontal", "triangle": "triangle", "diamond": "diamond",
     "hexagon": "hexagon", "octagon": "octagon", "seal": "badge", "sunrise": "sunrise", "sunset": "sunset",
-    "sparkles.rectangle.stack": "sparkles", "archivebox": "archive", "swift": "bird", "phone.down": "phone-off",
+    "sparkles.rectangle.stack": "sparkles", "archivebox": "archive", "swift": "bird", "phone.down": "phone",
     "app.dashed": "square-dashed", "play.circle": "circle-play", "checkmark.seal.fill": "badge-check",
     "shippingbox.fill": "package", "stop.fill": "square", "hand.raised.fill": "hand", "exclamationmark.triangle.fill": "triangle-alert",
     "xmark.circle.fill": "circle-x", "plus.circle.fill": "circle-plus", "minus.circle.fill": "circle-minus", "ellipsis.circle.fill": "circle-ellipsis", "cloud.fill": "cloud", "play.fill": "play",
-    "phone.fill": "phone", "phone.down.fill": "phone-off", "square.and.arrow.up.fill": "share",
+    "phone.fill": "phone", "phone.down.fill": "phone", "square.and.arrow.up.fill": "share",
     "arrow.up.forward.square": "square-arrow-up-right", "arrow.down.backward.square": "square-arrow-down-left",
     "arrow.up.right.square": "square-arrow-up-right", "arrow.down.left.square": "square-arrow-down-left",
     "arrow.down.to.line.compact": "arrow-down-to-line", "arrow.up.to.line.compact": "arrow-up-to-line",
@@ -97,13 +97,39 @@ MAP = {
     "flask": "flask-conical", "gauge.with.dots.needle.33percent": "gauge", "person.crop.square": "square-user",
     "person.crop.circle.badge.questionmark": "circle-user", "photo.badge.plus": "image-plus", "tag.circle": "tag",
     "tuningfork": "audio-waveform", "wifi.exclamationmark": "wifi-off",
+    "pin": "pin", "pin.slash": "pin-off", "wifi.slash": "wifi-off", "stop.circle": "circle-stop",
+    "arrow.left.circle": "circle-arrow-left", "arrow.right.circle": "circle-arrow-right",
+    "questionmark.bubble": "message-circle-question-mark", "rectangle.portrait.and.arrow.right": "log-out",
+    "forward.end": "skip-forward", "backward.end": "skip-back", "chevron.backward": "chevron-left", "chevron.forward": "chevron-right",
+    "arrow.down.right.and.arrow.up.left": "minimize-2", "arrow.up.left.and.arrow.down.right": "maximize-2",
+    "gauge.with.dots.needle.50percent": "gauge", "macwindow": "app-window",
 }
 FILLED_OK = {"circle", "square", "star", "heart", "bell", "flame", "drop", "bolt", "trash", "play", "stop", "pause",
              "cloud", "hand.raised", "shippingbox", "checkmark.seal", "xmark.circle", "plus.circle", "checkmark.circle",
              "exclamationmark.triangle", "phone", "phone.down", "person", "moon", "sun.max", "bookmark", "flag", "tag",
              "lock", "house", "envelope", "camera", "mic", "square.fill", "circle.fill", "star.fill", "heart.fill",
              "bell.fill", "flame.fill", "drop.fill", "bolt.fill", "trash.fill",
-             "folder", "arrow.down.circle", "play.circle", "clock", "hand.thumbsup", "exclamationmark.bubble", "document"}
+             "folder", "arrow.down.circle", "play.circle", "clock", "hand.thumbsup", "exclamationmark.bubble", "document",
+             "pin", "lock.open", "stop.circle", "arrow.left.circle", "arrow.right.circle", "questionmark.bubble", "paperplane"}
+
+# How the parts of an icon make its filled symbol, where one filled outline
+# with the rest cut out of it isn't what SF Symbols draws: the elements that
+# are filled, those that stay lines in the symbol's own colour (a lock's
+# shackle, a sun's rays), and those cut out (a camera's lens). By their order
+# in Lucide's file.
+FILLED_PARTS = {
+    "bell": ([0, 1], [], []), "camera": ([0], [], [1]), "hand": ([0, 1, 2, 3], [], []), "lock": ([0], [1], []),
+    "lock-open": ([0], [1], []), "mic": ([2], [0, 1], []), "pause": ([0, 1], [], []), "pin": ([1], [0], []),
+    "send": ([0], [], [1]), "share": ([2], [0, 1], []), "sun": ([0], [1, 2, 3, 4, 5, 6, 7, 8], []),
+    "tag": ([0], [], [1]), "trash-2": ([2], [3, 4], [0, 1]), "user": ([0, 1], [], []), "video": ([0, 1], [], []),
+}
+# What Lucide's outline leaves open and a filled symbol needs: the hand
+# between its fingers and its palm. Twice, as the fingers run the other way
+# round, and once would cancel them.
+FILLED_EXTRA = {"hand": "M6 6h12v9h-11l-1-1z M6 6h12v9h-11l-1-1z"}
+# Symbols that are another one's icon turned, clockwise in degrees, and made
+# to fit: SF's phone.down is the handset lying down.
+TURNED = {"phone.down": 135, "phone.down.fill": 135}
 
 NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?"
 
@@ -156,6 +182,66 @@ def icon_paths(svg_text):
 
 
 
+def steps(d):
+    """A path's commands, each with its numbers; a repeated command written out."""
+    counts = {"m": 2, "l": 2, "h": 1, "v": 1, "a": 7, "z": 0}
+    out = []
+    for command, rest in re.findall(r"([a-zA-Z])([^a-zA-Z]*)", d):
+        count = counts.get(command.lower())
+        if count is None: raise ValueError("a path command not handled: " + command)
+        numbers = []
+        while rest := rest.strip(" ,\n"):
+            # An arc's two flags may be written with nothing between them.
+            m = re.match(r"[01]" if count == 7 and len(numbers) % 7 in (3, 4) else NUM, rest)
+            numbers.append(float(m.group())); rest = rest[m.end():]
+        if count == 0: out.append((command, []))
+        for i in range(0, len(numbers), count or 1):
+            again = {"m": "l", "M": "L"}.get(command, command) if i else command
+            out.append((again, numbers[i:i + count]))
+    return out
+
+def absolute(d):
+    """A path of moves, lines, circles' arcs and closes as absolute steps:
+    ("M" | "L", x, y), ("A", r, large, sweep, x, y), ("Z",)."""
+    out, x, y, start = [], 0.0, 0.0, (0.0, 0.0)
+    for command, n in steps(d):
+        dx, dy = (x, y) if command.islower() else (0.0, 0.0)
+        c = command.upper()
+        if c == "Z": x, y = start; out.append(("Z",)); continue
+        if c == "H": x = n[0] + dx
+        elif c == "V": y = n[0] + dy
+        else: x, y = n[-2] + dx, n[-1] + dy
+        if c == "M": start = (x, y)
+        if c == "A":
+            if n[0] != n[1]: raise ValueError("an arc that isn't a circle's")
+            out.append(("A", n[0], int(n[3]), int(n[4]), x, y))
+        else: out.append(("M" if c == "M" else "L", x, y))
+    return out
+
+def written(path):
+    return "".join("Z" if s[0] == "Z" else s[0] + " ".join(fmt(v) for v in ((s[1], s[1], 0) + s[2:] if s[0] == "A" else s[1:])) for s in path)
+
+def there_and_back(d):
+    """A line run to its end and back again: filled with the rest of its
+    symbol, it encloses nothing, so it stays a line."""
+    path = absolute(d)
+    back = []
+    for before, step in list(zip(path, path[1:]))[::-1]:
+        back.append(("A", step[1], step[2], 1 - step[3], *before[-2:]) if step[0] == "A" else ("L", *before[-2:]))
+    return written(path + back)
+
+def turned(d, degrees):
+    """The path turned about its middle, and made to fit the icon's 24 by 24."""
+    angle = math.radians(degrees)
+    path = [s if s[0] == "Z" else (*s[:-2], s[-2] * math.cos(angle) - s[-1] * math.sin(angle), s[-2] * math.sin(angle) + s[-1] * math.cos(angle))
+            for s in absolute(d)]
+    xs = [s[-2] for s in path if s[0] != "Z"]; ys = [s[-1] for s in path if s[0] != "Z"]
+    scale = min(1, 20 / max(max(xs) - min(xs), max(ys) - min(ys)))
+    mx, my = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    at = lambda x, y: (12 + (x - mx) * scale, 12 + (y - my) * scale)
+    return written([s if s[0] == "Z" else ((s[0], s[1] * scale, *s[2:-2], *at(*s[-2:])) if s[0] == "A" else (s[0], *at(*s[1:]))) for s in path])
+
+
 def main():
     icons_dir = sys.argv[1]
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -166,6 +252,11 @@ def main():
             print("missing lucide icon:", lucide, file=sys.stderr); return None
         elements = icon_paths(open(path).read())
         parts = [d for _, d in elements]
+        if filled and lucide in FILLED_PARTS:
+            whole, lines, cut = FILLED_PARTS[lucide]
+            extra = [FILLED_EXTRA[lucide]] if lucide in FILLED_EXTRA else []
+            d = " ".join([parts[i] for i in whole] + extra + [there_and_back(parts[i]) for i in lines])
+            return {"d": d, "inner": " ".join(parts[i] for i in cut), "fill": True} if cut else {"d": d, "fill": True}
         if filled and len(parts) > 1:
             # A filled badge keeps its glyph: the outer shape (a closed
             # primitive when there is one, else the longest path) is filled,
@@ -176,6 +267,7 @@ def main():
         return {"d": " ".join(parts), "fill": filled}
     for sf, lucide in MAP.items():
         e = entry(lucide, sf.endswith(".fill") or sf in ("stop.fill",))
+        if e and sf in TURNED: e["d"] = turned(e["d"], TURNED[sf])
         if e: table[sf] = e
     # `.fill` variants of mapped names share the base icon, filled.
     for sf in list(MAP):
