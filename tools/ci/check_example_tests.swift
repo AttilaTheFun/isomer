@@ -37,21 +37,35 @@ func elsewhere() -> [String: String] {
 }
 
 /// The labels a query in the examples' module finds.
+///
+/// Started and waited for by hand, its output in a file: a Bazel server
+/// started here outlives the command and holds what it inherited, a pipe's
+/// end or the one Foundation's `Process` waits on, so either would wait for
+/// as long as the server lives.
 func query(_ expression: String) -> Set<String> {
-    let bazel = Process()
-    bazel.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    bazel.arguments = ["bazel", "query", "--noshow_progress", expression]
-    bazel.currentDirectoryURL = root.appendingPathComponent("examples")
-    // A file, not a pipe: a Bazel server started here would hold the pipe
-    // open for as long as it lives, and its end would never come.
     let output = FileManager.default.temporaryDirectory.appendingPathComponent("example_tests.\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: output) }
-    guard FileManager.default.createFile(atPath: output.path, contents: nil),
-          let file = try? FileHandle(forWritingTo: output) else { fail("no file at \(output.path)") }
-    bazel.standardOutput = file
-    do { try bazel.run() } catch { fail("bazel didn't start: \(error)") }
-    bazel.waitUntilExit()
-    guard bazel.terminationStatus == 0 else { fail("bazel query failed: \(expression)") }
+    guard FileManager.default.changeCurrentDirectoryPath(root.appendingPathComponent("examples").path) else {
+        fail("no examples in \(root.path)")
+    }
+    #if canImport(Darwin)
+    var files: posix_spawn_file_actions_t?
+    #else
+    var files = posix_spawn_file_actions_t()
+    #endif
+    posix_spawn_file_actions_init(&files)
+    defer { posix_spawn_file_actions_destroy(&files) }
+    posix_spawn_file_actions_addopen(&files, 1, output.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+    var words: [UnsafeMutablePointer<CChar>?] = ["bazel", "query", "--noshow_progress", expression].map { strdup($0) } + [nil]
+    defer { words.forEach { free($0) } }
+    var pid: pid_t = 0
+    let started = posix_spawnp(&pid, "bazel", &files, nil, &words, environ)
+    guard started == 0 else { fail("bazel didn't start: \(String(cString: strerror(started)))") }
+    var status: Int32 = 0
+    while waitpid(pid, &status, 0) == -1 {
+        guard errno == EINTR else { fail("bazel was lost: \(String(cString: strerror(errno)))") }
+    }
+    guard status == 0 else { fail("bazel query failed: \(expression)") }
     guard let text = try? String(contentsOf: output, encoding: .utf8) else { fail("nothing read from \(output.path)") }
     return Set(text.split(separator: "\n").map(String.init))
 }
