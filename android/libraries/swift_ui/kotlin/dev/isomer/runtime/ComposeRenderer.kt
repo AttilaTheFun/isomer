@@ -1214,11 +1214,10 @@ fun IsoNode(
         CompositionLocalProvider(LocalSafeExtension provides (if (drop) SafeExtension.None else safeExtension)) {
             IsoNodeBody(n, bodyExtra, boundedW, boundedH)
         }
-    } else if (drop) {
-        CompositionLocalProvider(LocalSafeExtension provides SafeExtension.None) {
-            IsoNodeBody(n, bodyExtra, boundedW, boundedH)
-        }
     } else {
+        // Nothing inside to pass the extension to, or to keep it from: also
+        // one shape, or a text field would lose its state when the insets
+        // came.
         IsoNodeBody(n, bodyExtra, boundedW, boundedH)
     }
 }
@@ -1264,15 +1263,15 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                     // SwiftUI's does instead of being squeezed.
                     val greedy = greedyChild(c, vertical = true) && bh
                     val modifier = if (greedy) Modifier.weight(1f) else Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)
-                    if (safeExtension.isNone) {
-                        IsoNode(c, modifier, bw, bh)
-                    } else {
-                        // The first view touches the top, the last the bottom.
-                        val own = SafeExtension(
-                            if (i == 0) safeExtension.top else 0.dp,
-                            if (i == n.children.lastIndex) safeExtension.bottom else 0.dp)
-                        CompositionLocalProvider(LocalSafeExtension provides own) { IsoNode(c, modifier, bw, bh) }
-                    }
+                    // The first view touches the top, the last the bottom.
+                    val own = if (safeExtension.isNone) SafeExtension.None else SafeExtension(
+                        if (i == 0) safeExtension.top else 0.dp,
+                        if (i == n.children.lastIndex) safeExtension.bottom else 0.dp)
+                    // Provided whether or not there is any: the window's
+                    // insets come after the first frame, and a child composed
+                    // in another place then would be composed anew (a web
+                    // view loaded its page twice at every launch).
+                    CompositionLocalProvider(LocalSafeExtension provides own) { IsoNode(c, modifier, bw, bh) }
                 }
                 }
             }

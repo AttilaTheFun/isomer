@@ -18,6 +18,24 @@ swift_test(
     deps = ["//apple/libraries/swift_ui_tree"],
 )
 
+# A web view told to keep nothing keeps nothing, and is made again when that
+# changes: the Isomer module's and the tree's.
+swift_test(
+    name = "ephemeral_web_view_tests",
+    package_name = "isomer",
+    srcs = ["EphemeralWebViewTests.swift"],
+    linkopts = [
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
+    ],
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        "//apple/libraries/swift_ui:isomer",
+        "//apple/libraries/swift_ui_tree",
+    ],
+)
+
 # The applier (FlatPatchTree): ops changed in place, layer-only changes
 # reaching the node's layer alone, kept nodes keeping their objects.
 swift_test(

@@ -1,8 +1,8 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
-load("@rules_swift//swift:swift_library_group.bzl", "swift_library_group")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 load("//foundation:defs.bzl", "one_configuration")
+load("//shared/notices:defs.bzl", "swift_library_group_with_notices")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -150,6 +150,8 @@ swift_library(
     srcs = ["LinuxHost.swift"],
     alwayslink = True,
     copts = _LINUX_COPTS,
+    # What every app carries (docs/third_party_notices.md): among its runfiles.
+    data = ["//shared/notices:IsomerThirdPartyNotices.txt"],
     module_name = "IsomerLinuxHost",
     swiftc_inputs = ["renderer.h"],
     target_compatible_with = ["@platforms//os:linux"],
@@ -168,7 +170,7 @@ swift_library(
 
 # SwiftUI with Linux's host: what Linux's apps and the modules over SwiftUI
 # here depend on.
-swift_library_group(
+swift_library_group_with_notices(
     name = "swift_ui",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
@@ -255,7 +257,7 @@ one_configuration(
 # UniformTypeIdentifiers), and the Isomer module (Isomer's additions: `#if
 # canImport(Isomer) import Isomer` in code that also builds against Apple's
 # frameworks), as on the web and Android. A Swift package configured over @isomer//:swift_ui sees both.
-swift_library_group(
+swift_library_group_with_notices(
     name = "sdk",
     deps = [
         ":isomer",

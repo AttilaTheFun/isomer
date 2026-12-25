@@ -1,0 +1,31 @@
+load("@bazel_skylib//rules:native_binary.bzl", "native_test")
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+
+# Writes and checks the third-party notices every app carries
+# (shared/notices, docs/third_party_notices.md).
+swift_binary(
+    name = "notices",
+    srcs = ["Notices.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "Notices",
+    visibility = ["//visibility:public"],
+    deps = ["@swift_argument_parser//:ArgumentParser"],
+)
+
+# A dependency added or moved without its notice fails here.
+native_test(
+    name = "check_test",
+    src = ":notices",
+    args = [
+        "check",
+        "--android-lock",
+        "$(rootpath @isomer_android_maven//:isomer_maven_install.json)",
+        ".",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        "//shared/notices",
+        "//third_party/swift_packages:Package.resolved",
+        "@isomer_android_maven//:isomer_maven_install.json",
+    ],
+)
