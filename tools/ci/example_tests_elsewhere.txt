@@ -3,10 +3,13 @@
 # nor here fails the build (tools/ci/check_example_tests.swift), and so does
 # one that is in both.
 #
+#   apple    container_build.sh, where it builds the Apple apps
 #   mac      container_build.sh mac: needs macOS
 #   release  the release job: draws, or needs a phone or a simulator
 #   hand     a tool or a measurement someone starts
 #   nowhere  no job runs it: the reason says what is missing
+
+apple    //isomer/tests/notices:apple_notices_test  opens the iPhone's and the Mac's Storybook
 
 mac      //isomer/tests/platform_services_di:platform_services_di  the Mac's compiled services
 mac      //isomer/tests/side_modules:mixed_render_test  on Linux its analysis finds a cycle through the side module's wasm build

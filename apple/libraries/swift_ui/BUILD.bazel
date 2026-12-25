@@ -28,6 +28,8 @@ swift_library(
         "//shared/swift_ui_extensions:SecureStore.swift",
         "//shared/swift_ui_extensions:TextContainer.swift",
     ],
+    # What every app carries (docs/third_party_notices.md): in its bundle's resources.
+    data = ["//shared/notices:IsomerThirdPartyNotices.txt"],
     module_name = "Isomer",
     deps = [
         # With --@isomer//drive:headful, the accessibility driver an app

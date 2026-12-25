@@ -116,6 +116,7 @@ isomer_android_aar(
     ],
     swift_library = ":app_swift",
     tags = ["manual"],
+    visibility = ["//isomer/tests/notices:__pkg__"],
 )
 
 sh_test(

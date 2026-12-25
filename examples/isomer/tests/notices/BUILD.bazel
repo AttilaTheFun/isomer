@@ -1,0 +1,79 @@
+load("@bazel_skylib//rules:native_binary.bzl", "native_test")
+
+# Every kind of app built with Isomer carries the third-party notices
+# (docs/third_party_notices.md): the built apps opened, by platform, as
+# tools/ci/container_build.sh runs them.
+_ZIPPER = "@bazel_tools//tools/zip:zipper"
+
+_ISOMER = "@isomer//shared/notices:IsomerThirdPartyNotices.txt"
+
+_STORYBOOK = "//isomer/storybook:notices"
+
+_APPS = {
+    # A compiled app, one drawing a web page's app, and an embedded library.
+    "android": (
+        [_ISOMER],
+        [
+            "//isomer/android/webview_android_application:webview_android_application_apk",
+            "//isomer/tests/android_aar:embedded_aar",
+            "//isomer/tests/android_app_attributes:attributes_android_application_apk",
+        ],
+    ),
+    # With the app's own file beside Isomer's.
+    "apple": (
+        [_ISOMER, _STORYBOOK],
+        [
+            "//isomer/apple/storybook_ios_application:storybook_ios_sim_application",
+            "//isomer/apple/storybook_isomer_ios_application",
+            "//isomer/apple/storybook_macos_application",
+        ],
+    ),
+    "web": (
+        [_ISOMER, _STORYBOOK],
+        ["//isomer/web/storybook_web_application:storybook_web_application_site"],
+    ),
+}
+
+# The files of each: an Apple app's label alone would name the script that
+# launches it.
+[
+    filegroup(
+        name = platform + "_apps",
+        testonly = True,
+        srcs = apps,
+        tags = ["manual"],
+    )
+    for platform, (_, apps) in _APPS.items()
+]
+
+[
+    native_test(
+        name = platform + "_notices_test",
+        size = "small",
+        src = "@isomer//tools/notices",
+        args = [
+            "carries",
+            "--zipper",
+            "$(rootpath %s)" % _ZIPPER,
+        ] + ["--file=$(rootpath %s)" % file for file in files] + ["$(rootpaths :%s_apps)" % platform],
+        data = files + [
+            ":%s_apps" % platform,
+            _ZIPPER,
+        ],
+        tags = ["manual"],
+    )
+    for platform, (files, _) in _APPS.items()
+]
+
+# Linux's apps have it among their runfiles.
+native_test(
+    name = "linux_notices_test",
+    size = "small",
+    src = "@isomer//tools/notices",
+    args = [
+        "carries",
+        "--runfile=IsomerThirdPartyNotices.txt",
+    ],
+    data = ["//isomer/linux/storybook_linux_application:storybook_linux_application_bin"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
