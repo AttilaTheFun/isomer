@@ -59,6 +59,8 @@ maven.install(
         "androidx.profileinstaller:profileinstaller:1.4.1",
         "androidx.startup:startup-runtime:1.1.1",
         "androidx.tracing:tracing:1.2.0",
+        # A profile of its own for an ephemeral web view (EphemeralWebStorage).
+        "androidx.webkit:webkit:1.12.1",
         # Kotlin's standard library and coroutines at what the graph resolved
         # them to beside rules_android's (Compose alone floors them at 1.8 and
         # 1.7, older than the kotlinc that compiles the runtime).

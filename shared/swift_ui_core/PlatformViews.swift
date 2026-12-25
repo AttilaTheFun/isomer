@@ -93,10 +93,11 @@ package func hostViewNode(
     )
     let node = RenderNode(kind: .hostView(spec))
     node.identityPath = ctx.path
-    // A Metal view or a map takes the space it is offered, both ways, as an
-    // MTKView and SwiftUI's Map do (under a component renderer a layer that
-    // only hugs its content left the element 0×0).
-    if kind == "metal" || kind == "map" {
+    // A Metal view, a map or a web view takes the space it is offered, both
+    // ways, as an MTKView and SwiftUI's Map and WebView do (under a component
+    // renderer a layer that only hugs its content left the element 0×0, and
+    // a web view beside others in a stack as tall as its page).
+    if kind == "metal" || kind == "map" || kind == "webview" {
         node.expandsWidth = true
         node.expandsHeight = true
     }

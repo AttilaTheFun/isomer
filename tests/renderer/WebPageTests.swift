@@ -50,6 +50,7 @@ func checkWebPage(_ mock: MockRenderer) {
     var frame = HostFrame(mock.lastTree!)
     var web = frame.hostViews("webview").first
     expect(web != nil, "WebView(page) is a webview host view")
+    expect(web?.growW == true && web?.growH == true, "a web view takes the space it is offered, both ways")
     expect(web.flatMap { param($0, "page") } == "1" && web.flatMap { param($0, "load") } == "0",
            "a page's view asks for its reports and has loaded nothing")
     expect(web?.v ?? "" == "" && web.flatMap { param($0, "command") } == nil, "no URL and no command yet")
