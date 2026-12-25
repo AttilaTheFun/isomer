@@ -3623,10 +3623,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const scroller = panel && panel.querySelector("[data-edge-scroll],[data-iso-scroll]");
       if (!scroller) return;
       const most = Math.min(window.innerHeight * 0.85, 760);
+      // The panel opens scaled down (its transform), and rects are measured
+      // so: undone below, or it would open that much too short and scroll.
       // What the scroll holds, which its scrollHeight does not say when it
       // is less than the scroll's own height: the lowest of its children
       // (through `display: contents` wrappers), plus its bottom padding.
-      const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
+      const scale = panel.getBoundingClientRect().height / panel.offsetHeight || 1;
+      const top = scroller.getBoundingClientRect().top - scroller.scrollTop * scale;
       let bottom = top;
       const lowest = (el) => {
         for (const c of el.children) {
@@ -3635,7 +3638,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }
       };
       lowest(scroller);
-      const held = bottom - top + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
+      const held = (bottom - top) / scale + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
       const needed = panel.offsetHeight - scroller.clientHeight + held;
       const next = Math.round(Math.max(240, Math.min(needed, most)));
       if (fitted == null || Math.abs(next - fitted) > 1) setFitted(next);
