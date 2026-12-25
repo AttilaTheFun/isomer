@@ -14,6 +14,7 @@
     "androidx.profileinstaller:profileinstaller": -708821629,
     "androidx.startup:startup-runtime": -1105025667,
     "androidx.tracing:tracing": -1731260728,
+    "androidx.webkit:webkit": 523247606,
     "com.google.guava:listenablefuture": 50807205,
     "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable": -2050093030,
     "org.jetbrains.kotlin:kotlin-stdlib": 1731219568,
@@ -97,6 +98,7 @@
     "androidx.tracing:tracing:aar": -1744561888,
     "androidx.versionedparcelable:versionedparcelable:aar": 211987449,
     "androidx.viewpager:viewpager:aar": -190938859,
+    "androidx.webkit:webkit:aar": 816738018,
     "com.google.guava:listenablefuture": -1728764445,
     "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable": -1896836250,
     "org.jetbrains.kotlin:kotlin-stdlib": 661411577,
@@ -554,6 +556,12 @@
         "jar": "147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682"
       },
       "version": "1.0.0"
+    },
+    "androidx.webkit:webkit:aar": {
+      "shasums": {
+        "jar": "18a0a51ad129e0c8563f031d46c8a7e61169f56ae84e562a0d75686941262111"
+      },
+      "version": "1.12.1"
     },
     "com.google.guava:listenablefuture": {
       "shasums": {
@@ -1121,6 +1129,11 @@
       "androidx.core:core:aar",
       "androidx.customview:customview:aar"
     ],
+    "androidx.webkit:webkit:aar": [
+      "androidx.annotation:annotation",
+      "androidx.annotation:annotation-experimental:aar",
+      "androidx.core:core:aar"
+    ],
     "org.jetbrains.kotlin:kotlin-stdlib": [
       "org.jetbrains:annotations"
     ],
@@ -1336,6 +1349,7 @@
       "androidx.tracing:tracing:aar",
       "androidx.versionedparcelable:versionedparcelable:aar",
       "androidx.viewpager:viewpager:aar",
+      "androidx.webkit:webkit:aar",
       "com.google.guava:listenablefuture",
       "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable",
       "org.jetbrains.kotlin:kotlin-stdlib",
@@ -1424,6 +1438,7 @@
       "androidx.tracing:tracing:aar",
       "androidx.versionedparcelable:versionedparcelable:aar",
       "androidx.viewpager:viewpager:aar",
+      "androidx.webkit:webkit:aar",
       "com.google.guava:listenablefuture",
       "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable",
       "org.jetbrains.kotlin:kotlin-stdlib",
