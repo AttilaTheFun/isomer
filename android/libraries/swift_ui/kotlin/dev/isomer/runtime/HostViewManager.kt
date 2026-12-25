@@ -87,7 +87,7 @@ class HostViewManager(
             seen.add(id)
 
             var entry = entries[id]
-            if (entry == null || entry.kind != kind) {
+            if (entry == null || entry.kind != kind || otherStorage(entry, spec)) {
                 entry?.let(::remove)
                 val factory = AppHostViews.factories[kind]
                 entry = factory?.let { appHostViewOrPlaceholder(id, kind, spec, it) } ?: Entry(kind, makeView(id, kind, spec))
@@ -119,6 +119,15 @@ class HostViewManager(
             }
         }
     }
+
+    /** Whether a web view was made to keep what its page stores and is now
+     *  not to, or the other way round: settled when it is made. */
+    private fun otherStorage(entry: Entry, spec: org.json.JSONObject): Boolean {
+        val page = entry.view.tag as? IsomerPageWebView ?: return false
+        return page.ephemeral != isEphemeral(spec)
+    }
+
+    private fun isEphemeral(spec: org.json.JSONObject) = spec.optJSONObject("params")?.optString("ephemeral") == "1"
 
     private fun remove(entry: Entry) {
         root.removeView(entry.view)
@@ -291,7 +300,7 @@ class HostViewManager(
                 override fun onNothingSelected(p: AdapterView<*>?) {}
             }
         }
-        "webview" -> IsomerPageWebView(activity, spec.optJSONObject("params")?.optString("ephemeral") == "1") { sendEvent(id, it) }.let { page ->
+        "webview" -> IsomerPageWebView(activity, isEphemeral(spec)) { sendEvent(id, it) }.let { page ->
             page.webView.also { it.tag = page }
         }
         "video" -> android.widget.VideoView(activity).also { video ->

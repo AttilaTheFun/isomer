@@ -17,7 +17,7 @@ package dev.isomer.runtime
 //
 // `ephemeral` "1" (`WebView(url:ephemeral:)`) keeps nothing the page stores
 // (EphemeralWebStorage.kt): said when the view is made, and `close` when it
-// goes.
+// goes, and a view whose `ephemeral` changes is made again.
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -31,7 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @SuppressLint("SetJavaScriptEnabled")
-class IsomerPageWebView(context: Context, ephemeral: Boolean = false, var report: (String) -> Unit = {}) {
+class IsomerPageWebView(context: Context, val ephemeral: Boolean = false, var report: (String) -> Unit = {}) {
     val webView: WebView = WebView(context)
     private val ephemeralStorage = if (ephemeral) EphemeralWebStorage(webView) else null
 
