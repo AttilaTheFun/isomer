@@ -2518,6 +2518,26 @@ private fun IsoNavStackShown(
             }
         }
     }
+    // A pinned bar needs a subcomposition (below), which costs a frame when a
+    // pop brings its level back; a column does for the rest. A level whose bar
+    // comes or goes changes layout a frame after its views did: its content
+    // moves to the other's composition then, and moved in the update that
+    // gives it new views, Compose lost those and the old ones stayed on the
+    // screen (a split's detail whose empty root has no bar and whose first
+    // selection has one).
+    var subcomposed by remember { mutableStateOf(pinned) }
+    SideEffect { if (subcomposed != pinned) subcomposed = pinned }
+    if (!subcomposed) {
+        Column(m.fillMaxSize()) {
+            header()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                CompositionLocalProvider(LocalSplitBack provides null, LocalSafeArea provides safe.copy(top = 0.dp)) {
+                    slots.Top(levelKey, content, bw, bh, leaving)
+                }
+            }
+        }
+        return
+    }
     val target = if (pinned) edgeScroll(content.singleOrNull()) else null
     val chrome = LocalChrome.current
     val edgeScrollAround = LocalEdgeScroll.current
@@ -2536,11 +2556,8 @@ private fun IsoNavStackShown(
     // what is behind the stack (a full-screen background) shows through.
     val barBackgroundHidden = p.str("barBackground") == "hidden"
     val barScroll = remember { BarScroll() }
-    // One layout whether or not the bar is pinned, or there is one at all, so
-    // the content keeps its place when that changes (a split's detail whose
-    // empty root has no bar and whose first selection has one). It had two,
-    // and the content moved between their compositions as it was given its new
-    // views: Compose lost those, and the old ones stayed on the screen.
+    // It lays out a level without a pinned bar too, for the frame before the
+    // column takes it.
     //
     // What stands over the content is measured first and the content composed
     // with its height in the same pass (as in IsoInsetStack): its inset is
