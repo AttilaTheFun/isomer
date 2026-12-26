@@ -86,9 +86,9 @@ def wasm_runtime_module(name, deps, exports_for = [], linkopts = [], copts = [],
 
     It exports every public symbol, unless `exports_for` names the side
     modules it serves: then what the host calls and what those side modules
-    import. Every public symbol of Isomer's runtime is more than the 100,000
-    exports the WebAssembly JS API lets a browser or web view load (WasmKit
-    has no such limit); a feature binds to its runtime's build anyway.
+    import. Every public symbol of Isomer's runtime (54,884) makes it a third
+    larger, and starts more slowly in a browser (docs/side_modules.md); a
+    feature binds to its runtime's build anyway.
 
     Args:
         name: The target; `<name>.wasm` is the module.
