@@ -335,9 +335,9 @@ final class GPUTreeServicesHost: HostBridge {
                 // The system's segmented titles use a higher optical grade
                 // at the same size, weight and advances. The GRAD axis is
                 // ignored when unavailable on a replacement font.
-                let grade = weight >= 500 ? 448 : 466
+                let axes = SwiftUIControlCalibration.segmentVariation(weight: weight)
                 let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
-                let descriptor = face.fontDescriptor.addingAttributes([variation: [0x47524144: grade]])
+                let descriptor = face.fontDescriptor.addingAttributes([variation: axes])
                 face = UIFont(descriptor: descriptor, size: face.pointSize)
             }
             #endif
@@ -383,9 +383,8 @@ final class GPUTreeServicesHost: HostBridge {
             }
             #if os(iOS) && arch(arm64)
             if mask {
-                let channels = ["r", "g", "b"].map { channel in
-                    Double(Float16(min(1, max(0, (json[channel] as? Double) ?? 0))))
-                }
+                func channel(_ key: String) -> Double { min(1, max(0, (json[key] as? Double) ?? 0)) }
+                let channels = SwiftUIControlCalibration.ink(SIMD3(channel("r"), channel("g"), channel("b")))
                 for pixel in stride(from: 8, to: result.count, by: 4) {
                     let coverage = ceil(Double(result[pixel + 3]) * alpha)
                     result[pixel + 3] = UInt8(coverage)

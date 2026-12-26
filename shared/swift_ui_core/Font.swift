@@ -37,7 +37,7 @@ public struct Font: Hashable, Sendable {
     /// The design name sent to the host, or nil for its default face.
     var hostDesign: String? {
         switch design {
-        case .default: nil
+        case .default: textStyle == "materialLabelLarge" ? textStyle : nil
         case .monospaced: "monospaced"
         case .rounded: "rounded"
         case .serif: "serif"

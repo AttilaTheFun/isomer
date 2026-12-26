@@ -2125,6 +2125,13 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDrawnSelection(mock)
     checkComponentStyleBinding()
     checkToggleStyles(mock)
+    checkComponentStyles()
+    checkNamedTextOpacity()
+    checkSymbolSizing()
+    checkDisabledSegmentHitTesting()
+    checkSwiftButtons()
+    checkSwiftSegments()
+    checkComposeControls()
     checkWebPage(mock)
     checkAccessibilityText(mock)
     checkReduceMotion(mock)
@@ -3564,4 +3571,620 @@ func checkFlowEditor(_ mock: MockRenderer) {
     expect(composerText == "ab 🌐 ef gh" && selectionOffsets() == "5,5", "replacement and caret after emoji")
     runtime.textInputEnded()
     host.onTextCenter = nil
+}
+
+/// Keep the component host's native switches semantic. Only a drawing
+/// pass chooses a track, and rebinding must invalidate the old geometry.
+@MainActor
+func checkComponentStyles() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle
+        let semanticNavigation = false
+        init(_ style: ComponentStyle) { componentStyle = style }
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    let host = StubHost()
+    let original = Renderer.current
+    let root = Runtime()
+    var shapes: [(Double, Double)] = []
+    host.onRect = { rect, _ in shapes.append((Double(rect.width), Double(rect.height))) }
+    Runtime.run(in: root) {
+        Renderer.bind(Drawing(.swiftUI))
+        root.installRootView {
+            VStack {
+                Toggle("Power", isOn: .constant(true))
+                Toggle("Radio", isOn: .constant(false)).disabled(true)
+            }
+        }
+        root.start(host: host, width: 390, height: 844)
+        func count(_ width: Double, _ height: Double) -> Int {
+            shapes.filter { $0.0 == width && $0.1 == height }.count
+        }
+        expect(count(63, 28) >= 2, "SwiftUI tracks use their own dimensions")
+        shapes.removeAll()
+        Renderer.bind(Drawing(.jetpackCompose))
+        root.setNeedsRender()
+        root.renderFrame()
+        expect(count(52, 32) >= 2 && count(63, 28) == 0, "rebinding replaces the cached switches")
+        expect(count(16, 16) > 0 && count(24, 24) > 0, "Compose checked and unchecked thumb sizes")
+        shapes.removeAll()
+        Renderer.bind(Drawing(.swiftUI))
+        root.setNeedsRender()
+        root.renderFrame()
+        expect(count(63, 28) >= 2 && count(52, 32) == 0, "switching back restores SwiftUI geometry")
+    }
+    expect(Renderer.current === original, "renderer style stays local to the drawing root")
+}
+
+@MainActor
+func checkDisabledSegmentHitTesting() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle
+        let semanticNavigation = false
+        init(_ style: ComponentStyle) { componentStyle = style }
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    for style in ComponentStyle.allCases {
+        for allowsHits in [true, false] {
+            let root = Runtime()
+            let host = StubHost()
+            var target: CGPoint?
+            var taps = 0
+            var edits = 0
+            host.onTextCenter = { text, x, y in
+                if text == "Second" { target = CGPoint(x: x, y: y) }
+            }
+            Runtime.run(in: root) {
+                Renderer.bind(Drawing(style))
+                root.installRootView {
+                    ZStack {
+                        Button { taps += 1 } label: { Text("Behind").frame(width: 320, height: 64) }
+                        Picker("Locked", selection: Binding(get: { 0 }, set: { _ in edits += 1 })) {
+                            Text("First").tag(0)
+                            Text("Second").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(true)
+                        .allowsHitTesting(allowsHits)
+                    }
+                }
+                root.start(host: host, width: 320, height: 180)
+                guard let target else { return expect(false, "missing \(style) segment") }
+                root.pointerEvent(kind: 0, x: target.x, y: target.y)
+                root.pointerEvent(kind: 1, x: target.x, y: target.y)
+                expect(edits == 0, "\(style) disabled segment never edits the binding")
+                expect(taps == (allowsHits ? 0 : 1),
+                       "\(style) disabled segment blocks the button behind it unless hit testing is off")
+            }
+        }
+    }
+}
+
+/// Exercise the same custom ToggleStyle as the controls catalogue. Its checked
+/// symbol falls back to a text checkmark in the Compose renderer.
+private struct ComposeCheckboxFixture: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(configuration.isOn ? Color.accentColor : Color.secondary)
+                configuration.label
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+@MainActor
+func checkComposeControls() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle = .jetpackCompose
+        let semanticNavigation = false
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    final class Host: HostBridge, ControlRasterDrawing {
+        var layers: [CapsuleLayer] = []
+        var opaqueLabels: [String: HostColor] = [:]
+        var symbols: [String: CGRect] = [:]
+        var squareTints: [Double] = []
+        var squareOpacities: [Double] = []
+        var strokeTints: [Double] = []
+        var ink: [String: HostColor] = [:]
+        var frames: [String: CGRect] = [:]
+        var fallbackRadii: [Double] = []
+        var squareStroke: Double?
+        var acceptRaster = true
+        func beginFrame(width: Double, height: Double) {
+            layers.removeAll()
+            opaqueLabels.removeAll()
+            symbols.removeAll()
+            squareTints.removeAll()
+            squareOpacities.removeAll()
+            strokeTints.removeAll()
+            ink.removeAll()
+            frames.removeAll()
+            fallbackRadii.removeAll()
+            squareStroke = nil
+        }
+        func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool {
+            self.layers.append(contentsOf: layers)
+            return acceptRaster
+        }
+        func drawControlText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, design: String?,
+                             color: HostColor, background: HostColor?) -> Bool {
+            opaqueLabels[text] = background
+            // Decline so the ordinary text fallback also runs.
+            return false
+        }
+        func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool {
+            symbols[name] = rect
+            if name == "square" {
+                squareTints.append(color.opacity)
+                squareOpacities.append(opacity)
+            }
+            return name == "square" && acceptRaster
+        }
+        func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
+            if cornerRadius > 0 { fallbackRadii.append(cornerRadius) }
+        }
+        func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {
+            squareStroke = lineWidth
+            strokeTints.append(color.opacity)
+        }
+        func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+            ink[text] = color
+            frames[text] = rect
+        }
+        func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+            CGSize(width: 40, height: 20)
+        }
+        func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .failed }
+        func syncHostViews(_ viewsJSON: String) {}
+        func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+        func endTextInput() {}
+        func scheduleRender() {}
+        func log(_ message: String) {}
+    }
+    let host = Host()
+    let root = Runtime()
+    var taps = 0
+    var checked = false
+    Runtime.run(in: root) {
+        root.displayScale = 2.75
+        Renderer.bind(Drawing())
+        root.installRootView {
+            VStack(alignment: .leading, spacing: 12) {
+                Button("Move") { taps += 1 }.buttonStyle(.bordered)
+                Button("Save") {}.buttonStyle(.borderedProminent).tint(.green)
+                Button("Locked") { taps += 10 }.buttonStyle(.bordered).disabled(true)
+                Button("Shape") {}.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 5))
+                Toggle("Sounds", isOn: Binding(get: { checked }, set: { checked = $0 }))
+                    .toggleStyle(ComposeCheckboxFixture())
+                Toggle("Alerts", isOn: .constant(false))
+                    .toggleStyle(ComposeCheckboxFixture()).disabled(true)
+            }
+        }
+        root.start(host: host, width: 390, height: 844)
+        guard host.layers.count == 3 else { return expect(false, "three regular rounded fills") }
+        let first = host.layers[0]
+        expect(near(first.width * 2.75, 110 + 78) && near(first.height * 2.75, 55 + 38),
+               "Compose rounds both horizontal and both vertical insets independently")
+        expect(first.cornerRadius == 8 && near(first.fill.opacity, 0.15), "regular tinted fill")
+        expect(host.layers[1].fill.name == "green" && host.layers[1].fill.opacity == 1,
+               "prominent fill preserves explicit tint")
+        expect(host.ink["Save"]?.red == 1 && host.ink["Save"]?.blue == 1, "white prominent label")
+        expect(host.layers[2].fill == first.fill && near(host.ink["Locked"]?.opacity, 0.6 * 0.45),
+               "only the disabled secondary label dims")
+        expect(host.fallbackRadii == [5], "explicit shape retains its own corner radius")
+        expect(near(host.symbols["square"].map { Double($0.width) * 2.75 }, 54),
+               "the unchecked vector takes a 1.15 em square in device pixels")
+        expect(host.squareTints == [0.6, 0.6] && host.squareOpacities == [1, 0.45],
+               "the disabled checkbox dims its tinted image in a separate layer")
+        expect(host.opaqueLabels.isEmpty, "other button and checkbox labels retain ordinary text drawing")
+
+        host.acceptRaster = false
+        root.setSystemColorScheme(dark: true)
+        root.renderFrame()
+        expect(host.fallbackRadii == [8, 8, 8, 5], "declined rounded rasters keep the original fills")
+        expect(near(host.squareStroke, 54 / 2.75 * 2 / 24), "square stroke scales with the symbol")
+        expect(host.strokeTints.count == 2 && near(host.strokeTints.first, 0.6) && near(host.strokeTints.last, 0.27),
+               "the fallback folds the disabled opacity into the stroke once")
+        expect(near(host.ink["Locked"]?.red, 0.92) && near(host.ink["Locked"]?.opacity, 0.27),
+               "disabled secondary label adapts to dark appearance")
+        @MainActor func tap(_ label: String) {
+            guard let frame = host.frames[label] else { return expect(false, "missing label " + label) }
+            root.pointerEvent(kind: 0, x: frame.midX, y: frame.midY)
+            root.pointerEvent(kind: 1, x: frame.midX, y: frame.midY)
+            root.renderFrame()
+        }
+        tap("Locked")
+        expect(taps == 0, "disabled button ignores a tap")
+        tap("Move")
+        expect(taps == 1, "regular button triggers once")
+        tap("Sounds")
+        expect(checked && host.ink["\u{2713}"] != nil, "custom style changes to the checked glyph")
+        tap("Sounds")
+        expect(!checked && host.squareTints.count == 2, "custom style restores the unchecked vector")
+
+        var choice = 1
+        var lockedChoice = 0
+        host.acceptRaster = true
+        root.installRootView {
+            VStack(spacing: 16) {
+                Picker("Choice", selection: Binding(get: { choice }, set: { choice = $0 })) {
+                    Text("First").tag(0)
+                    Text("Second").tag(1)
+                    Text("Third").tag(2)
+                }.pickerStyle(.segmented)
+                Picker("Fixed", selection: Binding(get: { lockedChoice }, set: { lockedChoice = $0 })) {
+                    Text("One").tag(0)
+                    Text("Two").tag(1)
+                }.pickerStyle(.segmented).disabled(true)
+            }
+        }
+        root.renderFrame()
+        let segments = host.layers.filter { $0.outline != nil }
+        expect(segments.count == 5 && segments.filter { $0.cornerRadius == 0 }.count == 3
+               && segments.filter { $0.endRadius == 0 }.count == 3,
+               "the outer corners of a segmented row are rounded")
+        expect(host.symbols["material.check"] != nil, "selection has a check icon")
+        expect(host.opaqueLabels["First"]?.opacity == 1 && host.opaqueLabels["Second"]?.opacity == 1
+               && host.opaqueLabels["First"] != host.opaqueLabels["Second"] && host.ink["Second"] != nil,
+               "a contained label receives its segment fill and falls back if the host declines")
+        tap("First")
+        expect(choice == 0, "first segment selects its tag")
+        tap("Third")
+        expect(choice == 2, "last segment selects its tag")
+        tap("Two")
+        expect(lockedChoice == 0, "disabled Material segments ignore taps")
+        host.acceptRaster = false
+        root.setNeedsRender()
+        root.renderFrame()
+        expect(host.opaqueLabels.isEmpty && host.ink["Third"] != nil,
+               "a fallback background keeps all text on the standard path")
+        host.acceptRaster = true
+        root.installRootView {
+            Picker("Narrow", selection: .constant(0)) {
+                Text("First").tag(0)
+                Text("Second").tag(1)
+            }.pickerStyle(.segmented).frame(width: 96)
+        }
+        root.renderFrame()
+        expect(host.opaqueLabels.isEmpty, "a label touching the rounded edge stays on the standard path")
+        root.installRootView {
+            VStack(spacing: 16) {
+                Picker("Short", selection: .constant(0)) {
+                    Text("A").tag(0)
+                    Text("B").tag(1)
+                }.pickerStyle(.segmented)
+                Section {
+                    Picker("Row", selection: .constant(0)) {
+                        Text("A").tag(0)
+                        Text("B").tag(1)
+                    }.pickerStyle(.segmented)
+                }
+            }
+        }
+        root.renderFrame()
+        let cells = host.layers.filter { $0.outline != nil }
+        expect(cells.count == 4 && cells[0].width < cells[2].width
+               && abs(2 * cells[2].width - 3 / 2.75 - (390 - 32)) < 0.5,
+               "a segmented picker expands to the section row and otherwise hugs its labels")
+    }
+}
+
+@MainActor
+func checkSwiftSegments() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle = .swiftUI
+        let semanticNavigation = false
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    guard #available(iOS 26, *) else { return }
+    // A host without capsule rasterization exercises the drawing fallback.
+    let root = Runtime()
+    let host = StubHost()
+    var fills = [CGRect]()
+    var labels = [String: (Int, HostColor)]()
+    var centers = [String: CGPoint]()
+    host.onRect = { rect, _ in
+        if rect.height == 32 || rect.height == 28 { fills.append(rect) }
+    }
+    host.onInk = { labels[$0] = ($1, $2) }
+    host.onTextCenter = { centers[$0] = CGPoint(x: $1, y: $2) }
+    var choice = 1
+    var locked = 0
+    Runtime.run(in: root) {
+        root.displayScale = 3
+        Renderer.bind(Drawing())
+        root.installRootView {
+            VStack(spacing: 16) {
+                Picker("Open", selection: Binding(get: { choice }, set: { choice = $0 })) {
+                    Text("A").tag(0)
+                    Text("Beta").tag(1)
+                    Text("C").tag(2)
+                }.pickerStyle(.segmented)
+                Picker("Locked", selection: Binding(get: { locked }, set: { locked = $0 })) {
+                    Text("D").tag(0)
+                    Text("E").tag(1)
+                }.pickerStyle(.segmented).disabled(true)
+            }
+        }
+        root.start(host: host, width: 370, height: 620)
+        guard fills.count == 4 else { return expect(false, "each fallback picker draws a track and highlight") }
+        expect(near(fills[2].minY - fills[0].minY, 47) && fills[0].height == 32,
+               "the painted height extends one point below the layout")
+        expect(fills[1] == CGRect(x: fills[0].minX + 125, y: fills[0].minY + 2, width: 119, height: 28),
+               "the highlight fits the middle cell with a two-point inset")
+        expect(labels["A"]?.0 == 400 && labels["Beta"]?.0 == 500 && labels["D"]?.1.opacity == 0.5,
+               "selection changes weight and disabled text fades once")
+        // A 31.2 pt title leaves 45.9 pt on either side, or 137.7 pixels.
+        let betaOrigin = (centers["Beta"]?.x ?? 0) - 15.6 - fills[0].minX - 123
+        expect(near(betaOrigin * 3, 138), "segment titles snap once after centering in points")
+        @MainActor func choose(_ name: String) {
+            guard let p = centers[name] else { return expect(false, "missing segment " + name) }
+            fills.removeAll()
+            root.pointerEvent(kind: 0, x: p.x, y: p.y)
+            root.pointerEvent(kind: 1, x: p.x, y: p.y)
+            root.renderFrame()
+        }
+        choose("C")
+        expect(choice == 2 && fills.count == 4 && fills[1].width == 120,
+               "the final option gets the remaining point")
+        choose("E")
+        expect(locked == 0, "disabled segmented rows ignore input")
+        fills.removeAll()
+        centers.removeAll()
+        root.installRootView {
+            ScrollView(.horizontal) {
+                Picker("Scrolling", selection: Binding(get: { choice }, set: { choice = $0 })) {
+                    Text("First").tag(0)
+                    Text("Long label").tag(1)
+                    Text("Last").tag(2)
+                }.pickerStyle(.segmented)
+            }
+        }
+        root.renderFrame()
+        guard let track = fills.first, let title = centers["Long label"] else {
+            return expect(false, "unbounded proposals still produce a visible segmented picker")
+        }
+        expect(track.width >= 3 * 13 * 0.6 * 10 && abs(track.midX - title.x) <= 1,
+               "unbounded segments reserve equal space for the widest label")
+        choose("First")
+        expect(choice == 0 && fills.first?.width == track.width, "selection preserves the intrinsic width")
+    }
+}
+
+@MainActor
+func checkSwiftButtons() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle = .swiftUI
+        let semanticNavigation = false
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    guard #available(iOS 26, *) else { return }
+    let root = Runtime()
+    let host = StubHost()
+    var labels = [String: HostColor]()
+    var fills = [(Double, HostColor)]()
+    host.onInk = { text, _, color in labels[text] = color }
+    host.onRect = { rect, color in
+        if rect.width < 180 { fills.append((Double(rect.width), color)) }
+    }
+    Runtime.run(in: root) {
+        Renderer.bind(Drawing())
+        root.installRootView {
+            VStack(alignment: .leading, spacing: 20) {
+                Button("Open") {}.buttonStyle(.bordered)
+                Button("Save") {}.buttonStyle(.borderedProminent)
+                Button("Edit") {}.buttonStyle(.borderedProminent).tint(.green)
+                Button("Stop", role: .destructive) {}
+                Button("Wait") {}.buttonStyle(.bordered).disabled(true)
+                Button("Busy") {}.buttonStyle(.borderedProminent).disabled(true)
+                Button {} label: { Text("Nested").padding(2) }
+                    .buttonStyle(.borderedProminent).tint(.green).disabled(true)
+            }
+        }
+        root.start(host: host, width: 390, height: 844)
+        for dark in [false, true] {
+            fills.removeAll()
+            labels.removeAll()
+            root.setSystemColorScheme(dark: dark)
+            root.setNeedsRender()
+            root.renderFrame()
+            guard fills.count == 6 else { return expect(false, "only bordered buttons receive a fill") }
+            expect(near(fills[0].0, 4 * 17 * 0.6 + 24), "regular insets add 24 points")
+            expect(near(fills[0].1.opacity, dark ? 0.32 : 0.16), "bordered surface follows appearance")
+            expect(near(labels["Open"]?.green, (dark ? 145.0 : 136.0) / 255.0),
+                   "bordered label uses the SwiftUI accent")
+            expect(fills[1].1 == labels["Open"], "prominent surface matches the accent")
+            expect(labels["Save"]?.red == 1 && labels["Save"]?.green == 1, "white prominent label")
+            expect(fills[2].1.name == "green" && labels["Stop"]?.name == "red",
+                   "app tint and destructive role survive")
+            expect(labels["Wait"]?.name == "secondary", "disabled button uses secondary ink")
+            expect(fills[4].1 == fills[3].1 && near(labels["Busy"]?.opacity, 0.225),
+                   "disabled prominent text receives the neutral fill and tertiary ink together")
+            expect(fills[5].1 == fills[2].1 && labels["Nested"]?.red == 1,
+                   "the nested white title keeps its original prominent tint")
+        }
+
+        // A linked Storybook feature builds the tree for a component
+        // renderer. Only the host knows it will draw this tree with Metal.
+        let guest = MockRenderer()
+        Renderer.bind(guest)
+        root.setSystemColorScheme(dark: false)
+        root.installRootView {
+            VStack {
+                Button("Open") {}.buttonStyle(.bordered)
+                Button("Save") {}.buttonStyle(.borderedProminent)
+                Button("Wait") {}.buttonStyle(.bordered).disabled(true)
+                Button("Tint") {}.buttonStyle(.borderedProminent).tint(.red)
+                Button("Busy") {}.buttonStyle(.borderedProminent).disabled(true)
+                Button {} label: { Text("Nested").padding(2) }
+                    .buttonStyle(.borderedProminent).tint(.red).disabled(true)
+                Button("Enabled") {}.buttonStyle(.plain)
+                Button("Plain") {}.buttonStyle(.plain).disabled(true)
+                Button("Faded") {}.buttonStyle(.plain).disabled(true).opacity(0.5)
+            }
+        }
+        root.setNeedsRender()
+        root.renderFrame()
+        guard let source = guest.lastTree else { return expect(false, "missing guest button tree") }
+        let bytes = FlatTreeEncoder().encode(root: source)
+        let tree = FlatTreeDecoder { _, _ in }.decode(bytes: bytes)
+        Renderer.bind(Drawing())
+        fills.removeAll()
+        labels.removeAll()
+        root.drawTree(root: tree)
+        guard fills.count == 6 else { return expect(false, "six serialized button fills") }
+        expect(near(fills[0].0, 4 * 17 * 0.6 + 24) && near(fills[0].1.opacity, 0.16),
+               "guest button uses the drawing host's regular insets and fill")
+        expect(near(labels["Open"]?.green, 136.0 / 255.0) && fills[1].1 == labels["Open"],
+               "guest button label and prominent fill use the host accent")
+        expect(near(labels["Wait"]?.opacity, 0.225), "guest disabled label keeps tertiary ink")
+        expect(fills[3].1.red > 0.9 && fills[3].1.green < 0.5, "guest explicit tint survives")
+        expect(fills[4].1 == fills[2].1 && near(labels["Busy"]?.opacity, 0.225),
+               "guest disabled prominent text receives the neutral fill and tertiary ink together")
+        expect(fills[5].1 == fills[3].1 && labels["Nested"]?.red == 1,
+               "guest nested white title retains the original prominent tint")
+        #if os(iOS)
+        let dim = 0.5
+        #else
+        let dim = 0.45
+        #endif
+        let base = labels["Enabled"]?.opacity ?? -1
+        expect(base > 0 && near(labels["Plain"]?.opacity, base * dim)
+               && near(labels["Faded"]?.opacity, base * dim / 2),
+               "plain button dims once and preserves the application's opacity, got \(labels)")
+
+        Renderer.bind(guest)
+        root.installRootView {
+            VStack {
+                RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.08)).frame(width: 120, height: 40)
+                Text("Sample").background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.12)))
+            }
+        }
+        root.setNeedsRender()
+        root.renderFrame()
+        guard let sample = guest.lastTree else { return expect(false, "missing background sample") }
+        let decoded = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: sample))
+        Renderer.bind(Drawing())
+        fills.removeAll()
+        root.drawTree(root: decoded)
+        expect(fills.count == 2 && near(fills.first?.1.opacity, 0.6 * 0.08)
+               && near(fills.last?.1.opacity, 0.6 * 0.12),
+               "standalone and background fills preserve the secondary color's opacity through the wire")
+    }
+}
+
+@MainActor
+func checkNamedTextOpacity() {
+    for guestDark in [false, true] {
+        let root = Runtime()
+        let guest = MockRenderer()
+        let host = StubHost()
+        var ink = [String: HostColor]()
+        host.onInk = { text, _, color in ink[text] = color }
+        Runtime.run(in: root) {
+            Renderer.bind(guest)
+            root.setSystemColorScheme(dark: guestDark)
+            root.installRootView {
+                VStack {
+                    Text("primary").foregroundStyle(Color.primary.opacity(0.125))
+                    Text("secondary").foregroundStyle(Color.secondary.opacity(0.125))
+                    Text("accentColor").foregroundStyle(Color.accentColor.opacity(0.125))
+                    Text("literal").foregroundStyle(Color(white: 0, opacity: 0.125))
+                }
+            }
+            root.start(host: host, width: 320, height: 480)
+            guard let source = guest.lastTree else { return expect(false, "missing text tree") }
+            let bytes = FlatTreeEncoder().encode(root: source)
+            let decoded = FlatTreeDecoder { _, _ in }.decode(bytes: bytes)
+            for hostDark in [false, true] {
+                root.setSystemColorScheme(dark: hostDark)
+                ink.removeAll()
+                root.drawTree(root: source)
+                let direct = ink
+                ink.removeAll()
+                root.drawTree(root: decoded)
+                for text in ["primary", "secondary", "accentColor", "literal"] {
+                    guard let expected = direct[text], let actual = ink[text] else {
+                        return expect(false, "missing ink for " + text)
+                    }
+                    expect(actual.name == expected.name && actual.red == expected.red
+                           && actual.green == expected.green && actual.blue == expected.blue,
+                           text + " keeps its name and resolves in the host appearance")
+                    // The wire carries Float32 alpha. The name rounds 0.125 to 0.13.
+                    expect(Float(actual.opacity) == Float(expected.opacity),
+                           text + " preserves fractional opacity through serialization")
+                }
+            }
+        }
+    }
+}
+
+/// A permissive raster host must never receive a vector in text-glyph bounds.
+@MainActor
+func checkSymbolSizing() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle
+        init(_ style: ComponentStyle) { componentStyle = style }
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    final class Host: HostBridge, ControlRasterDrawing, SymbolMeasuring {
+        var images: [String: CGRect] = [:]
+        var glyphs: [String: CGRect] = [:]
+        func symbolSize(_ name: String, fontSize: Double) -> CGSize? {
+            if name == "checkmark.square.fill" && fontSize == 13 { return nil }
+            return CGSize(width: fontSize + 3, height: fontSize)
+        }
+        func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool {
+            images[name] = rect
+            return true
+        }
+        func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool { false }
+        func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+            CGSize(width: fontSize / 2, height: fontSize + 5)
+        }
+        func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
+            glyphs[text] = rect
+        }
+        func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .failed }
+        func syncHostViews(_ viewsJSON: String) {}
+        func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
+        func endTextInput() {}
+        func scheduleRender() {}
+        func log(_ message: String) {}
+    }
+    for style in [ComponentStyle.swiftUI, .jetpackCompose] {
+        for size in [13.0, 24.0] {
+            let root = Runtime(), host = Host()
+            Runtime.run(in: root) {
+                Renderer.bind(Drawing(style))
+                root.installRootView {
+                    HStack {
+                        Image(systemName: "plus")
+                        Image(systemName: "unlisted.symbol")
+                        Image(systemName: "folder")
+                        Image(systemName: "square")
+                        Image(systemName: "checkmark.square.fill")
+                    }.font(.system(size: size))
+                }
+                root.start(host: host, width: 390, height: 200)
+                expect(host.images["plus"] == nil && host.images["unlisted.symbol"] == nil,
+                       "text-sized symbols bypass the vector host")
+                for glyph in ["+", "\u{FFFD}"] {
+                    expect(host.glyphs[glyph]?.size == CGSize(width: size / 2, height: size + 5),
+                           "the fallback glyph keeps its measured bounds")
+                }
+                expect(host.images["folder"] != nil, "catalogue images keep the vector path")
+                let side = (size * 1.15).rounded()
+                let square = style == .swiftUI ? CGSize(width: size + 3, height: size) : CGSize(width: side, height: side)
+                expect(host.images["square"]?.size == square, "checkbox vectors keep the style's image metrics")
+                let checked = style == .swiftUI && size == 24
+                expect((host.images["checkmark.square.fill"] != nil) == checked &&
+                       (host.glyphs["\u{2713}"] != nil) != checked, "checked images require native metrics")
+            }
+        }
+    }
 }

@@ -5,6 +5,7 @@
 
 import Foundation
 public import enum IsomerSwiftUI.ComponentStyle
+package import enum IsomerSwiftUI.SwiftUIControlCalibration
 package import IsomerSwiftUICore
 import Metal
 import MetalKit
@@ -159,7 +160,8 @@ public final class GPUTreeView: GPUTreeViewBase {
         // under the continuous outer clip. The 32 pt track includes one
         // extra source point in each direction for the stretchable center.
         func paint(_ color: UIColor, segmented: Bool) {
-            guard segmented, bounds.width >= 51, bounds.height == 32 else {
+            typealias Metrics = SwiftUIControlCalibration
+            guard segmented, bounds.width >= Metrics.tileWidth, bounds.height == Metrics.segmentHeight else {
                 if capColor != nil {
                     contents = nil
                     contentsCenter = CoreFoundation.CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -172,17 +174,18 @@ public final class GPUTreeView: GPUTreeViewBase {
             let format = UIGraphicsImageRendererFormat()
             format.scale = contentsScale
             format.preferredRange = .standard
-            let size = CGSize(width: 51, height: 33)
+            let size = CGSize(width: Metrics.tileWidth, height: Metrics.tileHeight)
             let tile = UIGraphicsImageRenderer(size: size, format: format).image { _ in
                 color.setFill()
-                UIBezierPath(roundedRect: CoreFoundation.CGRect(origin: .zero, size: size), cornerRadius: 16).fill()
+                UIBezierPath(roundedRect: CoreFoundation.CGRect(origin: .zero, size: size), cornerRadius: Metrics.tileRadius).fill()
             }
             capColor = color
             capScale = contentsScale
             backgroundColor = nil
             contents = tile.cgImage
             let w = size.width * contentsScale, h = size.height * contentsScale
-            contentsCenter = CoreFoundation.CGRect(x: 0.5 - 1 / w, y: 0.5 - 1 / h, width: 2 / w, height: 2 / h)
+            let dx = Metrics.stretchPixels / w, dy = Metrics.stretchPixels / h
+            contentsCenter = CoreFoundation.CGRect(x: 0.5 - dx / 2, y: 0.5 - dy / 2, width: dx, height: dy)
         }
     }
 
@@ -215,15 +218,8 @@ public final class GPUTreeView: GPUTreeViewBase {
         // opacity. They are rounded at different stages by the compositor.
         let opacity = group.parts.first?.labelOpacity ?? 1
         layer.opacity = Float(opacity)
-        let alpha = min(1, max(0, c.opacity / (group.opacity * opacity)))
-        let maskAlpha = UInt8((alpha * 255).rounded(.toNearestOrEven))
-        // The text compositor stores its ink at half precision. Preserve
-        // that rounding when using an 8-bit mask over a live background.
-        #if arch(arm64)
-        let rgb = SIMD3<Double>(SIMD3<Float16>(SIMD3(c.red, c.green, c.blue)))
-        #else
-        let rgb = SIMD3(c.red, c.green, c.blue)
-        #endif
+        let maskAlpha = SwiftUIControlCalibration.maskAlpha(c.opacity / (group.opacity * opacity))
+        let rgb = SwiftUIControlCalibration.ink(SIMD3(c.red, c.green, c.blue))
         layer.backgroundColor = UIColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1).cgColor
         if layer.coverage !== label.mask || layer.maskAlpha != maskAlpha {
             let w = label.texture.width, h = label.texture.height

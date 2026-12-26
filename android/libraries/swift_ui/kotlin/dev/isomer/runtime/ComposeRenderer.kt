@@ -3071,7 +3071,10 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
             modifier = m,
         )
         "picker" -> {
-            var open by remember { mutableStateOf(false) }
+            val enabled = p.str("disabled") != "1"
+            // An open picker must close when it becomes disabled and
+            // stay closed when the field is enabled again.
+            var open by remember(enabled) { mutableStateOf(false) }
             val labels = n.options ?: emptyList()
             val selected = n.vText.toIntOrNull()
             val label = if (view == "picker") {
@@ -3090,6 +3093,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                         SegmentedButton(
                             selected = index == selected,
                             onClick = { events.send(edit, "$index") },
+                            enabled = enabled,
                             shape = SegmentedButtonDefaults.itemShape(index, labels.size),
                         ) { Text(option, maxLines = 1) }
                     }
@@ -3103,10 +3107,11 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                     labels.forEachIndexed { index, option ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .selectable(selected = index == selected, role = Role.RadioButton, onClick = { events.send(edit, "$index") }),
+                                .selectable(selected = index == selected, enabled = enabled,
+                                    role = Role.RadioButton, onClick = { events.send(edit, "$index") }),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = index == selected, onClick = null)
+                            RadioButton(selected = index == selected, onClick = null, enabled = enabled)
                             Text(option, Modifier.padding(start = 12.dp), style = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface))
                         }
                     }
@@ -3123,14 +3128,15 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                     Text(title, Modifier.weight(1f), style = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface))
                 }
                 Box {
-                    TextButton(onClick = { open = true }) {
+                    TextButton(onClick = { open = true }, enabled = enabled) {
                         Text(label)
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                     }
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenu(expanded = enabled && open, onDismissRequest = { open = false }) {
                         labels.forEachIndexed { index, option ->
                             DropdownMenuItem(
                                 text = { Text(option) },
+                                enabled = enabled,
                                 onClick = {
                                     open = false
                                     events.send(edit, "$index")

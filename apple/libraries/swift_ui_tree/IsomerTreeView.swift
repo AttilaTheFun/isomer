@@ -1382,6 +1382,7 @@ struct HostViewBody: View {
             }
             .modifier(HostPickerStyle(name: param("style")))
             .modifier(LabelsHiddenModifier(hidden: param("labelsHidden") == "1"))
+            .disabled(param("disabled") == "1")
         case "menu":
             Menu(param("label") ?? "Menu") {
                 MenuItems(node: node, send: send)
@@ -3623,6 +3624,7 @@ struct NativeButtonBody: View {
         .modifier(HostButtonStyle(name: param("button")))
         .modifier(HostControlSize(name: param("controlSize")))
         .modifier(HostBorderShape(name: param("borderShape")))
+        .disabled(param("disabled") == "1")
     }
 }
 

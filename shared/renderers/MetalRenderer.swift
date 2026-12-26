@@ -726,17 +726,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     }
 
     #if os(iOS)
-    // iOS stores the premultiplied tint at half precision and quantizes
-    // group opacity separately to eight bits.
     private func coverageInk(_ color: HostColor, opacity: Double = 1) -> SIMD4<Float> {
-        let premultiplied = SIMD4(color.red, color.green, color.blue, 1) * min(1, max(0, color.opacity))
-        let group = (min(1, max(0, opacity)) * 255).rounded() / 255
-        #if arch(arm64)
-        let ink = SIMD4<Float16>(premultiplied)
-        return SIMD4<Float>(ink * Float16(group))
-        #else
-        return SIMD4<Float>(premultiplied * group)
-        #endif
+        SwiftUIControlCalibration.coverageInk(color, opacity: opacity)
     }
     #endif
 

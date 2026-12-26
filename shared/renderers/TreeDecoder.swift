@@ -180,6 +180,30 @@ package final class FlatTreeDecoder {
             for pair in n.params {
                 switch pair.key {
                 case "runs": out.textRuns = Self.colorRuns(pair.value ?? "")
+                case "autoColor": out.colorAuto = pair.value == "1"
+                case "colorName":
+                    // A named label color follows this host's scheme. Keep
+                    // literal RGB colors untouched, even when they coincide.
+                    let parts = (pair.value ?? "").split(separator: "@")
+                    let label: Color
+                    switch parts.first ?? "" {
+                    case "primary": label = .primary
+                    case "secondary": label = .secondary
+                    case "accentColor": label = .accentColor
+                    default: continue
+                    }
+                    var opacity = parts.count == 2 ? Double(parts[1]) ?? 1 : 1
+                    guard (0...1).contains(opacity) else { continue }
+                    if let rgba = n.color {
+                        // The name rounds opacity to hundredths. Recover the
+                        // multiplier from the guest's alpha when needed. Only
+                        // primary has different base alphas (black or white).
+                        let base = rgba.r == Float(label.dr) ? label.da : label.la
+                        if Float(base * opacity) != rgba.a {
+                            opacity = Double(rgba.a) / base
+                        }
+                    }
+                    if (0...1).contains(opacity) { out.color = label.opacity(opacity) }
                 case "mono" where pair.value == "1": out.font.design = .monospaced
                 case "design" where pair.value == "serif": out.font.design = .serif
                 case "design" where pair.value == "rounded": out.font.design = .rounded
@@ -329,6 +353,7 @@ package final class FlatTreeDecoder {
         if case .stack = n.kind {
             out.stackAlignment = alignment(n)
             out.stackSpacing = n.spacing.map { CGFloat($0) }
+            out.isLabel = n.params.contains { $0.key == "label" && $0.value == "1" }
         } else {
             out.alignment = alignment(n)
         }
@@ -386,6 +411,16 @@ package final class FlatTreeDecoder {
         out.scaleEffect = CGFloat(n.scale ?? 1)
         for kv in n.params {
             switch kv.key {
+            case "button": out.buttonStyleName = kv.value
+            case "undimmedLabel" where kv.value == "1": out.hostHints.append(("undimmedLabel", "1"))
+            case "role" where kv.value == "destructive": out.buttonRole = .destructive
+            case "controlSize": out.buttonControlSize = kv.value
+            case "borderShape": out.buttonBorderShape = kv.value
+            case "disabled": out.buttonDisabled = kv.value == "1"
+            case "tint":
+                if let color = kv.value.flatMap(Self.hexColor) {
+                    out.tint = namedFill(n.params.first { $0.key == "tintName" }?.value, fallback: color)
+                }
             case "safeArea": out.ignoresSafeArea = kv.value == "ignore"
             case "safeEdges":
                 if let mask = Int8(kv.value) {
@@ -570,10 +605,28 @@ package final class FlatTreeDecoder {
     // A guest may run on a different platform. Keep semantic window
     // grounds distinct from literal fills of the same RGB value.
     private func ground(_ c: IsoFlat_ColorRGBA, node: IsoFlat_Node, key: String) -> Color {
-        if isWindowGround(node.params.first(where: { $0.key == key })?.value) {
-            return Color.windowBackground.opacity(Double(c.a))
-        }
+        let name = node.params.first(where: { $0.key == key })?.value
+        if isWindowGround(name) { return Color.windowBackground.opacity(Double(c.a)) }
+        #if os(iOS)
+        return namedFill(name, fallback: color(c))
+        #else
         return color(c)
+        #endif
+    }
+
+    // A name such as secondary@0.08 describes both the dynamic color and
+    // its multiplier. Retain the fallback RGBA for hosts without that color.
+    private func namedFill(_ name: String?, fallback: Color) -> Color {
+        guard let name else { return fallback }
+        let parts = name.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count <= 2, let first = parts.first, !first.isEmpty else { return fallback }
+        var fill = fallback
+        if parts.count == 2 {
+            guard let alpha = Double(parts[1]), (0...1).contains(alpha) else { return fallback }
+            fill.systemOpacity = alpha
+        }
+        fill.systemName = String(first)
+        return fill
     }
 
     private func isWindowGround(_ name: String?) -> Bool {

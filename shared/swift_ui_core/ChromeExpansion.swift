@@ -19,6 +19,11 @@ func expandDrawnChrome(_ node: RenderNode) {
     // (a frame built in place walks the views it built, not the tree).
     if node.chromeExpandedAt == node.contentEpoch { return }
     defer { node.chromeExpandedAt = node.contentEpoch }
+    if node.buttonStyleName != nil { DrawnButton.configure(node) }
+    if #available(iOS 26, *), node.symbolIsImage, node.color.systemName == "accentColor",
+       Renderer.current.componentStyle == .swiftUI {
+        node.color = .swiftControlAccent.opacity(node.color.systemOpacity)
+    }
     for (index, child) in node.children.enumerated() {
         if case .hostView(let spec) = child.kind {
             switch spec.kind {
@@ -111,7 +116,10 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
     case "picker":
         let selected = Int(value) ?? 0
         if spec.params["style"] == "segmented" {
-            return DrawnSegmented(options: spec.options, selectedIndex: selected, onSelect: { onChange?(String($0)) })
+            return DrawnSegmented(options: spec.options, selectedIndex: selected,
+                                  disabled: spec.params["disabled"] == "1",
+                                  fillsRow: spec.params["formRow"] == "1",
+                                  onSelect: { onChange?(String($0)) })
         }
         let label = spec.options.indices.contains(selected)
             ? spec.options[selected] : (spec.params["title"] ?? "")
@@ -120,7 +128,7 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             rows: spec.options,
             selectedIndex: selected,
             onSelect: { onChange?(String($0)) }
-        )
+        ).disabled(spec.params["disabled"] == "1")
     case "menu":
         // The drawn button reuses the label. Expand its own controls and
         // native image nodes before the button takes the menu's place.
@@ -165,13 +173,43 @@ private func drawnSubtree(
     if node.expandsWidth { subtree.expandsWidth = true }
     if node.expandsHeight { subtree.expandsHeight = true }
     if node.opacity != 1 { subtree.opacity *= node.opacity }
+    if node.hitTestingDisabled { subtree.hitTestingDisabled = true }
     if let identity = node.identityPath { subtree.identityPath = identity }
     subtree.semanticNode = node
     return subtree
 }
 
-/// The drawn switch (track + knob), shared iOS-style across GPU backends;
-/// previously built inline by `Toggle.makeNode` under the drawn branch.
+// Material roles from Android's isoColorScheme. Keep them adaptive so the
+// cached drawn tree can change appearance without rebuilding the controls.
+enum MaterialPalette {
+    static func role(_ light: Int, _ dark: Int) -> Color {
+        func rgb(_ value: Int) -> Color {
+            Color(red: Double(value >> 16) / 255,
+                  green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+        }
+        return Color.dynamic(light: rgb(light), dark: rgb(dark))
+    }
+
+    static let surface = role(0xF8F9FF, 0x111418)
+    static let high = role(0xE0E2E8, 0x33353A)
+    static let outline = role(0x73777F, 0x8C9199)
+    static let onSurface = role(0x191C20, 0xE1E2E8)
+
+    // Mirror ComposeRenderer.MaterialGrounds plus the full-screen surface.
+    static func ground(_ name: String) -> Color? {
+        switch name {
+        case "windowBackground": surface
+        case "groupedBackground", "barBackground": role(0xECEEF4, 0x1D2024)
+        case "secondaryBackground": role(0xFFFFFF, 0x282A2F)
+        case "elevatedGroupedBackground": role(0xF2F3FA, 0x191C20)
+        case "elevatedSecondaryBackground": role(0xFFFFFF, 0x33353A)
+        default: nil
+        }
+    }
+}
+
+/// Expand the same semantic switch for the current drawing root. A custom
+/// ToggleStyle has already supplied its own body before this point.
 struct DrawnToggle {
     let on: Bool
     var disabled = false
@@ -183,6 +221,12 @@ struct DrawnToggle {
 
 extension DrawnToggle: _InternalPrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        if Renderer.current.componentStyle == .jetpackCompose {
+            return materialSwitch()
+        }
+        if #available(iOS 26, *) {
+            return currentSwiftUISwitch()
+        }
         let trackColor: Color = on ? .green : Color.dynamic(light: (0, 0, 0, 0.12), dark: (1, 1, 1, 0.20))
         let knobOffset: CGFloat = on ? 20 : 2
 
@@ -210,6 +254,72 @@ extension DrawnToggle: _InternalPrimitiveView {
             switchBox.tapAction = onToggle
         }
         return switchBox
+    }
+
+    // The current SwiftUI switch occupies 61 × 28 pt in layout. Its
+    // track extends 2 pt past the trailing end. The 37 × 24 thumb travels 22 pt.
+    private func currentSwiftUISwitch() -> RenderNode {
+        let green = MaterialPalette.role(0x34C759, 0x30D158)
+        let off = MaterialPalette.role(0x3C3C43, 0xEBEBF5).opacity(76.0 / 255)
+        let track = RenderNode(kind: .shape(.capsule, fill: off, stroke: nil))
+        track.fixedWidth = 63
+        track.fixedHeight = 28
+        let thumb = RenderNode(kind: .shape(.capsule, fill: .white, stroke: nil))
+        thumb.fixedWidth = 37
+        thumb.fixedHeight = 24
+        let thumbBox = RenderNode.box(child: thumb)
+        thumbBox.padding = EdgeInsets(top: 2, leading: on ? 24 : 2, bottom: 2, trailing: 0)
+        thumbBox.alignment = .topLeading
+        let stack = RenderNode(kind: .stack(.depth))
+        stack.stackAlignment = .topLeading
+        stack.isCapsuleGroup = true
+        stack.children = [track]
+        if on {
+            let active = RenderNode(kind: .shape(.capsule, fill: green, stroke: nil))
+            active.fixedWidth = track.fixedWidth
+            active.fixedHeight = track.fixedHeight
+            stack.children.append(active)
+        }
+        stack.children.append(thumbBox)
+        let box = RenderNode.box(child: stack)
+        box.padding = EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: -2)
+        if disabled { box.opacity = 0.5 } else { box.tapAction = onToggle }
+        return box
+    }
+
+    // Match the Material 3 Switch roles in Android's isoColorScheme.
+    // The track is 32 dp high inside a 48 dp touch target.
+    private func materialSwitch() -> RenderNode {
+        let outline = MaterialPalette.outline
+        let surface = MaterialPalette.surface
+        let ink = MaterialPalette.onSurface
+        // Material composites the disabled track over the surface before
+        // drawing its border and thumb.
+        let off = disabled ? MaterialPalette.high.mix(with: surface, by: 0.88, in: .device) : MaterialPalette.high
+        let fill = on ? (disabled ? surface.mix(with: ink, by: 0.12, in: .device) : MaterialPalette.role(0x0061A4, 0x9ECAFF)) : off
+        let thumb = disabled ? (on ? surface : surface.mix(with: ink, by: 0.38, in: .device))
+            : (on ? MaterialPalette.role(0xFFFFFF, 0x003258) : outline)
+        func layer(_ kind: ShapeKind, _ color: Color, _ w: CGFloat, _ h: CGFloat,
+                   _ left: CGFloat, _ top: CGFloat, border: Color? = nil) -> RenderNode {
+            let shape = RenderNode(kind: .shape(kind, fill: color, stroke: border.map { ($0, 2) }))
+            shape.fixedWidth = w
+            shape.fixedHeight = h
+            let box = RenderNode.box(child: shape)
+            box.padding = EdgeInsets(top: top, leading: left, bottom: 0, trailing: 0)
+            box.alignment = .topLeading
+            return box
+        }
+        let stack = RenderNode(kind: .stack(.depth))
+        stack.stackAlignment = .topLeading
+        stack.isCapsuleGroup = true
+        let border = disabled ? surface.mix(with: ink, by: 0.12, in: .device) : outline
+        stack.children = [layer(.capsule, fill, 52, 32, 0, 0, border: on ? nil : border)]
+        let size: CGFloat = on ? 24 : 16
+        stack.children.append(layer(.circle, thumb, size, size, on ? 24 : 8, on ? 4 : 8))
+        let target = RenderNode.box(child: stack)
+        target.padding = EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0)
+        if !disabled { target.tapAction = onToggle }
+        return target
     }
 }
 
