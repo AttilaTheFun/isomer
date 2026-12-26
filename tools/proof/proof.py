@@ -231,7 +231,8 @@ SLOW_STORIES = {"images.async": 4, "isomer.webview": 5, "isomer.map": 5, "isomer
 def steady_shot(shoot, path, tries=6, pause=2.0):
     """`shoot(path)` again until two shots in a row are the same, at most
     `tries` more: what was still settling as the screen came up (iOS's
-    glass toolbar of a build that just started) settles before it counts."""
+    glass toolbar of a build that just started) settles before it counts.
+    Whether they were: a screen that moves (a spinner, a video) never is."""
     shoot(path)
     again = path + ".again.png"
     for _ in range(tries):
@@ -240,7 +241,8 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
         same = open(path, "rb").read() == open(again, "rb").read()
         os.replace(again, path)
         if same:
-            return
+            return True
+    return False
 
 
 def drawn_below_status_bar(path):
@@ -286,7 +288,8 @@ class Switcher:
         elif not wait_until(lambda: self.shown() == story, 10):
             return False
         time.sleep(self.settle + SLOW_STORIES.get(story, 0))
-        self.shoot(path)
+        if not steady_shot(self.shoot, path, tries=10, pause=0.5):
+            log(f"{story} was still moving after 10 more pictures: its last one is taken")
         return True
 
 
