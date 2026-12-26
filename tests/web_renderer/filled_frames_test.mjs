@@ -49,5 +49,14 @@ for (const [name, [tree, expected]] of Object.entries(cases)) {
   check(name, found && [found.style.flexBasis, String(found.style.flexGrow)], [expected, "1"]);
 }
 
+// A vertical scroll goes only up and down.
+{
+  const container = body.appendChild(new FakeNode("div"));
+  createDOMTreeRenderer({ container, sendEvent: () => {} }).render(column(scroll(column(filled))));
+  await committed();
+  const found = container.all().find((element) => element.attributes["data-iso-scroll"] === "1");
+  check("a vertical scroll's overflow", [found.style.overflowX, found.style.overflowY], ["hidden", "auto"]);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

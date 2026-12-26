@@ -4529,6 +4529,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.minHeight = 0;
           s.minWidth = 0;
           s.overflowY = "auto";
+          // Only up and down: content wider than it is cut off, not reached
+          // by a sideways scroll (which "auto" on one axis allows on both).
+          s.overflowX = "hidden";
         }
         // `.scrollIndicators(.hidden)`.
         if ((n.params || {}).indicators === "hidden") {
@@ -4546,6 +4549,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (documentScrolled) {
           // As tall as its content: the page scrolls it.
           s.overflowY = "visible";
+          s.overflowX = "visible";
           s.flex = "1 0 auto";
           props["data-document-scroll"] = "1";
         }
