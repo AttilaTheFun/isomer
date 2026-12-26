@@ -149,12 +149,20 @@ export async function boot({
   let reactTree = null;
   // The app's first screen, written into the page when the site was built
   // (`isomer_web_app(prerender = True)`): shown, its links working, until the
-  // app's own first frame is in the page.
+  // app's own is drawn. The app's frames are transparent until then: its first
+  // is drawn before it is told the page's address (`.onOpenURL`), so an app
+  // that shows a page by its address has nothing in it yet.
   let prebuilt = embedded || project ? [] : [...document.querySelectorAll("[data-iso-prebuilt]")];
   function dropPrebuilt() {
     for (const element of prebuilt) element.remove();
     prebuilt = [];
-    if (treeContainer) treeContainer.style.pointerEvents = "";
+    if (treeContainer) treeContainer.style.opacity = treeContainer.style.pointerEvents = "";
+  }
+  /** The prebuilt screen goes once the app has no frame left to draw, or after
+   *  ten, for one that never stops. */
+  function settlePrebuilt(frames = 10) {
+    if (!renderFrame || !frames) dropPrebuilt();
+    else requestAnimationFrame(() => settlePrebuilt(frames - 1));
   }
   // The retained render tree; each renderTree() buffer is a Patch against it.
   let retainedTree = null;
@@ -207,7 +215,10 @@ export async function boot({
     treeContainer.style.cssText =
       "position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column";
     canvas.style.display = "none";
-    if (prebuilt.length) treeContainer.style.pointerEvents = "none";
+    if (prebuilt.length) {
+      treeContainer.style.opacity = "0";
+      treeContainer.style.pointerEvents = "none";
+    }
     (canvas.parentElement || document.body).appendChild(treeContainer);
     // A phone's soft keyboard shrinks the visual viewport, and Safari then
     // scrolls the page to show the focused field, carrying the pinned bars
@@ -768,10 +779,8 @@ export async function boot({
       // here (the renderer's layers), and an unchanged tree renders nothing.
       const start = performance.now();
       retainedTree = applyPatch(retainedTree, tree, reactTree ? reactTree.layers : null);
-      // The first frame goes in at once where it takes a prebuilt screen's
-      // place, so the page is never empty between the two.
+      // At once under a prebuilt screen, so what it uncovers is drawn.
       reactTree.render(retainedTree, renderingInGesture || prebuilt.length > 0);
-      if (prebuilt.length) dropPrebuilt();
       hostMs += performance.now() - start;
       // A mounted map redraws with every tree frame (camera moves arrive as
       // new frames; tile completions schedule one through the image drain).
@@ -852,8 +861,8 @@ export async function boot({
   bridge.isoStart(
     host, rendererName,
     canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
-  // Drawn on the canvas (the GPU renderer), or a frame with nothing in it.
-  dropPrebuilt();
+  // The GPU renderer draws on the canvas: its frames don't wait.
+  if (!dom) dropPrebuilt();
 
   // Scene lifecycle: page visibility maps to `@Environment(\.scenePhase)`.
   document.addEventListener("visibilitychange", () => {
@@ -867,6 +876,7 @@ export async function boot({
   // `.onOpenURL`: the launch URL, plus any the host page dispatches later via
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.
   bridge.isoOpenURL(window.location.href);
+  if (prebuilt.length) settlePrebuilt();
   window.addEventListener("iso:openurl", (event) => {
     if (event.detail) bridge.isoOpenURL(String(event.detail));
   });

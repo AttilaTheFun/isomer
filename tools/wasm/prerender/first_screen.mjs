@@ -1,4 +1,4 @@
-// A worker of prerender.mjs: an app's first frame in one window size and one
+// A worker of prerender.mjs: an app's first screen in one window size and one
 // appearance, as the page's own code draws it. The app is the site's wasm, its
 // bindings and renderer the site's modules; the host below stands in for
 // boot.js's. Nothing here reaches the network, and storage is empty, as it is
@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { PageNode } from "./document.mjs";
 
-const { site, stamp, width, height, dark } = workerData;
+const { site, stamp, address = "", width, height, dark } = workerData;
 
 const body = new PageNode("body"), head = new PageNode("head"), documentElement = new PageNode("html");
 const withID = (node, id) => node.id === id ? node
@@ -25,7 +25,7 @@ define("document", {
   querySelector: () => null, querySelectorAll: () => [], addEventListener: nothing, removeEventListener: nothing,
 });
 define("window", globalThis);
-define("location", new URL("https://prerender.invalid/"));
+define("location", new URL(address, "https://prerender.invalid/"));
 define("navigator", { platform: "", userAgent: "", language: "en-US", languages: ["en-US"], maxTouchPoints: 0 });
 Object.assign(globalThis, {
   innerWidth: width, innerHeight: height, devicePixelRatio: 2, addEventListener: nothing, removeEventListener: nothing,
@@ -55,14 +55,14 @@ console.warn = warn;
 
 const container = body.appendChild(new PageNode("div"));
 const renderer = createDOMTreeRenderer({ container, sendEvent: nothing });
-let tree = null, title = "";
+let tree = null, title = "", frameWanted = false;
 const host = {
   caretPositions: () => [],
   measureText: (text, size) => ({ width: text.length * size * 0.6, height: size * 1.3 }),
   imageInfo: () => ({ state: 1, width: 0, height: 0 }),
   rasterize: () => new Uint8Array(0),
   syncHostViews: nothing, beginTextInput: nothing, setTextSelection: nothing, endTextInput: nothing,
-  scheduleRender: nothing, setColorScheme: nothing, openURL: nothing, registerImage: nothing,
+  scheduleRender() { frameWanted = true; }, setColorScheme: nothing, openURL: nothing, registerImage: nothing,
   now: () => performance.now() / 1000,
   epochMillis: () => Date.now(),
   log: (message) => console.error("[app]", message),
@@ -80,6 +80,13 @@ const bridge = await load(module, {
 bridge.isoSetDisplayScale(devicePixelRatio);
 bridge.isoSetColorScheme(dark);
 bridge.isoStart(host, "dom", width, height);
+// The page's address, as boot.js gives it, and the frames that follow from it
+// (ten at most, for an app that never stops): the screen boot.js waits for.
+bridge.isoOpenURL(location.href);
+for (let frame = 0; frameWanted && frame < 10; frame += 1) {
+  frameWanted = false;
+  bridge.isoRender();
+}
 if (!tree) throw new Error("the app drew nothing");
 renderer.render(tree, true);
 

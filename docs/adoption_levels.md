@@ -266,7 +266,7 @@ With `prerender = True` the page also has the app's first screen in it as
 HTML, for the DOM renderer: written while the site is built, by running the
 app itself (tools/wasm/prerender), for a phone's window and a desktop's, light
 and dark. It is what a visitor sees and what a search engine reads until the
-app's own first frame takes its place. The app is started for it with no
+app has drawn its own, and seen the page's address (`.onOpenURL`). The app is started for it with no
 network and nothing stored, so a first screen that waits for either is written
 as it looks while waiting; a `MetalView` is a blank canvas. An address with a
 fragment opens the app without it.
