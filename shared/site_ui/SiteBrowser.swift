@@ -151,6 +151,7 @@ struct SiteBrowser<Guide: View, Example: View>: View {
 
     private func declaration(_ symbol: Reference.Declaration) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let base = symbol.inheritedFrom { Text("Inherited from " + base).font(.system(size: 14)) }
             if symbol.module != module { Text("import " + symbol.module).font(.system(size: 14, design: .monospaced)) }
             SwiftHighlighter.text(symbol.signature, dark: scheme == .dark)
                 .font(.system(size: 14, design: .monospaced)).textSelection(.enabled)

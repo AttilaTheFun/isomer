@@ -118,6 +118,23 @@ struct Index {
             let parent = parents[id].flatMap { types[$0]?.symbol.pathComponents.first }
             var entries = members[id] ?? []
             if id != item.identifier.precise { entries += members[item.identifier.precise] ?? [] }
+            // A support class may have no public page. Surface its properties
+            // on the subclass (e.g. AmbientLight.intensity). Nearest wins.
+            if !support.isEmpty {
+                var properties = Set(entries.filter { $0.kind == "Instance Property" }.map(\.name))
+                var visited: Set<String> = [id]
+                var ancestor = parents[id]
+                while let next = ancestor, visited.insert(next).inserted,
+                      let base = types[next], support.contains(base.module),
+                      roots[base.symbol.pathComponents[0]] == nil {
+                    for var property in members[next] ?? [] where property.kind == "Instance Property" {
+                        guard property.owner.isEmpty, properties.insert(property.name).inserted else { continue }
+                        property.inheritedFrom = base.symbol.pathComponents.first
+                        entries.append(property)
+                    }
+                    ancestor = parents[next]
+                }
+            }
             // Retain top-level overloads as declarations, as well as member overloads.
             entries += ordered.dropFirst().filter { $0.module == primary.module }.map { $0.symbol.declaration(in: name) }
             entries.sort { ($0.kind, $0.name, $0.signature, $0.module) < ($1.kind, $1.name, $1.signature, $1.module) }
