@@ -1,0 +1,30 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# What parity.py builds, on each platform, for the graphs the compiler writes
+# beside its modules: a module over all of them, since a library that only
+# forwards another (`one_configuration`, a `swift_library_group`) compiles
+# nothing when it is built by itself.
+swift_library(
+    name = "modules",
+    srcs = ["Modules.swift"],
+    module_name = "IsomerParityModules",
+    tags = ["manual"],
+    deps = select({
+        "@platforms//os:wasi": [
+            "//frameworks/core_transferable",
+            "//frameworks/map_kit:overlay",
+            "//frameworks/uniform_type_identifiers",
+            "//metal/metal",
+            # The Isomer umbrella and the Isomer* modules beneath it, and
+            # IsomerMapKit: what Isomer adds beside Apple's (superset.md).
+            "//wasm/libraries/swift_ui:isomer",
+            "//wasm/libraries/swift_ui:isomer_map_kit",
+            "//wasm/libraries/swift_ui:photos_ui",
+            "//wasm/libraries/swift_ui:swift_ui",
+        ],
+        "@platforms//os:android": [
+            "//android/libraries/swift_ui:photos_ui",
+            "//android/libraries/swift_ui:swift_ui",
+        ],
+    }, no_match_error = "parity.py builds this for the web and for Android."),
+)

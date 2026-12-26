@@ -158,11 +158,40 @@ export async function boot({
     prebuilt = [];
     if (treeContainer) treeContainer.style.opacity = treeContainer.style.pointerEvents = "";
   }
+  // What the app asks of its own site as it starts, which the prebuilt screen
+  // shows already: uncovered before the answers, the page would go from full to
+  // loading and back. `ownRequests` have no answer yet.
+  let ownRequests = 0;
+  let sendRequest = pageFetch;
+  if (prebuilt.length) {
+    const send = pageFetch ?? ((url, init) => globalThis.fetch(url, init));
+    sendRequest = async (url, init) => {
+      if (!prebuilt.length || new URL(url, location.href).origin !== location.origin) return send(url, init);
+      ownRequests += 1;
+      const answered = () => { ownRequests -= 1; };
+      try {
+        const response = await send(url, init);
+        // Its body too: a second reading of it, beside the app's own.
+        response.clone().arrayBuffer().then(answered, answered);
+        return response;
+      } catch (error) {
+        answered();
+        throw error;
+      }
+    };
+  }
   /** The prebuilt screen goes once the app has no frame left to draw, or after
-   *  ten, for one that never stops. */
-  function settlePrebuilt(frames = 10) {
-    if (!renderFrame || !frames) dropPrebuilt();
-    else requestAnimationFrame(() => settlePrebuilt(frames - 1));
+   *  ten, for one that never stops; and has its own site's answers, or after
+   *  three seconds. Two frames in a row: a view's `.task` asks after the frame
+   *  that shows it, and an answer is drawn by the frame after it. */
+  let prebuiltUntil = 0;
+  function settlePrebuilt(frames = 10, still = 0) {
+    prebuiltUntil ||= performance.now() + 3000;
+    const asking = ownRequests > 0 && performance.now() < prebuiltUntil;
+    if (!asking && (still >= 2 || !frames)) dropPrebuilt();
+    else {
+      requestAnimationFrame(() => settlePrebuilt(asking ? 10 : frames - 1, asking || renderFrame ? 0 : still + 1));
+    }
   }
   // The retained render tree; each renderTree() buffer is a Patch against it.
   let retainedTree = null;
@@ -835,7 +864,7 @@ export async function boot({
   // before the app's @main runs.
   bridge = await load(module, {
     dependencies: {
-      ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }),
+      ...browserNetworkHosts(Dependencies, { fetch: sendRequest, WebSocket: PageWebSocket }),
       ...browserLocationHost(Dependencies, () => bridge),
       ...dependencies,
     },

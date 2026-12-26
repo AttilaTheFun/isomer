@@ -2,9 +2,10 @@
 // reads it (and a search engine, which may run no wasm at all) before the app
 // has loaded (static_site's `prerender`, tools/wasm/defs.bzl).
 //
-//   node prerender.mjs <site directory> <page>
+//   node prerender.mjs <site directory> <page>...
+//   node prerender.mjs <site directory> --pages <site_pages' JSON>
 //
-// The page is a path in the site, in a directory of its own or not
+// A page is a path in the site, in a directory of its own or not
 // (quick-start/index.html): the app is told that address (`.onOpenURL`), and
 // is the one the page itself boots, by the addresses its script names
 // (runtime/boot.js, the .wasm) from its <base>, if it has one. Links the app
@@ -18,6 +19,7 @@
 // MetalView is a blank canvas until then.
 import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -89,7 +91,23 @@ export function markup(node) {
   return `<${tag}>${typeof children === "string" ? children : children.map(markup).join("")}</${name}>`;
 }
 
-function firstScreen(options) {
+// The screens drawn at once, each in a worker of its own.
+const WORKERS = Math.min(8, Math.max(2, availableParallelism()));
+let working = 0;
+const waiting = [];
+
+async function firstScreen(options) {
+  if (working === WORKERS) await new Promise((next) => waiting.push(next));
+  else working += 1;
+  try {
+    return await drawn(options);
+  } finally {
+    if (waiting.length) waiting.shift()();
+    else working -= 1;
+  }
+}
+
+function drawn(options) {
   return new Promise((done, failed) => {
     const worker = new Worker(new URL("./first_screen.mjs", import.meta.url), { workerData: options });
     worker.on("message", (screen) => { done(screen); worker.terminate(); });
@@ -125,14 +143,22 @@ export function pageApp(text, page) {
            root: "../".repeat(base.pathname.split("/").length - 2) || "./" };
 }
 
-async function main(site, page) {
+// Compiled once, for every page that starts it.
+const modules = new Map();
+function compiled(path) {
+  if (!modules.has(path)) modules.set(path, readFile(path).then((bytes) => WebAssembly.compile(bytes)));
+  return modules.get(path);
+}
+
+async function prerender(site, page) {
   const path = join(site, page);
   const text = await readFile(path, "utf8");
-  const { root, ...app } = pageApp(text, page);
+  const { root, wasm, ...app } = pageApp(text, page);
+  const module = await compiled(join(site, wasm));
   const opening = text.match(/<body\b[^>]*>/i);
   if (!opening || !/<\/head>/i.test(text)) throw new Error(`${page} has no <head> and <body> to write a first screen into`);
   const screens = await Promise.all(WINDOWS.map(async (window) => {
-    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, ...app, dark, ...window })));
+    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, module, ...app, dark, ...window })));
     const merged = bothLists(light.screen, dark.screen);
     const shown = merged ? [["", merged]] : [["light", light.screen], ["dark", dark.screen]];
     return { window, style: light.style, html: shown.map(([scheme, nodes]) =>
@@ -161,7 +187,17 @@ style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
 // By its real path: a build runs it through a link, and node names a module by
 // the file itself.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [site, page] = process.argv.slice(2);
-  if (!site || !page) { console.error("usage: prerender.mjs <site directory> <page>"); process.exit(2); }
-  main(resolve(site), page).then(() => process.exit(0), (error) => { console.error(`prerender: ${error.stack ?? error}`); process.exit(1); });
+  const [site, ...rest] = process.argv.slice(2);
+  if (!site || !rest.length || (rest[0] === "--pages" && rest.length !== 2)) {
+    console.error("usage: prerender.mjs <site directory> (<page>... | --pages <JSON>)");
+    process.exit(2);
+  }
+  const main = async () => {
+    const pages = rest[0] === "--pages"
+      ? JSON.parse(await readFile(rest[1], "utf8")).map(({ path }) => `${path}index.html`) : rest;
+    await Promise.all(pages.map((page) => prerender(resolve(site), page).catch((error) => {
+      throw new Error(`${page}: ${error.stack ?? error}`);
+    })));
+  };
+  main().then(() => process.exit(0), (error) => { console.error(`prerender: ${error.message}`); process.exit(1); });
 }

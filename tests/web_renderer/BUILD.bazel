@@ -53,6 +53,17 @@ js_test(
     entry_point = "guest_links_test.mjs",
 )
 
+# Where a tap and a drag are, and a drag that begins with the press.
+js_test(
+    name = "gesture_places_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "gesture_places_test.mjs",
+)
+
 # A "surface" host view is the page's to mount (window.isoSurfaceMount); a
 # guest's own never calls the hook, on mount or removal, while the page's
 # does.
@@ -85,6 +96,17 @@ js_test(
     entry_point = "guest_storage_test.mjs",
 )
 
+# A text field's name and its focus.
+js_test(
+    name = "field_names_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "field_names_test.mjs",
+)
+
 # A sheet's bar on a phone, clear of the sheet's corners, and every other bar.
 js_test(
     name = "sheet_bar_test",
@@ -105,6 +127,39 @@ js_test(
         ":modules",
     ],
     entry_point = "links_headings_test.mjs",
+)
+
+# A disabled `Picker`, in each of its styles, is faded and can't be used.
+js_test(
+    name = "disabled_picker_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "disabled_picker_test.mjs",
+)
+
+# `.frame(maxWidth: .infinity, maxHeight: .infinity)` in a scroll and out of one.
+js_test(
+    name = "filled_frames_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "filled_frames_test.mjs",
+)
+
+# `.lineSpacing` on text with and without a line limit.
+js_test(
+    name = "line_spacing_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "line_spacing_test.mjs",
 )
 
 # Two renderers on one page: each finds its own shortcuts and rows, not the

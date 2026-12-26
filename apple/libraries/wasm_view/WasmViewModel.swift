@@ -236,15 +236,7 @@ public final class WasmViewModel: ObservableObject {
             // "env:<NAME>": the app's environment variable, for the guest's
             // debug switches (ISO_FRAME_LOG; GuestAccess lets no other by).
             if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
-            if key == "reduceMotion" {
-                #if canImport(UIKit)
-                return UIAccessibility.isReduceMotionEnabled ? "1" : "0"
-                #elseif canImport(AppKit)
-                return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "1" : "0"
-                #else
-                return nil
-                #endif
-            }
+            if key == "reduceMotion" { return systemReduceMotion() }
             guard key == "pasteboard" else { return nil }
             #if canImport(UIKit)
             return UIPasteboard.general.string
@@ -419,4 +411,17 @@ public final class WasmViewModel: ObservableObject {
     /// (see `WasmFeatureRuntime.setSizeClasses`).
     public func setSizeClasses(horizontal: Int32, vertical: Int32) { core.setSizeClasses(horizontal: horizontal, vertical: vertical) }
     public func resize(width: Double, height: Double) { core.resize(width: width, height: height) }
+}
+
+/// Whether the system is set to show less motion, "1" or "0": what a guest's
+/// "reduceMotion" is answered with, a feature's and a page's.
+@MainActor
+func systemReduceMotion() -> String? {
+    #if canImport(UIKit)
+    return UIAccessibility.isReduceMotionEnabled ? "1" : "0"
+    #elseif canImport(AppKit)
+    return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "1" : "0"
+    #else
+    return nil
+    #endif
 }

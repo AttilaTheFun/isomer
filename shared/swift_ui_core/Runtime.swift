@@ -108,6 +108,16 @@ struct DragRegion {
     let rect: CGRect
     let gesture: DragGesture
     let finished: (() -> Void)?
+
+    /// The drag at `point`, both of the window: a local one's positions are
+    /// in the view as it stood when the drag began, so a view that moves
+    /// with the finger doesn't move them.
+    func value(from start: CGPoint, to point: CGPoint, velocity: CGSize) -> DragGesture.Value {
+        let origin = gesture.usesGlobalSpace ? .zero : rect.origin
+        return DragGesture.Value(
+            startLocation: CGPoint(x: start.x - origin.x, y: start.y - origin.y),
+            location: CGPoint(x: point.x - origin.x, y: point.y - origin.y), velocity: velocity)
+    }
 }
 
 struct TapRegion {
@@ -117,6 +127,8 @@ struct TapRegion {
     let feedback: PressFeedback
     /// Stable id so the host can reuse one feedback element across frames.
     let id: String
+    /// `action` told where the window was tapped (`RenderNode.tapAt`).
+    var actionAt: ((CGPoint) -> Void)?
 }
 
 struct TextFieldRegion {
@@ -2558,6 +2570,11 @@ package final class Runtime {
                 } else {
                     activeDrag = candidate
                     dragStartPoint = point
+                    // With no distance to move first, the press begins it.
+                    if candidate.gesture.minimumDistance <= 0 {
+                        candidate.gesture.onChangedAction?(candidate.value(from: point, to: point, velocity: .zero))
+                        setNeedsRender()
+                    }
                 }
             }
             pressedTap = tapRegions.last { $0.hittable && $0.rect.contains(point) }
@@ -2647,8 +2664,7 @@ package final class Runtime {
             if let drag = activeDrag {
                 // A drag gesture preempts scroll/tap once it owns the pointer.
                 let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
-                drag.gesture.onChangedAction?(DragGesture.Value(
-                    startLocation: dragStartPoint, location: point, velocity: velocity))
+                drag.gesture.onChangedAction?(drag.value(from: dragStartPoint, to: point, velocity: velocity))
                 pressedTap = nil
                 releasePressFeedback()
                 pointerLast = point
@@ -2798,8 +2814,7 @@ package final class Runtime {
             }
             if let drag = activeDrag {
                 let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
-                drag.gesture.onEndedAction?(DragGesture.Value(
-                    startLocation: dragStartPoint, location: point, velocity: velocity))
+                drag.gesture.onEndedAction?(drag.value(from: dragStartPoint, to: point, velocity: velocity))
                 drag.finished?()
                 setNeedsRender()
                 return
@@ -2840,7 +2855,7 @@ package final class Runtime {
             guard let pressed = pressedTap,
                   let tap = tapRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
                   tap.id == pressed.id else { return }
-            tap.action()
+            if let at = tap.actionAt { at(point) } else { tap.action() }
             // A tap may mutate plain (non-@State) runtime state such as the
             // TabView selection, so always schedule a frame after handling it.
             setNeedsRender()
@@ -3237,9 +3252,11 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             // rows aren't tappable and press feedback stays inside the column.
             let rect = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
             let id = node.identityPath ?? "tap@\(Int(node.frame.minX)),\(Int(node.frame.minY))"
+            let origin = node.tapsInWindow ? .zero : node.frame.origin
             pass.tapRegions.append(TapRegion(
                 rect: rect, action: node.tapAction ?? {},
-                feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id))
+                feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id,
+                actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } }))
         }
         if let gesture = node.dragGesture {
             pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture, finished: node.gestureFinished))

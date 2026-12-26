@@ -85,6 +85,7 @@ class WasmPageHost(
             if (to != null) to(tree) else early.getOrPut(request) { mutableListOf() }.add(tree)
         }
         override fun log(message: String) { android.util.Log.i("Isomer", message) }
+        override fun hostValue(key: String): String = HostServices.guestValue(key)
         override fun dispatchDependency(index: Int, args: ByteArray): ByteArray =
             injected.getOrNull(index)?.dispatch?.invoke(answers, args) ?: ByteArray(0)
     })
@@ -110,6 +111,7 @@ class WasmPageHost(
     private val setupFailure: String?
 
     init {
+        if (HostServices.appContext == null) HostServices.appContext = this.context
         MainQueue.watch()
         injected.forEachIndexed { index, dependency ->
             WasmEngineBridge.wasmPagesAddDependency(
@@ -239,28 +241,13 @@ fun WasmPage(
     val opened = remember(page) { host.page() }
     var size by remember { mutableStateOf(0 to 0) }
     var failure by remember(page) { mutableStateOf<String?>(null) }
-    var scenePhase by remember { mutableStateOf(0) }
+    val scenePhase = appScenePhase()
 
     // The page's events go to it alone: its tree is its own.
     DisposableEffect(opened) {
         treeState.events.sink = { id, value -> opened.event(id, value) }
         treeState.events.keySink = { id, value -> opened.keyEvent(id, value) }
         onDispose { opened.close() }
-    }
-
-    // The app's scene phase, from the lifecycle: resumed is active, started
-    // inactive, anything less the background.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        fun phase(state: Lifecycle.State) = when {
-            state.isAtLeast(Lifecycle.State.RESUMED) -> 0
-            state.isAtLeast(Lifecycle.State.STARTED) -> 1
-            else -> 2
-        }
-        scenePhase = phase(lifecycle.currentState)
-        val observer = LifecycleEventObserver { _, _ -> scenePhase = phase(lifecycle.currentState) }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
     }
 
     // Opened once it has a size: its first frame is drawn at it.
@@ -300,4 +287,24 @@ fun WasmPage(
             }
         }
     }
+}
+
+/** The app's scene phase, from the lifecycle: resumed is active (0), started
+ *  inactive (1), anything less the background (2). */
+@Composable
+internal fun appScenePhase(): Int {
+    fun phase(state: Lifecycle.State) = when {
+        state.isAtLeast(Lifecycle.State.RESUMED) -> 0
+        state.isAtLeast(Lifecycle.State.STARTED) -> 1
+        else -> 2
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var scenePhase by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycle) {
+        scenePhase = phase(lifecycle.currentState)
+        val observer = LifecycleEventObserver { _, _ -> scenePhase = phase(lifecycle.currentState) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return scenePhase
 }

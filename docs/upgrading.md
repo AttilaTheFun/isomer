@@ -705,3 +705,12 @@ own changes, and this page gathers them.
   fixed frames around switches, checkboxes, segmented pickers and bordered
   buttons. The default style follows Jetpack Compose on Android and SwiftUI
   on other platforms.
+
+## From 0.81 to 0.82
+
+- **A `DragGesture`'s `startLocation` and `location` are real positions**, in
+  the view, or in the window with `coordinateSpace: .global`. `startLocation`
+  was zero off Apple's platforms, and `location` the same as `translation`: an
+  app that read `location` as the distance moved reads `translation`.
+- **A `DragGesture(minimumDistance: 0)` begins with the press** and ends with
+  it, though nothing moved. It said nothing until the finger moved.

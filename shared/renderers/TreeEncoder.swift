@@ -1738,7 +1738,16 @@ package final class FlatTreeEncoder {
 
         if let action = node.tapAction {
             let id = "\(handle()).tap"
-            register(id, { _ in action() })
+            if let at = node.tapAt {
+                // Where the tap was, "x,y", from a host that knows.
+                register(id, { value in
+                    let numbers = value.split(separator: ",").compactMap { Double($0) }
+                    if numbers.count == 2 { at(CGPoint(x: numbers[0], y: numbers[1])) } else { action() }
+                })
+                out.params = (out.params ?? []) + [("tapAt", node.tapsInWindow ? "global" : "local")]
+            } else {
+                register(id, { _ in action() })
+            }
             out.tap = id
             out.feedback = Int32(node.pressFeedback.rawValue)
             if let link = node.linkDestination { out.params = (out.params ?? []) + [("href", link)] }
@@ -1930,6 +1939,8 @@ package final class FlatTreeEncoder {
         // A drag gesture: the host tracks the pointer and reports the running
         // translation ("changed:x,y") and the release ("ended:x,y") on the
         // node's ".drag" id; the guest's DragGesture callbacks run from there.
+        // Asked for ("dragAt"), where the drag began follows: "changed:x,y,startX,startY",
+        // in the view as it then stood or in the window ("dragSpace").
         let finished = node.gestureFinished
         if let gesture = node.dragGesture {
             let id = "\(handle()).drag"
@@ -1942,12 +1953,17 @@ package final class FlatTreeEncoder {
                 let parts = value.split(separator: ":", maxSplits: 1)
                 guard parts.count == 2 else { return }
                 let numbers = parts[1].split(separator: ",")
-                guard numbers.count == 2, let x = Double(numbers[0]), let y = Double(numbers[1]) else { return }
+                guard numbers.count >= 2, let x = Double(numbers[0]), let y = Double(numbers[1]) else { return }
+                var start = CGPoint.zero
+                if numbers.count == 4, let startX = Double(numbers[2]), let startY = Double(numbers[3]) {
+                    start = CGPoint(x: startX, y: startY)
+                }
                 // The velocity is worked out here, from the translations as
                 // they arrive (hosts report none).
                 let velocity = DragGesture.VelocityTracker.add(
                     CGPoint(x: x, y: y), id: id, ended: parts[0] == "ended")
-                let payload = DragGesture.Value(startLocation: .zero, location: CGPoint(x: x, y: y), velocity: velocity)
+                let payload = DragGesture.Value(
+                    startLocation: start, location: CGPoint(x: start.x + x, y: start.y + y), velocity: velocity)
                 switch parts[0] {
                 case "changed": gesture.onChangedAction?(payload)
                 case "ended":
@@ -1957,6 +1973,7 @@ package final class FlatTreeEncoder {
                 }
             })
             out.drag = id
+            out.params = (out.params ?? []) + [("dragAt", "1")]
             // Old hosts and local drags retain local coordinates.
             if gesture.usesGlobalSpace { out.params = (out.params ?? []) + [("dragSpace", "global")] }
             // How far the pointer moves before the drag begins: a press that

@@ -46,7 +46,7 @@ struct SiteBrowser<Guide: View, Example: View>: View {
     private func title(_ label: String) -> some View {
         let size: CGFloat = compact ? 28 : 38
         return Text(label).font(.system(size: size, weight: .bold)).tracking(-size * 0.035)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
     }
 
     private func caption(_ label: String) -> some View {
@@ -110,20 +110,23 @@ struct SiteBrowser<Guide: View, Example: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 if docs {
-                    caption("Guides").padding(.leading, 10)
-                    ForEach(guides, id: \.id) { navigation($0) }
-                    caption("API reference").padding(.top, 16).padding(.leading, 10)
-                    ForEach(modules, id: \.id) { entry in
-                        navigation(entry)
-                    }
                     if current != nil {
                         TextField("Find a type or member", text: $query)
-                            .textFieldStyle(.roundedBorder).padding(.vertical, 12)
+                            .textFieldStyle(.roundedBorder).padding(.bottom, 14)
+                    }
+                    if current == nil || filter.isEmpty {
+                        caption("Guides").padding(.leading, 10)
+                        ForEach(guides, id: \.id) { navigation($0) }
+                        caption("API reference").padding(.top, 16).padding(.leading, 10)
+                        ForEach(modules, id: \.id) { navigation($0) }
+                    }
+                    if let current {
+                        if filter.isEmpty { caption(current.title).padding(.top, 16).padding(.leading, 10) }
                         if reference.isEmpty {
-                            Text(failed ? "Couldn’t load the reference." : "Loading symbols…")
+                            Text(failed ? "Couldn’t load the reference." : "Loading symbols…").padding(.horizontal, 10)
                         } else {
                             let results = matches
-                            if results.isEmpty { Text("No matching symbols") }
+                            if results.isEmpty { Text("No matching symbols").padding(.horizontal, 10) }
                             ForEach(Array(results.prefix(limit)), id: \.name) { symbolRows($0) }
                             if results.count > limit {
                                 Button("Show more symbols") { limit += 60 }.padding(10)

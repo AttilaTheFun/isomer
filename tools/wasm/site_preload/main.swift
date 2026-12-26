@@ -6,7 +6,7 @@
 // file by far, asked for only when all of that has run. On a slow connection
 // each level is another round trip before the download that matters begins.
 //
-//   site_preload <site directory>
+//   site_preload <site directory> [<pages>]
 //
 // Every .html page at the site's root whose script says `wasmURL: "./x.wasm"`
 // gets, before its </head>:
@@ -19,6 +19,11 @@
 // page's own `await import("./runtime/boot.js")`, which starts its app; so are
 // pages without a wasm of their own to start (webview.html, whose app the
 // session names).
+//
+// `<pages>` (tools/site_docs/defs.bzl's site_pages: a JSON array of `path`,
+// `title` and `description`) then gives the site a page of its own at each
+// address, all of them index.html with that title and description
+// (Pages.swift).
 import Foundation
 import SiteModules
 
@@ -27,7 +32,7 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-guard CommandLine.arguments.count == 2 else { fail("usage: site_preload <site directory>") }
+guard (2...3).contains(CommandLine.arguments.count) else { fail("usage: site_preload <site directory> [<pages>]") }
 let site = CommandLine.arguments[1]
 
 func contents(_ relative: String) -> String? {
@@ -82,5 +87,13 @@ for page in pages {
         try Data(named.utf8).write(to: URL(fileURLWithPath: joined(site, page)))
     } catch {
         fail("can't write \(page): \(error)")
+    }
+}
+
+if CommandLine.arguments.count == 3 {
+    do {
+        try writePages(CommandLine.arguments[2], in: site)
+    } catch {
+        fail("\(error)")
     }
 }

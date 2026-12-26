@@ -24,6 +24,8 @@ public protocol WasmPagesHost {
     func frame(request: Int32, tree: [UInt8])
     /// Log output: the host's and the guest's.
     func log(message: String)
+    /// A setting of the system's a page asks for (`WasmKitHost.hostValue`).
+    func hostValue(key: String) -> String
     /// One method call on the app's dependency at `index` (the order they
     /// were added): the argument blob in, the result blob out (empty for Void).
     func dispatchDependency(index: Int32, args: [UInt8]) -> [UInt8]
@@ -68,6 +70,10 @@ private final class WasmPagesEngine {
             dependencies: dependencies, ffiModulePrefix: ffiPrefix,
             log: { [host] line in host.log(message: "[wasm-pages] \(line)") })
         made.moduleBudget = moduleBudget
+        made.hostValue = { [host] key in
+            let value = host.hostValue(key: key)
+            return value.isEmpty ? nil : value
+        }
         // The host holds the module's bytes from here: Kotlin's copy can go.
         runtimeModule = []
         pageHost = made
