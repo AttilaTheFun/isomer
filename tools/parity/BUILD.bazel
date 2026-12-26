@@ -26,6 +26,5 @@ swift_library(
             "//android/libraries/swift_ui:photos_ui",
             "//android/libraries/swift_ui:swift_ui",
         ],
-        "//conditions:default": ["//cli/libraries/swift_ui:sdk"],
-    }),
+    }, no_match_error = "parity.py builds this for the web and for Android."),
 )

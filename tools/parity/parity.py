@@ -34,10 +34,9 @@ APPLE_DIR = "/tmp/isomer_parity/apple"
 # on macOS only (the Mac's toolbar placements) is Apple's, not an addition.
 APPLE_MAC_DIR = "/tmp/isomer_parity/apple_macos"
 ISOMER_DIR = "/tmp/isomer_parity/isomer"
-# The same modules as Android and the CLI (macOS) build them: compared too,
-# for docs/parity/superset.md (the wasm build is what --check reads).
+# The same modules as Android builds them: compared too, for
+# docs/parity/superset.md (the wasm build is what --check reads).
 ISOMER_ANDROID_DIR = "/tmp/isomer_parity/isomer_android"
-ISOMER_CLI_DIR = "/tmp/isomer_parity/isomer_cli"
 OUT_DIR = os.path.join(ROOT, "docs", "parity")
 REASONS_DIR = os.path.join(ROOT, "tools", "parity", "reasons")
 
@@ -214,19 +213,16 @@ def isomer_graphs():
         + ["--@rules_swift//swift:copt=%s" % c for c in copts]
         + ["//tools/parity:modules"],
         cwd=ROOT, check=True)
-    # Android's and the CLI's builds of the same modules, each into a
-    # directory of its own (the modules have the same names).
-    for directory, flags, targets in (
-            (ISOMER_ANDROID_DIR, ["--platforms=//tools/platforms:android_arm64", "--//foundation:internationalization"],
-             ["//tools/parity:modules"]),
-            (ISOMER_CLI_DIR, [], ["//tools/parity:modules"])):
-        if os.path.isdir(directory):
-            shutil.rmtree(directory)
-        os.makedirs(directory)
-        subprocess.run(
-            ["bazel", "build"] + flags
-            + ["--@rules_swift//swift:copt=%s" % c.replace(ISOMER_DIR, directory) for c in copts] + targets,
-            cwd=ROOT, check=True)
+    # Android's build of the same modules, into a directory of its own (they
+    # have the same names).
+    if os.path.isdir(ISOMER_ANDROID_DIR):
+        shutil.rmtree(ISOMER_ANDROID_DIR)
+    os.makedirs(ISOMER_ANDROID_DIR)
+    subprocess.run(
+        ["bazel", "build", "--platforms=//tools/platforms:android_arm64", "--//foundation:internationalization"]
+        + ["--@rules_swift//swift:copt=%s" % c.replace(ISOMER_DIR, ISOMER_ANDROID_DIR) for c in copts]
+        + ["//tools/parity:modules"],
+        cwd=ROOT, check=True)
     # Observation and Synchronization: the wasm SDK's own modules. And since
     # 0.56 Foundation (with swift-foundation's FoundationEssentials and
     # FoundationInternationalization beneath it), FoundationNetworking,
@@ -1252,15 +1248,13 @@ def write_missing(spec, sdk_version, missing, isomer, reasons, commit, partial=(
 
 
 # What the other builds' modules are compared as: Android's, as the wasm
-# build's (the same sources, their own hosts and #if branches), and the
-# CLI's SwiftUI (the core with the terminal host, on macOS). Foundation,
+# build's (the same sources, their own hosts and #if branches). Foundation,
 # CoreGraphics and Combine are the Swift SDKs' since 0.56, built for Android
 # and wasm from the same sources by the same script (isomer_hermetic_toolchains'
 # sdk/build.sh): only the wasm SDK's are read.
 OTHER_BUILDS = [
     ("Android", ISOMER_ANDROID_DIR, ["SwiftUI", "PhotosUI", "ImageIO",
                                      "CoreTransferable", "UniformTypeIdentifiers"]),
-    ("The CLI (macOS)", ISOMER_CLI_DIR, ["SwiftUI"]),
 ]
 
 # Linux's and Windows' `SwiftUI` modules are the shared core with these host
