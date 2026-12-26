@@ -95,6 +95,11 @@ struct AndroidHostBridge: HostBridge {
         }
     }
 
+    func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
+        measureText("M", fontSize: fontSize, weight: weight, family: family,
+                    design: design, wrapWidth: nil).height
+    }
+
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
         let info = host.imageInfo(source: source, isRemote: isRemote)
         switch info.state {

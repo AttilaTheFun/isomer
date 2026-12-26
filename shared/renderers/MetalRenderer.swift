@@ -15,7 +15,7 @@ package import IsomerSwiftUICore
 import SwiftMap
 #endif
 
-package final class MetalRenderer: HostBridge, TreeRenderer {
+package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawing, SymbolMeasuring {
     // MARK: - TreeRenderer
 
     /// Self-drawing renderers own the entire surface, so they are app-only —
@@ -44,6 +44,64 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var frameWidth: Double = 0
     private var frameHeight: Double = 0
 
+    #if os(iOS)
+    // The on-screen iOS surface can present unoccluded vector layers at
+    // display precision. A texture remains available for render-to-texture,
+    // occlusion, clipping and filters, where paint order must stay in-pass.
+    struct CapsuleGroup {
+        let bounds: CGRect
+        let parts: [CapsuleLayer]
+        let opacity: Double
+        var labels: [Label] = []
+
+        struct Label {
+            let frame: CGRect
+            let mask: Coverage
+            let texture: any MTLTexture
+            let ink: HostColor
+        }
+        final class Coverage {
+            let pixels: [UInt8]
+            init(_ rgba: [UInt8]) { pixels = rgba }
+        }
+    }
+    var presentsCapsules = false
+    private(set) var capsules = [CapsuleGroup]()
+
+    private func compositePending(before next: CGRect? = nil) {
+        guard !capsules.isEmpty, let pass else { return }
+        if let next, !capsules.contains(where: {
+            let r = $0.bounds
+            return r.minX < next.maxX && next.minX < r.maxX && r.minY < next.maxY && next.minY < r.maxY
+        }) { return }
+        flushRects()
+        pass.clearScissor()
+        for group in capsules {
+            let scale = surface.displayScale
+            if let image = capsuleTexture(group, scale: scale) {
+                pass.drawTextured(vertices: quadVertices(group.bounds), texture: image)
+            } else {
+                // A host without a rasterizer can still draw the geometry.
+                for part in group.parts {
+                    let radius = min(part.width, part.height) * 0.5
+                    pass.drawRects(instances: [
+                        Float(group.bounds.minX + part.x), Float(group.bounds.minY + part.y),
+                        Float(part.width), Float(part.height), Float(radius), 0,
+                        Float(part.fill.red), Float(part.fill.green), Float(part.fill.blue),
+                        Float(part.fill.opacity * group.opacity), 0,
+                    ])
+                }
+            }
+            for label in group.labels {
+                pass.drawCoverage(vertices: quadVertices(label.frame), mask: label.texture,
+                                  ink: coverageInk(label.ink))
+            }
+        }
+        capsules.removeAll(keepingCapacity: true)
+        applyScissor()
+    }
+    #endif
+
     // Pending SDF rect instances, flushed before any other draw or state
     // change so paint order holds.
     private var pendingRects: [Float] = []
@@ -71,6 +129,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var deviceGeneration = 0
     private let rasterBudget = 512
     private var frameNumber = 0
+    #if os(Android)
+    private var symbolWindowPhase: Int?
+    #endif
 
     #if canImport(SwiftMap)
     // One SwiftMap engine + scene per `Map` node (keyed by the node's
@@ -78,7 +139,12 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     private var mapStates: [String: MapHostState] = [:]
     #endif
 
-    package init(services: HostBridge, surface: MetalRenderSurface) {
+    package let componentStyle: ComponentStyle
+
+    package init(services: HostBridge, surface: MetalRenderSurface, componentStyle: ComponentStyle? = nil) {
+        self.componentStyle = componentStyle
+            ?? services.hostValue("env:ISO_COMPONENT_STYLE").flatMap(ComponentStyle.init(rawValue:))
+            ?? .platformDefault
         self.services = services
         self.surface = surface
     }
@@ -86,7 +152,13 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     // MARK: - Frame lifecycle
 
     public func beginFrame(width: Double, height: Double) {
+        #if os(iOS)
+        capsules.removeAll(keepingCapacity: true)
+        #endif
         frameNumber &+= 1
+        #if os(Android)
+        symbolWindowPhase = nil
+        #endif
         // A new device: the cached rasters' textures were the old one's (in
         // a GL context that's gone, so not destroyed), made again as drawn.
         if surface.deviceGeneration != deviceGeneration {
@@ -146,6 +218,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         let sigma = min(radius * scale, 96)
         guard let area = filterBounds(rect, padding: 3 * sigma / scale) else { return false }
         flushRects()
+        #if os(iOS)
+        compositePending()
+        #endif
         guard let layer = parent.beginLayer(width: Int((area.width * scale).rounded()),
                                             height: Int((area.height * scale).rounded())) else { return false }
         // Ancestor clips apply to the composited layer, not its source.
@@ -174,6 +249,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
               let area = filterBounds(rect, padding: 3 * radius) else { return false }
         let scale = surface.displayScale
         flushRects()
+        #if os(iOS)
+        compositePending()
+        #endif
         guard let image = pass.backdrop(
             x: Int(((area.minX - viewport.minX) * scale).rounded()),
             y: Int(((area.minY - viewport.minY) * scale).rounded()),
@@ -205,6 +283,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {
         flushRects()
+        #if os(iOS)
+        compositePending()
+        #endif
         transformStack.append(transform.composing(DrawingTransform(a, b, c, d, e, f)))
         pass?.setTransform(currentMatrix())
     }
@@ -249,15 +330,153 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     // MARK: - Shapes (SDF rect pipeline)
 
+    private func systemFill(_ color: HostColor) -> HostColor {
+        #if os(iOS)
+        var color = color
+        if componentStyle == .swiftUI, let name = color.name,
+           let rgb = (services as? SystemFillResolving)?.systemFill(name, dark: Runtime.shared.colorScheme == .dark) {
+            color.red = rgb.x
+            color.green = rgb.y
+            color.blue = rgb.z
+        }
+        #endif
+        return color
+    }
+
     public func fillRect(_ rect: CGRect, cornerRadius: Double, color: HostColor) {
-        appendRect(rect, cornerRadius: cornerRadius, border: 0, color: color)
+        let color = systemFill(color)
+        // The window reaches the viewport boundary. Its first/last pixel
+        // must have full coverage even with the SDF pipeline's soft edge.
+        if color.name == "windowBackground", cornerRadius == 0,
+           rect == CGRect(x: 0, y: 0, width: frameWidth, height: frameHeight),
+           transformStack.isEmpty, clipStack.isEmpty {
+            appendRect(rect.insetBy(dx: -1, dy: -1), cornerRadius: 0, border: 0, color: color)
+        } else {
+            appendRect(rect, cornerRadius: cornerRadius, border: 0, color: color)
+        }
     }
 
     public func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {
         appendRect(rect, cornerRadius: cornerRadius, border: lineWidth, color: color)
     }
 
+    #if os(iOS) || os(Android)
+    // Materialize a fallback only when the control must be painted into the pass.
+    #if os(iOS)
+    private func capsuleTexture(_ group: CapsuleGroup, scale: Double) -> RasterTexture? {
+        let box = group.bounds
+        return capsuleTexture(group.parts, width: Int((box.width * scale).rounded()),
+                              height: Int((box.height * scale).rounded()), scale: scale, opacity: group.opacity)
+    }
+    #endif
+
+    private func capsuleTexture(_ layers: [CapsuleLayer], width w: Int, height h: Int,
+                                scale: Double, opacity: Double) -> RasterTexture? {
+        let key = RasterKey.capsules(width: w, height: h, layers: layers, opacity: opacity)
+        return rasterTexture(key: key, spec: {
+            func rgba(_ color: HostColor) -> String {
+                "[\(color.red),\(color.green),\(color.blue),\(color.opacity)]"
+            }
+            func pixels(_ distance: Double) -> Int { Int((distance * scale).rounded()) }
+            let paths = layers.map { layer -> String in
+                let border = Int((layer.lineWidth * scale).rounded(.up))
+                let edge = layer.outline.map { ",\"outline\":\(rgba($0)),\"border\":\(border)" } ?? ""
+                // Joined segments have independent leading and trailing radii.
+                if let end = layer.endRadius, let start = layer.cornerRadius {
+                    let box = [layer.x, layer.y, layer.width, layer.height].map { $0 * scale }
+                    return "{\"box\":\(box),\"fill\":\(rgba(layer.fill))\(edge),"
+                        + "\"radius\":\(start * scale),\"endRadius\":\(end * scale)}"
+                }
+                let paint = layer.clip == .group ? ",\"clip\":\"group\"" : ""
+                let box = [layer.x, layer.y, layer.width, layer.height].map(pixels)
+                let radius = layer.cornerRadius.map { ",\"radius\":\($0 * scale)" } ?? ""
+                return "{\"box\":\(box),\"fill\":\(rgba(layer.fill))\(edge)\(radius)\(paint)}"
+            }.joined(separator: ",")
+            return "{\"kind\":\"capsules\",\"w\":\(w),\"h\":\(h),\"alpha\":\(opacity),\"layers\":[\(paths)]}"
+        })
+    }
+    #endif
+
+    package func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool {
+        #if os(Android) || os(iOS)
+        guard componentStyle == .platformDefault else { return false }
+        // Limit the texture path to small, untransformed controls. Large
+        // or transformed paths use the resolution-independent shader.
+        let scale = surface.displayScale
+        let isButton = layers.count == 1 && layers[0].cornerRadius != nil && layers[0].outline == nil
+        #if os(Android)
+        let maxWidth: Double = layers.contains { $0.endRadius != nil } ? 2048 : (isButton ? 1024 : 256)
+        #else
+        let maxWidth: Double = 2048
+        #endif
+        #if os(iOS)
+        guard !layers.contains(where: { $0.endRadius != nil }) else { return false }
+        let layers = layers.map { layer in
+            guard layer.fill.name != nil else { return layer }
+            let box = CGRect(x: layer.x, y: layer.y, width: layer.width, height: layer.height)
+            return CapsuleLayer(box, fill: systemFill(layer.fill), outline: layer.outline,
+                                lineWidth: layer.lineWidth, cornerRadius: layer.cornerRadius,
+                                clip: layer.clip, labelOpacity: layer.labelOpacity)
+        }
+        // The native continuous path is defined only for full capsules.
+        if isButton, (layers[0].cornerRadius ?? 0) < rect.height / 2 || rect.width < rect.height {
+            return false
+        }
+        #endif
+        guard let pass, transformStack.isEmpty, scale > 0, rect.width > 0, rect.height > 0,
+              rect.width * scale <= maxWidth, rect.height * scale <= 256 else { return false }
+        let w = Int((rect.width * scale).rounded())
+        let h = Int((rect.height * scale).rounded())
+        guard w > 0, h > 0 else { return false }
+        flushRects()
+        let origin = transform.textOrigin(rect.origin, scale: scale)
+        let bounds = CGRect(origin: origin, size: CGSize(width: Double(w) / scale, height: Double(h) / scale))
+        #if os(iOS)
+        let group = CapsuleGroup(bounds: bounds, parts: layers, opacity: opacity)
+        let paint = group.bounds
+        if presentsCapsules, self.layers.isEmpty, imageClips.isEmpty,
+           clipStack.last.map({ $0.minX <= paint.minX && $0.maxX >= paint.maxX &&
+                                $0.minY <= paint.minY && $0.maxY >= paint.maxY }) ?? true,
+           layers.allSatisfy({ $0.outline == nil }) {
+            capsules.append(group)
+            return true
+        }
+        guard let image = capsuleTexture(group, scale: scale) else { return false }
+        pass.drawTextured(vertices: imageVertices(paint), texture: image, pixelAligned: true)
+        #else
+        func texture(_ parts: [CapsuleLayer]) -> RasterTexture? {
+            capsuleTexture(parts, width: w, height: h, scale: scale, opacity: opacity)
+        }
+        // Compose paints the fill and border in separate operations. Blend
+        // each with the current destination so coverage isn't rounded twice
+        // in an intermediate transparent bitmap.
+        var foreground = layers
+        var background: RasterTexture?
+        if opacity == 1, let track = layers.first, let edge = track.outline {
+            let box = CGRect(x: track.x, y: track.y, width: track.width, height: track.height)
+            let clear = HostColor(red: 0, green: 0, blue: 0, opacity: 0)
+            background = texture([CapsuleLayer(box, fill: track.fill, outline: nil, lineWidth: 0,
+                                                cornerRadius: track.cornerRadius, endRadius: track.endRadius)])
+            guard background != nil else { return false }
+            foreground[0] = CapsuleLayer(box, fill: clear, outline: edge, lineWidth: track.lineWidth,
+                                         cornerRadius: track.cornerRadius, endRadius: track.endRadius)
+        }
+        guard let image = texture(foreground) else { return false }
+        if let background {
+            pass.drawTextured(vertices: imageVertices(bounds), texture: background, pixelAligned: true)
+        }
+        pass.drawTextured(vertices: imageVertices(bounds), texture: image, pixelAligned: true)
+        #endif
+        return true
+        #else
+        return false
+        #endif
+    }
+
     private func appendRect(_ rect: CGRect, cornerRadius: Double, border: Double, color: HostColor) {
+        #if os(iOS)
+        compositePending(before: rect)
+        #endif
         // A sentinel radius (fully rounded) clamps to the half-size.
         let radius = min(cornerRadius, min(rect.width, rect.height) / 2)
         pendingRects += [
@@ -286,7 +505,59 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
 
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
         flushRects()
-        let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design, wrap: Double(rect.width), color: color, colors: colors)
+        _ = drawTextRaster(text, in: rect, fontSize: fontSize, weight: weight, family: family,
+                           design: design, color: color, colors: colors, background: nil)
+    }
+
+    package func drawControlText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, design: String?,
+                                 color: HostColor, background: HostColor?) -> Bool {
+        #if os(iOS)
+        // A label and its containing capsule must reach the same compositor.
+        // Use the glyph mask for single-color labels only. If the control is
+        // later occluded, replay both textures into the Metal render pass.
+        if let group = capsules.last, group.opacity > 0,
+           (group.parts.first?.cornerRadius != nil || group.parts.first?.clip == .group),
+           transformStack.isEmpty, imageClips.isEmpty, color.opacity <= group.opacity,
+           group.bounds.minX <= rect.minX && group.bounds.maxX >= rect.maxX &&
+           group.bounds.minY <= rect.minY && group.bounds.maxY >= rect.maxY,
+           clipStack.last.map({ $0.minX <= rect.minX && $0.maxX >= rect.maxX &&
+                                $0.minY <= rect.minY && $0.maxY >= rect.maxY }) ?? true,
+           !text.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation ||
+               $0.value == 0xFE0F || $0.value == 0x20E3 }) {
+            let segmented = group.parts.first?.clip == .group
+            let maskKey = RasterKey.labelMask(text, size: fontSize, weight: weight, family: nil, design: design,
+                                              wrap: rect.width, segmented: segmented)
+            let scale = surface.displayScale
+            if let texture = rasterTexture(key: maskKey, spec: {
+                let style = design.map { ",\"design\":\"\(jsonEscapedGPU($0))\"" } ?? ""
+                let role = segmented ? "segment" : "button"
+                return "{\"kind\":\"text\",\"label\":\"\(role)\"\(style),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
+                    + ",\"wrap\":\(rect.width),\"r\":1,\"g\":1,\"b\":1,\"a\":1}"
+            }), let mask = rasterCache[ScaledRasterKey(content: maskKey, scale: scale)]?.coverage {
+                let w = Double(texture.width) / scale, h = Double(texture.height) / scale
+                if w <= rect.width + 2, h <= rect.height + 1 {
+                    let origin = CGPoint(x: rect.minX, y: rect.minY + max(0, (rect.height - h) / 2))
+                    let frame = CGRect(origin: transform.textOrigin(origin, scale: scale), size: CGSize(width: w, height: h))
+                    capsules[capsules.count - 1].labels.append(.init(frame: frame, mask: mask, texture: texture, ink: color))
+                    return true
+                }
+            }
+        }
+        return false
+        #elseif os(Android)
+        guard let background, background.opacity == 1, transformStack.isEmpty, componentStyle == .platformDefault else { return false }
+        flushRects()
+        return drawTextRaster(text, in: rect, fontSize: fontSize, weight: weight, family: nil, design: design,
+                              color: color, colors: [], background: background)
+        #else
+        return false
+        #endif
+    }
+
+    private func drawTextRaster(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?,
+                                design: String?, color: HostColor, colors: [HostTextColor], background: HostColor?) -> Bool {
+        let key = RasterKey.text(text, size: fontSize, weight: weight, family: family, design: design,
+                                 wrap: Double(rect.width), color: color, colors: colors, background: background)
         guard let pass, let texture = rasterTexture(key: key, spec: {
             let face = family.map { ",\"family\":\"\(jsonEscapedGPU($0))\"" } ?? ""
             let style = design.map { ",\"design\":\"\(jsonEscapedGPU($0))\"" } ?? ""
@@ -294,9 +565,10 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
                 let c = run.color
                 return "[\(run.range.lowerBound),\(run.range.count),\(c.red),\(c.green),\(c.blue),\(c.opacity)]"
             }.joined(separator: ",") + "]"
-            return "{\"kind\":\"text\"\(face)\(style)\(spans),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
+            let ground = background.map { ",\"background\":[\($0.red),\($0.green),\($0.blue)]" } ?? ""
+            return "{\"kind\":\"text\"\(face)\(style)\(spans)\(ground),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
                 + ",\"wrap\":\(rect.width),\"r\":\(color.red),\"g\":\(color.green),\"b\":\(color.blue),\"a\":\(color.opacity)}"
-        }) else { return }
+        }) else { return false }
         // The raster is the text's natural size, which can differ from the
         // frame: narrower (a placeholder in a wide field — draw leading-
         // aligned, vertically centered) or taller (wrapped lines capped by
@@ -313,8 +585,23 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         // Move the clip with the raster. At a half-pixel origin the old
         // frame can otherwise cut off the last column or row.
         if overflows { pushClip(CGRect(origin: dest.origin, size: rect.size), cornerRadius: 0) }
-        pass.drawTextured(vertices: imageVertices(dest), texture: texture)
+        #if os(iOS)
+        // UIKit rounds the channels in a colored run to premultiplied
+        // bytes. Use its full glyph coverage instead when one tint describes
+        // every pixel. Preserve embedded color glyphs and attributed text.
+        if componentStyle == .swiftUI, colors.isEmpty, color.opacity == 1,
+           color.red != color.green || color.green != color.blue,
+           !text.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation ||
+               $0.value == 0xFE0F || $0.value == 0x20E3 }) {
+            pass.drawCoverage(vertices: imageVertices(dest), mask: texture, ink: coverageInk(color))
+        } else {
+            pass.drawTextured(vertices: imageVertices(dest), texture: texture, pixelAligned: transformStack.isEmpty)
+        }
+        #else
+        pass.drawTextured(vertices: imageVertices(dest), texture: texture, pixelAligned: transformStack.isEmpty)
+        #endif
         if overflows { popClip() }
+        return true
     }
 
     public func fillGradient(_ rect: CGRect, cornerRadius: Double, gradientJSON: String) {
@@ -370,6 +657,88 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         pass.drawTextured(vertices: imageVertices(dest), texture: texture)
         popClip()
     }
+
+    package func symbolSize(_ name: String, fontSize: Double) -> CGSize? {
+        (services as? SymbolMeasuring)?.symbolSize(name, fontSize: fontSize)
+    }
+
+    package func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool {
+        #if os(Android) || os(iOS)
+        guard componentStyle == .platformDefault, opacity.isFinite, let pass, rect.width > 0, rect.height > 0,
+              rect.width * surface.displayScale <= 1024, rect.height * surface.displayScale <= 1024 else {
+            return false
+        }
+        let scale = max(surface.displayScale, 0.001)
+        let origin = transform.textOrigin(rect.origin, scale: scale)
+        #if os(Android)
+        if symbolWindowPhase == nil {
+            symbolWindowPhase = services.hostValue("symbolWindowPhase").flatMap(Int.init) ?? 0
+        }
+        // Android samples small icons in 2×2 groups. Translucent checkbox
+        // and selection marks also show an 8×8 dither pattern. Keep the
+        // larger key space local to these marks in window pixels.
+        let mask = (name == "square" && color.opacity < 1) || name == "material.check" ? 7 : 1
+        let window = symbolWindowPhase ?? 0
+        func position(_ value: Double, offset: Int) -> Int {
+            let pixel = Int(exactly: (value * scale).rounded().truncatingRemainder(dividingBy: 8)) ?? 0
+            return (pixel + (offset & 7)) & mask
+        }
+        // Alpha8 selection marks can land on opposite ends of a wide
+        // row. Preserve horizontal sampling across the original viewport
+        // while bounding the scratch texture like the row itself.
+        var x = position(origin.x, offset: window >> 3)
+        var canvasWidth = 0
+        if name == "material.check",
+           let width = Int(exactly: (frameWidth * scale).rounded()), (1...2048).contains(width),
+           let column = Int(exactly: (origin.x * scale).rounded() + Double(window >> 3)),
+           column >= 0, column <= width - Int((rect.width * scale).rounded()) {
+            x = column
+            canvasWidth = width
+        }
+        let phase = (x << 3) | position(origin.y, offset: window)
+        let key = RasterKey.symbol(name, size: fontSize, width: rect.width, height: rect.height,
+                                   tint: color, phase: phase, canvasWidth: canvasWidth, opacity: opacity)
+        #else
+        let key = RasterKey.symbolMask(name, size: fontSize, width: rect.width, height: rect.height)
+        #endif
+        guard let image = rasterTexture(key: key, spec: {
+            #if os(Android)
+            let tint = ",\"tint\":[\(color.red),\(color.green),\(color.blue),\(color.opacity)],"
+                + "\"phase\":\(phase),\"canvasWidth\":\(canvasWidth),\"alpha\":\(opacity)"
+            #else
+            let tint = ""
+            #endif
+            return "{\"kind\":\"symbol\",\"name\":\"\(jsonEscapedGPU(name))\",\"size\":\(fontSize),"
+                + "\"w\":\(rect.width),\"h\":\(rect.height)\(tint)}"
+        }) else { return false }
+        flushRects()
+        let dest = CGRect(origin: origin, size: CGSize(width: Double(image.width) / scale,
+                                                       height: Double(image.height) / scale))
+        #if os(iOS)
+        pass.drawCoverage(vertices: imageVertices(dest), mask: image, ink: coverageInk(color, opacity: opacity))
+        #else
+        pass.drawTextured(vertices: imageVertices(dest), texture: image, pixelAligned: transformStack.isEmpty)
+        #endif
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    #if os(iOS)
+    // iOS stores the premultiplied tint at half precision and quantizes
+    // group opacity separately to eight bits.
+    private func coverageInk(_ color: HostColor, opacity: Double = 1) -> SIMD4<Float> {
+        let premultiplied = SIMD4(color.red, color.green, color.blue, 1) * min(1, max(0, color.opacity))
+        let group = (min(1, max(0, opacity)) * 255).rounded() / 255
+        #if arch(arm64)
+        let ink = SIMD4<Float16>(premultiplied)
+        return SIMD4<Float>(ink * Float16(group))
+        #else
+        return SIMD4<Float>(premultiplied * group)
+        #endif
+    }
+    #endif
 
     // MARK: - Paths (rasterized here, as the host rasterizes text)
 
@@ -484,6 +853,11 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         }
         guard let texture = surface.upload(width: width, height: height, rgba: rgba) else { return nil }
         keepRaster(texture, key: key)
+        #if os(iOS)
+        if case .labelMask = key {
+            rasterCache[ScaledRasterKey(content: key, scale: surface.displayScale)]?.coverage = .init(rgba)
+        }
+        #endif
         return texture
     }
 
@@ -499,7 +873,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     /// recently drawn down to three quarters of it (so a run of misses
     /// doesn't sort the cache for each), sparing what this frame drew.
     private func keepRaster(_ texture: RasterTexture, key: RasterKey) {
-        rasterCache[ScaledRasterKey(content: key, scale: surface.displayScale)] = CachedRaster(texture: texture, lastUsed: frameNumber)
+        let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
+        rasterCache[scaled] = CachedRaster(texture: texture, lastUsed: frameNumber)
         guard rasterCache.count > rasterBudget else { return }
         let stale = rasterCache.filter { $0.value.lastUsed != frameNumber }
             .sorted { $0.value.lastUsed < $1.value.lastUsed }
@@ -514,6 +889,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     }
 
     private func imageVertices(_ dest: CGRect) -> [Float] {
+        #if os(iOS)
+        compositePending(before: dest)
+        #endif
         let image = transform
         guard imageClips.contains(where: { $0.clip.needsClipping(dest, image: image) }) else { return quadVertices(dest) }
         return RoundedImageClip.vertices(in: dest, clips: imageClips.map(\.clip), scale: surface.displayScale, image: image)
@@ -605,6 +983,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
         #endif
         #if canImport(SwiftMap)
         guard kind == "map" else { return false }
+        #if os(iOS)
+        compositePending()
+        #endif
         drawMap(id: id, cameraCSV: value, params: params, rect: rect)
         return true
         #else
@@ -839,15 +1220,26 @@ private func jsonEscapedGPU(_ text: String) -> String {
 /// What a cached raster is of (`MetalRenderer.rasterCache`): made on every
 /// draw, hits included, so a struct rather than the host's JSON spec.
 private enum RasterKey: Hashable {
-    case text(String, size: Double, weight: Int, family: String?, design: String?, wrap: Double, color: HostColor, colors: [HostTextColor])
+    case text(String, size: Double, weight: Int, family: String?, design: String?, wrap: Double, color: HostColor,
+              colors: [HostTextColor], background: HostColor? = nil)
     case gradient(width: Double, height: Double, radius: Double, gradient: String)
     case shadow(width: Double, height: Double, corner: Double, blur: Double, color: HostColor)
     /// A template's tint is part of its key.
     case image(source: String, isRemote: Bool, template: HostColor?)
     case path(Int)
+    case capsules(width: Int, height: Int, layers: [CapsuleLayer], opacity: Double)
+    case symbol(String, size: Double, width: Double, height: Double, tint: HostColor, phase: Int,
+                canvasWidth: Int, opacity: Double)
+    #if os(iOS)
+    case symbolMask(String, size: Double, width: Double, height: Double)
+    case labelMask(String, size: Double, weight: Int, family: String?, design: String?, wrap: Double, segmented: Bool)
+    #endif
 }
 
 private struct CachedRaster {
     var texture: RasterTexture
     var lastUsed: Int
+    #if os(iOS)
+    var coverage: MetalRenderer.CapsuleGroup.Coverage?
+    #endif
 }

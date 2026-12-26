@@ -1578,9 +1578,9 @@ different C++ runtimes, unless the app links the NDK's shared one (see
   `isomer_android_app` without `minify` follows; below, "Dex in debug
   builds").
 
-CI's Alpha and Production builds of the Storybook (tools/ci/container_build.sh
+CI's published builds of the Storybook (tools/ci/container_build.sh
 `package`) add `--config=android_release` to the Android app alone, in a
-build of its own: `--config=alpha` and `--config=prod` also build the site
+build of its own: `--config=prod` also builds the site
 and the Apple apps, which `-Osize` would change. The Storybook's APK at
 0.71 (arm64-v8a, `--config=alpha --compilation_mode=opt`):
 

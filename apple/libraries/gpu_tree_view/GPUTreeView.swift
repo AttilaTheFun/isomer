@@ -4,6 +4,7 @@
 // tree must leave the underlying tree's renderer, layout and focus alone.
 
 import Foundation
+public import enum IsomerSwiftUI.ComponentStyle
 package import IsomerSwiftUICore
 import Metal
 import MetalKit
@@ -39,7 +40,12 @@ public final class GPUTreeView: GPUTreeViewBase {
         setUp()
     }
 
-    private func setUp() {
+    public init(frame: CoreFoundation.CGRect, componentStyle: ComponentStyle) {
+        super.init(frame: frame)
+        setUp(componentStyle: componentStyle)
+    }
+
+    private func setUp(componentStyle: ComponentStyle? = nil) {
         guard let surface = MetalKitSurface() else { NSLog("[gpu-tree] no Metal device"); return }
         let services = GPUTreeServicesHost()
         services.treeView = self
@@ -47,7 +53,7 @@ public final class GPUTreeView: GPUTreeViewBase {
         // A completion only requests this surface. Its draw callback below
         // reenters the owning root even without an inherited task context.
         services.onScheduleRender = { [weak self] in self?.scheduleRender() }
-        let renderer = MetalRenderer(services: services, surface: surface)
+        let renderer = MetalRenderer(services: services, surface: surface, componentStyle: componentStyle)
         Runtime.run(in: root) { Renderer.bind(renderer) }
         self.renderer = renderer
         decoder = FlatTreeDecoder { [weak self] id, value in self?.onEvent?(id, value) }
@@ -59,11 +65,17 @@ public final class GPUTreeView: GPUTreeViewBase {
         #else
         surfaceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         #endif
-        surfaceView.onDraw = { [weak self] in
-            guard let self else { return }
-            Runtime.run(in: self.root) { self.drawFrame() }
+        surfaceView.onDraw = { [weak self, weak surface] in
+            guard let self, let surface else { return }
+            Runtime.run(in: self.root) {
+                self.root.displayScale = CGFloat(surface.displayScale)
+                self.drawFrame()
+            }
         }
         addSubview(surfaceView)
+        #if os(iOS)
+        renderer.presentsCapsules = true
+        #endif
         self.surfaceView = surfaceView
     }
 
@@ -136,6 +148,146 @@ public final class GPUTreeView: GPUTreeViewBase {
         surfaceView?.requestDraw()
     }
 
+    #if os(iOS)
+    private var vectorGroups: [VectorGroup] = []
+
+    @MainActor private final class PaintLayer: CALayer {
+        private var capColor: UIColor?
+        private var capScale: CGFloat = 0
+
+        // A segmented control stretches a precomposited pair of end caps
+        // under the continuous outer clip. The 32 pt track includes one
+        // extra source point in each direction for the stretchable center.
+        func paint(_ color: UIColor, segmented: Bool) {
+            guard segmented, bounds.width >= 51, bounds.height == 32 else {
+                if capColor != nil {
+                    contents = nil
+                    contentsCenter = CoreFoundation.CGRect(x: 0, y: 0, width: 1, height: 1)
+                    capColor = nil
+                }
+                backgroundColor = color.cgColor
+                return
+            }
+            if capColor == color, capScale == contentsScale { return }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = contentsScale
+            format.preferredRange = .standard
+            let size = CGSize(width: 51, height: 33)
+            let tile = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                color.setFill()
+                UIBezierPath(roundedRect: CoreFoundation.CGRect(origin: .zero, size: size), cornerRadius: 16).fill()
+            }
+            capColor = color
+            capScale = contentsScale
+            backgroundColor = nil
+            contents = tile.cgImage
+            let w = size.width * contentsScale, h = size.height * contentsScale
+            contentsCenter = CoreFoundation.CGRect(x: 0.5 - 1 / w, y: 0.5 - 1 / h, width: 2 / w, height: 2 / h)
+        }
+    }
+
+    @MainActor private final class VectorGroup: CALayer {
+        var paths: [PaintLayer] = []
+        var labels: [GlyphLayer] = []
+
+        func prepare(parts: Int, glyphs: Int) {
+            guard paths.count != parts || labels.count != glyphs else { return }
+            paths = (0..<parts).map { _ in PaintLayer() }
+            labels = (0..<glyphs).map { _ in GlyphLayer() }
+            sublayers = paths + labels
+        }
+    }
+
+    private final class GlyphLayer: CALayer {
+        var coverage: MetalRenderer.CapsuleGroup.Coverage?
+        var maskAlpha: UInt8 = 255
+    }
+
+    // Single-colour run masks share the cached raster used by the in-pass
+    // fallback. Only a change of glyphs or scale creates a new image.
+    private func display(_ label: MetalRenderer.CapsuleGroup.Label, in layer: GlyphLayer,
+                         group: MetalRenderer.CapsuleGroup, scale: CGFloat) {
+        let r = label.frame
+        layer.frame = CoreFoundation.CGRect(x: r.minX - group.bounds.minX, y: r.minY - group.bounds.minY,
+                                            width: r.width, height: r.height)
+        let c = label.ink
+        // Disabled button titles use tertiary ink and a separate layer
+        // opacity. They are rounded at different stages by the compositor.
+        let opacity = group.parts.first?.labelOpacity ?? 1
+        layer.opacity = Float(opacity)
+        let alpha = min(1, max(0, c.opacity / (group.opacity * opacity)))
+        let maskAlpha = UInt8((alpha * 255).rounded(.toNearestOrEven))
+        // The text compositor stores its ink at half precision. Preserve
+        // that rounding when using an 8-bit mask over a live background.
+        #if arch(arm64)
+        let rgb = SIMD3<Double>(SIMD3<Float16>(SIMD3(c.red, c.green, c.blue)))
+        #else
+        let rgb = SIMD3(c.red, c.green, c.blue)
+        #endif
+        layer.backgroundColor = UIColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1).cgColor
+        if layer.coverage !== label.mask || layer.maskAlpha != maskAlpha {
+            let w = label.texture.width, h = label.texture.height
+            let mask = CALayer()
+            mask.contentsScale = scale
+            mask.frame = layer.bounds
+            let pixels = ControlGlyph.mask(label.mask.pixels, alpha: maskAlpha)
+            if let provider = CGDataProvider(data: Data(pixels) as CFData) {
+                mask.contents = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                    bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            }
+            layer.mask = mask
+            layer.coverage = label.mask
+            layer.maskAlpha = maskAlpha
+        }
+    }
+
+    // Core Animation applies continuous corners and dithering at the
+    // destination's screen coordinates. These are paint primitives of the
+    // Metal surface, with no views, recognizers, layout or control state.
+    private func present(_ groups: [MetalRenderer.CapsuleGroup]) {
+        guard let surfaceView, !groups.isEmpty || !vectorGroups.isEmpty else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        while vectorGroups.count > groups.count { vectorGroups.removeLast().removeFromSuperlayer() }
+        for (index, group) in groups.enumerated() {
+            if index == vectorGroups.count {
+                let item = VectorGroup()
+                surfaceView.layer.addSublayer(item)
+                vectorGroups.append(item)
+            }
+            let item = vectorGroups[index]
+            let r = group.bounds
+            item.frame = CoreFoundation.CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height)
+            item.opacity = Float(group.opacity)
+            let whole = group.parts.first?.clip == .group
+            // A dimmed segmented picker fades one cached plate. Resolve
+            // the plate at display scale before applying the outer alpha.
+            item.shouldRasterize = whole && group.opacity < 1
+            item.rasterizationScale = surfaceView.contentScaleFactor
+            item.cornerRadius = whole ? min(r.width, r.height) / 2 : 0
+            item.cornerCurve = .continuous
+            item.masksToBounds = whole
+            item.prepare(parts: group.parts.count, glyphs: group.labels.count)
+            for (path, part) in zip(item.paths, group.parts) {
+                path.frame = CoreFoundation.CGRect(x: part.x, y: part.y, width: part.width, height: part.height)
+                path.allowsEdgeAntialiasing = false
+                path.contentsScale = surfaceView.contentScaleFactor
+                path.cornerRadius = part.clip == .none ? min(part.width, part.height) / 2 : 0
+                path.cornerCurve = .continuous
+                let c = part.fill
+                path.paint(UIColor(red: c.red, green: c.green, blue: c.blue, alpha: c.opacity),
+                           segmented: part.clip == .group)
+            }
+            for (layer, label) in zip(item.labels, group.labels) {
+                display(label, in: layer, group: group, scale: surfaceView.contentScaleFactor)
+            }
+        }
+    }
+    #endif
+
     private func drawFrame() {
         guard let renderer, let decoder else { return }
         if !pendingBytes.isEmpty {
@@ -150,6 +302,9 @@ public final class GPUTreeView: GPUTreeViewBase {
             NSLog("[gpu-tree] tree:\n%@", tree.treeDescription())
         }
         renderer.render(tree: decoder.prepareForDrawing(tree))
+        #if os(iOS)
+        present(renderer.capsules)
+        #endif
         editor.updateFrame()
     }
 

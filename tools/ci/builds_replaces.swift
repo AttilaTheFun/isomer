@@ -2,8 +2,8 @@
 // released under before (tools/ci/replaces.json, a map from a bundle id to
 // those). Shireworks' Applications reads it from a release's builds.json
 // (`replaces`), and offers the new app in the old one's place; nothing
-// there is hard-coded. Run by attach_release.sh, before builds.json is
-// attached, on every draft and release.
+// there is hard-coded. Run by the Build workflow's release job,
+// before builds.json is attached, on every draft.
 //
 //   swift tools/ci/builds_replaces.swift <builds.json> <replaces.json>
 import Foundation

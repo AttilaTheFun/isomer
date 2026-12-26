@@ -3,6 +3,16 @@ import IsomerSwiftUI
 import XCTest
 
 final class TreeFontTests: XCTestCase {
+    func testGlyphInkPrecedesGroupOpacity() {
+        let coverage: [UInt8] = [0, 1, 3, 4, 128, 255]
+        let pixels = coverage.flatMap { Array(repeating: $0, count: 4) }
+        XCTAssertEqual(ControlGlyph.mask(pixels, alpha: 255), pixels)
+        XCTAssertEqual(ControlGlyph.mask(pixels, alpha: 0), Array(repeating: 0, count: pixels.count))
+        let tinted: [UInt8] = [0, 1, 1, 2, 39, 76]
+        XCTAssertEqual(ControlGlyph.mask(pixels, alpha: 76),
+                       tinted.flatMap { Array(repeating: $0, count: 4) })
+    }
+
     func testUnroundedAdvances() {
         let host: any HostBridge = GPUTreeServicesHost()
         let words = ["alpha", " ", "beta", " ", "gamma"]

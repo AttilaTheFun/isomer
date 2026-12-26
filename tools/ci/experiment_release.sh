@@ -15,8 +15,9 @@
 # <notes.md>: the release's notes (else the purpose).
 #
 # From the job's environment: GH_TOKEN, the job's, with `contents: write`;
-# GITHUB_REPOSITORY and GITHUB_SHA. bash, python3, curl and gh (gh_ready.sh,
-# and attach_release.sh, beside this file, which a repository copies too).
+# GITHUB_REPOSITORY and GITHUB_SHA; BUILD_TOOLS_RELEASE, build_tools' `release`
+# (//tools/ci_tools:release, built by the job). bash, python3 and gh
+# (gh_ready.sh, beside this file, which a repository copies too).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 usage="usage: tools/ci/experiment_release.sh <slug> <purpose> <dir> [<notes.md>]"
@@ -32,6 +33,7 @@ case "$purpose" in *$'\n'*) fail "the purpose is one line" ;; esac
 [ -f "$dir/builds.json" ] || fail "$dir has no builds.json (sign apple --unsigned --builds <dir>/builds.json)"
 [ -z "$notes" ] || [ -f "$notes" ] || fail "no such file: $notes"
 : "${GH_TOKEN:?GH_TOKEN, the job token with contents: write}"
+: "${BUILD_TOOLS_RELEASE:?BUILD_TOOLS_RELEASE, the path of the built release tool}"
 # shellcheck source=tools/ci/gh_ready.sh
 . "$ROOT/tools/ci/gh_ready.sh"
 
@@ -63,5 +65,5 @@ body="$( { [ -n "$notes" ] && cat "$notes"; } || printf '%s\n' "$purpose")"
 gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$commit" -f name="$app ($tag)" \
     -F draft=true -F prerelease=true -f body="$body" > /dev/null
 echo "experiment_release: $tag drafted ($commit)"
-"$ROOT/tools/ci/attach_release.sh" "$tag" "$dir"
+"$BUILD_TOOLS_RELEASE" attach "$tag" "$dir"
 echo "experiment_release: $tag is in Applications' Ad hoc section"

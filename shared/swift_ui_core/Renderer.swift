@@ -19,7 +19,7 @@
 //     expansion), for renderers that draw every pixel themselves.
 
 /// How a renderer is integrated into its host.
-internal import IsomerSwiftUI
+package import IsomerSwiftUI
 
 package enum IntegrationMode: Sendable, CustomStringConvertible {
     /// Hosted inside an existing native view hierarchy — a SwiftUI view, a
@@ -36,6 +36,9 @@ package enum IntegrationMode: Sendable, CustomStringConvertible {
 /// component library (UIKit, CoreAnimation, ...) and bind it with
 /// `Renderer.bind(_:)` before `Runtime.start`.
 package protocol TreeRenderer: AnyObject {
+    /// Consulted only when expanding semantic controls for drawing.
+    var componentStyle: ComponentStyle { get }
+
     /// Visualize the current resolved (pre-layout) tree. Called while a
     /// frame is rendered, which is on the main actor.
     @MainActor func render(tree: RenderNode)
@@ -79,6 +82,8 @@ package protocol TreeRenderer: AnyObject {
 }
 
 package extension TreeRenderer {
+    var componentStyle: ComponentStyle { .swiftUI }
+
     /// Component-system renderers support both modes; only the self-drawing
     /// renderer overrides this.
     var supportedModes: Set<IntegrationMode> { [.embedded, .app] }
@@ -151,6 +156,9 @@ package enum Renderer {
     }
 
     public static func bind(_ renderer: any TreeRenderer) {
+        // Expanded controls can change intrinsic size even when the host
+        // and semantic navigation policy are unchanged.
+        if current.componentStyle != renderer.componentStyle { navigationChanged = true }
         Runtime.shared.renderer = renderer
         let semantic = navigationOverride ?? renderer.semanticNavigation
         // A renderer of the other kind (semantic navigation for drawn

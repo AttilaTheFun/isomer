@@ -6,6 +6,33 @@ import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
 
+/// An embedded root chooses its own style even when the two roots
+/// use identical navigation and rendering policies.
+@MainActor
+func checkComponentStyleBinding() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle
+        init(_ style: ComponentStyle) { componentStyle = style }
+        @MainActor func render(tree: RenderNode) {}
+    }
+    let first = Runtime(), second = Runtime()
+    let initial = Renderer.current
+    Runtime.run(in: first) {
+        Renderer.bind(Drawing(.jetpackCompose))
+        Runtime.run(in: second) {
+            Renderer.bind(Drawing(.swiftUI))
+            expect(Renderer.current.componentStyle == .swiftUI, "second root chooses SwiftUI")
+        }
+        expect(Renderer.current.componentStyle == .jetpackCompose, "nested root preserves Compose")
+        Renderer.bind(Drawing(.swiftUI))
+        expect(Renderer.current.componentStyle == .swiftUI, "style can change without changing the backend")
+    }
+    expect(Renderer.current === initial, "style binding is scoped to the drawing root")
+    expect(ComponentStyle(rawValue: "swiftUI") == .swiftUI &&
+           ComponentStyle(rawValue: "jetpackCompose") == .jetpackCompose &&
+           ComponentStyle(rawValue: "unknown") == nil, "renderer launch styles")
+}
+
 /// The flat tree of the mock's last frame.
 @MainActor
 func lastFlatTree(_ mock: MockRenderer, _ encoder: FlatTreeEncoder = FlatTreeEncoder()) -> IsoFlat_Node {
@@ -2037,6 +2064,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkReadingPages(mock)
     checkPageCommands(mock)
     checkDrawnSelection(mock)
+    checkComponentStyleBinding()
     checkToggleStyles(mock)
     checkWebPage(mock)
     checkAccessibilityText(mock)

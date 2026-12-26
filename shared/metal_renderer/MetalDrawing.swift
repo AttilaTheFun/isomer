@@ -8,12 +8,28 @@ import IsomerRectangleGeometry
 package final class MetalDrawingPipelines {
     package let device: any MTLDevice
     let texturedPipeline: any MTLRenderPipelineState
+    #if os(iOS) || os(macOS)
+    let coveragePipeline: any MTLRenderPipelineState
+    #endif
     let colorPipeline: any MTLRenderPipelineState
     let rectPipeline: any MTLRenderPipelineState
     let sampler: any MTLSamplerState
+    #if os(Android)
+    let pixelSampler: any MTLSamplerState
+    #endif
 
     package init?(device metalDevice: any MTLDevice) {
-        guard let library = try? metalDevice.makeLibrary(source: metalDrawingShaders, options: nil) else {
+        var source = metalDrawingShaders
+        #if os(iOS) || os(macOS)
+        source += """
+
+        fragment float4 coverage_fs(TexVSOut in [[stage_in]], texture2d<float> mask [[texture(0)]],
+                                     sampler s [[sampler(0)]], constant float4 &ink [[buffer(0)]]) {
+            return ink * mask.sample(s, in.uv).a;
+        }
+        """
+        #endif
+        guard let library = try? metalDevice.makeLibrary(source: source, options: nil) else {
             return nil
         }
         device = metalDevice
@@ -63,9 +79,22 @@ package final class MetalDrawingPipelines {
             return nil
         }
         texturedPipeline = texturedState
+        #if os(iOS) || os(macOS)
+        textured.fragmentFunction = library.makeFunction(name: "coverage_fs")
+        guard let coverage = try? metalDevice.makeRenderPipelineState(descriptor: textured) else { return nil }
+        coveragePipeline = coverage
+        #endif
         colorPipeline = colorState
         rectPipeline = rectState
         sampler = samplerState
+        #if os(Android)
+        // In a 1:1 texture copy, UV interpolation can introduce a faint
+        // fringe on Adreno even when the vertices are pixel aligned.
+        samplerDescriptor.minFilter = .nearest
+        samplerDescriptor.magFilter = .nearest
+        guard let exact = metalDevice.makeSamplerState(descriptor: samplerDescriptor) else { return nil }
+        pixelSampler = exact
+        #endif
     }
 
     package func makeRGBA8Texture(width: Int, height: Int, rgba: [UInt8]) -> (any MTLTexture)? {
@@ -122,13 +151,36 @@ package final class MetalDrawingPass {
     }
 
     package func drawTextured(vertices: [Float], texture: any MTLTexture) {
+        drawTextured(vertices: vertices, texture: texture, pixelAligned: false)
+    }
+
+    package func drawTextured(vertices: [Float], texture: any MTLTexture, pixelAligned: Bool) {
         guard vertices.count >= 12 else { return }
         encoder?.setRenderPipelineState(pipelines.texturedPipeline)
         setVertexData(vertices)
+        #if os(Android)
+        encoder?.setFragmentSamplerState(pixelAligned ? pipelines.pixelSampler : pipelines.sampler, index: 0)
+        #else
         encoder?.setFragmentSamplerState(pipelines.sampler, index: 0)
+        #endif
         encoder?.setFragmentTexture(texture, index: 0)
         encoder?.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 4)
     }
+
+    #if os(iOS) || os(macOS)
+    /// Keep mask coverage separate from ink until the destination blend.
+    /// Pre-tinting an 8-bit alpha mask rounds both RGB and alpha too early.
+    package func drawCoverage(vertices: [Float], mask: any MTLTexture, ink: SIMD4<Float>) {
+        guard vertices.count >= 12, let encoder else { return }
+        encoder.setRenderPipelineState(pipelines.coveragePipeline)
+        setVertexData(vertices)
+        encoder.setFragmentSamplerState(pipelines.sampler, index: 0)
+        encoder.setFragmentTexture(mask, index: 0)
+        var color = ink
+        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 4)
+    }
+    #endif
 
     package func drawColor(vertices: [Float]) {
         guard vertices.count >= 18 else { return }

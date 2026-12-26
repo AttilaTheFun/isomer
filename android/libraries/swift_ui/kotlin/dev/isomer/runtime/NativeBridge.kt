@@ -7,6 +7,19 @@ import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -83,6 +96,12 @@ object NativeBridge {
         // cross JNI into the Swift side's call and end the process.
         override fun hostValue(key: String): String = try {
             when {
+                key == "symbolWindowPhase" -> {
+                    val xy = IntArray(2)
+                    surface?.getLocationInWindow(xy)
+                    // Keep the window column and three bits for the dither row.
+                    ((xy[0] shl 3) or (xy[1] and 7)).toString()
+                }
                 key == "pasteboard" -> appContext?.getSystemService(android.content.ClipboardManager::class.java)
                     ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: ""
                 key.startsWith("package.") -> AppPackages.value(key)
@@ -337,7 +356,48 @@ object NativeBridge {
     // Kotlin) so the wasm GPU cell — which carries no compiled Swift, hence no
     // SwiftUIBridge — shares them. These forward for existing call sites.
 
-    fun rasterizeSpec(spec: String): ByteArray = HostServices.rasterizeSpec(spec)
+    fun rasterizeSpec(spec: String): ByteArray = HostServices.rasterizeSpec(spec, SymbolRasterizer)
+
+    private object SymbolRasterizer : HostServices.SymbolRasterizer {
+        // Reuse the portable vector data and its units. Only paths go into
+        // the raster texture. No component views or Compose layout here.
+        override fun drawPath(name: String, canvas: android.graphics.Canvas): Boolean {
+            if (name == "material.check") {
+                val root = Icons.Filled.Check.root
+                if (root.size == 0) return false
+                val mark = root[0] as? VectorPath ?: return false
+                val path = PathParser().addPathNodes(mark.pathData).toPath()
+                canvas.drawPath(path.asAndroidPath(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE
+                })
+                return true
+            }
+            val symbol = Symbols.table[name] ?: return false
+            if (symbol.inner.isNotEmpty()) return false
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                strokeWidth = if (symbol.filled) 1.5f else 2f
+                style = if (symbol.filled) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+            }
+            val path = PathParser().parsePathString(symbol.d).toPath()
+            canvas.drawPath(path.asAndroidPath(), paint)
+            return true
+        }
+
+        override fun drawTinted(target: android.graphics.Canvas, bitmap: Bitmap, tint: Int, alpha: Float, scale: Float) {
+            val width = bitmap.width
+            val height = bitmap.height
+            CanvasDrawScope().draw(
+                Density(scale), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(target),
+                Size(width.toFloat(), height.toFloat())
+            ) {
+                drawImage(bitmap.asImageBitmap(), srcSize = IntSize(width, height),
+                    alpha = alpha, colorFilter = ColorFilter.tint(Color(tint)))
+            }
+        }
+    }
 
     fun configurePaint(paint: Paint, sizePoints: Float, weight: Int) =
         HostServices.configurePaint(paint, sizePoints, weight)
