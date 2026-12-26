@@ -667,3 +667,25 @@ own changes, and this page gathers them.
 - **A toolbar `Menu` whose label is a symbol shows the symbol**, off Apple's
   platforms, where it said "Menu". It is read by its label's title: a UI test
   that looked for a button called Menu looks for that title.
+
+## From 0.79 to 0.80
+
+- **Isomer can be required by version** in a `Package.swift`
+  (`.package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.80.1")`),
+  so a package that uses it can be required by version too. A pin by
+  revision goes on working.
+- **A package of yours that wants a swift-syntax older than 604** no longer
+  resolves beside Isomer: "'isomer' depends on 'swift-syntax'
+  604.0.0..<605.0.0". Isomer took swift-syntax by branch before, which
+  overruled the other package's range. Update that package, or overrule its
+  range in your application's own `Package.swift`, as before:
+  `.package(url: "https://github.com/swiftlang/swift-syntax", branch: "release/6.4.x")`.
+  Only an application can do this: a package required by version may not take
+  a branch. An application that also takes swift-foundation by branch resolves
+  as it did.
+- **On Android, a `Grid`'s cells that take what they are offered** (a colour,
+  a text field, a navigation stack, an `.infinity` frame) share the width and
+  height the others leave, as in SwiftUI, so such a grid is as wide as its
+  space. Give the cell a `.frame` to keep a size.
+- **On Android, a view with `.fixedSize()`** no longer takes a share of the
+  space left in a stack.
