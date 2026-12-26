@@ -5,9 +5,9 @@ private fun check(condition: Boolean, message: String) {
 }
 
 /** A tracker for a drag and/or a pinch, with what it sent. Slop 8 px, density 2. */
-private class Probe(drag: Boolean, magnify: Boolean) {
+private class Probe(drag: Boolean, magnify: Boolean, from: String = "") {
     val sent = ArrayList<String>()
-    val tracker = GuestGestureTracker(if (drag) "d" else "", if (magnify) "m" else "", 8f, 2f) { id, value ->
+    val tracker = GuestGestureTracker(if (drag) "d" else "", if (magnify) "m" else "", 8f, 2f, from) { id, value ->
         sent += "$id=$value"
     }
     fun kinds(id: String) = sent.filter { it.startsWith("$id=") }.map { it.substringAfter('=').substringBefore(':') }
@@ -42,6 +42,22 @@ private fun normalRelease() {
     check(p.kinds("m") == listOf("changed", "changed", "ended"), "pinch release sent ${p.sent}")
     check(p.sent.contains("d=ended:6.0,2.0"), "the drag's end isn't its total in points: ${p.sent}")
     check(p.sent.contains("m=ended:1.5"), "the pinch's end isn't its total: ${p.sent}")
+}
+
+/** `minimumDistance: 0`: the press begins the drag, and a release ends it
+ *  though nothing moved; each says where it began. */
+private fun pressWithNoDistance() {
+    val p = Probe(drag = true, magnify = false, from = ",5.0,7.0")
+    p.tracker.begin()
+    check(!p.tracker.active, "a press took the pointer from what is inside")
+    p.tracker.event(1f, 0f, 0f, pressed = false, takenAway = false)
+    p.tracker.lost()
+    check(p.sent == listOf("d=changed:0.0,0.0,5.0,7.0", "d=ended:0.0,0.0,5.0,7.0"), "a still press sent ${p.sent}")
+
+    val taken = Probe(drag = true, magnify = false)
+    taken.tracker.begin()
+    taken.tracker.event(1f, 0f, 0f, pressed = false, takenAway = true)
+    check(taken.kinds("d") == listOf("changed", "cancelled"), "a press taken by a button inside sent ${taken.sent}")
 }
 
 /** Taken away (or lost) before the slop: nothing is sent at all. */
@@ -87,5 +103,6 @@ fun main() {
     pinchThenLost()
     normalRelease()
     cancelBeforeActivation()
+    pressWithNoDistance()
     println("GuestGestureTracker: a synthetic consumed release and a lost coroutine cancel, a release ends, and an inactive gesture sends nothing")
 }

@@ -118,6 +118,8 @@ struct GestureParts {
     var magnifyEnded: ((CGFloat) -> Void)?
     /// A tap (`TapGesture`): how many, and what it does.
     var tap: (count: Int, action: () -> Void)?
+    /// Where that tap was, for a gesture that asks (`SpatialTapGesture`).
+    var tapAt: (inWindow: Bool, action: (CGPoint) -> Void)?
     /// A long press (`LongPressGesture`).
     var longPress: LongPressSpec?
     /// Run when the interaction ends, completed or not (a `@GestureState`
@@ -128,6 +130,7 @@ struct GestureParts {
     func merged(with other: GestureParts) -> GestureParts {
         var out = self
         out.tap = other.tap ?? tap
+        out.tapAt = other.tap == nil ? tapAt : other.tapAt
         out.longPress = other.longPress ?? longPress
         out.finished = Self.both(finished, other.finished)
         if let theirs = other.drag {
@@ -255,11 +258,15 @@ public struct DragGesture {
     /// vertical drags scroll instead.
     package var isHorizontalSwipe = false
 
+    public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) {
+        self.init(minimumDistance: minimumDistance, coordinateSpace: coordinateSpace.coordinateSpace)
+    }
+
+    @_disfavoredOverload
     public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace = .local) {
         self.minimumDistance = minimumDistance
         // Named spaces use window coordinates, as in GeometryProxy.frame(in:).
-        if case .local = coordinateSpace { usesGlobalSpace = false }
-        else { usesGlobalSpace = true }
+        usesGlobalSpace = coordinateSpace.isWindow
     }
 
     @MainActor
@@ -417,6 +424,8 @@ extension _GestureModifier: _InternalPrimitiveView {
         if let tap = parts.tap, ctx.env.isEnabled {
             box.tapAction = tap.action
             box.tapCount = max(1, tap.count)
+            box.tapAt = parts.tapAt?.action
+            box.tapsInWindow = parts.tapAt?.inWindow ?? false
         }
         box.longPress = parts.longPress
         box.gestureFinished = parts.finished

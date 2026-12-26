@@ -18,17 +18,30 @@ class GuestGestureTracker(
     private val magnifyID: String,
     private val touchSlop: Float,
     private val density: Float,
+    /** Where the drag began, in points, for a guest that asks: ",x,y" after
+     *  its travel, or nothing. */
+    private val from: String = "",
     private val send: (String, String) -> Unit,
 ) {
     private var zoom = 1f
     private var panX = 0f
     private var panY = 0f
     private var done = false
+    private var begun = false
 
     /** Past the slop (or the zoom threshold): the guest hears of it, and the
      *  pointer's events are this gesture's (the caller consumes them). */
     var active = false
         private set
+
+    /** The press of a drag with no distance to move first
+     *  (`minimumDistance: 0`): it has begun. The events stay free for what
+     *  is inside until it moves past the slop. */
+    fun begin() {
+        if (done || dragID.isEmpty()) return
+        begun = true
+        send(dragID, "changed:0.0,0.0$from")
+    }
 
     /** A pointer event: its zoom and pan since the last, whether a pointer is
      *  still down, and whether it was taken away. False when the gesture is
@@ -47,10 +60,8 @@ class GuestGestureTracker(
             val dragging = dragID.isNotEmpty() && kotlin.math.hypot(panX, panY) > touchSlop
             active = pinching || dragging
         }
-        if (active) {
-            if (magnifyID.isNotEmpty()) send(magnifyID, "changed:$zoom")
-            if (dragID.isNotEmpty()) send(dragID, "changed:${panX / density},${panY / density}")
-        }
+        if (active && magnifyID.isNotEmpty()) send(magnifyID, "changed:$zoom")
+        if ((active || begun && pressed) && dragID.isNotEmpty()) send(dragID, "changed:${panX / density},${panY / density}$from")
         if (!pressed) {
             finish(cancelled = false)
             return false
@@ -65,13 +76,9 @@ class GuestGestureTracker(
 
     private fun finish(cancelled: Boolean) {
         done = true
-        if (!active) return
-        if (cancelled) {
-            if (magnifyID.isNotEmpty()) send(magnifyID, "cancelled")
-            if (dragID.isNotEmpty()) send(dragID, "cancelled")
-        } else {
-            if (magnifyID.isNotEmpty()) send(magnifyID, "ended:$zoom")
-            if (dragID.isNotEmpty()) send(dragID, "ended:${panX / density},${panY / density}")
+        if (active && magnifyID.isNotEmpty()) send(magnifyID, if (cancelled) "cancelled" else "ended:$zoom")
+        if ((active || begun) && dragID.isNotEmpty()) {
+            send(dragID, if (cancelled) "cancelled" else "ended:${panX / density},${panY / density}$from")
         }
     }
 }

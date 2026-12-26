@@ -188,6 +188,24 @@ const TITLE_SCRIPT = `<script>(() => {
 // attribute is taken from the renderer that drew it.
 
 /** The mark ({ guest }) of the renderer that drew `node`, or null. */
+/** Where a pointer event is: in the window, or in `element`'s own points
+ *  (a scaled view's too). */
+function placeIn(element, e, inWindow) {
+  if (inWindow) return { x: e.clientX, y: e.clientY };
+  const box = element.getBoundingClientRect();
+  const scale = element.offsetWidth ? box.width / element.offsetWidth || 1 : 1;
+  return { x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale };
+}
+
+/** What a tap sends: its place, "x,y", if the app asks ("tapAt") and it has
+ *  one (a keyboard's press has none). */
+function tapPlace(n, e) {
+  const space = (n.params || {}).tapAt;
+  if (!space || !e.detail) return "";
+  const at = placeIn(e.currentTarget, e, space === "global");
+  return `${at.x},${at.y}`;
+}
+
 function rendererOf(node) {
   for (let at = node; at; at = at.parentNode) if (at.__isoRenderer) return at.__isoRenderer;
   return null;
@@ -612,16 +630,35 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // inside, so the pointer is captured only when the drag (or a pinch)
       // begins — capturing at once would hand the click to this element and
       // the inner `.onTapGesture` would never see it.
+      // With no distance to move first the press begins it, captured at once
+      // unless it is on something inside that takes a press of its own.
       const dragMin = Number((n.params || {}).dragMin ?? 10);
+      // Asked for ("dragAt"), where the drag began follows its travel: in
+      // the view as it then stood, or in the window ("dragSpace").
+      const from = (st) => (n.params || {}).dragAt ? `,${st.at.x},${st.at.y}` : "";
+      const capture = (el, st) => {
+        st.captured = true;
+        for (const id of st.points.keys()) { try { el.setPointerCapture(id); } catch (_) {} }
+      };
       props.onPointerDown = (e) => {
         const st = state(e.currentTarget);
         st.points.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (!st.down) st.down = { x: e.clientX, y: e.clientY };
+        const first = !st.down;
+        if (first) {
+          st.down = { x: e.clientX, y: e.clientY };
+          st.at = placeIn(e.currentTarget, e, (n.params || {}).dragSpace === "global");
+        }
         const c = centroid(st.points);
         // A finger joining or leaving restarts the reference points, so the
         // translation carries on from where it was.
         st.start = { x: c.x - st.moved.x, y: c.y - st.moved.y };
         if (st.points.size === 2) st.spread = { base: spread(st.points), zoom: st.zoom };
+        if (first && n.drag && dragMin <= 0 && (e.pointerType !== "mouse" || !e.button)) {
+          st.engaged = true;
+          const inner = e.target.closest?.("[data-tap],a,button,input,textarea,select");
+          if (!inner || inner === e.currentTarget || !e.currentTarget.contains(inner)) capture(e.currentTarget, st);
+          sendEvent(n.drag, `changed:0,0${from(st)}`);
+        }
       };
       props.onPointerMove = (e) => {
         const st = e.currentTarget.__isoGesture;
@@ -631,11 +668,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           const far = st.down && Math.hypot(e.clientX - st.down.x, e.clientY - st.down.y) >= dragMin;
           if (!far && st.points.size < 2) return;
           st.engaged = true;
-          for (const id of st.points.keys()) { try { e.currentTarget.setPointerCapture(id); } catch (_) {} }
+          capture(e.currentTarget, st);
+        } else if (!st.captured && Math.hypot(e.clientX - st.down.x, e.clientY - st.down.y) >= 3) {
+          capture(e.currentTarget, st);
         }
         const c = centroid(st.points);
         st.moved = { x: c.x - st.start.x, y: c.y - st.start.y };
-        if (n.drag) sendEvent(n.drag, `changed:${st.moved.x},${st.moved.y}`);
+        if (n.drag) sendEvent(n.drag, `changed:${st.moved.x},${st.moved.y}${from(st)}`);
         if (magnify && st.points.size === 2 && st.spread && st.spread.base > 0) {
           st.zoom = st.spread.zoom * spread(st.points) / st.spread.base;
           sendEvent(magnify, `changed:${st.zoom}`);
@@ -653,7 +692,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }
         // A press that never moved far enough was a tap, not a drag.
         if (st.engaged) {
-          if (n.drag) sendEvent(n.drag, `ended:${st.moved.x},${st.moved.y}`);
+          if (n.drag) sendEvent(n.drag, `ended:${st.moved.x},${st.moved.y}${from(st)}`);
           if (magnify) sendEvent(magnify, `ended:${st.zoom}`);
         }
         e.currentTarget.__isoGesture = null;
@@ -727,12 +766,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (n.tap && (n.params || {}).tapCount === "2") {
       // `onTapGesture(count: 2)`: a double tap.
       props["data-tap"] = n.tap;
-      props.onDoubleClick = () => sendEvent(n.tap, "");
+      props.onDoubleClick = (e) => sendEvent(n.tap, tapPlace(n, e));
     } else if (n.tap) {
       props["data-tap"] = n.tap; // exposed for headless smoke tests
       props.onClick = (e) => {
         e.stopPropagation();
-        sendEvent(n.tap, "");
+        sendEvent(n.tap, tapPlace(n, e));
       };
       // A `Link` is an <a>: its press asks the app, as any button's does; a
       // press the browser has a meaning of its own for (a new tab, a
