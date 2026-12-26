@@ -505,8 +505,8 @@ from the private AttilaTheFun/applications' docs/RELEASE_ASSETS.md:
 Alphas of the same names; the Mac's disk image too), then
 (tools/ci/release_extras.sh) the iPhone app for the simulator (built on a
 Mac, `release-apple`), beside the proposal's proof.zip and
-isomer-site.tar.gz (the web Storybook,
-//isomer/web/storybook_web_application:isomer_site), attached to the draft for
+isomer-site.tar.gz (the splash page, //isomer/web/site, and the web Storybook
+at app/: //isomer/web/storybook_web_application:isomer_site), attached to the draft for
 the release job to deploy to Pages when the release is published. A proposal's draft carries its Alphas the same way (alpha's
 attach_release.sh). The Mac icon's dark appearance is read on Linux
 (tools/ci/check_mac_icons.sh). The proof's comparison

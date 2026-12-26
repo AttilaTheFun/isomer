@@ -1,0 +1,117 @@
+:root {
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --text: #16171a;
+  --muted: #5c5f66;
+  --line: #e3e4e8;
+  --accent: #5b3fc4;
+  --accent-text: #ffffff;
+  --code: #eef0f4;
+  --shadow: 0 16px 40px rgba(20, 22, 30, 0.16);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0e11;
+    --surface: #17181c;
+    --text: #ececef;
+    --muted: #9a9ca5;
+    --line: #2a2c33;
+    --accent: #a48cf5;
+    --accent-text: #0d0e11;
+    --code: #22242a;
+    --shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
+  }
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+code { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 1px 5px; border-radius: 5px; }
+
+.bar {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px max(16px, calc((100vw - 1080px) / 2));
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); }
+.bar nav { display: flex; gap: 22px; }
+.bar nav a { color: var(--muted); font-size: 15px; }
+
+main { max-width: 1112px; margin: 0 auto; padding: 0 16px; }
+
+section { padding: 72px 0 0; }
+h1 { font-size: clamp(38px, 6vw, 62px); line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 20px; }
+h2 { font-size: clamp(28px, 4vw, 38px); letter-spacing: -0.01em; margin: 0 0 28px; }
+h3 { font-size: 19px; margin: 0 0 6px; }
+
+.hero { text-align: center; padding-top: 88px; }
+.lede { max-width: 720px; margin: 0 auto; font-size: 20px; color: var(--muted); }
+.actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 32px 0 14px; }
+.button {
+  display: inline-block; padding: 12px 22px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 600;
+}
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.button:hover { text-decoration: none; filter: brightness(1.06); }
+.fine { color: var(--muted); font-size: 14px; margin: 0; }
+.hero .fine { max-width: 620px; margin: 0 auto; }
+.intro { color: var(--muted); margin: -16px 0 28px; }
+.get .fine { margin-top: 18px; }
+
+@media (prefers-color-scheme: dark) { .screens img { filter: brightness(0.88); } }
+
+/* The windows one above the other, the phones beside them, all to one height. */
+.screens {
+  display: grid; gap: 22px 24px; padding-top: 56px;
+  grid-template: "mac iphone android" auto "web iphone android" auto "note note note" auto / 431fr 300fr 300fr;
+}
+.screens .mac { grid-area: mac; }
+.screens .web { grid-area: web; }
+.screens .iphone { grid-area: iphone; }
+.screens .android { grid-area: android; }
+.screens > .fine { grid-area: note; text-align: center; }
+.screens figure { margin: 0; }
+.screens img { display: block; width: 100%; height: auto; box-shadow: var(--shadow); }
+.screens .mac img, .screens .web img { border-radius: 10px; }
+.screens .iphone img { border-radius: 17% / 7.8%; }
+.screens .android img { border-radius: 22px; aspect-ratio: 660 / 1435; object-fit: cover; }
+.screens figcaption { margin-top: 10px; font-size: 15px; font-weight: 600; text-align: center; }
+.screens figcaption span { color: var(--muted); font-weight: 400; margin-left: 4px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 18px; }
+.get .grid, .install .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+.grid article { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 22px 16px; }
+.grid p { color: var(--muted); margin: 0 0 6px; }
+
+footer {
+  max-width: 1080px; width: calc(100% - 32px); margin: 80px auto 0; padding: 28px 0 48px;
+  border-top: 1px solid var(--line); display: flex; gap: 12px 22px; flex-wrap: wrap;
+}
+footer a { color: var(--muted); font-size: 15px; }
+
+@media (max-width: 720px) {
+  .bar nav a:not(:last-child) { display: none; }
+  .hero { padding-top: 56px; }
+  .lede { font-size: 18px; }
+  .screens { grid-template: "mac mac" auto "web web" auto "iphone android" auto "note note" auto / 1fr 1fr; gap: 22px 14px; }
+  .screens .android img { border-radius: 14px; }
+  .screens figcaption { font-size: 14px; }
+  .screens .iphone figcaption span, .screens .android figcaption span { display: block; margin: 0; }
+}

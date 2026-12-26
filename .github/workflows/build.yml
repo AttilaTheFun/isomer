@@ -7,9 +7,9 @@
 #   nothing (tools/ci/container_build.sh pr): the web, Linux and Android,
 #   then the Apple targets on Linux (rules_applecross). A branch of this
 #   repository builds on Nimbus (`[self-hosted, ci]`, its cache's
-#   pull-request partition written, main's read); a fork's on GitHub's
-#   Ubuntu runner in Swift's image (no secret, no Nimbus, built cold), the
-#   Apple step skipped. One job, one check (`pr`).
+#   pull-request partition written, main's read). A fork's pull request
+#   runs nothing, as Nimbus refuses forks: a maintainer reads it and pushes
+#   it to a branch here. One job, one check (`pr`).
 # - main: each push to main. Every target built into Nimbus' cache (main's
 #   partition), what a release packages too, and the Storybooks with the
 #   oldest Bazel isomer supports; a failure is said in an issue.
@@ -93,29 +93,19 @@ jobs:
   # --- pr ------------------------------------------------------------------
 
   pr:
-    if: github.event_name == 'pull_request'
-    # A branch of this repository on Nimbus; a fork's on GitHub's runner, in
-    # Swift's image (an empty image runs the job on the runner itself).
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted","ci"]') || 'ubuntu-24.04' }}
-    container:
-      image: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4' || '' }}
-      volumes: ["/mnt:/mnt"]
+    # A branch of this repository alone: a fork's pull request is skipped, and
+    # a skipped check says nothing about the change.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ci]
     timeout-minutes: 240
     env:
       ISOMER_PLATFORMS: web linux android
       ISOMER_ANDROID_X86_64: "1"
-      # A fork's Bazel tree on GitHub's runner's second disk.
-      ISOMER_BAZEL_ROOT: ${{ github.event.pull_request.head.repo.full_name != github.repository && '/mnt/bazel' || '' }}
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
-        if: runner.environment == 'self-hosted'
-      - uses: ./.github/actions/bazel_cache
-        if: runner.environment != 'self-hosted'
-        with:
-          group: ubuntu
       - name: Every target built, and the tests that draw nothing
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
@@ -123,14 +113,12 @@ jobs:
       # The Apple targets on Linux: Nimbus serves Xcode's SDK to its own
       # runners alone.
       - name: The Apple targets built, on Linux
-        if: runner.environment == 'self-hosted'
         env:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh pr
       # Windows on Linux: Nimbus serves Microsoft's archives to its own
       # runners alone. The Storybook then runs under Wine.
       - name: The Windows targets built on Linux, and run under Wine
-        if: runner.environment == 'self-hosted'
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh pr
@@ -138,13 +126,13 @@ jobs:
       # of this pull request's base (or the latest it made). A pull request
       # that means to change them is labelled android-pictures-change.
       - uses: actions/cache/restore@v4
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        if: ${{ !cancelled() }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.event.pull_request.base.sha }}
           restore-keys: apksim-main-
       - name: The Android Storybook on apksim
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        if: ${{ !cancelled() }}
         working-directory: examples
         run: >-
           bazel run @isomer//tools/android/apksim_storybook --
@@ -154,7 +142,7 @@ jobs:
           --base ${{ github.event.pull_request.base.sha }}
           ${{ contains(github.event.pull_request.labels.*.name, 'android-pictures-change') && '--allow-changes' || '' }}
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        if: ${{ !cancelled() }}
         with:
           name: apksim
           path: .ci/apksim
@@ -863,9 +851,9 @@ jobs:
           retention-days: 7
 
       # A published release's site to GitHub Pages: not built here, but the
-      # isomer-site.tar.gz its draft carries (the web Storybook,
-      # //isomer/web/storybook_web_application:isomer_site), from the
-      # release's public download URL. Pages' source is "GitHub Actions".
+      # isomer-site.tar.gz its draft carries (the splash page and the web
+      # Storybook, //isomer/web/storybook_web_application:isomer_site), from
+      # the release's public download URL. Pages' source is "GitHub Actions".
       - name: The release's site
         if: env.PAGES == 'true'
         run: |
@@ -874,7 +862,9 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/isomer-site.tar.gz" \
             "https://github.com/$GITHUB_REPOSITORY/releases/$path/isomer-site.tar.gz"
           tar -xzf "$RUNNER_TEMP/isomer-site.tar.gz" -C "$RUNNER_TEMP/site"
-          test -f "$RUNNER_TEMP/site/index.html" && test -f "$RUNNER_TEMP/site/app_bridge.js"
+          # The Storybook is at app/ since 0.81, at the root in older releases.
+          test -f "$RUNNER_TEMP/site/index.html"
+          test -f "$RUNNER_TEMP/site/app/app_bridge.js" || test -f "$RUNNER_TEMP/site/app_bridge.js"
           # What upload-pages-artifact makes: the site as one plain tar in
           # an artifact named github-pages, which deploy-pages takes.
           tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
