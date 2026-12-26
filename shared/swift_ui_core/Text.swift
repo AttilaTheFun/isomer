@@ -232,13 +232,34 @@ extension Text {
     public static func + (lhs: Text, rhs: Text) -> Text {
         var joined = Text(lhs.content + rhs.content)
         joined.explicitFont = lhs.explicitFont ?? rhs.explicitFont
-        joined.explicitColor = lhs.explicitColor
-        // A side already joined keeps its runs; its own monospacedDigit()
-        // reaches each of them.
+        // A side's colour is its own: words with none beside it take what
+        // the joined text is given, as SwiftUI's do.
+        joined.explicitColor = lhs.explicitColor == rhs.explicitColor ? lhs.explicitColor : nil
+        // A side already joined keeps its runs, each with what was set on
+        // the whole of that side (`(a + b).foregroundColor(.red) + c`).
         func parts(_ text: Text) -> [TextRun] {
-            guard !text.runs.isEmpty else { return [text.ownRun] }
-            guard text.monospacedDigits else { return text.runs }
-            return text.runs.map { var run = $0; run.tabular = true; return run }
+            let whole = text.ownRun
+            guard !text.runs.isEmpty else { return [whole] }
+            return text.runs.map { run in
+                var run = run
+                run.color = run.color ?? whole.color
+                if run.weight == nil, !run.bold {
+                    run.weight = whole.weight
+                    run.bold = whole.bold
+                }
+                run.italic = run.italic || whole.italic
+                run.monospaced = run.monospaced || whole.monospaced
+                run.tabular = run.tabular || whole.tabular
+                if whole.underline, !run.underline {
+                    run.underline = true
+                    run.underlineColor = whole.underlineColor
+                }
+                if whole.strikethrough, !run.strikethrough {
+                    run.strikethrough = true
+                    run.strikethroughColor = whole.strikethroughColor
+                }
+                return run
+            }
         }
         joined.runs = parts(lhs) + parts(rhs)
         return joined

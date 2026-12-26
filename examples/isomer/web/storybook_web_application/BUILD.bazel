@@ -38,6 +38,7 @@ isomer_web_app(
     fonts = ["//isomer/storybook:fonts"],
     index = "index.html",
     notices = ["//isomer/storybook:notices"],
+    prerender = True,
     # A renderer query would override the saved choice on every reload.
     query = "",
     site_visibility = [

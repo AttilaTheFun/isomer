@@ -556,14 +556,25 @@ extension View {
         modifier(AccessibilityAttachmentModifier { $0.accessibilityHidden = hidden })
     }
 
-    /// `.accessibilityAddTraits` / `.accessibilityRemoveTraits`: accepted for
-    /// source compatibility; hosts derive traits from the native element.
+    /// `.accessibilityAddTraits` / `.accessibilityRemoveTraits`: `.isHeader`
+    /// makes the view a heading, which assistive tech (and a web page's
+    /// readers of its HTML) find it by; the other traits are accepted, the
+    /// hosts deriving them from the native element.
     nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        modifier(AccessibilityAttachmentModifier { _ in })
+        modifier(AccessibilityAttachmentModifier { node in
+            if traits.contains(.isHeader), node.accessibilityHeading == nil { node.accessibilityHeading = 0 }
+        })
     }
 
     nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        modifier(AccessibilityAttachmentModifier { _ in })
+        modifier(AccessibilityAttachmentModifier { node in
+            if traits.contains(.isHeader) { node.accessibilityHeading = nil }
+        })
+    }
+
+    /// `.accessibilityHeading(_:)`: a heading of this level.
+    nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        modifier(AccessibilityAttachmentModifier { $0.accessibilityHeading = Int(level.rawValue) })
     }
 
     /// `.ignoresSafeArea()`: lets this view extend under the host's safe
@@ -1271,7 +1282,13 @@ public struct SubmitLabel: Sendable {
     public static let `continue` = SubmitLabel(.`continue`)
 }
 
-/// SwiftUI's accessibility traits (accepted for source compatibility).
+/// How deep a heading is among a screen's headings.
+@frozen public enum AccessibilityHeadingLevel: UInt, Sendable {
+    case unspecified = 0, h1, h2, h3, h4, h5, h6
+}
+
+/// SwiftUI's accessibility traits (`.isHeader` reaches the hosts; the rest
+/// are accepted for source compatibility).
 public struct AccessibilityTraits: SetAlgebra, Sendable {
     var bits: UInt64
     init(bits: UInt64) { self.bits = bits }

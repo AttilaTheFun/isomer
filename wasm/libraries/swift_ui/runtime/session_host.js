@@ -281,7 +281,7 @@ const REACTOR_CACHE = "isomer-reactor";
 async function cachedResponse(url) {
   if (typeof caches === "undefined" || !globalThis.isSecureContext) return { response: fetch(url), source: "the network" };
   try {
-    const key = new URL(url, location.href).href;
+    const key = new URL(url, document.baseURI).href;
     const cache = await caches.open(REACTOR_CACHE);
     const hit = await cache.match(key);
     if (hit) return { response: hit, source: "Cache Storage" };

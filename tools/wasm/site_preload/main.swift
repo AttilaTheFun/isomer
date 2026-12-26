@@ -15,7 +15,8 @@
 // The addresses are the ones the page and its modules use, their `?v=` (the
 // cache stamp) included: another address would be another download. `as="fetch"
 // crossorigin` is what boot.js's plain `fetch(wasmURL)` matches. Modules
-// imported dynamically are left out (a page may never load them), and so are
+// imported dynamically are left out (a page may never load them), but for a
+// page's own `await import("./runtime/boot.js")`, which starts its app; so are
 // pages without a wasm of their own to start (webview.html, whose app the
 // session names).
 import Foundation
@@ -46,8 +47,9 @@ func modules(of page: String, _ text: String) -> [String] {
     while !level.isEmpty {
         var next: [(String, String)] = []
         for (importer, text) in level {
-            for (specifier, dynamic) in references(importer, text) where !dynamic {
+            for (specifier, dynamic) in references(importer, text) {
                 let target = normalized(joined(directory(importer), bare(specifier)))
+                guard !dynamic || (importer == page && target.hasSuffix("runtime/boot.js")) else { continue }
                 // A missing file is site_imports_check's to report.
                 guard !target.hasPrefix(".."), let source = contents(target) else { continue }
                 let address = "./" + target + specifier.dropFirst(bare(specifier).count)

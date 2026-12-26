@@ -41,9 +41,8 @@
 #
 # Windows is built on Linux on Nimbus' runners (its Microsoft archives served
 # by Nimbus' downloader) and its Storybook run under Wine, in pr, main and
-# release. GitHub's runners keep, for now, the SDK smoke test's APKs at
-# Android 6 and 9 (release-old-android: GitHub's x86_64 emulator) until
-# Nimbus runs older Androids; not a required check.
+# release. The SDK smoke test's APKs run on Android 13 (Waydroid) and by
+# Android 6's and 9's own runtimes, in the release job too.
 #
 # Signing: Nimbus' secret service (`nimbus job secrets-fetch`, its CI
 # grants naming this workflow, the release job, main and workflow_dispatch),
@@ -437,8 +436,10 @@ jobs:
       # The SDK smoke test (tests/sdk_consumer; docs/hermetic_toolchains.md,
       # "The SDKs' checks"): each cell built at the previous release, then
       # upgraded in the same output base to this commit's isomer and SDKs,
-      # its arm64 APK run on Android 13 here. Its x86_64 APK and cell.bzl go
-      # to release-old-android, which runs them at the cell's own API.
+      # its arm64 APK run on Android 13, then by the cell's own API's runtime
+      # (Android 6's or 9's, from Google's image, downloaded here): that one
+      # loads and runs the APK's code without installing the APK or launching
+      # its activity, which Android 13's run does.
       - name: The SDK smoke test
         if: ${{ !cancelled() && env.SMOKE == 'true' }}
         env:
@@ -454,9 +455,9 @@ jobs:
                  bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --no-apks --no-wasm --startup-arg=--output_base="$consumer" &&
                  bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- cell --isomer "$PWD" --sdk-base-url "$base" --variant "$variant" --api "$api" &&
                  bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- build --out "$PWD/.ci/sdk-smoke/$cell" --startup-arg=--output_base="$consumer"; then
-                cp tests/sdk_consumer/cell.bzl ".ci/sdk-smoke/$cell/"
                 serial="$(tools/ci/hosted_android_emulator.sh .ci/sdk-smoke/emulator.log .ci/sdk-smoke/serial < /dev/null > /dev/null && cat .ci/sdk-smoke/serial)" &&
                   bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-android --adb adb --serial "$serial" --apk "$PWD/.ci/sdk-smoke/$cell/smoke_aarch64.apk" || failed=1
+                bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-old-android --apks "$PWD/.ci/sdk-smoke/$cell" --images "$RUNNER_TEMP/old-android" || failed=1
               else
                 failed=1
               fi
@@ -467,12 +468,6 @@ jobs:
           done
           git checkout -- tests/sdk_consumer
           exit $failed
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && env.SMOKE == 'true' }}
-        with:
-          name: sdk-smoke
-          path: .ci/sdk-smoke/
-          retention-days: 1
 
       # The proof's apps: the web, Android (arm64, for Waydroid here), and
       # the iPhone's and the Mac's on Linux; the web and Android pictured
@@ -794,34 +789,3 @@ jobs:
       - name: The site deployed, tried again
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
-
-  # The SDK smoke test's x86_64 APKs at their cells' own API (Android 6 and
-  # 9), on GitHub's x86_64 emulator until Nimbus runs older Androids.
-  release-old-android:
-    needs: release
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.run == 'sdk-smoke' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [plain, i18n]
-        api: [23, 28]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: sdk-smoke
-          path: .ci/sdk-smoke
-      - name: The tool's libcurl
-        run: sudo apt-get install -y -qq libcurl4-openssl-dev > /dev/null
-      - name: Bazel's settings
-        run: tools/ci/ci_bazel.sh setup
-      - name: The emulator at API ${{ matrix.api }}
-        run: |
-          cp ".ci/sdk-smoke/${{ matrix.variant }}-${{ matrix.api }}/cell.bzl" tests/sdk_consumer/cell.bzl
-          tools/ci/hosted_android_emulator.sh .ci/emulator.log .ci/serial "system-images;android-${{ matrix.api }};default;x86_64" < /dev/null > /dev/null
-      - name: The checks on Android ${{ matrix.api }}
-        run: >-
-          bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- run-android --adb "$ANDROID_HOME/platform-tools/adb"
-          --serial "$(cat .ci/serial)" --apk "$PWD/.ci/sdk-smoke/${{ matrix.variant }}-${{ matrix.api }}/smoke_x86_64.apk"

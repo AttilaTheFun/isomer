@@ -140,6 +140,24 @@ export function guestLink(address) {
   return scheme && ["http", "https", "mailto", "tel"].includes(scheme[1].toLowerCase()) ? address : null;
 }
 
+/** A `Link`'s address for its `<a>`: what guestLink allows and, in the
+ *  page's own app, an address relative to the page; null leaves the link a
+ *  button. */
+function linkAddress(address, guest) {
+  if (!address) return null;
+  return guestLink(address) ?? (guest || /^[^/?#]*:/.test(address) ? null : address);
+}
+
+/** Whether an address is on this page's own site. */
+export function onThisSite(address) {
+  try {
+    const { protocol, origin } = new URL(address, globalThis.location.href);
+    return (protocol === "http:" || protocol === "https:") && origin === globalThis.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /** An address a guest's web view may show. */
 function guestPage(address) {
   try {
@@ -382,6 +400,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-sb-selected,.iso-sb-selected *{color:#fff !important}" +
       ".iso-sb-selected svg{color:#fff !important}" +
       ".iso-sb-header{padding:14px 20px 4px;font-size:11px;font-weight:600;color:rgba(120,120,128,0.9)}" +
+      // A heading and a link are drawn as their text is anywhere else.
+      ".iso-heading{margin:0}.iso-link{display:block;color:inherit;text-decoration:none}" +
       // Thin, overlay-like scrollbars everywhere (the always-on dark
       // scrollbar looked like a control).
       "*{scrollbar-width:thin;scrollbar-color:rgba(120,120,128,0.45) transparent}";
@@ -397,6 +417,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (p.a11yValue !== undefined) props["aria-valuetext"] = p.a11yValue;
     if (p.a11yId !== undefined) props["data-testid"] = p.a11yId;
     if (p.a11yHidden === "1") props["aria-hidden"] = "true";
+    // `.isHeader`, `.accessibilityHeading`: a text is an <h1>…<h6> (textTag);
+    // anything else says it is one. No level given is the second, a page's
+    // title being its first.
+    if (p.a11yHeading !== undefined && n.k !== "text") {
+      props.role = "heading";
+      props["aria-level"] = Number(p.a11yHeading) || 2;
+    }
     // `.accessibilityElement(children:)`: one element read as a whole
     // (`.combine`: a group; `.ignore`: a leaf with its own label).
     if (p.a11yChildren === "combine" || p.a11yChildren === "contain") props.role = props.role || "group";
@@ -410,6 +437,18 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
     return props;
   }
+
+  /** The element of a text: a heading's, its size and weight its own style's. */
+  function textTag(n, props) {
+    const level = (n.params || {}).a11yHeading;
+    if (level === undefined) return "span";
+    props.className = ((props.className || "") + " iso-heading").trim();
+    return `h${Number(level) || 2}`;
+  }
+
+  // The address of the `Link` whose press is being answered: what the app
+  // asks to have opened then follows the link (boot.js's openURL).
+  let following = null;
 
   // `.matchedGeometryEffect` by FLIP: each key's element and its last frame.
   // An element that mounts with a key another element had (the other gone,
@@ -695,6 +734,22 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         e.stopPropagation();
         sendEvent(n.tap, "");
       };
+      // A `Link` is an <a>: its press asks the app, as any button's does; a
+      // press the browser has a meaning of its own for (a new tab, a
+      // window, a download) is the browser's.
+      const link = (n.params || {}).disabled === "1" ? null : linkAddress((n.params || {}).href, guest);
+      if (link) {
+        props.href = link;
+        if (!onThisSite(link)) { props.target = "_blank"; props.rel = "noopener"; }
+        props.className = ((props.className || "") + " iso-link").trim();
+        props.onClick = (e) => {
+          e.stopPropagation();
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          following = n.params.href;
+          try { sendEvent(n.tap, ""); } finally { following = null; }
+        };
+      }
       // A tap leaves a text field focused, as SwiftUI's buttons do on iOS
       // and the Mac (a composer's send button, a completion picked above
       // it, which then puts the caret after what it inserted): the press
@@ -4333,6 +4388,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         return h("div", props, kids);
       }
       case "text": {
+        const tag = textTag(n, props);
         // `.layoutPriority`: a higher one keeps its room, a lower one gives
         // its room up first.
         const priority = Number((n.params || {}).layoutPriority || 0);
@@ -4372,7 +4428,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           if ((n.params || {}).truncation === "head" && !(n.params || {}).symbol) {
             s.direction = "rtl";
             s.textAlign = n.alignH === "center" ? "center" : n.alignH === "trailing" ? "right" : "left";
-            const head = (content) => h("span", props, h("span", { dir: "ltr", style: { unicodeBidi: "isolate" } }, content));
+            const head = (content) => h(tag, props, h("span", { dir: "ltr", style: { unicodeBidi: "isolate" } }, content));
             if ((n.params || {}).runs) return head(styledRuns(h, n.v, n.params.runs));
             return head(n.v);
           }
@@ -4397,11 +4453,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           const svg = symbolSVG(h, n.params.symbol, s.fontSize, s.color, n.weight, undefined, n.params.symbol2);
           if (svg) {
             s.display = "inline-flex"; s.alignItems = "center"; s.justifyContent = "center"; s.lineHeight = 1;
-            return h("span", props, svg);
+            return h(tag, props, svg);
           }
         }
-        if ((n.params || {}).runs) return h("span", props, styledRuns(h, n.v, n.params.runs));
-        return h("span", props, n.v);
+        if ((n.params || {}).runs) return h(tag, props, styledRuns(h, n.v, n.params.runs));
+        return h(tag, props, n.v);
       }
       case "spacer":
         s.flexGrow = 1;
@@ -4947,7 +5003,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }
         if ((n.params || {}).ctxmenu) attachContextMenu(props, n);
         if ((n.params || {}).swipe) return h(SwipeRow, { key, n, divProps: props }, kids);
-        return h("div", props, kids);
+        return h(props.href ? "a" : "div", props, kids);
       }
     }
   }
@@ -4977,6 +5033,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     invalidate() { generation += 1; },
     // For flat_tree's applyPatch: the compositor's attributes in place.
     layers,
+    // A `Link`'s address while its press is being answered.
+    get following() { return following; },
     stats: renderStats,
   };
 }

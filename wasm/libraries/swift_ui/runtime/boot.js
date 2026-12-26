@@ -11,7 +11,7 @@ import { Dependencies, load } from "../app_bridge.js";
 import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
-import { createDOMTreeRenderer, guestLink } from "./dom_renderer.js";
+import { createDOMTreeRenderer, guestLink, onThisSite } from "./dom_renderer.js";
 import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
@@ -147,6 +147,23 @@ export async function boot({
   // `.onShake`: the accelerometer, while a view has one.
   const shakes = createShakeListener(() => bridge && bridge.isoShake());
   let reactTree = null;
+  // The app's first screen, written into the page when the site was built
+  // (`isomer_web_app(prerender = True)`): shown, its links working, until the
+  // app's own is drawn. The app's frames are transparent until then: its first
+  // is drawn before it is told the page's address (`.onOpenURL`), so an app
+  // that shows a page by its address has nothing in it yet.
+  let prebuilt = embedded || project ? [] : [...document.querySelectorAll("[data-iso-prebuilt]")];
+  function dropPrebuilt() {
+    for (const element of prebuilt) element.remove();
+    prebuilt = [];
+    if (treeContainer) treeContainer.style.opacity = treeContainer.style.pointerEvents = "";
+  }
+  /** The prebuilt screen goes once the app has no frame left to draw, or after
+   *  ten, for one that never stops. */
+  function settlePrebuilt(frames = 10) {
+    if (!renderFrame || !frames) dropPrebuilt();
+    else requestAnimationFrame(() => settlePrebuilt(frames - 1));
+  }
   // The retained render tree; each renderTree() buffer is a Patch against it.
   let retainedTree = null;
   // The retained tree as JSON for headless smoke tests (`window.__isoLastTree`),
@@ -198,6 +215,10 @@ export async function boot({
     treeContainer.style.cssText =
       "position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column";
     canvas.style.display = "none";
+    if (prebuilt.length) {
+      treeContainer.style.opacity = "0";
+      treeContainer.style.pointerEvents = "none";
+    }
     (canvas.parentElement || document.body).appendChild(treeContainer);
     // A phone's soft keyboard shrinks the visual viewport, and Safari then
     // scrolls the page to show the focused field, carrying the pinned bars
@@ -705,8 +726,12 @@ export async function boot({
     now() { return performance.now() / 1000; },
     log(message) { console.log("[swiftui]", message); },
     openURL(url) {
+      // A `Link` pressed to an address on the page's own site is followed as
+      // the page's links are, in this tab; an app that is a part of someone
+      // else's page doesn't take the page away.
+      if (!project && !embedded && reactTree?.following === url && onThisSite(url)) window.location.assign(url);
       // A project's own (project_renderer.js) is a guest's.
-      if (!project) window.open(url, "_blank");
+      else if (!project) window.open(url, "_blank");
       else if (guestLink(url)) window.open(url, "_blank", "noopener");
     },
     // Generic platform-configuration channel (window title, platform
@@ -761,7 +786,8 @@ export async function boot({
       // here (the renderer's layers), and an unchanged tree renders nothing.
       const start = performance.now();
       retainedTree = applyPatch(retainedTree, tree, reactTree ? reactTree.layers : null);
-      reactTree.render(retainedTree, renderingInGesture);
+      // At once under a prebuilt screen, so what it uncovers is drawn.
+      reactTree.render(retainedTree, renderingInGesture || prebuilt.length > 0);
       hostMs += performance.now() - start;
       // A mounted map redraws with every tree frame (camera moves arrive as
       // new frames; tile completions schedule one through the image drain).
@@ -845,6 +871,8 @@ export async function boot({
   bridge.isoStart(
     host, rendererName,
     canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
+  // The GPU renderer draws on the canvas: its frames don't wait.
+  if (!dom) dropPrebuilt();
 
   // Scene lifecycle: page visibility maps to `@Environment(\.scenePhase)`.
   document.addEventListener("visibilitychange", () => {
@@ -861,6 +889,7 @@ export async function boot({
   // `.onOpenURL`: the launch URL, plus any the host page dispatches later via
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.
   bridge.isoOpenURL(window.location.href);
+  if (prebuilt.length) settlePrebuilt();
   window.addEventListener("iso:openurl", (event) => {
     if (event.detail) bridge.isoOpenURL(String(event.detail));
   });

@@ -1554,6 +1554,23 @@ The second shares cache entries with the host's build only where the two
 configurations are the same, with the same flags and output paths: the
 same platform, toolchain and copts as the host's API-21 build.
 
+### Web release size
+
+An `isomer_web_app` built with `-c opt` has its `app.wasm` optimized by
+Binaryen's `wasm-opt -Oz` after the link, on the machines Binaryen has a
+build for (a Mac with Apple silicon, Linux on either architecture). The
+Storybook's, at 0.81:
+
+| | `app.wasm` | gzip, as downloaded |
+|---|---|---|
+| as linked | 21.6 MB | 6.4 MB |
+| optimized | 14.5 MB | 5.2 MB |
+| optimized, with `-Osize` too | 13.8 MB | 5.0 MB |
+
+Opening every story takes as long either way. `-Osize`
+(`--@rules_swift//swift:copt=-Osize`) is not part of it: it saves little more,
+and what an app computes itself may run slower.
+
 ### Android release size
 
 An app's Swift is one JNI library (`lib<app>_runtime_bindings.so`): the

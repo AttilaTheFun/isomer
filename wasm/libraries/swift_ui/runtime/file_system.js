@@ -296,7 +296,8 @@ function place(home, path, record, data) {
  *  pages name themselves. */
 export function appFilesKey(bundleIdentifier, wasmURL) {
   if (bundleIdentifier) return bundleIdentifier;
-  return new URL(wasmURL || location.pathname, location.href).pathname;
+  // Against <base>, as fetch() reads it: a site's pages share one home.
+  return new URL(wasmURL || location.pathname, globalThis.document?.baseURI ?? location.href).pathname;
 }
 
 const opened = new Map(); // key -> Promise<AppFiles>

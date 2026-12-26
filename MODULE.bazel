@@ -312,6 +312,23 @@ wasm_tools_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl
     ]
 ]
 
+# Node for `isomer_web_app(prerender = True)` (tools/wasm/prerender): nodejs.org's
+# own builds, each fetched only by a build that prerenders on that machine.
+[
+    wasm_tools_archive(
+        name = "prerender_node_" + platform,
+        build_file_content = 'exports_files(["bin/node"])',
+        sha256 = sha256,
+        strip_prefix = "node-v22.24.0-" + archive,
+        url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-%s.tar.gz" % archive,
+    )
+    for platform, archive, sha256 in [
+        ("macos_arm64", "darwin-arm64", "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b"),
+        ("linux_x86_64", "linux-x64", "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463"),
+        ("linux_aarch64", "linux-arm64", "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"),
+    ]
+]
+
 # wasm2c's runtime, compiled into the app: the sources of the WABT release
 # whose wasm2c (the BCR's `wabt`, below) wrote the code it runs.
 wasm_tools_archive(

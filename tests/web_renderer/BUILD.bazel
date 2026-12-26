@@ -9,6 +9,7 @@ _MODULES = [
     "dom_renderer.js",
     "file_system.js",
     "flat_tree.js",
+    "fonts.js",
     "imported_files.js",
     "map_surface.js",
     "raster.js",
@@ -95,6 +96,17 @@ js_test(
     entry_point = "sheet_bar_test.mjs",
 )
 
+# A `Link` is an <a href>, a heading an <h1>…<h6>.
+js_test(
+    name = "links_headings_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "links_headings_test.mjs",
+)
+
 # Two renderers on one page: each finds its own shortcuts and rows, not the
 # other's.
 js_test(
@@ -137,4 +149,31 @@ js_test(
     size = "small",
     data = [":hot_host_modules"],
     entry_point = "guest_host_test.mjs",
+)
+
+# An app's first screen as HTML in its site's page (tools/wasm/prerender).
+genrule(
+    name = "prerender_modules",
+    srcs = ["//tools/wasm/prerender"],
+    outs = ["prerender/" + name for name in [
+        "document.mjs",
+        "first_screen.mjs",
+        "prerender.mjs",
+    ]],
+    cmd = "cp $(SRCS) $(RULEDIR)/prerender/",
+)
+
+js_test(
+    name = "prerender_test",
+    size = "small",
+    data = [":prerender_modules"],
+    entry_point = "prerender_test.mjs",
+)
+
+# A page below its site's root: its fonts and its app's files, by <base>.
+js_test(
+    name = "page_base_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "page_base_test.mjs",
 )
