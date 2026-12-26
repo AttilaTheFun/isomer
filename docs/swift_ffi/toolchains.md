@@ -24,9 +24,8 @@ doc.
   breaks the Xcode Swift toolchain ("Invalid target triple: local").
 - **swift-syntax 603.0.2** (BCR) — the macro plugin's and the analyzer's;
   chosen for the swift.org 6.3.2 frontend's compiler-plugin protocol (602
-  had plugin-protocol issues), and kept with 6.4.2 (swift-foundation's
-  own swift-syntax, in third_party/swift_packages, is a release/6.4.x
-  commit).
+  had plugin-protocol issues), and kept with 6.4.2 (the
+  SwiftPM graph's, in third_party/swift_packages, is 604.0.0).
   swift_argument_parser 1.7.0 for the analyzer/generator CLIs.
 - **Android**: hermetic_android_toolchains 0.5.0 (NDK r30, API 28 →
   `@androidndk`; SDK 35 → `@androidsdk`), rules_android 0.7.3,
