@@ -1,19 +1,135 @@
-# The splash page of Isomer's web site (https://attilathefun.github.io/isomer/):
-# what Isomer is, and where to get the Storybook. Plain HTML; the Storybook on
-# the web is at app/ beside it. //isomer/web/storybook_web_application:isomer_site
-# puts the two together and writes the release's version where the page says
-# @VERSION@. The pictures are a release proof's `controls.toggle`.
-filegroup(
-    name = "site",
-    srcs = [
-        "index.html",
-        "style.css",
-    ],
-    visibility = ["//isomer/web/storybook_web_application:__pkg__"],
+load("@isomer//tools/site_docs:defs.bzl", "site_docs", "site_pages")
+load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# Isomer's web site (https://attilathefun.github.io/isomer/): an Isomer app on
+# the DOM renderer, a page for each address (:catalog), each prerendered. The
+# Storybook on the web is at app/ beside it:
+# //isomer/web/storybook_web_application:isomer_site puts the two together and
+# writes the release's version where the pages say @VERSION@. The pictures are
+# a release proof's `controls.toggle`, and three-tokyo.png Three's.
+#
+#   bazel run -c opt //isomer/web/site
+
+# What the reference describes, by the name an app imports.
+_MODULES = {
+    "SwiftUI": "Views, state, layout, navigation, gestures and animation.",
+    "Metal": "Devices, commands, pipelines, buffers and textures, for drawing and computing.",
+    "Isomer": "What Isomer adds beside Apple’s frameworks: MetalView, text around shapes, the platform’s services.",
+    "Combine": "Publishers and subscribers.",
+    "CoreGraphics": "Points, sizes, rectangles, transforms and paths.",
+    "CoreLocation": "Where the device is, with the user’s permission.",
+    "CoreTransferable": "Values that can be copied, shared and dropped.",
+    "AVFoundation": "Sound from the microphone.",
+    "MapKit": "Maps, regions and camera positions.",
+    "OSLog": "Logging.",
+    "PhotosUI": "Picking photos.",
+    "QuickLook": "Previewing files.",
+    "UniformTypeIdentifiers": "Types of files and data.",
+}
+
+site_pages(
+    name = "catalog",
+    examples = {
+        "sunset": ("Sunset", "A landscape drawn by one Metal fragment shader, written in Swift and running in the page."),
+        "triangle": ("Triangle", "A turning triangle: the smallest Metal pipeline, in Swift, running in the page."),
+        "three": ("Three", "Three.js’s scenes, cameras, lights and models in Swift, on Isomer’s Metal."),
+    },
+    guides = {
+        "how-it-works": ("How Isomer works", "Where your SwiftUI runs, what draws it on each platform, and what is missing."),
+        "web": ("Web pages", "Build a web site from SwiftUI: prerendered pages, addresses, links and headings."),
+        "metal": ("Drawing with Metal", "Draw with Metal and its shading language beside your views, in a browser and on Android."),
+        "existing-app": ("In an app you have", "Put one SwiftUI view into an existing web page, Android app or Apple app."),
+    },
+    modules = {name: (name, about) for name, about in _MODULES.items()},
+    pages = {
+        "": ("Isomer: your Swift app, everywhere", "One SwiftUI source for iPhone, iPad, Mac, Android, the web, Linux and Windows. Open source."),
+        "quick-start": ("Quick Start", "Try Isomer in your browser, run its examples, and write a SwiftUI app for every platform."),
+        "documentation": ("Documentation", "Guides to Isomer and a reference of the SwiftUI, Metal and other frameworks it has."),
+        "examples": ("Examples", "Metal in SwiftUI views, running in the page, with their source."),
+    },
 )
 
-filegroup(
-    name = "images",
-    srcs = glob(["images/*"]),
-    visibility = ["//isomer/web/storybook_web_application:__pkg__"],
+site_docs(
+    name = "reference",
+    modules = {
+        "AVFoundation": [],
+        "CoreLocation": [],
+        "CoreTransferable": ["IsomerCoreTransferable"],
+        "Isomer": ["IsomerPortable"],
+        "MapKit": ["_MapKit_SwiftUI"],
+        "Metal": [],
+        "PhotosUI": ["IsomerPhotosUI"],
+        "QuickLook": ["IsomerQuickLook"],
+        "SwiftUI": ["IsomerSwiftUICore"],
+        "UniformTypeIdentifiers": [],
+    },
+    sdk_modules = [
+        "Combine",
+        "CoreGraphics",
+        "OSLog",
+    ],
+    deps = [
+        "@isomer//:swift_ui",
+        "@isomer//frameworks/av_foundation",
+        "@isomer//frameworks/core_location",
+        "@isomer//frameworks/core_transferable",
+        "@isomer//frameworks/map_kit",
+        "@isomer//frameworks/map_kit:overlay",
+        "@isomer//frameworks/quick_look",
+        "@isomer//frameworks/uniform_type_identifiers",
+        "@isomer//metal/metal",
+        "@isomer//wasm/libraries/swift_ui:isomer",
+        "@isomer//wasm/libraries/swift_ui:photos_ui",
+    ],
+)
+
+# Each example's own file as text, which its page shows.
+genrule(
+    name = "example_sources",
+    srcs = [
+        "SunsetExample.swift",
+        "TriangleExample.swift",
+    ],
+    outs = ["ExampleSource.swift"],
+    cmd = "\n".join([
+        "echo 'enum ExampleSource {' > $@",
+        "echo 'static let sunset = ###\"\"\"' >> $@",
+        "cat $(location SunsetExample.swift) >> $@",
+        "echo '\"\"\"###' >> $@",
+        "echo 'static let triangle = ###\"\"\"' >> $@",
+        "cat $(location TriangleExample.swift) >> $@",
+        "echo '\"\"\"###' >> $@",
+        "echo '}' >> $@",
+    ]),
+)
+
+swift_library(
+    name = "site_lib",
+    srcs = glob(["*.swift"]) + [
+        ":catalog_swift",
+        ":example_sources",
+        "@isomer//shared/site_ui:srcs",
+    ],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "IsomerSite",
+    # Built through the web app's transition.
+    tags = ["manual"],
+    deps = [
+        "@isomer//:swift_ui",
+        "@isomer//metal/metal",
+        "@isomer//wasm/libraries/swift_ui:isomer",
+    ],
+)
+
+isomer_web_app(
+    name = "site",
+    assets = glob(["images/*"]) + [":reference"],
+    index = "index.html",
+    pages = ":catalog",
+    prerender = True,
+    query = "",
+    site_visibility = ["//isomer/web/storybook_web_application:__pkg__"],
+    swift_library = ":site_lib",
 )

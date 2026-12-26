@@ -1,15 +1,16 @@
 // A worker of prerender.mjs: an app's first screen in one window size and one
 // appearance, as the page's own code draws it. The app is the site's wasm, its
 // bindings and renderer the site's modules; the host below stands in for
-// boot.js's. Nothing here reaches the network, and storage is empty, as it is
-// for a visitor's first time.
+// boot.js's. Nothing here reaches the network but the site's own files, read
+// from its directory, and storage is empty, as it is for a visitor's first
+// time.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { PageNode } from "./document.mjs";
 
-const { site, modules, wasm, stamp, environment, address, width, height, dark } = workerData;
+const { site, module, modules, stamp, environment, address, width, height, dark } = workerData;
 
 const body = new PageNode("body"), head = new PageNode("head"), documentElement = new PageNode("html");
 const withID = (node, id) => node.id === id ? node
@@ -69,24 +70,50 @@ const host = {
   platformCommand(key, value) { if (key === "windowTitle") title = value; },
   renderTree(bytes) { tree = applyPatch(tree, bytes, renderer.layers); },
 };
-const refused = () => Promise.reject(new TypeError("no network while the site is built"));
+// The site's own files, as its server would give them; `asked` until the app
+// has had the answer, which the screen waits for as boot.js's does.
+let asked = 0;
+async function ownFile(address) {
+  const url = new URL(address, location);
+  if (url.origin !== location.origin) throw new TypeError("no network while the site is built");
+  asked += 1;
+  try {
+    const path = resolve(site, "." + decodeURIComponent(url.pathname));
+    if (path !== site && !path.startsWith(site + sep)) return new Response(null, { status: 404 });
+    const bytes = await readFile(path).catch(() => null);
+    return new Response(bytes, { status: bytes ? 200 : 404 });
+  } finally {
+    // The answer's bytes are read, and the app told, a few turns later.
+    setTimeout(() => { asked -= 1; }, 20);
+  }
+}
 class RefusedSocket { constructor() { throw new Error("no network while the site is built"); } }
 
-const module = await WebAssembly.compile(await readFile(join(site, wasm)));
 const bridge = await load(module, {
-  dependencies: Dependencies ? browserNetworkHosts(Dependencies, { fetch: refused, WebSocket: RefusedSocket }) : {},
+  dependencies: Dependencies ? browserNetworkHosts(Dependencies, { fetch: ownFile, WebSocket: RefusedSocket }) : {},
   wasi: (getMemory, builtins) => files.wasi(getMemory, builtins, { environment }),
 });
 bridge.isoSetDisplayScale(devicePixelRatio);
 bridge.isoSetColorScheme(dark);
 bridge.isoStart(host, "dom", width, height);
 // The page's address, as boot.js gives it, and the frames that follow from it
-// (ten at most, for an app that never stops): the screen boot.js waits for.
-bridge.isoOpenURL(location.href);
-for (let frame = 0; frameWanted && frame < 10; frame += 1) {
-  frameWanted = false;
-  bridge.isoRender();
+// (ten at most, for an app that never stops), then those that follow from the
+// site's own files it asks for: the screen boot.js waits for.
+function settle() {
+  for (let frame = 0; frameWanted && frame < 10; frame += 1) {
+    frameWanted = false;
+    bridge.isoRender();
+  }
 }
+bridge.isoOpenURL(location.href);
+const start = performance.now();
+let quiet = 0;
+while (quiet < 3 && performance.now() - start < 10000) {
+  settle();
+  await new Promise((turn) => setTimeout(turn, 5));
+  quiet = asked || frameWanted ? 0 : quiet + 1;
+}
+settle();
 if (!tree) throw new Error("the app drew nothing");
 renderer.render(tree, true);
 
