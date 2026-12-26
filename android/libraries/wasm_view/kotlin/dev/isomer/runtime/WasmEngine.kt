@@ -14,6 +14,9 @@ interface WasmEngine {
     /** The host's system appearance (re-renders); engines without the export
      * ignore it. */
     fun setColorScheme(dark: Boolean) {}
+    /** The app's scene phase (0 active, 1 inactive, 2 background): the
+     *  guest's `scenePhase`, and when it reads the system's settings again. */
+    fun setScenePhase(phase: Int) {}
     fun event(id: String, value: String)
     /** A field's key (`.onKeyPress`), answered at once: true when the page
      *  took it, so the field doesn't type it. Engines without the export

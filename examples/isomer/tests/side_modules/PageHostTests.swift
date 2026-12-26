@@ -63,6 +63,8 @@ final class PageHostTests: XCTestCase {
         let corpus = try artifact("tests/side_modules/corpus_side.wasm")
         var storybookFrames: [UInt8] = []
         var corpusFrames: [UInt8] = []
+        var asked: Set<String> = []
+        host.hostValue = { asked.insert($0); return $0 == "reduceMotion" ? "1" : nil }
 
         var first: WasmPage? = try await host.open(page: storybook, width: 1024, height: 768) { storybookFrames += $0 }
         let second = try await host.open(page: corpus, width: 390, height: 844) { corpusFrames += $0 }
@@ -73,6 +75,7 @@ final class PageHostTests: XCTestCase {
         XCTAssertEqual(host.openPages, 2)
         XCTAssertEqual(host.modulesLoaded, 2)
         XCTAssertEqual(host.launches, 1, "one runtime for both pages")
+        XCTAssertTrue(asked.contains("reduceMotion"), "a page asks its host for the system's settings: \(asked)")
 
         // A tap on the Storybook page draws it, not the corpus page (both
         // done drawing on their own first).
