@@ -53,6 +53,22 @@ alias(
     }),
 )
 
+# build_tools' `icons`: the published Apple apps' icon exactly as Xcode draws
+# it on a Mac, put into the apps juicebox built, before they're signed, by
+# rules_applecross's actool (isomer/storybook/artwork/storybook_icon/README.md).
+alias(
+    name = "icons",
+    actual = "@swiftpkg_build_tools//:icons",
+)
+
+alias(
+    name = "actool",
+    actual = select({
+        "@platforms//cpu:aarch64": "@actool_linux_aarch64//:bin/actool",
+        "@platforms//cpu:x86_64": "@actool_linux_x86_64//:bin/actool",
+    }),
+)
+
 # What `sign android` runs, and what reads the signed APK's manifest for its
 # builds.json line (--aapt2): the pinned JDK and build tools (x86_64 Linux's, as
 # isomer's android_tools has them).

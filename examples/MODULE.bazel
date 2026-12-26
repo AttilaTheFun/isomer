@@ -569,3 +569,20 @@ signing_tool_archive(
     sha256 = "67ee77b978b2b7b0875c9201bb9b09e5a5f716a49450bc53c804a7e2db4866b9",
     url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.92/dmg-linux-x86_64.tar.zst",
 )
+
+# rules_applecross's actool for the published apps' icon alone (build_tools'
+# `icons put`): the first release that takes Xcode's own images of an icon.
+# The one Linux builds use (tools/applecross) is older and refuses them.
+signing_tool_archive(
+    name = "actool_linux_aarch64",
+    build_file_content = 'exports_files(["bin/actool"])',
+    sha256 = "dfd28f7a337491cd24fc99735930ce9c37f90548a2e7296d8cb9ea7c77cb8751",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/actool-linux-aarch64.tar.zst",
+)
+
+signing_tool_archive(
+    name = "actool_linux_x86_64",
+    build_file_content = 'exports_files(["bin/actool"])',
+    sha256 = "672e682ef356bcd4ba2458f2b1feebda463cef57229110001c64dd58e4ce2997",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/actool-linux-x86_64.tar.zst",
+)
