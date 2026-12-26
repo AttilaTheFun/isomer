@@ -147,6 +147,15 @@ export async function boot({
   // `.onShake`: the accelerometer, while a view has one.
   const shakes = createShakeListener(() => bridge && bridge.isoShake());
   let reactTree = null;
+  // The app's first screen, written into the page when the site was built
+  // (`isomer_web_app(prerender = True)`): shown, its links working, until the
+  // app's own first frame is in the page.
+  let prebuilt = embedded || project ? [] : [...document.querySelectorAll("[data-iso-prebuilt]")];
+  function dropPrebuilt() {
+    for (const element of prebuilt) element.remove();
+    prebuilt = [];
+    if (treeContainer) treeContainer.style.pointerEvents = "";
+  }
   // The retained render tree; each renderTree() buffer is a Patch against it.
   let retainedTree = null;
   // The retained tree as JSON for headless smoke tests (`window.__isoLastTree`),
@@ -198,6 +207,7 @@ export async function boot({
     treeContainer.style.cssText =
       "position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column";
     canvas.style.display = "none";
+    if (prebuilt.length) treeContainer.style.pointerEvents = "none";
     (canvas.parentElement || document.body).appendChild(treeContainer);
     // A phone's soft keyboard shrinks the visual viewport, and Safari then
     // scrolls the page to show the focused field, carrying the pinned bars
@@ -758,7 +768,10 @@ export async function boot({
       // here (the renderer's layers), and an unchanged tree renders nothing.
       const start = performance.now();
       retainedTree = applyPatch(retainedTree, tree, reactTree ? reactTree.layers : null);
-      reactTree.render(retainedTree, renderingInGesture);
+      // The first frame goes in at once where it takes a prebuilt screen's
+      // place, so the page is never empty between the two.
+      reactTree.render(retainedTree, renderingInGesture || prebuilt.length > 0);
+      if (prebuilt.length) dropPrebuilt();
       hostMs += performance.now() - start;
       // A mounted map redraws with every tree frame (camera moves arrive as
       // new frames; tile completions schedule one through the image drain).
@@ -839,6 +852,8 @@ export async function boot({
   bridge.isoStart(
     host, rendererName,
     canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
+  // Drawn on the canvas (the GPU renderer), or a frame with nothing in it.
+  dropPrebuilt();
 
   // Scene lifecycle: page visibility maps to `@Environment(\.scenePhase)`.
   document.addEventListener("visibilitychange", () => {

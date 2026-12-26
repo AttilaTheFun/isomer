@@ -138,3 +138,22 @@ js_test(
     data = [":hot_host_modules"],
     entry_point = "guest_host_test.mjs",
 )
+
+# An app's first screen as HTML in its site's page (tools/wasm/prerender).
+genrule(
+    name = "prerender_modules",
+    srcs = ["//tools/wasm/prerender"],
+    outs = ["prerender/" + name for name in [
+        "document.mjs",
+        "first_screen.mjs",
+        "prerender.mjs",
+    ]],
+    cmd = "cp $(SRCS) $(RULEDIR)/prerender/",
+)
+
+js_test(
+    name = "prerender_test",
+    size = "small",
+    data = [":prerender_modules"],
+    entry_point = "prerender_test.mjs",
+)

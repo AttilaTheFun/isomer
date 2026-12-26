@@ -107,8 +107,19 @@ perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.ht
     # addresses, so the browser asks for them all at once.
     commands.append('cd "$OLDPWD" && {tool} {out}'.format(tool = ctx.executable._site_preload.path, out = out.path))
 
+    # The app's first screen in the page, as HTML.
+    prerenderer = []
+    if ctx.file.prerender_node:
+        prerenderer = [ctx.file.prerender_node] + ctx.files._prerender
+        script = [f for f in ctx.files._prerender if f.basename == "prerender.mjs"][0]
+        commands.append("{node} {script} {out} index.html".format(
+            node = ctx.file.prerender_node.path,
+            script = script.path,
+            out = out.path,
+        ))
+
     ctx.actions.run_shell(
-        tools = [ctx.executable._site_preload],
+        tools = [ctx.executable._site_preload] + prerenderer,
         inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
         outputs = [out],
         command = " && ".join(commands),
@@ -136,6 +147,13 @@ static_site = rule(
         "_isomer_notices": attr.label(
             allow_single_file = True,
             default = Label("//shared/notices:IsomerThirdPartyNotices.txt"),
+        ),
+        # Node, to write the app's first screen into index.html with
+        # (tools/wasm/prerender); none leaves the page as it is.
+        "prerender_node": attr.label(allow_single_file = True, cfg = "exec"),
+        "_prerender": attr.label(
+            default = Label("//tools/wasm/prerender"),
+            cfg = "exec",
         ),
         "_site_preload": attr.label(
             default = Label("//tools/wasm/site_preload"),
@@ -412,6 +430,7 @@ def isomer_web_app(
         extra_pages = [],
         query = "renderer=dom",
         icu_locales = None,
+        prerender = False,
         site_visibility = None,
         check_site_imports = True,
         visibility = None):
@@ -427,7 +446,12 @@ def isomer_web_app(
     iOS) or its file's name (runtime/fonts.js). `notices` are the files with
     the app's own third-party notices, served from the site's root beside
     IsomerThirdPartyNotices.txt, which every site has
-    (docs/third_party_notices.md).
+    (docs/third_party_notices.md). `prerender` writes the app's first screen
+    into the page as HTML while the site is built (tools/wasm/prerender), for
+    the DOM renderer: a visitor, or a search engine that runs no wasm, reads
+    it before the app has loaded, and the app's first frame takes its place.
+    The app is started for it, in a phone's window and a desktop's, light and
+    dark, with no network and nothing stored.
 
     Declares:
       <name>       `bazel run` dev server opening `index` with `query`
@@ -484,6 +508,7 @@ def isomer_web_app(
         fonts = fonts,
         index = index,
         notices = notices,
+        prerender_node = Label("//tools/wasm/prerender:node") if prerender else None,
         # The generic iso_hot host sits at the site root beside the ffi
         # runtime it imports (it runs feature bundles compiled outside bazel —
         # the web Playground's user builds).

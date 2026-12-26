@@ -1,0 +1,128 @@
+// Writes an app's first screen into its site's page as HTML, so a visitor
+// reads it (and a search engine, which may run no wasm at all) before the app
+// has loaded (static_site's `prerender`, tools/wasm/defs.bzl).
+//
+//   node prerender.mjs <site directory> <page.html>
+//
+// The screen is the app's own: its wasm run here, drawn by the site's DOM
+// renderer (first_screen.mjs), for a phone's window and a desktop's, whose
+// layouts differ at 700 points, each in light and dark. A colour that differs
+// between the two is written once, as `light-dark(…)`. boot.js takes the
+// prebuilt screens away as the app's own first frame is drawn over them. A
+// MetalView is a blank canvas until then.
+import { readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
+
+const WINDOWS = [
+  { name: "phone", width: 390, height: 844 },
+  { name: "desktop", width: 1280, height: 800 },
+];
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const COLOR = /rgba?\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:transparent|white|black)\b/g;
+
+const escaped = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** A declaration's value in both appearances: the same, or its colours each
+ *  as light-dark(). Undefined when they differ by more than colours. */
+export function bothValues(light, dark) {
+  if (light === dark) return light;
+  if (light === undefined) return dark.match(COLOR)?.[0] === dark ? `light-dark(transparent,${dark})` : undefined;
+  if (dark === undefined) return light.match(COLOR)?.[0] === light ? `light-dark(${light},transparent)` : undefined;
+  if (light.replace(COLOR, "?") !== dark.replace(COLOR, "?")) return undefined;
+  const darks = dark.match(COLOR);
+  let at = 0;
+  return light.replace(COLOR, (color) => {
+    const other = darks[at++];
+    return color === other ? color : `light-dark(${color},${other})`;
+  });
+}
+
+/** One element for both appearances, or null when they differ by more than
+ *  colours: they are then written apart. */
+export function both(light, dark) {
+  if (typeof light === "string" || typeof dark === "string") return light === dark ? light : null;
+  const [name, attributes, style, children] = light, [otherName, otherAttributes, otherStyle, otherChildren] = dark;
+  if (name !== otherName || JSON.stringify(attributes) !== JSON.stringify(otherAttributes)) return null;
+  const merged = {};
+  for (const property of new Set([...Object.keys(style), ...Object.keys(otherStyle)])) {
+    const value = bothValues(style[property], otherStyle[property]);
+    if (value === undefined) return null;
+    merged[property] = value;
+  }
+  if (typeof children === "string" || typeof otherChildren === "string") {
+    return children === otherChildren ? [name, attributes, merged, children] : null;
+  }
+  const inside = bothLists(children, otherChildren);
+  return inside && [name, attributes, merged, inside];
+}
+
+function bothLists(light, dark) {
+  if (light.length !== dark.length) return null;
+  const merged = light.map((node, at) => both(node, dark[at]));
+  return merged.includes(null) ? null : merged;
+}
+
+/** An element as HTML. What would load or run apart from the app (a frame, a
+ *  video) is left empty. */
+export function markup(node) {
+  if (typeof node === "string") return escaped(node);
+  const [name, attributes, style, children] = node;
+  const own = { ...attributes };
+  if (["iframe", "video", "audio"].includes(name)) { delete own.src; delete own.srcdoc; delete own.autoplay; }
+  const css = Object.entries(style).map(([property, value]) => `${property}:${value}`).join(";");
+  if (css) own.style = css;
+  const tag = name + Object.entries(own).map(([key, value]) => value === "" ? ` ${key}` : ` ${key}="${escaped(value)}"`).join("");
+  if (VOID.has(name)) return `<${tag}>`;
+  return `<${tag}>${typeof children === "string" ? children : children.map(markup).join("")}</${name}>`;
+}
+
+function firstScreen(options) {
+  return new Promise((done, failed) => {
+    const worker = new Worker(new URL("./first_screen.mjs", import.meta.url), { workerData: options });
+    worker.on("message", (screen) => { done(screen); worker.terminate(); });
+    worker.on("error", failed);
+    worker.on("exit", (code) => failed(new Error(`the app ended (${code}) before its first frame`)));
+  });
+}
+
+async function main(site, page) {
+  const path = join(site, page);
+  const text = await readFile(path, "utf8");
+  // The cache stamp the page's imports carry (defs.bzl), when they do.
+  const stamp = text.match(/\/boot\.js(\?v=\d+)/)?.[1] ?? "";
+  const opening = text.match(/<body\b[^>]*>/i);
+  if (!opening || !/<\/head>/i.test(text)) throw new Error(`${page} has no <head> and <body> to write a first screen into`);
+  const screens = await Promise.all(WINDOWS.map(async (window) => {
+    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, stamp, dark, ...window })));
+    const merged = bothLists(light.screen, dark.screen);
+    const shown = merged ? [["", merged]] : [["light", light.screen], ["dark", dark.screen]];
+    return { window, style: light.style, html: shown.map(([scheme, nodes]) =>
+      `<div data-iso-prebuilt="${window.name}"${scheme && ` data-scheme="${scheme}"`}>${nodes.map(markup).join("")}</div>`).join("\n") };
+  }));
+  // The renderer's own style sheet, by its id, so the app doesn't add it
+  // again; and which screen shows. An address that opens the app elsewhere
+  // than its first screen shows none.
+  const style = `<style id="iso-react-style">${screens[0].style}</style>
+<style data-iso-prebuilt>
+[data-iso-prebuilt]{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column}
+style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
+@media (min-width:700px){[data-iso-prebuilt="phone"]{display:none}}
+@media not (min-width:700px){[data-iso-prebuilt="desktop"]{display:none}}
+@media (prefers-color-scheme:dark){[data-iso-prebuilt][data-scheme="light"]{display:none}}
+@media not (prefers-color-scheme:dark){[data-iso-prebuilt][data-scheme="dark"]{display:none}}
+</style>
+<script data-iso-prebuilt>if(location.hash.length>1||/[?&](renderer|ISO_\\w+)=/.test(location.search))document.documentElement.dataset.isoLive=""</script>
+`;
+  const written = text
+    .replace(/<\/head>/i, (end) => style + end)
+    .replace(opening[0], () => `${opening[0]}\n${screens.map((screen) => screen.html).join("\n")}`);
+  await writeFile(path, written);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [site, page] = process.argv.slice(2);
+  if (!site || !page) { console.error("usage: prerender.mjs <site directory> <page.html>"); process.exit(2); }
+  main(resolve(site), page).then(() => process.exit(0), (error) => { console.error(`prerender: ${error.stack ?? error}`); process.exit(1); });
+}
