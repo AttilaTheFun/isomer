@@ -75,7 +75,7 @@ struct RunOldAndroid: ParsableCommand {
         let lines = result.output.split(whereSeparator: { $0.isNewline }).map(String.init)
         guard result.status == 0 else {
             for line in lines { print("  | \(line)") }
-            throw ToolFailure("Android \(api)'s runtime ended with exit code \(result.status) (its loader's and runtime's messages are above)")
+            throw ToolFailure("API \(api)'s own runtime ended with exit code \(result.status) (its loader's and runtime's messages are above)")
         }
         try check(lines: lines, i18n: cell.i18n, where: "the APK by API \(api)'s own runtime")
     }
