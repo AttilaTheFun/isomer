@@ -334,3 +334,27 @@ ios_ui_test(
     test_host = "//isomer/apple/storybook_ios_application:storybook_ios_sim_application",
     deps = [":storybook_replay_tests"],
 )
+
+# Manual pixel readback for iOS control compositing on the same simulator.
+swift_library(
+    name = "capsule_tests",
+    testonly = True,
+    srcs = ["@isomer//apple/libraries/gpu_tree_view/tests:capsule_tests"],
+    module_name = "CapsuleTests",
+    package_name = "isomer",
+    tags = ["manual"],
+    deps = [
+        "@isomer//apple/libraries/compiled_swift_ui:swift_ui",
+        "@isomer//apple/libraries/gpu_tree_view",
+        "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
+        "@isomer//shared/metal_renderer:drawing",
+    ],
+)
+
+ios_unit_test(
+    name = "capsule_ios_test",
+    minimum_os_version = "17.0",
+    runner = ":iphone_17",
+    tags = ["manual"],
+    deps = [":capsule_tests"],
+)

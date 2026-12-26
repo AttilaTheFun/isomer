@@ -1,7 +1,9 @@
 // Display-list implementations of the pop-up controls for the self-drawing
 // path (swapped in by ChromeExpansion): Menu, Picker, and DatePicker drawn
-// entirely at the GPU layer, identical on every backend. Component-system
+// entirely at the GPU layer. Component-system
 // renderers build these from their platform's native components instead.
+import Foundation
+internal import IsomerSwiftUI
 
 // Menu already built its custom label. Use that subtree, including
 // symbols, instead of rebuilding a label from its first text run.
@@ -85,14 +87,26 @@ struct DrawnPopUpList {
     }
 }
 
-/// A drawn segmented control (`.pickerStyle(.segmented)`): every option in a
-/// pill row, the selected one raised — the same shape on every GPU backend.
+/// Drawn segmented pickers keep the options and their tag-based selection.
 struct DrawnSegmented {
     let options: [String]
     let selectedIndex: Int
+    let disabled: Bool
+    let fillsRow: Bool
     let onSelect: (Int) -> Void
 
-    @MainActor var body: some View {
+    @MainActor @ViewBuilder var body: some View {
+        if Renderer.current.componentStyle == .jetpackCompose {
+            ComposeSegmented(options: options, selectedIndex: selectedIndex, disabled: disabled,
+                             fillsRow: fillsRow, onSelect: onSelect)
+        } else if #available(iOS 26, *) {
+            SwiftSegments(options: options, selectedIndex: selectedIndex, disabled: disabled, onSelect: onSelect)
+        } else {
+            swiftSegments.disabled(disabled)
+        }
+    }
+
+    @MainActor private var swiftSegments: some View {
         HStack(spacing: 2) {
             ForEach(0 ..< options.count, id: \.self) { index in
                 Button(action: { onSelect(index) }) {
@@ -111,6 +125,90 @@ struct DrawnSegmented {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 9).fill(Color(white: 0.5, opacity: 0.16)))
+    }
+}
+
+/// SwiftUI reserves 31 points of layout height. The capsule and hit areas
+/// start at that row's top and extend a point below it.
+struct SwiftSegments: View, _InternalPrimitiveView {
+    let options: [String]
+    let selectedIndex: Int
+    let disabled: Bool
+    let onSelect: (Int) -> Void
+
+    typealias Body = Never
+    var body: Never { fatalError("primitive view") }
+
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        let reader = RenderNode(kind: .geometryReader)
+        reader.fixedHeight = 31
+        reader.geometryBuild = { size, _ in
+            let row = RenderNode(kind: .stack(.horizontal))
+            row.stackAlignment = .topLeading
+            row.stackSpacing = 0
+            row.swiftSegmentedIndex = selectedIndex
+            row.buttonDisabled = disabled
+            // The final option takes up the remainder after dividing the
+            // row into whole-point cells. The highlight uses these same frames.
+            let width = (size.width / CGFloat(max(1, options.count))).rounded(.down)
+            let scale = max(1, Runtime.shared.displayScale)
+            let ink = Color.dynamic(light: (0, 0, 0, 1), dark: (1, 1, 1, 1))
+            row.children = options.indices.map { index in
+                let label = RenderNode(kind: .text(options[index]))
+                label.isControlTitle = true
+                label.font = .system(size: 13, weight: index == selectedIndex ? .medium : .regular)
+                label.color = ink.opacity(disabled ? 0.5 : 1)
+                label.lineLimit = 1
+                let cell = RenderNode.box(child: label)
+                cell.fixedHeight = 32
+                let cellWidth = index == options.count - 1 ? size.width - CGFloat(index) * width : width
+                cell.fixedWidth = cellWidth
+                // Center the measured title in points, then snap its origin
+                // once. Rounding each half-width can shift it by a pixel.
+                let title = Runtime.shared.cachedMeasure(text: options[index], font: label.font, wrapWidth: nil)
+                cell.alignment = .leading
+                let leading = max(0, (cellWidth - title.width) / 2)
+                cell.padding.leading = (leading * scale).rounded() / scale
+                if disabled {
+                    cell.blocksBackgroundTaps = true
+                } else {
+                    cell.tapAction = { onSelect(index) }
+                    cell.pressFeedback = .highlight
+                }
+                return cell
+            }
+            return row
+        }
+        return reader
+    }
+}
+
+func drawSwiftSegmentBackground(_ row: RenderNode, selectedIndex: Int, host: HostBridge) {
+    guard let first = row.children.first else { return }
+    let frame = CGRect(x: row.frame.minX, y: first.frame.minY,
+                       width: row.frame.width, height: first.frame.height)
+    guard frame.width > 0, frame.height > 0 else { return }
+    let track = Color.dynamic(light: (118 / 255, 118 / 255, 128 / 255, 0.12),
+                              dark: (118 / 255, 118 / 255, 128 / 255, 0.24))
+    let selected = Color.dynamic(light: (1, 1, 1, 1), dark: (235 / 255, 235 / 255, 245 / 255, 0.3))
+    let opacity = row.buttonDisabled ? 0.5 : 1.0
+    var parts = [CapsuleLayer(CGRect(origin: .zero, size: frame.size), fill: track.hostColor,
+                              outline: nil, lineWidth: 0, clip: .group)]
+    if row.children.indices.contains(selectedIndex) {
+        let cell = row.children[selectedIndex].frame
+        if cell.width > 4 {
+            let local = cell.offsetBy(dx: -frame.minX, dy: -frame.minY).insetBy(dx: 2, dy: 2)
+            parts.append(CapsuleLayer(local, fill: selected.hostColor, outline: nil, lineWidth: 0))
+        }
+    }
+    if let raster = host as? ControlRasterDrawing,
+       raster.drawCapsules(in: frame, layers: parts, opacity: opacity) { return }
+    for part in parts {
+        let rect = CGRect(x: frame.minX + part.x, y: frame.minY + part.y,
+                          width: part.width, height: part.height)
+        var ink = part.fill
+        ink.opacity *= opacity
+        host.fillRect(rect, cornerRadius: min(part.height, part.width) / 2, color: ink)
     }
 }
 

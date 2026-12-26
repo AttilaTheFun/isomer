@@ -5,11 +5,21 @@
 import Foundation
 internal import IsomerSwiftUI
 
+private extension RenderNode {
+    var resolvedStackSpacing: CGFloat {
+        // The default Label has a native icon-title gap. Custom label
+        // styles supply ordinary stacks and retain their own spacing.
+        if isLabel, Renderer.current.componentStyle == .swiftUI { return 8 }
+        return stackSpacing ?? 8
+    }
+}
+
 struct LayoutContext {
     let measureText: (String, Font, CGFloat?) -> CGSize
     let imageInfo: (String, Bool) -> ImageStatus
     var lineHeight: (Font) -> CGFloat = { $0.size * 1.3 }
     var usesDrawnSymbols = false
+    var symbolSize: ((String, Double) -> CGSize?)?
     var margins: SurfaceMargins?
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
     var parentAxis: StackAxis = .vertical
@@ -193,10 +203,34 @@ private func measureUnremembered(_ node: RenderNode, proposal: ProposedSize, ctx
     return size
 }
 
+// These control images can have vector metrics outside the portable catalogue.
+// Drawing must use the same exceptions or it can stretch a vector into text bounds.
+func controlSymbolSize(_ node: RenderNode, name: String, measure: ((String, Double) -> CGSize?)?) -> CGSize? {
+    if Renderer.current.componentStyle == .jetpackCompose,
+       let side = ComposeControlSymbol.side(name, fontSize: node.font.size) {
+        return CGSize(width: side, height: side)
+    }
+    // A custom ToggleStyle can use SF Symbols that do not have a path
+    // in the portable catalogue. Size the image from its native metrics.
+    if Renderer.current.componentStyle == .swiftUI,
+       name == "square" || name == "checkmark.square.fill",
+       !node.hostHints.contains(where: { $0.0 == "imageScale" }) {
+        return measure?(name, node.font.size)
+    }
+    return nil
+}
+
 private func drawnSymbolSize(_ node: RenderNode, ctx: LayoutContext) -> CGSize? {
-    guard ctx.usesDrawnSymbols, node.symbolIsImage, let name = node.symbolName,
-          let symbol = DrawnSymbol(rawValue: name) else { return nil }
+    guard ctx.usesDrawnSymbols, node.symbolIsImage, let name = node.symbolName else { return nil }
+    if let size = controlSymbolSize(node, name: name, measure: ctx.symbolSize) { return size }
+    guard let symbol = DrawnSymbol(rawValue: name) else { return nil }
+    if Renderer.current.componentStyle == .jetpackCompose {
+        // ComposeRenderer sizes ImageVectors to 1.15 times the em.
+        let side = node.font.size * 1.15
+        return CGSize(width: side, height: side)
+    }
     let scale = node.hostHints.first { $0.0 == "imageScale" }?.1
+    if scale == nil, let size = ctx.symbolSize?(name, node.font.size) { return size }
     return symbol.size(fontSize: node.font.size, scale: scale)
 }
 
@@ -285,6 +319,20 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         return CGSize(width: 20, height: 20)
 
     case .geometryReader:
+        // A drawn segmented picker uses the proposed width to place its
+        // equal cells. In a horizontal scroll view there is no such proposal.
+        // Reserve the widest selected title for every option so a change
+        // of selection cannot move the surrounding content.
+        if proposal.width == nil, let source = node.semanticNode,
+           case .hostView(let spec) = source.kind, spec.kind == "picker",
+           spec.params["style"] == "segmented" {
+            let font = Font.system(size: 13, weight: .medium)
+            let widest = spec.options.reduce(CGFloat.zero) {
+                max($0, ctx.measureText($1, font, nil).width)
+            }
+            let cell = max(32, widest.rounded(.up) + 24)
+            return CGSize(width: cell * CGFloat(spec.options.count), height: proposal.height ?? 31)
+        }
         // Greedy: fills whatever it is offered.
         return CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
 
@@ -392,7 +440,7 @@ private func measureStack(
     }
     var childCtx = ctx
     childCtx.parentAxis = axis
-    let spacing = node.stackSpacing ?? 8
+    let spacing = node.resolvedStackSpacing
     let count = node.children.count
     if count == 0 { return .zero }
     let totalSpacing = spacing * CGFloat(count - 1)
@@ -642,7 +690,7 @@ private func measureGrid(_ node: RenderNode, columns: Int, proposal: ProposedSiz
     var cellCtx = ctx
     cellCtx.parentAxis = .horizontal
     let horizontalSpacing = node.children.first(where: { $0.isGridRow })?.stackSpacing ?? 8
-    let verticalSpacing = node.stackSpacing ?? 8
+    let verticalSpacing = node.resolvedStackSpacing
     var narrowest = [CGFloat](repeating: 0, count: columns)
     var widest = [CGFloat](repeating: 0, count: columns)
     for row in node.children where row.isGridRow {
@@ -703,7 +751,7 @@ private func narrowestWidth(_ node: RenderNode, ctx: LayoutContext) -> CGFloat {
         width = (node.children.first.map { narrowestWidth($0, ctx: ctx) } ?? 0) + node.padding.horizontal
     case .stack(.horizontal):
         width = node.children.map { narrowestWidth($0, ctx: ctx) }.reduce(0, +)
-            + (node.stackSpacing ?? 8) * CGFloat(max(0, node.children.count - 1))
+            + (node.resolvedStackSpacing) * CGFloat(max(0, node.children.count - 1))
     case .stack:
         width = node.children.map { narrowestWidth($0, ctx: ctx) }.max() ?? 0
     default:
@@ -721,7 +769,7 @@ private func placeGrid(_ node: RenderNode, columns: Int, in frame: CGRect, ctx: 
     cellCtx.parentAxis = .horizontal
     let widths = node.gridColumnWidths
     let horizontalSpacing = node.children.first(where: { $0.isGridRow })?.stackSpacing ?? 8
-    let verticalSpacing = node.stackSpacing ?? 8
+    let verticalSpacing = node.resolvedStackSpacing
     let gridWidth = widths.reduce(0, +) + horizontalSpacing * CGFloat(columns - 1)
     var y = frame.minY
     for (index, line) in node.children.enumerated() {
@@ -760,7 +808,7 @@ private func placeStack(_ node: RenderNode, axis: StackAxis, in frame: CGRect, c
         ctx: ctx
     )
     let sizes = node.measuredChildSizes
-    let spacing = node.stackSpacing ?? 8
+    let spacing = node.resolvedStackSpacing
 
     var cursor = axis == .horizontal ? frame.minX : frame.minY
     for (i, child) in node.children.enumerated() {

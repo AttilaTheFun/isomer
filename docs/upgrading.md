@@ -701,3 +701,7 @@ own changes, and this page gathers them.
   environment's `openURL` first, as in SwiftUI.
 - **`Text("a").foregroundColor(.red) + Text("b")` colours only the first
   text**, as in SwiftUI, where both were red.
+- **Controls drawn by `MetalRenderer` can change size and spacing.** Check
+  fixed frames around switches, checkboxes, segmented pickers and bordered
+  buttons. The default style follows Jetpack Compose on Android and SwiftUI
+  on other platforms.

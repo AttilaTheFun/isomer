@@ -100,6 +100,16 @@ extension Button: _PrimitiveView {
         let shape = Runtime.shared.buttonBorderShapeStack.last ?? .automatic
         let tint: Color = role == .destructive ? .red : (ctx.env.tint ?? .accentColor)
         var sub = ctx.descend("button")
+        #if os(iOS)
+        // SwiftUI dims an entire plain button when it receives .disabled.
+        // Strip only the inherited dimming, leaving the author's opacity.
+        let nativeDimming = !ctx.env.isEnabled && style.name == "plain" &&
+            sub.env.disabledDimming > 0 && Renderer.current.componentStyle == .swiftUI
+        if nativeDimming {
+            sub.env.opacity /= sub.env.disabledDimming
+            sub.env.disabledDimming = 1
+        }
+        #endif
         // `.plain` keeps the label's own colour (SwiftUI's plain buttons
         // inherit `.primary`); the other styles tint it.
         sub.env.foregroundColor = style.prominent ? .white : (style.name == "plain" && role != .destructive ? ctx.env.foregroundColor : tint)
@@ -127,10 +137,20 @@ extension Button: _PrimitiveView {
         // still a button, and says it is disabled (param "disabled").
         node.tapAction = ctx.env.isEnabled ? action : {}
         node.buttonDisabled = !ctx.env.isEnabled
-        node.pressFeedback = .ripple
+        node.pressFeedback = ctx.env.isEnabled ? .ripple : .none
         node.buttonRole = role
         node.linkDestination = linkDestination
         node.buttonStyleName = style.name
+        #if os(iOS)
+        if nativeDimming { node.hostHints.append(("undimmedLabel", "1")) }
+        #endif
+        // Native controls supply their own disabled ink. Preserve the
+        // resolved color for drawn hosts and mark inherited text as such.
+        if !ctx.env.isEnabled, ctx.env.opacity == ctx.env.disabledDimming,
+           !ctx.env.foregroundColorSet, case .text = child.kind,
+           child.color == sub.env.foregroundColor.opacity(ctx.env.opacity) {
+            child.colorAuto = true
+        }
         if size != .regular { node.buttonControlSize = size.name }
         if shape != .automatic { node.buttonBorderShape = shape.wireName }
         if let tint = ctx.env.tint { node.tint = tint }
@@ -147,6 +167,53 @@ extension Button: _PrimitiveView {
         }
         return node
     }
+}
+
+// Rebuild the style at the drawing host. A linked feature sends the same
+// button as it sends to native SwiftUI, even when the host draws with Metal.
+enum DrawnButton {
+    static let disabledTitleOpacity = 0.75
+
+    static func configure(_ node: RenderNode) {
+        guard let style = node.buttonStyleName else { return }
+        if Renderer.current.componentStyle == .jetpackCompose {
+            ComposeButton.configure(node, scale: Runtime.shared.displayScale)
+            return
+        }
+        guard #available(iOS 26, *), node.buttonControlSize == nil,
+              style == "bordered" || style == "borderedProminent",
+              let background = node.background.first, case .shape(_, let color?, nil) = background.kind else { return }
+        node.padding = EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
+        if node.buttonBorderShape == nil { node.cornerRadius = 9999 }
+        let implicit = node.tint == nil && node.buttonRole != .destructive
+        let prominent = style == "borderedProminent"
+        let disabled = node.buttonDisabled
+        // The pale disabled fill needs a matching foreground. A composed
+        // or explicitly styled label may still use white over the tint.
+        if prominent && disabled {
+            guard let label = node.children.first, label.colorAuto, case .text = label.kind else { return }
+        }
+        let fill: Color
+        if disabled || (!prominent && implicit) {
+            fill = .dynamic(light: (120 / 255, 120 / 255, 128 / 255, 0.16),
+                            dark: (120 / 255, 120 / 255, 128 / 255, 0.32))
+        } else {
+            fill = implicit ? .swiftControlAccent : color
+        }
+        background.kind = .shape(.rectangle, fill: fill, stroke: nil)
+        if node.buttonBorderShape == nil, let label = node.children.first, case .text = label.kind {
+            label.isControlTitle = true
+        }
+        if let label = node.children.first, label.colorAuto, case .text = label.kind {
+            if disabled { label.color = .secondary.opacity(0.5 * disabledTitleOpacity) }
+            else if !prominent && implicit { label.color = .swiftControlAccent }
+        }
+    }
+}
+
+extension Color {
+    static let swiftControlAccent = Color.dynamic(
+        light: (0, 136 / 255, 1, 1), dark: (0, 145 / 255, 1, 1))
 }
 
 /// The button style in effect. The bordered family (`.bordered`,
