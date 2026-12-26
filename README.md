@@ -803,8 +803,7 @@ the frameworks it stands on, from isomer's root Package.swift), built
 through rules_swift_package_manager in your own SwiftPM graph, so
 SwiftProtobuf and swift-syntax resolve once for your packages and Isomer's.
 List isomer in the Package.swift your graph reads, at the same release, by
-its tag (or a commit between releases; isomer takes swift-syntax by branch,
-which SwiftPM allows only beneath a revision pin):
+its tag (or a commit between releases):
 
 ```swift
 .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.43.1"),
