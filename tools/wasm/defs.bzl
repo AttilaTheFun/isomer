@@ -9,8 +9,9 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_swift//swift:providers.bzl", "SwiftInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
-# What a Swift module may hold. Named, not --all-features: with GC among them
-# Binaryen writes the types in GC's encoding, which older browsers refuse.
+# What an app's module may hold. Named, not --all-features: Binaryen also uses
+# what it is allowed. With GC it writes the types in GC's encoding, and with
+# tail calls it makes them, which Safari has only had since 18.2.
 _WASM_OPT_FLAGS = [
     "-Oz",
     "--enable-bulk-memory",
@@ -23,7 +24,6 @@ _WASM_OPT_FLAGS = [
     "--enable-reference-types",
     "--enable-sign-ext",
     "--enable-simd",
-    "--enable-tail-call",
     "--enable-threads",
     "--strip-debug",
     "--strip-producers",
@@ -35,12 +35,15 @@ def _optimized(ctx, wasm):
     if not tools:
         return wasm
     out = ctx.actions.declare_file(ctx.label.name + "_optimized.wasm")
-    ctx.actions.run(
-        executable = tools[0],
+
+    # A module that holds tail calls already isn't valid without them, and is
+    # refused at once: it is optimized with them.
+    ctx.actions.run_shell(
+        command = '"$@" 2> /dev/null || "$@" --enable-tail-call',
         tools = ctx.files.wasm_opt,
         inputs = [wasm],
         outputs = [out],
-        arguments = [ctx.actions.args().add(wasm).add_all(_WASM_OPT_FLAGS).add("-o", out)],
+        arguments = [ctx.actions.args().add(tools[0]).add(wasm).add_all(_WASM_OPT_FLAGS).add("-o", out)],
         mnemonic = "OptimizeWasm",
         progress_message = "Optimizing %s's app.wasm" % ctx.label,
     )
