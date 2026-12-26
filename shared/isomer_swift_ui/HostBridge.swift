@@ -33,6 +33,12 @@ public struct HostColor: Hashable, Sendable {
     }
 }
 
+/// A drawn host may resolve named system fills in its own color space.
+/// Literal RGBA colors bypass this service.
+package protocol SystemFillResolving {
+    func systemFill(_ name: String, dark: Bool) -> SIMD3<Double>?
+}
+
 /// A foreground colour within a single laid-out string. Offsets count
 /// UTF-16 code units, as in NSAttributedString and JavaScript strings.
 public struct HostTextColor: Hashable, Sendable {
@@ -317,4 +323,61 @@ extension HostBridge {
     public func popTransform() {}
     public func openURL(_ url: String) {}
     public func platformCommand(_ key: String, _ value: String) {}
+}
+
+package protocol SymbolMeasuring {
+    func symbolSize(_ name: String, fontSize: Double) -> CGSize?
+}
+
+/// A vector primitive in local coordinates. A group is composited at
+/// full opacity first, so a faded thumb still occludes the track.
+package struct CapsuleLayer: Hashable {
+    package let x, y, width, height: Double
+    package let fill: HostColor
+    package let outline: HostColor?
+    package let lineWidth: Double
+    /// An explicit radius for a rounded rectangle, or nil for a full capsule.
+    package let cornerRadius: Double?
+    /// A different radius at the other end, for joined segments.
+    /// Nil keeps both ends equal and uses the original pixel-snapped boxes.
+    package let endRadius: Double?
+    /// Additional compositing opacity of the label. The fallback colour
+    /// already incorporates it when drawing without a separate label layer.
+    package let labelOpacity: Double
+    /// The first primitive may clip the whole group, as in a segmented picker.
+    package enum Clip: Hashable { case none, group }
+    package let clip: Clip
+
+    package init(_ rect: CGRect, fill: HostColor, outline: HostColor?, lineWidth: Double,
+                 cornerRadius: Double? = nil, endRadius: Double? = nil,
+                 clip: Clip = .none, labelOpacity: Double = 1) {
+        x = Double(rect.minX)
+        y = Double(rect.minY)
+        width = Double(rect.width)
+        height = Double(rect.height)
+        self.fill = fill
+        self.outline = outline
+        self.lineWidth = lineWidth
+        self.cornerRadius = cornerRadius
+        self.endRadius = endRadius
+        self.labelOpacity = labelOpacity
+        self.clip = clip
+    }
+}
+
+/// Optional rasterization for platform vector paths. Returning false
+/// keeps the shared drawing fallback, including in headless runs.
+package protocol ControlRasterDrawing {
+    func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool
+    /// A plain control title. Hosts can use an opaque plate to composite
+    /// overlapping glyphs once, or attach a mask to the control's own layer.
+    func drawControlText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, design: String?,
+                         color: HostColor, background: HostColor?) -> Bool
+    /// The image's opacity applies after its vector receives the tint.
+    func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool
+}
+
+extension ControlRasterDrawing {
+    package func drawControlText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, design: String?,
+                                 color: HostColor, background: HostColor?) -> Bool { false }
 }

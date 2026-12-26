@@ -396,6 +396,18 @@ object HostServices {
     // (NativeBridge / AndroidHost), so any self-drawing host can share it.
 
     const val LINE_HEIGHT = 1.3f
+    // Compose lays a default text line out on integral Android font
+    // metrics with includeFontPadding off. Use the same metrics for both
+    // measurement and rasterization, including the first baseline.
+    private val materialMetrics by lazy {
+        android.system.Os.getenv("ISO_COMPONENT_STYLE") != "swiftUI"
+    }
+
+    private fun lineHeightPx(paint: android.graphics.Paint): Float {
+        if (!materialMetrics) return paint.textSize * LINE_HEIGHT
+        val metrics = paint.fontMetricsInt
+        return (metrics.descent - metrics.ascent).toFloat()
+    }
 
     private val measurePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
@@ -416,6 +428,9 @@ object HostServices {
             else -> android.graphics.Typeface.DEFAULT
         }
         paint.typeface = weighted(base, weight)
+        // Material labelLarge adds 0.1 sp. Paint expresses spacing in em.
+        // Reset it on the shared measurement paint for subsequent labels.
+        paint.letterSpacing = if (design == "materialLabelLarge") 0.1f / sizePoints else 0f
     }
 
     // Shape with the entire run as context, so kerning at a caret
@@ -447,7 +462,7 @@ object HostServices {
         }
         return doubleArrayOf(
             (maxWidth / density).toDouble(),
-            lines.size * fontSize * LINE_HEIGHT,
+            lines.size * lineHeightPx(measurePaint).toDouble() / density,
         )
     }
 
@@ -475,8 +490,8 @@ object HostServices {
     }
 
     private fun argbColor(r: Double, g: Double, b: Double, a: Double): Int {
-        return ((a * 255).toInt() shl 24) or ((r * 255).toInt() shl 16) or
-            ((g * 255).toInt() shl 8) or (b * 255).toInt()
+        fun channel(v: Double) = (v.coerceIn(0.0, 1.0) * 255 + 0.5).toInt()
+        return (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
     }
 
     private fun gradientShader(spec: org.json.JSONObject, w: Float, h: Float): android.graphics.Shader? {
@@ -526,10 +541,18 @@ object HostServices {
         }
     }
 
+    // Keep the optional Compose vector and tint implementation in the native host.
+    interface SymbolRasterizer {
+        fun drawPath(name: String, canvas: android.graphics.Canvas): Boolean
+        fun drawTinted(target: android.graphics.Canvas, bitmap: Bitmap, tint: Int, alpha: Float, scale: Float)
+    }
+
     /** The MetalRenderer's raster callback: spec JSON in,
      * [w u32 LE][h u32 LE][premultiplied RGBA8...] out (Android bitmaps are
      * premultiplied natively). Kinds mirror MetalRenderer.swift. */
-    fun rasterizeSpec(spec: String): ByteArray {
+    fun rasterizeSpec(spec: String): ByteArray = rasterizeSpec(spec, null)
+
+    fun rasterizeSpec(spec: String, symbols: SymbolRasterizer?): ByteArray {
         val json = org.json.JSONObject(spec)
         val scale = density
         fun pack(bitmap: Bitmap): ByteArray {
@@ -541,6 +564,32 @@ object HostServices {
             bitmap.recycle()
             return buffer.array()
         }
+        // Render through the hardware canvas once per cached raster. This
+        // uses the same glyph antialiasing and blending as Android's UI.
+        fun hardwarePixels(
+            picture: android.graphics.Picture, width: Int, height: Int,
+            region: android.graphics.Rect? = null,
+        ): ByteArray? {
+            picture.endRecording()
+            if (android.os.Build.VERSION.SDK_INT < 28) return null
+            return try {
+                val hardware = Bitmap.createBitmap(picture, width, height, Bitmap.Config.HARDWARE)
+                try {
+                    hardware.copy(Bitmap.Config.ARGB_8888, false)?.let { pixels ->
+                        if (region == null) pack(pixels) else {
+                            val tile = Bitmap.createBitmap(
+                                pixels, region.left, region.top, region.width(), region.height())
+                            if (tile !== pixels) pixels.recycle()
+                            pack(tile)
+                        }
+                    }
+                } finally {
+                    hardware.recycle()
+                }
+            } catch (_: RuntimeException) {
+                null
+            }
+        }
         fun canvasBitmap(cssW: Double, cssH: Double): Pair<Bitmap, android.graphics.Canvas> {
             val bitmap = Bitmap.createBitmap(
                 maxOf(1, (cssW * scale).toInt()), maxOf(1, (cssH * scale).toInt()),
@@ -551,6 +600,120 @@ object HostServices {
             return bitmap to canvas
         }
         when (json.getString("kind")) {
+            "capsules" -> {
+                if (android.os.Build.VERSION.SDK_INT < 28) return byteArrayOf()
+                val width = json.getInt("w")
+                val height = json.getInt("h")
+                val layers = json.getJSONArray("layers")
+                // A segment can span a row. Keep the smaller texture budgets
+                // for individual buttons and switch groups.
+                val maxWidth = when {
+                    (0 until layers.length()).any { layers.getJSONObject(it).has("endRadius") } -> 2048
+                    layers.length() == 1 && layers.getJSONObject(0).has("radius") -> 1024
+                    else -> 256
+                }
+                if (width !in 1..maxWidth || height !in 1..256) return byteArrayOf()
+                // Cache a group of vectors at its final scale. No View or
+                // native layout. A disabled group's alpha applies once.
+                val picture = android.graphics.Picture()
+                val canvas = picture.beginRecording(width, height)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                val alpha = json.getDouble("alpha").coerceIn(0.0, 1.0)
+                if (alpha < 1) canvas.saveLayerAlpha(null, (alpha * 255 + 0.5).toInt())
+                for (i in 0 until layers.length()) {
+                    val path = layers.getJSONObject(i)
+                    fun color(name: String): Int {
+                        val v = path.getJSONArray(name)
+                        return argbColor(v.getDouble(0), v.getDouble(1), v.getDouble(2), v.getDouble(3))
+                    }
+                    val box = path.getJSONArray("box")
+                    canvas.save()
+                    canvas.translate(box.getDouble(0).toFloat(), box.getDouble(1).toFloat())
+                    val w = box.getDouble(2).toFloat()
+                    val h = box.getDouble(3).toFloat()
+                    val half = minOf(w, h) / 2f
+                    val radius = if (path.has("radius")) path.getDouble("radius").toFloat().coerceIn(0f, half) else half
+                    fun roundRect(d: Float) {
+                        if (!path.has("endRadius")) {
+                            canvas.drawRoundRect(d, d, w - d, h - d, radius - d, radius - d, paint)
+                            return
+                        }
+                        fun shape(inset: Float): android.graphics.Path {
+                            val left = (path.getDouble("radius").toFloat() - inset).coerceAtLeast(0f)
+                            val right = (path.getDouble("endRadius").toFloat() - inset).coerceAtLeast(0f)
+                            return android.graphics.Path().apply {
+                                addRoundRect(inset, inset, w - inset, h - inset,
+                                    floatArrayOf(left, left, right, right, right, right, left, left),
+                                    android.graphics.Path.Direction.CCW)
+                            }
+                        }
+                        val outline = shape(0f)
+                        // Compose's nonuniform rounded border is the outer
+                        // shape minus the inset contour.
+                        if (d > 0f) {
+                            paint.style = android.graphics.Paint.Style.FILL
+                            if (2 * d < half) outline.op(shape(2 * d), android.graphics.Path.Op.DIFFERENCE)
+                        }
+                        canvas.drawPath(outline, paint)
+                    }
+                    paint.color = color("fill")
+                    paint.style = android.graphics.Paint.Style.FILL
+                    if (w == h && radius == half && path.optDouble("endRadius", half.toDouble()).toFloat() == half)
+                        canvas.drawCircle(radius, radius, radius, paint)
+                    else roundRect(0f)
+                    if (path.has("outline")) {
+                        paint.color = color("outline")
+                        paint.style = android.graphics.Paint.Style.STROKE
+                        paint.strokeWidth = path.getInt("border").toFloat()
+                        roundRect(paint.strokeWidth / 2)
+                    }
+                    canvas.restore()
+                }
+                if (alpha < 1) canvas.restore()
+                return hardwarePixels(picture, width, height) ?: byteArrayOf()
+            }
+            "symbol" -> {
+                val rasterizer = symbols ?: return byteArrayOf()
+                val width = (json.getDouble("w") * scale + .5).toInt()
+                val height = (json.getDouble("h") * scale + .5).toInt()
+                if (width !in 1..1024 || height !in 1..1024) return byteArrayOf()
+                // A single-color filled Material vector uses Alpha8 coverage.
+                // The existing multistroke symbols keep their RGBA cache.
+                val name = json.getString("name")
+                val format = if (name == "material.check") Bitmap.Config.ALPHA_8 else Bitmap.Config.ARGB_8888
+                val bitmap = Bitmap.createBitmap(width, height, format)
+                val canvas = android.graphics.Canvas(bitmap)
+                canvas.scale(width / 24f, height / 24f)
+                if (!rasterizer.drawPath(name, canvas)) {
+                    bitmap.recycle()
+                    return byteArrayOf()
+                }
+                val v = json.getJSONArray("tint")
+                val tint = argbColor(v.getDouble(0), v.getDouble(1), v.getDouble(2), v.getDouble(3))
+                // Draw only the cached path through the same image primitive
+                // as Compose. A small scratch tile keeps hardware sampling
+                // and tint precision consistent with an on-screen canvas.
+                // Only the symbol's own pixels go to the GPU texture.
+                val phase = json.optInt("phase")
+                val x = (phase shr 3).coerceIn(0, 2048 - width)
+                val y = phase and 7
+                val w = maxOf(256, width + x, json.optInt("canvasWidth").coerceIn(0, 2048))
+                // The full-width selection mark only needs its own scanlines
+                // and the y offset, rounded up to a complete dither period.
+                val h = if (format == Bitmap.Config.ALPHA_8) ((height + y + 7) / 8) * 8 else maxOf(256, height + y)
+                val picture = android.graphics.Picture()
+                val target = picture.beginRecording(w, h)
+                target.translate(x.toFloat(), y.toFloat())
+                // ModulateAlpha applies the node opacity to each image draw.
+                // An intermediate layer would quantize the tinted edges again.
+                // The layer uses the truncated alpha byte. Passing the raw
+                // Float to DrawScope instead would round up in AndroidPaint.
+                val alpha = (json.optDouble("alpha", 1.0).coerceIn(0.0, 1.0) * 255).toInt() / 255f
+                rasterizer.drawTinted(target, bitmap, tint, alpha, scale)
+                val result = hardwarePixels(picture, w, h, android.graphics.Rect(x, y, x + width, y + height))
+                bitmap.recycle()
+                return result ?: byteArrayOf()
+            }
             "text" -> {
                 val text = json.getString("text")
                 val size = json.getDouble("size").toFloat()
@@ -566,18 +729,30 @@ object HostServices {
                 val lines = wrapLines(paint, text, if (wrap > 0) wrap * scale + 1f else null)
                 var maxWidthPx = 1f
                 for (line in lines) maxWidthPx = maxOf(maxWidthPx, paint.measureText(line))
-                val lineHeightPx = size * LINE_HEIGHT * scale
-                val bitmap = Bitmap.createBitmap(
-                    maxOf(1, maxWidthPx.toInt() + 1),
-                    maxOf(1, (lines.size * lineHeightPx).toInt()),
-                    Bitmap.Config.ARGB_8888,
-                )
-                val canvas = android.graphics.Canvas(bitmap)
-                val metrics = paint.fontMetrics
-                lines.forEachIndexed { index, line ->
-                    val middle = (index + 0.5f) * lineHeightPx
-                    canvas.drawText(line, 0f, middle - (metrics.ascent + metrics.descent) / 2, paint)
+                val lineHeightPx = lineHeightPx(paint)
+                val width = maxOf(1, maxWidthPx.toInt() + 1)
+                val height = maxOf(1, (lines.size * lineHeightPx).toInt())
+                val baseline = if (materialMetrics) {
+                    -paint.fontMetricsInt.ascent.toFloat()
+                } else {
+                    val metrics = paint.fontMetrics
+                    (lineHeightPx - metrics.ascent - metrics.descent) / 2
                 }
+                fun paintLines(target: android.graphics.Canvas) {
+                    json.optJSONArray("background")?.let {
+                        target.drawColor(argbColor(it.getDouble(0), it.getDouble(1), it.getDouble(2), 1.0))
+                    }
+                    lines.forEachIndexed { index, line ->
+                        target.drawText(line, 0f, baseline + index * lineHeightPx, paint)
+                    }
+                }
+                if (materialMetrics && android.os.Build.VERSION.SDK_INT >= 28 && maxOf(width, height) <= 4096) {
+                    val picture = android.graphics.Picture()
+                    paintLines(picture.beginRecording(width, height))
+                    hardwarePixels(picture, width, height)?.let { return it }
+                }
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                paintLines(android.graphics.Canvas(bitmap))
                 return pack(bitmap)
             }
             "gradient" -> {
