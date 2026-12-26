@@ -21,6 +21,10 @@ interface WasmEngineCallbacks {
     /** Guest log(...) output. */
     fun log(message: String)
 
+    /** A setting of the system's the guest asks for ("reduceMotion": "1" or
+     *  "0"); empty for one the host doesn't answer. */
+    fun hostValue(key: String): String = ""
+
     /** Generic swift_ffi dependency dispatch: run one method call on the
      *  app-registered dependency at `index` (the order they were given).
      *  `args` is the ordinal-led argument blob; return the blob-encoded
@@ -81,6 +85,7 @@ class WasmKitRuntime(
         override fun renderTree(tree: ByteArray) = host.renderTree(tree)
         override fun scheduleRender() = host.scheduleRender()
         override fun log(message: String) = host.log(message)
+        override fun hostValue(key: String): String = host.hostValue(key)
         override fun dispatchDependency(index: Int, args: ByteArray): ByteArray = host.dispatchDependency(index, args)
     })
 
@@ -155,6 +160,11 @@ class WasmKitRuntime(
     override fun setColorScheme(dark: Boolean) {
         this.dark = dark
         if (handle != 0L) WasmEngineBridge.wasmKitSetColorScheme(handle, dark)
+    }
+
+    /** See [WasmEngine.setScenePhase]. */
+    override fun setScenePhase(phase: Int) {
+        if (handle != 0L) WasmEngineBridge.wasmKitSetScenePhase(handle, phase)
     }
 
     override fun event(id: String, value: String) {

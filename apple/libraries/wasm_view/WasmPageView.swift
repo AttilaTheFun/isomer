@@ -28,10 +28,12 @@ extension WasmPageHost {
     public static func apple(
         runtimeModule: [UInt8], dependencies: [String: SwiftFFIDependency] = [:], ffiModulePrefix: String? = nil
     ) -> WasmPageHost {
-        WasmPageHost(
+        let host = WasmPageHost(
             runtimeModule: runtimeModule, engine: { WasmKitRuntime() },
             dependencies: isomerNetworkDependencies().merging(dependencies) { _, app in app },
             ffiModulePrefix: ffiModulePrefix, log: { NSLog("[wasm-pages] %@", $0) })
+        host.hostValue = { $0 == "reduceMotion" ? systemReduceMotion() : nil }
+        return host
     }
 }
 

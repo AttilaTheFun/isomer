@@ -27,6 +27,9 @@ public protocol WasmKitHost {
     func scheduleRender()
     /// Guest log output.
     func log(message: String)
+    /// A setting of the system's the guest asks for ("reduceMotion": "1" or
+    /// "0"); empty for one the host doesn't answer.
+    func hostValue(key: String) -> String
     /// One method call on the app's dependency at `index` (the order they
     /// were added): the argument blob in, the result blob out (empty for Void).
     func dispatchDependency(index: Int32, args: [UInt8]) -> [UInt8]
@@ -226,6 +229,10 @@ private func makeCore(
     }
     core.onTree = { [host = engine.host] bytes in host.renderTree(tree: bytes) }
     core.onScheduleRender = { [host = engine.host] in host.scheduleRender() }
+    core.hostValue = { [host = engine.host] key in
+        let value = host.hostValue(key: key)
+        return value.isEmpty ? nil : value
+    }
     core.ffiModulePrefix = ffiPrefix.isEmpty ? nil : ffiPrefix
     core.dependencies = engine.dependencies
     core.setColorScheme(dark: dark)
@@ -242,6 +249,12 @@ public func wasmKitRender(handle: Int) {
 @ExportedFunction(namespace: "wasm_engine")
 public func wasmKitResize(handle: Int, width: Double, height: Double) {
     MainActor.assumeIsolated { WasmKitEngine.engines[handle]?.running?.resize(width: width, height: height) }
+}
+
+/// The app's scene phase: 0 active, 1 inactive, 2 background.
+@ExportedFunction(namespace: "wasm_engine")
+public func wasmKitSetScenePhase(handle: Int, phase: Int32) {
+    MainActor.assumeIsolated { WasmKitEngine.engines[handle]?.running?.setScenePhase(phase) }
 }
 
 @ExportedFunction(namespace: "wasm_engine")

@@ -28,6 +28,18 @@ object HostServices {
 
     var appContext: Context? = null
 
+    /** Whether the system is set to show less motion ("1" or "0"; empty
+     *  before there is a context): Remove animations, in Accessibility, sets
+     *  the animators' scale to 0. */
+    fun reduceMotion(): String = appContext?.let {
+        val scale = android.provider.Settings.Global.getFloat(
+            it.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        if (scale == 0f) "1" else "0"
+    } ?: ""
+
+    /** What a wasm guest may ask its host (`hostValue`); empty for none. */
+    fun guestValue(key: String): String = if (key == "reduceMotion") reduceMotion() else ""
+
     /** Fires when an async image finishes loading (recompose / re-render). */
     var onImageLoaded: (() -> Unit)? = null
 

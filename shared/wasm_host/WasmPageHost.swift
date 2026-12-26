@@ -18,6 +18,7 @@
 // runtime anew the next time no page is open, which lets every module go.
 
 import Foundation
+import IsomerGuestAccess
 import IsomerWasmRuntime
 import SwiftFFIWasmHost
 
@@ -37,6 +38,10 @@ public final class WasmPageHost {
     /// How many distinct page modules may be loaded before the runtime is
     /// launched anew (when no page is open).
     public var moduleBudget = 32
+
+    /// A setting of the system's a page asks for ("reduceMotion": "1" or
+    /// "0"), as `WasmFeatureRuntime.hostValue`. Set it before a page opens.
+    public var hostValue: ((String) -> String?)?
 
     private var engine: (any WasmFeatureEngine)?
     private var pages: [Int32: Frames] = [:]
@@ -273,7 +278,8 @@ public final class WasmPageHost {
         let made = makeEngine()
         var imports = WasmHostImports(
             onRenderTree: { _ in }, onLog: { [log] in log($0) }, epochMillis: { Date().timeIntervalSince1970 * 1000 },
-            onScheduleRender: {})
+            onScheduleRender: {},
+            hostValue: { [weak self] key in GuestAccess.mayRead(hostValue: key) ? self?.hostValue?(key) ?? nil : nil })
         imports.onFeatureTree = { [weak self] handle, bytes in self?.deliver(handle, bytes) }
         imports.onFeatureScheduleRender = { [weak self] handle in self?.render(handle) }
         // The imports' names are fixed (swift_ffi v3): the prefix only names
