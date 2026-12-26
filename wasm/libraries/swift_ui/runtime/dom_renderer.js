@@ -1250,10 +1250,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   // A segmented control (`.pickerStyle(.segmented)`, inline or in a bar).
   // In a Form's or a List's row it takes the row's width (`wide`), as iOS's.
-  function Segmented({ options, selected, dark, onSelect, compact, wide }) {
+  function Segmented({ options, selected, dark, onSelect, compact, wide, disabled }) {
     return h("div", {
       role: "tablist",
+      "aria-disabled": disabled ? "true" : undefined,
       style: {
+        ...(disabled ? { opacity: 0.5 } : {}),
         display: wide ? "flex" : "inline-flex", padding: 2, borderRadius: wide ? 9 : 8, gap: 1,
         ...(wide ? { flex: "1 1 auto", alignSelf: "stretch", width: "100%", boxSizing: "border-box" } : {}),
         background: dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)",
@@ -1263,9 +1265,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       key: i,
       role: "tab",
       "aria-selected": i === selected,
+      disabled,
       onClick: () => onSelect(i),
       style: {
-        border: "none", cursor: "pointer", borderRadius: wide ? 7 : 6,
+        border: "none", cursor: disabled ? "default" : "pointer", borderRadius: wide ? 7 : 6,
         padding: compact ? "3px 12px" : wide ? "6px 14px" : "4px 14px", fontSize: wide ? 15 : 13, fontWeight: 500,
         ...(wide ? { flex: "1 1 0" } : {}),
         background: i === selected ? (dark ? "rgba(120,120,128,0.8)" : "#fff") : "none",
@@ -3095,10 +3098,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // A picker in a Form's or a List's row (`formRow`) is drawn as
         // SwiftUI draws it there.
         const inRow = n.view === "picker" && p.formRow === "1";
+        // Disabled, as the toggle above: the control faded and inert, a
+        // row's title as it was.
+        const disabled = p.disabled === "1";
+        const faded = disabled ? { opacity: 0.5, cursor: "default" } : {};
         if (n.view === "picker" && p.style === "segmented") {
           return h(Segmented, {
             key: props.key, options: n.options || [], selected: Number(n.v) || 0, wide: inRow,
-            dark: pageDark(),
+            dark: pageDark(), disabled,
             onSelect: (i) => sendEvent(n.edit, String(i)),
           });
         }
@@ -3113,13 +3120,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             ...props, role: "radiogroup",
             style: { ...props.style, display: "flex", flexDirection: "column", alignSelf: "stretch", width: "100%", minWidth: 0 },
           }, choices.map((title, i) => h("button", {
-            key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen,
+            key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen, disabled,
             onClick: (e) => { e.stopPropagation(); sendEvent(n.edit, String(i)); },
             style: {
               display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: mac ? 24 : 44, padding: 0,
               border: "none", borderTop: !mac && i > 0 ? "0.5px solid var(--iso-separator)" : "none",
               background: "none", color: "inherit", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
-              textAlign: "left", cursor: "pointer",
+              textAlign: "left", cursor: "pointer", ...faded,
             },
           },
           mac ? h("span", { key: "r", style: {
@@ -3147,13 +3154,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (inRow && (!p.style || p.style === "menu")) {
           const title = p.labelsHidden === "1" ? "" : (p.title || "");
           const value = isDesktop()
-            ? h("button", { key: "v", type: "button", onClick: openIt,
+            ? h("button", { key: "v", type: "button", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, padding: "3px 8px", borderRadius: 6,
-                  border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer" } },
+                  border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer", ...faded } },
                 h("span", { key: "l" }, label), h("span", { key: "c", style: { fontSize: 10, opacity: 0.7 } }, "⌃⌄"))
-            : h("button", { key: "v", type: "button", onClick: openIt,
+            : h("button", { key: "v", type: "button", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 5, padding: 0, border: "none", background: "none",
-                  color: "var(--iso-tint, #007aff)", font: "inherit", cursor: "pointer", minWidth: 0 } },
+                  color: "var(--iso-tint, #007aff)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
                 h("span", { key: "l", style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label),
                 symbolSVG(h, "chevron.up.chevron.down", 13, "currentColor", 600));
           return h("div", {
@@ -3170,15 +3177,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // are a picker's).
         if (!isPicker && p.labelContent === "1" && kids && kids.length) {
           return h("button", {
-            ...props, type: "button", onClick: openIt,
+            ...props, type: "button", disabled, onClick: openIt,
             style: { ...props.style, display: "inline-flex", alignItems: "center", padding: 0, border: "none",
-              background: "none", color: "inherit", cursor: "pointer" },
+              background: "none", color: "inherit", cursor: "pointer", ...faded },
           }, kids[0]);
         }
         return h("button", {
-          ...props, type: "button", onClick: openIt,
+          ...props, type: "button", disabled, onClick: openIt,
           style: { ...props.style, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 15, padding: "6px 10px", borderRadius: 10,
-            border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer" },
+            border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer", ...faded },
         }, [p.labelContent === "1" && kids && kids.length
              ? h("span", { key: "l", style: { display: "inline-flex", alignItems: "center" } }, kids[0])
              : h("span", { key: "l" }, label),
