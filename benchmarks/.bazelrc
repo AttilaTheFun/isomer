@@ -3,7 +3,7 @@
 
 common --enable_bzlmod
 
-# The local Swift package includes benchmarks/. When bench-sign builds
+# The local Swift package includes benchmarks/. When a run builds
 # several apps in sequence, fetching swiftpkg_isomer would follow bazel-out
 # into dangling Python tool links in the preceding build. The runner reads outputs
 # through cquery and bazel info execution_root.

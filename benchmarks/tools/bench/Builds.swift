@@ -2,9 +2,9 @@
 // framework's own docs say to ship one (benchmarks/README.md): Isomer's with
 // Bazel in this module, the others with their own tools in their projects
 // (<app>/<framework>/). Answers the APK, or the iPhone's .ipa unsigned:
-// CI's `bench-sign` job signs the iPhone's builds with the team's
-// development profile (build_tools' `sign apple`), as no build machine of
-// an agent's holds the team's keys.
+// the iPhone's builds are signed afterwards with the team's development
+// profile (build_tools' `sign apple`), as no build machine of an agent's
+// holds the team's keys.
 
 import Foundation
 
