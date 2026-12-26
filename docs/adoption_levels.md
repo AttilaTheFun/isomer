@@ -269,7 +269,9 @@ and dark. It is what a visitor sees and what a search engine reads until the
 app has drawn its own, having been told the page's address (`.onOpenURL`). The
 app is started for it with no network and nothing stored, so a first screen
 that waits for either is written as it looks while waiting; a `MetalView` is a
-blank canvas. It has the bundle's name and version that `boot()` is given,
+blank canvas. It runs by the building machine's clock: a first screen that
+shows a date or "5 minutes ago" keeps the build's until the app has drawn its
+own, and is built differently each time. It has the bundle's name and version that `boot()` is given,
 where the page writes them as plain strings. An address with a
 fragment opens the app without it.
 
