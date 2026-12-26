@@ -419,7 +419,7 @@ branch by hand (`run: container-apple`, the same build a pull request had
 until 2026-11-26), as the owner set on 2026-11-13 ("i don't want to run
 apple runners on every pr just release verification as they will be the
 bottleneck"). Each commit on main gets `populate` and `populate-windows`
-(the same builds, then the published apps under --config=alpha; the
+(the same builds, then the published apps under --config=prod; the
 cache's only writers; never the proof's) and `bazel8`, and each night (and
 by hand, `run: populate-apple`) `populate-apple` and `bazel8-apple`:
 GitHub gives a public repository five macOS runners. A nightly Apple
@@ -434,8 +434,8 @@ Chrome, and the Storybook's tests run headful on the web and on Linux under
 Xvfb; the Storybook's test stories, the iPhone's simulator and the Mac on
 `xcode-27` (`apple`), Android on Ubuntu's KVM (`android`); no proof),
 `run: proof` (the screenshot proof alone, by hand ahead of a release),
-`run: prerelease` (Alphas and a draft marked pre-release), `run: release`
-(verify's jobs and the proof, then the Alphas and the draft proposed for
+`run: prerelease` (the builds and a draft marked pre-release), `run: release`
+(verify's jobs and the proof, then the builds and the draft proposed for
 release, tools/ci/draft_release.sh: the one run with both, which
 tools/ci/verified.sh asks for before a release is signed), `run: experiment` (the Storybook Lab, drafted
 unsigned: the signing keys are the `release` environment's, main's and v*
@@ -486,29 +486,23 @@ their profiles). `sign` writes each signed package as
 the Mac app's icon beside it); a platform whose keys aren't set is skipped
 (`sign … --skip-missing-keys`), saying
 so in the log and the job's summary, never failing the job. An experiment
-saves its build as built (`sign apple --unsigned`: AdHoc, unsigned). The Apple
-Alphas are built on a Mac (`alpha-apple`), unsigned, and signed in `alpha`
-(Swift's image on x86_64, where Android's Alpha and the site are built).
-A release is approved by publishing its draft in Reviews (which makes its
-tag): the Build workflow's `release` job checks that its commit is main's
-and was verified (tools/ci/verified.sh), takes the proposal's iPhone and
-Mac Alphas of that commit (tools/ci/release_alphas.sh: nothing Apple
-rebuilt, since 0.40) and signs them again as Production (`sign apple
---variant Production`, as the old signing service's promotion did; the
-iPhone's with `--ipa-kind ad-hoc,development`, an ad hoc profile when a
-distribution identity is set, else its development profile, as the old
-service signed it; the Mac's with its disk image), builds
-Android's for production and signs it, and attaches the release's assets:
-the signed builds as Applications reads them (tools/ci/attach_release.sh,
-from the private AttilaTheFun/applications' docs/RELEASE_ASSETS.md:
-<App>-<version>-<platform>.<ext> and builds.json, replacing the proposal's
-Alphas of the same names; the Mac's disk image too), then
-(tools/ci/release_extras.sh) the iPhone app for the simulator (built on a
-Mac, `release-apple`), beside the proposal's proof.zip and
-isomer-site.tar.gz (the splash page, //isomer/web/site, and the web Storybook
-at app/: //isomer/web/storybook_web_application:isomer_site), attached to the draft for
-the release job to deploy to Pages when the release is published. A proposal's draft carries its Alphas the same way (alpha's
-attach_release.sh). The Mac icon's dark appearance is read on Linux
+saves its build as built (`sign apple --unsigned`: AdHoc, unsigned). One build a
+platform, signed once (the owner, 2026-12-25): the release job builds the
+Storybook for the iPhone and the Mac in a macOS VM, unsigned, and Android's
+and the site on Linux, all with `--config=prod`, signs them as Production
+(the iPhone's with `--ipa-kind ad-hoc,development`; the Mac's with its disk
+image, which alone is sent to Apple, whose approval covers the app in it
+and in the .zip) and attaches them to the draft with build_tools' `release
+attach` (examples' //tools/ci_tools:release), which refuses two builds of
+one app for one platform: <App>-<version>-<platform>.<ext> and builds.json,
+as Applications reads them (the private AttilaTheFun/applications'
+docs/RELEASE_ASSETS.md), the iPhone app for the simulator, a release's
+proof.zip, and isomer-site.tar.gz (the splash page,
+//isomer/web/site, and the web Storybook at app/:
+//isomer/web/storybook_web_application:isomer_site). Applications calls a
+draft's or a pre-release's builds Alpha and a published release's
+Production, so publishing the draft, which makes its tag, changes no file:
+the only job it starts deploys the site to Pages. The Mac icon's dark appearance is read on Linux
 (tools/ci/check_mac_icons.sh). The proof's comparison
 (proof-diff.json) is build_tools' `proof-diff` (examples'
 //tools/ci_tools:proof_diff), made in the release job.

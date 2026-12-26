@@ -16,6 +16,13 @@ alias(
     actual = "@swiftpkg_build_tools//:sign",
 )
 
+# build_tools' `release`: a draft's files attached (`release attach`), with the
+# job's token alone, no signing key.
+alias(
+    name = "release",
+    actual = "@swiftpkg_build_tools//:release",
+)
+
 # build_tools' `mac-vm`: a step that needs macOS, in a leased Nimbus VM
 # (.github/actions/mac_vm runs it). No key ever goes in.
 alias(

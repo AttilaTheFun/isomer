@@ -93,12 +93,11 @@ Playground's proof is AttilaTheFun/playground's.
 
 The proof's Mac part runs on a `mac` slot of Shireworks' primary macOS VM
 (#64) and its iPhone part in a simulator inside that VM (#65); the
-Storybook publishes an Alpha when a release is proposed (#59, #60, #62).
+Storybook is in Applications, as an Alpha, when a release is proposed (#59, #60, #62).
 Left:
 
-- **Production promoted, not rebuilt**: the release job asks Applications
-  Server to stamp the release commit's Alpha (BuildVariant rewritten,
-  re-signed) once it has that route; it rebuilds with `--config=prod` today.
+- **Production promoted, not rebuilt**: done (2026-12-25): one build a
+  platform, signed once, which publishing the draft makes Production.
 - **Android on a slot**: done (2026-11-20): the proof's Android part leases
   Waydroid in a container (`android --config=waydroid`), not the Mac's
   emulator, and on GitHub's runner it runs under Waydroid too (below).

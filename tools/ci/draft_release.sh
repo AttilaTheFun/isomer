@@ -2,8 +2,8 @@
 # The draft release a proposal makes (the Build workflow's alpha job, run by
 # hand on main with `run: prerelease` or `run: release`; AttilaTheFun/reviews'
 # docs/CI_POLICY.md): tag v<version>, which publishing it makes (no agent
-# publishes a draft or makes a tag), on this run's commit, with the Alphas
-# this run just signed, and for a release this run's verify and proof.
+# publishes a draft or makes a tag), on this run's commit, for the
+# builds this run just signed (`release attach` sends them), and for a release this run's verify and proof.
 # The same commit proposed again gets the same version
 # (tools/ci/version_from_tags.sh finds the draft by its commit), so a draft
 # of that tag already there (a run that failed after signing) is replaced
@@ -31,7 +31,7 @@ previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null 
         echo "Isomer $version, a pre-release made by run $run on $sha (no tests or proof)."
     fi
     echo
-    echo "Alphas: the Storybook $version for the iPhone, the Mac and Android, in Applications."
+    echo "The Storybook $version for the iPhone, the Mac and Android, in Applications. The web site (isomer-site.tar.gz) goes to this repository's Pages when the release is published."
     # The README's Upgrading bullets for this minor ("(since 0.54)"): what
     # an app on the release before changes.
     minor="$(echo "$version" | cut -d. -f1,2)"
