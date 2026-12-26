@@ -162,7 +162,7 @@ private struct _DroppedItem<T>: @unchecked Sendable {
 }
 #else
 private func _droppedItem<T: Transferable>(_ type: T.Type, from file: URL) async -> T? {
-    try? await _transferredItem(T.self, from: file)
+    try? await transferredItem(T.self, from: file)
 }
 #endif
 
