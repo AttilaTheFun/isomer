@@ -95,6 +95,9 @@ system bar or the keyboard comes or goes, and no view may lose its state at
 that. The check opens one screen for each container
 (`examples/isomer/android/insets_probe_android_application`), changes the
 insets, and fails if a view that was on screen is made again.
+Its last screens hold navigation stacks in a grid, in a `ViewThatFits` and with
+`.fixedSize()`: it fails there if the app ends, or if a stack that has room
+doesn't show its view.
 `tools/ci/container_build.sh pr` runs it.
 
 ```sh

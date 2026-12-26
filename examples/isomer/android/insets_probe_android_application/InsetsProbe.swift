@@ -1,7 +1,8 @@
 // A screen for each container a view can be in, each with text and a field,
 // some at the screen's edges, where a container hands the safe area on.
 // @isomer//tools/android/apksim_insets opens them in this order and checks
-// that no view is made again when the window's insets change.
+// that no view is made again when the window's insets change, and that the
+// navigation stacks in a grid and in a ViewThatFits have their room.
 
 import SwiftUI
 
@@ -15,6 +16,7 @@ struct InsetsProbeApp: App {
 enum Screen: String, CaseIterable {
     case vstack, hstack, zstack, nested, frame, overlay, edges, grid
     case scroll, form, list, inset, navigation, tabs
+    case gridstack, fitsstack, fixedstack
 }
 
 struct InsetsProbe: View {
@@ -156,6 +158,58 @@ struct InsetsProbe: View {
                 .tabItem { Label("One", systemImage: "star") }
                 Text("Another").tabItem { Label("Two", systemImage: "circle") }
             }
+        // A navigation stack takes the room it is offered and has no size of
+        // its own: in a grid its cell takes what the others leave, a
+        // ViewThatFits chooses it, and `.fixedSize()` leaves it none
+        // (isomer#743: the app ended, or the cell was empty).
+        case .gridstack:
+            VStack {
+                header
+                Grid {
+                    GridRow {
+                        Text("Beside a short stack")
+                        Page("In a short row").frame(height: 200)
+                    }
+                    GridRow {
+                        Text("Beside a stack")
+                        Page("In a tall row", inline: true)
+                    }
+                }
+            }
+        case .fitsstack:
+            VStack {
+                header
+                ViewThatFits {
+                    Page("Fits", inline: true)
+                    Text("Doesn't fit")
+                }
+            }
+        case .fixedstack:
+            VStack {
+                header
+                Page("Fixed").fixedSize()
+                Page("Fixed, with a bar", inline: true).fixedSize()
+                Text("After the stacks")
+            }
+        }
+    }
+}
+
+/// A navigation stack with a large title, or with a bar over its content.
+struct Page: View {
+    let text: String
+    let inline: Bool
+
+    init(_ text: String, inline: Bool = false) {
+        self.text = text
+        self.inline = inline
+    }
+
+    var body: some View {
+        NavigationStack {
+            Text(text)
+                .navigationTitle("Title")
+                .toolbarTitleDisplayMode(inline ? .inline : .large)
         }
     }
 }
