@@ -85,6 +85,17 @@ js_test(
     entry_point = "guest_storage_test.mjs",
 )
 
+# A text field's name and its focus.
+js_test(
+    name = "field_names_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "field_names_test.mjs",
+)
+
 # A sheet's bar on a phone, clear of the sheet's corners, and every other bar.
 js_test(
     name = "sheet_bar_test",
@@ -105,17 +116,6 @@ js_test(
         ":modules",
     ],
     entry_point = "links_headings_test.mjs",
-)
-
-# A text field's name and its focus.
-js_test(
-    name = "field_names_test",
-    size = "small",
-    data = [
-        "fake_page.mjs",
-        ":modules",
-    ],
-    entry_point = "field_names_test.mjs",
 )
 
 # Two renderers on one page: each finds its own shortcuts and rows, not the
