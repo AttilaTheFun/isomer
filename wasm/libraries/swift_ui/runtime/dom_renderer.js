@@ -265,6 +265,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       e.preventDefault();
       button.click();
     }, true);
+    // A field shows that it has the focus when the keyboard moved it there
+    // (Tab), as a browser's buttons do: a field that is pressed, or that the
+    // app focuses, has its caret, and SwiftUI rings none then either.
+    const byKeyboard = (on) => () => { document.documentElement?.toggleAttribute?.("data-iso-keys", on); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Tab") byKeyboard(true)(); }, true);
+    document.addEventListener("pointerdown", byKeyboard(false), true);
   }
 
   if (!document.getElementById("iso-react-style")) {
@@ -272,6 +278,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     style.id = "iso-react-style";
     style.textContent =
       "@keyframes iso-spin{to{transform:rotate(1turn)}}" +
+      ".iso-field{outline:none}" +
+      "[data-iso-keys] :is(.iso-field,.iso-switch):focus{outline:2px solid var(--iso-tint,#0a84ff);outline-offset:2px}" +
       // `.progressViewStyle(.linear)` with no value: a third of the bar
       // sliding across its track.
       "@keyframes iso-slide{from{left:-34%}to{left:100%}}" +
@@ -850,6 +858,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       });
     }, [n.v]);
     const p = n.params || {};
+    // `.accessibilityLabel` and the rest: its name is the label's, not the
+    // placeholder's. (A matched field's ref stays the field's own.)
+    const { ref: _, ...named } = accessibility(n, {});
     const multiline = p.axis === "v";
     // `TextEditor`: fills its container and scrolls inside — no line cap.
     const editor = p.editor === "1";
@@ -874,7 +885,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       padding: plain ? 0 : "7px 10px",
       border: plain ? "none" : "1px solid rgba(120,120,128,0.35)",
       borderRadius: plain ? 0 : 8,
-      outline: "none",
+      ...(p.tint ? { "--iso-tint": p.tint } : {}),
       background: plain ? "transparent" : "rgba(120,120,128,0.08)",
       color: "inherit",
       minWidth: 0,
@@ -950,7 +961,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     });
     const selectionHandlers = p.selId ? { onSelect: (e) => reportSelection(e.target) } : {};
     const shared = {
-      ...keyboardHints, ...autocap, ...autocorrect, ...focusHandlers, ...keyUp, ...selectionHandlers,
+      ...named, className: "iso-field", ...keyboardHints, ...autocap, ...autocorrect, ...focusHandlers, ...keyUp, ...selectionHandlers,
       ref: focusRef,
       value,
       placeholder: n.placeholder,
@@ -1281,8 +1292,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         lang === "swift" ? highlightSwift(value, dark) : value + "\n"),
       h("textarea", {
         value, onChange, onKeyDown, onScroll, spellCheck: false, autoCapitalize: "off", autoCorrect: "off", autoComplete: "off",
-        "aria-label": (n.params || {}).a11yLabel || "Code",
-        style: { ...metrics, position: "absolute", inset: 0, width: "100%", height: "100%", border: "none", outline: "none", resize: "none",
+        className: "iso-field", "aria-label": (n.params || {}).a11yLabel || "Code",
+        style: { ...metrics, position: "absolute", inset: 0, width: "100%", height: "100%", border: "none", resize: "none",
           background: "transparent", color: "transparent", caretColor: dark ? "#fff" : "#000", overflow: "auto" },
       }));
   }
@@ -1869,12 +1880,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         key: "search",
         type: "search",
         defaultValue: p.searchValue || "",
-        placeholder: p.searchPrompt,
+        placeholder: p.searchPrompt, className: "iso-field",
         onInput: (e) => sendEvent(n.edit, `search:${e.target.value}`),
         style: {
           margin: "0 16px 8px", padding: "7px 10px", fontSize: 15,
           border: "1px solid rgba(120,120,128,0.35)", borderRadius: 8,
-          outline: "none", background: "rgba(120,120,128,0.08)",
+          background: "rgba(120,120,128,0.08)",
           color: "inherit",
         },
       }));
@@ -1951,10 +1962,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     },
       symbolSVG(h, "magnifyingglass", 13, secondary, 500, { verticalAlign: "0", flex: "none" }),
       h("input", {
-        type: "text", value: text, placeholder: prompt, "aria-label": prompt,
+        type: "text", value: text, placeholder: prompt, "aria-label": prompt, className: "iso-field",
         onInput: (e) => change(e.target.value),
         style: {
-          flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", padding: 0,
+          flex: 1, minWidth: 0, border: "none", background: "transparent", padding: 0,
           fontSize: 13, color: "inherit", fontFamily: SYSTEM_FONT,
         },
       }),
@@ -3124,7 +3135,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         return h(TextInput, { n: { ...n, searchStyle: true, placeholder: p.prompt || "" } });
       case "toggle":
         return h("input", {
-          type: "checkbox",
+          type: "checkbox", role: "switch",
           className: "iso-switch",
           checked: n.v === "1",
           // Disabled, as Apple's: the switch faded and inert, its label not dimmed.
@@ -4404,6 +4415,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (isDesktop() && liftedBottomBar(n) && kids.length === 2) kids = [kids[0], h("div", { key: "lifted" })];
         if ((n.params || {}).inset && kids.length === 2) {
           return h(InsetStack, { key, n, style: s, kids, edge: n.params.inset, hasEdgeScroll: ownsEdgeScroll, fixed: docScroll() && ownsEdgeScroll });
+        }
+        // A `Toggle`'s row (its label, a spacer, the switch): the switch's
+        // name is the label's words, or the toggle's `.accessibilityLabel`.
+        if (n.axis === "h" && kids.length === 3 && n.ch[2].view === "toggle") {
+          const own = props.ref, name = (n.params || {}).a11yLabel;
+          props.ref = (row) => {
+            if (typeof own === "function") own(row); else if (own) own.current = row;
+            const words = name ?? row?.childNodes[0]?.textContent;
+            if (row && words) row.querySelector('[role="switch"]')?.setAttribute("aria-label", words);
+          };
         }
         if (n.axis === "z") {
           // Layers stretch over the whole stack; each aligns its child by
