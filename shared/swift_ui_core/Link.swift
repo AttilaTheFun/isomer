@@ -1,18 +1,22 @@
 // `Link` — a control that opens a URL. It is a button, as SwiftUI's draws
-// one (its label tinted as a button's is, a row in a Form), whose tap asks
-// the host to open the URL the system's way: a new tab on the web, the
-// browser on Android, the system's handler on Apple (the platform channel's
-// "openURL", as the drawn media placeholders do).
+// one (its label tinted as a button's is, a row in a Form), whose tap hands
+// the URL to the environment's `openURL`: an app's own handler, else the
+// host, which opens it the system's way (the browser on Android, the
+// system's handler on Apple). On a web page it is an `<a href>` (the node's
+// `linkDestination`), so a browser and a search engine see a link: a press
+// asks `openURL` as anywhere, and an address on the page's own site then
+// opens in the same tab, any other in a new one.
 
 #if canImport(Foundation)
 import Foundation
 
 public struct Link<Label: View> {
-    let destination: String
+    let destination: URL
     let label: Label
+    @Environment(\.openURL) private var openURL
 
     public init(destination: URL, @ViewBuilder label: () -> Label) {
-        self.destination = destination.absoluteString
+        self.destination = destination
         self.label = label()
     }
 }
@@ -31,8 +35,10 @@ extension Link where Label == Text {
 
 extension Link: View {
     public var body: some View {
-        let url = destination
-        return Button(action: { Runtime.shared.host?.openURL(url) }) { label }
+        let url = destination, open = openURL
+        var button = Button(action: { open(url) }) { label }
+        button.linkDestination = url.absoluteString
+        return button
     }
 }
 #endif

@@ -11,7 +11,7 @@ import { Dependencies, load } from "../app_bridge.js";
 import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
-import { createDOMTreeRenderer, guestLink } from "./dom_renderer.js";
+import { createDOMTreeRenderer, guestLink, onThisSite } from "./dom_renderer.js";
 import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
@@ -702,8 +702,12 @@ export async function boot({
     now() { return performance.now() / 1000; },
     log(message) { console.log("[swiftui]", message); },
     openURL(url) {
+      // A `Link` pressed to an address on the page's own site is followed as
+      // the page's links are, in this tab; an app that is a part of someone
+      // else's page doesn't take the page away.
+      if (!project && !embedded && reactTree?.following === url && onThisSite(url)) window.location.assign(url);
       // A project's own (project_renderer.js) is a guest's.
-      if (!project) window.open(url, "_blank");
+      else if (!project) window.open(url, "_blank");
       else if (guestLink(url)) window.open(url, "_blank", "noopener");
     },
     // Generic platform-configuration channel (window title, platform

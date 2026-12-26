@@ -26,6 +26,8 @@ public struct Button<Label: View> {
     let action: () -> Void
     let label: Label
     let role: ButtonRole?
+    /// A `Link`'s address, where this button is one.
+    var linkDestination: String? = nil
 
     // Its action runs on the main actor, as Apple's Button's does: an app may
     // hand it a `@MainActor` closure. The runtime calls it on the main
@@ -115,6 +117,7 @@ extension Button: _PrimitiveView {
                 node.tapAction = enabled ? action : {}
                 node.buttonDisabled = !enabled
                 node.buttonRole = role
+                node.linkDestination = linkDestination
             }
             return node
         }
@@ -126,6 +129,7 @@ extension Button: _PrimitiveView {
         node.buttonDisabled = !ctx.env.isEnabled
         node.pressFeedback = .ripple
         node.buttonRole = role
+        node.linkDestination = linkDestination
         node.buttonStyleName = style.name
         if size != .regular { node.buttonControlSize = size.name }
         if shape != .automatic { node.buttonBorderShape = shape.wireName }
