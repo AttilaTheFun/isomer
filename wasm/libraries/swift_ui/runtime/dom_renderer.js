@@ -3823,11 +3823,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         style: { height: rowHeights.get(n.key) || 60, flex: "0 0 auto", alignSelf: "stretch" },
       });
     }
-    const saved = [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell];
+    const saved = [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell, heightIsFree];
     currentListStyle = listStyle; currentListSeparators = separators; currentListMinRowHeight = minRow; inSidebar = sidebar;
-    currentSplitBack = splitBack; renderDepth = depth; inListCell = !sidebar;
+    currentSplitBack = splitBack; renderDepth = depth; inListCell = !sidebar; heightIsFree = true;
     try { return render(n, "cell", axis); }
-    finally { [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell] = saved; }
+    finally { [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell, heightIsFree] = saved; }
   }, (a, b) => a.n === b.n && a.axis === b.axis && a.listStyle === b.listStyle
     && a.separators === b.separators && a.minRow === b.minRow && a.sidebar === b.sidebar);
 
@@ -3859,14 +3859,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return {
       listStyle: currentListStyle, separators: currentListSeparators, minRow: currentListMinRowHeight,
       sidebar: inSidebar, splitBack: currentSplitBack, column: currentDesktopColumn, depth: renderDepth,
-      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, presented: presentationDepth, sheet: inSheet,
+      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, free: heightIsFree, presented: presentationDepth, sheet: inSheet,
       pill: pendingTabPill, page: pageKey,
     };
   }
   function restoreContext(c) {
     currentListStyle = c.listStyle; currentListSeparators = c.separators; currentListMinRowHeight = c.minRow;
     inSidebar = c.sidebar; currentSplitBack = c.splitBack; currentDesktopColumn = c.column; renderDepth = c.depth;
-    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; presentationDepth = c.presented; inSheet = c.sheet;
+    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; heightIsFree = c.free; presentationDepth = c.presented; inSheet = c.sheet;
     pendingTabPill = c.pill;
   }
   // Whether a child would render the same under either context. A split
@@ -3876,7 +3876,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function sameContext(a, b) {
     return a.listStyle === b.listStyle && a.separators === b.separators && a.minRow === b.minRow
       && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell
-      && a.capped === b.capped && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
+      && a.capped === b.capped && a.free === b.free && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
       && (a.sized === b.sized || (!!a.sized && !!b.sized && a.sized.w === b.sized.w && a.sized.h === b.sized.h))
       && (a.column ? a.column.column : null) === (b.column ? b.column.column : null);
   }
@@ -4008,6 +4008,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // Whether the node being rendered sits in a box or a VStack (whose width
   // bounds it), not a horizontal stack, a scroll or a ZStack.
   let widthCappedByParent = false;
+  // Whether the node being rendered has as much height as it wants: it is in
+  // a vertical scroll or a `.fixedSize`, with no frame or layer of a height
+  // of its own between.
+  let heightIsFree = false;
+  function childHeightIsFree(n, child) {
+    const params = n.params || {};
+    if (n.height != null || params.aspect || (child.params && child.params.layer)) return false;
+    if (n.k === "scroll") return n.axis !== "h" || heightIsFree;
+    if (n.k !== "box" && n.k !== "stack") return false;
+    return heightIsFree || !!(params.fixed && params.fixed.includes("v"));
+  }
   function render(n, key, parentAxis) {
     renderDepth += 1;
     renderStats.nodes += 1;
@@ -4165,8 +4176,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
     if (n.expandH) {
       if (parentAxis === "v") {
+        // With nothing to fill, a view that fills the height is as tall as
+        // its content (cards of one height in a row, in a scroll).
         s.flexGrow = 1;
-        s.flexBasis = 0;
+        s.flexBasis = heightIsFree ? "auto" : 0;
         s.minHeight = 0;
       } else {
         s.height = "100%";
@@ -4292,10 +4305,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // `Rectangle().frame(height: 1)`): no minimum of the shape's own.
         const sizedBefore = sizedByFrame;
         sizedByFrame = n.k === "box" ? { w: n.width != null, h: n.height != null } : null;
-        const cappedBefore = widthCappedByParent;
+        const cappedBefore = widthCappedByParent, freeBefore = heightIsFree;
+        heightIsFree = childHeightIsFree(n, c);
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
         try { return renderChild(c, childKey, childAxis); }
-        finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; if (isSplit && i === 0) inSidebar--; }
+        finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; heightIsFree = freeBefore; if (isSplit && i === 0) inSidebar--; }
       });
     } finally {
       currentListStyle = previousListStyle;
