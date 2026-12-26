@@ -28,6 +28,18 @@ subtrees even when a patch omits them.
 
 ## GPU hosts
 
+Each drawn root can choose a `ComponentStyle` for control layout and
+appearance. An explicit style takes precedence over `ISO_COMPONENT_STYLE`.
+The default is `.jetpackCompose` on Android and `.swiftUI` elsewhere.
+
+On Android, set `ISO_COMPONENT_STYLE` before launch to match the root.
+The text service reads it once per process for line heights and text
+rasterization. The generated activity also uses it on API 30 and later
+to decide whether to pad the GPU surface for system bars, cutouts and the
+keyboard. The default uses Material metrics and applies that padding.
+`ISO_COMPONENT_STYLE=swiftUI` selects the other text metrics and omits
+the extra padding. Two roots with different styles share those host settings.
+
 [MetalRenderer](../shared/renderers/MetalRenderer.swift) accepts the local
 tree directly. It supports whole surfaces (`.app`) and requests drawn chrome.
 It calls `Runtime.drawTree(root:)`, which shares `layoutTree(root:)` with
@@ -180,3 +192,22 @@ feeling native to their platform (Material on Android, web-idiomatic on the
 web). The self-drawing renderers draw all of that chrome themselves (docs/
 renderer_parity_plan.md) — the only native bridges left are app-authored
 representables and the invisible IME-capture text input.
+
+## iOS control compositing
+
+On iOS, Metal can present an unobstructed capsule and its title in layers
+above the drawing surface. An overlapping alert must bring them back into
+the pass, and a partially scrolled button must respect the viewport clip.
+
+Run the two readback checks from `examples/` on an Apple Silicon Mac
+with an iPhone 17 simulator and iOS 26 or later.
+
+```sh
+bazel test --ios_multi_cpus=sim_arm64 --nocache_test_results \
+    //isomer/headless/storybook_headless_application:capsule_ios_test
+```
+
+Each check compares the full RGBA image to one drawn entirely in the
+Metal pass and checks for leftover layers. The reference values for
+segmented controls and text compositing are in
+[SwiftUIControlCalibration.swift](../shared/isomer_swift_ui/SwiftUIControlCalibration.swift).

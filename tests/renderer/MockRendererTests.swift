@@ -276,6 +276,27 @@ func checkDisabledBarItems(_ mock: MockRenderer) {
            "with nothing disabled the lists are empty (\(ready.leading), \(ready.trailing))")
 }
 
+/// A disabled segmented picker keeps its appearance and has no edit action.
+@MainActor
+func checkDisabledPicker(_ mock: MockRenderer) {
+    Runtime.shared.installRootView {
+        Picker("Flavor", selection: .constant(1)) {
+            Text("Vanilla").tag(0)
+            Text("Chocolate").tag(1)
+        }.pickerStyle(.segmented).disabled(true)
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    Runtime.shared.setNeedsRender()
+    Runtime.shared.renderFrame()
+    guard let tree = mock.lastTree else { return expect(false, "picker tree") }
+    var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: tree))
+    let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    guard let picker = flatNodes(root, where: { $0.view == "picker" }).first else {
+        return expect(false, "picker encoded")
+    }
+    expect(picker.edit == nil && allParams(picker, key: "disabled") == ["1"], "disabled picker")
+}
+
 /// Pickers in and out of a Form's rows, as Visor's New Session has its
 /// agent's: one in a section's row, one above the form, and one in a sheet
 /// presented from a row.
@@ -3427,6 +3448,7 @@ struct Main {
         checkInspectorPlacement(mock)
         checkDismissFromSheetToolbar(mock)
         checkPickerInFormRow(mock)
+        checkDisabledPicker(mock)
         checkValueNavigation(mock)
         checkListRowLinkIsWholeRow(mock)
         checkObservableObject(mock)

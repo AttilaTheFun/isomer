@@ -21,3 +21,14 @@ swift_test(
         "//shared/isomer_swift_ui:beside_own_swift_ui",
     ],
 )
+
+# Run through the examples module's iPhone simulator runner.
+filegroup(
+    name = "capsule_tests",
+    testonly = True,
+    srcs = [
+        "CapsuleTests.swift",
+        "//shared/metal_renderer:offscreen",
+    ],
+    visibility = ["//visibility:public"],
+)

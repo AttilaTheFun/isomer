@@ -13,6 +13,40 @@ final class TreeFontTests: XCTestCase {
                        tinted.flatMap { Array(repeating: $0, count: 4) })
     }
 
+    #if arch(arm64)
+    func testBackdropRequiresByteExactChannels() {
+        XCTAssertTrue(ControlGlyph.exactBackdrop([0, 38.0 / 255, 1]))
+        XCTAssertFalse(ControlGlyph.exactBackdrop([0, 0.5, 1]))
+        XCTAssertFalse(ControlGlyph.exactBackdrop([0.39, 0, 1]))
+        XCTAssertFalse(ControlGlyph.exactBackdrop([0, 1, .nan]))
+        XCTAssertFalse(ControlGlyph.exactBackdrop([0, 0, 2]))
+    }
+
+    func testTransparentTitleLeavesPlateUntouched() {
+        let mask: [UInt8] = [255, 255, 255, 255]
+        for (alpha, opacity) in [(UInt8(0), 1.0), (255, 0.001)] {
+            XCTAssertEqual(ControlGlyph.composite(mask, ink: .zero, alpha: alpha,
+                                                 opacity: opacity, plate: [233, 201, 9]), [0, 0, 0, 0])
+        }
+    }
+
+    func testGlyphCompositeUsesOnlyCoverageAndLeavesHolesClear() {
+        let mask: [UInt8] = [0, 0, 0, 0, 0, 1, 0, 1, 127, 127, 127, 127, 0, 0, 0, 255]
+        let result = ControlGlyph.composite(mask, ink: SIMD3<Double>(17, 113, 219) / 255,
+                                            alpha: 255, opacity: 1, plate: [233, 201, 9])
+        XCTAssertEqual(result, [0, 0, 0, 0, 232, 201, 10, 255, 125, 157, 114, 255, 17, 113, 219, 255])
+    }
+
+    func testGlyphCompositeFadesAfterTinting() {
+        let coverage: [UInt8] = [1, 170, 255, 0, 170]
+        let mask = coverage.flatMap { Array(repeating: $0, count: 4) }
+        let result = ControlGlyph.composite(mask, ink: SIMD3<Double>(235, 40, 161) / 255,
+                                            alpha: 76, opacity: 0.75, plate: [38, 108, 4])
+        XCTAssertEqual(result, [39, 108, 4, 255, 67, 98, 28, 255, 82, 93, 39, 255,
+                                0, 0, 0, 0, 67, 98, 28, 255])
+    }
+    #endif
+
     func testUnroundedAdvances() {
         let host: any HostBridge = GPUTreeServicesHost()
         let words = ["alpha", " ", "beta", " ", "gamma"]
