@@ -22,94 +22,157 @@ public protocol Transferable {
     @TransferRepresentationBuilder<Self> static var transferRepresentation: Representation { get }
 }
 
-extension Transferable {
-    /// None of its own: `Data`, `URL` and `String` are made directly.
-    public static var transferRepresentation: _NoTransferRepresentation<Self> { _NoTransferRepresentation() }
+extension Data: Transferable {
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .data) { data in data }
+    }
 }
 
-extension Data: Transferable {}
-extension URL: Transferable {}
-extension String: Transferable {}
+extension URL: Transferable {
+    public static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .data, shouldAttemptToOpenInPlace: true) { received in received.file }
+    }
+}
+
+extension String: Transferable {
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .plainText) { data in String(decoding: data, as: UTF8.self) }
+    }
+}
+
 /// No item: a share preview without an image or icon (`SharePreview<Never, Never>`).
-extension Never: Transferable {}
+extension Never: Transferable {
+    public static var transferRepresentation: Never { fatalError("Never has no representation") }
+}
 
 // MARK: - Representations
 
 /// One way a `Transferable` type is made from what is transferred.
 public protocol TransferRepresentation<Item>: Sendable {
     associatedtype Item: Transferable
+    /// The representation this one is made of (`Never` for the framework's own).
+    associatedtype Body: TransferRepresentation
 
-    /// How the item is made from a transferred file, in the order tried.
-    /// (Isomer's; Apple's is private.)
-    var _importers: [_TransferImporter] { get }
+    @TransferRepresentationBuilder<Item> var body: Body { get }
 }
 
-extension TransferRepresentation {
-    public var _importers: [_TransferImporter] { [] }
+extension TransferRepresentation where Body == Never {
+    public var body: Never { fatalError("\(Self.self) has no body") }
+}
+
+extension Never: TransferRepresentation {
+    public typealias Item = Never
+    public typealias Body = Never
+
+    /// Its own, which every protocol with a `body` it conforms to takes
+    /// (SwiftUI's `View` and others among them).
+    public var body: Never { fatalError("Never has no body") }
 }
 
 /// Makes an item from a transferred file, or says it can't (nil: not this
 /// file's type).
-public struct _TransferImporter: Sendable {
-    let make: @Sendable (URL) async throws -> Any?
+typealias Importer = @Sendable (URL) async throws -> Any?
 
-    init(_ make: @escaping @Sendable (URL) async throws -> Any?) {
-        self.make = make
-    }
+/// A representation of the framework's own: how it makes the item from a
+/// transferred file, in the order tried.
+protocol ImportingRepresentation {
+    var importers: [Importer] { get }
 }
 
-/// A type with no representation of its own.
-public struct _NoTransferRepresentation<Item: Transferable>: TransferRepresentation {
-    public init() {}
+/// How a representation makes its item: its own way, or its body's.
+private func importers(of representation: some TransferRepresentation) -> [Importer] {
+    if let own = representation as? any ImportingRepresentation { return own.importers }
+    return importers(of: representation.body)
 }
 
 /// Several representations, tried in order: what a
-/// `@TransferRepresentationBuilder` makes.
-public struct _TransferRepresentationList<Item: Transferable>: TransferRepresentation {
-    public let _importers: [_TransferImporter]
+/// `@TransferRepresentationBuilder` makes of more than one.
+public struct TupleTransferRepresentation<Item: Transferable, Value: Sendable>: TransferRepresentation, ImportingRepresentation {
+    let importers: [Importer]
 
-    init(_ importers: [_TransferImporter]) {
-        _importers = importers
-    }
+    public var body: some TransferRepresentation { ImporterList<Item>(importers: importers) }
+}
+
+private struct ImporterList<Item: Transferable>: TransferRepresentation, ImportingRepresentation {
+    typealias Body = Never
+    let importers: [Importer]
 }
 
 /// Composes a type's representations, as `transferRepresentation`'s body.
 @resultBuilder
 public struct TransferRepresentationBuilder<Item: Transferable> {
-    public static func buildExpression<R: TransferRepresentation>(_ representation: R) -> _TransferRepresentationList<Item>
-    where R.Item == Item {
-        _TransferRepresentationList(representation._importers)
+    public static func buildExpression<Content: TransferRepresentation>(_ content: Content) -> Content where Content.Item == Item {
+        content
     }
 
-    public static func buildBlock(_ parts: _TransferRepresentationList<Item>...) -> _TransferRepresentationList<Item> {
-        _TransferRepresentationList(parts.flatMap(\._importers))
+    public static func buildBlock<Content: TransferRepresentation>(_ content: Content) -> Content where Content.Item == Item {
+        content
     }
 
-    public static func buildOptional(_ part: _TransferRepresentationList<Item>?) -> _TransferRepresentationList<Item> {
-        part ?? _TransferRepresentationList([])
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation>(
+        _ content1: C1, _ content2: C2
+    ) -> TupleTransferRepresentation<Item, (C1, C2)> where C1.Item == Item, C2.Item == Item {
+        TupleTransferRepresentation(importers: importers(of: content1) + importers(of: content2))
     }
 
-    public static func buildEither(first: _TransferRepresentationList<Item>) -> _TransferRepresentationList<Item> {
-        first
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3)> where C1.Item == Item, C2.Item == Item, C3.Item == Item {
+        TupleTransferRepresentation(importers: importers(of: content1) + importers(of: content2) + importers(of: content3))
     }
 
-    public static func buildEither(second: _TransferRepresentationList<Item>) -> _TransferRepresentationList<Item> {
-        second
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4)].flatMap { $0 })
     }
 
-    public static func buildLimitedAvailability(_ part: _TransferRepresentationList<Item>) -> _TransferRepresentationList<Item> {
-        part
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4, _ content5: C5
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4), importers(of: content5)].flatMap { $0 })
+    }
+
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4, _ content5: C5, _ content6: C6
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4), importers(of: content5), importers(of: content6)].flatMap { $0 })
+    }
+
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4, _ content5: C5, _ content6: C6, _ content7: C7
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4), importers(of: content5), importers(of: content6), importers(of: content7)].flatMap { $0 })
+    }
+
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation, C8: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4, _ content5: C5, _ content6: C6, _ content7: C7, _ content8: C8
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7, C8)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item, C8.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4), importers(of: content5), importers(of: content6), importers(of: content7), importers(of: content8)].flatMap { $0 })
+    }
+
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation, C8: TransferRepresentation, C9: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4, _ content5: C5, _ content6: C6, _ content7: C7, _ content8: C8, _ content9: C9
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7, C8, C9)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item, C8.Item == Item, C9.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4), importers(of: content5), importers(of: content6), importers(of: content7), importers(of: content8), importers(of: content9)].flatMap { $0 })
+    }
+
+    public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation, C8: TransferRepresentation, C9: TransferRepresentation, C10: TransferRepresentation>(
+        _ content1: C1, _ content2: C2, _ content3: C3, _ content4: C4, _ content5: C5, _ content6: C6, _ content7: C7, _ content8: C8, _ content9: C9, _ content10: C10
+    ) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7, C8, C9, C10)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item, C8.Item == Item, C9.Item == Item, C10.Item == Item {
+        TupleTransferRepresentation(importers: [importers(of: content1), importers(of: content2), importers(of: content3), importers(of: content4), importers(of: content5), importers(of: content6), importers(of: content7), importers(of: content8), importers(of: content9), importers(of: content10)].flatMap { $0 })
     }
 }
 
 /// An item made from another `Transferable` type: from a `URL` (a dropped
 /// file's), `Data`, a `String`, or a type of the app's own.
-public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Transferable>: TransferRepresentation {
-    public let _importers: [_TransferImporter]
+public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Transferable>: TransferRepresentation, ImportingRepresentation {
+    public typealias Body = Never
+    let importers: [Importer]
 
     public init(importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) {
-        _importers = [_TransferImporter { file in
-            guard let proxy = try await _transferredItem(ProxyRepresentation.self, from: file) else { return nil }
+        importers = [{ file in
+            guard let proxy = try await transferredItem(ProxyRepresentation.self, from: file) else { return nil }
             return try await importing(proxy)
         }]
     }
@@ -123,14 +186,15 @@ public struct ReceivedTransferredFile {
 }
 
 /// An item made from a transferred file of a content type.
-public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
-    public let _importers: [_TransferImporter]
+public struct FileRepresentation<Item: Transferable>: TransferRepresentation, ImportingRepresentation {
+    public typealias Body = Never
+    let importers: [Importer]
 
     public init(
         importedContentType: UTType, shouldAttemptToOpenInPlace: Bool = false,
         importing: @escaping @Sendable (ReceivedTransferredFile) async throws -> Item
     ) {
-        _importers = [_TransferImporter { file in
+        importers = [{ file in
             guard _isOfType(file, importedContentType) else { return nil }
             return try await importing(ReceivedTransferredFile(file: file, isOriginalFile: shouldAttemptToOpenInPlace))
         }]
@@ -138,11 +202,12 @@ public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
 }
 
 /// An item made from the bytes of a transferred file of a content type.
-public struct DataRepresentation<Item: Transferable>: TransferRepresentation {
-    public let _importers: [_TransferImporter]
+public struct DataRepresentation<Item: Transferable>: TransferRepresentation, ImportingRepresentation {
+    public typealias Body = Never
+    let importers: [Importer]
 
     public init(importedContentType: UTType, importing: @escaping @Sendable (Data) async throws -> Item) {
-        _importers = [_TransferImporter { file in
+        importers = [{ file in
             guard _isOfType(file, importedContentType) else { return nil }
             return try await importing(try Data(contentsOf: file))
         }]
@@ -160,15 +225,15 @@ private func _isOfType(_ file: URL, _ type: UTType) -> Bool {
 
 /// The item a transferred file makes, by its type's representations in
 /// order; nil when none takes the file. What a drop and a picker hand over
-/// for a type other than `URL`, `Data` and `String`. (Isomer's.)
-public func _transferredItem<T: Transferable>(_ type: T.Type, from file: URL) async throws -> T? {
+/// for a type other than `URL`, `Data` and `String`.
+package func transferredItem<T: Transferable>(_ type: T.Type, from file: URL) async throws -> T? {
     if T.self == URL.self { return file as? T }
     if T.self == Data.self { return try Data(contentsOf: file) as? T }
     if T.self == String.self { return String(decoding: try Data(contentsOf: file), as: UTF8.self) as? T }
     var lastError: (any Error)?
-    for importer in T.transferRepresentation._importers {
+    for importer in importers(of: T.transferRepresentation) {
         do {
-            if let item = try await importer.make(file) as? T { return item }
+            if let item = try await importer(file) as? T { return item }
         } catch {
             lastError = error
         }
