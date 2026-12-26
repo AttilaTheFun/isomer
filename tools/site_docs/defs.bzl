@@ -82,6 +82,8 @@ def _docs_impl(ctx):
         directory = ctx.actions.declare_directory(ctx.label.name + ".graphs/" + name)
         graphs[name] = directory
         ctx.actions.run_shell(
+            # SDK modules use the extractor directly, outside the rules_swift
+            # symbol graph action that supplies these paths for library targets.
             # Relative Swift SDK paths break the compiler's virtual filesystem overlay.
             command = """
                 set -eu

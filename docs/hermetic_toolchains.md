@@ -401,10 +401,10 @@ one the new SDK builds again. A clean build, as CI's are, never sees it.
 rules_swift#2016 is where a cache keyed by the SDK is being discussed.
 
 `swift.wasm_sdk` takes `url` through rules_swift#1860 (a patch of the
-registry's rules_swift 4.4.0.isomer.5) and `swift.android_sdk` through
+registry's rules_swift 4.4.0.isomer.6) and `swift.android_sdk` through
 rules_swift#2012 (in rules_swift 4.3.0; generic: any Swift SDK artifact bundle
 at any URL), and `implicit_deps` through the registry's patch below; isomer
-asks for 4.4.0.isomer.5, and MVS gives it every consumer.
+asks for 4.4.0.isomer.6, and MVS gives it every consumer.
 
 ## Isomer's frameworks without a dependency (0.71, the web 0.72)
 
@@ -579,7 +579,7 @@ rewrites each host to the mirror's.
   isomer_android_maven, isomer_apple and isomer_frameworks at each release
   (isomer depends on isomer_frameworks from 0.69, so a mirror needs it too),
   and two patched modules:
-  - **rules_swift 4.4.0.isomer.5:** rules_swift 4.4.0 and six patches,
+  - **rules_swift 4.4.0.isomer.6:** rules_swift 4.4.0 and seven patches,
     tracked upstream:
     - bazelbuild/rules_swift#1860, a wasm32-unknown-wasip1-threads SDK, and
       #1990, beside a single-threaded one. Both open, awaiting review.
@@ -589,11 +589,12 @@ rewrites each host to the mirror's.
       feature (Isomer's frameworks without a dependency, above), 0.71.
       Proposed upstream (#2081).
     - Cross-import overlays for Android and wasm (0.73).
+    - Symbol graph extraction uses the Swift SDK resource directory.
     - The worker's spawn on PATH, which rules_applejuice's worker needs
       (0.72).
 
     (#2000, Android below API 28, and #2032, empty generated proto
-    sources, were patched in until 4.4.0 released them.) Once all six are
+    sources, were patched in until 4.4.0 released them.) Once all seven are
     in a rules_swift release, Isomer moves to it and this module goes.
   - **hermetic_android_toolchains 0.5.0.isomer.3:** 0.5.0 and three patches,
     tracked upstream:
@@ -609,12 +610,12 @@ rewrites each host to the mirror's.
   root module's MODULE.bazel:
 
   ```starlark
-  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
+  bazel_dep(name = "rules_swift", version = "4.4.0.isomer.6")
   archive_override(
       module_name = "rules_swift",
-      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.5/rules_swift-4.4.0.isomer.5.tar.gz"],
-      integrity = "sha256-FsDAvTsn3AT0//Ns9yF/1z1/9nOm+Ok91t7l/IyBIjI=",
-      strip_prefix = "rules_swift-4.4.0.isomer.5",
+      urls = ["https://github.com/AttilaTheFun/bazel_registry/releases/download/rules_swift-4.4.0.isomer.6/rules_swift-4.4.0.isomer.6.tar.gz"],
+      integrity = "sha256-cvDtXp/Y8rmkQtuW9ZrTCtwGwHWQyJLZk30H2IcxeWo=",
+      strip_prefix = "rules_swift-4.4.0.isomer.6",
   )
 
   bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
@@ -630,7 +631,7 @@ rewrites each host to the mirror's.
     Its bytes are the same wherever it is made, so its integrity can be
     checked independently of the release: in a checkout of the registry,
     `swift run --package-path tools/patched_archives patched-archives
-    build rules_swift@4.4.0.isomer.5` prints it.
+    build rules_swift@4.4.0.isomer.6` prints it.
   - A build that keeps its own fork of each module can unpack an archive
     onto upstream's tag as one commit and take it by `git_override`. That
     commit's diff is the entry's patches.

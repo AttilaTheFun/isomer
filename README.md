@@ -930,7 +930,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.4.0.isomer.5, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.6, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
@@ -1391,7 +1391,7 @@ easy to miss:
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
   release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 at 0.68, 4.4.0.isomer.2 at
-  0.71, 4.4.0.isomer.4 in 0.72, 4.4.0.isomer.5 since 0.73). The
+  0.71, 4.4.0.isomer.4 in 0.72, 4.4.0.isomer.5 at 0.73, 4.4.0.isomer.6 for the site documentation). The
   same goes for an override of one of rules_swift's own dependencies: an
   override below what the build asks for (bazel_features 1.54.0 for
   rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in
