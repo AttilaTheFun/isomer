@@ -689,3 +689,15 @@ own changes, and this page gathers them.
   space. Give the cell a `.frame` to keep a size.
 - **On Android, a view with `.fixedSize()`** no longer takes a share of the
   space left in a stack.
+
+## From 0.80 to 0.81
+
+- **A web app built with `-c opt` is optimized by Binaryen's `wasm-opt`**, which
+  takes a third off its `app.wasm` (README, "Web release size"). The build
+  downloads Binaryen for its machine once (111 MB).
+- **On the web, a `Link` is an `<a href>`** and a text with
+  `.accessibilityAddTraits(.isHeader)` a heading element, so a browser test
+  that found a `Link` as a button finds a link. A `Link` asks the
+  environment's `openURL` first, as in SwiftUI.
+- **`Text("a").foregroundColor(.red) + Text("b")` colours only the first
+  text**, as in SwiftUI, where both were red.
