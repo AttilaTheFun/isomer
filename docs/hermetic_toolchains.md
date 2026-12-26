@@ -221,18 +221,24 @@ everything at 23, and these guard the SDKs from then on:
   own checks cover it),
   builds the APKs, and runs the same checks as a WASI command under WasmKit;
   `sdk_smoke run-android` runs an APK on an emulator and reads the checks
-  from its log. isomer's CI (`run: sdk-smoke` and `run: release`,
-  build.yml) builds each cell, plain and -i18n at API 23 and 28, first at
-  the previous release and then upgraded in the same output base to the
-  commit, with the SDKs isomer registers, and runs the x86_64 APK on
-  GitHub's KVM emulator at the cell's API. The build's job (in a
-  container) hands the emulator's job (on the runner itself, for its KVM)
-  the APK and its cell.bzl as one artifact, the workspace's `.ci/sdk-smoke/`
-  named relative to the workspace: in a container job `${{ runner.temp }}`
-  is the runner's directory, not the container's, and of two files named
-  under it only one was found. The emulator's job builds sdk_smoke there,
-  whose FoundationNetworking links libcurl, so it installs libcurl's
-  development package first (the runner's image hasn't it).
+  from its log; `sdk_smoke run-old-android` runs the arm64 APK's checks by
+  Android 6's or 9's own runtime, C library and loader, with no emulator:
+  Google's arm64 emulator image for that API, unpacked into a directory and
+  entered with chroot, in any arm64 Linux container (as root; it wants curl,
+  unzip and e2fsprogs' debugfs). It catches what an old Android refuses in a
+  library (relocations its loader doesn't know, functions its C library
+  hasn't) and runs the bridge's own Kotlin and JNI, from a `main`
+  (SmokeMain.kt); it doesn't install the APK or launch its activity.
+  Each run also loads three libraries that Android has to refuse, or load
+  (relocations and a C function from Android 9, a library cut short), so
+  the check can't quietly stop failing.
+  isomer's CI (`run: sdk-smoke`, build.yml's release job) builds each
+  cell, plain and -i18n at API 23 and 28, first at the previous release and
+  then upgraded in the same output base to the commit, with the SDKs isomer
+  registers, and runs its arm64 APK twice: `run-android` on Android 13
+  (Waydroid), installed and launched, and `run-old-android` at the cell's
+  own API. The x86_64 APK is for isomer_hermetic_toolchains' release check
+  (below), which runs it on GitHub's emulator.
 - **A release of the SDKs** goes as isomer's do (AttilaTheFun/reviews'
   docs/RELEASE_PROCESS.md): isomer_hermetic_toolchains' isomer_sdk.yml,
   dispatched by hand with `run: release` on the release branch
