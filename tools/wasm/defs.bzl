@@ -9,12 +9,50 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_swift//swift:providers.bzl", "SwiftInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
+# What a Swift module may hold. Named, not --all-features: with GC among them
+# Binaryen writes the types in GC's encoding, which older browsers refuse.
+_WASM_OPT_FLAGS = [
+    "-Oz",
+    "--enable-bulk-memory",
+    "--enable-bulk-memory-opt",
+    "--enable-exception-handling",
+    "--enable-extended-const",
+    "--enable-multivalue",
+    "--enable-mutable-globals",
+    "--enable-nontrapping-float-to-int",
+    "--enable-reference-types",
+    "--enable-sign-ext",
+    "--enable-simd",
+    "--enable-tail-call",
+    "--enable-threads",
+    "--strip-debug",
+    "--strip-producers",
+]
+
+def _optimized(ctx, wasm):
+    """The app's module through Binaryen's wasm-opt: a third smaller."""
+    tools = [f for f in ctx.files.wasm_opt if f.basename == "wasm-opt"]
+    if not tools:
+        return wasm
+    out = ctx.actions.declare_file(ctx.label.name + "_optimized.wasm")
+    ctx.actions.run(
+        executable = tools[0],
+        tools = ctx.files.wasm_opt,
+        inputs = [wasm],
+        outputs = [out],
+        arguments = [ctx.actions.args().add(wasm).add_all(_WASM_OPT_FLAGS).add("-o", out)],
+        mnemonic = "OptimizeWasm",
+        progress_message = "Optimizing %s's app.wasm" % ctx.label,
+    )
+    return out
+
 def _static_site_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
+    wasm = _optimized(ctx, ctx.file.wasm)
 
     commands = ["mkdir -p {out}/runtime {out}/assets".format(out = out.path)]
     commands.append("cp {src} {out}/index.html".format(src = ctx.file.index.path, out = out.path))
-    commands.append("cp {src} {out}/app.wasm".format(src = ctx.file.wasm.path, out = out.path))
+    commands.append("cp {src} {out}/app.wasm".format(src = wasm.path, out = out.path))
     for page in ctx.files.extra_pages:
         commands.append("cp {src} {out}/{name}".format(
             src = page.path,
@@ -121,7 +159,7 @@ perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.ht
 
     ctx.actions.run_shell(
         tools = [ctx.executable._site_preload] + prerenderer,
-        inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
+        inputs = [ctx.file.index, wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
         outputs = [out],
         command = " && ".join(commands),
         mnemonic = "AssembleStaticSite",
@@ -134,6 +172,8 @@ static_site = rule(
     attrs = {
         "index": attr.label(allow_single_file = [".html"], mandatory = True),
         "wasm": attr.label(allow_single_file = [".wasm"], mandatory = True),
+        # Binaryen's wasm-opt, for a module to ship; none leaves it as linked.
+        "wasm_opt": attr.label(cfg = "exec"),
         # Extra root-level pages and scripts (a page's workers / ES modules).
         # Pages and scripts at the site's root, and reactors the page runs
         # beside its own (the Isomer app's gallery.wasm).
@@ -454,6 +494,9 @@ def isomer_web_app(
     The app is started for it, in a phone's window and a desktop's, light and
     dark, with no network and nothing stored.
 
+    Built with `-c opt`, the app's module goes through Binaryen's wasm-opt,
+    which takes a third off it (README, "Web release size").
+
     Declares:
       <name>       `bazel run` dev server opening `index` with `query`
       <name>_site  the static site directory (for Electron wrappers etc.)
@@ -517,6 +560,10 @@ def isomer_web_app(
         runtime_js = _ISO_RUNTIME_JS,
         visibility = site_visibility,
         wasm = ":app_bridge.wasm",
+        wasm_opt = select({
+            Label("//tools/wasm:opt"): Label("//tools/wasm_mixed:wasm_opt"),
+            "//conditions:default": None,
+        }),
     )
 
     # Every module the site's pages import is in it (a missing one leaves
