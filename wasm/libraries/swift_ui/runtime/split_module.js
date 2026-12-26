@@ -71,8 +71,8 @@ function bytesNow(url) {
   return Uint8Array.from(request.responseText, (character) => character.charCodeAt(0));
 }
 
-const compileFrom = async (url, signal) => {
-  const response = await fetch(url, { signal });
+const compileFrom = async (url, signal, cache) => {
+  const response = await fetch(url, { signal, cache });
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return (response.headers.get("content-type") ?? "").startsWith("application/wasm")
     ? WebAssembly.compileStreaming(response) : WebAssembly.compile(await response.arrayBuffer());
@@ -80,14 +80,18 @@ const compileFrom = async (url, signal) => {
 
 /**
  * What `load` needs for a module in parts, as its `parts` option; null for a
- * whole module. `url` is where the first part came from. `compile(url)` and
- * `now(url)` are the page's own requests, which a build tool's differ from.
+ * whole module. `url` is where the first part came from. `compile(url, signal,
+ * cache)` and `now(url)` are the page's own requests, which a build tool's
+ * differ from.
  */
 export function moduleParts(module, url, { compile = compileFrom, now = bytesNow } = {}) {
   const section = partsSection(module);
   if (!section?.parts) return null;
   if (!url) throw new Error("This wasm module comes in parts, which are beside it: load it by its address, not its bytes alone");
   let first = null;
+  // The part that was refused may be what the browser kept for this address:
+  // it asks the site whether that is still so.
+  const isCautious = hasReloaded();
   const parts = section.parts.map(({ name, file }) => {
     let here;
     const joining = new Promise((done) => { here = done; });
@@ -140,12 +144,13 @@ export function moduleParts(module, url, { compile = compileFrom, now = bytesNow
     try {
       if (!part.compiled) {
         console.info(`[isomer] ${part.url} was needed before it was here: the page waits for it`);
-        // What is still on its way: the browser would have this request wait
-        // for that one, which can't end while the page waits. A later try
-        // starts afresh.
-        part.stop?.abort();
-        part.preparing = null;
-        checked(part, new WebAssembly.Module(now(part.url)));
+        // Where it is on its way already, the browser gives this request the
+        // same bytes as they come; that one is of no more use after it. A
+        // later try starts afresh.
+        try { checked(part, new WebAssembly.Module(now(part.url))); } finally {
+          part.stop?.abort();
+          part.preparing = null;
+        }
       }
       join(part);
     } catch (error) {
@@ -177,7 +182,7 @@ export function moduleParts(module, url, { compile = compileFrom, now = bytesNow
     const stop = part.stop = new AbortController();
     const preparing = part.preparing = (async () => {
       try {
-        const compiled = await compile(part.url, stop.signal);
+        const compiled = await compile(part.url, stop.signal, isCautious ? "no-cache" : "default");
         if (!part.joined) checked(part, compiled);
       } catch (error) {
         if (part.preparing === preparing) part.preparing = null;
@@ -215,7 +220,7 @@ export function moduleParts(module, url, { compile = compileFrom, now = bytesNow
     get isBroken() { return isBroken; },
     /** Whether the page was loaded again for its parts: have them all before
      *  the app starts. */
-    isCautious: hasReloaded(),
+    isCautious,
   };
 }
 

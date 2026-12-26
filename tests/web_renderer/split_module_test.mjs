@@ -46,7 +46,7 @@ const part = (build, fills = true) => wasm(
 const start = (options) => {
   const asked = [];
   const parts = moduleParts(first, "https://site.example/app/app.wasm?v=12", {
-    compile: async (url, signal) => { asked.push(`behind ${url}`); return options.compile(signal); },
+    compile: async (url, signal, cache) => { asked.push(`behind ${url}`); return options.compile(signal, cache); },
     now: (url) => { asked.push(`now ${url}`); return options.now(); },
   });
   const instance = new WebAssembly.Instance(first, parts.imports);
@@ -183,9 +183,11 @@ const compiling = (modules, body) => {
   check("each try had a signal of its own", [new Set(signals).size === signals.length, signals.map((signal) => signal.aborted)],
     [true, signals.map((_, index) => index === 0)]);
   // The page as it is loaded again: every part before the app starts.
-  const again = start({ compile: () => part("b1") });
+  let cached;
+  const again = start({ compile: (_, cache) => { cached = cache; return part("b1"); } });
   check("then it is cautious", again.parts.isCautious, true);
   await joinParts(again.parts);
+  check("and asks the site about what the browser kept", cached, "no-cache");
   check("and has them all", [again.parts.isWhole, again.call(4), it.reloads], [true, 8, 1]);
   check("until the next page", start({ compile: () => part("b1") }).parts.isCautious, false);
 }

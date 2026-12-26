@@ -19,6 +19,7 @@ import Testing
         #expect(restamped(page, from: "123", to: "77")
             == #"<link href="./app.wasm?v=77"><script src="./main.js?v=77"></script><a href="/x?v=1234">"#)
         #expect(stamp(in: "no address") == nil)
-        #expect(stamp("123", split: "00").allSatisfy(\.isNumber)) // as prerender.mjs reads one
+        let new = stamp("123", split: "00")
+        #expect(Array(new.utf8).filter { !(48...57).contains($0) } == []) // digits, as prerender.mjs reads one
     }
 }
