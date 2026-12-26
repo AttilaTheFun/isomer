@@ -19,6 +19,24 @@ public import IsomerSwiftUI
 private typealias CFSize = CoreFoundation.CGSize
 private typealias CFRect = CoreFoundation.CGRect
 
+// A control title carries two alphas. The text ink is applied while
+// rasterizing the monochrome glyph, then the layer fades as a unit.
+// Round fractional coverage up so an antialiased edge survives tinting.
+enum ControlGlyph {
+    static func mask(_ rgba: [UInt8], alpha: UInt8) -> [UInt8] {
+        guard alpha != 255 else { return rgba }
+        var result = rgba
+        for i in stride(from: 3, to: result.count, by: 4) {
+            let coverage = UInt8((Int(result[i]) * Int(alpha) + 254) / 255)
+            result[i - 3] = coverage
+            result[i - 2] = coverage
+            result[i - 1] = coverage
+            result[i] = coverage
+        }
+        return result
+    }
+}
+
 // MARK: - Host services (measurement and rasterization)
 
 final class GPUTreeServicesHost: HostBridge {
@@ -29,6 +47,9 @@ final class GPUTreeServicesHost: HostBridge {
         var design: String?
     }
     private var heights: [Face: Double] = [:]
+    #if os(iOS)
+    fileprivate var systemFills = [String: SIMD3<Double>]()
+    #endif
 
     var displayScale: () -> Double = { 1 }
 
@@ -80,7 +101,13 @@ final class GPUTreeServicesHost: HostBridge {
         // Use the height the text occupies in its texture. Estimating a
         // line count and applying a second line spacing adds empty space
         // above and below long listings. Only an empty text needs a minimum.
-        return CGSize(width: ceil(rect.width), height: text.isEmpty ? fontSize * 1.3 : ceil(rect.height))
+        #if os(iOS)
+        let scale = max(1, displayScale())
+        #else
+        let scale = 1.0
+        #endif
+        return CGSize(width: ceil(rect.width * scale) / scale,
+                      height: text.isEmpty ? fontSize * 1.3 : ceil(rect.height * scale) / scale)
     }
 
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
@@ -213,6 +240,72 @@ final class GPUTreeServicesHost: HostBridge {
         }
 
         switch kind {
+        #if os(iOS) || os(macOS)
+        case "capsules":
+            guard let width = json["w"] as? Int, let height = json["h"] as? Int,
+                  width > 0, height > 0, width <= 2304, height <= 512,
+                  let paths = json["layers"] as? [[String: Any]],
+                  let alpha = json["alpha"] as? Double else { return [] }
+            let size = CFSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+            var pixels = raster(size: size) {
+                #if os(macOS)
+                guard let context = NSGraphicsContext.current?.cgContext else { return }
+                #else
+                guard let context = UIGraphicsGetCurrentContext() else { return }
+                #endif
+                // Clip the selected segment to the same rounded plate as the background.
+                let clipped = paths.first?["clip"] as? String == "group"
+                if clipped { context.saveGState() }
+                defer { if clipped { context.restoreGState() } }
+                for path in paths {
+                    guard let box = path["box"] as? [Double], box.count == 4,
+                          let c = path["fill"] as? [Double], c.count == 4 else { continue }
+                    let rect = CFRect(x: box[0] / scale, y: box[1] / scale,
+                                      width: box[2] / scale, height: box[3] / scale)
+                    let ink = color(c[0], c[1], c[2], c[3]).cgColor
+                    let radius = min(rect.width, rect.height) / 2
+                    if clipped {
+                        context.addPath(CGPath(roundedRect: rect, cornerWidth: radius,
+                                               cornerHeight: radius, transform: nil))
+                        if path["clip"] != nil {
+                            context.clip()
+                            context.setFillColor(ink)
+                            context.fill(rect)
+                        } else {
+                            context.setFillColor(ink)
+                            context.fillPath()
+                        }
+                        continue
+                    }
+                    let layer = CALayer()
+                    layer.frame = rect
+                    layer.contentsScale = scale
+                    layer.backgroundColor = ink
+                    layer.cornerRadius = radius
+                    layer.cornerCurve = .continuous
+                    context.saveGState()
+                    context.translateBy(x: layer.frame.minX, y: layer.frame.minY)
+                    layer.render(in: context)
+                    context.restoreGState()
+                }
+            }
+            if alpha < 1 {
+                for i in 8..<pixels.count { pixels[i] = UInt8((Double(pixels[i]) * max(0, alpha)).rounded()) }
+            }
+            return pixels
+        #endif
+        #if os(iOS)
+        case "symbol":
+            guard let name = json["name"] as? String,
+                  let width = json["w"] as? Double, let height = json["h"] as? Double,
+                  let points = json["size"] as? Double,
+                  let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: points))
+            else { return [] }
+            let size = CFSize(width: width, height: height)
+            return raster(size: size) {
+                image.withTintColor(.white, renderingMode: .alwaysOriginal).draw(in: CFRect(origin: .zero, size: size))
+            }
+        #endif
         case "image":
             guard let source = json["source"] as? String, let image = images[source] else { return [] }
             #if os(macOS)
@@ -227,9 +320,30 @@ final class GPUTreeServicesHost: HostBridge {
             let weight = json["weight"] as? Int ?? 400
             let wrap = json["wrap"] as? Double ?? 0
             let textColor = color(json["r"], json["g"], json["b"], json["a"])
+            // SwiftUI applies translucent text color to a glyph's coverage
+            // before premultiplication. Drawing directly with a translucent
+            // UIColor rounds the premultiplied channels a second time.
+            #if os(iOS) && arch(arm64)
+            let alpha = (json["a"] as? Double) ?? 1
+            let mask = alpha > 0 && alpha < 1 && json["colors"] == nil
+            #else
+            let mask = false
+            #endif
+            var face = font(size: size, weight: weight, family: json["family"] as? String, design: json["design"] as? String)
+            #if os(iOS)
+            if json["label"] as? String == "segment" {
+                // The system's segmented titles use a higher optical grade
+                // at the same size, weight and advances. The GRAD axis is
+                // ignored when unavailable on a replacement font.
+                let grade = weight >= 500 ? 448 : 466
+                let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
+                let descriptor = face.fontDescriptor.addingAttributes([variation: [0x47524144: grade]])
+                face = UIFont(descriptor: descriptor, size: face.pointSize)
+            }
+            #endif
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: font(size: size, weight: weight, family: json["family"] as? String, design: json["design"] as? String),
-                .foregroundColor: textColor,
+                .font: face,
+                .foregroundColor: mask ? HostColor.white : textColor,
             ]
             let bounds = CFSize(
                 width: wrap > 0 ? wrap + 1 : Double.greatestFiniteMagnitude,
@@ -237,8 +351,21 @@ final class GPUTreeServicesHost: HostBridge {
             let rect = (text as NSString).boundingRect(
                 with: bounds, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
             let sizePts = CFSize(width: ceil(rect.width) + 1, height: ceil(rect.height))
-            return raster(size: sizePts) {
-                let frame = CFRect(origin: .zero, size: sizePts)
+            var result = raster(size: sizePts) {
+                var frame = CFRect(origin: .zero, size: sizePts)
+                #if os(iOS)
+                // UIKit places the baseline at the next integral pixel.
+                // SwiftUI rounds the ascent to the nearest display pixel.
+                if let face = attributes[.font] as? HostFont {
+                    let ascent = face.ascender * scale
+                    frame.origin.y = (ascent.rounded() - ceil(ascent)) / scale
+                }
+                // A centered control title has a pixel-aligned box but
+                // retains its fractional left bearing inside that box.
+                if json["label"] != nil {
+                    frame.origin.x = (ceil(rect.width * scale) / scale - rect.width) / 2
+                }
+                #endif
                 guard let runs = json["colors"] as? [[Any]], !runs.isEmpty else {
                     (text as NSString).draw(with: frame, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
                     return
@@ -254,6 +381,21 @@ final class GPUTreeServicesHost: HostBridge {
                 styled.endEditing()
                 styled.draw(with: frame, options: [.usesLineFragmentOrigin], context: nil)
             }
+            #if os(iOS) && arch(arm64)
+            if mask {
+                let channels = ["r", "g", "b"].map { channel in
+                    Double(Float16(min(1, max(0, (json[channel] as? Double) ?? 0))))
+                }
+                for pixel in stride(from: 8, to: result.count, by: 4) {
+                    let coverage = ceil(Double(result[pixel + 3]) * alpha)
+                    result[pixel + 3] = UInt8(coverage)
+                    for i in 0..<3 {
+                        result[pixel + i] = UInt8((channels[i] * coverage).rounded())
+                    }
+                }
+            }
+            #endif
+            return result
         case "gradient", "shadow":
             let paint = TreePaintRaster(spec: json)
             return raster(size: paint.size) {
@@ -327,3 +469,46 @@ final class GPUTreeServicesHost: HostBridge {
 
     func log(_ message: String) { NSLog("%@", message) }
 }
+
+#if os(iOS)
+extension GPUTreeServicesHost: IsomerSwiftUI.SymbolMeasuring {
+    func symbolSize(_ name: String, fontSize: Double) -> CGSize? {
+        let config = UIImage.SymbolConfiguration(pointSize: fontSize)
+        guard let image = UIImage(systemName: name, withConfiguration: config) else { return nil }
+        return CGSize(width: Double(image.size.width), height: Double(image.size.height))
+    }
+}
+#endif
+
+#if os(iOS)
+extension GPUTreeServicesHost: SystemFillResolving {
+    func systemFill(_ name: String, dark: Bool) -> SIMD3<Double>? {
+        let key = (dark ? "dark/" : "light/") + name
+        if let value = systemFills[key] { return value }
+        let color: UIColor
+        switch name {
+        case "red": color = .systemRed
+        case "orange": color = .systemOrange
+        case "yellow": color = .systemYellow
+        case "green": color = .systemGreen
+        case "mint": color = .systemMint
+        case "teal": color = .systemTeal
+        case "cyan": color = .systemCyan
+        case "blue", "accentColor": color = .systemBlue
+        case "indigo": color = .systemIndigo
+        case "purple": color = .systemPurple
+        case "pink": color = .systemPink
+        case "brown": color = .systemBrown
+        default: return nil
+        }
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let rgb = color.resolvedColor(with: traits).cgColor.converted(
+                to: space, intent: .defaultIntent, options: nil)?.components,
+              rgb.count >= 3 else { return nil }
+        let result = SIMD3(Double(rgb[0]), Double(rgb[1]), Double(rgb[2]))
+        systemFills[key] = result
+        return result
+    }
+}
+#endif

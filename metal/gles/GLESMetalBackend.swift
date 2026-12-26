@@ -1052,10 +1052,29 @@ final class _WindowReadFramebuffer: @unchecked Sendable {
         // A texture's first row is Metal's top; the window's first is its
         // bottom.
         let same = window.width == width && window.height == height
-        glBlitFramebuffer(
-            0, 0, GLint(width), GLint(height),
-            0, GLint(window.height), GLint(window.width), 0,
-            GL_COLOR_BUFFER_BIT, GLenum(same ? GL_NEAREST : GL_LINEAR))
+        #if os(Android)
+        // On Adreno 615 a single reversed 1:1 blit of an odd-height
+        // drawable (e.g. 2011 rows) samples a neighbouring row through
+        // the middle of the frame. Give the driver shorter integer spans.
+        // Never split a scaled copy, which needs filtering across the joins.
+        let banded = same && height > 512 && !height.isMultiple(of: 2)
+        #else
+        let banded = false
+        #endif
+        if banded {
+            for y in stride(from: 0, to: height, by: 512) {
+                let end = min(y + 512, height)
+                glBlitFramebuffer(
+                    0, GLint(y), GLint(width), GLint(end),
+                    0, GLint(height - y), GLint(width), GLint(height - end),
+                    GL_COLOR_BUFFER_BIT, GLenum(GL_NEAREST))
+            }
+        } else {
+            glBlitFramebuffer(
+                0, 0, GLint(width), GLint(height),
+                0, GLint(window.height), GLint(window.width), 0,
+                GL_COLOR_BUFFER_BIT, GLenum(same ? GL_NEAREST : GL_LINEAR))
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         glViewport(0, 0, GLsizei(window.width), GLsizei(window.height))
     }

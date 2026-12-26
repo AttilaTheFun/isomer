@@ -10,6 +10,7 @@ package {PACKAGE}
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import dev.isomer.runtime.ComposeTreeState
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         IsomerRuntime.setColorScheme(newConfig)
+        surfaceHost?.let { updateSurface(it) }
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
@@ -30,6 +32,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private var surface: IsomerView? = null
+    private var surfaceHost: android.widget.FrameLayout? = null
+
+    // Use the same window policy and Material surface as the component
+    // renderer. Keep the Swift surface and input coordinates inside the
+    // system bars until the drawn host supports edge-to-edge insets.
+    private fun updateSurface(host: android.widget.FrameLayout) {
+        enableEdgeToEdge()
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        host.setBackgroundColor(dev.isomer.runtime.isoColorScheme(dark).surface.toArgb())
+        host.requestApplyInsets()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +83,24 @@ class MainActivity : ComponentActivity() {
                 dev.isomer.runtime.TapProbe.install(this)
             }
             else -> {
-                surface = IsomerView(this).also { setContentView(it) }
+                val view = IsomerView(this)
+                surface = view
+                if (android.os.Build.VERSION.SDK_INT >= 30 &&
+                    android.system.Os.getenv("ISO_COMPONENT_STYLE") != "swiftUI") {
+                    val host = android.widget.FrameLayout(this)
+                    surfaceHost = host
+                    updateSurface(host)
+                    host.setOnApplyWindowInsetsListener { target, insets ->
+                        val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or
+                            android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime())
+                        target.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                        insets
+                    }
+                    host.addView(view)
+                    setContentView(host)
+                } else {
+                    setContentView(view)
+                }
             }
         }
         IsomerRuntime.openURL(intent?.data)

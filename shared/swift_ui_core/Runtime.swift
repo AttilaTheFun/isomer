@@ -1198,14 +1198,16 @@ package final class Runtime {
         renderFrame()
     }
 
-    /// After `Renderer.bind` switched between semantic navigation and drawn
-    /// chrome: the retained tree and the reusable subtrees, built for the
+    /// After `Renderer.bind` switched component styles, navigation or
+    /// list representations: the retained tree and the reusable subtrees, built for the
     /// renderer before, are dropped, so the next frame builds every view for
     /// this one (its handler ids then hold from its first frame on).
     @MainActor
     func forgetTreeIfRendererChanged() {
         guard Renderer.navigationChanged else { return }
         Renderer.navigationChanged = false
+        layoutInputsChanged()
+        measureCache.removeAll(keepingCapacity: true)
         resetBuildCache()
         retainedTree = nil
     }

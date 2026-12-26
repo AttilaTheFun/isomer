@@ -97,6 +97,38 @@ final class MetalBackendTests: XCTestCase {
         XCTAssertEqual(pixel(30, 16), [255, 255, 255, 255])  // right = white
     }
 
+    func testCoverageMaskScalesPremultipliedInkOnce() throws {
+        guard let metal = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("no Metal device")
+        }
+        let device = try XCTUnwrap(MetalDrawingPipelines(device: metal))
+        // Only the alpha channel supplies coverage. The mask's RGB values
+        // differ from the ink so an ordinary textured draw fails this check.
+        let mask = try XCTUnwrap(device.makeRGBA8Texture(width: 1, height: 1, rgba: [32, 64, 96, 128]))
+        let red = MTLClearColor(red: 1, green: 0, blue: 0, alpha: 1)
+        let pixels = device.renderOffscreen(width: 32, height: 32, clear: red) { pass in
+            pass.setTransform([
+                2.0 / 32, 0, 0, 0,
+                0, -2.0 / 32, 0, 0,
+                0, 0, 0, 0,
+                -1, 1, 0, 1,
+            ])
+            pass.drawCoverage(vertices: [
+                0, 0, 0, 0, 16, 0, 1, 0, 0, 16, 0, 1,
+                16, 0, 1, 0, 16, 16, 1, 1, 0, 16, 0, 1,
+            ], mask: mask, ink: SIMD4(0, 0.25, 0.5, 0.5))
+        }
+
+        guard pixels.count == 32 * 32 * 4 else { return XCTFail("Incomplete Metal readback") }
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+            let base = (y * 32 + x) * 4
+            return Array(pixels[base..<(base + 4)])
+        }
+        // 128/255 coverage times half-opacity ink leaves 191/255 of the red.
+        XCTAssertEqual(pixel(4, 4), [191, 32, 64, 255])
+        XCTAssertEqual(pixel(24, 24), [255, 0, 0, 255])
+    }
+
     func testRoundedCardClipBounds() {
         let card = CGRect(x: 10, y: 20, width: 80, height: 40)
         let scale = DrawingTransform(1.5, 0, 0, 1.5, -25, -20)
