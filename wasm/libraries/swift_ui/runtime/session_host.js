@@ -30,7 +30,7 @@ import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost } from "./raster.js";
 import { readClientMessage, serverMessage } from "./session_messages.js";
-import { joinParts, moduleParts } from "./split_module.js";
+import { joinParts, moduleParts, silence } from "./split_module.js";
 
 const SCENE_PHASES = ["active", "inactive", "background"];
 
@@ -199,6 +199,7 @@ export function createSessionHost({
       parts,
     });
     if (parts) await joinParts(parts);
+    parts?.broken.then(() => silence(bridge));
     timing.loaded = performance.now();
     // As RemoteSession.begin: the head's scale and appearance, then the
     // guest started at the head's size under the head's renderer. Its first

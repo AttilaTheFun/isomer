@@ -15,7 +15,7 @@ import { createDOMTreeRenderer, guestLink, onThisSite } from "./dom_renderer.js"
 import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
-import { joinParts, moduleParts } from "./split_module.js";
+import { joinParts, moduleParts, silence } from "./split_module.js";
 import { pageDark, setPageScheme } from "./render_style.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
@@ -865,7 +865,8 @@ export async function boot({
   });
   // A module in parts (split_module.js): what its first screen runs is here.
   // The rest comes behind it, unless this isn't that screen (another
-  // renderer, an address that opens the app elsewhere).
+  // renderer, an address that opens the app elsewhere) or the page was loaded
+  // again for want of a part.
   parts = moduleParts(module, bundle ? bundle.url : wasmURL);
   parts?.begin();
   // `URLSession` over the page's fetch and WebSocket (network.js), and
@@ -883,7 +884,8 @@ export async function boot({
     threads: { source: bundle ? (bundle.wasm ?? bundle) : wasmURL, ...threads },
     parts,
   });
-  if (parts && !(dom && prebuilt.length && document.documentElement.dataset.isoLive === undefined)) await joinParts(parts);
+  parts?.broken.then(() => silence(bridge));
+  if (parts && !(!parts.isCautious && dom && prebuilt.length && document.documentElement.dataset.isoLive === undefined)) await joinParts(parts);
   if (gpuHost) {
     gpuHost.connect(bridge); // Isomer's Metal executor (WebGPU)
   }

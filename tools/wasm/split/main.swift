@@ -19,6 +19,9 @@
 // The page may have to compile a part while it waits, which Chrome allows up
 // to 8 MB: so the rest is cut into parts of less.
 //
+// Two splits of one module are two builds (Site.swift): each part says which
+// it is of, and the site's addresses get a new stamp.
+//
 // A module that is small besides its first screen, or that imports its memory
 // (a threaded one, whose workers each start it), stays whole.
 import Foundation
@@ -140,14 +143,6 @@ func adding(_ section: String, _ payload: String, to bytes: [UInt8]) -> [UInt8] 
     return bytes + [0] + leb(body.count) + body
 }
 
-/// The module's own hash (FNV-1a, 64 bits): which build a part is of.
-func hash(_ bytes: [UInt8]) -> String {
-    var value: UInt64 = 0xcbf2_9ce4_8422_2325
-    for byte in bytes { value = (value ^ UInt64(byte)) &* 0x100_0000_01b3 }
-    let digits = String(value, radix: 16)
-    return String(repeating: "0", count: 16 - digits.count) + digits
-}
-
 var options: [String: String] = [:]
 var paths: [String] = []
 var arguments = CommandLine.arguments.dropFirst()
@@ -206,12 +201,13 @@ let rest = parts.reduce(0) { $0 + $1.size }
 if rest < leastRest { print("split: only \(rest) bytes besides the first screen: the module stays whole"); exit(0) }
 
 // 3. The parts, each saying which build it is of.
-write(parts.enumerated().map { "\($0.offset + 1)\n" + $0.element.functions.map(String.init).joined(separator: "\n") + "\n" }
-    .joined(separator: "\n").utf8, work + "/manifest")
+let manifest = parts.enumerated().map { "\($0.offset + 1)\n" + $0.element.functions.map(String.init).joined(separator: "\n") + "\n" }
+    .joined(separator: "\n")
+write(manifest.utf8, work + "/manifest")
 _ = run(splitter, ["--multi-split"] + features + [
     app, "--manifest=" + work + "/manifest", "--out-prefix=" + work + "/app.", "-o", work + "/app.wasm", "--export-prefix=%", "--quiet",
 ])
-let build = hash(whole)
+let build = buildID(of: whole, split: manifest)
 let list = parts.indices.map { #"{"name":"\#($0 + 1)","file":"app.\#($0 + 1).wasm"}"# }.joined(separator: ",")
 let first = adding("isomer.parts", #"{"build":"\#(build)","parts":[\#(list)]}"#, to: contents(work + "/app.wasm"))
 write(first, app)
@@ -223,5 +219,13 @@ for (index, part) in parts.enumerated() {
     }
     write(adding("isomer.parts", #"{"build":"\#(build)"}"#, to: bytes), "\(site)/app.\(index + 1).wasm")
 }
+
+// 4. The site's addresses at a stamp of their own.
+let texts = (files.enumerator(atPath: site)?.compactMap { $0 as? String } ?? [])
+    .filter { $0.hasSuffix(".html") || $0.hasSuffix(".js") }.sorted()
+    .map { (path: site + "/" + $0, text: String(decoding: contents(site + "/" + $0), as: UTF8.self)) }
+guard let old = texts.lazy.compactMap({ stamp(in: $0.text) }).first else { fail(tool, "the site's addresses have no stamp") }
+let new = stamp(old, split: build)
+for (path, text) in texts where text.contains("?v=" + old) { write(restamped(text, from: old, to: new).utf8, path) }
 try? files.removeItem(atPath: work)
 print("split: \(module.functionSizes.count - parts.reduce(0) { $0 + $1.functions.count }) of \(module.functionSizes.count) functions run on the first screen: app.wasm \(whole.count) → \(first.count) bytes, the rest \(parts.map { "\($0.size)" }.joined(separator: ", ")) of code")
