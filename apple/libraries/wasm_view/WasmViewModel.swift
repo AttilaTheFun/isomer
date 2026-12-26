@@ -236,6 +236,15 @@ public final class WasmViewModel: ObservableObject {
             // "env:<NAME>": the app's environment variable, for the guest's
             // debug switches (ISO_FRAME_LOG; GuestAccess lets no other by).
             if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
+            if key == "reduceMotion" {
+                #if canImport(UIKit)
+                return UIAccessibility.isReduceMotionEnabled ? "1" : "0"
+                #elseif canImport(AppKit)
+                return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "1" : "0"
+                #else
+                return nil
+                #endif
+            }
             guard key == "pasteboard" else { return nil }
             #if canImport(UIKit)
             return UIPasteboard.general.string

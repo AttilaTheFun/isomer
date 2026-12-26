@@ -419,13 +419,16 @@ export async function boot({
         }
         const tick = () => {
           if (!this.views.has(view.token)) return;
-          const scale = window.devicePixelRatio || 1;
+          // MetalView's maximumDisplayScale, when it has one.
+          const maximum = Number(view.el.dataset.maximumScale) || 0;
+          const scale = Math.min(window.devicePixelRatio || 1, maximum || Infinity);
           const rect = view.el.getBoundingClientRect();
           const w = Math.max(1, Math.round(rect.width * scale));
           const h = Math.max(1, Math.round(rect.height * scale));
           if (view.el.width !== w) view.el.width = w;
           if (view.el.height !== h) view.el.height = h;
-          if (!view.surface) view.surface = gpuHost.addSurface(view.el);
+          if (!view.surface) view.surface = gpuHost.addSurface(view.el, maximum);
+          else gpuHost.setMaximumScale(view.surface, maximum);
           bridge.isoMetalViewFrame(view.token, view.surface);
           view.frame = requestAnimationFrame(tick);
         };
@@ -833,6 +836,9 @@ export async function boot({
   // so a dark-mode user never sees a light flash.
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   bridge.isoSetColorScheme(darkQuery.matches);
+  // And the system's Reduce Motion, for `accessibilityReduceMotion`.
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  bridge.isoSetReduceMotion(motionQuery.matches);
   // Runs the app's @main (installing the App) and starts the runtime with
   // this host object under the chosen renderer binding.
   // Size from the mount surface (an embedded container or the full page).
@@ -848,6 +854,9 @@ export async function boot({
   // value was reported before isoStart above).
   darkQuery.addEventListener("change", (event) => {
     bridge.isoSetColorScheme(event.matches);
+  });
+  motionQuery.addEventListener("change", (event) => {
+    bridge.isoSetReduceMotion(event.matches);
   });
   // `.onOpenURL`: the launch URL, plus any the host page dispatches later via
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.

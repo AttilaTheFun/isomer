@@ -32,6 +32,9 @@ final class StubHost: HostBridge {
         CGSize(width: fontSize * 0.6 * Double(text.count), height: fontSize * 1.3)
     }
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
+    /// The host's settings, by `hostValue`'s keys.
+    var values: [String: String] = [:]
+    func hostValue(_ key: String) -> String? { values[key] }
     func beginFrame(width: Double, height: Double) { drawing = true }
     var darkWindowBackground: HostColor?
     var onRect: ((CGRect, HostColor) -> Void)?

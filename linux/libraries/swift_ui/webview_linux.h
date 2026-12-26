@@ -34,6 +34,10 @@ int iso_wv_end_frame(void);
 // Iterate the GTK main loop (non-blocking) so the browser loads/animates/reacts.
 void iso_wv_pump(void);
 
+// 1 where GNOME's settings (which the other GTK desktops share) turn
+// animations off, else 0. Read from GSettings, without starting GTK.
+int iso_desktop_reduce_motion(void);
+
 #ifdef __cplusplus
 }
 #endif

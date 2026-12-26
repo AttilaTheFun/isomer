@@ -2095,6 +2095,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkToggleStyles(mock)
     checkWebPage(mock)
     checkAccessibilityText(mock)
+    checkReduceMotion(mock)
     checkTemplateImages(mock)
     checkPathArcs()
     checkDragPrediction()
@@ -2179,6 +2180,37 @@ func checkToggleStyles(_ mock: MockRenderer) {
 }
 
 // MARK: accessibility
+
+/// The reader is inside a view of its own, whose build would be reused.
+struct ReduceMotionScreen: View {
+    struct Reader: View {
+        @Environment(\.accessibilityReduceMotion) var still
+        var body: some View { Text(still ? "still" : "moving") }
+    }
+    var body: some View { VStack { Text("Title"); Reader() } }
+}
+
+@MainActor
+func checkReduceMotion(_ mock: MockRenderer) {
+    let runtime = Runtime.shared, host = StubHost()
+    defer { runtime.setReduceMotion(false) }
+    func shows(_ text: String) -> Bool { countFlatTexts(HostFrame(mock.lastTree!).root, text) == 1 }
+    runtime.installRootView { ReduceMotionScreen() }
+    host.values["reduceMotion"] = "1"
+    runtime.start(host: host, width: 390, height: 844)
+    expect(shows("still"), "accessibilityReduceMotion is the host's setting from the first frame")
+    host.values["reduceMotion"] = "0"
+    runtime.setScenePhase(.background)
+    runtime.setScenePhase(.active)
+    runtime.renderFrame()
+    expect(shows("moving"), "and read again when the app comes to the front")
+    host.values = [:]
+    runtime.setReduceMotion(true)
+    runtime.setScenePhase(.background)
+    runtime.setScenePhase(.active)
+    runtime.renderFrame()
+    expect(shows("still"), "a host that tells of changes itself is not overruled")
+}
 
 struct AccessibilityTextScreen: View {
     var body: some View {

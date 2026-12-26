@@ -3181,6 +3181,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           ...props.style, width: "100%", height: "100%", flex: 1,
           alignSelf: "stretch", display: "block",
         };
+        props["data-maximum-scale"] = (n.params || {}).maximumDisplayScale;
         if (metalViews) props.ref = (el) => metalViews.attach(el, n.v, (value) => sendEvent(n.edit, value));
         return h("canvas", props);
       }

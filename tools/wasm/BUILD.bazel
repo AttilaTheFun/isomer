@@ -17,6 +17,7 @@ config_setting(
 #   icu_data            a module's ICU data, trimmed, as an object
 #   serve               the `bazel run` of a web app (web_server)
 #   site_imports_check  site_imports_test's check
+#   site_preload        what a site's pages load, named in their heads
 alias(
     name = "sdk_exports",
     actual = "//tools/wasm/sdk_exports",

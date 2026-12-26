@@ -101,10 +101,14 @@ done""".format(out = out.path))
     # (The shell is already inside the site directory from the check above.)
     commands.append(r"""V=$(cat index.html *.js runtime/*.js *.wasm | cksum | cut -d' ' -f1) && [ -n "$V" ] && \
 perl -pi -e 's/((?:from|import)\s*\(?\s*["\x27])(\.{1,2}\/[^"\x27?]+?\.js)(["\x27])/$1$2?v='"$V"'$3/g; s/(new\s+Worker\s*\(\s*["\x27])(\.\/[^"\x27?]+?\.js)(["\x27])/$1$2?v='"$V"'$3/g; s/(["\x27])(\.\/[^"\x27?]+?\.wasm)(["\x27])/$1$2?v='"$V"'$3/g' *.html *.js runtime/*.js && \
-perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.html
-""")
+perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.html""")
+
+    # The page names its wasm and its modules in its head, at their stamped
+    # addresses, so the browser asks for them all at once.
+    commands.append('cd "$OLDPWD" && {tool} {out}'.format(tool = ctx.executable._site_preload.path, out = out.path))
 
     ctx.actions.run_shell(
+        tools = [ctx.executable._site_preload],
         inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
         outputs = [out],
         command = " && ".join(commands),
@@ -132,6 +136,11 @@ static_site = rule(
         "_isomer_notices": attr.label(
             allow_single_file = True,
             default = Label("//shared/notices:IsomerThirdPartyNotices.txt"),
+        ),
+        "_site_preload": attr.label(
+            default = Label("//tools/wasm/site_preload"),
+            executable = True,
+            cfg = "exec",
         ),
     },
     doc = "Assembles index.html + app.wasm + JS runtime + assets into one directory.",
