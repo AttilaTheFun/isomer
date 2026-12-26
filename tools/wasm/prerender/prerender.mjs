@@ -16,6 +16,7 @@
 // between the two is written once, as `light-dark(…)`. boot.js takes the
 // prebuilt screens away as the app's own first frame is drawn over them. A
 // MetalView is a blank canvas until then.
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -157,7 +158,9 @@ style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
   await writeFile(path, written);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// By its real path: a build runs it through a link, and node names a module by
+// the file itself.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [site, page] = process.argv.slice(2);
   if (!site || !page) { console.error("usage: prerender.mjs <site directory> <page>"); process.exit(2); }
   main(resolve(site), page).then(() => process.exit(0), (error) => { console.error(`prerender: ${error.stack ?? error}`); process.exit(1); });

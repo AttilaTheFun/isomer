@@ -117,6 +117,7 @@ perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.ht
             script = script.path,
             out = out.path,
         ))
+        commands.append("{{ grep -q data-iso-prebuilt {out}/index.html || {{ echo 'static_site: no first screen was written into index.html' >&2; exit 1; }}; }}".format(out = out.path))
 
     ctx.actions.run_shell(
         tools = [ctx.executable._site_preload] + prerenderer,
