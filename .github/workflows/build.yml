@@ -8,7 +8,8 @@
 #   then the Apple targets on Linux (rules_applecross). A branch of this
 #   repository builds on Nimbus (`[self-hosted, ci]`, its cache's
 #   pull-request partition written, main's read). A fork's pull request
-#   runs nothing, as Nimbus refuses forks: a maintainer reads it and pushes
+#   runs nothing, as Nimbus refuses forks, and its skipped check counts as
+#   passed: nobody merges one directly; a maintainer reads it and pushes
 #   it to a branch here. One job, one check (`pr`).
 # - main: each push to main. Every target built into Nimbus' cache (main's
 #   partition), what a release packages too, and the Storybooks with the
@@ -17,18 +18,20 @@
 #   included (Android under Waydroid in the job, the iPhone and the Mac in a
 #   macOS VM the job leases); proof: the screenshot proof alone; sdk-smoke:
 #   the SDK smoke test (its own mode while the runner has 8 CPUs);
-#   prerelease: the Alphas signed and drafted; release: verify, the proof,
-#   then the Alphas and the Production builds signed into one draft, so
-#   publishing it needs no job (the owner's rule: Applications reads a
-#   draft's builds as beta, a published release's Production ones as
-#   production); experiment: the Storybook Lab, unsigned, from any branch
+#   prerelease: the builds signed and drafted; release: verify, the proof,
+#   then the builds signed and drafted. One build a platform, signed once:
+#   Alpha is what Applications calls a draft's or a pre-release's, Production
+#   a published release's, so publishing changes no file and needs no job
+#   (the owner, 2026-12-25); experiment: the Storybook Lab, unsigned, from any branch
 #   but a release branch. Each mode that drafts (prerelease, release) first
 #   checks that every dependency is pinned to a released version
 #   (tools/released_pins.sh; main says it too, as a warning, since main may
-#   pin a revision between releases). And when a release is published (or
-#   by hand, `run: pages` with its tag), the same job deploys its site,
-#   the draft's isomer-site.tar.gz, to GitHub Pages
-#   (https://attilathefun.github.io/isomer/).
+#   pin a revision between releases).
+#
+# Beside them, one small job, pages: when a release is published (or by
+# hand, `run: pages` with its tag), its site, the draft's
+# isomer-site.tar.gz, is deployed to GitHub Pages
+# (https://attilathefun.github.io/isomer/). A publish starts nothing else.
 #
 # The Android Storybook's stories run on apksim (tools/android/apksim_storybook,
 # CI's image's /opt/apksim): headless, no emulator, its pictures compared
@@ -51,15 +54,15 @@ on:
   push:
     branches: [main]
   pull_request:
-  # A published release's site, deployed to Pages by the release job.
+  # A published release's site, deployed to Pages by the pages job.
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), experiment on any but a release branch, bench-sign (the benchmark's iPhone builds, signed for the lab's iPhone), pages on main (a release's site deployed again: tag below)"
+        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
         type: choice
-        options: [verify, proof, sdk-smoke, prerelease, release, experiment, bench-sign, pages]
+        options: [verify, proof, sdk-smoke, prerelease, release, experiment, pages]
         default: verify
       tag:
         description: "pages: the release whose isomer-site.tar.gz to deploy (empty: the latest release)"
@@ -93,8 +96,7 @@ jobs:
   # --- pr ------------------------------------------------------------------
 
   pr:
-    # A branch of this repository alone: a fork's pull request is skipped, and
-    # a skipped check says nothing about the change.
+    # A branch of this repository alone (the header says why).
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ci]
     timeout-minutes: 240
@@ -193,7 +195,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           ISOMER_PLATFORMS: android web
-        run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
+        run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
       - name: The Apple targets, built into the cache
         if: ${{ !cancelled() }}
         env:
@@ -203,7 +205,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           ISOMER_PLATFORMS: apple
-        run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_APPLE
+        run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_APPLE
       - name: The Windows targets, built into the cache and run under Wine
         if: ${{ !cancelled() }}
         env:
@@ -285,130 +287,29 @@ jobs:
           path: ${{ runner.temp }}/execution-logs
           retention-days: 7
 
-  # --- the benchmark's iPhone builds, signed (by hand) ----------------------
-
-  # benchmarks/README.md: every framework's iPhone apps and the XCUITest
-  # bundle, built unsigned in a macOS VM (no key goes in; the runner,
-  # `--ios-unsigned-out`, readies the VM's tools), signed here with the
-  # team's development profile for the lab's iPhone (build_tools' `sign
-  # apple`), and kept a day as the bench-ios-signed artifact, which
-  # `bazel run //tools/bench -- --platform ios --ios-signed <it>` measures.
-  bench-sign:
-    if: github.event_name == 'workflow_dispatch' && inputs.run == 'bench-sign'
-    runs-on: [self-hosted, ci]
-    timeout-minutes: 240
-    permissions:
-      contents: read
-      # Nimbus' cache, and the signing keys (secrets-fetch).
-      id-token: write
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-      # With the lab iPhone's picture tests (benchmarks/harness/ios_device:
-      # the Playground's shell, templates and live site), whose runner is
-      # signed below with the benchmark's apps.
-      - name: The benchmark's iPhone builds and the picture tests, unsigned, in a macOS VM
-        uses: ./.github/actions/mac_vm
-        with:
-          out: benchmarks/.ci/ios-unsigned
-          run: >-
-            cd benchmarks && bazel run //tools/bench -- --platform ios --ios-unsigned-out "$PWD/.ci/ios-unsigned"
-            && bazel run //tools/bench -- --device-tests-unsigned-out "$PWD/.ci/ios-unsigned"
-      - name: The signing tools
-        working-directory: examples
-        run: |
-          bazel build //tools/ci_tools:all
-          base="$(bazel info output_base)" root="$(bazel info execution_root)"
-          for tool in sign rcodesign; do
-            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
-            [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
-            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
-            echo "BUILD_TOOLS_${tool^^}=$path" >> "$GITHUB_ENV"
-          done
-      # The development identity and the profiles (apple-profiles, and -2 …
-      # -10 each where granted; -10 is the benchmarks' wildcard), as the release job fetches them.
-      - name: The signing keys
-        run: |
-          nimbus=/opt/nimbus/bin/nimbus
-          keys="$("$nimbus" job secrets-fetch apple-development-p12 apple-profiles)"
-          echo "NIMBUS_KEYS=$keys" >> "$GITHUB_ENV"
-          for n in 2 3 4 5 6 7 8 9 10; do
-            folder="$(mktemp -d -p /dev/shm profiles-XXXXXX)"
-            if "$nimbus" job secrets-fetch "apple-profiles-$n" --to="$folder" > /dev/null 2> "$RUNNER_TEMP/profiles.log"; then
-              mv "$folder/apple-profiles-$n" "$keys/apple-profiles-$n"
-            elif grep -q "no CI grant gives apple-profiles-$n to " "$RUNNER_TEMP/profiles.log"; then
-              echo "apple-profiles-$n: not granted to this job, skipped"
-            else
-              cat "$RUNNER_TEMP/profiles.log" >&2; rm -rf "$folder"; exit 1
-            fi
-            rm -rf "$folder"
-          done
-          rm -f "$RUNNER_TEMP/profiles.log"
-      - name: Signed for the lab's iPhone
-        run: |
-          mkdir -p "$RUNNER_TEMP/signed"
-          "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" --ipa-kind development \
-            --builds "$RUNNER_TEMP/signed/builds.json" --out "$RUNNER_TEMP/signed" benchmarks/.ci/ios-unsigned/*.ipa
-          cp -R benchmarks/.ci/ios-unsigned/tests-products benchmarks/.ci/ios-unsigned/device-tests-products "$RUNNER_TEMP/signed/"
-      - name: The signing keys, removed
-        if: always()
-        run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
-      # The picture tests zipped with their signed runner and .xctestrun, as
-      # nimbus__xctest takes them (the artifact's playground-phone-tests.zip).
-      - name: The lab iPhone's picture tests, zipped
-        working-directory: benchmarks
-        run: bazel run //tools/bench -- --ios-signed "$RUNNER_TEMP/signed" --device-tests-zip "$RUNNER_TEMP/signed/playground-phone-tests.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bench-ios-signed
-          path: ${{ runner.temp }}/signed
-          retention-days: 1
-
   # --- release (by hand) ---------------------------------------------------
 
   release:
     if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && inputs.run != 'bench-sign' &&
-      ((inputs.run != 'prerelease' && inputs.run != 'release' && inputs.run != 'pages') || github.ref == 'refs/heads/main') &&
-      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-')))
+      github.event_name == 'workflow_dispatch' && inputs.run != 'pages' &&
+      ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
+      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
     # Rosetta for Android's x86_64 tools; the iPhone's and the Mac's tests
     # and pictures in a macOS VM leased from inside it (.github/actions/mac_vm)
     # until the image's own iPhone simulator runs on that runner's kernel.
-    # Deploying a site needs none of that: the plain runner.
-    runs-on: ${{ (github.event_name == 'release' || inputs.run == 'pages') && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
+    runs-on: [self-hosted, ci-android]
     # Under Nimbus' runner's life (6 h, its wait and setup included).
     timeout-minutes: 345
-    # Pages' environment (its rule lets main and `v*` tags deploy) only
-    # when deploying: an experiment runs on other branches.
-    environment: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'github-pages' || '' }}
-    # One deploy at a time (as pages.yml's `group: pages` was): a publish and
-    # a deploy by hand wait for each other, never overlapping. Every other
-    # run of this job is a group of its own.
-    concurrency:
-      group: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'pages' || format('release-{0}', github.run_id) }}
-      cancel-in-progress: false
     permissions:
       # The draft, its assets, the version counted from the releases.
       contents: write
-      # Nimbus' cache written, and the signing keys (secrets-fetch); Pages'
-      # deployment too.
+      # Nimbus' cache written, and the signing keys (secrets-fetch).
       id-token: write
-      # A published release's site deployed.
-      pages: write
       # main's run of the commit, waited for (below).
       actions: read
     env:
-      RUN: ${{ github.event_name == 'release' && 'pages' || inputs.run }}
-      PAGES: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'true' || 'false' }}
-      # The release whose site Pages deploys: the published one, or the
-      # input (none: the latest release).
-      PAGES_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      RUN: ${{ inputs.run }}
       TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
       PROOF: ${{ (inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
       # The SDK smoke test in its own mode, not in verify or release, while
@@ -431,10 +332,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: The job's tools
-        if: env.PAGES != 'true'
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
-        if: env.PAGES != 'true'
         with:
           cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
       # A draft only for a commit whose every dependency is pinned to a
@@ -600,25 +499,18 @@ jobs:
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
 
-      # The packages: Android's and the site at Alpha, Android's again at
-      # Production (its own build); the Apple apps are built in the VM.
-      - name: The Android app and the site, for the Alphas
+      # The packages: Android's and the site; the Apple apps are built in
+      # the VM.
+      - name: The Android app and the site
         if: env.ALPHA == 'true'
         env:
           ISOMER_PLATFORMS: android web
-        run: tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
-      - name: The Android app, for production
-        if: env.PRODUCTION == 'true'
-        env:
-          ISOMER_PLATFORMS: android
-        run: >-
-          tools/ci/container_build.sh package .ci/production --config=prod --compilation_mode=opt
-          //isomer/android/storybook_android_application:storybook_android_application_apk
+        run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
 
       # Everything that needs macOS, in one VM with Xcode 27.2 leased from
       # Nimbus (no key goes in): the iPhone's and the Mac's tests (the test
       # stories, the Storybook's headful and hosted tests, mixed mode's
-      # render tests), their pictures, the Alphas built with Xcode (its own
+      # render tests), their pictures, the apps built with Xcode (its own
       # icons; unsigned, stamped and signed below), and at a release the
       # iPhone app for the simulator.
       - name: The iPhone's and the Mac's tests and pictures, and the Apple builds, in a macOS VM
@@ -651,7 +543,7 @@ jobs:
                 --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-parts/proof-part-macos" || failed=1
             fi
             if [ "$ALPHA" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || failed=1
+              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=prod $=PUBLISHED_APPLE || failed=1
             fi
             if [ "$PRODUCTION" = true ]; then
               ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
@@ -704,7 +596,7 @@ jobs:
         run: |
           bazel build //tools/ci_tools:all
           base="$(bazel info output_base)" root="$(bazel info execution_root)"
-          for tool in sign rcodesign dmg java apksigner aapt2; do
+          for tool in sign release rcodesign dmg java apksigner aapt2; do
             path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
             [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
             case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
@@ -738,11 +630,10 @@ jobs:
             rm -rf "$folder"
           done
           rm -f "$RUNNER_TEMP/profiles.log"
-      # The Apple apps (build_tools v0.11.0: a variant other than
-      # Production named in the file, <App>-<version>-<platform>-alpha.<ext>;
-      # one builds.json line a file): Alpha, and at a release Production
-      # too (its BuildVariant set as it is signed, the Mac's disk image
-      # beside it, notarized). The builder's values stamped in as they are
+      # The Apple apps (<App>-<version>-<platform>.<ext>, one builds.json
+      # line a file), signed once, as Production, the Mac's disk image beside
+      # its .zip: the image alone is sent to Apple, whose approval covers the
+      # app in both. The builder's values stamped in as they are
       # signed: UpdateKit's app group and the Applications' bundle ids, the
       # shared sign-in's keys and groups.
       - name: Sign the Apple apps
@@ -772,16 +663,9 @@ jobs:
               keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
           "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
             --add-infoplist "$infoplist" --add-groups "$groups" \
-            --app Storybook --ipa-kind ad-hoc,development --variant Alpha \
+            --app Storybook --ipa-kind ad-hoc,development --dmg "$BUILD_TOOLS_DMG" \
             --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
             .ci/packages/*.ipa .ci/packages/*.zip
-          if [ "$PRODUCTION" = true ]; then
-            "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
-              --add-infoplist "$infoplist" --add-groups "$groups" \
-              --app Storybook --ipa-kind ad-hoc,development --variant Production --dmg "$BUILD_TOOLS_DMG" \
-              --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
-              .ci/packages/*.ipa .ci/packages/*.zip
-          fi
           rm -f "$infoplist" "$groups"
       # Android's: its release key, its certificate pinned (ANDROID_PIN).
       - name: Sign the Android app
@@ -789,16 +673,9 @@ jobs:
         run: |
           "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
             --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
-            --name Storybook --variant Alpha \
+            --name Storybook \
             --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
             .ci/packages/*.apk
-          if [ "$PRODUCTION" = true ]; then
-            "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
-              --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
-              --name Storybook --variant Production \
-              --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
-              .ci/production/*.apk
-          fi
       - name: The signing keys, removed
         if: always()
         run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
@@ -818,9 +695,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/draft_release.sh "$VERSION" "$RUN" .ci/packages/isomer-site.tar.gz
-          tools/ci/attach_release.sh "v$VERSION" "$RUNNER_TEMP/assets"
-          if [ "$PRODUCTION" = true ]; then tools/ci/release_extras.sh upload "v$VERSION" .ci/simulator; fi
+          assets="$RUNNER_TEMP/assets"
+          # The site, which the pages job deploys once the release is published.
+          mv .ci/packages/isomer-site.tar.gz "$assets/"
+          # The iPhone app for the simulator (an ipa is a zip: unzip it and
+          # `xcrun simctl install booted Payload/<App>.app`).
+          if [ "$PRODUCTION" = true ]; then mv .ci/simulator/*_sim_application.ipa "$assets/Storybook-$VERSION-iOS-Simulator.zip"; fi
+          # What each build's app replaces, in its builds.json line.
+          swift tools/ci/builds_replaces.swift "$assets/builds.json" tools/ci/replaces.json
+          tools/ci/draft_release.sh "$VERSION" "$RUN"
+          # Three files at a time, builds.json last; two builds of one app for
+          # one platform are refused before anything is sent.
+          "$BUILD_TOOLS_RELEASE" attach "v$VERSION" "$assets" --together 3
 
       # An experiment: the Storybook Lab, unsigned (no key reaches a
       # branch), drafted as Applications reads an experiment's.
@@ -844,18 +730,40 @@ jobs:
             "The Storybook as an experiment: the publishing path for experiments, before the whole wasm apps" \
             "$RUNNER_TEMP/assets" "$RUNNER_TEMP/notes.md"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && env.PAGES != 'true' }}
+        if: ${{ !cancelled() }}
         with:
           name: execution-logs
           path: ${{ runner.temp }}/execution-logs
           retention-days: 7
 
-      # A published release's site to GitHub Pages: not built here, but the
-      # isomer-site.tar.gz its draft carries (the splash page and the web
-      # Storybook, //isomer/web/storybook_web_application:isomer_site), from
-      # the release's public download URL. Pages' source is "GitHub Actions".
+  # --- pages (a published release, or by hand) ------------------------------
+
+  # A published release's site to GitHub Pages: not built here, but the
+  # isomer-site.tar.gz its draft carries (the splash page and the web
+  # Storybook, //isomer/web/storybook_web_application:isomer_site), from
+  # the release's public download URL. Pages' source is "GitHub Actions".
+  # The one job a publish starts: it signs nothing and fetches no secret.
+  pages:
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run == 'pages' && github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 30
+    # Its rule lets main and `v*` tags deploy.
+    environment: github-pages
+    # One deploy at a time: a publish and a deploy by hand wait for each other.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      # Pages' deployment, and the token it proves its run with.
+      pages: write
+      id-token: write
+    env:
+      # The published release, or the input (none: the latest release).
+      PAGES_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
       - name: The release's site
-        if: env.PAGES == 'true'
         run: |
           if [ -n "$PAGES_TAG" ]; then path="download/$PAGES_TAG"; else path="latest/download"; fi
           rm -rf "$RUNNER_TEMP/site" && mkdir "$RUNNER_TEMP/site"
@@ -869,7 +777,6 @@ jobs:
           # an artifact named github-pages, which deploy-pages takes.
           tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
       - uses: actions/upload-artifact@v4
-        if: env.PAGES == 'true'
         with:
           name: github-pages
           path: ${{ runner.temp }}/artifact.tar
@@ -877,16 +784,15 @@ jobs:
           if-no-files-found: error
       - name: The site deployed
         id: deploy
-        if: env.PAGES == 'true'
         # GitHub may not list the site just uploaded for a second or so,
         # and deploy-pages asks only once: the steps below try again.
         continue-on-error: true
         uses: actions/deploy-pages@v4
       - name: A moment, for GitHub to list the uploaded site
-        if: ${{ env.PAGES == 'true' && steps.deploy.outcome == 'failure' }}
+        if: steps.deploy.outcome == 'failure'
         run: sleep 30
       - name: The site deployed, tried again
-        if: ${{ env.PAGES == 'true' && steps.deploy.outcome == 'failure' }}
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
   # The SDK smoke test's x86_64 APKs at their cells' own API (Android 6 and
