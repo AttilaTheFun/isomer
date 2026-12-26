@@ -81,21 +81,23 @@ struct RunOldAndroid: ParsableCommand {
     /// passes above would mean nothing otherwise. The two that Android 6
     /// refuses load on Android 9, so it is Android 6 that refuses them.
     func checkRefusals(_ runtime: Runtime, api: Int) throws {
-        // The app's own library, cut short: no Android loads it.
+        // The app's own library, cut to its first 4 KB, its headers: no
+        // Android loads it. (Cut in half it has lost only its symbol table,
+        // which Android 6 doesn't look at.)
         let damaged = "\(runtime.app)/libdamaged.so"
         let names = try FileManager.default.contentsOfDirectory(atPath: runtime.root + runtime.app)
         guard let library = names.first(where: { $0.hasPrefix("libsmoke_android_") && $0.hasSuffix(".so") }) else {
             throw ToolFailure("the APK has no libsmoke_android_*.so")
         }
         let whole = try Data(contentsOf: URL(fileURLWithPath: "\(runtime.root)\(runtime.app)/\(library)"))
-        try whole.prefix(whole.count / 2).write(to: URL(fileURLWithPath: runtime.root + damaged))
+        try whole.prefix(4096).write(to: URL(fileURLWithPath: runtime.root + damaged))
 
         // Each library, whether this Android loads it, and what its runtime
         // says if not (nothing, where the process crashes).
         let cases: [(name: String, path: String, loads: Bool, says: String?)] = [
             ("relocations from Android 9", "\(runtime.app)/librefused_relocations.so", api >= 28, nil),
             ("a C function from Android 9", "\(runtime.app)/librefused_function.so", api >= 28, "getrandom"),
-            ("a library cut short", damaged, false, "UnsatisfiedLinkError"),
+            ("a library cut short", damaged, false, nil),
         ]
         for item in cases {
             let result = try runtime.start([item.path])

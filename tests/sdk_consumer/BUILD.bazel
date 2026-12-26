@@ -91,7 +91,7 @@ cc_binary(
 cc_binary(
     name = "librefused_function.so",
     srcs = ["android/refused_function.c"],
-    linkopts = ["-Wl,-z,undefs"],
+    linkopts = ["-Wl,--warn-unresolved-symbols"],
     linkshared = True,
     target_compatible_with = ["@platforms//os:android"],
 )
