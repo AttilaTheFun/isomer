@@ -24,8 +24,8 @@ struct BenchCommand: ParsableCommand {
     @Option(help: "isomer, react_native, valdi, flutter, kotlin_multiplatform, metal_renderer, direct_metal or all. MetalRenderer supports the tap counter on either platform. Direct Metal requires iOS.") var framework: String = "all"
     @Option(help: "The Android phone's adb serial (the one attached when omitted).") var serial: String?
     @Option(help: "The iPhone Nimbus lends, by its name in Device Utility (`nimbus status` lists device/<name>).") var iphone: String?
-    @Option(help: "Build the iPhone's apps and the tests' bundle unsigned into this folder, for CI's bench-sign job to sign (on a Mac), and stop.") var iosUnsignedOut: String?
-    @Option(help: "CI's signed iPhone builds (bench-sign's artifact): measured on the iPhone in place of building.") var iosSigned: String?
+    @Option(help: "Build the iPhone's apps and the tests' bundle unsigned into this folder, to be signed with build_tools' sign (on a Mac), and stop.") var iosUnsignedOut: String?
+    @Option(help: "The iPhone's builds, signed (--ios-unsigned-out's): measured on the iPhone in place of building.") var iosSigned: String?
     @Option(help: "Where the iPhone's results are (<stem>-results.xcresult.zip), when another drove the phone.") var iosResults: String?
     @Option(help: "Where the Android harness's results are (<package>[.<tag>].json), when another drove the phone: read in place of building and measuring (sizes are kept from the last results).") var androidResults: String?
     @Option(help: "Measured interactions of each kind a run (after the warm-ups).") var runs: Int = 30
@@ -33,7 +33,7 @@ struct BenchCommand: ParsableCommand {
     @Option(help: "Cold starts a run.") var startups: Int = 10
     @Option(help: "Two frameworks, A,B (the same twice for A/A): measured against each other in alternating rounds, and B − A reported with its confidence interval.") var compare: String?
     @Option(help: "--compare's rounds (each A then B); each round's run has --runs interactions of each kind.") var rounds: Int = 4
-    @Option(help: "Build the lab iPhone's picture tests (harness/ios_device) unsigned into this folder, for bench-sign to sign with the benchmark's apps (on a Mac), and stop.") var deviceTestsUnsignedOut: String?
+    @Option(help: "Build the lab iPhone's picture tests (harness/ios_device) unsigned into this folder, to be signed with the benchmark's apps (on a Mac), and stop.") var deviceTestsUnsignedOut: String?
     @Option(help: "With --ios-signed: zip its device-tests-products with the signed runner into this file, for nimbus__xctest, and stop.") var deviceTestsZip: String?
     @Flag(help: "Only build and measure the apps' sizes.") var sizeOnly = false
     @Flag(help: "Only write the README's table from results/.") var report = false
@@ -95,7 +95,7 @@ struct BenchCommand: ParsableCommand {
                         try Report(root: root).save(results)
                         continue
                     }
-                    // The iPhone's builds are CI's, signed (bench-sign).
+                    // The iPhone's builds are signed ones (--ios-signed).
                     let artifact = platform == .ios
                         ? try IOSBench.signedBuild(in: try signedFolder(), bundleID: subject.bundleID)
                         : try builder.build(subject, for: platform)
@@ -247,7 +247,7 @@ struct BenchCommand: ParsableCommand {
     }
 
     private func signedFolder() throws -> String {
-        guard let iosSigned else { throw ValidationError("--ios-signed: CI's signed iPhone builds (its bench-sign job's artifact)") }
+        guard let iosSigned else { throw ValidationError("--ios-signed: the folder of the iPhone's signed builds") }
         return iosSigned
     }
 

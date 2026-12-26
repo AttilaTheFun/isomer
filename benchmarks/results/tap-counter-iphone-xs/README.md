@@ -80,9 +80,9 @@ leave existing visual references unchanged.
 ## Reproduction
 
 The [original workflow run](https://github.com/AttilaTheFun/isomer/actions/runs/50608803141)
-retains artifacts for one day. To rebuild, run the `bench-sign` workflow
-on a protected ref containing [ab2c560](https://github.com/AttilaTheFun/isomer/commit/ab2c5601bcaf227f2c5a650e4e0545548a121341)
-with signing configured for the test phone.
+retained its artifacts for one day. Its `bench-sign` job is gone since. To
+rebuild, build [ab2c560](https://github.com/AttilaTheFun/isomer/commit/ab2c5601bcaf227f2c5a650e4e0545548a121341)
+with `--ios-unsigned-out` and sign the result for the test phone.
 The three optimized apps and the test runner came from the same archive.
 Keep one phone in portrait throughout. Launch in English with en_US.
 The counter depends only on the tap count. Capture before and after

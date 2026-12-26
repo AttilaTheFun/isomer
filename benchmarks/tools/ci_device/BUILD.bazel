@@ -2,10 +2,10 @@ load("@isomer_signing//:signing.bzl", "TEAM_ID")
 
 package(default_visibility = ["//visibility:public"])
 
-# The benchmark's device builds for CI to sign (--config=ci_device,
+# The benchmark's device builds to be signed afterwards (--config=ci_device,
 # .bazelrc), as examples' tools/ci_device: built ad hoc
-# (--ios_signing_cert_name=-) with this placeholder profile, which CI's
-# `bench-sign` job (build_tools' `sign apple --ipa-kind development`)
+# (--ios_signing_cert_name=-) with this placeholder profile, which
+# build_tools' `sign apple --ipa-kind development`
 # replaces, with the signature, by the team's development profile for the
 # lab's iPhone. Nothing of the team's is needed to build.
 config_setting(
