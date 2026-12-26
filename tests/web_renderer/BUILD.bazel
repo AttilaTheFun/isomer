@@ -9,6 +9,7 @@ _MODULES = [
     "dom_renderer.js",
     "file_system.js",
     "flat_tree.js",
+    "fonts.js",
     "imported_files.js",
     "map_surface.js",
     "raster.js",
@@ -137,4 +138,31 @@ js_test(
     size = "small",
     data = [":hot_host_modules"],
     entry_point = "guest_host_test.mjs",
+)
+
+# An app's first screen as HTML in its site's page (tools/wasm/prerender).
+genrule(
+    name = "prerender_modules",
+    srcs = ["//tools/wasm/prerender"],
+    outs = ["prerender/" + name for name in [
+        "document.mjs",
+        "first_screen.mjs",
+        "prerender.mjs",
+    ]],
+    cmd = "cp $(SRCS) $(RULEDIR)/prerender/",
+)
+
+js_test(
+    name = "prerender_test",
+    size = "small",
+    data = [":prerender_modules"],
+    entry_point = "prerender_test.mjs",
+)
+
+# A page below its site's root: its fonts and its app's files, by <base>.
+js_test(
+    name = "page_base_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "page_base_test.mjs",
 )
