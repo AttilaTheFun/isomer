@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- The Storybook was here until it moved to app/. An address with a query
+       or a fragment was meant for it (?ISO_STORYBOOK_STORY=controls.toggle),
+       and so was a copy added to a home screen: on they go. The page's own
+       sections are the only fragments that stay. -->
+  <script>
+    (() => {
+      const own = ["", "#", "#storybook", "#features", "#start"];
+      const installed = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+      const forward = () => {
+        if (installed || location.search || !own.includes(location.hash)) location.replace("app/" + location.search + location.hash);
+      };
+      forward();
+      addEventListener("hashchange", forward);
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Isomer: your Swift app, everywhere</title>
+  <meta name="description" content="One SwiftUI source for iPhone, iPad, Mac, Android, the web, Linux and Windows. Open source.">
+  <meta property="og:title" content="Isomer: your Swift app, everywhere">
+  <meta property="og:description" content="One SwiftUI source for iPhone, iPad, Mac, Android, the web, Linux and Windows. Open source.">
+  <meta property="og:image" content="https://attilathefun.github.io/isomer/images/mac.webp">
+  <link rel="icon" href="images/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="./"><img src="images/icon.png" alt="" width="28" height="28"> Isomer</a>
+    <nav>
+      <a href="#storybook">Storybook</a>
+      <a href="#features">Features</a>
+      <a href="#start">Get started</a>
+      <a href="https://github.com/AttilaTheFun/isomer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Your Swift app, everywhere.</h1>
+      <p class="lede">
+        Isomer runs one SwiftUI source on iPhone, iPad, Mac, Android, the web, Linux and Windows. On Apple's
+        platforms your app uses Apple's own SwiftUI. Everywhere else it uses Isomer's, which has the same API.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="app/">Open the Storybook</a>
+        <a class="button" href="#storybook">Mac, iPhone and Android</a>
+        <a class="button" href="https://github.com/AttilaTheFun/isomer">View on GitHub</a>
+      </div>
+      <p class="fine">Open source, under the Apache 2.0 license. Very experimental: much of SwiftUI isn't there yet,
+        and its APIs change without notice.</p>
+    </section>
+
+    <section class="screens" aria-label="One screen of the Storybook on four platforms">
+      <figure class="mac">
+        <img src="images/mac.webp" width="925" height="640" alt="The Storybook's Toggle screen on the Mac, with checkboxes">
+        <figcaption>Mac <span>Apple's SwiftUI</span></figcaption>
+      </figure>
+      <figure class="web">
+        <img src="images/web.webp" width="1012" height="700" alt="The same screen in a web browser, with switches">
+        <figcaption>Web <span>Isomer, in WebAssembly</span></figcaption>
+      </figure>
+      <figure class="iphone">
+        <img src="images/iphone.webp" width="660" height="1435" alt="The same screen on an iPhone, with iOS switches">
+        <figcaption>iPhone <span>Apple's SwiftUI</span></figcaption>
+      </figure>
+      <figure class="android">
+        <img src="images/android.webp" width="660" height="1421" alt="The same screen on an Android phone, with Material switches">
+        <figcaption>Android <span>Isomer, on Compose</span></figcaption>
+      </figure>
+      <p class="fine">One Swift source, shown on each screen, and each platform's own controls.</p>
+    </section>
+
+    <section id="storybook" class="get">
+      <h2>Try the Storybook</h2>
+      <p class="intro">Over 100 small SwiftUI examples in one app, each with its source beside it.</p>
+      <div class="grid">
+        <article>
+          <h3>Web</h3>
+          <p>Nothing to install. It runs in your browser, on a computer or a phone.</p>
+          <p><a href="app/">Open the Storybook</a></p>
+        </article>
+        <article>
+          <h3>Mac</h3>
+          <p>Signed and notarized. Needs macOS 14 or later on Apple silicon.</p>
+          <p><a href="https://github.com/AttilaTheFun/isomer/releases/download/v@VERSION@/Storybook-@VERSION@-macos.dmg">Download for Mac</a></p>
+        </article>
+        <article>
+          <h3>iPhone and iPad</h3>
+          <p>Not on the App Store or TestFlight. The IPA is signed for our own registered devices only, so you must
+             sign it again yourself, with your own Apple account, before it installs. Needs iOS 17 or later.</p>
+          <p><a href="https://github.com/AttilaTheFun/isomer/releases/download/v@VERSION@/Storybook-@VERSION@-ios.ipa">Download the IPA</a></p>
+        </article>
+        <article>
+          <h3>Android</h3>
+          <p>Not on Google Play. Android asks you to allow the install. Needs Android 9 or later on a 64-bit ARM phone.</p>
+          <p><a href="https://github.com/AttilaTheFun/isomer/releases/download/v@VERSION@/Storybook-@VERSION@-android.apk">Download the APK</a></p>
+        </article>
+      </div>
+      <p class="fine">Version @VERSION@.</p>
+    </section>
+
+    <section id="features" class="features">
+      <h2>What's in it</h2>
+      <div class="grid">
+        <article>
+          <h3>SwiftUI</h3>
+          <p>Views, state, navigation, lists, animation and gestures. It draws with Jetpack Compose on Android, the page's own elements or WebGPU on the
+             web, OpenGL on Linux and Direct3D on Windows.</p>
+        </article>
+        <article>
+          <h3>Nothing extra on Apple's platforms</h3>
+          <p>Your code says <code>import SwiftUI</code>. On iPhone, iPad and Mac that is Apple's framework, and the
+             app is an ordinary SwiftUI app.</p>
+        </article>
+        <article>
+          <h3>Compiled Swift</h3>
+          <p>Machine code on Android, Linux and Windows, WebAssembly on the web.</p>
+        </article>
+        <article>
+          <h3>More than the views</h3>
+          <p>Foundation, Metal, MapKit and other Apple frameworks, in part, where Apple has none. SQLite is the same on every platform.</p>
+        </article>
+        <article>
+          <h3>Each platform's language</h3>
+          <p>Generated bindings between Swift and Kotlin, TypeScript and C, for what only the platform can do.</p>
+        </article>
+        <article>
+          <h3>In an app you have</h3>
+          <p>Put one SwiftUI view in an existing Android or web app, or build the whole app from one source.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="start" class="install">
+      <h2>Get started</h2>
+      <div class="grid">
+        <article>
+          <h3>Try it in your browser</h3>
+          <p>The Playground is an editor for Swift apps built on Isomer. It compiles and runs what you write, in the page.</p>
+          <p><a href="https://attilathefun.github.io/playground/">Open the Playground</a></p>
+        </article>
+        <article>
+          <h3>Add it to your app</h3>
+          <p>The README covers setting up an app, what each platform supports and what is missing.</p>
+          <p><a href="https://github.com/AttilaTheFun/isomer#consuming-isomer">How to use Isomer</a></p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="app/">Storybook</a>
+    <a href="https://github.com/AttilaTheFun/isomer">GitHub</a>
+    <a href="https://github.com/AttilaTheFun/isomer/releases">Releases</a>
+    <a href="https://github.com/AttilaTheFun/isomer/blob/main/docs/roadmap.md">Roadmap</a>
+    <a href="app/IsomerThirdPartyNotices.txt">Third-party notices</a>
+  </footer>
+</body>
+</html>

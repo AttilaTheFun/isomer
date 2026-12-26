@@ -67,14 +67,32 @@ alias(
     ],
 )
 
-# Isomer's web site (https://attilathefun.github.io/isomer/): the Storybook
-# at its root, as the alpha job builds it (-c opt: iOS Safari overflows its
-# stack on an -Onone page), the asset a release carries and the release
-# job deploys when it is published (Pages from an Actions artifact runs no
-# Jekyll). Its files dereferenced, so the archive stands alone.
+# Isomer's web site (https://attilathefun.github.io/isomer/): the splash page
+# (//isomer/web/site) at its root and the Storybook at app/, as the alpha job
+# builds it (-c opt: iOS Safari overflows its stack on an -Onone page), the
+# asset a release carries and the release job deploys when it is published
+# (Pages from an Actions artifact runs no Jekyll). The page's downloads are of
+# the version the Storybook's page has, the release's own. The files are
+# dereferenced, so the archive stands alone.
 genrule(
     name = "isomer_site",
-    srcs = [":storybook_web_application_site"],
+    srcs = [
+        "index.html",
+        ":storybook_web_application_site",
+        "//isomer/web/site",
+        "//isomer/web/site:images",
+    ],
     outs = ["isomer-site.tar.gz"],
-    cmd = "tar -czhf $@ -C $(location :storybook_web_application_site) .",
+    cmd = """
+        version=$$(grep -o 'name="isomer-version" content="[^"]*' $(location index.html) | cut -d'"' -f4)
+        [ -n "$$version" ] || { echo "isomer_site: index.html has no isomer-version" >&2; exit 1; }
+        site=$$(mktemp -d) && mkdir $$site/images
+        cp -RL $(location :storybook_web_application_site) $$site/app
+        cp -L $(locations //isomer/web/site:images) $$site/images/
+        for file in $(locations //isomer/web/site); do
+            sed "s/@VERSION@/$$version/g" $$file > $$site/$$(basename $$file)
+        done
+        chmod -R u+w,a+rX $$site
+        tar -czf $@ -C $$site .
+    """,
 )

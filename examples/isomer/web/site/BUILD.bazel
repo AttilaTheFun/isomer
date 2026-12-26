@@ -1,0 +1,19 @@
+# The splash page of Isomer's web site (https://attilathefun.github.io/isomer/):
+# what Isomer is, and where to get the Storybook. Plain HTML; the Storybook on
+# the web is at app/ beside it. //isomer/web/storybook_web_application:isomer_site
+# puts the two together and writes the release's version where the page says
+# @VERSION@. The pictures are a release proof's `controls.toggle`.
+filegroup(
+    name = "site",
+    srcs = [
+        "index.html",
+        "style.css",
+    ],
+    visibility = ["//isomer/web/storybook_web_application:__pkg__"],
+)
+
+filegroup(
+    name = "images",
+    srcs = glob(["images/*"]),
+    visibility = ["//isomer/web/storybook_web_application:__pkg__"],
+)
