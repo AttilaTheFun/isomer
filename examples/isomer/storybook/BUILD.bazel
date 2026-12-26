@@ -26,7 +26,10 @@ genrule(
 _CATALOG = glob([
     "*.swift",
     "stories/*.swift",
-]) + [":snippets"]
+]) + [
+    ":snippets",
+    "@isomer//shared/swift_highlighter:srcs",
+]
 
 # The host and the feature share the catalog sources and generated snippets.
 # The app owns the videos once, through its native catalog or resources.
