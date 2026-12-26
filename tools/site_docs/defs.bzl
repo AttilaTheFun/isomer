@@ -41,6 +41,10 @@ def _arguments(ctx):
             if module.swift and module.swift.swiftmodule:
                 f = module.swift.swiftmodule
                 files.append(f)
+                # The extractor looks for documentation beside the module.
+                # A sandbox only sees the files declared here.
+                if module.swift.swiftdoc:
+                    files.append(module.swift.swiftdoc)
                 imports[f.dirname] = True
             elif module.clang:
                 cc = module.clang.compilation_context or module.compilation_context

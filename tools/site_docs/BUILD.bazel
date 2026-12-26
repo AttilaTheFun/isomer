@@ -1,4 +1,6 @@
-load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library", "swift_test")
+load(":defs.bzl", "site_docs")
 
 exports_files(["defs.bzl"])
 
@@ -19,4 +21,28 @@ swift_test(
         "IndexTests.swift",
         "//shared/site_ui:Reference.swift",
     ],
+)
+
+# Exercise the symbol graph action in a sandbox. An in-memory graph cannot
+# catch a missing compiler output in the action's inputs.
+swift_library(
+    name = "documented",
+    srcs = ["Documented.swift"],
+    module_name = "Documented",
+    tags = ["manual"],
+)
+
+site_docs(
+    name = "reference",
+    modules = {"Documented": []},
+    tags = ["manual"],
+    deps = [":documented"],
+)
+
+sh_test(
+    name = "comments_test",
+    size = "small",
+    srcs = ["comments_test.sh"],
+    args = ["$(rootpath :reference)"],
+    data = [":reference"],
 )
