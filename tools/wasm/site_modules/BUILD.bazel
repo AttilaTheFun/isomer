@@ -1,0 +1,11 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# How a site's pages and modules name each other (site_imports_check,
+# site_preload).
+swift_library(
+    name = "site_modules",
+    package_name = "isomer",
+    srcs = ["SiteModules.swift"],
+    module_name = "SiteModules",
+    visibility = ["//tools/wasm:__subpackages__"],
+)

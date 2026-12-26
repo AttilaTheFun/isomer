@@ -2951,7 +2951,7 @@ struct OuterDecorations: ViewModifier, NodeDecorating {
 
     private static let keys: Set<String> = [
         "magnify", "colWidth", "vid", "a11yLabel", "a11yHint", "a11yValue", "a11yId", "a11yHidden", "a11yChildren",
-        "safeArea", "popover", "scheme", "layoutPriority",
+        "a11yHeading", "safeArea", "popover", "scheme", "layoutPriority",
     ]
 
     /// Whether the node has any of these.
@@ -2993,6 +2993,9 @@ struct OuterDecorations: ViewModifier, NodeDecorating {
         if let value = paramValue("a11yValue") { view = AnyView(view.accessibilityValue(value)) }
         if let id = paramValue("a11yId") { view = AnyView(view.accessibilityIdentifier(id)) }
         if paramValue("a11yHidden") == "1" { view = AnyView(view.accessibilityHidden(true)) }
+        if let level = paramValue("a11yHeading").flatMap(UInt.init).flatMap(AccessibilityHeadingLevel.init) {
+            view = AnyView(view.accessibilityAddTraits(.isHeader).accessibilityHeading(level))
+        }
         switch paramValue("a11yChildren") {
         case "combine": view = AnyView(view.accessibilityElement(children: .combine))
         case "ignore": view = AnyView(view.accessibilityElement(children: .ignore))

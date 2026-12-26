@@ -1741,6 +1741,7 @@ package final class FlatTreeEncoder {
             register(id, { _ in action() })
             out.tap = id
             out.feedback = Int32(node.pressFeedback.rawValue)
+            if let link = node.linkDestination { out.params = (out.params ?? []) + [("href", link)] }
             if node.tapCount > 1 { out.params = (out.params ?? []) + [("tapCount", String(node.tapCount))] }
             // `.contentShape`: on the tap's node, or on its label below it.
             if let shape = node.contentShape ?? contentShape(under: node) {
@@ -2025,6 +2026,7 @@ package final class FlatTreeEncoder {
         if let value = node.accessibilityValue { a11y.append(("a11yValue", value)) }
         if let id = node.accessibilityIdentifier { a11y.append(("a11yId", id)) }
         if node.accessibilityHidden { a11y.append(("a11yHidden", "1")) }
+        if let level = node.accessibilityHeading { a11y.append(("a11yHeading", String(level))) }
         if let children = node.accessibilityChildren { a11y.append(("a11yChildren", children)) }
         // What assistive tech can do with the view: adjust it (the host calls
         // the handler with "increment" or "decrement") and its named actions

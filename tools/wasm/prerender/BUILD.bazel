@@ -1,0 +1,57 @@
+# An app's first screen as HTML in its site's page (defs.bzl's static_site
+# with `prerender`): the app's wasm and the site's own renderer, run in Node.
+# JavaScript, unlike the other tools here, since what it runs is the page's.
+#
+# isomer_web_app's `prerender` writes the app's own page. For a page beside it,
+# in a site put together elsewhere, the step can be run by itself, on a copy of
+# the site, by a genrule with :node and :prerender.mjs in its tools (and
+# :prerender, the modules it imports):
+#   $(execpath @isomer//tools/wasm/prerender:node) \
+#     $(execpath @isomer//tools/wasm/prerender:prerender.mjs) site quick-start/index.html
+exports_files(["prerender.mjs"])
+
+filegroup(
+    name = "prerender",
+    srcs = [
+        "document.mjs",
+        "first_screen.mjs",
+        "prerender.mjs",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Node for the machine that builds: fetched only by a build that prerenders
+# (MODULE.bazel), so an app that doesn't needs none.
+config_setting(
+    name = "macos_arm64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:arm64",
+    ],
+)
+
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+config_setting(
+    name = "linux_aarch64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+alias(
+    name = "node",
+    actual = select({
+        ":macos_arm64": "@prerender_node_macos_arm64//:bin/node",
+        ":linux_x86_64": "@prerender_node_linux_x86_64//:bin/node",
+        ":linux_aarch64": "@prerender_node_linux_aarch64//:bin/node",
+    }),
+    visibility = ["//visibility:public"],
+)

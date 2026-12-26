@@ -204,6 +204,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -594,6 +595,9 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
                     value?.let { stateDescription = it }
                 }
         }
+        // `.isHeader`, `.accessibilityHeading`: a heading TalkBack can move
+        // between (Compose's have no levels).
+        if (p.has("a11yHeading") && p.str("a11yHidden") != "1") m = m.semantics { heading() }
         // `.accessibilityAdjustableAction` and `.accessibilityAction`: what
         // TalkBack may do with the node. Adjusting is offered as "Increase"
         // and "Decrease" custom actions (Compose has no adjustable role);

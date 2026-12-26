@@ -9,12 +9,53 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_swift//swift:providers.bzl", "SwiftInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
+# What an app's module may hold. Named, not --all-features: Binaryen also uses
+# what it is allowed. With GC it writes the types in GC's encoding, and with
+# tail calls it makes them, which Safari has only had since 18.2.
+_WASM_OPT_FLAGS = [
+    "-Oz",
+    "--enable-bulk-memory",
+    "--enable-bulk-memory-opt",
+    "--enable-exception-handling",
+    "--enable-extended-const",
+    "--enable-multivalue",
+    "--enable-mutable-globals",
+    "--enable-nontrapping-float-to-int",
+    "--enable-reference-types",
+    "--enable-sign-ext",
+    "--enable-simd",
+    "--enable-threads",
+    "--strip-debug",
+    "--strip-producers",
+]
+
+def _optimized(ctx, wasm):
+    """The app's module through Binaryen's wasm-opt: a third smaller."""
+    tools = [f for f in ctx.files.wasm_opt if f.basename == "wasm-opt"]
+    if not tools:
+        return wasm
+    out = ctx.actions.declare_file(ctx.label.name + "_optimized.wasm")
+
+    # A module that holds tail calls already isn't valid without them, and is
+    # refused at once: it is optimized with them.
+    ctx.actions.run_shell(
+        command = '"$@" 2> /dev/null || "$@" --enable-tail-call',
+        tools = ctx.files.wasm_opt,
+        inputs = [wasm],
+        outputs = [out],
+        arguments = [ctx.actions.args().add(tools[0]).add(wasm).add_all(_WASM_OPT_FLAGS).add("-o", out)],
+        mnemonic = "OptimizeWasm",
+        progress_message = "Optimizing %s's app.wasm" % ctx.label,
+    )
+    return out
+
 def _static_site_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
+    wasm = _optimized(ctx, ctx.file.wasm)
 
     commands = ["mkdir -p {out}/runtime {out}/assets".format(out = out.path)]
     commands.append("cp {src} {out}/index.html".format(src = ctx.file.index.path, out = out.path))
-    commands.append("cp {src} {out}/app.wasm".format(src = ctx.file.wasm.path, out = out.path))
+    commands.append("cp {src} {out}/app.wasm".format(src = wasm.path, out = out.path))
     for page in ctx.files.extra_pages:
         commands.append("cp {src} {out}/{name}".format(
             src = page.path,
@@ -101,11 +142,27 @@ done""".format(out = out.path))
     # (The shell is already inside the site directory from the check above.)
     commands.append(r"""V=$(cat index.html *.js runtime/*.js *.wasm | cksum | cut -d' ' -f1) && [ -n "$V" ] && \
 perl -pi -e 's/((?:from|import)\s*\(?\s*["\x27])(\.{1,2}\/[^"\x27?]+?\.js)(["\x27])/$1$2?v='"$V"'$3/g; s/(new\s+Worker\s*\(\s*["\x27])(\.\/[^"\x27?]+?\.js)(["\x27])/$1$2?v='"$V"'$3/g; s/(["\x27])(\.\/[^"\x27?]+?\.wasm)(["\x27])/$1$2?v='"$V"'$3/g' *.html *.js runtime/*.js && \
-perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.html
-""")
+perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.html""")
+
+    # The page names its wasm and its modules in its head, at their stamped
+    # addresses, so the browser asks for them all at once.
+    commands.append('cd "$OLDPWD" && {tool} {out}'.format(tool = ctx.executable._site_preload.path, out = out.path))
+
+    # The app's first screen in the page, as HTML.
+    prerenderer = []
+    if ctx.file.prerender_node:
+        prerenderer = [ctx.file.prerender_node] + ctx.files._prerender
+        script = [f for f in ctx.files._prerender if f.basename == "prerender.mjs"][0]
+        commands.append("{node} {script} {out} index.html".format(
+            node = ctx.file.prerender_node.path,
+            script = script.path,
+            out = out.path,
+        ))
+        commands.append("{{ grep -q data-iso-prebuilt {out}/index.html || {{ echo 'static_site: no first screen was written into index.html' >&2; exit 1; }}; }}".format(out = out.path))
 
     ctx.actions.run_shell(
-        inputs = [ctx.file.index, ctx.file.wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
+        tools = [ctx.executable._site_preload] + prerenderer,
+        inputs = [ctx.file.index, wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
         outputs = [out],
         command = " && ".join(commands),
         mnemonic = "AssembleStaticSite",
@@ -118,6 +175,8 @@ static_site = rule(
     attrs = {
         "index": attr.label(allow_single_file = [".html"], mandatory = True),
         "wasm": attr.label(allow_single_file = [".wasm"], mandatory = True),
+        # Binaryen's wasm-opt, for a module to ship; none leaves it as linked.
+        "wasm_opt": attr.label(cfg = "exec"),
         # Extra root-level pages and scripts (a page's workers / ES modules).
         # Pages and scripts at the site's root, and reactors the page runs
         # beside its own (the Isomer app's gallery.wasm).
@@ -132,6 +191,18 @@ static_site = rule(
         "_isomer_notices": attr.label(
             allow_single_file = True,
             default = Label("//shared/notices:IsomerThirdPartyNotices.txt"),
+        ),
+        # Node, to write the app's first screen into index.html with
+        # (tools/wasm/prerender); none leaves the page as it is.
+        "prerender_node": attr.label(allow_single_file = True, cfg = "exec"),
+        "_prerender": attr.label(
+            default = Label("//tools/wasm/prerender"),
+            cfg = "exec",
+        ),
+        "_site_preload": attr.label(
+            default = Label("//tools/wasm/site_preload"),
+            executable = True,
+            cfg = "exec",
         ),
     },
     doc = "Assembles index.html + app.wasm + JS runtime + assets into one directory.",
@@ -403,6 +474,7 @@ def isomer_web_app(
         extra_pages = [],
         query = "renderer=dom",
         icu_locales = None,
+        prerender = False,
         site_visibility = None,
         check_site_imports = True,
         visibility = None):
@@ -418,7 +490,15 @@ def isomer_web_app(
     iOS) or its file's name (runtime/fonts.js). `notices` are the files with
     the app's own third-party notices, served from the site's root beside
     IsomerThirdPartyNotices.txt, which every site has
-    (docs/third_party_notices.md).
+    (docs/third_party_notices.md). `prerender` writes the app's first screen
+    into the page as HTML while the site is built (tools/wasm/prerender), for
+    the DOM renderer: a visitor, or a search engine that runs no wasm, reads
+    it before the app has loaded, and the app's first frame takes its place.
+    The app is started for it, in a phone's window and a desktop's, light and
+    dark, with no network and nothing stored.
+
+    Built with `-c opt`, the app's module goes through Binaryen's wasm-opt,
+    which takes a third off it (README, "Web release size").
 
     Declares:
       <name>       `bazel run` dev server opening `index` with `query`
@@ -475,6 +555,7 @@ def isomer_web_app(
         fonts = fonts,
         index = index,
         notices = notices,
+        prerender_node = Label("//tools/wasm/prerender:node") if prerender else None,
         # The generic iso_hot host sits at the site root beside the ffi
         # runtime it imports (it runs feature bundles compiled outside bazel —
         # the web Playground's user builds).
@@ -482,6 +563,10 @@ def isomer_web_app(
         runtime_js = _ISO_RUNTIME_JS,
         visibility = site_visibility,
         wasm = ":app_bridge.wasm",
+        wasm_opt = select({
+            Label("//tools/wasm:opt"): Label("//tools/wasm_mixed:wasm_opt"),
+            "//conditions:default": None,
+        }),
     )
 
     # Every module the site's pages import is in it (a missing one leaves

@@ -75,6 +75,20 @@ alias(
     }),
 )
 
+# A web app's optimizer (tools/wasm/defs.bzl, static_site), where Binaryen has
+# a build for the machine; elsewhere nothing, and the app stays as linked.
+alias(
+    name = "wasm_opt",
+    actual = select({
+        ":macos_arm64": "@binaryen_macos_arm64//:wasm_opt",
+        ":linux_x86_64": "@binaryen_linux_x86_64//:wasm_opt",
+        ":linux_aarch64": "@binaryen_linux_aarch64//:wasm_opt",
+        "//conditions:default": ":no_wasm_opt",
+    }),
+)
+
+filegroup(name = "no_wasm_opt")
+
 alias(
     name = "wasm2c",
     actual = "@wabt//src/tools:wasm2c",
