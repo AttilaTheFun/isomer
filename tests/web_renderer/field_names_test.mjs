@@ -1,0 +1,49 @@
+// A text field is named by its `.accessibilityLabel`, not by its placeholder,
+// and shows its focus when the keyboard brought it there: a pressed field, or
+// one the app focuses, has its caret alone.
+
+import { FakeNode, committed, openPage } from "./fake_page.mjs";
+
+let failures = 0;
+function check(name, found, expected) {
+  const ok = JSON.stringify(found) === JSON.stringify(expected);
+  if (!ok) failures += 1;
+  console.log(ok ? `ok ${name}` : `FAIL ${name}: ${JSON.stringify(found)}, expected ${JSON.stringify(expected)}`);
+}
+
+const body = openPage();
+const root = document.documentElement;
+root.toggleAttribute = (name, on) => { if (on) root.setAttribute(name, ""); else root.removeAttribute(name); };
+const { createDOMTreeRenderer } = await import("./dom_renderer.js");
+const read = (element, name) => element.attributes[name] ?? element[name] ?? null;
+
+async function draw(field) {
+  const container = body.appendChild(new FakeNode("div"));
+  createDOMTreeRenderer({ container, sendEvent: () => {} }).render({ k: "stack", axis: "v", ch: [field] });
+  await committed();
+  return container.all().find((element) => element.localName === "input" || element.localName === "textarea");
+}
+
+const label = { a11yLabel: "Search symbols", a11yHint: "Finds a type", a11yId: "search" };
+for (const [kind, params] of [["TextField", {}], ["SecureField", { secure: "1" }], ["TextEditor", { editor: "1", axis: "v" }], ["a growing field", { axis: "v" }]]) {
+  const field = await draw({ k: "textField", v: "", placeholder: "Type name", edit: "edit", params: { ...params, ...label } });
+  check(`${kind}'s name, hint and identifier`,
+        [read(field, "aria-label"), read(field, "aria-description"), read(field, "data-testid"), read(field, "placeholder")],
+        ["Search symbols", "Finds a type", "search", "Type name"]);
+  check(`${kind} leaves its focus to the page's style`, [read(field, "className") ?? read(field, "class"), field.style.outline ?? null], ["iso-field", null]);
+}
+{
+  const field = await draw({ k: "textField", v: "", placeholder: "Type name", edit: "edit" });
+  check("a field with no label has its placeholder", [read(field, "aria-label"), read(field, "placeholder")], [null, "Type name"]);
+}
+
+const send = (type, more = {}) => document.dispatchEvent({ type, target: body, preventDefault() {}, ...more });
+send("keydown", { key: "a" });
+check("typing shows no ring", root.hasAttribute("data-iso-keys"), false);
+send("keydown", { key: "Tab" });
+check("Tab shows the focus", root.hasAttribute("data-iso-keys"), true);
+send("pointerdown");
+check("a press hides it", root.hasAttribute("data-iso-keys"), false);
+
+console.log(failures ? `${failures} failed` : "all passed");
+process.exit(failures ? 1 : 0);
