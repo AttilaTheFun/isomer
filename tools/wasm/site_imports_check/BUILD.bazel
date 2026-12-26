@@ -7,4 +7,5 @@ swift_binary(
     package_name = "isomer",
     srcs = ["main.swift"],
     visibility = ["//visibility:public"],
+    deps = ["//tools/wasm/site_modules"],
 )
