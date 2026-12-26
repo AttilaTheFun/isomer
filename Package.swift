@@ -6,10 +6,8 @@
 // module keeps what isn't Swift libraries: the application macros, the
 // platform hosts and runtimes, swift_ffi's generators, the toolchains.
 //
-// Pinned by revision, the release's tag or a commit
-// (`.package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.43.1")`):
-// swift-syntax is taken by branch, as swift-foundation takes it, which
-// SwiftPM allows only beneath a revision pin.
+// Every package here is taken by version, so an application or a package can
+// require isomer by version too, or by revision between releases.
 //
 // Foundation is the Swift SDK's on every platform (since 0.56): on Android
 // and the web Isomer's Swift SDKs carry Isomer's Foundation, FoundationNetworking,
@@ -78,11 +76,10 @@ let package = Package(
         .executable(name: "iso", targets: ["iso"]),
     ],
     dependencies: [
-        // SwiftUI's macros (@State, @Entry): swift-syntax as swift-foundation
-        // takes it, by its branch, so an application whose graph has
-        // swift-foundation too resolves one (SwiftPM reconciles no other
-        // requirement on it); the commit is Package.resolved's.
-        .package(url: "https://github.com/swiftlang/swift-syntax", branch: "release/6.4.x"), // as swift-foundation
+        // SwiftUI's macros (@State, @Entry): swift-syntax's release for Swift
+        // 6.4, by version, as SwiftPM lets no package required by version
+        // take another by branch.
+        .package(url: "https://github.com/swiftlang/swift-syntax", from: "604.0.0"),
         // The render tree's wire format (shared/wire/tree.proto).
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.38.1"),
         // Driving an app remotely: gRPC Swift 2 over HTTP/2, and SwiftNIO's

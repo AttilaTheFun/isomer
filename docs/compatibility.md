@@ -192,7 +192,7 @@ move there.
 ## Patching Isomer
 
 An app builds Isomer from two copies of the same commit: its Swift from the
-`isomer` Swift package (taken by revision in the app's Package.swift, as
+`isomer` Swift package (listed in the app's Package.swift, as
 `@swiftpkg_isomer`), and the rest (the Kotlin renderer, the rules) from the
 `isomer` Bazel module. A `git_override(patches = …)` of the module reaches
 only the second, and the app can't add a `swift_deps.configure_package` of
