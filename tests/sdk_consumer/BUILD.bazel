@@ -74,3 +74,24 @@ cc_binary(
     linkshared = True,
     target_compatible_with = ["@platforms//os:android"],
 )
+
+# Libraries Android 6 refuses and Android 9 loads: run-old-android's own test,
+# that it still sees a refusal.
+cc_binary(
+    name = "librefused_relocations.so",
+    srcs = ["android/refused_relocations.c"],
+    linkopts = [
+        "-Wl,--pack-dyn-relocs=relr",
+        "-Wl,--use-android-relr-tags",
+    ],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+)
+
+cc_binary(
+    name = "librefused_function.so",
+    srcs = ["android/refused_function.c"],
+    linkopts = ["-Wl,-z,undefs"],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+)

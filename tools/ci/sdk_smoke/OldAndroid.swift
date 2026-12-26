@@ -15,7 +15,11 @@ struct RunOldAndroid: ParsableCommand {
 
     @OptionGroup var fixture: FixtureOption
 
-    @Option(help: "The directory `build --out` wrote (smoke_aarch64.apk, libashmem.so).")
+    /// What `build --out` puts beside the APKs for this: libcutils' stand-in,
+    /// and two libraries Android 6 refuses and Android 9 loads.
+    static let libraries = ["libashmem.so", "librefused_relocations.so", "librefused_function.so"]
+
+    @Option(help: "The directory `build --out` wrote (smoke_aarch64.apk and the libraries beside it).")
     var apks: String
 
     @Option(help: "Android's API level: the cell's unless given.")
@@ -59,25 +63,80 @@ struct RunOldAndroid: ParsableCommand {
         defer { try? FileManager.default.removeItem(atPath: root + app) }
         try runChecked(["unzip", "-q", "-j", "\(absolute(apks))/smoke_aarch64.apk", "lib/arm64-v8a/*", "-d", "\(root)\(app)"])
         try FileManager.default.copyItem(atPath: "\(absolute(apks))/smoke_aarch64.apk", toPath: "\(root)\(app)/smoke.apk")
-        var environment = ["ANDROID_ROOT=/system", "ANDROID_DATA=/data", "PATH=/system/bin", "TMPDIR=\(app)", "LD_LIBRARY_PATH=\(app)"]
-        if image.needsAshmem {
-            try FileManager.default.copyItem(atPath: "\(absolute(apks))/libashmem.so", toPath: "\(root)\(app)/libashmem.so")
-            environment.append("LD_PRELOAD=\(app)/libashmem.so")
+        for name in Self.libraries {
+            try FileManager.default.copyItem(atPath: "\(absolute(apks))/\(name)", toPath: "\(root)\(app)/\(name)")
         }
+        let runtime = Runtime(root: root, app: app, preload: image.needsAshmem ? "\(app)/libashmem.so" : nil, timeout: TimeInterval(timeout))
 
-        // /dev and /proc in a mount namespace of its own: gone when it ends.
-        let result = try runStatus(
-            ["unshare", "--mount", "sh", "-c",
-             "mount --bind /dev \"$0/dev\" && mount -t proc proc \"$0/proc\" && exec chroot \"$@\"",
-             root, root, "/system/bin/env", "-i"] + environment
-                + ["/system/bin/dalvikvm64", "-cp", "\(app)/smoke.apk", "dev.isomer.sdksmoke.SmokeMain"],
-            capture: true, timeout: TimeInterval(timeout))
-        let lines = result.output.split(whereSeparator: { $0.isNewline }).map(String.init)
+        let result = try runtime.start([])
         guard result.status == 0 else {
-            for line in lines { print("  | \(line)") }
+            for line in result.lines { print("  | \(line)") }
             throw ToolFailure("API \(api)'s own runtime ended with exit code \(result.status) (its loader's and runtime's messages are above)")
         }
-        try check(lines: lines, i18n: cell.i18n, where: "the APK by API \(api)'s own runtime")
+        try check(lines: result.lines, i18n: cell.i18n, where: "the APK by API \(api)'s own runtime")
+        try checkRefusals(runtime, api: api)
+    }
+
+    /// That a library this Android can't load is still seen to fail: what
+    /// passes above would mean nothing otherwise. The two that Android 6
+    /// refuses load on Android 9, so it is Android 6 that refuses them.
+    func checkRefusals(_ runtime: Runtime, api: Int) throws {
+        // The app's own library, cut short: no Android loads it.
+        let damaged = "\(runtime.app)/libdamaged.so"
+        let names = try FileManager.default.contentsOfDirectory(atPath: runtime.root + runtime.app)
+        guard let library = names.first(where: { $0.hasPrefix("libsmoke_android_") && $0.hasSuffix(".so") }) else {
+            throw ToolFailure("the APK has no libsmoke_android_*.so")
+        }
+        let whole = try Data(contentsOf: URL(fileURLWithPath: "\(runtime.root)\(runtime.app)/\(library)"))
+        try whole.prefix(whole.count / 2).write(to: URL(fileURLWithPath: runtime.root + damaged))
+
+        // Each library, whether this Android loads it, and what its runtime
+        // says if not (nothing, where the process crashes).
+        let cases: [(name: String, path: String, loads: Bool, says: String?)] = [
+            ("relocations from Android 9", "\(runtime.app)/librefused_relocations.so", api >= 28, nil),
+            ("a C function from Android 9", "\(runtime.app)/librefused_function.so", api >= 28, "getrandom"),
+            ("a library cut short", damaged, false, "UnsatisfiedLinkError"),
+        ]
+        for item in cases {
+            let result = try runtime.start([item.path])
+            let loaded = result.status == 0 && result.lines.contains("SDKSMOKE LOADED")
+            guard loaded == item.loads else {
+                for line in result.lines { print("  | \(line)") }
+                throw ToolFailure("API \(api) \(loaded ? "loaded" : "refused") \(item.name), which it should \(item.loads ? "load" : "refuse")")
+            }
+            if !loaded {
+                guard result.status != timedOut else { throw ToolFailure("API \(api) hung on \(item.name)") }
+                if let says = item.says, !result.lines.contains(where: { $0.contains(says) }) {
+                    for line in result.lines { print("  | \(line)") }
+                    throw ToolFailure("API \(api) refused \(item.name), but not for that: nothing it said has \"\(says)\"")
+                }
+            }
+            print("  | ok \(loaded ? "loads" : "refuses") \(item.name)")
+        }
+        print("PASS API \(api)'s own runtime loads and refuses what it should")
+    }
+
+    /// An unpacked Android with the app's files in it.
+    struct Runtime {
+        var root: String
+        var app: String
+        var preload: String?
+        var timeout: TimeInterval
+
+        /// SmokeMain, started by the image's own runtime.
+        func start(_ arguments: [String]) throws -> (status: Int32, lines: [String]) {
+            var environment = ["ANDROID_ROOT=/system", "ANDROID_DATA=/data", "PATH=/system/bin", "TMPDIR=\(app)", "LD_LIBRARY_PATH=\(app)"]
+            if let preload { environment.append("LD_PRELOAD=\(preload)") }
+            // /dev and /proc in a mount namespace of its own: gone when it
+            // ends. Its errors with its output, to be read together.
+            let result = try runStatus(
+                ["unshare", "--mount", "sh", "-c",
+                 "mount --bind /dev \"$0/dev\" && mount -t proc proc \"$0/proc\" && exec chroot \"$@\" 2>&1",
+                 root, root, "/system/bin/env", "-i"] + environment
+                    + ["/system/bin/dalvikvm64", "-cp", "\(app)/smoke.apk", "dev.isomer.sdksmoke.SmokeMain"] + arguments,
+                capture: true, timeout: timeout)
+            return (result.status, result.output.split(whereSeparator: { $0.isNewline }).map(String.init))
+        }
     }
 
     /// The image's files needed to run a program, in a directory kept between

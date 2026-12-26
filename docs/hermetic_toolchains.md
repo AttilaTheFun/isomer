@@ -229,6 +229,9 @@ everything at 23, and these guard the SDKs from then on:
   library (relocations its loader doesn't know, functions its C library
   hasn't) and runs the bridge's own Kotlin and JNI, from a `main`
   (SmokeMain.kt); it doesn't install the APK or launch its activity.
+  Each run also loads three libraries that Android has to refuse, or load
+  (relocations and a C function from Android 9, a library cut short), so
+  the check can't quietly stop failing.
   isomer's CI (`run: sdk-smoke` and `run: release`,
   build.yml) builds each cell, plain and -i18n at API 23 and 28, first at
   the previous release and then upgraded in the same output base to the

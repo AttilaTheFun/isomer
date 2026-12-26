@@ -368,11 +368,13 @@ struct Build: ParsableCommand {
             if let out {
                 // For run-old-android, beside the arm64 APK it runs.
                 let flags = ["--platforms=//:android-aarch64"]
-                try bazelCommand("build", ["//:libashmem.so"] + flags)
-                let library = try output(of: "//:libashmem.so", flags, suffix: "/libashmem.so")
-                let destination = "\(absolute(out))/libashmem.so"
-                try? FileManager.default.removeItem(atPath: destination)
-                try FileManager.default.copyItem(atPath: library, toPath: destination)
+                try bazelCommand("build", RunOldAndroid.libraries.map { "//:\($0)" } + flags)
+                for name in RunOldAndroid.libraries {
+                    let library = try output(of: "//:\(name)", flags, suffix: "/\(name)")
+                    let destination = "\(absolute(out))/\(name)"
+                    try? FileManager.default.removeItem(atPath: destination)
+                    try FileManager.default.copyItem(atPath: library, toPath: destination)
+                }
             }
             print("PASS the APKs (arm64-v8a, x86_64), minSdkVersion \(cell.api)")
         }
