@@ -46,6 +46,7 @@ public struct IsomerView: View {
     @StateObject private var compiled = CompiledFeatureModel()
     @StateObject private var wasm = WasmViewModel()
     @Environment(\.colorScheme) private var hostColorScheme
+    @Environment(\.scenePhase) private var hostScenePhase
     #if os(iOS)
     // The system's size classes, which the feature takes for its own (an
     // iPhone held sideways stays compact wide).
@@ -108,6 +109,13 @@ public struct IsomerView: View {
             .onAppear {
                 compiled.setColorScheme(dark: hostColorScheme == .dark)
                 wasm.setColorScheme(dark: hostColorScheme == .dark)
+            }
+            // And the app's scene phase, as `WasmView` forwards it; at the
+            // front again, a feature reads the settings that may have changed.
+            .onChange(of: hostScenePhase) { phase in
+                let code: Int32 = phase == .background ? 2 : phase == .inactive ? 1 : 0
+                compiled.setScenePhase(code)
+                wasm.setScenePhase(code)
             }
             #if os(iOS)
             .onChange(of: hostHorizontalSizeClass) { _ in reportSizeClasses() }

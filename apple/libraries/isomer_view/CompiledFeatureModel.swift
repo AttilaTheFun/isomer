@@ -108,6 +108,16 @@ final class CompiledFeatureModel: ObservableObject {
         }
     }
 
+    /// The host app's scene phase (0 = active, 1 = inactive, 2 =
+    /// background), into the in-process core (the wasm tier's
+    /// `iso_hot_set_scene_phase`).
+    func setScenePhase(_ phase: Int32) {
+        guard started else { return }
+        IsomerSwiftUICore.Runtime.run(in: runtime) {
+            runtime.setScenePhase(phase == 2 ? .background : phase == 1 ? .inactive : .active)
+        }
+    }
+
     func scheduleRender() {
         renderScheduled = true
         if flushObserver == nil {
