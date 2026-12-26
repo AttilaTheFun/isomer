@@ -1,11 +1,10 @@
 // Text-input details and scroll targeting that chat-style screens reach for:
-// `@FocusState` + `.focused`, `.textInputAutocapitalization`,
+// `@FocusState` + `.focused`, `.keyboardType`, `.textInputAutocapitalization`,
 // `.autocorrectionDisabled`, `.truncationMode`, and `ScrollViewReader` /
 // `ScrollViewProxy.scrollTo` with `.id(_:)`. All cross the wire as params
 // on the text field / text / scroll nodes; hosts that have the platform
-// feature apply it (iOS: focus binding, scrollTo). `.keyboardType` only
-// where UIKit is (an app compiled against Isomer's frameworks on iOS): its
-// type is UIKit's (the hosts can still take a node's keyboard type).
+// feature apply it (iOS: focus binding, scrollTo; the software keyboard's
+// kind on iOS, Android and the web).
 
 // MARK: - FocusState
 
@@ -215,9 +214,28 @@ extension ScrollViewReader: View {}
 
 #if os(iOS) && canImport(UIKit)
 import UIKit
+#else
+/// UIKit's keyboard types. On iOS the type is UIKit's own, which SwiftUI
+/// brings with it; elsewhere there is no UIKit, so SwiftUI declares it for
+/// `keyboardType(_:)`, with Apple's cases and raw values.
+public enum UIKeyboardType: Int, Sendable {
+    case `default` = 0
+    case asciiCapable = 1
+    case numbersAndPunctuation = 2
+    case URL = 3
+    case numberPad = 4
+    case phonePad = 5
+    case namePhonePad = 6
+    case emailAddress = 7
+    case decimalPad = 8
+    case twitter = 9
+    case webSearch = 10
+    case asciiCapableNumberPad = 11
+}
+#endif
 
 extension View {
-    /// The keyboard a text field asks for.
+    /// The keyboard a text field asks for, where there is a software one.
     nonisolated public func keyboardType(_ type: UIKeyboardType) -> some View {
         _EnvironmentModifier(child: self, descend: "keyboard") { env in env.keyboardType = keyboardName(type) }
     }
@@ -240,4 +258,3 @@ private func keyboardName(_ type: UIKeyboardType) -> String {
     default: return "default"
     }
 }
-#endif

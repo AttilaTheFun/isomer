@@ -789,13 +789,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // the UA's serif); pin the system stack like every text node.
       fontFamily: p.mono === "1" ? MONO_FONT : SYSTEM_FONT,
     };
-    // `.keyboardType` → inputmode/type hints; `.textInputAutocapitalization`
+    // `.keyboardType` → inputmode (`.numbersAndPunctuation` none: iOS's types
+    // letters too, which a numeric one can't); `.textInputAutocapitalization`
     // and `.autocorrectionDisabled` → their HTML attributes.
     const keyboardHints = {
       numberPad: { inputMode: "numeric" }, decimalPad: { inputMode: "decimal" },
       phonePad: { inputMode: "tel" }, emailAddress: { inputMode: "email" },
       URL: { inputMode: "url" }, webSearch: { inputMode: "search" },
-      numbersAndPunctuation: { inputMode: "decimal" }, asciiCapableNumberPad: { inputMode: "numeric" },
+      asciiCapableNumberPad: { inputMode: "numeric" },
     }[p.keyboard] || {};
     const autocap = p.autocap ? { autoCapitalize: p.autocap === "never" ? "off" : p.autocap } : {};
     const autocorrect = p.autocorrect === "0" ? { autoCorrect: "off", spellCheck: false } : {};

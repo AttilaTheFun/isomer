@@ -25,7 +25,6 @@
     "uiKit",
     "appKit",
     "uiColor",
-    "keyboardType",
     "^View\\.(focusable|onPlayPause|onExitCommand|onMoveCommand)"
    ]
   },
@@ -418,5 +417,5 @@
    ]
   }
  ],
- "additions": "Isomer's SwiftUI declares nothing Apple's SwiftUI lacks: its interface is a subset of Apple's (iOS's and macOS's), declaration by declaration and type by type (a struct where Apple has a protocol counts as Isomer's own). What Apple's SwiftUI brings along from other frameworks comes from modules of their own (CoreTransferable, re-exported; not Combine, UIKit or Dispatch, whose APIs are for backward compatibility), and Isomer's own additions are the `Isomer` module's (its `Clipboard` among them). Anything listed here is a regression: move it to the Isomer module or an Isomer* library (IsomerSwiftUI for what a host binds), or make it `package` when only Isomer's own modules use it (`@_spi` counts as public)."
+ "additions": "Isomer's SwiftUI declares nothing Apple's SwiftUI lacks: its interface is a subset of Apple's (iOS's and macOS's), declaration by declaration and type by type (a struct where Apple has a protocol counts as Isomer's own). What Apple's SwiftUI brings along from other frameworks comes from modules of their own (CoreTransferable, re-exported; not Combine, UIKit or Dispatch, whose APIs are for backward compatibility), but for UIKit's `UIKeyboardType`, which it declares off iOS for `keyboardType(_:)`, and Isomer's own additions are the `Isomer` module's (its `Clipboard` among them). Anything listed here is a regression: move it to the Isomer module or an Isomer* library (IsomerSwiftUI for what a host binds), or make it `package` when only Isomer's own modules use it (`@_spi` counts as public)."
 }

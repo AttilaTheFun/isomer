@@ -223,13 +223,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   types where Apple's are classes, and public underscored host hooks.
   parity.py reports it as a known gap without failing `--check`
   (tools/parity/reasons/ImageIO.json says what the fix is).
-- **`.keyboardType(_:)` is iOS-only**: its parameter is UIKit's
-  `UIKeyboardType`, which no Apple-named module off Apple has (IsomerUIKit
-  is gone), so code asks for a number pad under `#if canImport(UIKit)` (a
-  number-entry field's `numberPad()`), and the reimplementation's text fields get
-  the default keyboard (the hosts still read a node's keyboard type; nothing
-  sets it). A way to choose one off Apple without Isomer API in SwiftUI is
-  open. (On iOS, in a compiled feature, Isomer's SwiftUI has it, as Apple's.)
+- **`.keyboardType(_:)` on the drawn renderers**: Compose and the web's DOM
+  renderer show the keyboard a field asks for; where Isomer draws the field
+  itself (the GPU renderer, on Android and the web) its typing overlay still
+  gets the default one: `beginTextInput` carries no keyboard type.
 - **A compiled feature (an Apple app's Swift against Isomer's frameworks)
   is iOS 16** (AGENTS.md, "Apple apps compiled against Isomer"), by choice:
   15 would need Isomer's own `Duration`, `Clock` and `Regex` (the standard

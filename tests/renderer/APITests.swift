@@ -81,6 +81,32 @@ func checkSecureField(_ mock: MockRenderer) {
     expect(password == "hunter2", "typing into the SecureField sets its binding (got \(password))")
 }
 
+// MARK: .keyboardType
+
+struct KeyboardScreen: View {
+    var body: some View {
+        Form {
+            TextField("Name", text: .constant(""))
+            TextField("Amount", text: .constant("")).keyboardType(.decimalPad)
+            TextField("Plain", text: .constant("")).keyboardType(.default)
+            SecureField("PIN", text: .constant("")).keyboardType(.numberPad)
+            Section { TextField("Email", text: .constant("")) }.keyboardType(.emailAddress)
+        }
+    }
+}
+
+@MainActor
+func checkKeyboardType(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { KeyboardScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let fields = flatNodes(lastFlatTree(mock, FlatTreeEncoder())) { $0.kind == .textfield }
+    let keyboards = fields.map { param($0, "keyboard") }
+    expect(keyboards == [nil, "decimalPad", nil, "numberPad", "emailAddress"],
+           "each field asks for its own keyboard, a container's for those in it (got \(keyboards))")
+    expect(UIKeyboardType.decimalPad.rawValue == 8 && UIKeyboardType(rawValue: 11) == .asciiCapableNumberPad,
+           "the raw values are UIKit's")
+}
+
 // MARK: .contentShape on a button
 
 struct ContentShapeScreen: View {
@@ -2047,6 +2073,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDisabledButton(mock)
     checkHostModifiers(mock)
     checkSecureField(mock)
+    checkKeyboardType(mock)
     checkContentShape(mock)
     checkFieldAppFont(mock)
     checkDecodedFields(mock)
