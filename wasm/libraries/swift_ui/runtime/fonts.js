@@ -17,7 +17,9 @@
  *  static_site's) loads none. */
 export async function loadBundledFonts(base = "./fonts/") {
   if (typeof FontFace === "undefined" || typeof document === "undefined" || !document.fonts) return;
-  const baseURL = new URL(base, location.href);
+  // The document's base, not its address: a page below the site's root
+  // (documentation/SwiftUI/) names the root in <base>, as fetch() reads it.
+  const baseURL = new URL(base, document.baseURI);
   let files;
   try {
     const response = await fetch(new URL("fonts.json", baseURL), { cache: "no-cache" });
