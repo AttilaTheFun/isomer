@@ -90,7 +90,9 @@ def _docs_impl(ctx):
                 resources="$PWD/$3"
                 shift 3
                 mkdir -p "$out"
-                exec "$@" -sdk "$sdk" -resource-dir "$resources" -output-dir "$out"
+                cache="$(mktemp -d)"
+                trap 'rm -rf "$cache"' EXIT
+                "$@" -sdk "$sdk" -resource-dir "$resources" -module-cache-path "$cache" -output-dir "$out"
             """,
             arguments = [directory.path, args.sdk, args.resources, args.extractor.path, "-module-name", name] + args.flags,
             inputs = args.inputs,
