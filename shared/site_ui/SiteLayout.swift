@@ -130,7 +130,7 @@ struct SiteLayout<Introduction: View, Media: View, Start: View, Guide: View, Exa
                             header(width)
                             if site.page == .home {
                                 if compact {
-                                    media(side, visible)
+                                    media(side, visible).padding(.top, 15)
                                     introduction(width, true).padding(.vertical, 26)
                                 } else {
                                     HStack(spacing: 0) {
