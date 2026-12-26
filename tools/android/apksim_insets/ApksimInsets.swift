@@ -14,8 +14,13 @@
 //   apksim-insets (--apk <probe .apk> | --apk-target <label>) --out <dir>
 //                 [--apksim <launcher>]
 //
+// The last screens hold navigation stacks where they have no size of their own
+// (a grid's cell, a ViewThatFits, `.fixedSize()`): there the app must not end,
+// and a stack given room must show its view (#743).
+//
 // It fails when a view is made again or goes, when a change of the insets
-// didn't reach the app, or when a screen didn't open.
+// didn't reach the app, when a screen didn't open, or when a text has no size
+// where it should.
 
 import Apksim
 import Foundation
@@ -24,6 +29,16 @@ import Foundation
 let screens = [
     "vstack", "hstack", "zstack", "nested", "frame", "overlay", "edges", "grid",
     "scroll", "form", "list", "inset", "navigation", "tabs",
+    "gridstack", "fitsstack", "fixedstack",
+]
+
+/// The texts that must be there with a size, by their screen: the views of
+/// the navigation stacks that have room.
+let shown = [
+    "navigation": ["Page"],
+    "gridstack": ["Beside a short stack", "In a short row", "Beside a stack", "In a tall row"],
+    "fitsstack": ["Fits"],
+    "fixedstack": ["After the stacks"],
 ]
 
 /// What changes the insets, and how the app then finds them: no bars, the
@@ -35,8 +50,9 @@ let steps: [(name: String, commands: [String])] = [
     ("the bars back", ["bars status on nav gesture"]),
 ]
 
-/// The Compose nodes on screen that show text: the text, and their ids.
-func texts(_ control: Control, _ file: String) throws -> [String: Set<String>] {
+/// The Compose nodes on screen that show text: the text, and their ids; and
+/// the texts with a size, for `sized`.
+func texts(_ control: Control, _ file: String, sized: inout Set<String>) throws -> [String: Set<String>] {
     let answer = try control.send("ui tree \(file)")
     if answer.hasPrefix("error") { throw Failure("ui tree: \(answer)") }
     let tree = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file)))
@@ -46,6 +62,10 @@ func texts(_ control: Control, _ file: String) throws -> [String: Set<String>] {
         if node["type"] as? String == "compose", node["attached"] as? Bool != false, let id = node["id"] as? String,
            let text = (node["semantics"] as? [String: Any])?["text"] as? String, !text.isEmpty {
             found[text, default: []].insert(id)
+            // [left, top, right, bottom]
+            if let bounds = node["bounds"] as? [Int], bounds.count == 4, bounds[2] > bounds[0], bounds[3] > bounds[1] {
+                sized.insert(text)
+            }
         }
         for child in node["children"] as? [Any] ?? [] { visit(child) }
     }
@@ -97,11 +117,15 @@ func run() throws -> Int32 {
             guard tapped.hasPrefix("tapped") else { throw Failure("\(screens[index - 1]): no Next button: \(tapped)") }
             try settle()
         }
-        let before = try texts(control, tree)
+        var sized: Set<String> = []
+        let before = try texts(control, tree, sized: &sized)
         guard before["Screen \(screen)"] != nil else {
             throw Failure("the screen \(screen) didn't open: it shows \(before.keys.sorted())")
         }
         _ = try control.send("shot \(out)/\(screen).png")
+        for text in shown[screen] ?? [] where !sized.contains(text) {
+            problems.append("\(screen): \"\(text)\" \(before[text] == nil ? "isn't there" : "has no size")")
+        }
         views += before.values.reduce(0) { $0 + $1.count }
         var insets = try control.send("insets")
         for step in steps {
@@ -110,7 +134,7 @@ func run() throws -> Int32 {
             let now = try control.send("insets")
             if now == insets { problems.append("\(screen), \(step.name): the app's insets didn't change (\(now))") }
             insets = now
-            let after = try texts(control, tree)
+            let after = try texts(control, tree, sized: &sized)
             for (text, ids) in before.sorted(by: { $0.key < $1.key }) where after[text] != ids {
                 problems.append("\(screen), \(step.name): \"\(text)\" was \(after[text] == nil ? "gone" : "made again")")
             }

@@ -739,9 +739,15 @@ private fun greedyChild(c: UNode, vertical: Boolean): Boolean {
     val j = c.attrs
     val kind = j.kind
     if (kind == "spacer") return true
+    // `.fixedSize()`: its own size, whatever is left.
+    if (j.params.str("fixed").contains(if (vertical) "v" else "h")) return false
     if (kind == "scroll") return j.axis == (if (vertical) "v" else "h") || j.let { if (vertical) it.expandH else it.expandW }
     if (j.let { if (vertical) it.expandH else it.expandW }) return true
     if (j.height != null && vertical || j.width != null && !vertical) return false
+    // A ViewThatFits is as greedy as the view it chooses. That is its first
+    // when that one has no size of its own, a navigation stack: it always
+    // fits. (Which other is chosen, only its layout knows.)
+    if (j.params.has("fits")) return c.children.firstOrNull()?.let { it.attrs.view == "navstack" && greedyChild(it, vertical) } == true
     if (!j.let { if (vertical) it.growH else it.growW }) return false
     // A GeometryReader takes all it is offered, on both axes.
     if (c.holdsReader) return true
@@ -749,6 +755,19 @@ private fun greedyChild(c: UNode, vertical: Boolean): Boolean {
     return c.children.any { child ->
         child.attrs.params.has("layer") != true && greedyChild(child, vertical)
     }
+}
+
+/** Whether a grid's cell takes the room its row and column can give it: a
+ *  greedy view, and a shape too, which a stack's rule leaves out. */
+private fun flexibleCell(c: UNode, vertical: Boolean): Boolean {
+    if (greedyChild(c, vertical)) return true
+    val j = c.attrs
+    if (j.params.str("fixed").contains(if (vertical) "v" else "h")) return false
+    if (j.height != null && vertical || j.width != null && !vertical) return false
+    if (!j.let { if (vertical) it.growH else it.growW }) return false
+    if (j.kind == "shape" || j.kind == "gradient") return true
+    if (j.kind != "box" && j.kind != "stack") return false
+    return c.children.any { child -> !child.attrs.params.has("layer") && flexibleCell(child, vertical) }
 }
 
 /**
@@ -909,6 +928,9 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
  * starts at its narrowest (the longest word of its text) and the rest of the
  * width is shared in proportion to how much wider each would like to be — a
  * browser's automatic table layout — so text wraps and its row grows taller.
+ * The width and the height left over go to the columns and rows with a cell
+ * that takes what it is offered (a navigation stack, a colour), in equal
+ * parts: such a cell has no width of its own, and was drawn 0 wide.
  * Lines that are not rows (a divider) span the columns.
  */
 @Composable
@@ -927,6 +949,11 @@ private fun IsoGrid(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             if (isRow[index]) for (column in line.children.indices) add(index to column) else add(index to -1)
         }
     }
+    val cells = slots.map { (index, column) -> if (column < 0) lines[index] else lines[index].children[column] }
+    val flexibleW = cells.map { bw && flexibleCell(it, vertical = false) }
+    val flexibleH = cells.map { bh && flexibleCell(it, vertical = true) }
+    val flexibleColumns = (0 until columns).filter { c -> slots.indices.any { slots[it].second == c && flexibleW[it] } }
+    val flexibleLines = lines.indices.filter { index -> slots.indices.any { slots[it].first == index && flexibleH[it] } }
     Layout(
         content = {
             for ((index, column) in slots) key(index, column) {
@@ -955,19 +982,34 @@ private fun IsoGrid(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                     widths[c] = if (least >= offered) narrowest[c]
                         else narrowest[c] + ((widest[c] - narrowest[c]).toLong() * (offered - least) / (wanted - least)).toInt()
                 }
+            } else if (flexibleColumns.isNotEmpty()) {
+                val left = offered - wanted
+                for ((at, c) in flexibleColumns.withIndex()) {
+                    widths[c] += left / flexibleColumns.size + if (at < left % flexibleColumns.size) 1 else 0
+                }
             }
         }
         val gridWidth = widths.sum() + gaps
         val placeables = arrayOfNulls<Placeable>(slots.size)
         val lineHeights = IntArray(lines.size)
-        for ((k, slot) in slots.withIndex()) {
-            val (index, column) = slot
-            val width = if (column < 0) gridWidth else if (column < columns) widths[column] else 0
-            val pl = measurables[k].measure(Constraints(0, width, 0, Constraints.Infinity))
-            placeables[k] = pl
-            lineHeights[index] = maxOf(lineHeights[index], pl.height)
+        fun measure(index: Int, room: Int) {
+            for ((k, slot) in slots.withIndex()) {
+                if (slot.first != index) continue
+                val column = slot.second
+                val width = if (column < 0) gridWidth else if (column < columns) widths[column] else 0
+                val pl = measurables[k].measure(Constraints(
+                    if (column >= 0 && flexibleW[k] && constraints.hasBoundedWidth) width else 0, width,
+                    if (flexibleH[k] && room != Constraints.Infinity) room else 0, room))
+                placeables[k] = pl
+                lineHeights[index] = maxOf(lineHeights[index], pl.height)
+            }
         }
-        val height = lineHeights.sum() + vSpacing * (lines.size - 1).coerceAtLeast(0)
+        val lineGaps = vSpacing * (lines.size - 1).coerceAtLeast(0)
+        val sharing = if (constraints.hasBoundedHeight) flexibleLines else emptyList()
+        for (index in lines.indices) if (index !in sharing) measure(index, Constraints.Infinity)
+        val left = (constraints.maxHeight - lineGaps - lineHeights.sum()).coerceAtLeast(0)
+        for (index in sharing) measure(index, left / sharing.size)
+        val height = lineHeights.sum() + lineGaps
         val width = gridWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
         layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
             val tops = IntArray(lines.size)
@@ -2144,12 +2186,16 @@ private fun Modifier.extendedInto(extension: SafeExtension): Modifier = layout {
     layout(placeable.width, height) { placeable.place(0, -top) }
 }
 
-/** Asked for its intrinsic size, a view that takes the space it is offered
- *  says none: its layout is a subcomposition, which can't answer (the app
- *  stopped there). */
+/** A view that takes the space it is offered and has no size of its own:
+ *  none where nothing bounds it (`.fixedSize()`, a scroll's length), as
+ *  SwiftUI's has, and none when asked for its intrinsic size (its layout is
+ *  a subcomposition, which can't answer: the app stopped there). */
 private object TakesWhatItIsOffered : LayoutModifier {
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val placeable = measurable.measure(constraints)
+        val placeable = measurable.measure(constraints.copy(
+            maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth,
+            maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.minHeight,
+        ))
         return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
     override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = 0
