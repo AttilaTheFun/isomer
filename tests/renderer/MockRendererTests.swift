@@ -1622,7 +1622,9 @@ func checkOpenURL(_ mock: MockRenderer) {
 }
 
 /// `Link`: a button with its title, whose tap asks the host to open the
-/// destination (visor's onboarding has three in a Form).
+/// destination (visor's onboarding has three in a Form). An app's own
+/// `openURL` is asked first.
+nonisolated(unsafe) var linkURLsHandled: [String] = []
 struct LinkScreen: View {
     var body: some View {
         Form {
@@ -1630,6 +1632,23 @@ struct LinkScreen: View {
                 Link("Get Tailscale", destination: URL(string: "https://tailscale.com/download")!)
             }
         }
+    }
+}
+
+struct HandledLinkScreen: View {
+    var body: some View {
+        VStack {
+            Text("Guides").accessibilityAddTraits(.isHeader)
+            Text("Start").accessibilityHeading(.h1).accessibilityAddTraits(.isHeader)
+            Text("Plain").accessibilityAddTraits(.isHeader).accessibilityRemoveTraits(.isHeader)
+            Text("Other").accessibilityAddTraits(.isImage)
+            Link("Here", destination: URL(string: "docs/start.html")!)
+            Link("Out", destination: URL(string: "https://example.com/")!).buttonStyle(.bordered).disabled(true)
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            linkURLsHandled.append(url.absoluteString)
+            return .handled
+        })
     }
 }
 
@@ -1648,6 +1667,24 @@ func checkLink(_ mock: MockRenderer) {
         Runtime.shared.hostViewEvent(id: tap, value: "")
     }
     expect(hostOpenedURLs == ["https://tailscale.com/download"], "a tap asks the host to open the destination (got \(hostOpenedURLs))")
+
+    // The hosts know where it leads, and an app's `openURL` answers first.
+    hostOpenedURLs = []
+    linkURLsHandled = []
+    Runtime.shared.installRootView { HandledLinkScreen() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    let handled = FlatTreeEncoder()
+    let tree = lastFlatTree(mock, handled)
+    let links = flatNodes(tree) { param($0, "href") != nil }
+    expect(links.map { param($0, "href") } == ["docs/start.html", "https://example.com/"], "each link says where it leads (got \(links.map { param($0, "href") }))")
+    expect(links.last.map { param($0, "disabled") } == "1", "a disabled link says so")
+    if let tap = links.first?.tap {
+        Runtime.shared.installTreeHandlers(handled.handlers)
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+    }
+    expect(linkURLsHandled == ["docs/start.html"] && hostOpenedURLs == [], "the app's openURL takes the press (got \(linkURLsHandled), host \(hostOpenedURLs))")
+    let headings = flatNodes(tree) { $0.kind == .text && $0.v != nil }.map { "\($0.v!):\(param($0, "a11yHeading") ?? "-")" }
+    expect(Array(headings.prefix(4)) == ["Guides:0", "Start:1", "Plain:-", "Other:-"], "a heading crosses with its level (got \(headings))")
 }
 
 /// Toolbar content of an app's own (`@ToolbarContentBuilder`), as visor's

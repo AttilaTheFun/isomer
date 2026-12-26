@@ -96,6 +96,17 @@ js_test(
     entry_point = "sheet_bar_test.mjs",
 )
 
+# A `Link` is an <a href>, a heading an <h1>…<h6>.
+js_test(
+    name = "links_headings_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "links_headings_test.mjs",
+)
+
 # Two renderers on one page: each finds its own shortcuts and rows, not the
 # other's.
 js_test(

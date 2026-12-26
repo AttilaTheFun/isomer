@@ -281,6 +281,12 @@ package final class RenderNode {
     var accessibilityHidden = false
     /// `.accessibilityElement(children:)`: "combine", "ignore" or "contain".
     var accessibilityChildren: String?
+    /// `.accessibilityAddTraits(.isHeader)` and `.accessibilityHeading(_:)`:
+    /// the heading's level, 0 with none given (param "a11yHeading").
+    var accessibilityHeading: Int?
+    /// On a `Link`'s button: where it leads (param "href"; a web page's
+    /// `<a>`).
+    var linkDestination: String?
     /// `.accessibilityAdjustableAction`: called with "increment" or
     /// "decrement" when assistive tech adjusts the view (a host's custom
     /// actions; param "a11yAdjust", the handler's id).
