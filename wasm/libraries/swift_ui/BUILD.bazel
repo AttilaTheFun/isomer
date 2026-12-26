@@ -215,16 +215,21 @@ swift_library(
 # it (`deps`) next to its app library rather than copying the glue, which
 # drifts and silently loses exports. A library of Isomer's package, so it
 # reaches the runtime's `package` plumbing, which the app's own code cannot;
-# `alwayslink`: its @_cdecl exports are reached only by the host. The slim
-# SwiftUI has its own (//wasm/libraries/hot_swift_ui:hot_bridge), from the
-# same source.
+# `alwayslink`: its @_cdecl exports are reached only by the host, which looks
+# them up by name (:hot_exports). The slim SwiftUI has its own
+# (//wasm/libraries/hot_swift_ui:hot_bridge), from the same source.
 swift_library(
     name = "hot_bridge",
     package_name = "isomer",
     srcs = ["HotBridge.swift"],
     alwayslink = True,
     copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
+    linkopts = select({
+        "@platforms//os:wasi": ["@$(location :hot_exports)"],
+        "//conditions:default": [],
+    }),
     module_name = "HotBridge",
+    swiftc_inputs = [":hot_exports"],
     deps = [
         ":swift_ui",
         "//shared/isomer_network_host",
@@ -234,6 +239,18 @@ swift_library(
         "@platforms//os:wasi": [],
         "//conditions:default": ["//apple/libraries/native_runtime:iso_hot_native"],
     }),
+)
+
+# The names a feature's host calls, read from the bridge: exported from
+# whatever links it, so a reactor needs no list of them, which would fall
+# behind (a feature without `iso_hot_set_scene_phase` never hears that its app
+# came back, and nothing says so). Not the pages' (`iso_hot_feature_*`): they
+# run over a runtime module, which exports what matches a pattern.
+genrule(
+    name = "hot_exports",
+    srcs = ["HotBridge.swift"],
+    outs = ["hot_exports.rsp"],
+    cmd = """sed -nE '/iso_hot_feature_/d; s/^@_cdecl\\("(iso_hot_[a-z_]+)"\\)$$/-Wl,--export-if-defined=\\1/p' $< > $@""",
 )
 
 exports_files([
