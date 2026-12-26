@@ -401,6 +401,9 @@ package final class FlatTreeDecoder {
         if let tap = n.tap {
             let route = self.send
             out.tapAction = { route(tap, "") }
+            if let count = n.params.first(where: { $0.key == "tapCount" })?.value {
+                out.tapCount = Int(count) ?? 1
+            }
             if let space = n.params.first(where: { $0.key == "tapAt" })?.value {
                 out.tapAt = { route(tap, "\($0.x),\($0.y)") }
                 out.tapsInWindow = space == "global"
