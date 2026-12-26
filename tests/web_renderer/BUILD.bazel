@@ -14,6 +14,7 @@ _MODULES = [
     "map_surface.js",
     "raster.js",
     "render_style.js",
+    "split_module.js",
     "symbols.js",
 ]
 
@@ -223,6 +224,14 @@ js_test(
     size = "small",
     data = [":prerender_modules"],
     entry_point = "prerender_test.mjs",
+)
+
+# An app's module in parts, the rest coming behind its first screen.
+js_test(
+    name = "split_module_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "split_module_test.mjs",
 )
 
 # A page below its site's root: its fonts and its app's files, by <base>.

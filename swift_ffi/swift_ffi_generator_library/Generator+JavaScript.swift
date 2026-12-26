@@ -891,6 +891,9 @@ extension Generator {
               const threads = await wasiThreads(
                 module, options?.threads?.source ?? (wasm instanceof WebAssembly.Module ? undefined : wasm), options?.threads);
               if (threads) Object.assign(imports, threads.imports);
+              // A reactor in parts (Binaryen's wasm-split): what stands in
+              // for the functions of the parts still to come.
+              if (options?.parts) Object.assign(imports, options.parts.imports);
               // An import module nobody supplies (a package's own
               // `@_extern(wasm, module: …)`) fails here by name, not as a
               // bare LinkError.
@@ -902,6 +905,7 @@ extension Generator {
               const instance = await WebAssembly.instantiate(module, imports);
               memory = instance.exports.memory;
               threads?.attach(imports, instance);
+              options?.parts?.attach(instance);
               instance.exports._initialize();
               runtime = new Runtime(instance.exports);
               runtime.threads = threads;
@@ -1079,6 +1083,9 @@ extension Generator {
                 dependencies?: Record<string, \(features.hasDI ? "\(moduleName)Dependency" : "never")>,
                 wasi?: WasiOverrides | WasiOverridesFactory,
                 threads?: WasiThreadsOptions & { source?: string | URL | BufferSource },
+                /** A reactor in parts: its placeholders' imports, and what is
+                 * given the instance they stand in. */
+                parts?: { imports: WebAssembly.Imports, attach(instance: WebAssembly.Instance): void } | null,
               },
             ): Promise<\(moduleName)>;
 

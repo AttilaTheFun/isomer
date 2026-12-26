@@ -20,6 +20,11 @@ class Style {
   }
 }
 export class PageNode {
+  /** Each element's size, for a run whose renderer reports on the layout (a
+   *  list's rows on screen, a GeometryReader's size): every element has this
+   *  one, and is found by an attribute. Otherwise none has a size, and nothing
+   *  is found, so the page is written as it was built. */
+  static size = null;
   constructor(name, text = null) {
     Object.assign(this, { localName: name, nodeValue: text, childNodes: [], parentNode: null, attributes: {}, namespaceURI: "" });
     this.style = new Style();
@@ -60,11 +65,19 @@ export class PageNode {
   addEventListener() {}
   removeEventListener() {}
   dispatchEvent() { return true; }
-  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, x: 0, y: 0, width: 0, height: 0 }; }
-  querySelector() { return null; }
-  querySelectorAll() { return []; }
-  closest() { return null; }
-  matches() { return false; }
+  getBoundingClientRect() {
+    const { width, height } = PageNode.size ?? { width: 0, height: 0 };
+    return { left: 0, top: 0, right: width, bottom: height, x: 0, y: 0, width, height };
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+  querySelectorAll(selector) {
+    return PageNode.size ? this.children.flatMap((child) => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]) : [];
+  }
+  closest(selector) { return !PageNode.size ? null : this.matches(selector) ? this : this.parentNode?.closest(selector) ?? null; }
+  matches(selector) {
+    const [, name, , value] = (PageNode.size && /^\[([\w-]+)(="(.*)")?\]$/.exec(selector)) || [];
+    return name in this.attributes && (value === undefined || this.attributes[name] === value);
+  }
   contains() { return false; }
   focus() {}
   blur() {}
@@ -72,12 +85,12 @@ export class PageNode {
   scrollIntoView() {}
   animate() { return { cancel() {}, finished: Promise.resolve(), addEventListener() {} }; }
   getAnimations() { return []; }
-  get offsetWidth() { return 0; }
-  get offsetHeight() { return 0; }
-  get clientWidth() { return 0; }
-  get clientHeight() { return 0; }
-  get scrollHeight() { return 0; }
-  get scrollWidth() { return 0; }
+  get offsetWidth() { return PageNode.size?.width ?? 0; }
+  get offsetHeight() { return PageNode.size?.height ?? 0; }
+  get clientWidth() { return PageNode.size?.width ?? 0; }
+  get clientHeight() { return PageNode.size?.height ?? 0; }
+  get scrollHeight() { return PageNode.size?.height ?? 0; }
+  get scrollWidth() { return PageNode.size?.width ?? 0; }
   /** This element for another thread: [name, attributes, style, children or
    *  its markup], a text as a string. */
   plain() {

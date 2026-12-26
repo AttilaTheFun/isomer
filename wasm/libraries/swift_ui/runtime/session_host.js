@@ -30,6 +30,7 @@ import { browserNetworkHosts } from "./network.js";
 import { browserLocationHost } from "./location.js";
 import { createRasterHost } from "./raster.js";
 import { readClientMessage, serverMessage } from "./session_messages.js";
+import { joinParts, moduleParts } from "./split_module.js";
 
 const SCENE_PHASES = ["active", "inactive", "background"];
 
@@ -186,6 +187,8 @@ export function createSessionHost({
       ...files.wasi(getMemory, builtins, { environment }),
       ...(typeof wasi === "function" ? wasi(getMemory, builtins) : (wasi || {})),
     });
+    // In parts for a page's first screen (split_module.js): all here first.
+    const parts = moduleParts(module, bundle ? bundle.url : wasmURL);
     bridge = await load(module, {
       dependencies: {
         ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }),
@@ -193,7 +196,9 @@ export function createSessionHost({
         ...dependencies,
       },
       wasi: wasiWithFiles,
+      parts,
     });
+    if (parts) await joinParts(parts);
     timing.loaded = performance.now();
     // As RemoteSession.begin: the head's scale and appearance, then the
     // guest started at the head's size under the head's renderer. Its first

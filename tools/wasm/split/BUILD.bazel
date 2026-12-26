@@ -1,0 +1,11 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# A site's app.wasm in parts, the first with what its first screen runs
+# (defs.bzl's static_site runs it over a site that is prerendered).
+swift_binary(
+    name = "split",
+    package_name = "isomer",
+    srcs = ["main.swift"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/wasm/tool_support"],
+)

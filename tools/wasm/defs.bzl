@@ -176,6 +176,19 @@ perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.ht
         ))
         commands.append("{{ grep -q data-iso-prebuilt {out}/index.html || {{ echo 'static_site: no first screen was written into index.html' >&2; exit 1; }}; }}".format(out = out.path))
 
+    # app.wasm in parts, the first with what those screens run.
+    splitter = [f for f in ctx.files.wasm_split if f.basename == "wasm-split"]
+    if prerenderer and splitter:
+        prerenderer = prerenderer + ctx.files.wasm_split + [ctx.executable._split]
+        commands.append("{split} --wasm-split {wasm_split} --node {node} --prerender {script} {out} {pages}".format(
+            split = ctx.executable._split.path,
+            wasm_split = splitter[0].path,
+            node = ctx.file.prerender_node.path,
+            script = script.path,
+            out = out.path,
+            pages = "--pages " + ctx.file.pages.path if ctx.file.pages else "index.html",
+        ))
+
     ctx.actions.run_shell(
         tools = [ctx.executable._site_preload] + prerenderer,
         inputs = [ctx.file.index, wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices] + ctx.files.pages,
@@ -216,6 +229,14 @@ static_site = rule(
         "prerender_node": attr.label(allow_single_file = True, cfg = "exec"),
         "_prerender": attr.label(
             default = Label("//tools/wasm/prerender"),
+            cfg = "exec",
+        ),
+        # Binaryen's wasm-split, for a prerendered site's app.wasm to come in
+        # parts (tools/wasm/split); none leaves it whole.
+        "wasm_split": attr.label(cfg = "exec"),
+        "_split": attr.label(
+            default = Label("//tools/wasm/split"),
+            executable = True,
             cfg = "exec",
         ),
         "_site_preload": attr.label(
@@ -420,6 +441,8 @@ _ISO_RUNTIME_JS = [
     Label("//wasm/libraries/swift_ui:runtime/haptics.js"),
     # `.onShake`'s accelerometer (boot.js imports it).
     Label("//wasm/libraries/swift_ui:runtime/shake.js"),
+    # An app's wasm in parts (boot.js and session_host.js import it).
+    Label("//wasm/libraries/swift_ui:runtime/split_module.js"),
     # `Font.custom`'s bundled fonts, loaded before the first frame (boot.js
     # imports it).
     Label("//wasm/libraries/swift_ui:runtime/fonts.js"),
@@ -522,7 +545,9 @@ def isomer_web_app(
     each page is prerendered as the app draws it there.
 
     Built with `-c opt`, the app's module goes through Binaryen's wasm-opt,
-    which takes a third off it (README, "Web release size").
+    which takes a third off it (README, "Web release size"), and with
+    `prerender` too it comes in parts: app.wasm with what the first screen
+    runs, and the rest, which the page downloads behind it (tools/wasm/split).
 
     Declares:
       <name>       `bazel run` dev server opening `index` with `query`
@@ -592,6 +617,10 @@ def isomer_web_app(
             Label("//tools/wasm:opt"): Label("//tools/wasm_mixed:wasm_opt"),
             "//conditions:default": None,
         }),
+        wasm_split = select({
+            Label("//tools/wasm:opt"): Label("//tools/wasm_mixed:wasm_split"),
+            "//conditions:default": None,
+        }) if prerender else None,
     )
 
     # Every module the site's pages import is in it (a missing one leaves
