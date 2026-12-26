@@ -50,6 +50,24 @@ private func textColors(_ runs: [TextRun], in text: String) -> [HostTextColor] {
 extension Color {
     /// The colour as a host draws it, in the scheme in effect.
     var hostColor: HostColor {
+        #if os(iOS)
+        if Renderer.current.componentStyle == .swiftUI {
+            if systemName == "primary" {
+                let v: Double = Runtime.shared.colorScheme == .dark ? 1 : 0
+                return HostColor(red: v, green: v, blue: v, opacity: systemOpacity, name: systemName)
+            }
+            if systemName == "secondary" {
+                let v: Double = Runtime.shared.colorScheme == .dark ? 235 : 60
+                let b: Double = Runtime.shared.colorScheme == .dark ? 245 : 67
+                return HostColor(red: v / 255, green: v / 255, blue: b / 255, opacity: 0.6 * systemOpacity,
+                                 name: systemName)
+            }
+        }
+        #endif
+        if let systemName, Renderer.current.componentStyle == .jetpackCompose,
+           let ground = MaterialPalette.ground(systemName) {
+            return HostColor(red: ground.red, green: ground.green, blue: ground.blue, opacity: alpha, name: systemName)
+        }
         if systemName == "windowBackground", Runtime.shared.colorScheme == .dark,
            var ground = Runtime.shared.host?.darkWindowBackground {
             ground.opacity *= alpha
@@ -145,6 +163,9 @@ struct SurfaceMargins {
 
 /// Mutable per-frame output of the draw pass.
 final class RenderPass {
+    var symbolSize: ((String, Double) -> CGSize?)?
+    /// Valid only while drawing a control's plain label on its opaque fill.
+    var controlLabel: (node: RenderNode, fill: HostColor)?
     var pageReports: [() -> Void] = []
     /// The host drawn to: the platform's, or it through a `_FadingHost`
     /// while a faded subtree (`.opacity`) is drawn.
@@ -269,7 +290,7 @@ final class RenderPass {
 /// window, or the scroll viewport clipping it, is dropped (a long list's
 /// rows off screen). Under a rotation or scale (whose drawing is moved
 /// where the rect doesn't say) everything is drawn.
-final class _CullingHost: HostBridge {
+final class _CullingHost: HostBridge, ControlRasterDrawing {
     let base: HostBridge
     let screen: CGRect
     weak var pass: RenderPass?
@@ -344,6 +365,21 @@ final class _CullingHost: HostBridge {
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
         base.drawPath(subpaths, closed: closed, fill: fill, stroke: stroke, lineWidth: lineWidth)
     }
+    func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool {
+        guard visible(rect) else { return true }
+        return (base as? ControlRasterDrawing)?.drawCapsules(in: rect, layers: layers, opacity: opacity) ?? false
+    }
+    func drawControlText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, design: String?,
+                         color: HostColor, background: HostColor?) -> Bool {
+        guard visible(rect) else { return true }
+        return (base as? ControlRasterDrawing)?.drawControlText(
+            text, in: rect, fontSize: fontSize, weight: weight, design: design, color: color, background: background) ?? false
+    }
+    func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool {
+        guard visible(rect) else { return true }
+        return (base as? ControlRasterDrawing)?.drawSymbol(name, in: rect, fontSize: fontSize,
+                                                           color: color, opacity: opacity) ?? false
+    }
     func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
     func popClip() { base.popClip() }
     func beginBlur(_ radius: Double, in rect: CGRect) -> Bool {
@@ -410,7 +446,7 @@ final class _CullingHost: HostBridge {
 
 /// A host whose drawing is faded by `alpha`: every colour and image drawn
 /// through it, the rest passed on as it is.
-struct _FadingHost: HostBridge {
+struct _FadingHost: HostBridge, ControlRasterDrawing {
     let base: HostBridge
     let alpha: Double
 
@@ -469,6 +505,19 @@ struct _FadingHost: HostBridge {
     }
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
         base.drawPath(subpaths, closed: closed, fill: fill.map(fade), stroke: stroke.map(fade), lineWidth: lineWidth)
+    }
+    func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool {
+        (base as? ControlRasterDrawing)?.drawCapsules(in: rect, layers: layers, opacity: opacity * alpha) ?? false
+    }
+    func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool {
+        #if os(iOS)
+        // Keep inherited opacity separate from the symbol's own fill.
+        return (base as? ControlRasterDrawing)?.drawSymbol(name, in: rect, fontSize: fontSize,
+                                                           color: color, opacity: opacity * alpha) ?? false
+        #else
+        (base as? ControlRasterDrawing)?.drawSymbol(name, in: rect, fontSize: fontSize,
+                                                   color: fade(color), opacity: opacity) ?? false
+        #endif
     }
     func pushClip(_ rect: CGRect, cornerRadius: Double) { base.pushClip(rect, cornerRadius: cornerRadius) }
     func popClip() { base.popClip() }
@@ -1459,6 +1508,9 @@ package final class Runtime {
                                        design: font.hostDesign) ?? font.size * 1.3
         }
         ctx.usesDrawnSymbols = true
+        if let sizes = host as? SymbolMeasuring {
+            ctx.symbolSize = { sizes.symbolSize($0, fontSize: $1) }
+        }
         ctx.inputs = layoutInputsEpoch
         return ctx
     }
@@ -1838,6 +1890,7 @@ package final class Runtime {
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
 
         let pass = RenderPass(host: host, screen: CGRect(x: 0, y: 0, width: width, height: height))
+        pass.symbolSize = layoutCtx.symbolSize
         host.beginFrame(width: width, height: height)
         // Scheme-aware window background behind everything.
         host.fillRect(
@@ -3063,12 +3116,15 @@ private func _draw(_ node: RenderNode, pass: RenderPass) {
     defer { pass.selectable = wasSelectable }
     // `.opacity` on a box: what is drawn inside it is faded (a leaf's own
     // opacity is its own, drawn below).
-    if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil {
+    // Older trees already dimmed the label's text and symbols individually.
+    let dimPlainLabel = node.buttonDisabled && node.buttonStyleName == "plain" &&
+        node.hostHints.contains { $0 == ("undimmedLabel", "1") }
+    if case .box = node.kind, node.opacity != 1 || node.inlineTitleScrollPath != nil || dimPlainLabel {
         // (Drawn at 0 too: what it registers, its appearance among them,
         // is registered as it was when the opacity was its colours'.)
         let opacity = node.inlineTitleScrollPath.flatMap { Runtime.shared.scrollOffsets[$0] }
             .map { DrawnNavBar.titleAlpha(offset: $0) } ?? node.opacity
-        let saved = pass.pushOpacity(opacity)
+        let saved = pass.pushOpacity(dimPlainLabel ? opacity * 0.5 : opacity)
         defer { pass.popOpacity(saved) }
         _drawNode(node, pass: pass)
         return
@@ -3169,8 +3225,12 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         let savedMargins = pass.margins
         if node.clipsContent { pass.margins = nil }
         defer { pass.margins = savedMargins }
-        for background in node.background {
-            drawDecoration(background, radius: node.cornerRadius, pass: pass)
+        if let segment = node.composeSegment {
+            segment.draw(node, pass: pass)
+        } else if !ComposeButton.drawBackground(node, host: host) {
+            for background in node.background {
+                drawDecoration(background, radius: node.cornerRadius, pass: pass)
+            }
         }
         if node.tapAction != nil || node.blocksBackgroundTaps {
             // Clip the hit region to the enclosing scroll viewport so overflow
@@ -3199,6 +3259,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         for (index, child) in node.children.enumerated() where node.fitsAxes == nil || index == node.fitsChosen {
             draw(child, pass: pass)
         }
+        if node.composeSegment != nil { pass.controlLabel = nil }
         for overlay in node.overlay {
             drawDecoration(overlay, radius: node.cornerRadius, pass: pass)
         }
@@ -3218,7 +3279,26 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // lines don't spill past the reserved height.
         let clipped = node.lineLimit != nil
         if clipped { host.pushClip(node.frame, cornerRadius: 0) }
-        if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
+        let imageOpacity = ComposeControlSymbol.imageOpacity(node)
+        let foreground = imageOpacity == 1 ? node.color : node.color.opacity(imageOpacity)
+        let plate = pass.controlLabel.flatMap { $0.node === node ? $0.fill : nil }
+        if plate != nil || node.isControlTitle, pass.alpha == 1,
+           node.font.family == nil, node.textRuns.isEmpty, node.symbolName == nil,
+           (host as? ControlRasterDrawing)?.drawControlText(
+               string, in: node.frame, fontSize: node.font.size, weight: node.font.weight.value,
+               design: node.font.hostDesign, color: foreground.hostColor, background: plate) == true {
+            // The host rendered the label on its control's own surface.
+        } else if let name = node.symbolName, node.symbolIsImage, node.symbolSecondary == nil,
+           DrawnSymbol(rawValue: name) != nil || controlSymbolSize(node, name: name, measure: pass.symbolSize) != nil,
+           (host as? ControlRasterDrawing)?.drawSymbol(name, in: node.frame, fontSize: node.font.size,
+                                                color: node.color.hostColor, opacity: imageOpacity) == true {
+            // A cached monochrome glyph went through the surface's texture pass.
+        } else if node.symbolIsImage, let name = node.symbolName,
+                  Renderer.current.componentStyle == .jetpackCompose,
+                  ComposeControlSymbol.draw(name, in: node.frame, tint: foreground,
+                                            secondary: node.symbolSecondary, host: host) {
+            // The platform vector service was unavailable.
+        } else if let name = node.symbolName, let path = SymbolPath(name: name, in: node.frame) {
             let tint = node.color.hostColor
             host.drawPath(path.lines, closed: Array(repeating: path.filled, count: path.lines.count),
                           fill: path.filled ? tint : nil, stroke: path.filled ? nil : tint,
@@ -3229,7 +3309,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 in: node.frame,
                 fontSize: node.font.size,
                 weight: node.font.weight.value,
-                family: node.font.family, design: node.font.hostDesign, color: node.color.hostColor,
+                family: node.font.family, design: node.font.hostDesign, color: foreground.hostColor,
                 colors: textColors(node.textRuns, in: string)
             )
         }
@@ -3512,6 +3592,22 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         }
 
     case .stack:
+        if let index = node.swiftSegmentedIndex {
+            drawSwiftSegmentBackground(node, selectedIndex: index, host: host)
+        }
+        if node.isCapsuleGroup, let raster = host as? ControlRasterDrawing {
+            // Only switch chrome sets this flag. Its layers are plain
+            // shapes, optionally in a positioning box, in paint order.
+            let parts = node.children.compactMap { child -> CapsuleLayer? in
+                let shape = child.children.first ?? child
+                guard case .shape(_, let fill?, let stroke) = shape.kind else { return nil }
+                let local = shape.frame.offsetBy(dx: -node.frame.minX, dy: -node.frame.minY)
+                return CapsuleLayer(local, fill: fill.hostColor, outline: stroke?.0.hostColor,
+                                    lineWidth: Double(stroke?.1 ?? 0))
+            }
+            if parts.count == node.children.count,
+               raster.drawCapsules(in: node.frame, layers: parts, opacity: 1) { break }
+        }
         for child in _drawOrder(node.children) {
             draw(child, pass: pass)
         }

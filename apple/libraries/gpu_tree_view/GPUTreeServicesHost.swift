@@ -35,6 +35,48 @@ enum ControlGlyph {
         }
         return result
     }
+
+    #if arch(arm64)
+    // The backdrop has already been written to an 8-bit attachment.
+    // If that write could round a channel, use the live backdrop instead.
+    static func exactBackdrop(_ rgb: SIMD3<Double>) -> Bool {
+        let bytes = rgb * 255
+        return bytes.min() >= 0 && bytes.max() <= 255 && bytes == bytes.rounded(.toNearestOrEven)
+    }
+
+    // Only valid over a uniform, opaque plate. Leave holes transparent so
+    // the rectangular glyph texture cannot paint outside the capsule.
+    static func composite(_ rgba: [UInt8], ink: SIMD3<Double>, alpha: UInt8,
+                          opacity: Double, plate: SIMD3<UInt8>) -> [UInt8] {
+        guard !rgba.isEmpty else { return [] }
+        let bounded = ink.clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 1))
+        let foreground = SIMD3<Float>(SwiftUIControlCalibration.ink(bounded))
+        let background = SIMD3<Float>(plate) / 255
+        let fade = Float(SwiftUIControlCalibration.maskAlpha(opacity)) / 255
+        guard alpha > 0, fade > 0 else { return [UInt8](repeating: 0, count: rgba.count) }
+
+        // Compute each possible coverage once per raster. The ink alpha
+        // applies in byte space before the separate half-precision fade.
+        var colors = [SIMD4<UInt8>](repeating: .zero, count: 256)
+        for k in 1...255 {
+            let coverage = Float((k * Int(alpha) + 254) / 255) / 255
+            let a = SwiftUIControlCalibration.fadedCoverage(coverage, fade: fade)
+            let rgb = foreground * a + background * (1 - a)
+            let bytes = SIMD3<UInt8>((rgb * 255).rounded(.toNearestOrEven))
+            colors[k] = SIMD4(bytes, 255)
+        }
+
+        var result = [UInt8](repeating: 0, count: rgba.count)
+        for i in stride(from: 3, to: rgba.count, by: 4) {
+            let color = colors[Int(rgba[i])]
+            result[i - 3] = color.x
+            result[i - 2] = color.y
+            result[i - 1] = color.z
+            result[i] = color.w
+        }
+        return result
+    }
+    #endif
 }
 
 // MARK: - Host services (measurement and rasterization)
@@ -335,9 +377,9 @@ final class GPUTreeServicesHost: HostBridge {
                 // The system's segmented titles use a higher optical grade
                 // at the same size, weight and advances. The GRAD axis is
                 // ignored when unavailable on a replacement font.
-                let grade = weight >= 500 ? 448 : 466
+                let axes = SwiftUIControlCalibration.segmentVariation(weight: weight)
                 let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
-                let descriptor = face.fontDescriptor.addingAttributes([variation: [0x47524144: grade]])
+                let descriptor = face.fontDescriptor.addingAttributes([variation: axes])
                 face = UIFont(descriptor: descriptor, size: face.pointSize)
             }
             #endif
@@ -383,9 +425,8 @@ final class GPUTreeServicesHost: HostBridge {
             }
             #if os(iOS) && arch(arm64)
             if mask {
-                let channels = ["r", "g", "b"].map { channel in
-                    Double(Float16(min(1, max(0, (json[channel] as? Double) ?? 0))))
-                }
+                func channel(_ key: String) -> Double { min(1, max(0, (json[key] as? Double) ?? 0)) }
+                let channels = SwiftUIControlCalibration.ink(SIMD3(channel("r"), channel("g"), channel("b")))
                 for pixel in stride(from: 8, to: result.count, by: 4) {
                     let coverage = ceil(Double(result[pixel + 3]) * alpha)
                     result[pixel + 3] = UInt8(coverage)

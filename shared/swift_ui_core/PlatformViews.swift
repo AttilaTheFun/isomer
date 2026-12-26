@@ -185,7 +185,7 @@ extension Picker: _PrimitiveView {
         let captured = tags
         // Canonical semantic node; the self-drawing path swaps in
         // DrawnPopUpList via chrome expansion.
-        let spec = HostViewSpec(
+        var spec = HostViewSpec(
             id: ctx.path,
             kind: "picker",
             params: ["title": titleKey, "style": Runtime.shared.pickerStyleStack.last ?? "",
@@ -198,6 +198,10 @@ extension Picker: _PrimitiveView {
                 }
             }
         )
+        if !ctx.env.isEnabled {
+            spec.params["disabled"] = "1"
+            spec.onChange = nil
+        }
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
         return node

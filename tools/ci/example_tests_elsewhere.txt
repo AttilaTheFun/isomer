@@ -26,6 +26,7 @@ release  //isomer/headless/storybook_headless_application:storybook_headful_ios_
 release  //isomer/headless/storybook_headless_application:storybook_headful_macos_test  its tests run as storybook_headful_apple_runner (hosted_headful_test.sh)
 
 hand     //isomer/headless/nav_levels_probe:nav_levels_probe_headful_android_test  needs a device with the probe's app; nav_levels_probe_test runs the same tests headless
+hand     //isomer/headless/storybook_headless_application:capsule_ios_test  Metal readback on an iOS 26 or newer simulator (docs/renderer_layers.md)
 hand     //isomer/headless/storybook_headless_application:storybook_ipad_replay  pictures of an iPad to compare (docs/ipad_renderer_replay.md)
 hand     //isomer/tests/safari_probe:safari_driver  a driver of Safari that takes commands, not a check
 hand     //isomer/tests/side_modules:corpus_profile  a measurement (docs/side_modules.md)

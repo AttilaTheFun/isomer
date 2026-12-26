@@ -280,7 +280,7 @@ class HostViewManager(
         "picker" -> Spinner(activity).also { spinner ->
             spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, lid: Long) {
-                    sendEvent(id, pos.toString())
+                    if (spinner.isEnabled) sendEvent(id, pos.toString())
                 }
 
                 override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -367,6 +367,7 @@ class HostViewManager(
         when (kind) {
             "picker" -> {
                 val spinner = view as Spinner
+                spinner.isEnabled = spec.optJSONObject("params")?.optString("disabled") != "1"
                 val options = spec.getJSONArray("options")
                 val labels = ArrayList<String>(options.length())
                 for (i in 0 until options.length()) labels.add(options.getString(i))
