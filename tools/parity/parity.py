@@ -61,7 +61,9 @@ MODULES = [
     {
         "name": "SwiftUI",
         "sources": ["shared/swift_ui_core", "shared/renderers", "wasm/libraries/swift_ui", "android/libraries/swift_ui"],
-        "apple": [("SwiftUI", None), ("SwiftUICore", None)],
+        # UIKit's one type SwiftUI declares off iOS (`keyboardType(_:)`
+        # takes it); Apple's SwiftUI brings UIKit's own.
+        "apple": [("SwiftUI", None), ("SwiftUICore", None), ("UIKit", "^UIKeyboardType$")],
         "isomer": ["SwiftUI"],
         "isomer_where": "`shared/swift_ui_core`, `shared/renderers` and the wasm host (module `SwiftUI`)",
     },
@@ -625,7 +627,11 @@ def apple_reach():
         for path in glob.glob(os.path.join(directory, "*.symbols.json")):
             data = json.load(open(path))
             module = os.path.basename(path).split("@")[0].split(".")[0]
+            # A module read for some of its names is Apple's for those alone.
+            wanted = [f for spec in MODULES for m, f in spec["apple"] if m == module]
             for symbol in data.get("symbols", []):
+                if wanted and all(wanted) and not any(re.search(f, symbol["pathComponents"][0]) for f in wanted):
+                    continue
                 symbols.setdefault(symbol["identifier"]["precise"], symbol)
                 symbol.setdefault("_module", module)
             relationships.extend(data.get("relationships", []))

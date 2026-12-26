@@ -1441,6 +1441,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             selectionRequest = j.params.str("sel") ?: "",
             submitID = j.params.str("submit") ?: "",
             editor = j.params.str("editor") == "1",
+            keyboardName = j.params.str("keyboard") ?: "",
             // The app's `.font` (a code editor's monospaced one), else
             // the field's own.
             appFont = j.params.takeIf { it.str("appFont") == "1" }?.let { params ->
@@ -1894,6 +1895,7 @@ private fun IsoTextField(
     selectionRequest: String = "",
     submitID: String = "",
     editor: Boolean = false,
+    keyboardName: String = "",
     appFont: FieldFont? = null,
 ) {
     val events = LocalIsoEvents.current
@@ -1910,7 +1912,7 @@ private fun IsoTextField(
     val action = if (!submits) ImeAction.Default else if (search) ImeAction.Search else ImeAction.Done
     // A `SecureField`: masked as it is typed, the password keyboard.
     val masking = if (secure) PasswordVisualTransformation() else VisualTransformation.None
-    val keys = if (secure) KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = action) else KeyboardOptions(imeAction = action)
+    val keys = KeyboardOptions(keyboardType = softwareKeyboard(keyboardName, secure), imeAction = action)
     // `.focused($state)`: the guest's wish drives focus (and the keyboard);
     // focus changes go back to it.
     val requester = remember(id) { FocusRequester() }
@@ -2057,6 +2059,19 @@ private fun IsoTextField(
         shape = RoundedCornerShape(12.dp),
         textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily),
     )
+}
+
+/** The keyboard for `.keyboardType` (param "keyboard", UIKit's names). Those
+ *  Android has none like get the full one: a keyboard of numbers alone would
+ *  leave out letters that iOS's `.numbersAndPunctuation` can type. */
+private fun softwareKeyboard(name: String, secure: Boolean): KeyboardType = when (name) {
+    "numberPad", "asciiCapableNumberPad" -> if (secure) KeyboardType.NumberPassword else KeyboardType.Number
+    "decimalPad" -> if (secure) KeyboardType.NumberPassword else KeyboardType.Decimal
+    "phonePad" -> if (secure) KeyboardType.Password else KeyboardType.Phone
+    "emailAddress" -> if (secure) KeyboardType.Password else KeyboardType.Email
+    "URL" -> if (secure) KeyboardType.Password else KeyboardType.Uri
+    "asciiCapable" -> if (secure) KeyboardType.Password else KeyboardType.Ascii
+    else -> if (secure) KeyboardType.Password else KeyboardType.Text
 }
 
 /** A field's font when the app chose one (param "appFont"): its size, and
