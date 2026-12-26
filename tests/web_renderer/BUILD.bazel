@@ -53,6 +53,17 @@ js_test(
     entry_point = "guest_links_test.mjs",
 )
 
+# Where a tap and a drag are, and a drag that begins with the press.
+js_test(
+    name = "gesture_places_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "gesture_places_test.mjs",
+)
+
 # A "surface" host view is the page's to mount (window.isoSurfaceMount); a
 # guest's own never calls the hook, on mount or removal, while the page's
 # does.
@@ -105,17 +116,6 @@ js_test(
         ":modules",
     ],
     entry_point = "links_headings_test.mjs",
-)
-
-# Where a tap and a drag are, and a drag that begins with the press.
-js_test(
-    name = "gesture_places_test",
-    size = "small",
-    data = [
-        "fake_page.mjs",
-        ":modules",
-    ],
-    entry_point = "gesture_places_test.mjs",
 )
 
 # Two renderers on one page: each finds its own shortcuts and rows, not the
