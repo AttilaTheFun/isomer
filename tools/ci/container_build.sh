@@ -315,16 +315,16 @@ results=()
 swift "$root/tools/ci/bump_version.swift" --check
 results+=($?)
 # The benchmarks runner (//tools/bench in benchmarks/, a module of its own),
-# built so a change to it is compiled before it merges: bench-sign is the
-# only job that runs it, in a macOS VM. Its Bazel server is shut down after,
+# built so a change to it is compiled before it merges: no job
+# runs it. Its Bazel server is shut down after,
 # so it holds no memory beside the examples server for the rest of the job.
 # Without convenience symlinks, and any an earlier build left removed:
 # swiftpkg_isomer is a local repository at the checkout root, so a later
 # fetch copies benchmarks/bazel-* too, links into an execroot it cannot copy.
 if [ "$mode" != headful ]; then
     rm -f "$root"/benchmarks/bazel-*
-    # And, where the Apple platforms are built, its iPhone apps of Isomer as
-    # bench-sign builds them. The settings of the builder that name Xcode are
+    # And, where the Apple platforms are built, its iPhone apps of Isomer, for
+    # a device and unsigned. The settings of the builder that name Xcode are
     # in the examples; this module reads the same.
     bench_apps=()
     if has apple; then

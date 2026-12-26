@@ -188,6 +188,20 @@ private final class EmbeddedCoreHost: IsomerSwiftUI.HostBridge {
         MainActor.assumeIsolated { model?.scheduleRender() }
     }
 
+    /// The process's environment, as every host's, and the system's Reduce
+    /// Motion.
+    func hostValue(_ key: String) -> String? {
+        if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
+        guard key == "reduceMotion" else { return nil }
+        return MainActor.assumeIsolated {
+            #if canImport(AppKit)
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "1" : "0"
+            #else
+            UIAccessibility.isReduceMotionEnabled ? "1" : "0"
+            #endif
+        }
+    }
+
     func now() -> Double { Foundation.Date().timeIntervalSince1970 }
 
     func log(_ message: String) { NSLog("[isomer-view] %@", message) }

@@ -40,7 +40,7 @@ final class LeasedIPhone {
 struct IOSBench {
     let root: String
     let subject: Subject
-    /// CI's signed builds (`bench-sign`'s artifact): the apps' .ipa files,
+    /// The folder of signed builds (--ios-signed): the apps' .ipa files,
     /// the tests' runner, its builds.json and tests-products/.
     let signed: String
 

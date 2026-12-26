@@ -24,18 +24,24 @@ public struct MetalView {
     private let device: (any MTLDevice)?
     private let colorPixelFormat: MTLPixelFormat
     private let clearColor: MTLClearColor
+    private let maximumDisplayScale: CGFloat?
     private let draw: (MetalViewFrame) -> Void
 
     /// `draw` is called for every frame, as `MTKViewDelegate.draw(in:)` is.
+    /// `maximumDisplayScale` bounds the drawable's pixels per point: with 2, a
+    /// phone of 3 draws 4 pixels a point rather than 9, scaled up. Nil draws
+    /// at the display's own scale.
     public init(
         device: (any MTLDevice)? = nil,
         colorPixelFormat: MTLPixelFormat = .bgra8Unorm,
         clearColor: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1),
+        maximumDisplayScale: CGFloat? = nil,
         draw: @escaping (MetalViewFrame) -> Void
     ) {
         self.device = device
         self.colorPixelFormat = colorPixelFormat
         self.clearColor = clearColor
+        self.maximumDisplayScale = maximumDisplayScale.flatMap { $0 > 0 ? $0 : nil }
         self.draw = draw
     }
 
@@ -65,7 +71,7 @@ public struct MetalView {
     }
 
     private func makeMetalView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: device ?? MTLCreateSystemDefaultDevice())
+        let view = ScaledMetalView(frame: .zero, device: device ?? MTLCreateSystemDefaultDevice())
         view.delegate = context.coordinator
         updateMetalView(view, context: context)
         return view
@@ -75,7 +81,63 @@ public struct MetalView {
         context.coordinator.draw = draw
         view.colorPixelFormat = colorPixelFormat
         view.clearColor = clearColor
+        (view as? ScaledMetalView)?.maximumDisplayScale = maximumDisplayScale
     }
+}
+
+/// An MTKView whose drawable keeps to a maximum of pixels per point. Without
+/// one it sizes its drawable itself, as any MTKView does.
+final class ScaledMetalView: MTKView {
+    var maximumDisplayScale: CGFloat? {
+        didSet {
+            guard maximumDisplayScale != oldValue else { return }
+            autoResizeDrawable = maximumDisplayScale == nil
+            sizeDrawable(to: maximumDisplayScale ?? .greatestFiniteMagnitude)
+        }
+    }
+
+    private func sizeDrawable(to maximum: CGFloat) {
+        #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+        let display = window?.backingScaleFactor
+        #else
+        let display = window?.screen.scale
+        #endif
+        guard let display, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = min(display, maximum)
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if drawableSize != size { drawableSize = size }
+    }
+
+    private func sizeBoundedDrawable() {
+        if let maximumDisplayScale { sizeDrawable(to: maximumDisplayScale) }
+    }
+
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+    override func layout() {
+        super.layout()
+        sizeBoundedDrawable()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        sizeBoundedDrawable()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        sizeBoundedDrawable()
+    }
+    #else
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        sizeBoundedDrawable()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        sizeBoundedDrawable()
+    }
+    #endif
 }
 
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)

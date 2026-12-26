@@ -1346,9 +1346,9 @@ deleting the stub); tools/parity/stubs_skip.txt keeps one out.
     `Task.sleep(for:)`, `@MainActor`), not `DispatchQueue.main`. The
     pasteboard is the Isomer module's `Clipboard.string` (UIPasteboard/
     NSPasteboard on Apple platforms, the host's elsewhere); `Color(uiColor:)`
-    and `keyboardType(_:)` exist only where UIKit does (`#if
-    canImport(UIKit)` in an app; off Apple nothing sets a field's keyboard
-    type now, though the nodes and hosts still carry one). Dispatch
+    exists only where UIKit does (`#if canImport(UIKit)` in an app).
+    `keyboardType(_:)` is everywhere: off iOS SwiftUI declares UIKit's
+    `UIKeyboardType` for it (the one UIKit name it has). Dispatch
     itself: none on wasm; on
     Android the toolchain's libdispatch, whose main queue the host's
     Looper drains (`_dispatch_get_main_queue_handle_4CF`, an eventfd,

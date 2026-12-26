@@ -247,6 +247,13 @@ package func isoSetColorScheme(dark: Bool) {
     Runtime.shared.setSystemColorScheme(dark: dark)
 }
 
+/// The page's `prefers-reduced-motion` (initial value and every change), for
+/// `@Environment(\.accessibilityReduceMotion)`.
+@ExportedFunction
+package func isoSetReduceMotion(on: Bool) {
+    Runtime.shared.setReduceMotion(on)
+}
+
 /// A URL was delivered to the running app (launch URL / `iso:openurl`
 /// event); dispatched to `.onOpenURL` handlers.
 @ExportedFunction

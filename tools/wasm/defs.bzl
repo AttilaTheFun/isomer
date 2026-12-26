@@ -29,17 +29,27 @@ _WASM_OPT_FLAGS = [
     "--strip-producers",
 ]
 
+# A module that holds tail calls already isn't valid without them, and is
+# refused at once: it is optimized with them, saying so. Refused again, the
+# first refusal is the reason.
+_WASM_OPT = """
+if refused=$("$@" 2>&1); then exit 0; fi
+if "$@" --enable-tail-call > /dev/null 2>&1; then
+  echo "wasm-opt: the app's own code has wasm tail calls, which Safari before 18.2 can't load" >&2
+else
+  echo "$refused" | head -c 4000 >&2
+  exit 1
+fi
+"""
+
 def _optimized(ctx, wasm):
     """The app's module through Binaryen's wasm-opt: a third smaller."""
     tools = [f for f in ctx.files.wasm_opt if f.basename == "wasm-opt"]
     if not tools:
         return wasm
     out = ctx.actions.declare_file(ctx.label.name + "_optimized.wasm")
-
-    # A module that holds tail calls already isn't valid without them, and is
-    # refused at once: it is optimized with them.
     ctx.actions.run_shell(
-        command = '"$@" 2> /dev/null || "$@" --enable-tail-call',
+        command = _WASM_OPT,
         tools = ctx.files.wasm_opt,
         inputs = [wasm],
         outputs = [out],

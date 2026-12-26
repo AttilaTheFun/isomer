@@ -70,6 +70,7 @@ extension Runtime {
     /// Updates the environment and re-renders so `.onChange(of: scenePhase)`
     /// observers fire.
     public func setScenePhase(_ phase: ScenePhase) {
+        if phase == .active { readReduceMotion() }
         guard phase != scenePhase else { return }
         scenePhase = phase
         setNeedsRender()

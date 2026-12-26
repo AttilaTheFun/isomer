@@ -827,6 +827,33 @@ package final class Runtime {
         setNeedsRender()
     }
 
+    /// The system's Reduce Motion setting (`accessibilityReduceMotion`).
+    package private(set) var reduceMotion = false
+
+    /// The host reports the setting here when it hears of a change itself
+    /// (`prefers-reduced-motion` on the web); the others are asked for it
+    /// (`readReduceMotion`). Any view may read it, so all are built again.
+    package func setReduceMotion(_ on: Bool) {
+        if self === Runtime.primary {
+            for scene in KeyedScenes.all.values where scene.root !== self {
+                Runtime.run(in: scene.root) { scene.root.setReduceMotion(on) }
+            }
+        }
+        guard reduceMotion != on else { return }
+        reduceMotion = on
+        resetBuildCache()
+        setNeedsRender()
+    }
+
+    /// Asks the host for the setting (`hostValue("reduceMotion")`, "1" or
+    /// "0"; nil from one that reports it, or can't say): at the start, and
+    /// each time the app comes to the front, since it is changed in another
+    /// app, the system's Settings.
+    func readReduceMotion() {
+        guard let value = host?.hostValue("reduceMotion") else { return }
+        setReduceMotion(value == "1")
+    }
+
     /// The size classes the host's system reports (`setHostSizeClasses`):
     /// an iPhone held sideways is compact wide however wide it is (874
     /// points on an iPhone 17), as its trait collection says, and a Plus or
@@ -1194,6 +1221,7 @@ package final class Runtime {
         self.host = host
         self.width = width
         self.height = height
+        readReduceMotion()
         resetBuildCache()
         renderFrame()
     }

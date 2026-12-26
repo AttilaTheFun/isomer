@@ -116,6 +116,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     });
   }
 
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const imports = {
     iso_hot: {
       render_tree(ptr, len) {
@@ -139,7 +140,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
       },
       // The platform channel: "copy" to the clipboard, "openURL" in a new
       // tab, "share" through navigator.share. A page reads no clipboard
-      // synchronously, so it holds no values (-1).
+      // synchronously, so host_value has no pasteboard.
       platform_command(kp, kl, vp, vl) {
         const key = guestString(kp, kl), value = guestString(vp, vl);
         if (key === "copy") navigator.clipboard?.writeText(value).catch(() => {});
@@ -151,8 +152,10 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
           showScheme();
         }
       },
-      host_value() {
-        return -1;
+      host_value(kp, kl, out, capacity) {
+        if (guestString(kp, kl) !== "reduceMotion") return -1;
+        if (capacity > 0) new Uint8Array(memory.buffer)[out] = motionQuery.matches ? 0x31 : 0x30;
+        return 1;
       },
       // A root per feature (iso_hot_feature_start): a runtime module
       // exports them and so imports these; this host starts no feature
@@ -272,6 +275,13 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     applyColorScheme(event.matches);
     scheduleRender();
   };
+  // `accessibilityReduceMotion`: a guest asks for it (host_value) when its
+  // scene becomes active, so a change here is told as that.
+  const onMotion = () => {
+    surface?.bridge.isoSetReduceMotion(motionQuery.matches);
+    exports.iso_hot_set_scene_phase?.(0);
+    scheduleRender();
+  };
   const onResize = () => {
     exports.iso_hot_resize(
       container.clientWidth || window.innerWidth,
@@ -289,6 +299,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     container.style.background = "";
     window.removeEventListener("resize", onResize);
     darkQuery.removeEventListener("change", onAppearance);
+    motionQuery.removeEventListener("change", onMotion);
     if (Object.getOwnPropertyDescriptor(window, "__isoLastTree")?.get === readTree) {
       if (previousTree) Object.defineProperty(window, "__isoLastTree", previousTree);
       else delete window.__isoLastTree;
@@ -319,6 +330,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   Object.defineProperty(window, "__isoLastTree", { configurable: true, get: readTree });
   window.__isoSendEvent = sendEvent;
   darkQuery.addEventListener("change", onAppearance);
+  motionQuery.addEventListener("change", onMotion);
   window.addEventListener("resize", onResize);
 
   return {

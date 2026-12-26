@@ -1,14 +1,14 @@
 // Apps on Nimbus' lab iPhone, pictured (harness/ios_device: the Playground's
 // shell, its templates and the live site), packaged as the benchmark's own
-// XCUITest bundle is (IOS.swift), in two steps around CI's bench-sign:
+// XCUITest bundle is (IOS.swift), in two steps around their signing:
 //
 //   bazel run //tools/bench -- --device-tests-unsigned-out <dir>
 //       (a Mac) the bundle built for testing on an iPhone, unsigned:
 //       <dir>/device-tests-products, and its runner app wrapped as
-//       <dir>/device-tests-runner.ipa, which bench-sign signs with the
+//       <dir>/device-tests-runner.ipa, to be signed with the
 //       benchmark's apps.
 //   bazel run //tools/bench -- --ios-signed <dir> --device-tests-zip <zip>
-//       (anywhere) bench-sign's folder's device-tests-products with the
+//       (anywhere) the signed folder's device-tests-products with the
 //       signed runner put back, zipped with their .xctestrun: what
 //       nimbus__xctest runs on the phone.
 

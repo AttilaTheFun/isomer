@@ -1,0 +1,9 @@
+# Swift source in the colours of Xcode's themes, as one SwiftUI Text: what
+# the Storybook shows its stories' code with, and any app may show its own.
+# Sources, not a library: an app compiles them with its own SwiftUI (Apple's
+# or Isomer's), and nothing of them is in Isomer's modules.
+filegroup(
+    name = "srcs",
+    srcs = ["SwiftHighlighter.swift"],
+    visibility = ["//visibility:public"],
+)

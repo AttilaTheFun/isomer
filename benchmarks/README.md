@@ -292,7 +292,10 @@ after 2 warm-ups, and 5 cold starts).
 
 iPhone: the lab's iPhone XS on iOS 18.7.10 (22H374), measured on
 2026-12-17 between 05:07 and 06:12 UTC, one app at a time, with the
-builds CI's `bench-sign` run signed from this method's hosts. Each median is
+builds CI's `bench-sign` run signed from this method's hosts. (That job is
+gone since: at the moment nothing in CI signs these builds, so measuring on
+the iPhone again needs it back first, or the builds of `--ios-unsigned-out`
+signed another way with build_tools' `sign apple`.) Each median is
 of 10 cold starts, and 30 taps, 30 opens and 30 backs after 3 unmeasured
 warm-ups; Scroll is the janky share of the bench host's frames over 10
 flings. The interleaved comparisons ran after them, between 06:12 and
