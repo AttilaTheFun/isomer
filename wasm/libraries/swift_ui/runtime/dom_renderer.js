@@ -4419,6 +4419,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if ((n.params || {}).tnum === "1") s.fontVariantNumeric = "tabular-nums";
         // `.tracking` / `.kerning`: points (CSS pixels) between characters.
         if ((n.params || {}).tracking) s.letterSpacing = `${Number(n.params.tracking)}px`;
+        // `.lineSpacing`: points between the lines, so none above the first
+        // or below the last (CSS puts half of it on each side of a line).
+        const spacing = Number((n.params || {}).lineSpacing);
+        if (spacing > 0 && n.lines !== 1 && !(n.params || {}).symbol) {
+          s.lineHeight = `calc(1.2em + ${spacing}px)`;
+          s.marginBlock = `${-spacing / 2}px`;
+        }
         // `.multilineTextAlignment` reaches the text itself.
         if (n.alignH === "center") s.textAlign = "center";
         else if (n.alignH === "trailing") s.textAlign = "right";
@@ -4445,7 +4452,6 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           // `.truncationMode`: CSS only truncates at the end; head/middle fall
           // back to it (the native hosts do the real thing).
           if ((n.params || {}).truncation) { s.textOverflow = "ellipsis"; s.overflow = "hidden"; }
-          if ((n.params || {}).lineSpacing) s.lineHeight = `calc(1.25em + ${Number((n.params || {}).lineSpacing)}px)`;
           s.WebkitBoxOrient = "vertical";
           s.overflow = "hidden";
         }
