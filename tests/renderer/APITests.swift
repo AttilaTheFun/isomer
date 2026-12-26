@@ -1555,6 +1555,79 @@ func checkMagnifyReset(_ mock: MockRenderer) {
     }
 }
 
+/// Where a drag and a tap are: in the view or in the window, drawn from the
+/// tree itself or from a decoded one.
+@MainActor
+func checkGesturePlaces(_ mock: MockRenderer) {
+    var drags: [String: [DragGesture.Value]] = [:]
+    var taps: [String: [CGPoint]] = [:]
+    func board(_ name: String, _ space: CoordinateSpace) -> some View {
+        Rectangle().frame(width: 100, height: 40)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: space)
+                .onChanged { drags[name, default: []].append($0) }
+                .onEnded { drags[name + " end", default: []].append($0) })
+    }
+    Runtime.shared.installRootView {
+        VStack(spacing: 0) {
+            Color.clear.frame(width: 100, height: 20)
+            board("local", .local)
+            board("window", .global)
+            Rectangle().frame(width: 100, height: 40).onTapGesture { (at: CGPoint) in taps["local", default: []].append(at) }
+            Rectangle().frame(width: 100, height: 40)
+                .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { taps["window", default: []].append($0.location) })
+        }
+        .frame(width: 100, height: 180)
+    }
+    Runtime.shared.start(host: StubHost(), width: 100, height: 180)
+    for decoded in [false, true] {
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let drawn = Runtime()
+        let tree = decoded ? decoder.decode(bytes: encoder.encode(root: mock.lastTree!)) : mock.lastTree!
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 100, height: 180)
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func send(_ kind: Int, _ x: Double, _ y: Double) {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: x, y: y) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+        }
+        for (name, top, start) in [("local", 20.0, CGPoint(x: 30, y: 5)), ("window", 60.0, CGPoint(x: 30, y: 65))] {
+            drags = [:]
+            send(0, 30, top + 5)
+            expect(drags[name]?.count == 1 && drags[name]?[0].startLocation == start && drags[name]?[0].location == start,
+                   "a press begins a drag with no least distance, at its place (\(name), decoded: \(decoded)): \(drags)")
+            send(1, 30, top + 5)
+            expect(drags[name + " end"]?.count == 1 && drags[name + " end"]?[0].translation == .zero,
+                   "a still press ends its drag (\(name), decoded: \(decoded))")
+            send(0, 30, top + 5)
+            send(2, 50, top + 15)
+            let last = drags[name]?.last
+            expect(last?.startLocation == start && last?.location == CGPoint(x: start.x + 20, y: start.y + 10)
+                       && last?.translation == CGSize(width: 20, height: 10),
+                   "a drag says where it is (\(name), decoded: \(decoded)): \(String(describing: last))")
+            send(1, 50, top + 15)
+        }
+        taps = [:]
+        for y in [105.0, 150.0] { send(0, 12, y); send(1, 12, y) }
+        expect(taps["local"] == [CGPoint(x: 12, y: 5)] && taps["window"] == [CGPoint(x: 12, y: 150)],
+               "a tap says where it was (decoded: \(decoded)): \(taps)")
+    }
+
+    // A host from before that sends the travel alone, and a press with no place.
+    let encoder = FlatTreeEncoder()
+    _ = encoder.encode(root: mock.lastTree!)
+    drags = [:]
+    taps = [:]
+    for id in encoder.handlers.keys where id.hasSuffix(".drag") { encoder.handlers[id]?("changed:3,4") }
+    expect(drags["local"]?.last?.location == CGPoint(x: 3, y: 4), "an older host's drag still arrives")
+    for id in encoder.handlers.keys where id.hasSuffix(".tap") { encoder.handlers[id]?("") }
+    expect(taps["local"] == [.zero] && taps["window"] == [.zero], "a press with no place still taps")
+}
+
 @MainActor
 func checkDragReset(_ mock: MockRenderer) {
     Runtime.shared.installRootView {
@@ -2096,6 +2169,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkScrollEdges(mock)
     checkBouncePolicy(mock)
     checkDragReset(mock)
+    checkGesturePlaces(mock)
     checkMagnifyReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)

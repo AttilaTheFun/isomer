@@ -570,7 +570,11 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
     // A drag and/or a pinch (`.gesture`), reported as SwiftUI's
     // simultaneous gesture sees them: the translation and the magnification
     // since the fingers went down.
-    if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m = m.guestGestures(events, dragID, magnifyID)
+    if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) {
+        m = m.guestGestures(
+            events, dragID, magnifyID, from = n.params.has("dragAt"),
+            inWindow = n.params.str("dragSpace") == "global", atOnce = n.params.str("dragMin") == "0")
+    }
     // A long press: "press:1", "fire" after lpMin seconds held within
     // lpDist, "press:0" when it lifts or strays.
     n.params.str("longPress")?.takeIf { it.isNotEmpty() }?.let { id ->
@@ -697,7 +701,10 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
     n.tap.takeIf { it.isNotEmpty() && n.params.str("disabled") != "1" }?.let { id ->
         m = if ((n.params.str("tapCount") ?: "") == "2") {
             // `onTapGesture(count: 2)`: a double tap.
-            m.doubleTap(id, events)
+            m.doubleTap(id, events, n.params.str("tapAt"))
+        } else if (n.params.has("tapAt")) {
+            // A tap that is told where it was (`SpatialTapGesture`).
+            m.placedTap(id, events, inWindow = n.params.str("tapAt") == "global")
         } else if (n.params.str("contentShape").isNotEmpty()) {
             // `.contentShape`: the press shows, and lands, only inside it.
             m.shapedPress(id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain")
@@ -4746,7 +4753,48 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawContentShape(sh
     }
 }
 
-private fun Modifier.doubleTap(id: String, events: IsoEvents): Modifier = pointerInputOverChildren(id) {
+/** A view's place in the window, for gestures whose positions are its. */
+private class ViewPlace {
+    var coordinates: LayoutCoordinates? = null
+
+    /** A point of the view, in points: its own, or the window's. */
+    fun text(at: Offset, inWindow: Boolean, density: Float): String {
+        val point = if (inWindow) coordinates?.takeIf { it.isAttached }?.localToWindow(at) ?: at else at
+        return "${point.x / density},${point.y / density}"
+    }
+}
+
+/** A tap that sends where it was, "x,y"; TalkBack's or a keyboard's sends
+ *  nothing, having no place. */
+private fun Modifier.placedTap(id: String, events: IsoEvents, inWindow: Boolean): Modifier = composed {
+    val place = remember { ViewPlace() }
+    val density = LocalDensity.current.density
+    var last by remember { mutableStateOf<Offset?>(null) }
+    onGloballyPositioned { place.coordinates = it }
+        .pointerInput(id) {
+            awaitEachGesture {
+                last = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    last = event.changes[0].position
+                    if (event.changes.none { it.pressed }) break
+                }
+            }
+        }
+        .clickable {
+            events.send(id, last?.let { place.text(it, inWindow, density) } ?: "")
+            last = null
+        }
+}
+
+/** `space`: where the tap was is sent too, in the view or the window
+ *  ("local", "global"); empty, nothing is. */
+private fun Modifier.doubleTap(id: String, events: IsoEvents, space: String): Modifier = composed {
+    val place = remember { ViewPlace() }
+    onGloballyPositioned { place.coordinates = it }.doubleTap(id, events, space, place)
+}
+
+private fun Modifier.doubleTap(id: String, events: IsoEvents, space: String, place: ViewPlace): Modifier = pointerInputOverChildren("$id|$space") {
     suspend fun AwaitPointerEventScope.tapUp(down: PointerInputChange): Boolean {
         while (true) {
             val event = awaitPointerEvent()
@@ -4762,7 +4810,9 @@ private fun Modifier.doubleTap(id: String, events: IsoEvents): Modifier = pointe
             awaitFirstDown(requireUnconsumed = false)
         } ?: return@awaitEachGesture
         if ((second.position - first.position).getDistance() > viewConfiguration.touchSlop * 4) return@awaitEachGesture
-        if (tapUp(second)) events.send(id, "")
+        if (tapUp(second)) {
+            events.send(id, if (space.isEmpty()) "" else place.text(second.position, space == "global", density))
+        }
     }
 }
 
@@ -4794,12 +4844,26 @@ private fun Modifier.guestLongPress(events: IsoEvents, id: String, minSeconds: D
         }
     }
 
-private fun Modifier.guestGestures(events: IsoEvents, dragID: String, magnifyID: String): Modifier = pointerInputOverChildren(dragID + "|" + magnifyID) {
+private fun Modifier.guestGestures(
+    events: IsoEvents, dragID: String, magnifyID: String, from: Boolean, inWindow: Boolean, atOnce: Boolean,
+): Modifier =
+    if (!from || !inWindow) guestGestures(events, dragID, magnifyID, from, inWindow, atOnce, ViewPlace())
+    else composed {
+        val place = remember { ViewPlace() }
+        onGloballyPositioned { place.coordinates = it }
+            .guestGestures(events, dragID, magnifyID, from, inWindow, atOnce, place)
+    }
+
+private fun Modifier.guestGestures(
+    events: IsoEvents, dragID: String, magnifyID: String, from: Boolean, inWindow: Boolean, atOnce: Boolean, place: ViewPlace,
+): Modifier = pointerInputOverChildren("$dragID|$magnifyID|$from|$inWindow|$atOnce") {
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        val tracker = GuestGestureTracker(dragID, magnifyID, viewConfiguration.touchSlop, density) { id, value ->
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val start = if (from) "," + place.text(down.position, inWindow, density) else ""
+        val tracker = GuestGestureTracker(dragID, magnifyID, viewConfiguration.touchSlop, density, start) { id, value ->
             events.send(id, value)
         }
+        if (atOnce) tracker.begin()
         try {
             while (true) {
                 val event = awaitPointerEvent()
