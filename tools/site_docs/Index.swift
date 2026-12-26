@@ -123,7 +123,7 @@ struct Index {
             entries.sort { ($0.kind, $0.name, $0.signature, $0.module) < ($1.kind, $1.name, $1.signature, $1.module) }
             var seen = Set<String>()
             return Reference(name: key, parent: parent, definition: type.declaration(in: name),
-                             members: entries.filter { seen.insert($0.signature).inserted })
+                             members: entries.filter { seen.insert($0.owner + "\u{0}" + $0.signature).inserted })
         }
     }
 }

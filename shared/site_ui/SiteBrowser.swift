@@ -63,10 +63,20 @@ struct SiteBrowser<Guide: View, Example: View>: View {
         }.buttonStyle(.plain)
     }
 
+    // Offer line breaks at word boundaries without changing the symbol or its URL.
+    private func wrapped(_ identifier: String) -> String {
+        var label = ""
+        for letter in identifier {
+            if letter.isUppercase, label.last?.isLowercase == true { label += "\u{200B}" }
+            label.append(letter)
+        }
+        return label
+    }
+
     private func row(_ label: String, id: String) -> some View {
         let active = selection == id
         return Button { select(id) } label: {
-            Text(label).font(.system(size: 15, weight: active ? .semibold : .regular))
+            Text(wrapped(label)).font(.system(size: 15, weight: active ? .semibold : .regular))
                 .foregroundColor(active ? accent : ink)
                 .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: compact ? 44 : 37, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(accent.opacity(active ? 0.11 : 0)))
@@ -108,7 +118,7 @@ struct SiteBrowser<Guide: View, Example: View>: View {
                     }
                     if current != nil {
                         TextField("Find a type or member", text: $query)
-                            .textFieldStyle(.roundedBorder).padding(.bottom, 8)
+                            .textFieldStyle(.roundedBorder).padding(.vertical, 12)
                         if reference.isEmpty {
                             Text(failed ? "Couldn’t load the reference." : "Loading symbols…")
                         } else {
@@ -170,9 +180,15 @@ struct SiteBrowser<Guide: View, Example: View>: View {
                     Button("Inherits from " + parent + " →") { select(parent) }.buttonStyle(.plain).foregroundColor(accent)
                 } else { Text("Inherits from " + parent) }
             }
-            ForEach(Array(Set(item.members.map(\.kind))).sorted(), id: \.self) { kind in
-                caption(kind).padding(.top, 10)
-                ForEach(item.members.filter { $0.kind == kind }, id: \.signature) { declaration($0) }
+            ForEach(item.sections, id: \.name) { section in
+                if !section.name.isEmpty {
+                    Text(item.name + "." + section.name).font(.system(size: 22, weight: .bold))
+                        .accessibilityAddTraits(.isHeader).padding(.top, 18)
+                }
+                ForEach(section.kinds, id: \.self) { kind in
+                    caption(kind).padding(.top, 10)
+                    ForEach(section.members.filter { $0.kind == kind }, id: \.signature) { declaration($0) }
+                }
             }
         }
     }

@@ -9,6 +9,34 @@ final class IndexTests: XCTestCase {
                accessLevel: "public", spi: spi, docComment: nil)
     }
 
+    func testNestedMembersKeepTheirOwner() throws {
+        let graph = Graph(module: .init(name: "UI"), symbols: [
+            symbol("text", ["Text"], "struct Text"),
+            symbol("case", ["Text", "Case"], "enum Case"),
+            symbol("mode", ["Text", "TruncationMode"], "enum TruncationMode"),
+            symbol("style", ["Text", "LineStyle"], "struct LineStyle"),
+            symbol("lower", ["Text", "Case", "lowercase"], "case lowercase"),
+            symbol("tail", ["Text", "TruncationMode", "tail"], "case tail"),
+            symbol("first", ["Text", "init()"], "init()"),
+            symbol("second", ["Text", "LineStyle", "init()"], "init()"),
+        ], relationships: [
+            .init(source: "case", target: "text", kind: "memberOf"),
+            .init(source: "mode", target: "text", kind: "memberOf"),
+            .init(source: "style", target: "text", kind: "memberOf"),
+            .init(source: "lower", target: "case", kind: "memberOf"),
+            .init(source: "tail", target: "mode", kind: "memberOf"),
+            .init(source: "first", target: "text", kind: "memberOf"),
+            .init(source: "second", target: "style", kind: "memberOf"),
+        ])
+        let pages = Index(name: "UI", exports: [], support: []).build([graph])
+        let sections = try XCTUnwrap(pages.first).sections
+        XCTAssertEqual(sections.map(\.name), ["", "Case", "LineStyle", "TruncationMode"])
+        XCTAssertEqual(sections[0].members.count, 4)
+        XCTAssertEqual(sections[1].members.first?.name, "Case.lowercase")
+        XCTAssertEqual(sections[2].members.first?.name, "LineStyle.init()")
+        XCTAssertEqual(sections[3].members.first?.name, "TruncationMode.tail")
+    }
+
     func testPublicSurface() throws {
         let api = Graph(module: .init(name: "Library"), symbols: [
             symbol("alias", ["Box"], "Box", target: "box"),
