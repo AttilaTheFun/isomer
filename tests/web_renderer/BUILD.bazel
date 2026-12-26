@@ -107,6 +107,39 @@ js_test(
     entry_point = "links_headings_test.mjs",
 )
 
+# A disabled `Picker`, in each of its styles, is faded and can't be used.
+js_test(
+    name = "disabled_picker_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "disabled_picker_test.mjs",
+)
+
+# `.frame(maxWidth: .infinity, maxHeight: .infinity)` in a scroll and out of one.
+js_test(
+    name = "filled_frames_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "filled_frames_test.mjs",
+)
+
+# `.lineSpacing` on text with and without a line limit.
+js_test(
+    name = "line_spacing_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "line_spacing_test.mjs",
+)
+
 # Two renderers on one page: each finds its own shortcuts and rows, not the
 # other's.
 js_test(

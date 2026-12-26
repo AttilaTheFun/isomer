@@ -1250,10 +1250,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   // A segmented control (`.pickerStyle(.segmented)`, inline or in a bar).
   // In a Form's or a List's row it takes the row's width (`wide`), as iOS's.
-  function Segmented({ options, selected, dark, onSelect, compact, wide }) {
+  function Segmented({ options, selected, dark, onSelect, compact, wide, disabled }) {
     return h("div", {
       role: "tablist",
+      "aria-disabled": disabled ? "true" : undefined,
       style: {
+        ...(disabled ? { opacity: 0.5 } : {}),
         display: wide ? "flex" : "inline-flex", padding: 2, borderRadius: wide ? 9 : 8, gap: 1,
         ...(wide ? { flex: "1 1 auto", alignSelf: "stretch", width: "100%", boxSizing: "border-box" } : {}),
         background: dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)",
@@ -1263,9 +1265,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       key: i,
       role: "tab",
       "aria-selected": i === selected,
+      disabled,
       onClick: () => onSelect(i),
       style: {
-        border: "none", cursor: "pointer", borderRadius: wide ? 7 : 6,
+        border: "none", cursor: disabled ? "default" : "pointer", borderRadius: wide ? 7 : 6,
         padding: compact ? "3px 12px" : wide ? "6px 14px" : "4px 14px", fontSize: wide ? 15 : 13, fontWeight: 500,
         ...(wide ? { flex: "1 1 0" } : {}),
         background: i === selected ? (dark ? "rgba(120,120,128,0.8)" : "#fff") : "none",
@@ -3095,10 +3098,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // A picker in a Form's or a List's row (`formRow`) is drawn as
         // SwiftUI draws it there.
         const inRow = n.view === "picker" && p.formRow === "1";
+        // Disabled, as the toggle above: the control faded and inert, a
+        // row's title as it was.
+        const disabled = p.disabled === "1";
+        const faded = disabled ? { opacity: 0.5, cursor: "default" } : {};
         if (n.view === "picker" && p.style === "segmented") {
           return h(Segmented, {
             key: props.key, options: n.options || [], selected: Number(n.v) || 0, wide: inRow,
-            dark: pageDark(),
+            dark: pageDark(), disabled,
             onSelect: (i) => sendEvent(n.edit, String(i)),
           });
         }
@@ -3113,13 +3120,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             ...props, role: "radiogroup",
             style: { ...props.style, display: "flex", flexDirection: "column", alignSelf: "stretch", width: "100%", minWidth: 0 },
           }, choices.map((title, i) => h("button", {
-            key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen,
+            key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen, disabled,
             onClick: (e) => { e.stopPropagation(); sendEvent(n.edit, String(i)); },
             style: {
               display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: mac ? 24 : 44, padding: 0,
               border: "none", borderTop: !mac && i > 0 ? "0.5px solid var(--iso-separator)" : "none",
               background: "none", color: "inherit", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
-              textAlign: "left", cursor: "pointer",
+              textAlign: "left", cursor: "pointer", ...faded,
             },
           },
           mac ? h("span", { key: "r", style: {
@@ -3147,13 +3154,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (inRow && (!p.style || p.style === "menu")) {
           const title = p.labelsHidden === "1" ? "" : (p.title || "");
           const value = isDesktop()
-            ? h("button", { key: "v", type: "button", onClick: openIt,
+            ? h("button", { key: "v", type: "button", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, padding: "3px 8px", borderRadius: 6,
-                  border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer" } },
+                  border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer", ...faded } },
                 h("span", { key: "l" }, label), h("span", { key: "c", style: { fontSize: 10, opacity: 0.7 } }, "⌃⌄"))
-            : h("button", { key: "v", type: "button", onClick: openIt,
+            : h("button", { key: "v", type: "button", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 5, padding: 0, border: "none", background: "none",
-                  color: "var(--iso-tint, #007aff)", font: "inherit", cursor: "pointer", minWidth: 0 } },
+                  color: "var(--iso-tint, #007aff)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
                 h("span", { key: "l", style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label),
                 symbolSVG(h, "chevron.up.chevron.down", 13, "currentColor", 600));
           return h("div", {
@@ -3170,15 +3177,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // are a picker's).
         if (!isPicker && p.labelContent === "1" && kids && kids.length) {
           return h("button", {
-            ...props, type: "button", onClick: openIt,
+            ...props, type: "button", disabled, onClick: openIt,
             style: { ...props.style, display: "inline-flex", alignItems: "center", padding: 0, border: "none",
-              background: "none", color: "inherit", cursor: "pointer" },
+              background: "none", color: "inherit", cursor: "pointer", ...faded },
           }, kids[0]);
         }
         return h("button", {
-          ...props, type: "button", onClick: openIt,
+          ...props, type: "button", disabled, onClick: openIt,
           style: { ...props.style, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 15, padding: "6px 10px", borderRadius: 10,
-            border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer" },
+            border: "none", background: "rgba(120,120,128,0.14)", color: "inherit", fontFamily: MENU_FONT, cursor: "pointer", ...faded },
         }, [p.labelContent === "1" && kids && kids.length
              ? h("span", { key: "l", style: { display: "inline-flex", alignItems: "center" } }, kids[0])
              : h("span", { key: "l" }, label),
@@ -3816,11 +3823,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         style: { height: rowHeights.get(n.key) || 60, flex: "0 0 auto", alignSelf: "stretch" },
       });
     }
-    const saved = [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell];
+    const saved = [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell, heightIsFree, widthIsFree];
     currentListStyle = listStyle; currentListSeparators = separators; currentListMinRowHeight = minRow; inSidebar = sidebar;
-    currentSplitBack = splitBack; renderDepth = depth; inListCell = !sidebar;
+    currentSplitBack = splitBack; renderDepth = depth; inListCell = !sidebar; heightIsFree = true; widthIsFree = false;
     try { return render(n, "cell", axis); }
-    finally { [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell] = saved; }
+    finally { [currentListStyle, currentListSeparators, currentListMinRowHeight, inSidebar, currentSplitBack, renderDepth, inListCell, heightIsFree, widthIsFree] = saved; }
   }, (a, b) => a.n === b.n && a.axis === b.axis && a.listStyle === b.listStyle
     && a.separators === b.separators && a.minRow === b.minRow && a.sidebar === b.sidebar);
 
@@ -3852,14 +3859,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return {
       listStyle: currentListStyle, separators: currentListSeparators, minRow: currentListMinRowHeight,
       sidebar: inSidebar, splitBack: currentSplitBack, column: currentDesktopColumn, depth: renderDepth,
-      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, presented: presentationDepth, sheet: inSheet,
+      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, free: heightIsFree, freeWidth: widthIsFree, presented: presentationDepth, sheet: inSheet,
       pill: pendingTabPill, page: pageKey,
     };
   }
   function restoreContext(c) {
     currentListStyle = c.listStyle; currentListSeparators = c.separators; currentListMinRowHeight = c.minRow;
     inSidebar = c.sidebar; currentSplitBack = c.splitBack; currentDesktopColumn = c.column; renderDepth = c.depth;
-    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; presentationDepth = c.presented; inSheet = c.sheet;
+    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; heightIsFree = c.free; widthIsFree = c.freeWidth; presentationDepth = c.presented; inSheet = c.sheet;
     pendingTabPill = c.pill;
   }
   // Whether a child would render the same under either context. A split
@@ -3869,7 +3876,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function sameContext(a, b) {
     return a.listStyle === b.listStyle && a.separators === b.separators && a.minRow === b.minRow
       && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell
-      && a.capped === b.capped && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
+      && a.capped === b.capped && a.free === b.free && a.freeWidth === b.freeWidth && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
       && (a.sized === b.sized || (!!a.sized && !!b.sized && a.sized.w === b.sized.w && a.sized.h === b.sized.h))
       && (a.column ? a.column.column : null) === (b.column ? b.column.column : null);
   }
@@ -4001,6 +4008,26 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // Whether the node being rendered sits in a box or a VStack (whose width
   // bounds it), not a horizontal stack, a scroll or a ZStack.
   let widthCappedByParent = false;
+  // Whether the node being rendered has as much height, or width, as it
+  // wants: it is in a scroll of that axis or a `.fixedSize`, with no frame or
+  // layer of a size of its own between.
+  let heightIsFree = false, widthIsFree = false;
+  function childIsFree(n, child, axis) {
+    const params = n.params || {};
+    if ((axis === "v" ? n.height : n.width) != null || params.aspect || (child.params && child.params.layer)) return false;
+    const free = axis === "v" ? heightIsFree : widthIsFree;
+    if (n.k === "scroll") return (n.axis === "h" ? "h" : "v") === axis || free;
+    if (n.k !== "box" && n.k !== "stack") return false;
+    return free || !!(params.fixed && params.fixed.includes(axis));
+  }
+  // Whether a node fills the width (`.frame(maxWidth: .infinity)`), or is a
+  // background, padding or the like round one that does.
+  function fillsWidth(n) {
+    if (n.expandW) return true;
+    if (n.k !== "box" || n.width != null || (n.params || {}).maxW != null || (n.params || {}).fixed) return false;
+    const content = (n.ch || []).filter((c) => !(c.params && c.params.layer));
+    return content.length === 1 && fillsWidth(content[0]);
+  }
   function render(n, key, parentAxis) {
     renderDepth += 1;
     renderStats.nodes += 1;
@@ -4150,16 +4177,21 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (n.expandW) {
       if (parentAxis === "h") {
         s.flexGrow = 1;
-        s.flexBasis = 0;
+        s.flexBasis = widthIsFree ? "auto" : 0;
         s.minWidth = 0;
       } else {
         s.width = "100%";
       }
     }
+    // Beside others that fill the width it has an equal share of it, with a
+    // background or padding of its own too.
+    if (!n.expandW && parentAxis === "h" && n.growW && !widthIsFree && fillsWidth(n)) s.flexBasis = 0;
     if (n.expandH) {
       if (parentAxis === "v") {
+        // With nothing to fill, a view that fills the height is as tall as
+        // its content (cards of one height in a row, in a scroll).
         s.flexGrow = 1;
-        s.flexBasis = 0;
+        s.flexBasis = heightIsFree ? "auto" : 0;
         s.minHeight = 0;
       } else {
         s.height = "100%";
@@ -4285,10 +4317,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // `Rectangle().frame(height: 1)`): no minimum of the shape's own.
         const sizedBefore = sizedByFrame;
         sizedByFrame = n.k === "box" ? { w: n.width != null, h: n.height != null } : null;
-        const cappedBefore = widthCappedByParent;
+        const cappedBefore = widthCappedByParent, freeBefore = [heightIsFree, widthIsFree];
+        [heightIsFree, widthIsFree] = [childIsFree(n, c, "v"), childIsFree(n, c, "h")];
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
         try { return renderChild(c, childKey, childAxis); }
-        finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; if (isSplit && i === 0) inSidebar--; }
+        finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; [heightIsFree, widthIsFree] = freeBefore; if (isSplit && i === 0) inSidebar--; }
       });
     } finally {
       currentListStyle = previousListStyle;
@@ -4412,6 +4445,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if ((n.params || {}).tnum === "1") s.fontVariantNumeric = "tabular-nums";
         // `.tracking` / `.kerning`: points (CSS pixels) between characters.
         if ((n.params || {}).tracking) s.letterSpacing = `${Number(n.params.tracking)}px`;
+        // `.lineSpacing`: points between the lines, so none above the first
+        // or below the last (CSS puts half of it on each side of a line).
+        const spacing = Number((n.params || {}).lineSpacing);
+        if (spacing > 0 && n.lines !== 1 && !(n.params || {}).symbol) {
+          s.lineHeight = `calc(1.2em + ${spacing}px)`;
+          s.marginBlock = `${-spacing / 2}px`;
+        }
         // `.multilineTextAlignment` reaches the text itself.
         if (n.alignH === "center") s.textAlign = "center";
         else if (n.alignH === "trailing") s.textAlign = "right";
@@ -4438,7 +4478,6 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           // `.truncationMode`: CSS only truncates at the end; head/middle fall
           // back to it (the native hosts do the real thing).
           if ((n.params || {}).truncation) { s.textOverflow = "ellipsis"; s.overflow = "hidden"; }
-          if ((n.params || {}).lineSpacing) s.lineHeight = `calc(1.25em + ${Number((n.params || {}).lineSpacing)}px)`;
           s.WebkitBoxOrient = "vertical";
           s.overflow = "hidden";
         }
@@ -4490,6 +4529,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.minHeight = 0;
           s.minWidth = 0;
           s.overflowY = "auto";
+          // Only up and down: content wider than it is cut off, not reached
+          // by a sideways scroll (which "auto" on one axis allows on both).
+          s.overflowX = "hidden";
         }
         // `.scrollIndicators(.hidden)`.
         if ((n.params || {}).indicators === "hidden") {
@@ -4507,6 +4549,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (documentScrolled) {
           // As tall as its content: the page scrolls it.
           s.overflowY = "visible";
+          s.overflowX = "visible";
           s.flex = "1 0 auto";
           props["data-document-scroll"] = "1";
         }
