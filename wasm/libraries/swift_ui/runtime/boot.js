@@ -419,13 +419,16 @@ export async function boot({
         }
         const tick = () => {
           if (!this.views.has(view.token)) return;
-          const scale = window.devicePixelRatio || 1;
+          // MetalView's maximumDisplayScale, when it has one.
+          const maximum = Number(view.el.dataset.maximumScale) || 0;
+          const scale = Math.min(window.devicePixelRatio || 1, maximum || Infinity);
           const rect = view.el.getBoundingClientRect();
           const w = Math.max(1, Math.round(rect.width * scale));
           const h = Math.max(1, Math.round(rect.height * scale));
           if (view.el.width !== w) view.el.width = w;
           if (view.el.height !== h) view.el.height = h;
-          if (!view.surface) view.surface = gpuHost.addSurface(view.el);
+          if (!view.surface) view.surface = gpuHost.addSurface(view.el, maximum);
+          else gpuHost.setMaximumScale(view.surface, maximum);
           bridge.isoMetalViewFrame(view.token, view.surface);
           view.frame = requestAnimationFrame(tick);
         };

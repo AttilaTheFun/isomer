@@ -108,7 +108,7 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
     },
     metalSurfacePointWidth(surface) { return executor.contentSize(surface)[0]; },
     metalSurfacePointHeight(surface) { return executor.contentSize(surface)[1]; },
-    metalSurfaceScale(surface) { return executor.surfaces.has(surface) ? (globalThis.devicePixelRatio || 1) : 0; },
+    metalSurfaceScale(surface) { return executor.surfaces.has(surface) ? executor.surfaceScale(executor.surfaces.get(surface)) : 0; },
     metalSetSurfaceSize(surface, width, height) {
       const entry = executor.surfaces.get(surface);
       if (!entry || width <= 0 || height <= 0) return;
@@ -124,11 +124,20 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
       executor.bridge = bridge;
       bridge.metalConnect(host);
     },
-    /** Another canvas: its surface number, for IsomerMetalLayer(surface:). */
-    addSurface(otherCanvas) {
+    /** Another canvas: its surface number, for IsomerMetalLayer(surface:).
+     *  `maximumScale` (0 for none) bounds its pixels per point below the
+     *  display's (MetalView's maximumDisplayScale). */
+    addSurface(otherCanvas, maximumScale = 0) {
       const id = ++executor.lastSurface;
-      executor.addSurface(id, otherCanvas);
+      executor.addSurface(id, otherCanvas, maximumScale);
       return id;
+    },
+    /** Another bound for a surface's pixels per point, from now on. */
+    setMaximumScale(id, maximumScale) {
+      const entry = executor.surfaces.get(id);
+      if (!entry || entry.maximumScale === maximumScale) return;
+      entry.maximumScale = maximumScale;
+      executor.rescale(id, entry);
     },
     /** A canvas the page no longer draws to. */
     removeSurface(id) {
@@ -195,10 +204,10 @@ class Executor {
     console.warn("[isomer metal]", message);
   }
 
-  addSurface(id, canvas) {
+  addSurface(id, canvas, maximumScale = 0) {
     const context = canvas.getContext("webgpu");
     const entry = {
-      canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null, appSized: false, drawables: [],
+      canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null, appSized: false, maximumScale, drawables: [],
       presents: 0, probes: [],
     };
     this.surfaces.set(id, entry);
@@ -359,7 +368,7 @@ class Executor {
         const last = entries[entries.length - 1];
         const box = last?.contentBoxSize?.[0];
         if (!box) return;
-        const scale = globalThis.devicePixelRatio || 1;
+        const scale = this.surfaceScale(entry);
         const width = Math.round(box.inlineSize * scale), height = Math.round(box.blockSize * scale);
         // The device pixels the box snaps to, when they agree with
         // devicePixelRatio (they differ from the product by a pixel at
@@ -403,10 +412,19 @@ class Executor {
     const scale = globalThis.devicePixelRatio || 1;
     if (scale === this.scale) return;
     this.scale = scale;
-    for (const [id, entry] of this.surfaces) {
-      const [width, height] = this.contentSize(id);
-      this.surfaceResized(id, entry, Math.round(width * scale), Math.round(height * scale));
-    }
+    for (const [id, entry] of this.surfaces) this.rescale(id, entry);
+  }
+
+  /** A surface's pixels per point: the display's, up to its own maximum. */
+  surfaceScale(entry) {
+    const scale = globalThis.devicePixelRatio || 1;
+    return entry.maximumScale > 0 ? Math.min(scale, entry.maximumScale) : scale;
+  }
+
+  /** The backing store again, for a scale that changed. */
+  rescale(id, entry) {
+    const [width, height] = this.contentSize(id), scale = this.surfaceScale(entry);
+    this.surfaceResized(id, entry, Math.round(width * scale), Math.round(height * scale));
   }
 
   /** A surface's pointer and wheel input, to the app, while it has a handler

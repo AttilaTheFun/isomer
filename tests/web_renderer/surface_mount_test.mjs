@@ -85,5 +85,21 @@ const guest = await mounts(true);
 check("a guest's run surface never mounts", guest.onMount, []);
 check("nor on removal", guest.onRemoval, []);
 
+// A MetalView's canvas, and the most pixels a point it may have (boot.js
+// sizes it by both; no attribute without a maximum).
+async function metalCanvas(params) {
+  const canvases = [];
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({
+    container, sendEvent: () => {}, metalViews: { attach: (el, token) => { if (el) canvases.push([token, el]); } },
+  });
+  renderer.render({ k: "box", ch: [{ k: "hostView", view: "metal", v: "metal-1", edit: "e", params }] });
+  await settle();
+  const [token, el] = canvases[0];
+  return [token, el.localName, el.attributes["data-maximum-scale"] ?? null];
+}
+check("a MetalView is a canvas at the display's scale", await metalCanvas(undefined), ["metal-1", "canvas", null]);
+check("or up to its own maximum", await metalCanvas({ maximumDisplayScale: "2.0" }), ["metal-1", "canvas", "2.0"]);
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

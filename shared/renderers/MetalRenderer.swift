@@ -616,15 +616,13 @@ package final class MetalRenderer: HostBridge, TreeRenderer {
     #if os(WASI)
     /// Draws a `MetalView`'s frame (Isomer's module renders it into a
     /// texture on this device; `token` is the view's) into the node's rect.
-    /// Set by the Isomer module for the WebGPU canvas.
-    public nonisolated(unsafe) static var metalViewFrame: ((_ token: String, _ width: Int, _ height: Int) -> (any MTLTexture)?)?
+    /// `size` is in points; the view chooses its pixels, up to `displayScale`
+    /// to a point. Set by the Isomer module for the WebGPU canvas.
+    public nonisolated(unsafe) static var metalViewFrame: ((_ token: String, _ size: CGSize, _ displayScale: Double) -> (any MTLTexture)?)?
 
     private func drawMetalView(token: String, rect: CGRect) -> Bool {
         guard let pass, let frame = Self.metalViewFrame else { return false }
-        let scale = surface.displayScale
-        guard let texture = frame(token, Int((rect.width * scale).rounded()), Int((rect.height * scale).rounded())) else {
-            return false
-        }
+        guard let texture = frame(token, rect.size, surface.displayScale) else { return false }
         flushRects()
         let quad: [Float] = [
             Float(rect.minX), Float(rect.minY), 0, 0,

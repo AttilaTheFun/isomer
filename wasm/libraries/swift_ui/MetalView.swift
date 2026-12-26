@@ -35,18 +35,24 @@ public struct MetalView: View {
     private let entry: MetalViews.Entry
 
     /// `draw` is called for every frame, as `MTKViewDelegate.draw(in:)` is.
+    /// `maximumDisplayScale` bounds the drawable's pixels per point: with 2, a
+    /// phone of 3 draws 4 pixels a point rather than 9, scaled up. Nil draws
+    /// at the display's own scale.
     public init(
         device: (any MTLDevice)? = nil,
         colorPixelFormat: MTLPixelFormat = .bgra8Unorm,
         clearColor: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1),
+        maximumDisplayScale: CGFloat? = nil,
         draw: @escaping (MetalViewFrame) -> Void
     ) {
-        entry = MetalViews.Entry(device: device, colorPixelFormat: colorPixelFormat, clearColor: clearColor, draw: draw)
+        entry = MetalViews.Entry(
+            device: device, colorPixelFormat: colorPixelFormat, clearColor: clearColor,
+            maximumDisplayScale: maximumDisplayScale.flatMap { $0 > 0 ? Double($0) : nil }, draw: draw)
     }
 
     public var body: some View {
         MetalViews.register(token, entry)
-        return _MetalHostView(token: token)
+        return _MetalHostView(token: token, maximumDisplayScale: entry.maximumDisplayScale)
     }
 }
 
@@ -54,8 +60,12 @@ public struct MetalView: View {
 /// for this view's frames.
 struct _MetalHostView: PlatformViewRepresentable {
     let token: String
+    let maximumDisplayScale: Double?
 
     var kind: String { "metal" }
+    var parameters: [String: String] {
+        maximumDisplayScale.map { ["maximumDisplayScale": String($0)] } ?? [:]
+    }
     var value: String { token }
 
     /// The page says "gone" when the view's canvas is unmounted.
@@ -72,6 +82,7 @@ enum MetalViews {
         var device: (any MTLDevice)?
         var colorPixelFormat: MTLPixelFormat
         var clearColor: MTLClearColor
+        var maximumDisplayScale: Double?
         var draw: (MetalViewFrame) -> Void
     }
 
@@ -91,8 +102,12 @@ enum MetalViews {
     static func register(_ token: String, _ entry: Entry) {
         entries[token] = entry
         if MetalRenderer.metalViewFrame == nil {
-            MetalRenderer.metalViewFrame = { token, width, height in
-                MainActor.assumeIsolated { drawOffscreen(token, width: width, height: height) }
+            MetalRenderer.metalViewFrame = { token, size, displayScale in
+                MainActor.assumeIsolated {
+                    let scale = min(displayScale, entries[token]?.maximumDisplayScale ?? displayScale)
+                    return drawOffscreen(token, width: Int((size.width * scale).rounded()),
+                                         height: Int((size.height * scale).rounded()))
+                }
             }
         }
     }
