@@ -50,6 +50,18 @@ for (const [kind, params] of [["TextField", {}], ["SecureField", { secure: "1" }
   check("a switch's name is its label", await name("Wi-Fi"), "Wi-Fi");
   check("the label's new words", await name("Bluetooth"), "Bluetooth");
   check("its own accessibility label", await name("Wi-Fi", { a11yLabel: "Use Wi-Fi" }), "Use Wi-Fi");
+  check("the same, drawn again", await name("Wi-Fi", { a11yLabel: "Use Wi-Fi" }), "Use Wi-Fi");
+  // The row goes and comes back.
+  const list = async (...ch) => {
+    renderer.render({ k: "stack", axis: "v", ch });
+    await committed();
+    return container.all().filter((element) => element.localName === "input").map((element) => read(element, "aria-label"));
+  };
+  const labelled = row("Wi-Fi", { a11yLabel: "Use Wi-Fi" }), words = { k: "text", v: "No networks" };
+  check("in a list", await list(words, labelled), ["Use Wi-Fi"]);
+  check("removed", await list(words), []);
+  check("the list drawn once more", await list(words), []);
+  check("and back", await list(words, labelled), ["Use Wi-Fi"]);
 }
 
 const send = (type, more = {}) => document.dispatchEvent({ type, target: body, preventDefault() {}, ...more });

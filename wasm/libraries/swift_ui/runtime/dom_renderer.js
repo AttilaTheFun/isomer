@@ -4351,7 +4351,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           props.ref = (row) => {
             if (typeof own === "function") own(row); else if (own) own.current = row;
             const words = name ?? row?.childNodes[0]?.textContent;
-            if (words) row.querySelector('[role="switch"]')?.setAttribute("aria-label", words);
+            if (row && words) row.querySelector('[role="switch"]')?.setAttribute("aria-label", words);
           };
         }
         if (n.axis === "z") {
