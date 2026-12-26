@@ -1,6 +1,6 @@
 // An app's first screen as HTML (tools/wasm/prerender): the light and dark
 // screens as one, what can't be one, and the markup.
-import { both, bothValues, markup } from "./prerender/prerender.mjs";
+import { both, bothValues, markup, pageApp } from "./prerender/prerender.mjs";
 import { PageNode } from "./prerender/document.mjs";
 
 let failures = 0;
@@ -40,6 +40,17 @@ video.setAttribute("src", "clip.mp4");
 video.setAttribute("autoplay", "");
 check("what the renderer wrote, as HTML", markup(page.plain()),
   '<div><a href="/docs?a=1&amp;b=2" data-iso-key="k" class="iso-link" style="background-color:red;-webkit-line-clamp:2;--iso-tint:#0a84ff">a &lt; b</a><br><input checked><video></video></div>');
+
+const boot = (path) => `<script type="module">import { boot } from "${path}runtime/boot.js?v=12"; boot({ wasmURL: "${path}app.wasm?v=12" });</script>`;
+check("the app of a site's own page", pageApp(boot("./"), "index.html"),
+  { address: "", modules: "", wasm: "app.wasm", stamp: "?v=12", root: "./" });
+check("one directory down, the app in another", pageApp(boot("../app/"), "quick-start/index.html"),
+  { address: "quick-start/", modules: "app/", wasm: "app/app.wasm", stamp: "?v=12", root: "../" });
+check("two down, by the page's <base>", pageApp(`<base href="../../">${boot("./app/")}`, "documentation/SwiftUI/index.html"),
+  { address: "documentation/SwiftUI/", modules: "app/", wasm: "app/app.wasm", stamp: "?v=12", root: "./" });
+let refused = false;
+try { pageApp('<base href="https://example.com/">', "index.html"); } catch { refused = true; }
+check("a <base> on another site is refused", refused, true);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

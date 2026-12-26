@@ -1,6 +1,15 @@
 # An app's first screen as HTML in its site's page (defs.bzl's static_site
 # with `prerender`): the app's wasm and the site's own renderer, run in Node.
 # JavaScript, unlike the other tools here, since what it runs is the page's.
+#
+# isomer_web_app's `prerender` writes the app's own page. For a page beside it,
+# in a site put together elsewhere, the step can be run by itself, on a copy of
+# the site, by a genrule with :node and :prerender.mjs in its tools (and
+# :prerender, the modules it imports):
+#   $(execpath @isomer//tools/wasm/prerender:node) \
+#     $(execpath @isomer//tools/wasm/prerender:prerender.mjs) site quick-start/index.html
+exports_files(["prerender.mjs"])
+
 filegroup(
     name = "prerender",
     srcs = [

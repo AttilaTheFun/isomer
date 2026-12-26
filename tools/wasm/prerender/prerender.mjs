@@ -2,7 +2,13 @@
 // reads it (and a search engine, which may run no wasm at all) before the app
 // has loaded (static_site's `prerender`, tools/wasm/defs.bzl).
 //
-//   node prerender.mjs <site directory> <page.html>
+//   node prerender.mjs <site directory> <page>
+//
+// The page is a path in the site, in a directory of its own or not
+// (quick-start/index.html): the app is told that address (`.onOpenURL`), and
+// is the one the page itself boots, by the addresses its script names
+// (runtime/boot.js, the .wasm) from its <base>, if it has one. Links the app
+// makes to the site are written relative to the page.
 //
 // The screen is the app's own: its wasm run here, drawn by the site's DOM
 // renderer (first_screen.mjs), for a phone's window and a desktop's, whose
@@ -21,6 +27,10 @@ const WINDOWS = [
 ];
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const COLOR = /rgba?\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:transparent|white|black)\b/g;
+
+// Where the site is while it is built: what the app makes of its address
+// starts so, and is written relative to the page.
+const SITE = "https://prerender.invalid/";
 
 const escaped = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -87,19 +97,32 @@ function firstScreen(options) {
   });
 }
 
+/** Where a page's app is, by the page's own text: its address, its modules'
+ *  directory and its wasm as paths in the site, the stamp its imports carry
+ *  (defs.bzl), and the site's root as a link in the page says it. */
+export function pageApp(text, page) {
+  const address = page.replace(/(^|\/)index\.html$/, "$1");
+  const base = new URL(text.match(/<base\b[^>]*\shref="([^"]*)"/i)?.[1] ?? "", new URL(address, SITE));
+  if (!base.href.startsWith(SITE)) throw new Error(`${page}'s <base> is another site's: ${base}`);
+  const path = (reference) => decodeURIComponent(new URL(reference, base).pathname.slice(1));
+  const [, modules, stamp = ""] = text.match(/["']([^"']*)runtime\/boot\.js(\?v=\d+)?["']/) ?? ["", "./"];
+  const wasm = text.match(/["']([^"'?]+\.wasm)(\?v=\d+)?["']/)?.[1] ?? `${modules}app.wasm`;
+  return { address, modules: path(modules), wasm: path(wasm), stamp,
+           root: "../".repeat(base.pathname.split("/").length - 2) || "./" };
+}
+
 async function main(site, page) {
   const path = join(site, page);
   const text = await readFile(path, "utf8");
-  // The cache stamp the page's imports carry (defs.bzl), when they do.
-  const stamp = text.match(/\/boot\.js(\?v=\d+)/)?.[1] ?? "";
+  const { root, ...app } = pageApp(text, page);
   const opening = text.match(/<body\b[^>]*>/i);
   if (!opening || !/<\/head>/i.test(text)) throw new Error(`${page} has no <head> and <body> to write a first screen into`);
   const screens = await Promise.all(WINDOWS.map(async (window) => {
-    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, stamp, dark, ...window })));
+    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, ...app, dark, ...window })));
     const merged = bothLists(light.screen, dark.screen);
     const shown = merged ? [["", merged]] : [["light", light.screen], ["dark", dark.screen]];
     return { window, style: light.style, html: shown.map(([scheme, nodes]) =>
-      `<div data-iso-prebuilt="${window.name}"${scheme && ` data-scheme="${scheme}"`}>${nodes.map(markup).join("")}</div>`).join("\n") };
+      `<div data-iso-prebuilt="${window.name}"${scheme && ` data-scheme="${scheme}"`}>${nodes.map(markup).join("").replaceAll(SITE, root)}</div>`).join("\n") };
   }));
   // The renderer's own style sheet, by its id, so the app doesn't add it
   // again; and which screen shows. An address that opens the app elsewhere
@@ -123,6 +146,6 @@ style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [site, page] = process.argv.slice(2);
-  if (!site || !page) { console.error("usage: prerender.mjs <site directory> <page.html>"); process.exit(2); }
+  if (!site || !page) { console.error("usage: prerender.mjs <site directory> <page>"); process.exit(2); }
   main(resolve(site), page).then(() => process.exit(0), (error) => { console.error(`prerender: ${error.stack ?? error}`); process.exit(1); });
 }
