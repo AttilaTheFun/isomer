@@ -97,9 +97,17 @@ function firstScreen(options) {
   });
 }
 
+/** What boot() is given of the app's bundle, by the name the app reads it by
+ *  (Bundle.main and the process environment), as boot.js passes them on. */
+const BUNDLE = {
+  bundleIdentifier: "ISOMER_BUNDLE_IDENTIFIER", bundleName: "ISOMER_BUNDLE_NAME",
+  bundleVersion: "ISOMER_BUNDLE_SHORT_VERSION", bundleBuild: "ISOMER_BUNDLE_VERSION",
+};
+
 /** Where a page's app is, by the page's own text: its address, its modules'
  *  directory and its wasm as paths in the site, the stamp its imports carry
- *  (defs.bzl), and the site's root as a link in the page says it. */
+ *  (defs.bzl), the bundle's name and version where the page writes them as
+ *  plain strings, and the site's root as a link in the page says it. */
 export function pageApp(text, page) {
   const address = page.replace(/(^|\/)index\.html$/, "$1");
   const base = new URL(text.match(/<base\b[^>]*\shref="([^"]*)"/i)?.[1] ?? "", new URL(address, SITE));
@@ -107,7 +115,12 @@ export function pageApp(text, page) {
   const path = (reference) => decodeURIComponent(new URL(reference, base).pathname.slice(1));
   const [, modules, stamp = ""] = text.match(/["']([^"']*)runtime\/boot\.js(\?v=\d+)?["']/) ?? ["", "./"];
   const wasm = text.match(/["']([^"'?]+\.wasm)(\?v=\d+)?["']/)?.[1] ?? `${modules}app.wasm`;
-  return { address, modules: path(modules), wasm: path(wasm), stamp,
+  const environment = {};
+  for (const [name, variable] of Object.entries(BUNDLE)) {
+    const value = text.match(new RegExp(`\\b${name}\\s*:\\s*(["'])((?:(?!\\1)[^\\\\\\n])+)\\1`))?.[2];
+    if (value) environment[variable] = value;
+  }
+  return { address, modules: path(modules), wasm: path(wasm), stamp, environment,
            root: "../".repeat(base.pathname.split("/").length - 2) || "./" };
 }
 

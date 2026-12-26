@@ -43,11 +43,14 @@ check("what the renderer wrote, as HTML", markup(page.plain()),
 
 const boot = (path) => `<script type="module">import { boot } from "${path}runtime/boot.js?v=12"; boot({ wasmURL: "${path}app.wasm?v=12" });</script>`;
 check("the app of a site's own page", pageApp(boot("./"), "index.html"),
-  { address: "", modules: "", wasm: "app.wasm", stamp: "?v=12", root: "./" });
+  { address: "", modules: "", wasm: "app.wasm", stamp: "?v=12", environment: {}, root: "./" });
 check("one directory down, the app in another", pageApp(boot("../app/"), "quick-start/index.html"),
-  { address: "quick-start/", modules: "app/", wasm: "app/app.wasm", stamp: "?v=12", root: "../" });
+  { address: "quick-start/", modules: "app/", wasm: "app/app.wasm", stamp: "?v=12", environment: {}, root: "../" });
 check("two down, by the page's <base>", pageApp(`<base href="../../">${boot("./app/")}`, "documentation/SwiftUI/index.html"),
-  { address: "documentation/SwiftUI/", modules: "app/", wasm: "app/app.wasm", stamp: "?v=12", root: "./" });
+  { address: "documentation/SwiftUI/", modules: "app/", wasm: "app/app.wasm", stamp: "?v=12", environment: {}, root: "./" });
+check("its bundle, where the page names it", pageApp(
+  `<script>const a = "x"; boot({ bundleIdentifier: "dev.isomer.Site", bundleName: 'It "is"', bundleVersion: "1.2.3", bundleBuild: build });</script>`, "index.html").environment,
+  { ISOMER_BUNDLE_IDENTIFIER: "dev.isomer.Site", ISOMER_BUNDLE_NAME: 'It "is"', ISOMER_BUNDLE_SHORT_VERSION: "1.2.3" });
 let refused = false;
 try { pageApp('<base href="https://example.com/">', "index.html"); } catch { refused = true; }
 check("a <base> on another site is refused", refused, true);

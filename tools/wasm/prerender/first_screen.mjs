@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { PageNode } from "./document.mjs";
 
-const { site, modules, wasm, stamp, address, width, height, dark } = workerData;
+const { site, modules, wasm, stamp, environment, address, width, height, dark } = workerData;
 
 const body = new PageNode("body"), head = new PageNode("head"), documentElement = new PageNode("html");
 const withID = (node, id) => node.id === id ? node
@@ -75,7 +75,7 @@ class RefusedSocket { constructor() { throw new Error("no network while the site
 const module = await WebAssembly.compile(await readFile(join(site, wasm)));
 const bridge = await load(module, {
   dependencies: Dependencies ? browserNetworkHosts(Dependencies, { fetch: refused, WebSocket: RefusedSocket }) : {},
-  wasi: (getMemory, builtins) => files.wasi(getMemory, builtins, { environment: {} }),
+  wasi: (getMemory, builtins) => files.wasi(getMemory, builtins, { environment }),
 });
 bridge.isoSetDisplayScale(devicePixelRatio);
 bridge.isoSetColorScheme(dark);
