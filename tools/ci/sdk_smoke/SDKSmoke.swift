@@ -12,7 +12,8 @@ struct SDKSmoke: ParsableCommand {
             API level. `cell` writes it into the fixture, as a consumer's upgrade
             changes those lines; `build` builds the fixture's JNI library for
             Android's three architectures, its APKs and its WASI command, and runs
-            the command under WasmKit; `run-android` runs an APK on an emulator.
+            the command under WasmKit; `run-android` runs an APK on an emulator;
+            `run-old-android` runs one by Android 6's or 9's own runtime in a container.
             An upgrade is `cell` and `build` for the previous release, then for
             the candidate, in one output base. Run it with
             `bazel run --symlink_prefix=/ //tools/ci/sdk_smoke -- …`: a cell with isomer
@@ -24,8 +25,9 @@ struct SDKSmoke: ParsableCommand {
               sdk_smoke build --fixture tests/sdk_consumer --out /tmp/apks
               sdk_smoke run-android --fixture tests/sdk_consumer --adb adb --serial emulator-5554 \\
                   --apk /tmp/apks/smoke_x86_64.apk
+              sdk_smoke run-old-android --fixture tests/sdk_consumer --apks /tmp/apks
             """,
-        subcommands: [Cell.self, Build.self, RunAndroid.self]
+        subcommands: [Cell.self, Build.self, RunAndroid.self, RunOldAndroid.self]
     )
 }
 
@@ -362,6 +364,15 @@ struct Build: ParsableCommand {
                     try FileManager.default.copyItem(atPath: apk, toPath: destination)
                     print("\(destination): \(apk)")
                 }
+            }
+            if let out {
+                // For run-old-android, beside the arm64 APK it runs.
+                let flags = ["--platforms=//:android-aarch64"]
+                try bazelCommand("build", ["//:libashmem.so"] + flags)
+                let library = try output(of: "//:libashmem.so", flags, suffix: "/libashmem.so")
+                let destination = "\(absolute(out))/libashmem.so"
+                try? FileManager.default.removeItem(atPath: destination)
+                try FileManager.default.copyItem(atPath: library, toPath: destination)
             }
             print("PASS the APKs (arm64-v8a, x86_64), minSdkVersion \(cell.api)")
         }
