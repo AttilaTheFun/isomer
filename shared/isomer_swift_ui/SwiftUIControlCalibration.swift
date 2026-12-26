@@ -28,6 +28,12 @@ package enum SwiftUIControlCalibration {
         #endif
     }
 
+    #if arch(arm64)
+    package static func fadedCoverage(_ coverage: Float, fade: Float) -> Float {
+        fade == 1 ? coverage : Float(Float16(coverage * fade))
+    }
+    #endif
+
     // In the Metal pass the premultiplied tint and group opacity round
     // independently before multiplication, then the product rounds again.
     package static func coverageInk(_ color: HostColor, opacity: Double) -> SIMD4<Float> {

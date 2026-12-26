@@ -52,6 +52,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         let bounds: CGRect
         let parts: [CapsuleLayer]
         let opacity: Double
+        var backing: HostColor? = nil
         var labels: [Label] = []
 
         struct Label {
@@ -68,7 +69,18 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     var presentsCapsules = false
     private(set) var capsules = [CapsuleGroup]()
 
+    // A single bounding box may reject a gap between earlier draws, but
+    // never treats a painted pixel in the window as untouched.
+    private var windowColor: HostColor?
+    private var painted = CGRect.null
+
     private func compositePending(before next: CGRect? = nil) {
+        // A transform, filter, backdrop read or map has no local bounds here.
+        if let next {
+            if windowColor != nil { painted = painted.union(next) }
+        } else {
+            windowColor = nil
+        }
         guard !capsules.isEmpty, let pass else { return }
         if let next, !capsules.contains(where: {
             let r = $0.bounds
@@ -154,6 +166,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     public func beginFrame(width: Double, height: Double) {
         #if os(iOS)
         capsules.removeAll(keepingCapacity: true)
+        windowColor = nil
         #endif
         frameNumber &+= 1
         #if os(Android)
@@ -347,13 +360,20 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         let color = systemFill(color)
         // The window reaches the viewport boundary. Its first/last pixel
         // must have full coverage even with the SDF pipeline's soft edge.
-        if color.name == "windowBackground", cornerRadius == 0,
-           rect == CGRect(x: 0, y: 0, width: frameWidth, height: frameHeight),
-           transformStack.isEmpty, clipStack.isEmpty {
+        let fullWindow = cornerRadius == 0 && transformStack.isEmpty && clipStack.isEmpty &&
+            rect == CGRect(x: 0, y: 0, width: frameWidth, height: frameHeight)
+        if color.name == "windowBackground", fullWindow {
             appendRect(rect.insetBy(dx: -1, dy: -1), cornerRadius: 0, border: 0, color: color)
         } else {
             appendRect(rect, cornerRadius: cornerRadius, border: 0, color: color)
         }
+        #if os(iOS)
+        // The host may supply the dark window fill as an unnamed color.
+        if fullWindow, layers.isEmpty, color.opacity == 1 {
+            windowColor = color
+            painted = .null
+        }
+        #endif
     }
 
     public func strokeRect(_ rect: CGRect, cornerRadius: Double, lineWidth: Double, color: HostColor) {
@@ -432,12 +452,21 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         let origin = transform.textOrigin(rect.origin, scale: scale)
         let bounds = CGRect(origin: origin, size: CGSize(width: Double(w) / scale, height: Double(h) / scale))
         #if os(iOS)
-        let group = CapsuleGroup(bounds: bounds, parts: layers, opacity: opacity)
+        var group = CapsuleGroup(bounds: bounds, parts: layers, opacity: opacity)
         let paint = group.bounds
         if presentsCapsules, self.layers.isEmpty, imageClips.isEmpty,
            clipStack.last.map({ $0.minX <= paint.minX && $0.maxX >= paint.maxX &&
                                 $0.minY <= paint.minY && $0.maxY >= paint.maxY }) ?? true,
            layers.allSatisfy({ $0.outline == nil }) {
+            if let windowColor {
+                // Leave a point for edge coverage and subpixel placement.
+                let area = paint.insetBy(dx: -1, dy: -1)
+                if isButton, layers[0].clip == .none,
+                   viewport.contains(area), !painted.intersects(area) {
+                    group.backing = windowColor
+                }
+                painted = painted.union(paint)
+            }
             capsules.append(group)
             return true
         }
@@ -475,7 +504,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
 
     private func appendRect(_ rect: CGRect, cornerRadius: Double, border: Double, color: HostColor) {
         #if os(iOS)
-        compositePending(before: rect)
+        // Stroke quads extend half the line width past the path.
+        let grow = abs(border) / 2
+        compositePending(before: grow == 0 ? rect : rect.insetBy(dx: -grow, dy: -grow))
         #endif
         // A sentinel radius (fully rounded) clamps to the half-size.
         let radius = min(cornerRadius, min(rect.width, rect.height) / 2)
@@ -538,6 +569,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
                 if w <= rect.width + 2, h <= rect.height + 1 {
                     let origin = CGPoint(x: rect.minX, y: rect.minY + max(0, (rect.height - h) / 2))
                     let frame = CGRect(origin: transform.textOrigin(origin, scale: scale), size: CGSize(width: w, height: h))
+                    if windowColor != nil { painted = painted.union(frame) }
                     capsules[capsules.count - 1].labels.append(.init(frame: frame, mask: mask, texture: texture, ink: color))
                     return true
                 }

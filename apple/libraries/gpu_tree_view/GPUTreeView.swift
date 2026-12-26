@@ -201,13 +201,45 @@ public final class GPUTreeView: GPUTreeViewBase {
         }
     }
 
+    private struct TitlePaint: Equatable {
+        let rgb: SIMD3<Double>
+        let opacity: Double
+        let plate: SIMD3<UInt8>
+    }
+
     private final class GlyphLayer: CALayer {
         var coverage: MetalRenderer.CapsuleGroup.Coverage?
         var maskAlpha: UInt8 = 255
+        var paint: TitlePaint?
     }
 
-    // Single-colour run masks share the cached raster used by the in-pass
-    // fallback. Only a change of glyphs or scale creates a new image.
+    // Under a translucent button the compositor resolves two blends. If
+    // the backdrop is solid and the whole label lies within the flat part
+    // of the capsule, cache the two blends together and round each once.
+    // Near a corner or over varying content retain the live mask.
+    private func titlePlate(_ group: MetalRenderer.CapsuleGroup,
+                            frame: CoreFoundation.CGRect, scale: CGFloat) -> SIMD3<UInt8>? {
+        guard let base = group.backing, group.opacity == 1, group.labels.count == 1,
+              group.parts.count == 1, let part = group.parts.first, part.clip == .none,
+              part.x == 0, part.y == 0, part.fill.opacity > 0, part.fill.opacity < 1 else { return nil }
+        let radius = part.height / 2
+        let edge = radius - 1 / Double(scale)
+        let dx = max(0, radius - min(Double(frame.minX), part.width - Double(frame.maxX)))
+        let dy = max(0, radius - min(Double(frame.minY), part.height - Double(frame.maxY)))
+        guard edge > 0, dx * dx + dy * dy < edge * edge else { return nil }
+        let fill = part.fill
+        let source = SIMD3(fill.red, fill.green, fill.blue)
+        let ground = SIMD3(base.red, base.green, base.blue)
+        #if arch(arm64)
+        guard ControlGlyph.exactBackdrop(ground) else { return nil }
+        #endif
+        let color = ground + (source - ground) * fill.opacity
+        guard color.min() >= 0, color.max() <= 1,
+              color.x.isFinite, color.y.isFinite, color.z.isFinite else { return nil }
+        return SIMD3<UInt8>((color * 255).rounded(.toNearestOrEven))
+    }
+
+    // The in-pass fallback and the composited title use the same glyphs.
     private func display(_ label: MetalRenderer.CapsuleGroup.Label, in layer: GlyphLayer,
                          group: MetalRenderer.CapsuleGroup, scale: CGFloat) {
         let r = label.frame
@@ -217,23 +249,55 @@ public final class GPUTreeView: GPUTreeViewBase {
         // Disabled button titles use tertiary ink and a separate layer
         // opacity. They are rounded at different stages by the compositor.
         let opacity = group.parts.first?.labelOpacity ?? 1
-        layer.opacity = Float(opacity)
         let maskAlpha = SwiftUIControlCalibration.maskAlpha(c.opacity / (group.opacity * opacity))
         let rgb = SwiftUIControlCalibration.ink(SIMD3(c.red, c.green, c.blue))
-        layer.backgroundColor = UIColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1).cgColor
-        if layer.coverage !== label.mask || layer.maskAlpha != maskAlpha {
+        var paint: TitlePaint?
+        #if arch(arm64)
+        if rgb.min() >= 0, rgb.max() <= 1,
+           rgb.x.isFinite, rgb.y.isFinite, rgb.z.isFinite,
+           let plate = titlePlate(group, frame: layer.frame, scale: scale) {
+            paint = TitlePaint(rgb: rgb, opacity: opacity, plate: plate)
+        }
+        #endif
+        layer.opacity = paint == nil ? Float(opacity) : 1
+        layer.backgroundColor = paint == nil ? UIColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1).cgColor : nil
+        if layer.coverage !== label.mask || layer.maskAlpha != maskAlpha || layer.paint != paint {
             let w = label.texture.width, h = label.texture.height
-            let mask = CALayer()
-            mask.contentsScale = scale
-            mask.frame = layer.bounds
-            let pixels = ControlGlyph.mask(label.mask.pixels, alpha: maskAlpha)
-            if let provider = CGDataProvider(data: Data(pixels) as CFData) {
-                mask.contents = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
-                    bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            let pixels: [UInt8]
+            #if arch(arm64)
+            if let paint {
+                pixels = ControlGlyph.composite(label.mask.pixels, ink: paint.rgb, alpha: maskAlpha,
+                                                opacity: paint.opacity, plate: paint.plate)
+            } else {
+                pixels = ControlGlyph.mask(label.mask.pixels, alpha: maskAlpha)
             }
-            layer.mask = mask
+            #else
+            pixels = ControlGlyph.mask(label.mask.pixels, alpha: maskAlpha)
+            #endif
+            guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+                  let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                      bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
+                layer.contents = nil
+                layer.mask = nil
+                layer.backgroundColor = nil
+                layer.coverage = nil
+                return
+            }
+            if paint == nil {
+                let mask = CALayer()
+                mask.contentsScale = scale
+                mask.frame = layer.bounds
+                mask.contents = image
+                layer.contents = nil
+                layer.mask = mask
+            } else {
+                layer.mask = nil
+                layer.contentsScale = scale
+                layer.contents = image
+            }
+            layer.paint = paint
             layer.coverage = label.mask
             layer.maskAlpha = maskAlpha
         }
