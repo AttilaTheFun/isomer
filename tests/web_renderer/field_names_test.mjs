@@ -1,4 +1,4 @@
-// A text field is named by its `.accessibilityLabel`, not by its placeholder,
+// A `Toggle`'s switch is named by its label. A text field is named by its `.accessibilityLabel`, not by its placeholder,
 // and shows its focus when the keyboard brought it there: a pressed field, or
 // one the app focuses, has its caret alone.
 
@@ -35,6 +35,21 @@ for (const [kind, params] of [["TextField", {}], ["SecureField", { secure: "1" }
 {
   const field = await draw({ k: "textField", v: "", placeholder: "Type name", edit: "edit" });
   check("a field with no label has its placeholder", [read(field, "aria-label"), read(field, "placeholder")], [null, "Type name"]);
+}
+
+{
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent: () => {} });
+  const row = (words, params) => ({ k: "stack", axis: "h", params, ch: [
+    { k: "text", v: words }, { k: "spacer" }, { k: "hostView", view: "toggle", v: "0", edit: "edit" }] });
+  const name = async (...toggle) => {
+    renderer.render(row(...toggle));
+    await committed();
+    return read(container.all().find((element) => element.localName === "input"), "aria-label");
+  };
+  check("a switch's name is its label", await name("Wi-Fi"), "Wi-Fi");
+  check("the label's new words", await name("Bluetooth"), "Bluetooth");
+  check("its own accessibility label", await name("Wi-Fi", { a11yLabel: "Use Wi-Fi" }), "Use Wi-Fi");
 }
 
 const send = (type, more = {}) => document.dispatchEvent({ type, target: body, preventDefault() {}, ...more });

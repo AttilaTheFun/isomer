@@ -3093,7 +3093,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         return h(TextInput, { n: { ...n, searchStyle: true, placeholder: p.prompt || "" } });
       case "toggle":
         return h("input", {
-          type: "checkbox",
+          type: "checkbox", role: "switch",
           className: "iso-switch",
           checked: n.v === "1",
           // Disabled, as Apple's: the switch faded and inert, its label not dimmed.
@@ -4343,6 +4343,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (isDesktop() && liftedBottomBar(n) && kids.length === 2) kids = [kids[0], h("div", { key: "lifted" })];
         if ((n.params || {}).inset && kids.length === 2) {
           return h(InsetStack, { key, n, style: s, kids, edge: n.params.inset, hasEdgeScroll: ownsEdgeScroll, fixed: docScroll() && ownsEdgeScroll });
+        }
+        // A `Toggle`'s row (its label, a spacer, the switch): the switch's
+        // name is the label's words, or the toggle's `.accessibilityLabel`.
+        if (n.axis === "h" && kids.length === 3 && n.ch[2].view === "toggle") {
+          const own = props.ref, name = (n.params || {}).a11yLabel;
+          props.ref = (row) => {
+            if (typeof own === "function") own(row); else if (own) own.current = row;
+            const words = name ?? row?.childNodes[0]?.textContent;
+            if (words) row.querySelector('[role="switch"]')?.setAttribute("aria-label", words);
+          };
         }
         if (n.axis === "z") {
           // Layers stretch over the whole stack; each aligns its child by
