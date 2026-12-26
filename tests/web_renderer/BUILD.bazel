@@ -118,15 +118,15 @@ js_test(
     entry_point = "disabled_picker_test.mjs",
 )
 
-# `.frame(maxHeight: .infinity)` in a scroll and where the height is set.
+# `.frame(maxWidth: .infinity, maxHeight: .infinity)` in a scroll and out of one.
 js_test(
-    name = "filled_height_test",
+    name = "filled_frames_test",
     size = "small",
     data = [
         "fake_page.mjs",
         ":modules",
     ],
-    entry_point = "filled_height_test.mjs",
+    entry_point = "filled_frames_test.mjs",
 )
 
 # `.lineSpacing` on text with and without a line limit.

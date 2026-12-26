@@ -1,5 +1,6 @@
 // `.frame(maxHeight: .infinity)`: fills the height there is, and is as tall
 // as its content where there is none to fill (in a scroll, in a `.fixedSize`).
+// `maxWidth` the same.
 
 import { FakeNode, committed, openPage } from "./fake_page.mjs";
 
@@ -28,6 +29,17 @@ const cases = {
   "in a layer, in a scroll": [scroll(box(column(filled, { params: { layer: "background" } }))), "0"],
   "in a row's own scroll": [column(scroll(column(filled), "h")), "0"],
 };
+// The same across: beside others in a row, an equal share of its width.
+const wide = { k: "box", expandW: true, growW: true, params: { a11yId: "filled" }, ch: [{ k: "text", v: "Words", size: 17 }] };
+const card = { k: "box", growW: true, params: { a11yId: "filled" }, ch: [{ ...wide, params: {} }] };
+const row = (child, more = {}) => ({ k: "stack", axis: "h", ch: [child], ...more });
+Object.assign(cases, {
+  "wide in a row": [row(wide), "0"],
+  "wide in a background in a row": [row(card), "0"],
+  "wide in a row in its scroll": [scroll(row(wide), "h"), "auto"],
+  "wide in a background in a row in its scroll": [scroll(row(card), "h"), undefined],
+  "wide in a row in a page's scroll": [scroll(row(card)), "0"],
+});
 for (const [name, [tree, expected]] of Object.entries(cases)) {
   const container = body.appendChild(new FakeNode("div"));
   const renderer = createDOMTreeRenderer({ container, sendEvent: () => {} });
