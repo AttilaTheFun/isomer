@@ -205,11 +205,14 @@ def isomer_graphs():
              # them): what an Apple-named module has behind SPI counts.
              "-include-spi-symbols",
              "-DISOMER_PARITY_%d" % int(datetime.datetime.now().timestamp())]
+    # Without Bazel's links in the checkout, which SwiftPM's reading of
+    # Package.swift trips on in the next build.
+    build = ["bazel", "build", "--symlink_prefix=/", "--//foundation:internationalization"]
     subprocess.run(
         # isomer's own module registers the -i18n SDKs: Foundation as an app
         # that opts into FoundationInternationalization has it (what the
         # report counts says so).
-        ["bazel", "build", "--platforms=//tools/platforms:wasm32", "--//foundation:internationalization"]
+        build + ["--platforms=//tools/platforms:wasm32"]
         + ["--@rules_swift//swift:copt=%s" % c for c in copts]
         + ["//tools/parity:modules"],
         cwd=ROOT, check=True)
@@ -219,7 +222,7 @@ def isomer_graphs():
         shutil.rmtree(ISOMER_ANDROID_DIR)
     os.makedirs(ISOMER_ANDROID_DIR)
     subprocess.run(
-        ["bazel", "build", "--platforms=//tools/platforms:android_arm64", "--//foundation:internationalization"]
+        build + ["--platforms=//tools/platforms:android_arm64"]
         + ["--@rules_swift//swift:copt=%s" % c.replace(ISOMER_DIR, ISOMER_ANDROID_DIR) for c in copts]
         + ["//tools/parity:modules"],
         cwd=ROOT, check=True)
