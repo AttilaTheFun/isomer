@@ -52,10 +52,6 @@ def _arguments(ctx):
     flags = [
         "-target",
         _TRIPLE,
-        "-sdk",
-        sdk,
-        "-resource-dir",
-        resources,
         "-minimum-access-level",
         "public",
         "-skip-synthesized-members",
@@ -66,6 +62,8 @@ def _arguments(ctx):
         flags.extend(["-Xcc", "-fmodule-map-file=" + path])
     return struct(
         extractor = extractor,
+        sdk = sdk,
+        resources = resources,
         flags = flags,
         inputs = depset(files + tools, transitive = transitive),
     )
@@ -84,8 +82,17 @@ def _docs_impl(ctx):
         directory = ctx.actions.declare_directory(ctx.label.name + ".graphs/" + name)
         graphs[name] = directory
         ctx.actions.run_shell(
-            command = 'mkdir -p "$1" && out="$1" && shift && exec "$@" -output-dir "$out"',
-            arguments = [directory.path, args.extractor.path, "-module-name", name] + args.flags,
+            # Relative Swift SDK paths break the compiler's virtual filesystem overlay.
+            command = """
+                set -eu
+                out="$1"
+                sdk="$PWD/$2"
+                resources="$PWD/$3"
+                shift 3
+                mkdir -p "$out"
+                exec "$@" -sdk "$sdk" -resource-dir "$resources" -output-dir "$out"
+            """,
+            arguments = [directory.path, args.sdk, args.resources, args.extractor.path, "-module-name", name] + args.flags,
             inputs = args.inputs,
             outputs = [directory],
             mnemonic = "SiteSymbolGraph",
