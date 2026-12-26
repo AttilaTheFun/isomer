@@ -66,10 +66,18 @@ struct Heading: View {
         }
     }
 
+    private var rank: AccessibilityHeadingLevel {
+        switch level {
+        case .page: return .h1
+        case .section: return .h2
+        case .card: return .h3
+        }
+    }
+
     var body: some View {
         Text(text).font(.system(size: size, weight: .bold)).tracking(-size * 0.025)
+            .accessibilityAddTraits(.isHeader).accessibilityHeading(rank)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -84,11 +92,18 @@ struct Paragraph: View {
 
 struct Code: View {
     let source: String
+    let plain: Bool
     @Environment(\.colorScheme) private var scheme
-    init(_ source: String) { self.source = source }
+
+    /// `plain` for what isn't a program: in a shell command // starts a
+    /// target's name, not a comment.
+    init(_ source: String, plain: Bool = false) {
+        self.source = source
+        self.plain = plain
+    }
 
     var body: some View {
-        SwiftHighlighter.text(source, dark: scheme == .dark)
+        (plain ? Text(source) : SwiftHighlighter.text(source, dark: scheme == .dark))
             .font(.system(size: 14, design: .monospaced)).lineSpacing(3).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)

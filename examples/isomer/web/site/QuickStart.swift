@@ -28,7 +28,7 @@ struct QuickStart: View {
                 bazel run //isomer/web/storybook_web_application
                 bazel run //isomer/android/storybook_android_application
                 bazel run //isomer/apple/storybook_ios_application
-                """)
+                """, plain: true)
             Paragraph("The browser opens by itself, and so do the emulator and the simulator.")
 
             step(3, "Write an app")
@@ -86,7 +86,7 @@ struct QuickStart: View {
             Code("""
                 common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main
                 common --registry=https://bcr.bazel.build
-                """)
+                """, plain: true)
             Paragraph("Then depend on Isomer in MODULE.bazel, with the module of each platform you build for:")
             Code("""
                 bazel_dep(name = "isomer", version = "\(site.version)")

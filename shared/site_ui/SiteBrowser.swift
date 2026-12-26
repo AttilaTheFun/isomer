@@ -46,7 +46,7 @@ struct SiteBrowser<Guide: View, Example: View>: View {
     private func title(_ label: String) -> some View {
         let size: CGFloat = compact ? 28 : 38
         return Text(label).font(.system(size: size, weight: .bold)).tracking(-size * 0.035)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
     }
 
     private func caption(_ label: String) -> some View {

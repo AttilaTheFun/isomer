@@ -28,13 +28,14 @@ func replacing(_ expression: String, in text: String, with replacement: String) 
 
 /// index.html as another page of the site. A page below the root reads its
 /// files from there (`<base>`), and its title ends with the site's name, where
-/// index.html gives one (`og:site_name`).
+/// index.html gives one (`og:site_name`) and the title isn't it already.
 func page(_ page: SitePage, from index: String) throws -> String {
     var html = index
     var title = page.title
     if !page.path.isEmpty,
        let tag = index.range(of: #"<meta property="og:site_name" content="[^"]*""#, options: .regularExpression) {
-        title += " · " + index[tag].dropFirst(#"<meta property="og:site_name" content=""#.count).dropLast()
+        let name = index[tag].dropFirst(#"<meta property="og:site_name" content=""#.count).dropLast()
+        if name != escaped(title) { title += " · " + name }
     }
     func required(_ expression: String, _ replacement: String, _ what: String) throws {
         guard let next = replacing(expression, in: html, with: replacement) else {

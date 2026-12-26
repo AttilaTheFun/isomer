@@ -24,8 +24,8 @@ struct Introduction: View {
         let size: CGFloat = compact ? 42 : min(60, width * 0.135)
         VStack(alignment: .leading, spacing: 20) {
             Text("Your Swift app, everywhere.").font(.system(size: size, weight: .bold)).tracking(-size * 0.04)
+                .accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
             Paragraph("One SwiftUI source for iPhone, iPad, Mac, Android, the web, Linux and Windows. On Apple’s "
                 + "platforms your app uses Apple’s own SwiftUI. Everywhere else it uses Isomer’s, with the same API.")
             HStack(spacing: 12) {

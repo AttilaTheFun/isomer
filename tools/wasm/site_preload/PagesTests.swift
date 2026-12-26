@@ -30,6 +30,11 @@ private let index = """
     #expect(html.contains("<title>Isomer: $1 &lt;everywhere&gt;</title>"))
 }
 
+@Test func aPageOfTheSitesNameIsNotNamedTwice() throws {
+    let html = try page(SitePage(path: "documentation/Isomer/", title: "Isomer", description: "d"), from: index)
+    #expect(html.contains("<title>Isomer</title>"))
+}
+
 @Test func anIndexWithNoTitleIsRefused() {
     #expect(throws: PageError.self) {
         try page(SitePage(path: "a/", title: "A", description: "d"), from: "<html><head></head></html>")

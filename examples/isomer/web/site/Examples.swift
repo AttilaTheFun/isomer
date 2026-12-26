@@ -44,7 +44,7 @@ struct ExamplePage: View {
         Paragraph("Three.js’s scenes, cameras, lights and models, in Swift, on the Metal these examples use. It runs in the "
             + "browser on Isomer, and on iPhone, iPad and Mac on Apple’s Metal.")
         Link(destination: URL(string: Site.three)!) {
-            AsyncImage(url: site.url("assets/three-tokyo.png")) { $0.resizable() } placeholder: { Color.gray.opacity(0.13) }
+            AsyncImage(url: site.url("assets/three-tokyo.webp")) { $0.resizable() } placeholder: { Color.gray.opacity(0.13) }
                 .frame(width: min(520, width), height: min(520, width)).cornerRadius(20)
                 .accessibilityLabel("Littlest Tokyo, a model of a tiny city block, drawn by Three")
         }

@@ -7,7 +7,7 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 # Storybook on the web is at app/ beside it:
 # //isomer/web/storybook_web_application:isomer_site puts the two together and
 # writes the release's version where the pages say @VERSION@. The pictures are
-# a release proof's `controls.toggle`, and three-tokyo.png Three's.
+# a release proof's `controls.toggle`, and three-tokyo.webp Three's.
 #
 #   bazel run -c opt //isomer/web/site
 
