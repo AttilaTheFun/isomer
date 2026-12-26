@@ -296,6 +296,20 @@ final class GPUTreeServicesHost: HostBridge {
         MainActor.assumeIsolated { treeView?.setSelection(text, start: start, end: end) }
     }
 
+    /// The process's environment, as every host's, and the system's Reduce
+    /// Motion.
+    func hostValue(_ key: String) -> String? {
+        if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
+        guard key == "reduceMotion" else { return nil }
+        return MainActor.assumeIsolated {
+            #if os(macOS)
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "1" : "0"
+            #else
+            UIAccessibility.isReduceMotionEnabled ? "1" : "0"
+            #endif
+        }
+    }
+
     func platformCommand(_ key: String, _ value: String) {
         guard key == "copy" else { return }
         MainActor.assumeIsolated {

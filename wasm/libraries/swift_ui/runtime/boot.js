@@ -833,6 +833,9 @@ export async function boot({
   // so a dark-mode user never sees a light flash.
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   bridge.isoSetColorScheme(darkQuery.matches);
+  // And the system's Reduce Motion, for `accessibilityReduceMotion`.
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  bridge.isoSetReduceMotion(motionQuery.matches);
   // Runs the app's @main (installing the App) and starts the runtime with
   // this host object under the chosen renderer binding.
   // Size from the mount surface (an embedded container or the full page).
@@ -848,6 +851,9 @@ export async function boot({
   // value was reported before isoStart above).
   darkQuery.addEventListener("change", (event) => {
     bridge.isoSetColorScheme(event.matches);
+  });
+  motionQuery.addEventListener("change", (event) => {
+    bridge.isoSetReduceMotion(event.matches);
   });
   // `.onOpenURL`: the launch URL, plus any the host page dispatches later via
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.

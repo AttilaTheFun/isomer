@@ -133,6 +133,7 @@ struct WindowsHostBridge: HostBridge {
 
     func hostValue(_ key: String) -> String? {
         if key.hasPrefix("env:") { return ProcessInfo.processInfo.environment[String(key.dropFirst(4))] }
+        if key == "reduceMotion" { return iso_bridge_reduce_motion() == 1 ? "1" : "0" }
         guard key == "pasteboard" else { return nil }
         var length: Int32 = 0
         guard let text = iso_clipboard_text(&length) else { return nil }

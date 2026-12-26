@@ -1990,6 +1990,13 @@ void iso_clipboard_set(const char* text, int len) {
   CloseClipboard();
 }
 
+int iso_bridge_reduce_motion(void) {
+  // Settings, Accessibility, Visual effects, Animation effects.
+  BOOL animations = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+  return animations ? 0 : 1;
+}
+
 const char* iso_clipboard_text(int* len) {
   static std::string held;
   held.clear();

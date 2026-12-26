@@ -85,6 +85,12 @@ object NativeBridge {
             when {
                 key == "pasteboard" -> appContext?.getSystemService(android.content.ClipboardManager::class.java)
                     ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: ""
+                // Remove animations, in Accessibility, sets the animators' scale to 0.
+                key == "reduceMotion" -> appContext?.let {
+                    val scale = android.provider.Settings.Global.getFloat(
+                        it.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                    if (scale == 0f) "1" else "0"
+                } ?: ""
                 key.startsWith("package.") -> AppPackages.value(key)
                 else -> ""
             }

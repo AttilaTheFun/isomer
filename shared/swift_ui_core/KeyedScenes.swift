@@ -43,6 +43,7 @@ package enum KeyedScenes {
         Runtime.run(in: scene.root) {
             scene.root.displayScale = Runtime.primary.displayScale
             scene.root.setSystemColorScheme(dark: Runtime.primary.systemColorScheme == .dark)
+            scene.root.setReduceMotion(Runtime.primary.reduceMotion)
             start(scene, shown.make)
         }
         return scene

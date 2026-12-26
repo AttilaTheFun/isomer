@@ -19,6 +19,7 @@ package protocol WebProject {
     func isoRender()
     func isoResize(width: Double, height: Double)
     func isoSetColorScheme(dark: Bool)
+    func isoSetReduceMotion(on: Bool)
     func isoPointerEvent(kind: Int32, x: Double, y: Double)
     func isoWheelEvent(x: Double, y: Double, deltaX: Double, deltaY: Double)
     func isoTextChanged(text: String)
@@ -49,6 +50,7 @@ private final class ProjectSurface: WebProject {
         inProject {
             Renderer.bind(renderer)
             root.displayScale = CGFloat(displayScale)
+            root.setReduceMotion(Runtime.primary.reduceMotion)
             root.start(host: renderer, width: width, height: height)
         }
     }
@@ -90,6 +92,10 @@ private final class ProjectSurface: WebProject {
 
     func isoSetColorScheme(dark: Bool) {
         inProject { root.setSystemColorScheme(dark: dark) }
+    }
+
+    func isoSetReduceMotion(on: Bool) {
+        inProject { root.setReduceMotion(on) }
     }
 
     func isoPointerEvent(kind: Int32, x: Double, y: Double) {

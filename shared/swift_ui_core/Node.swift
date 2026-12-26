@@ -1004,6 +1004,11 @@ public struct EnvironmentValues {
         get { _storage.displayScaleOverride }
         set { _makeUnique(); _storage.displayScaleOverride = newValue }
     }
+    /// `@Environment(\.accessibilityReduceMotion)`: the system's Reduce
+    /// Motion setting (`prefers-reduced-motion` on the web, animations turned
+    /// off on Android and the desktops), for an app to hold its own
+    /// animations still by.
+    public var accessibilityReduceMotion: Bool { Runtime.shared.reduceMotion }
     /// `@Environment(\.horizontalSizeClass)`: the host's system's (an
     /// iPhone's stays compact in landscape), else `.compact` below the 700pt
     /// canvas width where split views collapse, `.regular` otherwise —

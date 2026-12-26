@@ -155,6 +155,9 @@ void iso_bridge_log(const char* message, int len);
 double iso_bridge_epoch_millis(void);
 void iso_bridge_open_url(const char* url, int len);
 
+// 1 where the desktop is set to show no animations, else 0.
+int iso_bridge_reduce_motion(void);
+
 // The system clipboard's text, UTF-8. A read answers null where it holds no
 // text; its bytes last until the next read.
 void iso_clipboard_set(const char* text, int len);

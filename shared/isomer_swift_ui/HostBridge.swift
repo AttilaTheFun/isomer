@@ -209,7 +209,9 @@ public protocol HostBridge {
     /// modifiers from each needing their own FFI surface. Default: no-op.
     func platformCommand(_ key: String, _ value: String)
     /// A value the host holds, read synchronously ("pasteboard": the system
-    /// clipboard's text); nil where it has none or can't say. Default: nil.
+    /// clipboard's text; "reduceMotion": "1" where the system is set to show
+    /// less motion, "0" where it isn't); nil where it has none or can't say.
+    /// Default: nil.
     func hostValue(_ key: String) -> String?
     /// The app's window as it is on screen, a PNG (the Isomer module's
     /// `IsomerScreenshot.capture()`); nil where the host can't take one.

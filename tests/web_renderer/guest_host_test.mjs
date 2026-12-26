@@ -28,6 +28,7 @@ class FakeNode {
   removeEventListener() {}
 }
 const items = new Map();
+let reduced = false;
 const opened = [];
 globalThis.localStorage = {
   getItem: (key) => items.get(key) ?? null, setItem: (key, value) => { items.set(key, String(value)); },
@@ -43,7 +44,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 globalThis.window = Object.assign(globalThis, {
   innerWidth: 400, innerHeight: 800, addEventListener() {}, removeEventListener() {},
-  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  matchMedia: (query) => ({ get matches() { return query.includes("reduced-motion") && reduced; }, addEventListener() {}, removeEventListener() {} }),
   open: (...address) => { opened.push(address); },
 });
 
@@ -83,6 +84,11 @@ async function guest(bundleIdentifier) {
     command(key, value) {
       const k = encoder.encode(key), v = encoder.encode(value);
       imports.iso_hot.platform_command(put(k), k.length, put(v), v.length);
+    },
+    value(key) {
+      const k = encoder.encode(key), out = put(new Uint8Array(8));
+      const length = imports.iso_hot.host_value(put(k), k.length, out, 8);
+      return length < 0 ? null : decoder.decode(new Uint8Array(memory.buffer, out, length));
     },
     ask: (...call) => JSON.parse(decoder.decode(invoke(store, encoder.encode(JSON.stringify(call))))),
   };
@@ -127,6 +133,9 @@ check("nor answers the page's calls", [resolved, pendingCalls.has(77)], [0, true
 two.command("openURL", "javascript:alert(1)");
 two.command("openURL", "https://example.com/");
 check("it opens links alone, with no way back to the page", opened, [["https://example.com/", "_blank", "noopener"]]);
+
+check("it reads the system's Reduce Motion", [one.value("reduceMotion"), (reduced = true, one.value("reduceMotion"))], ["0", "1"]);
+check("and no other value", one.value("pasteboard"), null);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

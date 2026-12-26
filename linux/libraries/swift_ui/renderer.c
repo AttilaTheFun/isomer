@@ -2117,6 +2117,8 @@ void iso_clipboard_set(const char *text, int len) {
   free(t);
 }
 
+int iso_bridge_reduce_motion(void) { return iso_desktop_reduce_motion(); }
+
 const char *iso_clipboard_text(int *len) {
   static char *held = NULL;
   SDL_free(held);
