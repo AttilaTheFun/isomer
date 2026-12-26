@@ -121,8 +121,9 @@ container with its own KVM, the iPhone and the Mac on slots. Left:
   minute, and tools/proof/proof.py leases it (2026-11-20: the Storybook's
   test stories and its whole proof on it, every picture within 1% of the
   x86_64 emulator's, the GPU renderer drawn on ANGLE over SwiftShader).
-  An arm64 APK only; Waydroid's images are API 30 and 33, so the API 23
-  fixture and sdk_smoke's API 23 and 28 cells stay on GitHub's KVM emulator.
+  An arm64 APK only; Waydroid's images are API 30 and 33, so sdk_smoke's API
+  23 and 28 cells also run by those Androids' own runtimes, in a chroot
+  (`sdk_smoke run-old-android`), which neither installs nor launches them.
   GitHub's runner runs it too since 2026-11-20 (tools/ci/hosted_waydroid.sh:
   binder from the runner's kernel, Android 13 x86_64; the `android` job and
   the proof's Android pictures). Before it, CI tested

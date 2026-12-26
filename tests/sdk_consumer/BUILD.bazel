@@ -4,7 +4,7 @@
 # architecture an emulator runs, and a WASI command of the same checks.
 
 load("@rules_android//rules:rules.bzl", "android_binary")
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
 load(":cell.bzl", "MIN_SDK_VERSION", "kt_swift_library")
 
@@ -48,7 +48,10 @@ ARCHES = {
 
 [kt_android_library(
     name = "smoke_activity_" + arch,
-    srcs = ["android/kotlin/dev/isomer/sdksmoke/SmokeActivity.kt"],
+    srcs = [
+        "android/kotlin/dev/isomer/sdksmoke/SmokeActivity.kt",
+        "android/kotlin/dev/isomer/sdksmoke/SmokeMain.kt",
+    ],
     custom_package = "dev.isomer.sdksmoke",
     manifest = "android/AndroidManifest.xml",
     deps = [":smoke_android_" + arch],
@@ -63,3 +66,32 @@ ARCHES = {
         ":smoke_native_" + arch,
     ],
 ) for arch in ["aarch64", "x86_64"]]
+
+# What Android 6's runtime needs to start in a container (android/ashmem.c).
+cc_binary(
+    name = "libashmem.so",
+    srcs = ["android/ashmem.c"],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+)
+
+# Libraries Android 6 refuses and Android 9 loads: run-old-android's own test,
+# that it still sees a refusal.
+cc_binary(
+    name = "librefused_relocations.so",
+    srcs = ["android/refused_relocations.c"],
+    linkopts = [
+        "-Wl,--pack-dyn-relocs=relr",
+        "-Wl,--use-android-relr-tags",
+    ],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+)
+
+cc_binary(
+    name = "librefused_function.so",
+    srcs = ["android/refused_function.c"],
+    linkopts = ["-Wl,--warn-unresolved-symbols"],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+)
