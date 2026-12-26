@@ -1015,6 +1015,37 @@ func checkDecodedTextColors(_ mock: MockRenderer) {
            "a listing retains token colours around an uncoloured emoji: \(spans)")
 }
 
+/// Each side of a `+` keeps its own colour and gives it to nobody: words with
+/// none beside a red one take the text's, as SwiftUI's do.
+@MainActor
+func checkJoinedTextColors(_ mock: MockRenderer) {
+    let red = Color(red: 1, green: 0, blue: 0)
+    Runtime.shared.installRootView {
+        VStack {
+            Text("@State").foregroundColor(red) + Text(" count")
+            (Text("a") + Text("b")).foregroundColor(red).italic() + Text("c")
+            Text("d").foregroundColor(red) + Text("e").foregroundColor(red)
+            Text("\(Text("f").foregroundColor(red)) g")
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 400, height: 240)
+    let tree = lastFlatTree(mock)
+    func text(_ words: String) -> (runs: [String], hostColor: Bool) {
+        let node = flatNodes(tree) { $0.kind == .text && $0.v == words }.first
+        return ((node.flatMap { param($0, "runs") } ?? "").split(separator: ";").map(String.init),
+                node.flatMap { param($0, "autoColor") } == "1")
+    }
+    for words in ["@State count", "f g"] {
+        let joined = text(words)
+        expect(joined.hostColor && joined.runs.count == 2 && joined.runs[0].hasSuffix(":1,0,0,1") && !joined.runs[1].contains(","),
+               "a coloured text joined to a plain one colours itself alone: \(words) \(joined)")
+    }
+    let whole = text("abc")
+    expect(whole.hostColor && whole.runs == ["1:i:1,0,0,1", "1:i:1,0,0,1", "1:"],
+           "what is set on a joined text stays on it when it is joined again: \(whole)")
+    expect(!text("de").hostColor, "two texts of one colour make a text of that colour: \(text("de"))")
+}
+
 /// The draft scroller measures both the draft and a hidden line of text
 /// with background readers. Untold, the feature uses the window height.
 @MainActor
@@ -2025,6 +2056,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedSpacerAxis(mock)
     checkDecodedSymbol(mock)
     checkDecodedTextColors(mock)
+    checkJoinedTextColors(mock)
     checkDecodedLayerGeometry(mock)
     checkDecodedFrameLimits(mock)
     checkDecodedScrollPanes(mock)
