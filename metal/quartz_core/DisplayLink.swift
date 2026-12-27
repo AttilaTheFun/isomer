@@ -103,7 +103,7 @@ open class CAMetalDisplayLink: NSObject {
     }
 
     /// Whether it wants frames now.
-    var wantsFrames: Bool { added && !isPaused && metalLayer._surface != 0 }
+    var wantsFrames: Bool { added && !isPaused && metalLayer.hasCurrentSurface }
 
     /// A display frame at `timestamp` (seconds), `interval` apart: the
     /// delegate's update, unless the rate asked for skips it or no drawable
@@ -172,6 +172,9 @@ package protocol CADisplayHost: AnyObject {
 /// The display links alive and the host that drives them (main thread).
 package enum CADisplayRegistry {
     nonisolated(unsafe) package static var host: (any CADisplayHost)?
+    // Advance only when a host retires. Layers bound before its initial
+    // installation still work when the host appears.
+    nonisolated(unsafe) private(set) static var generation: UInt64 = 0
 
     /// The links added and not yet removed or invalidated, held as a run
     /// loop holds its timers: one made and added without being kept goes on.
@@ -225,6 +228,17 @@ package enum CADisplayRegistry {
     /// read it again at their next frame.
     package static func surfaceChanged(_ surface: Int32) {
         for link in live where link.metalLayer._surface == surface { link.metalLayer._refreshMetrics() }
+    }
+
+    /// Surface numbers belong to one host. Its links must never start
+    /// drawing on an unrelated canvas that reuses a number.
+    package static func uninstall() {
+        generation &+= 1
+        host = nil
+        requested.removeAll()
+        lastTimestamp.removeAll()
+        interval = 1.0 / 60
+        for link in live { link.invalidate() }
     }
 
     /// A host installed: links waiting for one get their frames asked for.

@@ -17,8 +17,8 @@ public protocol MetalBackend: AnyObject {
 
     /// Performs a stream of commands, in order after the streams before
     /// it. `completion` is called once the GPU has finished the stream's
-    /// work, with what the stream asked to read back (MetalReadback); a
-    /// stream that only makes resources passes nil.
+    /// work, with what the stream asked to read back or the error that
+    /// stopped it. A stream that only makes resources passes nil.
     func perform(_ commands: [UInt8], completion: ((MetalReadback) -> Void)?)
 
     /// The size in pixels of a surface's next drawable (the canvas it
@@ -151,6 +151,12 @@ public struct MetalReadback: Sendable {
     }
 
     public var items: [Item]
+    package private(set) var error: (any Error)?
+
+    package init(error: any Error) {
+        items = []
+        self.error = error
+    }
 
     public init(items: [Item] = []) {
         self.items = items

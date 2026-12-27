@@ -110,6 +110,14 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
   return textureSampleLevel(source, linear, in.uv, 0.0);
 }`;
 
+// Use one wrapper per runtime. Replacement is keyed by bridge object identity.
+// The device owns its surfaces, command tokens and input callbacks.
+const connectedExecutors = new WeakMap();
+
+function failureMessage(error) {
+  return String(error?.message || error || "GPU command failed") || "GPU command failed";
+}
+
 /** Makes the executor for a canvas (surface 1). */
 export async function createIsomerMetalHost(canvas, { powerPreference = "high-performance", alphaMode = "opaque" } = {}) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference });
@@ -140,14 +148,18 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
     metalRequestFrame(surface) { executor.requestFrame(surface); },
     metalWatchInput(surface, watch) { executor.watchInput(surface, watch); },
     /** Hands the executor to the app (its swift_ffi bridge). */
-    connect(bridge) {
-      executor.bridge = bridge;
-      bridge.metalConnect(host);
-    },
+    connect(bridge) { executor.connect(bridge, host); },
+    /** Subscribe before connecting. A known loss or replacement is
+     *  delivered immediately. Returns a function to stop observing. */
+    onStop(callback) { return executor.onStop(callback); },
+    /** Retire this device. A later mount needs a fresh host. */
+    disconnect() { executor.disconnect(); },
+    get stopped() { return !executor.bridge || !!executor.closed; },
     /** Another canvas: its surface number, for IsomerMetalLayer(surface:).
      *  `maximumScale` (0 for none) bounds its pixels per point below the
      *  display's (MetalView's maximumDisplayScale). */
     addSurface(otherCanvas, maximumScale = 0) {
+      if (executor.closed) return 0;
       const id = ++executor.lastSurface;
       executor.addSurface(id, otherCanvas, maximumScale);
       return id;
@@ -165,14 +177,24 @@ export async function createIsomerMetalHost(canvas, { powerPreference = "high-pe
     },
     /** Drawables refused because they were used after their frame's task. */
     get staleDrawables() { return executor.staleDrawables; },
-    /** How many times a surface's drawables were presented. */
+    /** Present commands in successfully completed streams. */
     presents(surface) { return executor.surfaces.get(surface)?.presents ?? 0; },
     /** For a check: a pixel (drawable pixels) of the next drawable presented
      *  on `surface`, as [r, g, b, a], or null. */
     probePresented(surface, x, y) {
       const entry = executor.surfaces.get(surface);
       if (!entry) return Promise.resolve(null);
-      return new Promise((resolve) => entry.probes.push({ x, y, resolve }));
+      const pending = entry.pending;
+      return new Promise((resolve) => {
+        const probe = { x, y, resolve(pixel) {
+          if (!pending.delete(probe)) return;
+          probe.buffer?.destroy();
+          probe.buffer = probe.object = null;
+          resolve(pixel);
+        } };
+        pending.add(probe);
+        entry.probes.push(probe);
+      });
     },
     device,
   };
@@ -217,9 +239,110 @@ class Executor {
     this.arenaTail = new Uint8Array(256);
     this.gridArena = null;
     this.bridge = null;
+    this.connection = 0;
+    this.connected = false;
+    this.closed = null;
+    this.listeners = new Set();
+    this.pending = new Set();
     this.mipmapPipelines = new Map();
     this.staleDrawables = 0;
-    device.addEventListener?.("uncapturederror", (event) => this.warn(event.error?.message || String(event.error)));
+    this.onError = (event) => this.warn(failureMessage(event.error));
+    device.addEventListener?.("uncapturederror", this.onError);
+    // One listener per device. Racing each command against device.lost
+    // would retain every completed frame until the device went away.
+    device.lost?.then(({ reason, message }) => {
+      this.stop({ lost: true, reason: reason ?? "unknown", message: message ?? "" });
+    });
+  }
+
+  connect(bridge, host) {
+    if (this.bridge === bridge || (this.connected && this.closed)) return;
+    if (this.connected) throw new Error("Metal host already connected");
+    const prior = connectedExecutors.get(bridge);
+    if (this.closed) {
+      // A device can be lost even before requestDevice returns to the
+      // caller. Report that loss once, without displacing a live host.
+      if (!this.closed.lost || prior) return;
+      this.connected = true;
+      bridge.metalConnect(host);
+      const id = bridge.metalConnectionID?.();
+      if (id) bridge.metalConnectionClosed(id, true, this.closed.reason, this.closed.message);
+      return;
+    }
+    prior?.disconnect();
+    // A completion or stop callback can itself install a replacement.
+    if (this.closed || connectedExecutors.has(bridge)) return this.disconnect();
+    this.connected = true;
+    this.bridge = bridge;
+    connectedExecutors.set(bridge, this);
+    try {
+      bridge.metalConnect(host);
+      if (this.bridge !== bridge || !bridge.metalConnectionID) return;
+      // A new bridge with no active Swift backend is already retired.
+      // Never route its tokens through the untagged legacy callback.
+      this.connection = bridge.metalConnectionID();
+      if (!this.connection) this.disconnect();
+    } catch (error) {
+      this.disconnect();
+      throw error;
+    }
+  }
+
+  onStop(callback) {
+    if (this.closed) {
+      callback(this.closed);
+      return () => {};
+    }
+    const notify = (event) => callback(event);
+    this.listeners.add(notify);
+    return () => this.listeners.delete(notify);
+  }
+
+  disconnect() {
+    this.stop({ lost: false, reason: "", message: "" });
+  }
+
+  stop(event) {
+    if (this.closed) return;
+    this.closed = Object.freeze(event);
+    const bridge = this.bridge;
+    this.bridge = null;
+    if (bridge) connectedExecutors.delete(bridge);
+    // Cancel browser work before calling back into Swift. Swift removes
+    // input handlers for the whole connection, even on replacement.
+    for (const id of this.surfaces.keys()) this.removeSurface(id);
+    if (this.askAgain) {
+      document.removeEventListener("visibilitychange", this.askAgain);
+      document.removeEventListener("resume", this.askAgain);
+    }
+    this.scaleQuery?.removeEventListener?.("change", this.scaleChanged);
+    if (this.taskChannel) {
+      this.afterTaskWork = [];
+      this.taskChannel.port1.close();
+      this.taskChannel.port2.close();
+    }
+    this.device.removeEventListener?.("uncapturederror", this.onError);
+    for (const task of this.pending) {
+      this.releaseReads(task);
+      task.probes.length = task.presents.length = 0;
+    }
+    this.pending.clear();
+    this.objects.clear();
+    this.samplerCache.clear();
+    this.mipmapPipelines.clear();
+    this.arena = this.gridArena = this.mipmapSampler = null;
+    this.arenaLength = 0;
+    this.arenaTail = null;
+    const { lost, reason, message } = event;
+    if (!lost) this.device.destroy?.();
+    try {
+      if (this.connection) bridge.metalConnectionClosed(this.connection, lost, reason, message);
+    } finally {
+      for (const notify of this.listeners) {
+        this.listeners.delete(notify);
+        try { notify(event); } catch (error) { console.error("[isomer metal]", error); }
+      }
+    }
   }
 
   warn(message) {
@@ -231,8 +354,8 @@ class Executor {
   addSurface(id, canvas, maximumScale = 0) {
     const context = canvas.getContext("webgpu");
     const entry = {
-      canvas, context, format: null, taken: false, frame: 0, listeners: [], observer: null, appSized: false, maximumScale, drawables: [],
-      presents: 0, probes: [],
+      id, canvas, context, format: null, taken: false, frame: null, listeners: [], observer: null, appSized: false, maximumScale, drawables: [],
+      presents: 0, probes: [], pending: new Set(),
     };
     this.surfaces.set(id, entry);
     this.watchSurface(id, entry);
@@ -241,10 +364,14 @@ class Executor {
   removeSurface(id) {
     const entry = this.surfaces.get(id);
     if (!entry) return;
-    if (entry.frame) cancelAnimationFrame(entry.frame);
-    entry.observer?.disconnect();
-    for (const [type, listener] of entry.listeners) entry.canvas.removeEventListener(type, listener);
     this.surfaces.delete(id);
+    if (entry.frame != null) cancelAnimationFrame(entry.frame);
+    entry.observer?.disconnect();
+    for (const probe of entry.pending) probe.resolve(null);
+    entry.probes = [];
+    for (const [type, listener] of entry.listeners) entry.canvas.removeEventListener(type, listener);
+    if (entry.listeners.length) entry.canvas.style.touchAction = entry.touchAction;
+    this.retireDrawables(entry);
     // Its input handler goes with it.
     this.bridge?.isomerSurfaceRemoved?.(id);
   }
@@ -264,6 +391,7 @@ class Executor {
    *  size set between nextDrawable and commit applies from the next frame. */
   setBacking(entry, width, height) {
     const apply = () => {
+      if (this.surfaces.get(entry.id) !== entry) return;
       if (entry.canvas.width !== width) entry.canvas.width = width;
       if (entry.canvas.height !== height) entry.canvas.height = height;
     };
@@ -277,7 +405,7 @@ class Executor {
    *  next comes once the browser has presented it. */
   takeDrawable(id) {
     const entry = this.surfaces.get(id);
-    if (!entry || entry.taken) return false;
+    if (!entry || entry.taken || !this.bridge) return false;
     entry.taken = true;
     this.afterTask(() => {
       entry.taken = false;
@@ -322,16 +450,18 @@ class Executor {
 
   /** A pixel of a presented drawable, for a check: copied out after the
    *  frame's commands, as [r, g, b, a] (0-255), or null. */
-  readProbe({ object, x, y, resolve }) {
-    const buffer = this.device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  readProbe(probe, object) {
+    const { x, y } = probe;
+    const buffer = probe.buffer = this.device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = this.device.createCommandEncoder();
     encoder.copyTextureToBuffer({ texture: object.texture, origin: { x, y } }, { buffer, bytesPerRow: 256 }, [1, 1]);
     this.queue.submit([encoder.finish()]);
-    buffer.mapAsync(GPUMapMode.READ).then(() => {
+    const bgra = object.texture.format.startsWith("bgra");
+    probe.pixel = buffer.mapAsync(GPUMapMode.READ).then(() => {
+      if (!probe.buffer) return null;
       const [a, b, c, d] = new Uint8Array(buffer.getMappedRange(0, 4));
-      buffer.destroy();
-      resolve(object.texture.format.startsWith("bgra") ? [c, b, a, d] : [a, b, c, d]);
-    }).catch(() => resolve(null));
+      return bgra ? [c, b, a, d] : [a, b, c, d];
+    }).catch(() => null);
   }
 
   /** `work` once the current task has ended (a message's task follows it). */
@@ -352,10 +482,11 @@ class Executor {
   /** One animation frame for a surface: the app's isomerSurfaceFrame. */
   requestFrame(id) {
     const entry = this.surfaces.get(id);
-    if (!entry || entry.frame) return;
+    if (!entry || entry.frame != null || !this.bridge) return;
     this.watchResumes();
-    entry.frame = requestAnimationFrame((timestamp) => {
-      entry.frame = 0;
+    const frame = entry.frame = requestAnimationFrame((timestamp) => {
+      if (this.surfaces.get(id) !== entry || entry.frame !== frame) return;
+      entry.frame = null;
       this.checkScale();
       this.bridge?.isomerSurfaceFrame?.(id, timestamp);
       // After the microtasks the frame queued (work it handed on), before
@@ -368,14 +499,13 @@ class Executor {
    *  asked for: shown or resumed again, each surface waiting for one asks
    *  anew, so its display links go on (one frame, not those missed). */
   watchResumes() {
-    if (this.resumesWatched || typeof document === "undefined") return;
-    this.resumesWatched = true;
-    const askAgain = () => {
+    if (this.askAgain || typeof document === "undefined") return;
+    const askAgain = this.askAgain = () => {
       if (document.visibilityState !== "visible") return;
       for (const [id, entry] of this.surfaces) {
-        if (!entry.frame) continue;
+        if (entry.frame == null) continue;
         cancelAnimationFrame(entry.frame);
-        entry.frame = 0;
+        entry.frame = null;
         this.requestFrame(id);
       }
     };
@@ -389,6 +519,7 @@ class Executor {
   watchSurface(id, entry) {
     if (typeof ResizeObserver === "function") {
       entry.observer = new ResizeObserver((entries) => {
+        if (this.surfaces.get(id) !== entry) return;
         const last = entries[entries.length - 1];
         const box = last?.contentBoxSize?.[0];
         if (!box) return;
@@ -421,13 +552,14 @@ class Executor {
    *  emulated scale, as DevTools sets, may change no media query). */
   watchScale() {
     this.scale ??= globalThis.devicePixelRatio || 1;
-    if (this.scaleWatched || typeof matchMedia !== "function") return;
-    this.scaleWatched = true;
-    const arm = () => {
-      const query = matchMedia(`(resolution: ${globalThis.devicePixelRatio || 1}dppx)`);
-      query.addEventListener("change", () => { this.checkScale(); arm(); }, { once: true });
+    if (this.scaleQuery || typeof matchMedia !== "function" || this.closed) return;
+    this.scaleQuery = matchMedia(`(resolution: ${this.scale}dppx)`);
+    this.scaleChanged = () => {
+      this.scaleQuery = null;
+      this.checkScale();
+      this.watchScale();
     };
-    arm();
+    this.scaleQuery.addEventListener("change", this.scaleChanged, { once: true });
   }
 
   /** When devicePixelRatio has changed: every surface's backing store and
@@ -458,13 +590,13 @@ class Executor {
     const entry = this.surfaces.get(id);
     if (!entry) return;
     const { canvas } = entry;
+    if (!entry.listeners.length && watch) entry.touchAction = canvas.style.touchAction;
     for (const [type, listener] of entry.listeners) canvas.removeEventListener(type, listener);
     entry.listeners = [];
     if (!watch) {
       canvas.style.touchAction = entry.touchAction ?? "";
       return;
     }
-    entry.touchAction = canvas.style.touchAction;
     canvas.style.touchAction = "none";
     const modifiers = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
     const kinds = { mouse: 0, touch: 1, pen: 2 };
@@ -475,7 +607,7 @@ class Executor {
       return [e.offsetX - (parseFloat(style.paddingLeft) || 0), e.offsetY - (parseFloat(style.paddingTop) || 0)];
     };
     const pointer = (phase) => (e) => {
-      if (!this.bridge?.isomerSurfacePointer) return;
+      if (this.surfaces.get(id) !== entry || !this.bridge?.isomerSurfacePointer) return;
       const [x, y] = location(e);
       // Capture keeps a drag's moves coming off the canvas; a pointer the
       // browser has no record of can't be captured, and isn't lost for it.
@@ -486,7 +618,7 @@ class Executor {
         id, phase, e.pointerId, x, y, kinds[e.pointerType] ?? 0, e.buttons, pressure, modifiers(e), coalesced);
     };
     const wheel = (e) => {
-      if (!this.bridge?.isomerSurfaceWheel) return;
+      if (this.surfaces.get(id) !== entry || !this.bridge?.isomerSurfaceWheel) return;
       e.preventDefault();
       const [x, y] = location(e);
       // Lines and pages to points, as browsers mostly report pixels.
@@ -506,37 +638,100 @@ class Executor {
   // MARK: Streams
 
   perform(bytes, token) {
+    if (!this.bridge) return;
+    const task = { token, buffers: [], reads: [], probes: [], presents: [] };
+    this.pending.add(task);
+    // Decode borrowed Wasm memory and pop the scope synchronously. Keep
+    // every wait, even if starting a later map or popping the scope throws.
+    const waits = [];
+    try {
+      this.device.pushErrorScope("validation");
+      try {
+        this.submit(bytes, task, waits);
+      } finally {
+        waits.push(this.device.popErrorScope().then(error => { if (error) throw error; }));
+      }
+    } catch (error) {
+      waits.push(Promise.reject(error));
+    }
+    Promise.all(waits).then(
+      () => this.settled(task, ""),
+      error => this.settled(task, failureMessage(error)),
+    );
+  }
+
+  settled(task, failure) {
+    if (!task.reads.length) return this.finish(task, failure);
+    // Multiple submissions can write the same Swift buffer or texture.
+    // Their validation scopes and maps can settle in a different order.
+    // Return staging bytes in submission order so an older readback can
+    // never overwrite newer data. Non-reading frames need no such wait.
+    task.failure = failure;
+    for (const read of this.pending) {
+      if (!read.reads.length) continue;
+      if (read.failure === undefined) break;
+      this.finish(read, read.failure);
+    }
+  }
+
+  submit(bytes, task, waits) {
     const reader = new Reader(bytes);
-    const frame = { encoder: null, pass: null, kind: null, state: null, reads: [], probes: [], bindGroups: new Map(), gridOffset: 0 };
-    this.device.pushErrorScope("validation");
+    const frame = { encoder: null, pass: null, kind: null, state: null, reads: [], probes: task.probes,
+      presents: task.presents, bindGroups: new Map(), gridOffset: 0 };
     while (!reader.done) {
       const opcode = reader.uint();
       const handler = this.handlers[opcode];
-      if (!handler) {
-        this.warn(`unknown command ${opcode}`);
-        break;
-      }
+      if (!handler) throw new Error(`unknown command ${opcode}`);
       handler.call(this, reader, frame);
     }
     if (frame.pass) frame.pass.end();
-    const staging = [];
-    if (frame.reads.length) {
+    if (task.token && frame.reads.length) {
       frame.encoder ??= this.device.createCommandEncoder();
-      for (const read of frame.reads) staging.push(this.encodeRead(frame.encoder, read));
+      for (const read of frame.reads) {
+        const result = this.encodeRead(frame.encoder, read, task);
+        if (!result) throw new Error(`Cannot read GPU resource ${read.id}`);
+        task.reads.push(result);
+      }
     }
     if (frame.encoder) this.queue.submit([frame.encoder.finish()]);
-    for (const probe of frame.probes) this.readProbe(probe);
-    this.device.popErrorScope().then((error) => { if (error) this.warn(error.message); });
-    if (!token) return;
-    const done = staging.length
-      ? Promise.all(staging.filter(Boolean).map((s) => s.buffer.mapAsync(GPUMapMode.READ).then(() => s)))
-      : this.queue.onSubmittedWorkDone().then(() => []);
-    done.then((results) => {
-      this.bridge?.metalCompleted(token, this.readbackBytes(results));
-    }).catch((error) => {
-      this.warn(`readback failed: ${error}`);
-      this.bridge?.metalCompleted(token, new Uint8Array(0));
-    });
+    for (const probe of task.probes) {
+      this.readProbe(probe, probe.object);
+      probe.object = null;
+    }
+    if (task.token) {
+      waits.push(this.queue.onSubmittedWorkDone());
+      for (const buffer of task.buffers) waits.push(buffer.mapAsync(GPUMapMode.READ));
+    }
+  }
+
+  releaseReads(task) {
+    for (const buffer of task.buffers) buffer.destroy();
+    task.reads.length = task.buffers.length = 0;
+  }
+
+  finish(task, failure) {
+    // Loss and replacement already drained Swift's map. A stale promise
+    // cannot complete work on a new device, even if tokens are reused.
+    if (!this.pending.delete(task)) return;
+    let bytes = new Uint8Array(0);
+    if (!failure && task.reads.length) {
+      try { bytes = this.readbackBytes(task.reads); }
+      catch (error) { failure = failureMessage(error); }
+    }
+    this.releaseReads(task);
+    if (failure) this.warn(failure);
+    else for (const id of task.presents) {
+      const surface = this.surfaces.get(id);
+      if (surface) surface.presents += 1;
+    }
+    for (const probe of task.probes) {
+      if (failure) probe.resolve(null);
+      else probe.pixel.then(probe.resolve);
+    }
+    if (!task.token) return;
+    if (this.connection) this.bridge.metalFinished(this.connection, task.token, bytes, failure);
+    // An old bridge can only express success.
+    else if (!failure) this.bridge.metalCompleted(task.token, bytes);
   }
 
   ensureEncoder(frame) {
@@ -971,18 +1166,19 @@ class Executor {
       this.objects.set(id, object);
       surface.drawables.push([id, object]);
     },
-    // present: the browser presents the canvas when the task ends. Counted,
-    // and a pixel of what is presented read back where a check asked
-    // (probePresented), after the frame's commands.
+    // Present when the task ends. Count successful streams and supply
+    // the requested probe pixel only after the command passes validation.
     71(r, frame) {
       const surfaceID = r.int(), id = r.int();
       const surface = this.surfaces.get(surfaceID);
       if (!surface) return;
-      surface.presents += 1;
+      frame.presents.push(surfaceID);
       const object = this.objects.get(id);
       const probe = surface.probes.shift();
-      if (probe && object?.texture) frame.probes.push({ ...probe, object });
-      else if (probe) probe.resolve(null);
+      if (probe && object?.texture) {
+        probe.object = object;
+        frame.probes.push(probe);
+      } else if (probe) probe.resolve(null);
     },
   };
 
@@ -991,8 +1187,9 @@ class Executor {
   compileShader(code, reflection) {
     const module = this.device.createShaderModule({ code });
     module.getCompilationInfo?.().then((info) => {
+      if (this.closed) return;
       for (const m of info.messages) if (m.type === "error") this.warn(`${reflection.entry}: ${m.lineNum}:${m.linePos} ${m.message}`);
-    });
+    }, (error) => { if (!this.closed) this.warn(failureMessage(error)); });
     return { kind: "shader", module, reflection };
   }
 
@@ -1294,11 +1491,16 @@ class Executor {
 
   // MARK: Readback
 
-  encodeRead(encoder, read) {
+  encodeRead(encoder, read, task) {
+    const allocate = (size) => {
+      const buffer = this.device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      task.buffers.push(buffer);
+      return buffer;
+    };
     if (read.kind === 1) {
       const buffer = this.buffer(read.id);
       if (!buffer) return null;
-      const staging = this.device.createBuffer({ size: buffer.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const staging = allocate(buffer.size);
       encoder.copyBufferToBuffer(buffer, 0, staging, 0, buffer.size);
       return { ...read, buffer: staging, length: this.objects.get(read.id).length };
     }
@@ -1307,7 +1509,7 @@ class Executor {
     if (!object || !bpp || object.format >= 250) return null;
     const width = Math.max(object.width >> read.level, 1), height = Math.max(object.height >> read.level, 1);
     const rowBytes = width * bpp, paddedRow = (rowBytes + 255) & ~255;
-    const staging = this.device.createBuffer({ size: paddedRow * height, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const staging = allocate(paddedRow * height);
     encoder.copyTextureToBuffer(
       { texture: object.texture, mipLevel: read.level, origin: { x: 0, y: 0, z: read.slice } },
       { buffer: staging, bytesPerRow: paddedRow, rowsPerImage: height }, { width, height, depthOrArrayLayers: 1 },
@@ -1328,7 +1530,6 @@ class Executor {
         for (let row = 0; row < s.height; row++) bytes.set(mapped.subarray(row * s.paddedRow, row * s.paddedRow + s.rowBytes), row * s.rowBytes);
       }
       s.buffer.unmap();
-      s.buffer.destroy();
       const header = new Int32Array([s.kind, s.id, s.slice || 0, s.level || 0, bytes.length]);
       parts.push(new Uint8Array(header.buffer), bytes);
       total += 20 + ((bytes.length + 3) & ~3);

@@ -708,6 +708,15 @@ own changes, and this page gathers them.
 
 ## From 0.81 to 0.82
 
+- **A WebGPU validation failure now finishes the Metal command buffer with
+  status `.error`.** Previously the console warned and the buffer reported
+  `.completed`. Completion handlers still run. Check `status` before using
+  the results and inspect `error` for the failure. The web backend can
+  submit resource writes before a command buffer commits. Such a batch
+  belongs to the device and has no command buffer identifier. A validation
+  failure there produces a console warning. A later command buffer can
+  still report success, even if it uses that resource.
+
 - **Metal vertex layouts now reject unsupported step rates.** Use `stepRate`
   1 for `.perVertex` and, on WebGPU, for `.perInstance`. A different rate
   used to draw as if it were 1. Pipeline creation now throws or passes the

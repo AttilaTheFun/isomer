@@ -273,3 +273,51 @@ js_test(
     data = [":modules"],
     entry_point = "page_base_test.mjs",
 )
+
+# Actual boot, DOM and WebGPU executor, with an app bridge and GPUDevice
+# played by the test so loss can be delivered at any point in a mount.
+_METAL_MOUNT_MODULES = _HOT_HOST_MODULES + [
+    "boot.js",
+    "location.js",
+    "shake.js",
+]
+
+genrule(
+    name = "metal_mount_modules",
+    srcs = [
+        "metal_mount_bridge.js",
+        "//metal/runtime:runtime_js",
+        "//wasm/libraries/swift_ui:runtime/project_renderer.js",
+    ] + ["//wasm/libraries/swift_ui:runtime/" + module for module in _METAL_MOUNT_MODULES],
+    outs = [
+        "mount/app_bridge.js",
+        "mount/project_renderer.js",
+        "mount/runtime/isomer_metal_webgpu.js",
+    ] + ["mount/runtime/" + module for module in _METAL_MOUNT_MODULES],
+    cmd = """
+for f in $(SRCS); do
+  case $$f in
+    */metal_mount_bridge.js) cp $$f $(RULEDIR)/mount/app_bridge.js ;;
+    */project_renderer.js) cp $$f $(RULEDIR)/mount/ ;;
+    *) cp $$f $(RULEDIR)/mount/runtime/ ;;
+  esac
+done
+""",
+)
+
+js_test(
+    name = "metal_mount_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":metal_mount_modules",
+    ],
+    entry_point = "metal_mount_test.mjs",
+)
+
+js_test(
+    name = "metal_queue_test",
+    size = "small",
+    data = [":metal_mount_modules"],
+    entry_point = "metal_queue_test.mjs",
+)

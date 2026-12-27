@@ -87,6 +87,24 @@ IsomerSurfaceInput.setHandler(surface: 1) { event in renderer.handle(event) }
   how many each stands for. A trackpad's pinch is a wheel with `.control`
   held.
 
+### When a web device is lost
+
+Keep a `WebMetalDeviceObservation(device:onLoss:)` to hear about a loss even
+when no command is pending. It reports `.deviceLost(reason:message:)` for a
+browser loss and `.replaced` when the page disconnects or replaces the host.
+A stopped device cannot resume drawing.
+
+In a DOM-rendered app, a mounted SwiftUI `MetalView` stops receiving frames
+and can stay blank. To ask for a new device, remove the view from the
+hierarchy, let it unmount, then mount a new `MetalView` in a later update.
+Leave its `device` argument unset and rebuild your resources using the new
+frame's `device`. Updating the same mounted view does not restart it. A
+mounted DOM `Map` falls back to image tiles on device loss.
+
+If your page owns the executor, call `createIsomerMetalHost(canvas)` again
+and connect the new host to the same bridge wrapper. Recreate additional
+surfaces, layers and device resources on that connection.
+
 ## On Android
 
 An `IsomerMetalSurfaceView` (dev.isomer.runtime,

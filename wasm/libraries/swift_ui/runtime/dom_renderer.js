@@ -5268,6 +5268,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   let lastTree = null;
   return {
+    unmount() { root.unmount(); },
     // `now`: committed before this returns (layout effects included), as a
     // reader's gesture needs; otherwise whenever the DOM core schedules it.
     // The same tree as last time (a patch applied in place, or none) on the

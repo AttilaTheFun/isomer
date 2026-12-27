@@ -19,7 +19,22 @@ function stream(commands) {
   return new Uint8Array(new Int32Array(words).buffer);
 }
 
-async function fixture(overrides = {}) {
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+function testBridge() {
+  let id = 0;
+  return {
+    metalConnect() { id++; },
+    metalConnectionID: () => id,
+    metalConnectionClosed(connection) { assert.equal(connection, id); },
+  };
+}
+
+async function fixture(overrides = {}, bridge = testBridge(), getCompilationInfo) {
   const limits = {
     maxUniformBufferBindingSize: 64, maxUniformBuffersPerShaderStage: 1,
     minUniformBufferOffsetAlignment: 256, minStorageBufferOffsetAlignment: 64, ...overrides,
@@ -46,17 +61,23 @@ async function fixture(overrides = {}) {
       buffer.bytes.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength), offset);
     },
   };
+  const loss = deferred();
   const device = {
-    limits, queue, pushErrorScope() {}, async popErrorScope() {},
+    limits, queue, lost: loss.promise, pushErrorScope() {}, async popErrorScope() {},
     createCommandEncoder: () => ({ beginRenderPass: pass, beginComputePass: pass, finish() {} }),
-    createShaderModule(d) { modules.push(d); return d; },
+    createShaderModule(d) {
+      const module = { ...d, getCompilationInfo };
+      modules.push(module);
+      return module;
+    },
     createBuffer: store, createBindGroupLayout: store, createBindGroup: store,
     createPipelineLayout: store, createRenderPipeline: store, createComputePipeline: store,
   };
   const gpu = { requestAdapter: async () => ({ features: new Set(), requestDevice: async () => device }) };
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu } });
   const host = await createIsomerMetalHost(null);
-  return { calls, modules, send: (...commands) => host.metalPerform(stream(commands), 0) };
+  host.connect(bridge);
+  return { host, lose: loss.resolve, calls, modules, send: (...commands) => host.metalPerform(stream(commands), 0) };
 }
 
 const storage = "read-only-storage";
@@ -227,4 +248,70 @@ for (const compute of [false, true]) {
   assert.equal(calls[0].pipeline, calls[2].pipeline);
   assert.notEqual(calls[0].pipeline, calls[3].pipeline);
   assert.equal(calls[3].pipeline.compute.constants._isomer_wg_x, 4);
+}
+
+// A replacement can use the same IDs and shader source. Only the surviving
+// independent host should keep its existing pipeline, layout and arena.
+for (const lost of [true, false]) {
+  const bridge = testBridge();
+  const pending = [];
+  function compilationInfo() {
+    const info = deferred();
+    pending.push(info);
+    return info.promise;
+  }
+  const eager = shader(4, "vertex", [constant(0, 5, undefined, 3)], vs);
+  const frame = [begin, bind(0, 5, -2, 0), draw];
+  const scene = value => [vertex, pipeline(null), [11, new Uint8Array(64).fill(value)], frame];
+  const first = await fixture({}, bridge, compilationInfo);
+  const peer = await fixture({ maxUniformBuffersPerShaderStage: 0 });
+  first.send(eager, scene(1));
+  peer.send(scene(2));
+  assert.deepEqual(types(first.calls[0]), ["uniform"]);
+  assert.deepEqual(types(peer.calls[0]), [storage]);
+  assert.equal(pending.length, 2);
+  if (lost) {
+    first.lose({ reason: "unknown" });
+    await Promise.resolve();
+    assert(first.host.stopped);
+  }
+  const next = await fixture({}, bridge, compilationInfo);
+  assert(first.host.stopped);
+  next.send(eager, scene(3));
+  assert.equal(pending.length, 4);
+  const a = first.calls[0], b = next.calls[0];
+  assert.deepEqual(types(b), ["uniform"]);
+  assert.notEqual(a.pipeline.vertex.module, b.pipeline.vertex.module);
+  assert.notEqual(a.pipeline, b.pipeline);
+  assert.notEqual(a.groups[0].layout, b.groups[0].layout);
+  assert.notEqual(resource(a, 0).buffer, resource(b, 0).buffer);
+
+  // Resolve both eager and lazy diagnostics after retirement. Only the
+  // replacement's live diagnostics should be reported.
+  const warnings = [], warn = console.warn;
+  console.warn = (_, message) => warnings.push(message);
+  try {
+    if (!lost) first.lose({ reason: "destroyed" });
+    const error = message => ({ messages: [{ type: "error", lineNum: 4, linePos: 2, message }] });
+    pending[0].resolve(error("old"));
+    pending[1].reject(new Error("old rejection"));
+    pending[2].resolve(error("live"));
+    pending[3].reject(new Error("live rejection"));
+    await Promise.resolve();
+    assert.deepEqual(warnings, ["main: 4:2 live", "live rejection"]);
+  } finally {
+    console.warn = warn;
+  }
+  first.send(frame);
+  peer.send(frame);
+  next.send(frame);
+  assert.equal(first.calls.length, 1);
+  for (const [instance, value] of [[peer, 2], [next, 3]]) {
+    const [before, after] = instance.calls;
+    assert.equal(before.pipeline, after.pipeline);
+    assert.equal(before.groups[0].layout, after.groups[0].layout);
+    assert.equal(resource(before, 0).buffer, resource(after, 0).buffer);
+    assert.equal(resource(after, 0).buffer.bytes[0], value);
+    instance.host.disconnect();
+  }
 }

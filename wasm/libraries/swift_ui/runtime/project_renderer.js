@@ -6,15 +6,19 @@ import { boot } from "./runtime/boot.js";
 
 export async function mountProject(shell, container, sendEvent) {
   const executor = await shell.ensureMetalHost();
+  if (executor.stopped) throw new Error("Project Metal device stopped");
   if (getComputedStyle(container).position === "static") container.style.position = "relative";
   const canvas = document.createElement("canvas");
   canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none";
   container.appendChild(canvas);
   let surface, bridge, observer, disposeOverlays;
+  let unmounted = false;
   function unmount() {
+    if (unmounted) return;
+    unmounted = true;
     observer?.disconnect();
     disposeOverlays?.();
-    if (surface != null) executor.removeSurface(surface);
+    if (surface != null && !executor.stopped) executor.removeSurface(surface);
     bridge?.close();
     canvas.remove();
   }
@@ -31,8 +35,9 @@ export async function mountProject(shell, container, sendEvent) {
       },
     };
     ({ disposeOverlays } = await boot({ canvas, embedded: true, rendererName: "webGPU", project }));
+    if (executor.stopped) throw new Error("Project Metal device stopped");
     observer = new ResizeObserver(() => {
-      if (canvas.isConnected) bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
+      if (!unmounted && !executor.stopped && canvas.isConnected) bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
     });
     observer.observe(canvas);
     return { bridge, unmount };

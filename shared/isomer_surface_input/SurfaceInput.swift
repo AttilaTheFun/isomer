@@ -61,6 +61,13 @@ public enum IsomerSurfaceInput {
         didSet { for surface in handlers.keys { hostWatch?(surface, true) } }
     }
 
+    /// A disconnected host's surface numbers may be reused by the next
+    /// one. Do not carry handlers across, or call back into the old host.
+    package static func uninstall() {
+        hostWatch = nil
+        handlers.removeAll()
+    }
+
     /// Whether `surface` has a handler.
     public static func hasHandler(surface: Int32) -> Bool {
         handlers[surface] != nil
