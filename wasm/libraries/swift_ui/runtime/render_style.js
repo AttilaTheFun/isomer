@@ -267,6 +267,26 @@ export function setPageScheme(scheme) {
   root.style.colorScheme = pageDark() ? "dark" : "light";
   document.body.style.background = pageGround();
 }
+/** Calls `changed` with the page's pixels per point each time they change (a
+ *  page zoomed, its window moved to another screen), until `signal` aborts.
+ *  Zooming resizes the page as well; moving may only change the query. */
+export function watchDisplayScale(changed, signal) {
+  let scale = window.devicePixelRatio || 1, query = null;
+  const check = () => {
+    const now = window.devicePixelRatio || 1;
+    if (now === scale) return;
+    scale = now;
+    watch();
+    changed(scale);
+  };
+  const watch = () => {
+    query?.removeEventListener("change", check);
+    query = window.matchMedia(`(resolution: ${scale}dppx)`);
+    query.addEventListener("change", check, { signal });
+  };
+  watch();
+  window.addEventListener("resize", check, { signal });
+}
 // The web is a phone when narrow and a desktop when wide: narrow canvases
 // take the iOS shapes (large titles, 44pt bars, inset-grouped lists,
 // bottom sheets), wide ones the macOS shapes (an inline title in one

@@ -305,6 +305,48 @@ async function pageLoss() {
 }
 
 {
+  // The screen's scale changes: with a resize (the page zoomed), and with
+  // the media query alone (its window moved to another screen).
+  const queries = [], original = window.matchMedia;
+  window.matchMedia = (media) => {
+    const query = { media, matches: false, listeners: new Set(),
+      addEventListener(_, listener) { this.listeners.add(listener); }, removeEventListener(_, listener) { this.listeners.delete(listener); } };
+    queries.push(query);
+    return query;
+  };
+  const watched = () => queries.filter((query) => query.media.startsWith("(resolution") && query.listeners.size);
+  const scaled = (scale) => { globalThis.devicePixelRatio = window.devicePixelRatio = scale; };
+  for (const renderer of ["dom", "webGPU"]) {
+    scaled(1);
+    queries.length = 0;
+    const app = await mount(renderer);
+    const { bridge, canvas } = app;
+    assert.deepEqual([...new Set(bridge.scales.splice(0))], [1], renderer);
+    assert.deepEqual(watched().map((query) => query.media), ["(resolution: 1dppx)"]);
+    scaled(2);
+    window.dispatchEvent({ type: "resize" });
+    assert.deepEqual(bridge.scales.splice(0), [2], renderer);
+    if (renderer === "webGPU") assert.deepEqual([canvas.width, canvas.height], [200, 80]);
+    scaled(1.5);
+    const [query, ...others] = watched();
+    assert.equal(query.media, "(resolution: 2dppx)");
+    assert.equal(others.length, 0, "the query for the scale before is let go");
+    const resizes = bridge.resizes;
+    for (const listener of [...query.listeners]) listener({ matches: false });
+    assert.deepEqual(bridge.scales.splice(0), [1.5], renderer);
+    if (renderer === "webGPU") {
+      assert.deepEqual([canvas.width, canvas.height], [150, 60]);
+      assert.equal(bridge.resizes, resizes + 1, "the app lays out and draws again");
+    }
+    window.dispatchEvent({ type: "resize" });
+    assert.deepEqual(bridge.scales, [], "a resize at the same scale says nothing of it");
+    app.unmount();
+  }
+  scaled(1);
+  window.matchMedia = original;
+}
+
+{
   const { mountProject } = await import("./mount/project_renderer.js");
   const shell = await mount();
   const parent = container();

@@ -16,7 +16,7 @@ import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
 import { joinParts, moduleParts, silence } from "./split_module.js";
-import { pageDark, setPageScheme } from "./render_style.js";
+import { pageDark, setPageScheme, watchDisplayScale } from "./render_style.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
 // (default) binds the self-drawing MetalRenderer; "dom" ("react", its
@@ -945,6 +945,8 @@ export async function boot({
       useMetalHost(project.executor);
       bridge = project.create(host);
       connectInput();
+      // The shell's own watch comes first: a project reads the scale it set.
+      watchDisplayScale(() => bridge.isoResize(canvas.clientWidth, canvas.clientHeight), lifetime.signal);
       return { bridge, disposeOverlays };
     } catch (error) {
       disposeOverlays();
@@ -1008,14 +1010,20 @@ export async function boot({
   // Device pixels per point: the GPU renderer's clips, and `\.displayScale`.
   bridge.isoSetDisplayScale(window.devicePixelRatio || 1);
 
-  const scale = window.devicePixelRatio || 1;
   function resizeBacking() {
     if (!gpuHost) return;
+    const scale = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
     canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
   }
 
   resizeBacking();
+  watchDisplayScale((scale) => {
+    bridge.isoSetDisplayScale(scale);
+    if (dom) return;
+    resizeBacking();
+    bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
+  }, lifetime.signal);
   // System appearance: report `prefers-color-scheme` BEFORE the first frame,
   // so a dark-mode user never sees a light flash.
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1134,9 +1142,9 @@ export async function mountIsomer(container, { wasmURL, bundle, renderer = "webG
   });
 
   if (!isDOMRenderer(renderer) && !signal.aborted && typeof ResizeObserver !== "undefined") {
-    const scale = window.devicePixelRatio || 1;
     const observer = new ResizeObserver(() => {
       if (signal.aborted) return;
+      const scale = window.devicePixelRatio || 1;
       canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
       result.bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
