@@ -56,6 +56,7 @@ public struct ContentUnavailableView<Label: View, Description: View, Actions: Vi
 }
 
 extension ContentUnavailableView<Label<Text, Image>, Text?, EmptyView> {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, systemImage: String, description: Text? = nil) {
         let title = String(title)
         self.label = Label(title, systemImage: systemImage)

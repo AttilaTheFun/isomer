@@ -11,6 +11,7 @@ swift_binary(
         "APITests.swift",
         "DragBench.swift",
         "ListRowSpanTests.swift",
+        "LiteralTitleTests.swift",
         "MockHost.swift",
         "MockRendererTests.swift",
         "NavigationLevelTests.swift",

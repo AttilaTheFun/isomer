@@ -1797,6 +1797,7 @@ public struct NavigationLink<Label: View> {
 }
 
 extension NavigationLink where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol, P: Hashable>(_ title: S, value: P?) {
         label = Text(String(title))
         makeDestination = { EmptyView() }
@@ -1809,6 +1810,7 @@ extension NavigationLink where Label == Text {
         self.value = .some(value.map { AnyHashable($0) })
     }
 
+    @_disfavoredOverload
     public init<Destination: View, S: StringProtocol>(
         _ title: S,
         @ViewBuilder destination: @escaping () -> Destination
@@ -2263,12 +2265,14 @@ extension View {
             })
     }
 
+    @_disfavoredOverload
     nonisolated public func navigationTitle<S: StringProtocol>(_ title: S) -> some View {
         let title = String(title)
         return _NavigationTitleView(child: self, title: title)
     }
 
     /// Secondary line under the navigation title (macOS 11 / iOS 26 shape).
+    @_disfavoredOverload
     nonisolated public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View {
         let subtitle = String(subtitle)
         return _NavigationSubtitleView(child: self, subtitle: subtitle)
