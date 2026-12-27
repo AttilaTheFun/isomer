@@ -11,7 +11,11 @@ Isomer implements, what it does not, why, and whether it is planned.
 Both sides are symbol graphs: Apple's from the installed Xcode's iOS SDK
 (`swift-symbolgraph-extract`, which also gives the Swift view of a C or
 Objective-C framework), Isomer's from its modules as compiled for wasm (the
-compiler writes their graphs as it compiles them: `-emit-symbol-graph`). A
+compiler writes their graphs as it compiles them: `-emit-symbol-graph`;
+`//tools/parity:modules` has them all compiled). A module that only re-exports
+another (`SwiftUI`, over `IsomerSwiftUICore`) is read with the one that
+declares it: `parity.py`'s `MODULES` names both, and a module whose graphs
+declare nothing stops the run. A
 declaration matches by its path, name with argument labels, and parameter
 types. Apple's private (underscored), unavailable and deprecated declarations
 are not counted; what the compiler gives a type (`hashValue`, `rawValue`) is

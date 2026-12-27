@@ -34,15 +34,15 @@ APPLE_DIR = "/tmp/isomer_parity/apple"
 # on macOS only (the Mac's toolbar placements) is Apple's, not an addition.
 APPLE_MAC_DIR = "/tmp/isomer_parity/apple_macos"
 ISOMER_DIR = "/tmp/isomer_parity/isomer"
-# The same modules as Android and the CLI (macOS) build them: compared too,
-# for docs/parity/superset.md (the wasm build is what --check reads).
+# The same modules as Android builds them: compared too, for
+# docs/parity/superset.md (the wasm build is what --check reads).
 ISOMER_ANDROID_DIR = "/tmp/isomer_parity/isomer_android"
-ISOMER_CLI_DIR = "/tmp/isomer_parity/isomer_cli"
 OUT_DIR = os.path.join(ROOT, "docs", "parity")
 REASONS_DIR = os.path.join(ROOT, "tools", "parity", "reasons")
 
 # Each report: Apple's modules (with a filter on which of their symbols
-# belong to it) and Isomer's.
+# belong to it) and Isomer's: the Apple-named one, and, where that only
+# re-exports another (shared/facades), the one that declares it all.
 MODULES = [
     {
         "name": "CoreGraphics",
@@ -64,8 +64,8 @@ MODULES = [
         # UIKit's one type SwiftUI declares off iOS (`keyboardType(_:)`
         # takes it); Apple's SwiftUI brings UIKit's own.
         "apple": [("SwiftUI", None), ("SwiftUICore", None), ("UIKit", "^UIKeyboardType$")],
-        "isomer": ["SwiftUI"],
-        "isomer_where": "`shared/swift_ui_core`, `shared/renderers` and the wasm host (module `SwiftUI`)",
+        "isomer": ["SwiftUI", "IsomerSwiftUICore"],
+        "isomer_where": "`shared/swift_ui_core` and `shared/renderers` (module `IsomerSwiftUICore`, which `SwiftUI` re-exports)",
     },
     {
         "name": "Metal",
@@ -78,8 +78,8 @@ MODULES = [
         "name": "CoreTransferable",
         "sources": ["frameworks/core_transferable"],
         "apple": [("CoreTransferable", None)],
-        "isomer": ["CoreTransferable"],
-        "isomer_where": "`frameworks/core_transferable` (module `CoreTransferable`), which Isomer's SwiftUI re-exports as Apple's does",
+        "isomer": ["CoreTransferable", "IsomerCoreTransferable"],
+        "isomer_where": "`frameworks/core_transferable` (module `IsomerCoreTransferable`, which `CoreTransferable` re-exports), which Isomer's SwiftUI re-exports as Apple's does",
     },
     {
         "name": "Combine",
@@ -114,8 +114,8 @@ MODULES = [
         "sources": ["frameworks/photos_ui"],
         # The SwiftUI picker is PhotosUI's cross-import overlay with SwiftUI.
         "apple": [("PhotosUI", None), ("_PhotosUI_SwiftUI", None)],
-        "isomer": ["PhotosUI"],
-        "isomer_where": "`frameworks/photos_ui`, compiled over each platform's SwiftUI (module `PhotosUI`)",
+        "isomer": ["PhotosUI", "IsomerPhotosUI"],
+        "isomer_where": "`frameworks/photos_ui` (module `IsomerPhotosUI`, which `PhotosUI` re-exports)",
     },
     {
         "name": "ImageIO",
@@ -205,32 +205,27 @@ def isomer_graphs():
              # them): what an Apple-named module has behind SPI counts.
              "-include-spi-symbols",
              "-DISOMER_PARITY_%d" % int(datetime.datetime.now().timestamp())]
+    # Without Bazel's links in the checkout, which SwiftPM's reading of
+    # Package.swift trips on in the next build.
+    build = ["bazel", "build", "--symlink_prefix=/", "--//foundation:internationalization"]
     subprocess.run(
         # isomer's own module registers the -i18n SDKs: Foundation as an app
         # that opts into FoundationInternationalization has it (what the
         # report counts says so).
-        ["bazel", "build", "--platforms=//tools/platforms:wasm32", "--//foundation:internationalization"]
+        build + ["--platforms=//tools/platforms:wasm32"]
         + ["--@rules_swift//swift:copt=%s" % c for c in copts]
-        + ["//wasm/libraries/swift_ui:swift_ui", "//metal/metal:metal",
-           "//frameworks/core_transferable", "//frameworks/uniform_type_identifiers",
-           "//wasm/libraries/swift_ui:photos_ui", "//frameworks/map_kit:overlay",
-           # The Isomer umbrella and the Isomer* modules beneath it: what
-           # Isomer adds beside Apple's (superset.md lists it).
-           "//wasm/libraries/swift_ui:isomer"],
+        + ["//tools/parity:modules"],
         cwd=ROOT, check=True)
-    # Android's and the CLI's builds of the same modules, each into a
-    # directory of its own (the modules have the same names).
-    for directory, flags, targets in (
-            (ISOMER_ANDROID_DIR, ["--platforms=//tools/platforms:android_arm64", "--//foundation:internationalization"],
-             ["//android/libraries/swift_ui:swift_ui", "//android/libraries/swift_ui:photos_ui"]),
-            (ISOMER_CLI_DIR, [], ["//cli/libraries/swift_ui:swift_ui"])):
-        if os.path.isdir(directory):
-            shutil.rmtree(directory)
-        os.makedirs(directory)
-        subprocess.run(
-            ["bazel", "build"] + flags
-            + ["--@rules_swift//swift:copt=%s" % c.replace(ISOMER_DIR, directory) for c in copts] + targets,
-            cwd=ROOT, check=True)
+    # Android's build of the same modules, into a directory of its own (they
+    # have the same names).
+    if os.path.isdir(ISOMER_ANDROID_DIR):
+        shutil.rmtree(ISOMER_ANDROID_DIR)
+    os.makedirs(ISOMER_ANDROID_DIR)
+    subprocess.run(
+        build + ["--platforms=//tools/platforms:android_arm64"]
+        + ["--@rules_swift//swift:copt=%s" % c.replace(ISOMER_DIR, ISOMER_ANDROID_DIR) for c in copts]
+        + ["//tools/parity:modules"],
+        cwd=ROOT, check=True)
     # Observation and Synchronization: the wasm SDK's own modules. And since
     # 0.56 Foundation (with swift-foundation's FoundationEssentials and
     # FoundationInternationalization beneath it), FoundationNetworking,
@@ -1256,15 +1251,13 @@ def write_missing(spec, sdk_version, missing, isomer, reasons, commit, partial=(
 
 
 # What the other builds' modules are compared as: Android's, as the wasm
-# build's (the same sources, their own hosts and #if branches), and the
-# CLI's SwiftUI (the core with the terminal host, on macOS). Foundation,
+# build's (the same sources, their own hosts and #if branches). Foundation,
 # CoreGraphics and Combine are the Swift SDKs' since 0.56, built for Android
 # and wasm from the same sources by the same script (isomer_hermetic_toolchains'
 # sdk/build.sh): only the wasm SDK's are read.
 OTHER_BUILDS = [
     ("Android", ISOMER_ANDROID_DIR, ["SwiftUI", "PhotosUI", "ImageIO",
                                      "CoreTransferable", "UniformTypeIdentifiers"]),
-    ("The CLI (macOS)", ISOMER_CLI_DIR, ["SwiftUI"]),
 ]
 
 # Linux's and Windows' `SwiftUI` modules are the shared core with these host
@@ -1276,9 +1269,12 @@ SOURCE_ONLY_HOSTS = [
 ]
 
 # The modules an app gets from `import Isomer` beside Apple's, and
-# IsomerMapKit, imported on its own: the intended superset.
-ISOMER_MODULES = ["Isomer", "IsomerMapKit", "IsomerSwiftUI", "IsomerFoundation", "IsomerMetal", "IsomerFFI",
-                  "IsomerNetworkHost"]
+# IsomerMapKit, imported on its own: the intended superset. Each with the
+# modules that declare it (the first two re-export another).
+ISOMER_MODULES = [("Isomer", ["Isomer", "IsomerPortable"]), ("IsomerMapKit", ["IsomerMapKit", "IsomerPortableMapKit"]),
+                  ("IsomerSwiftUI", ["IsomerSwiftUI"]), ("IsomerFoundation", ["IsomerFoundation"]),
+                  ("IsomerMetal", ["IsomerMetal"]), ("IsomerFFI", ["IsomerFFI"]),
+                  ("IsomerNetworkHost", ["IsomerNetworkHost"])]
 
 PUBLIC_LINE = re.compile(r"^\s*(?:@[A-Za-z_]+(?:\([^)]*\))?\s+)*(?:(?:final|static|class|nonisolated|mutating|override)\s+)*"
                          r"(?:public|open)\s")
@@ -1305,7 +1301,7 @@ def other_builds():
             for module in spec["isomer"]:
                 isomer.extend(load(directory, module, own_only=True))
             if not isomer:
-                continue
+                sys.exit("%s (%s): no declarations in the graphs of %s" % (spec["name"], build, ", ".join(spec["isomer"])))
             _, _, _, additions, _, retyped = compare(apple, isomer, apple_macos)
             by_path = {tuple(symbol["pathComponents"]): symbol for symbol in isomer}
             additions = [a for a in additions if not from_upstream(a, by_path)]
@@ -1429,10 +1425,10 @@ def write_superset(superset, builds, sdk_version, commit):
                  "builds with Isomer only, on Apple platforms too (where `import Isomer` is the Apple build of "
                  "the Isomer module). Public declarations as wasm builds them, by type (or the type they extend):")
     lines.append("")
-    for module in ISOMER_MODULES:
+    for module, declared_in in ISOMER_MODULES:
         # What a type inherits from a protocol's extensions (a view's
         # modifiers) is the protocol's, not the type's: left out.
-        symbols = [s for s in load(ISOMER_DIR, module, own_only=True)
+        symbols = [s for name in declared_in for s in load(ISOMER_DIR, name, own_only=True)
                    if not private(s) and "::SYNTHESIZED::" not in s["identifier"]["precise"]]
         if not symbols:
             continue
@@ -1503,6 +1499,9 @@ def main(argv):
         isomer = []
         for module in spec["isomer"]:
             isomer.extend(load(ISOMER_DIR, module, own_only=not spec.get("toolchain")))
+        if not isomer:
+            sys.exit("%s: no declarations in the graphs of %s: were they built (tools/parity:modules), and has "
+                     "the module that declares them another name now?" % (spec["name"], ", ".join(spec["isomer"])))
         # The stubs (tools/parity/stubs.py) are left out of symbol graphs,
         # unavailable as they are: counted from the file they are in.
         stub_file = os.path.join(ROOT, "shared", "swift_ui_core", "NotYet.swift")

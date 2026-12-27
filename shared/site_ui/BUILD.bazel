@@ -1,0 +1,8 @@
+# Compile in the site, with its own SwiftUI and no dependencies in apps.
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.swift"]) + ["//shared/swift_highlighter:srcs"],
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["Reference.swift"], visibility = ["//tools/site_docs:__pkg__"])

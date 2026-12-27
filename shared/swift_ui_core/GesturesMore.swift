@@ -24,6 +24,60 @@ extension TapGesture: Gesture, PrimitiveGesture {
     }
 }
 
+/// A tap (or `count` taps) that knows where it was: `onEnded`'s value has
+/// its `location` in `coordinateSpace`.
+public struct SpatialTapGesture {
+    public struct Value: Equatable {
+        public var location: CGPoint
+    }
+
+    public var count: Int
+    public var coordinateSpace: CoordinateSpace
+
+    @_disfavoredOverload
+    nonisolated public init(count: Int = 1, coordinateSpace: CoordinateSpace = .local) {
+        self.count = count
+        self.coordinateSpace = coordinateSpace
+    }
+
+    nonisolated public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) {
+        self.count = count
+        self.coordinateSpace = coordinateSpace.coordinateSpace
+    }
+}
+
+extension SpatialTapGesture: Gesture, PrimitiveGesture {
+    public typealias Body = Never
+    public var body: Never { fatalError("primitive gesture") }
+
+    func parts(onChanged: ((Value) -> Void)?, onEnded: ((Value) -> Void)?) -> GestureParts {
+        var parts = GestureParts()
+        parts.tap = (count, { onEnded?(Value(location: .zero)) })
+        parts.tapAt = (coordinateSpace.isWindow, { onEnded?(Value(location: $0)) })
+        return parts
+    }
+}
+
+extension View {
+    /// `action` with where the tap was, in `coordinateSpace`.
+    nonisolated public func onTapGesture(
+        count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local,
+        perform action: @escaping (CGPoint) -> Void
+    ) -> some View {
+        gesture(SpatialTapGesture(count: count, coordinateSpace: coordinateSpace.coordinateSpace)
+            .onEnded { action($0.location) })
+    }
+
+    @_disfavoredOverload
+    nonisolated public func onTapGesture(
+        count: Int = 1, coordinateSpace: CoordinateSpace = .local,
+        perform action: @escaping (CGPoint) -> Void
+    ) -> some View {
+        gesture(SpatialTapGesture(count: count, coordinateSpace: coordinateSpace)
+            .onEnded { action($0.location) })
+    }
+}
+
 /// A press held for `minimumDuration` within `maximumDistance`: its value
 /// is true while it is pressed (`onChanged`, `updating`), and `onEnded`
 /// runs once it has been held long enough.

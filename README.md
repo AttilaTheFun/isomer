@@ -930,7 +930,7 @@ unless you name an x86_64 execution platform yourself
 (`--extra_execution_platforms`, where it runs x86_64 programs through Rosetta).
 
 Nothing of isomer's needs an override in your MODULE.bazel since 0.40 (its
-rules_swift, 4.4.0.isomer.5, sorts above the version rules_applecross asks
+rules_swift, 4.4.0.isomer.6, sorts above the version rules_applecross asks
 for); you still register the toolchains, and only those of the platforms
 you build: an app for iOS, the Mac and Android declares the host toolchain
 and Isomer's Android SDK (below) and registers the Android Swift toolchains, with
@@ -1391,7 +1391,7 @@ easy to miss:
   old fork. Since 0.40 isomer's rules_swift needs no override (it sorts above
   rules_applecross's); delete yours, or move it to the version isomer's
   release names (4.3.0.isomer.1 at 0.56, 4.4.0.isomer.1 at 0.68, 4.4.0.isomer.2 at
-  0.71, 4.4.0.isomer.4 in 0.72, 4.4.0.isomer.5 since 0.73). The
+  0.71, 4.4.0.isomer.4 in 0.72, 4.4.0.isomer.5 at 0.73, 4.4.0.isomer.6 for the site documentation). The
   same goes for an override of one of rules_swift's own dependencies: an
   override below what the build asks for (bazel_features 1.54.0 for
   rules_swift 4.3.0; 1.55.0 since 0.68, for rules_cc 0.2.29) wins too, and fails in
@@ -1567,7 +1567,28 @@ Storybook's, at 0.81:
 | optimized | 14.5 MB | 5.2 MB |
 | optimized, with `-Osize` too | 13.8 MB | 5.0 MB |
 
-Opening every story takes as long either way. `-Osize`
+A page with `prerender = True` doesn't wait for all of that. Its module comes
+in parts (tools/wasm/split, with Binaryen's `wasm-split`): `app.wasm` has what
+the app's first screen runs, found by running it while the site is built, and
+the page downloads the rest behind that screen:
+
+| Storybook, gzip | downloaded before the app takes over | in all |
+|---|---|---|
+| whole | 5.3 MB | 5.3 MB |
+| in parts | 1.9 MB | 5.7 MB |
+
+Over 10 Mbit/s the app takes over from the prebuilt screen after 3.8 seconds
+where it took 6.4 (Chromium). What a reader does before the rest is here works
+too: the page fetches the part it needs there and then, and waits for it. A
+MetalView draws once the first of the other parts has arrived. Where that part
+can't be had (the network is gone, or the site has been published anew), the
+app has been cut off in the middle of something: the page stops asking it for
+anything, and is loaded again once the part can be had. The parts are
+`app.1.wasm`, `app.2.wasm` and so on beside `app.wasm`, and belong to one
+build: publish the whole site together. Two builds of one source may be split
+differently; the addresses' stamp (`?v=`) says which split they are of.
+
+Opening every story takes as long with the optimized module as without. `-Osize`
 (`--@rules_swift//swift:copt=-Osize`) is not part of it: it saves little more,
 and what an app computes itself may run slower.
 

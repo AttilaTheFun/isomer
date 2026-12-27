@@ -2914,10 +2914,21 @@ struct TapDecorations: ViewModifier, NodeDecorating {
         }
         if !isButton, let tap = node.tap {
             IsomerTreeBenchHook.lastTapID = tap
-            view = AnyView(view.contentShape(Rectangle()).onTapGesture(count: Int(paramValue("tapCount") ?? "") ?? 1) {
-                IsomerTreeBenchHook.onTapReceived?()
-                send(tap, "")
-            })
+            let count = Int(paramValue("tapCount") ?? "") ?? 1
+            if let space = paramValue("tapAt"), #available(iOS 16.0, macOS 13.0, *) {
+                // A tap that is told where it was.
+                view = AnyView(view.contentShape(Rectangle()).gesture(
+                    SpatialTapGesture(count: count, coordinateSpace: space == "global" ? CoordinateSpace.global : .local)
+                        .onEnded { value in
+                            IsomerTreeBenchHook.onTapReceived?()
+                            send(tap, "\(value.location.x),\(value.location.y)")
+                        }))
+            } else {
+                view = AnyView(view.contentShape(Rectangle()).onTapGesture(count: count) {
+                    IsomerTreeBenchHook.onTapReceived?()
+                    send(tap, "")
+                })
+            }
         }
         // Row actions: `.swipeActions` (a list row's) and `.contextMenu`, the
         // system's own; the item's index goes back on the node's id.
@@ -2943,8 +2954,14 @@ struct TapDecorations: ViewModifier, NodeDecorating {
 /// area, popover, scheme and layout priority.
 struct OuterDecorations: ViewModifier, NodeDecorating {
     // Global translation stays independent of a node moving under the finger.
-    static func guestDrag(space: String?) -> DragGesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: space == "global" ? .global : .local)
+    static func guestDrag(space: String?, minimum: String? = nil) -> DragGesture {
+        DragGesture(minimumDistance: minimum == "0" ? 0 : 6, coordinateSpace: space == "global" ? .global : .local)
+    }
+
+    /// A drag's travel, then where it began if the guest asks ("dragAt").
+    static func moved(_ value: DragGesture.Value, from: Bool) -> String {
+        "\(value.translation.width),\(value.translation.height)"
+            + (from ? ",\(value.startLocation.x),\(value.startLocation.y)" : "")
     }
 
     let node: IsoFlat_Node
@@ -2965,14 +2982,11 @@ struct OuterDecorations: ViewModifier, NodeDecorating {
         // A guest DragGesture: report the running translation and the release
         // on the node's drag id; the guest's onChanged/onEnded run from them.
         if let drag = node.drag {
+            let from = paramValue("dragAt") != nil
             view = AnyView(view.contentShape(Rectangle()).gesture(
-                Self.guestDrag(space: paramValue("dragSpace"))
-                    .onChanged { value in
-                        send(drag, "changed:\(value.translation.width),\(value.translation.height)")
-                    }
-                    .onEnded { value in
-                        send(drag, "ended:\(value.translation.width),\(value.translation.height)")
-                    }))
+                Self.guestDrag(space: paramValue("dragSpace"), minimum: paramValue("dragMin"))
+                    .onChanged { value in send(drag, "changed:" + Self.moved(value, from: from)) }
+                    .onEnded { value in send(drag, "ended:" + Self.moved(value, from: from)) }))
         }
         // A pinch (`MagnifyGesture`), alongside any drag.
         if let magnify = paramValue("magnify") {

@@ -401,6 +401,13 @@ package final class FlatTreeDecoder {
         if let tap = n.tap {
             let route = self.send
             out.tapAction = { route(tap, "") }
+            if let count = n.params.first(where: { $0.key == "tapCount" })?.value {
+                out.tapCount = Int(count) ?? 1
+            }
+            if let space = n.params.first(where: { $0.key == "tapAt" })?.value {
+                out.tapAt = { route(tap, "\($0.x),\($0.y)") }
+                out.tapsInWindow = space == "global"
+            }
             out.pressFeedback = PressFeedback(rawValue: Int(n.feedback ?? 0)) ?? .none
         }
 
@@ -470,9 +477,18 @@ package final class FlatTreeDecoder {
         // onChanged/onEnded by the node's drag id, as Apple's tree view sends it.
         if let drag = n.drag {
             let route = self.send
-            var gesture = DragGesture(minimumDistance: 6)
-            gesture.onChangedAction = { value in route(drag, "changed:\(value.translation.width),\(value.translation.height)") }
-            gesture.onEndedAction = { value in route(drag, "ended:\(value.translation.width),\(value.translation.height)") }
+            var params: [String: String] = [:]
+            for pair in n.params where pair.key.hasPrefix("drag") { params[pair.key] = pair.value }
+            var gesture = DragGesture(
+                minimumDistance: params["dragMin"] == "0" ? 0 : 6,
+                coordinateSpace: params["dragSpace"] == "global" ? CoordinateSpace.global : .local)
+            let from = params["dragAt"] != nil
+            let moved = { (value: DragGesture.Value) in
+                "\(value.translation.width),\(value.translation.height)"
+                    + (from ? ",\(value.startLocation.x),\(value.startLocation.y)" : "")
+            }
+            gesture.onChangedAction = { value in route(drag, "changed:" + moved(value)) }
+            gesture.onEndedAction = { value in route(drag, "ended:" + moved(value)) }
             gesture.onCancelledAction = { route(drag, "cancelled") }
             out.dragGesture = gesture
         }

@@ -7,7 +7,9 @@
 //     hot-reload shadow, or a production dynamic-delivery update. The React
 //     component (`<Isomer>`) re-instantiates the surface on each.
 //
-// A bundle is `{ wasm: ArrayBuffer | Uint8Array, label: string, assets?: {} }`.
+// A bundle is `{ wasm: ArrayBuffer | Uint8Array, label: string, url?: string,
+// assets?: {} }`; `url` is where `wasm` came from, which a module in parts
+// (split_module.js) finds its other parts beside.
 // `assets` holds small co-versioned files (localized strings, tiny images);
 // large assets go through services or the main app bundle.
 
@@ -17,7 +19,7 @@ export function packagedBundleProvider(wasmURL, { label } = {}) {
     async initialBundle() {
       const response = await fetch(wasmURL);
       if (!response.ok) throw new Error(`bundle fetch ${response.status}: ${wasmURL}`);
-      return { wasm: await response.arrayBuffer(), label: label || wasmURL };
+      return { wasm: await response.arrayBuffer(), label: label || wasmURL, url: wasmURL };
     },
     bundleUpdates() {
       return emptyStream();

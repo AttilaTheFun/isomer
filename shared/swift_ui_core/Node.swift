@@ -204,6 +204,12 @@ package final class RenderNode {
     var blocksBackgroundTaps = false
     /// Taps `tapAction` waits for (`onTapGesture(count: 2)` is a double tap).
     var tapCount = 1
+    /// `tapAction` told where the tap was (`SpatialTapGesture`,
+    /// `onTapGesture(count:coordinateSpace:perform:)`): in the view, or in
+    /// the window with `tapsInWindow`. A tap with no place (a keyboard's)
+    /// runs `tapAction`.
+    var tapAt: ((CGPoint) -> Void)?
+    var tapsInWindow = false
     /// `.contentShape` other than a rectangle, where a tap's press shows and
     /// lands: "rr:<radius>", "capsule" or "circle" (param "contentShape" on
     /// the node with the tap). A rectangle is the bounds, as with none.

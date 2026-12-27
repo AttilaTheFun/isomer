@@ -2,8 +2,8 @@
 // clang link flags (`-Wl,--export-if-defined=<name>`, one a line), for a
 // runtime module that exports just what its features use
 // (tools/wasm/side_modules.bzl's `wasm_runtime_module(exports_for = …)`).
-// A runtime with every public symbol exported has more than the 100,000
-// exports the WebAssembly JS API lets a browser or web view load.
+// A runtime with every public symbol exported keeps the code of each, a third
+// more than its features use.
 //
 //   side_module_imports <out.rsp> <side module.wasm>...
 //

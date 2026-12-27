@@ -155,24 +155,43 @@ perl -pi -e 's/((?:from|import)\s*\(?\s*["\x27])(\.{1,2}\/[^"\x27?]+?\.js)(["\x2
 perl -pi -e 's/(<script[^>]*\ssrc=")(\.\/[^"?]+?\.js)(")/$1$2?v='"$V"'$3/g' *.html""")
 
     # The page names its wasm and its modules in its head, at their stamped
-    # addresses, so the browser asks for them all at once.
-    commands.append('cd "$OLDPWD" && {tool} {out}'.format(tool = ctx.executable._site_preload.path, out = out.path))
+    # addresses, so the browser asks for them all at once; and the site's
+    # other pages are written from it.
+    commands.append('cd "$OLDPWD" && {tool} {out}{pages}'.format(
+        tool = ctx.executable._site_preload.path,
+        out = out.path,
+        pages = " " + ctx.file.pages.path if ctx.file.pages else "",
+    ))
 
-    # The app's first screen in the page, as HTML.
+    # The app's first screen in each page, as HTML.
     prerenderer = []
     if ctx.file.prerender_node:
         prerenderer = [ctx.file.prerender_node] + ctx.files._prerender
         script = [f for f in ctx.files._prerender if f.basename == "prerender.mjs"][0]
-        commands.append("{node} {script} {out} index.html".format(
+        commands.append("{node} {script} {out} {pages}".format(
             node = ctx.file.prerender_node.path,
             script = script.path,
             out = out.path,
+            pages = "--pages " + ctx.file.pages.path if ctx.file.pages else "index.html",
         ))
         commands.append("{{ grep -q data-iso-prebuilt {out}/index.html || {{ echo 'static_site: no first screen was written into index.html' >&2; exit 1; }}; }}".format(out = out.path))
 
+    # app.wasm in parts, the first with what those screens run.
+    splitter = [f for f in ctx.files.wasm_split if f.basename == "wasm-split"]
+    if prerenderer and splitter:
+        prerenderer = prerenderer + ctx.files.wasm_split + [ctx.executable._split]
+        commands.append("{split} --wasm-split {wasm_split} --node {node} --prerender {script} {out} {pages}".format(
+            split = ctx.executable._split.path,
+            wasm_split = splitter[0].path,
+            node = ctx.file.prerender_node.path,
+            script = script.path,
+            out = out.path,
+            pages = "--pages " + ctx.file.pages.path if ctx.file.pages else "index.html",
+        ))
+
     ctx.actions.run_shell(
         tools = [ctx.executable._site_preload] + prerenderer,
-        inputs = [ctx.file.index, wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices],
+        inputs = [ctx.file.index, wasm] + ctx.files.extra_pages + ctx.files.runtime_js + ctx.files.root_js + ctx.files.assets + ctx.files.fonts + ctx.files.notices + [ctx.file._isomer_notices] + ctx.files.pages,
         outputs = [out],
         command = " && ".join(commands),
         mnemonic = "AssembleStaticSite",
@@ -202,11 +221,22 @@ static_site = rule(
             allow_single_file = True,
             default = Label("//shared/notices:IsomerThirdPartyNotices.txt"),
         ),
-        # Node, to write the app's first screen into index.html with
+        # The site's pages, index.html among them: site_pages' JSON
+        # (tools/site_docs/defs.bzl).
+        "pages": attr.label(allow_single_file = [".json"]),
+        # Node, to write the app's first screen into its pages with
         # (tools/wasm/prerender); none leaves the page as it is.
         "prerender_node": attr.label(allow_single_file = True, cfg = "exec"),
         "_prerender": attr.label(
             default = Label("//tools/wasm/prerender"),
+            cfg = "exec",
+        ),
+        # Binaryen's wasm-split, for a prerendered site's app.wasm to come in
+        # parts (tools/wasm/split); none leaves it whole.
+        "wasm_split": attr.label(cfg = "exec"),
+        "_split": attr.label(
+            default = Label("//tools/wasm/split"),
+            executable = True,
             cfg = "exec",
         ),
         "_site_preload": attr.label(
@@ -411,6 +441,8 @@ _ISO_RUNTIME_JS = [
     Label("//wasm/libraries/swift_ui:runtime/haptics.js"),
     # `.onShake`'s accelerometer (boot.js imports it).
     Label("//wasm/libraries/swift_ui:runtime/shake.js"),
+    # An app's wasm in parts (boot.js and session_host.js import it).
+    Label("//wasm/libraries/swift_ui:runtime/split_module.js"),
     # `Font.custom`'s bundled fonts, loaded before the first frame (boot.js
     # imports it).
     Label("//wasm/libraries/swift_ui:runtime/fonts.js"),
@@ -484,6 +516,7 @@ def isomer_web_app(
         extra_pages = [],
         query = "renderer=dom",
         icu_locales = None,
+        pages = None,
         prerender = False,
         site_visibility = None,
         check_site_imports = True,
@@ -505,10 +538,16 @@ def isomer_web_app(
     the DOM renderer: a visitor, or a search engine that runs no wasm, reads
     it before the app has loaded, and the app's first frame takes its place.
     The app is started for it, in a phone's window and a desktop's, light and
-    dark, with no network and nothing stored.
+    dark, with nothing stored and no network but the site's own files.
+    `pages` (a `site_pages` target, tools/site_docs/defs.bzl) gives the site a
+    page at each of its addresses, `index` with that page's title and
+    description: the app shows what the address asks for (`.onOpenURL`), and
+    each page is prerendered as the app draws it there.
 
     Built with `-c opt`, the app's module goes through Binaryen's wasm-opt,
-    which takes a third off it (README, "Web release size").
+    which takes a third off it (README, "Web release size"), and with
+    `prerender` too it comes in parts: app.wasm with what the first screen
+    runs, and the rest, which the page downloads behind it (tools/wasm/split).
 
     Declares:
       <name>       `bazel run` dev server opening `index` with `query`
@@ -565,6 +604,7 @@ def isomer_web_app(
         fonts = fonts,
         index = index,
         notices = notices,
+        pages = pages,
         prerender_node = Label("//tools/wasm/prerender:node") if prerender else None,
         # The generic iso_hot host sits at the site root beside the ffi
         # runtime it imports (it runs feature bundles compiled outside bazel —
@@ -577,6 +617,10 @@ def isomer_web_app(
             Label("//tools/wasm:opt"): Label("//tools/wasm_mixed:wasm_opt"),
             "//conditions:default": None,
         }),
+        wasm_split = select({
+            Label("//tools/wasm:opt"): Label("//tools/wasm_mixed:wasm_split"),
+            "//conditions:default": None,
+        }) if prerender else None,
     )
 
     # Every module the site's pages import is in it (a missing one leaves

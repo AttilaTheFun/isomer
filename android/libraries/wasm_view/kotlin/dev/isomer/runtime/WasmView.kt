@@ -150,6 +150,7 @@ fun WasmView(
             override fun log(message: String) {
                 android.util.Log.i("Isomer", "[wasm] $message")
             }
+            override fun hostValue(key: String): String = HostServices.guestValue(key)
             override fun dispatchDependency(index: Int, args: ByteArray): ByteArray =
                 injected.getOrNull(index)?.dispatch?.invoke(holder.runtime ?: holder.launching, args) ?: ByteArray(0)
         }
@@ -159,6 +160,13 @@ fun WasmView(
     // (the initial value rides the launch below).
     androidx.compose.runtime.LaunchedEffect(darkTheme) {
         holder.runtime?.setColorScheme(darkTheme)
+    }
+
+    // The app's scene phase, which the guest follows (and reads the
+    // system's settings again by, as it comes to the front).
+    val scenePhase = appScenePhase()
+    androidx.compose.runtime.LaunchedEffect(scenePhase) {
+        holder.runtime?.setScenePhase(scenePhase)
     }
 
     // The parsed modules (WasmKitModules) are kept while a WasmView lives,
@@ -215,6 +223,7 @@ fun WasmView(
     // tearing down — which a relaunch on every size change did, once
     // start-up could run off the main thread.
     val currentDark by androidx.compose.runtime.rememberUpdatedState(darkTheme)
+    val currentPhase by androidx.compose.runtime.rememberUpdatedState(scenePhase)
     LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { size }.first { it.first != 0 && it.second != 0 }
 
@@ -295,6 +304,7 @@ fun WasmView(
             }
             holder.runtime = created
             if (created == null) return
+            created.setScenePhase(currentPhase)
             // What happened while it started elsewhere: the view resized, and
             // the guest asked for frames this thread had no reactor to give.
             val now = size

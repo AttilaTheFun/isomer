@@ -60,23 +60,17 @@ extension Button where Label == Text {
     }
 }
 
-// `SwiftUI.Label`, as Apple's interface spells it: inside `Button` the name
-// is its generic parameter. (The cores built under another module name on
-// Apple platforms alias `SwiftUI` to themselves.)
-/// `Label` the view, where an extension's generic parameter `Label` hides it.
-/// Not `IsomerSwiftUICore.Label`: these sources also compile into modules of
-/// other names (the GPU tree view's core).
-public typealias _LabelType<Title: View, Icon: View> = Label<Title, Icon>
-
-extension Button where Label == _LabelType<Text, Image> {
+// With the label's type in brackets: in a `where` clause, `Label` would be
+// `Button`'s own parameter.
+extension Button<Label<Text, Image>> {
     public init<S: StringProtocol>(_ title: S, systemImage: String, action: @escaping @MainActor () -> Void) {
         let title = String(title)
-        self.init(action: action) { _LabelType(title, systemImage: systemImage) }
+        self.init(action: action) { Label(title, systemImage: systemImage) }
     }
 
     public init<S: StringProtocol>(_ title: S, systemImage: String, role: ButtonRole?, action: @escaping @MainActor () -> Void) {
         let title = String(title)
-        self.init(role: role, action: action) { _LabelType(title, systemImage: systemImage) }
+        self.init(role: role, action: action) { Label(title, systemImage: systemImage) }
     }
 }
 
@@ -126,6 +120,7 @@ extension Button: _PrimitiveView {
             if !style.customTriggers {
                 node.tapAction = enabled ? action : {}
                 node.buttonDisabled = !enabled
+                node.hostHints.append(("pressable", "1")) // a button, though its style shows the press
                 node.buttonRole = role
                 node.linkDestination = linkDestination
             }

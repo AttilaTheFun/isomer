@@ -35,6 +35,26 @@ struct Note: Transferable, Equatable {
     }
 }
 
+/// A representation of the app's own, made of another.
+struct ShoutedText: TransferRepresentation {
+    typealias Item = Shout
+
+    var body: some TransferRepresentation {
+        ProxyRepresentation(importing: { (text: String) in Shout(text: text.uppercased()) })
+    }
+}
+
+/// An image by its name, else text, in capitals.
+struct Shout: Transferable, Equatable {
+    var text: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in Shout(text: received.file.lastPathComponent) }
+        FileRepresentation(importedContentType: .movie) { _ in Shout(text: "a movie") }
+        ShoutedText()
+    }
+}
+
 @Suite struct TransferableTests {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("transferable-\(UUID().uuidString)")
 
@@ -46,24 +66,30 @@ struct Note: Transferable, Equatable {
     }
 
     @Test func aProxyFromTheURLComesFirst() async throws {
-        let item = try await _transferredItem(DroppedFile.self, from: try file("shot.png"))
+        let item = try await transferredItem(DroppedFile.self, from: try file("shot.png"))
         #expect(item == DroppedFile(name: "shot.png", via: "proxy"))
     }
 
     @Test func aFileRepresentationTakesItsContentType() async throws {
-        #expect(try await _transferredItem(ImageFile.self, from: try file("shot.png")) == ImageFile(name: "shot.png"))
-        #expect(try await _transferredItem(ImageFile.self, from: try file("notes.txt")) == nil)
+        #expect(try await transferredItem(ImageFile.self, from: try file("shot.png")) == ImageFile(name: "shot.png"))
+        #expect(try await transferredItem(ImageFile.self, from: try file("notes.txt")) == nil)
     }
 
     @Test func aDataRepresentationReadsTheBytes() async throws {
-        #expect(try await _transferredItem(Note.self, from: try file("notes.txt", "hello")) == Note(text: "hello"))
+        #expect(try await transferredItem(Note.self, from: try file("notes.txt", "hello")) == Note(text: "hello"))
+    }
+
+    @Test func theFirstThatTakesTheFileMakesIt() async throws {
+        #expect(try await transferredItem(Shout.self, from: try file("shot.png")) == Shout(text: "shot.png"))
+        #expect(try await transferredItem(Shout.self, from: try file("clip.mp4")) == Shout(text: "a movie"))
+        #expect(try await transferredItem(Shout.self, from: try file("notes.txt", "hello")) == Shout(text: "HELLO"))
     }
 
     @Test func urlDataAndStringAreMadeDirectly() async throws {
         let url = try file("a.txt", "abc")
-        #expect(try await _transferredItem(URL.self, from: url) == url)
-        #expect(try await _transferredItem(Data.self, from: url) == Data("abc".utf8))
-        #expect(try await _transferredItem(String.self, from: url) == "abc")
+        #expect(try await transferredItem(URL.self, from: url) == url)
+        #expect(try await transferredItem(Data.self, from: url) == Data("abc".utf8))
+        #expect(try await transferredItem(String.self, from: url) == "abc")
     }
 
     @Test func typesConform() {

@@ -2,9 +2,11 @@
 // reads it (and a search engine, which may run no wasm at all) before the app
 // has loaded (static_site's `prerender`, tools/wasm/defs.bzl).
 //
-//   node prerender.mjs <site directory> <page>
+//   node prerender.mjs <site directory> <page>...
+//   node prerender.mjs <site directory> --pages <site_pages' JSON>
+//   node prerender.mjs --profile <module> <notes> <site directory> <page>...   (or --pages)
 //
-// The page is a path in the site, in a directory of its own or not
+// A page is a path in the site, in a directory of its own or not
 // (quick-start/index.html): the app is told that address (`.onOpenURL`), and
 // is the one the page itself boots, by the addresses its script names
 // (runtime/boot.js, the .wasm) from its <base>, if it has one. Links the app
@@ -18,8 +20,9 @@
 // MetalView is a blank canvas until then.
 import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
 const WINDOWS = [
@@ -89,7 +92,23 @@ export function markup(node) {
   return `<${tag}>${typeof children === "string" ? children : children.map(markup).join("")}</${name}>`;
 }
 
-function firstScreen(options) {
+// The screens drawn at once, each in a worker of its own.
+const WORKERS = Math.min(8, Math.max(2, availableParallelism()));
+let working = 0;
+const waiting = [];
+
+async function firstScreen(options) {
+  if (working === WORKERS) await new Promise((next) => waiting.push(next));
+  else working += 1;
+  try {
+    return await drawn(options);
+  } finally {
+    if (waiting.length) waiting.shift()();
+    else working -= 1;
+  }
+}
+
+function drawn(options) {
   return new Promise((done, failed) => {
     const worker = new Worker(new URL("./first_screen.mjs", import.meta.url), { workerData: options });
     worker.on("message", (screen) => { done(screen); worker.terminate(); });
@@ -105,14 +124,36 @@ const BUNDLE = {
   bundleVersion: "ISOMER_BUNDLE_SHORT_VERSION", bundleBuild: "ISOMER_BUNDLE_VERSION",
 };
 
+/** A page's address, and what the addresses in it are relative to. */
+function pageBase(text, page) {
+  const address = page.replace(/(^|\/)index\.html$/, "$1");
+  const base = new URL(text.match(/<base\b[^>]*\shref="([^"]*)"/i)?.[1] ?? "", new URL(address, SITE));
+  if (!base.href.startsWith(SITE)) throw new Error(`${page}'s <base> is another site's: ${base}`);
+  return { address, base };
+}
+
+/** The page's own script that boots its app, as a module to run here: what it
+ *  imports of the site by file, and in place of boot.js one that says what
+ *  the page boots with (first_screen.mjs). */
+export function bootScript(text, page, site) {
+  const { base } = pageBase(text, page);
+  const script = [...text.matchAll(/<script\b[^>]*\btype="module"[^>]*>([\s\S]*?)<\/script>/gi)]
+    .map(([, source]) => source).find((source) => source.includes("runtime/boot.js"));
+  return script?.replace(/((?:\bfrom|\bimport)\s*\(?\s*)(["'])(\.{0,2}\/[^"']+)\2/g, (_, before, quote, reference) => {
+    const { pathname, search } = new URL(reference, base);
+    const file = decodeURIComponent(pathname.slice(1));
+    return before + JSON.stringify(file.endsWith("runtime/boot.js")
+      ? "data:text/javascript,export const boot = globalThis.isoPageBoots, mountIsomer = (container, options) => boot(options);"
+      : pathToFileURL(join(site, file)).href + search);
+  });
+}
+
 /** Where a page's app is, by the page's own text: its address, its modules'
  *  directory and its wasm as paths in the site, the stamp its imports carry
  *  (defs.bzl), the bundle's name and version where the page writes them as
  *  plain strings, and the site's root as a link in the page says it. */
 export function pageApp(text, page) {
-  const address = page.replace(/(^|\/)index\.html$/, "$1");
-  const base = new URL(text.match(/<base\b[^>]*\shref="([^"]*)"/i)?.[1] ?? "", new URL(address, SITE));
-  if (!base.href.startsWith(SITE)) throw new Error(`${page}'s <base> is another site's: ${base}`);
+  const { address, base } = pageBase(text, page);
   const path = (reference) => decodeURIComponent(new URL(reference, base).pathname.slice(1));
   const [, modules, stamp = ""] = text.match(/["']([^"']*)runtime\/boot\.js(\?v=\d+)?["']/) ?? ["", "./"];
   const wasm = text.match(/["']([^"'?]+\.wasm)(\?v=\d+)?["']/)?.[1] ?? `${modules}app.wasm`;
@@ -125,14 +166,34 @@ export function pageApp(text, page) {
            root: "../".repeat(base.pathname.split("/").length - 2) || "./" };
 }
 
-async function main(site, page) {
+// Compiled once, for every page that starts it.
+const modules = new Map();
+function compiled(path) {
+  if (!modules.has(path)) modules.set(path, readFile(path).then((bytes) => WebAssembly.compile(bytes)));
+  return modules.get(path);
+}
+
+/** Has a page's first screens drawn by a module that notes what it runs
+ *  (Binaryen's wasm-split --instrument), each screen's notes in files. */
+async function profile(noting, notes, site, page) {
+  const text = await readFile(join(site, page), "utf8");
+  const { root, ...app } = pageApp(text, page);
+  const module = await compiled(noting);
+  const script = `${notes}.page.mjs`;
+  await writeFile(script, bootScript(text, page, site) ?? "");
+  await Promise.all(WINDOWS.flatMap((window) => [false, true].map((dark) =>
+    firstScreen({ site, module, ...app, script, dark, ...window, profile: `${notes}.${window.name}.${dark ? "dark" : "light"}` }))));
+}
+
+async function prerender(site, page) {
   const path = join(site, page);
   const text = await readFile(path, "utf8");
-  const { root, ...app } = pageApp(text, page);
+  const { root, wasm, ...app } = pageApp(text, page);
+  const module = await compiled(join(site, wasm));
   const opening = text.match(/<body\b[^>]*>/i);
   if (!opening || !/<\/head>/i.test(text)) throw new Error(`${page} has no <head> and <body> to write a first screen into`);
   const screens = await Promise.all(WINDOWS.map(async (window) => {
-    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, ...app, dark, ...window })));
+    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, module, wasm, ...app, dark, ...window })));
     const merged = bothLists(light.screen, dark.screen);
     const shown = merged ? [["", merged]] : [["light", light.screen], ["dark", dark.screen]];
     return { window, style: light.style, html: shown.map(([scheme, nodes]) =>
@@ -161,7 +222,20 @@ style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
 // By its real path: a build runs it through a link, and node names a module by
 // the file itself.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [site, page] = process.argv.slice(2);
-  if (!site || !page) { console.error("usage: prerender.mjs <site directory> <page>"); process.exit(2); }
-  main(resolve(site), page).then(() => process.exit(0), (error) => { console.error(`prerender: ${error.stack ?? error}`); process.exit(1); });
+  const profiling = process.argv[2] === "--profile";
+  const [noting, notes] = profiling ? process.argv.slice(3) : [];
+  const [site, ...rest] = process.argv.slice(profiling ? 5 : 2);
+  if (!site || !rest.length || (rest[0] === "--pages" && rest.length !== 2)) {
+    console.error("usage: prerender.mjs [--profile <module> <notes>] <site directory> (<page>... | --pages <JSON>)");
+    process.exit(2);
+  }
+  const main = async () => {
+    const pages = rest[0] === "--pages"
+      ? JSON.parse(await readFile(rest[1], "utf8")).map(({ path }) => `${path}index.html`) : rest;
+    await Promise.all(pages.map((page, index) => (profiling ? profile(resolve(noting), `${resolve(notes)}.${index}`, resolve(site), page)
+      : prerender(resolve(site), page)).catch((error) => {
+      throw new Error(`${page}: ${error.stack ?? error}`);
+    })));
+  };
+  main().then(() => process.exit(0), (error) => { console.error(`prerender: ${error.message}`); process.exit(1); });
 }

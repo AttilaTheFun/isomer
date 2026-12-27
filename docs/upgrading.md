@@ -705,3 +705,25 @@ own changes, and this page gathers them.
   fixed frames around switches, checkboxes, segmented pickers and bordered
   buttons. The default style follows Jetpack Compose on Android and SwiftUI
   on other platforms.
+
+## From 0.81 to 0.82
+
+- **A `ShareLink` with the system's label is a
+  `ShareLink<DefaultShareLinkLabel>`**, as in SwiftUI, for code that spells the
+  type out.
+- **A wasm feature exports what its host calls because it links
+  `hot_bridge`**, so its build needs no `--export=iso_hot_…` options. One that
+  has some keeps working, and now hears of its app's scene phase and size
+  classes too, if its list lacked them.
+- **A `DragGesture`'s `startLocation` and `location` are real positions**, in
+  the view, or in the window with `coordinateSpace: .global`. `startLocation`
+  was zero off Apple's platforms, and `location` the same as `translation`: an
+  app that read `location` as the distance moved reads `translation`.
+- **A `DragGesture(minimumDistance: 0)` begins with the press** and ends with
+  it, though nothing moved. It said nothing until the finger moved.
+- **A web app with `prerender = True`, built with `-c opt`, has its wasm in
+  parts:** `app.1.wasm`, `app.2.wasm` and so on beside `app.wasm` (README, "Web
+  release size"). Copying or publishing the whole site directory needs no
+  change. Something that takes `app.wasm` alone out of the site, or gives
+  `boot()` a `bundle` of its bytes, needs the others too: load it by its
+  address, or give the bundle its `url`.

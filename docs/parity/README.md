@@ -9,12 +9,14 @@ missing/<Module>.md lists each module's missing declarations one by one, with Ap
 | Module | Counted | Implemented | Excluded | Not yet | Unclassified | Missing, listed |
 |---|---|---|---|---|---|---|
 | [CoreGraphics](CoreGraphics.md) | 1357 | 425 (31%) | 627 | 303 | 2 | [missing/CoreGraphics.md](missing/CoreGraphics.md) |
-| [Foundation](Foundation.md) | 12079 | 5056 (42%) | 3555 | 3468 | 0 | [missing/Foundation.md](missing/Foundation.md) |
-| [SwiftUI](SwiftUI.md) | 7924 | 2283 (29%) | 511 | 5130 | 0 | [missing/SwiftUI.md](missing/SwiftUI.md) |
-| [Metal](Metal.md) | 3580 | 860 (24%) | 1156 | 1563 | 1 | [missing/Metal.md](missing/Metal.md) |
-| [CoreTransferable](CoreTransferable.md) | 83 | 1 (1%) | 2 | 80 | 0 | [missing/CoreTransferable.md](missing/CoreTransferable.md) |
+| [Foundation](Foundation.md) | 12079 | 5228 (43%) | 3553 | 3298 | 0 | [missing/Foundation.md](missing/Foundation.md) |
+| [SwiftUI](SwiftUI.md) | 7939 | 2381 (30%) | 511 | 5047 | 0 | [missing/SwiftUI.md](missing/SwiftUI.md) |
+| [Metal](Metal.md) | 3580 | 939 (26%) | 1152 | 1488 | 1 | [missing/Metal.md](missing/Metal.md) |
+| [CoreTransferable](CoreTransferable.md) | 83 | 22 (27%) | 2 | 59 | 0 | [missing/CoreTransferable.md](missing/CoreTransferable.md) |
 | [Combine](Combine.md) | 1249 | 1249 (100%) | 0 | 0 | 0 | none |
-| [UniformTypeIdentifiers](UniformTypeIdentifiers.md) | 229 | 32 (14%) | 8 | 189 | 0 | [missing/UniformTypeIdentifiers.md](missing/UniformTypeIdentifiers.md) |
+| [UniformTypeIdentifiers](UniformTypeIdentifiers.md) | 229 | 33 (14%) | 8 | 188 | 0 | [missing/UniformTypeIdentifiers.md](missing/UniformTypeIdentifiers.md) |
+| [MapKit](MapKit.md) | 935 | 10 (1%) | 0 | 0 | 925 | [missing/MapKit.md](missing/MapKit.md) |
+| [_MapKit_SwiftUI](_MapKit_SwiftUI.md) | 288 | 36 (12%) | 0 | 0 | 252 | [missing/_MapKit_SwiftUI.md](missing/_MapKit_SwiftUI.md) |
 | [PhotosUI](PhotosUI.md) | 246 | 26 (11%) | 126 | 94 | 0 | [missing/PhotosUI.md](missing/PhotosUI.md) |
 | [ImageIO](ImageIO.md) | 869 | 15 (2%) | 0 | 854 | 0 | [missing/ImageIO.md](missing/ImageIO.md) |
 | [Observation](Observation.md) | 60 | 55 (92%) | 0 | 5 | 0 | [missing/Observation.md](missing/Observation.md) |

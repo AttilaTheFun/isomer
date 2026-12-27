@@ -15,6 +15,7 @@ import { createDOMTreeRenderer, guestLink, onThisSite } from "./dom_renderer.js"
 import { createMapSurface } from "./map_surface.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
+import { joinParts, moduleParts, silence } from "./split_module.js";
 import { pageDark, setPageScheme } from "./render_style.js";
 
 // `rendererName` picks the renderer (docs/renderer_layers.md): "webGPU"
@@ -158,11 +159,40 @@ export async function boot({
     prebuilt = [];
     if (treeContainer) treeContainer.style.opacity = treeContainer.style.pointerEvents = "";
   }
+  // What the app asks of its own site as it starts, which the prebuilt screen
+  // shows already: uncovered before the answers, the page would go from full to
+  // loading and back. `ownRequests` have no answer yet.
+  let ownRequests = 0;
+  let sendRequest = pageFetch;
+  if (prebuilt.length) {
+    const send = pageFetch ?? ((url, init) => globalThis.fetch(url, init));
+    sendRequest = async (url, init) => {
+      if (!prebuilt.length || new URL(url, location.href).origin !== location.origin) return send(url, init);
+      ownRequests += 1;
+      const answered = () => { ownRequests -= 1; };
+      try {
+        const response = await send(url, init);
+        // Its body too: a second reading of it, beside the app's own.
+        response.clone().arrayBuffer().then(answered, answered);
+        return response;
+      } catch (error) {
+        answered();
+        throw error;
+      }
+    };
+  }
   /** The prebuilt screen goes once the app has no frame left to draw, or after
-   *  ten, for one that never stops. */
-  function settlePrebuilt(frames = 10) {
-    if (!renderFrame || !frames) dropPrebuilt();
-    else requestAnimationFrame(() => settlePrebuilt(frames - 1));
+   *  ten, for one that never stops; and has its own site's answers, or after
+   *  three seconds. Two frames in a row: a view's `.task` asks after the frame
+   *  that shows it, and an answer is drawn by the frame after it. */
+  let prebuiltUntil = 0;
+  function settlePrebuilt(frames = 10, still = 0) {
+    prebuiltUntil ||= performance.now() + 3000;
+    const asking = ownRequests > 0 && performance.now() < prebuiltUntil;
+    if (!asking && (still >= 2 || !frames)) dropPrebuilt();
+    else {
+      requestAnimationFrame(() => settlePrebuilt(asking ? 10 : frames - 1, asking || renderFrame ? 0 : still + 1));
+    }
   }
   // The retained render tree; each renderTree() buffer is a Patch against it.
   let retainedTree = null;
@@ -193,11 +223,13 @@ export async function boot({
   // GPU renderer or a DOM-path map draws into), made on first use and
   // connected to the app.
   let metalHostStarting = null;
+  let parts = null; // the app's module's, when it comes in parts
   async function ensureMetalHost() {
     if (gpuHost) return gpuHost;
     metalHostStarting ??= (async () => {
       const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
       const executor = await createIsomerMetalHost(canvas);
+      await parts?.next; // what draws with it (split_module.js)
       executor.connect(bridge);
       bridge.isoSetDisplayScale(window.devicePixelRatio || 1);
       gpuHost = executor;
@@ -367,6 +399,7 @@ export async function boot({
               invalidate: () => scheduleRender(),
             });
           }
+          await parts?.all; // a map's own code
           await ensureMetalHost();
           this.draw();
         } catch (err) {
@@ -830,12 +863,18 @@ export async function boot({
     ...files.wasi(getMemory, builtins, { environment }),
     ...(typeof wasi === "function" ? wasi(getMemory, builtins) : (wasi || {})),
   });
+  // A module in parts (split_module.js): what its first screen runs is here.
+  // The rest comes behind it, unless this isn't that screen (another
+  // renderer, an address that opens the app elsewhere) or the page was loaded
+  // again for want of a part.
+  parts = moduleParts(module, bundle ? bundle.url : wasmURL);
+  parts?.begin();
   // `URLSession` over the page's fetch and WebSocket (network.js), and
   // CoreLocation over its Geolocation (location.js): isoStart installs them
   // before the app's @main runs.
   bridge = await load(module, {
     dependencies: {
-      ...browserNetworkHosts(Dependencies, { fetch: pageFetch, WebSocket: PageWebSocket }),
+      ...browserNetworkHosts(Dependencies, { fetch: sendRequest, WebSocket: PageWebSocket }),
       ...browserLocationHost(Dependencies, () => bridge),
       ...dependencies,
     },
@@ -843,7 +882,10 @@ export async function boot({
     // The reactor's bytes or URL: a threaded one's shared memory is made to
     // its import's limits.
     threads: { source: bundle ? (bundle.wasm ?? bundle) : wasmURL, ...threads },
+    parts,
   });
+  parts?.broken.then(() => silence(bridge));
+  if (parts && !(!parts.isCautious && dom && prebuilt.length && document.documentElement.dataset.isoLive === undefined)) await joinParts(parts);
   if (gpuHost) {
     gpuHost.connect(bridge); // Isomer's Metal executor (WebGPU)
   }
@@ -890,6 +932,10 @@ export async function boot({
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.
   bridge.isoOpenURL(window.location.href);
   if (prebuilt.length) settlePrebuilt();
+  // Once the browser has painted that screen.
+  if (parts && !parts.isWhole) {
+    joinParts(parts, new Promise((shown) => requestAnimationFrame(() => setTimeout(shown, 0))));
+  }
   window.addEventListener("iso:openurl", (event) => {
     if (event.detail) bridge.isoOpenURL(String(event.detail));
   });
