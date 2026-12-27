@@ -69,20 +69,28 @@ public struct ShareLink<Label: View> {
     #endif
 }
 
-// The system's share label. `SwiftUI.Label`: inside `ShareLink` the name is
-// its generic parameter.
-extension ShareLink where Label == _LabelType<Text, Image> {
+/// The system's share label: the title, "Share" where none is given, and the
+/// share glyph.
+public struct DefaultShareLinkLabel: View {
+    var title = "Share"
+
+    public var body: some View {
+        Label(title, systemImage: "square.and.arrow.up")
+    }
+}
+
+extension ShareLink where Label == DefaultShareLinkLabel {
     /// The system's label: "Share" and its glyph.
     public init(item: String, subject: Text? = nil, message: Text? = nil) {
         self.init(item: item, subject: subject, message: message) {
-            _LabelType("Share", systemImage: "square.and.arrow.up")
+            DefaultShareLinkLabel()
         }
     }
 
     public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) {
         let title = String(title)
         self.init(item: item, subject: subject, message: message) {
-            _LabelType(title, systemImage: "square.and.arrow.up")
+            DefaultShareLinkLabel(title: title)
         }
     }
 }

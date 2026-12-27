@@ -40,6 +40,32 @@ final class WasmKeyEventTests: XCTestCase {
         XCTAssertTrue(Self.contains(Array(stream[drawn...]), "Returns: 1"), "the page didn't draw the key it took")
     }
 
+    /// The system's Reduce Motion, changed in its Settings while the app is
+    /// behind them, reaches the page as the app comes back.
+    func testAChangedSettingReachesThePageAsItsAppComesBack() throws {
+        let wasm = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path("tests/wasm_key_event/key_press.wasm"))))
+        var stream: [UInt8] = []
+        var motion = "0"
+        let feature = WasmFeatureRuntime(runtime: { _ in WasmKitRuntime() })
+        defer { feature.forceShutdown() }
+        feature.epochMillis = { 1.7e12 }
+        feature.hostValue = { $0 == "reduceMotion" ? motion : nil }
+        feature.onTree = { stream += $0 }
+        feature.resize(width: 390, height: 680)
+        feature.load(bundle: WasmBundle(label: "key_press", wasm: wasm))
+        let runtime = try XCTUnwrap(feature.engineRuntime, feature.status)
+        _ = try runtime.call("iso_hot_render", [])
+        XCTAssertTrue(Self.contains(stream, "Motion: full"))
+
+        feature.setScenePhase(1)
+        feature.setScenePhase(2)
+        motion = "1"
+        let drawn = stream.count
+        feature.setScenePhase(0)
+        _ = try runtime.call("iso_hot_render", [])
+        XCTAssertTrue(Self.contains(Array(stream[drawn...]), "Motion: reduced"), "the page kept the old setting")
+    }
+
     /// The page launched off the main thread (`loadOffMain`: instantiation,
     /// `_initialize` and the first build on a thread of their own) draws its
     /// first frame back on this one and takes keys as one loaded here does.

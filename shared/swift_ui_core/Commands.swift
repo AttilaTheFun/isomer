@@ -49,8 +49,59 @@ public struct CommandsBuilder {
         content
     }
 
-    @_disfavoredOverload
-    public static func buildBlock<each Content: Commands>(_ content: repeat each Content) -> some Commands {
+    // Apple's, one for each number of commands up to ten.
+
+    public static func buildBlock<C0: Commands, C1: Commands>(
+        _ c0: C0, _ c1: C1
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands, C7: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands, C7: Commands, C8: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8
+    ) -> some Commands {
+        TupleCommands()
+    }
+
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands, C7: Commands, C8: Commands, C9: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9
+    ) -> some Commands {
         TupleCommands()
     }
 

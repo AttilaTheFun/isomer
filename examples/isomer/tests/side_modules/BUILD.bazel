@@ -15,8 +15,8 @@ package(default_visibility = [
 # and its stories; the side module is the app and the stories alone, linked
 # by the toolchain's wasm-ld and corrected (tools/wasm/side_module_fixup).
 
-# Exporting what its side modules import (and what the host calls): every
-# public symbol would be more exports than V8 loads.
+# Exporting what its side modules import (and what the host calls): with
+# every public symbol it is a third larger.
 wasm_runtime_module(
     name = "storybook_runtime",
     exports_for = [

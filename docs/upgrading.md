@@ -708,6 +708,13 @@ own changes, and this page gathers them.
 
 ## From 0.81 to 0.82
 
+- **A `ShareLink` with the system's label is a
+  `ShareLink<DefaultShareLinkLabel>`**, as in SwiftUI, for code that spells the
+  type out.
+- **A wasm feature exports what its host calls because it links
+  `hot_bridge`**, so its build needs no `--export=iso_hot_…` options. One that
+  has some keeps working, and now hears of its app's scene phase and size
+  classes too, if its list lacked them.
 - **A `DragGesture`'s `startLocation` and `location` are real positions**, in
   the view, or in the window with `coordinateSpace: .global`. `startLocation`
   was zero off Apple's platforms, and `location` the same as `translation`: an
