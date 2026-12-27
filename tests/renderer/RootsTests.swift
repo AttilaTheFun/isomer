@@ -160,14 +160,15 @@ func checkTwoRoots(_ mock: MockRenderer) {
 struct TwoScenesApp: App {
     var body: some Scene {
         WindowGroup { Text("Main scene") }
-        WindowGroup("Detail", id: "detail") { Text("Detail scene") }
+        WindowGroup("**Detail**", id: "detail") { Text("Detail scene") }
     }
 }
 
 /// An app of one scene, as every app before SceneBuilder.
+/// (Its title is a literal: the marks are no part of it, LiteralTitles.swift.)
 struct OneSceneApp: App {
     var body: some Scene {
-        WindowGroup("One") { Text("Only scene") }
+        WindowGroup("**One**") { Text("Only scene") }
     }
 }
 

@@ -150,6 +150,7 @@ public struct Picker<SelectionValue: Hashable, Content: View> {
     let selection: Binding<SelectionValue>
     let content: Content
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(
         _ titleKey: S,
         selection: Binding<SelectionValue>,
@@ -407,6 +408,7 @@ extension DatePicker where Label == Text {
     /// The host shows its own date and time inputs (`<input type=date>`
     /// and `type=time` on the web, Material's pickers on Android), for the
     /// components asked for.
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
         self.titleKey = String(title)
         self.selection = selection

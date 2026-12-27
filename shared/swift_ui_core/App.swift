@@ -103,6 +103,7 @@ public struct WindowGroup<Content: View> {
         self.content = content
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping () -> Content) {
         let title = String(title)
         self.title = title
@@ -118,6 +119,7 @@ public struct WindowGroup<Content: View> {
         self.content = content
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder content: @escaping () -> Content) {
         self.title = String(title)
         self.id = id

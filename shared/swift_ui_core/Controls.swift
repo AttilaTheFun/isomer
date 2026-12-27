@@ -49,11 +49,13 @@ public struct Button<Label: View> {
 }
 
 extension Button where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, action: @escaping @MainActor () -> Void) {
         let title = String(title)
         self.init(action: action) { Text(title) }
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, role: ButtonRole?, action: @escaping @MainActor () -> Void) {
         let title = String(title)
         self.init(role: role, action: action) { Text(title) }
@@ -63,11 +65,13 @@ extension Button where Label == Text {
 // With the label's type in brackets: in a `where` clause, `Label` would be
 // `Button`'s own parameter.
 extension Button<Label<Text, Image>> {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, systemImage: String, action: @escaping @MainActor () -> Void) {
         let title = String(title)
         self.init(action: action) { Label(title, systemImage: systemImage) }
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, systemImage: String, role: ButtonRole?, action: @escaping @MainActor () -> Void) {
         let title = String(title)
         self.init(role: role, action: action) { Label(title, systemImage: systemImage) }
@@ -542,6 +546,7 @@ public struct Toggle<Label: View> {
 }
 
 extension Toggle where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, isOn: Binding<Bool>) {
         let title = String(title)
         self.init(isOn: isOn) { Text(title) }

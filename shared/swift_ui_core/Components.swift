@@ -34,6 +34,7 @@ extension ProgressView where Label == EmptyView {
 }
 
 extension ProgressView where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S) {
         let title = String(title)
         self.value = nil
@@ -41,6 +42,7 @@ extension ProgressView where Label == Text {
         self.hasLabel = true
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol, V: BinaryFloatingPoint>(_ title: S, value: V?, total: V = 1.0) {
         self.value = value.map { total == 0 ? 0 : Double($0 / total) }
         self.label = Text(String(title))
@@ -598,6 +600,7 @@ public struct Menu<Label: View, Content: View> {
 }
 
 extension Menu where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
         let title = String(title)
         self.label = Text(title)
@@ -803,6 +806,7 @@ extension View {
         _SearchableView(content: self, text: text, prompt: prompt.map { _extractText($0) } ?? "Search")
     }
 
+    @_disfavoredOverload
     nonisolated public func searchable<S: StringProtocol>(
         text: Binding<String>,
         placement: SearchFieldPlacement = .automatic,
