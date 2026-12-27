@@ -223,6 +223,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -675,17 +676,9 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
     }
     val radius = if (formRole == "card") 20.0 else n.radius.orElse(0.0)
     val shape = if (radius > 0) RoundedCornerShape(radius.dp) else RoundedCornerShape(0.dp)
-    // Compose draws the full shadow silhouette even for transparent content,
-    // which reads as a gray panel — only elevate nodes that paint a fill.
-    if (n.bg != null || n.gradient.isNotEmpty()) {
-        n.shadowRadius?.let { shadowRadius ->
-            m = m.shadow(
-                elevation = (shadowRadius / 2).dp,
-                shape = shape,
-                clip = false,
-            )
-        }
-    }
+    // The shadow of what is drawn: a transparent box casts none (its
+    // silhouette would read as a grey panel).
+    if (n.shadowRadius != null) castingShape(node)?.let { (cast, opacity) -> m = m.castShadow(n, cast, opacity) }
     // `.clipped()` has no corners to round. A shape's own radius is for its
     // outline, half of which is drawn past its edge: it cuts nothing.
     val outlined = n.kind == "shape" && colorOf(n, "stroke") != null
@@ -743,6 +736,94 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
     val y = n.params.str("posY").toFloatOrNull()
     if (x != null && y != null) m = m.centredAt(x, y)
     return m
+}
+
+/** What a node with a shadow casts it with: the filled box, shape or picture
+ *  that is all of it, and how opaque its fill is. `.shadow` is a box round
+ *  the view, and other modifiers' boxes may lie between. Null where nothing
+ *  in it is as large as it is (words, a symbol, several views in a row). */
+private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, Float>? {
+    var at = node
+    repeat(8) {
+        val n = at.attrs
+        val rounded = RoundedCornerShape(n.radius.orElse(0.0).dp)
+        val moved = at !== node && (n.hasTransform() || n.hasOpacity())
+        if (moved) return null
+        if (n.gradient.isNotEmpty() || n.bg != null || n.fill != null) {
+            val shape = when {
+                n.kind != "shape" && n.kind != "gradient" -> rounded
+                n.params.str("path").isNotEmpty() -> pathShape(n.params.str("path"), true)
+                n.shape == "circle" -> InscribedCircle
+                n.shape == "capsule" -> RoundedCornerShape(50)
+                else -> rounded
+            }
+            return shape to (if (n.gradient.isNotEmpty()) 1f else colorOf(n, if (n.fill != null) "fill" else "bg")?.alpha ?: 1f)
+        }
+        if (n.kind == "image") return (if (n.fit) FittedPicture(n) else rounded) to 1f
+        if (n.kind != "box" || n.padding != null) return null
+        val inside = at.children.singleOrNull { it.attrs.params.str("layer").isEmpty() } ?: return null
+        // A picture or a filled box in a rounded clip is as round as the clip.
+        if (n.radius.orElse(0.0) > 0 && at !== node) return if (castingShape(inside) != null) rounded to 1f else null
+        // In a frame of its own size, only what fills it is as large.
+        val framed = n.width != null || n.height != null || n.expandW || n.expandH
+        val c = inside.attrs
+        if (framed && !(c.kind == "shape" || c.kind == "gradient" || c.kind == "image") &&
+            !((n.width == null || c.width == n.width) && (n.height == null || c.height == n.height) &&
+                (!n.expandW || c.expandW) && (!n.expandH || c.expandH))) return null
+        at = inside
+    }
+    return null
+}
+
+/** A picture that keeps its proportions, in the middle of the frame it may
+ *  not fill; nothing until it has loaded. */
+private class FittedPicture(private val n: NodeAttrs) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        // Read, so that who draws this draws again as a picture loads.
+        @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
+        val picture = HostServices.imageBitmap(n.src, n.remote)
+            ?: return androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
+        val scale = minOf(size.width / picture.width, size.height / picture.height)
+        val fitted = androidx.compose.ui.geometry.Size(picture.width * scale, picture.height * scale)
+        val corner = with(density) { n.radius.orElse(0.0).dp.toPx() }.coerceAtMost(fitted.minDimension / 2)
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                androidx.compose.ui.geometry.Rect(
+                    Offset((size.width - fitted.width) / 2, (size.height - fitted.height) / 2), fitted),
+                androidx.compose.ui.geometry.CornerRadius(corner)))
+    }
+}
+
+/** `.shadow`: the silhouette blurred, in the shadow's colour and at its
+ *  offset, behind the node. A blur drawn by the GPU needs Android 9; before
+ *  it, Material's elevation, which has a colour and a place of its own. */
+private fun Modifier.castShadow(n: NodeAttrs, shape: androidx.compose.ui.graphics.Shape, opacity: Float): Modifier {
+    val c = n.shadowColor ?: return this
+    val radius = n.shadowRadius.orElse(0.0)
+    if (android.os.Build.VERSION.SDK_INT < 28) return shadow((radius / 2).dp, shape, clip = false)
+    return drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val paint = androidx.compose.ui.graphics.Paint().apply { color = Color(c[0], c[1], c[2], c[3] * opacity) }
+        // The radius is the blur's deviation, which Skia makes of a mask
+        // filter's radius by these two numbers.
+        val blur = (radius.dp.toPx() - 0.5f) / 0.57735f
+        if (blur > 0) paint.asFrameworkPaint().maskFilter =
+            android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        val x = n.shadowX.dp.toPx()
+        val y = n.shadowY.dp.toPx()
+        onDrawBehind {
+            drawIntoCanvas {
+                it.save()
+                it.translate(x, y)
+                it.drawOutline(outline, paint)
+                it.restore()
+            }
+        }
+    }
 }
 
 /** `.position`: the content at its own size, its centre at (x, y) in points,
