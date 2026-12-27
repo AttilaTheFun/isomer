@@ -319,17 +319,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const style = document.createElement("style");
     style.id = "iso-react-style";
     style.textContent =
+      // The accent where no `.tint` is set: Color.accentColor (Color.swift).
+      ":root{--iso-tint:#0088ff}@media (prefers-color-scheme: dark){:root{--iso-tint:#0091ff}}" +
       "@keyframes iso-spin{to{transform:rotate(1turn)}}" +
       ".iso-field,.iso-menu-row,[aria-modal]{outline:none}" +
       ".iso-menu-row:is(:hover,:focus){background:rgba(120,120,128,0.18)}" +
-      "[data-iso-keys] :is(.iso-field,.iso-switch,.iso-tap):focus{outline:2px solid var(--iso-tint,#0a84ff);outline-offset:2px}" +
+      "[data-iso-keys] :is(.iso-field,.iso-switch,.iso-tap):focus{outline:2px solid var(--iso-tint);outline-offset:2px}" +
       // A row's inside it: its list clips what is outside.
       "[data-iso-keys] .iso-tap-row:focus{outline-offset:-2px}" +
       // `.progressViewStyle(.linear)` with no value: a third of the bar
       // sliding across its track.
       "@keyframes iso-slide{from{left:-34%}to{left:100%}}" +
       ".iso-indeterminate{position:absolute;top:0;bottom:0;width:34%;border-radius:2px;" +
-      "background:var(--iso-tint,#0a84ff);animation:iso-slide 1.2s ease-in-out infinite}" +
+      "background:var(--iso-tint);animation:iso-slide 1.2s ease-in-out infinite}" +
       // The spinner in the text's own colour, as iOS draws it in the
       // secondary label's: a faint track and a stronger head, so it reads on
       // a dark page and turns white on a selected row (a fixed mid-grey was
@@ -444,7 +446,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-form-sep>*{background:var(--iso-ig-sep)!important}" +
       ".iso-ios-list-label{gap:17px!important}" +
       ".iso-ios-list-label>:first-child{width:24px;min-width:24px;justify-content:center;font-size:17px}" +
-      ".iso-ios-list-label-tint>:first-child,.iso-ios-list-label-tint>:first-child *{color:var(--iso-tint,#007aff)!important}" +
+      ".iso-ios-list-label-tint>:first-child,.iso-ios-list-label-tint>:first-child *{color:var(--iso-tint)!important}" +
       ".iso-mac-form-footer *{font-size:12px!important;line-height:16px!important}" +
       // A grouped cell's fill, for a list outside a grouped container too
       // (the fallback used to be white, which flashed in dark mode).
@@ -1723,7 +1725,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           flex: 1, border: "none", background: "none", cursor: "pointer",
           display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
           padding: "7px 0 5px", fontSize: 11, opacity: active ? 1 : 0.45,
-          color: active ? "var(--iso-tint, #0a84ff)" : "rgba(0,0,0,0.55)",
+          color: active ? "var(--iso-tint)" : "rgba(0,0,0,0.55)",
         },
       },
         // The tab's symbol from the symbol table, as Android's bar draws
@@ -2003,8 +2005,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             minWidth: 72, height: 24, padding: "0 12px", borderRadius: 6, fontSize: 13, fontWeight: confirm ? 600 : 400,
             fontFamily: SYSTEM_FONT, cursor: off ? "default" : "pointer",
             border: confirm && !off ? "none" : `1px solid ${dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"}`,
-            background: confirm && !off ? "var(--iso-tint, #0a84ff)" : dark ? "rgba(255,255,255,0.12)" : "#fff",
-            color: off ? (dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.25)") : confirm ? "#fff" : destructive ? "#ff453a" : "inherit",
+            background: confirm && !off ? "var(--iso-tint)" : dark ? "rgba(255,255,255,0.12)" : "#fff",
+            color: off ? (dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.25)") : confirm ? "#fff" : destructive ? (dark ? "#ff4245" : "#ff383c") : "inherit",
           },
         }, action.title);
       })));
@@ -2226,7 +2228,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const overStyle = (item) => {
       const token = item.kind + "/" + item.container + "/" + item.id;
       return over === token && dragging && dragging.id !== item.id
-        ? { boxShadow: "inset 0 2px 0 #0a84ff" } : {};
+        ? { boxShadow: "inset 0 2px 0 var(--iso-tint)" } : {};
     };
     const rows = [];
     const tabRow = (i, item) => {
@@ -2249,9 +2251,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           ...overStyle(item),
         },
       },
-        tabSymbol(p["symbol" + i], 15, { color: "var(--iso-tint, #0a84ff)", width: 22, height: 17 })
+        tabSymbol(p["symbol" + i], 15, { color: "var(--iso-tint)", width: 22, height: 17 })
           || (p["glyph" + i]
-            ? h("span", { style: { fontSize: 15, width: 22, textAlign: "center", color: "var(--iso-tint, #0a84ff)" } }, p["glyph" + i])
+            ? h("span", { style: { fontSize: 15, width: 22, textAlign: "center", color: "var(--iso-tint)" } }, p["glyph" + i])
             : null),
         h("span", null, p["label" + i] || ""));
     };
@@ -2472,7 +2474,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         key: "back", type: "button", "aria-label": "Back",
         onClick: onBack,
         style: {
-          border: "none", background: "none", textAlign: "left", padding: "10px 14px", color: "var(--iso-tint, #0a84ff)", cursor: "pointer",
+          border: "none", background: "none", textAlign: "left", padding: "10px 14px", color: "var(--iso-tint)", cursor: "pointer",
           fontSize: 16, flex: "none",
           fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
         },
@@ -3259,10 +3261,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           },
           mac ? h("span", { key: "r", style: {
             width: 14, height: 14, borderRadius: 7, boxSizing: "border-box", flex: "0 0 auto",
-            border: i === chosen ? "4px solid var(--iso-tint, #007aff)" : "1px solid rgba(120,120,128,0.6)",
+            border: i === chosen ? "4px solid var(--iso-tint)" : "1px solid rgba(120,120,128,0.6)",
             background: i === chosen ? "#fff" : "transparent" } }) : null,
           h("span", { key: "t", style: { flex: "1 1 auto", minWidth: 0 } }, title),
-          !mac && i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint, #007aff)", 600) : null)));
+          !mac && i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint)", 600) : null)));
         }
         // A pop-up panel (the platform's menu shape), not a <select>: a
         // Menu's options are its label then its actions; a picker's are
@@ -3288,7 +3290,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 h("span", { key: "l" }, label), h("span", { key: "c", style: { fontSize: 10, opacity: 0.7 } }, "⌃⌄"))
             : h("button", { key: "v", type: "button", "aria-haspopup": "menu", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 5, padding: 0, border: "none", background: "none",
-                  color: "var(--iso-tint, #007aff)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
+                  color: "var(--iso-tint)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
                 h("span", { key: "l", style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label),
                 symbolSVG(h, "chevron.up.chevron.down", 13, "currentColor", 600));
           return h("div", {
@@ -3493,7 +3495,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       row.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
       if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
       row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;user-select:none;"
-        + (item.destructive ? "color:#ff3b30;" : "")
+        + (item.destructive ? "color:#ff383c;" : "")
         + (i > 0 ? (dark ? "border-top:0.5px solid rgba(255,255,255,0.12);" : "border-top:0.5px solid rgba(0,0,0,0.1);") : "");
       const title = document.createElement("span");
       title.style.cssText = "flex:1;";
@@ -3603,7 +3605,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       key: side + i, type: "button",
       onClick: (e) => { e.stopPropagation(); perform(item); },
       style: { width, border: "none", padding: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, color: "#fff", fontFamily: MENU_FONT, fontSize: 13, cursor: "pointer",
-        background: item.destructive ? "#ff3b30" : (i === 0 ? (side === "t" ? "#ff9500" : "#34c759") : "#8e8e93") },
+        background: item.destructive ? "#ff383c" : (i === 0 ? (side === "t" ? "#ff8d28" : "#34c759") : "#8e8e93") },
     }, [item.symbol ? (symbolSVG(h, item.symbol, 18, "#fff", 400, { verticalAlign: "0" }) || h("span", { key: "g", style: { fontSize: 18 } }, symbolGlyph(item.symbol))) : null, h("span", { key: "t" }, item.title)]);
     // The wrapper is the row in its parent's layout (it takes the node's
     // growth and stretch; content-sized, a row of text and a spacer sat
@@ -4904,7 +4906,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           const ring = 2 * Math.PI * 9;
           return h("svg", { ...props, viewBox: "0 0 22 22" },
             h("circle", { cx: 11, cy: 11, r: 9, fill: "none", stroke: "rgba(120,120,128,0.3)", strokeWidth: 2.5 }),
-            h("circle", { cx: 11, cy: 11, r: 9, fill: "none", stroke: "var(--iso-tint, #0a84ff)", strokeWidth: 2.5,
+            h("circle", { cx: 11, cy: 11, r: 9, fill: "none", stroke: "var(--iso-tint)", strokeWidth: 2.5,
                           strokeDasharray: `${fraction * ring} ${ring}`, transform: "rotate(-90 11 11)", strokeLinecap: "round" }));
         }
         if (n.v == null) {
@@ -4932,7 +4934,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         s.position = "relative";
         s.background = "rgba(120,120,128,0.24)";
         return h("div", props, h("div", {
-          style: { position: "absolute", left: 0, top: 0, bottom: 0, width: `${fraction * 100}%`, borderRadius: 2, background: "var(--iso-tint, #0a84ff)" },
+          style: { position: "absolute", left: 0, top: 0, bottom: 0, width: `${fraction * 100}%`, borderRadius: 2, background: "var(--iso-tint)" },
         }));
       case "shape":
       case "gradient": {
@@ -5251,7 +5253,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               // an iPad's inset-grouped sidebar has it.
               props.className = ((props.className || "") + " iso-ig-row" + (separators ? "" : " iso-no-sep")
                 + (selected && !ownBg ? " iso-ig-selected" : "")).trim();
-              if (selected && !ownBg) s.background = "var(--iso-tint, #0a84ff)";
+              if (selected && !ownBg) s.background = "var(--iso-tint)";
             } else if (currentListStyle === "plain") {
               // Messages' inbox: the row on the page, a hairline from the
               // text column, a gray highlight for the selected row.
@@ -5259,7 +5261,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               if (selected && !ownBg) s.background = "rgba(120,120,128,0.22)";
             } else {
               if (separators) s.borderBottom = "1px solid rgba(120,120,128,0.2)";
-              if (selected && !ownBg) s.background = "rgba(10,132,255,0.18)";
+              if (selected && !ownBg) s.background = "rgba(0,136,255,0.18)";
             }
           }
         }
