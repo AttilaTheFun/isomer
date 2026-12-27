@@ -686,8 +686,10 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             )
         }
     }
-    // `.clipped()` has no corners to round.
-    if (radius > 0 || n.params.str("clip") == "1") m = m.clip(shape)
+    // `.clipped()` has no corners to round. A shape's own radius is for its
+    // outline, half of which is drawn past its edge: it cuts nothing.
+    val outlined = n.kind == "shape" && colorOf(n, "stroke") != null
+    if ((radius > 0 && !outlined) || n.params.str("clip") == "1") m = m.clip(shape)
     colorOf(n, "bg")?.let { m = m.background(it, shape) }
     val kind = n.kind
     if (kind != "shape" && kind != "gradient") {
