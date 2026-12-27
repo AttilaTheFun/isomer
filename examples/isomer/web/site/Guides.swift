@@ -51,7 +51,7 @@ struct GuidePage: View {
             """)
         Heading("Something to read at once")
         Paragraph("With prerender = True the build runs the app and writes its first screen into the page as HTML, for "
-            + "a phone and a desktop, light and dark. Visitors and search engines read it before the app has loaded. "
+            + "a phone, a tablet and a desktop, light and dark. Visitors and search engines read it before the app has loaded. "
             + "The app’s own first frame then takes its place. A MetalView is blank until then.")
         Heading("A page for each address")
         Paragraph("Give isomer_web_app the site’s pages and each gets an address, a title and a description. The app is "
