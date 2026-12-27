@@ -1674,6 +1674,112 @@ func checkGesturePlaces(_ mock: MockRenderer) {
 }
 
 @MainActor
+func checkDrawnDragRecognition(_ mock: MockRenderer) {
+    var changes: [DragGesture.Value] = []
+    var ends: [DragGesture.Value] = []
+    var taps: [CGPoint] = []
+    func drag(_ distance: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: distance)
+            .onChanged { changes.append($0) }
+            .onEnded { ends.append($0) }
+    }
+    Runtime.shared.installRootView {
+        VStack(spacing: 0) {
+            Rectangle().frame(width: 180, height: 40)
+                .gesture(drag(12.5))
+                .onTapGesture { (point: CGPoint) in taps.append(point) }
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Rectangle().frame(width: 200, height: 40)
+                        .gesture(drag(0))
+                        .offset(x: -30)
+                }
+                .frame(width: 100, height: 40)
+                Rectangle().frame(width: 80, height: 40)
+                    .onTapGesture { (point: CGPoint) in taps.append(point) }
+            }
+        }
+        .frame(width: 180, height: 80)
+    }
+    Runtime.shared.start(host: StubHost(), width: 180, height: 80)
+    for decoded in [false, true] {
+        changes = []
+        ends = []
+        taps = []
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let drawn = Runtime()
+        let tree = decoded ? decoder.decode(bytes: encoder.encode(root: mock.lastTree!)) : mock.lastTree!
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 180, height: 80)
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func send(_ kind: Int, _ x: Double, _ y: Double) {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: x, y: y) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+        }
+        send(0, 20, 10)
+        send(1, 20, 10)
+        expect(changes.isEmpty && ends.isEmpty && taps == [CGPoint(x: 20, y: 10)],
+               "a still press taps without ending an unrecognized drag")
+        send(0, 20, 10)
+        send(2, 30, 14)
+        expect(changes.isEmpty, "a fractional minimum uses distance from the original press")
+        send(2, 27.5, 20)
+        send(1, 32, 24)
+        expect(changes.count == 1 && changes.first?.startLocation == CGPoint(x: 20, y: 10)
+               && changes.first?.translation == CGSize(width: 7.5, height: 10)
+               && ends.first?.location == CGPoint(x: 32, y: 24) && taps.count == 1,
+               "crossing the minimum delivers the full movement and supersedes the tap")
+        send(0, 20, 10)
+        send(2, 24, 12)
+        send(3, 24, 12)
+        send(0, 125, 55)
+        send(1, 125, 55)
+        expect(changes.count == 1 && ends.count == 1 && taps.count == 2
+               && taps.last == CGPoint(x: 25, y: 15),
+               "a cancelled press and the clipped part of a scroll cannot take the neighboring tap")
+        send(0, 5, 55)
+        send(2, 110, 55)
+        send(1, 142, 55)
+        expect(ends.count == 2 && ends.last?.startLocation == CGPoint(x: 35, y: 15)
+               && ends.last?.location == CGPoint(x: 172, y: 15) && taps.count == 2,
+               "capture keeps the full local frame outside the initial scroll viewport")
+
+        changes = []
+        ends = []
+        taps = []
+        let saved = stubHostNow
+        defer { stubHostNow = saved }
+        stubHostNow = 1
+        for terminal in [3, 1] {
+            send(0, 20, 10)
+            stubHostNow += 0.25 // Let the press age out of the 100 ms velocity window.
+            send(2, 30, 14)
+            stubHostNow += 0.0625
+            send(terminal, 32, 24)
+            if terminal == 3 {
+                expect(changes.isEmpty && ends.isEmpty && taps.isEmpty,
+                       "cancellation past the threshold cannot start a drag")
+            }
+        }
+        expect(taps.isEmpty && changes.count == 1 && ends.count == 1
+               && changes.first?.translation == CGSize(width: 12, height: 14)
+               && ends.first?.location == changes.first?.location,
+               "crossing the minimum on release changes and ends the drag instead of tapping")
+        if !decoded {
+            // The last (2, 10) points in 1/16 s project another (8, 40) points.
+            let prediction = CGSize(width: 20, height: 54)
+            expect(changes.first?.predictedEndTranslation == prediction && ends.first?.predictedEndTranslation == prediction,
+                   "the release flick predicts from the movement before recognition")
+        }
+    }
+}
+
+@MainActor
 func checkDragReset(_ mock: MockRenderer) {
     Runtime.shared.installRootView {
         VStack {
@@ -2215,6 +2321,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkBouncePolicy(mock)
     checkDragReset(mock)
     checkGesturePlaces(mock)
+    checkDrawnDragRecognition(mock)
     checkMagnifyReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
