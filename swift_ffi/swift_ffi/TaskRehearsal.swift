@@ -113,7 +113,7 @@ private func cancelEverything() async {
         try await withThrowingTaskGroup(of: Int.self) { group in
             group.addTask { throw Rehearsed() }
             group.addTask { try await Task.sleep(nanoseconds: 60_000_000_000); return 1 }
-            async let unused: Int = { await turns(12); return 1 }()
+            async let _ = turns(12)
             _ = group.addTaskUnlessCancelled { 1 }
             do { for try await _ in group {} } catch { group.cancelAll(); throw error }
         }
