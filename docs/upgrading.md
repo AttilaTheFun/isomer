@@ -765,3 +765,12 @@ own changes, and this page gathers them.
 - **A guide and a module's reference must not have addresses that differ only
   in capitals** (`site_docs`): packaging the site fails, where one of the two
   was lost on a Mac's disk.
+
+## From 0.83 to 0.84
+
+- **A control's literal title is a `LocalizedStringKey`**, as `Text`'s is and
+  as Apple's are: `Toggle("**Wi-Fi**", isOn: $on)` has a bold title, where it
+  showed the asterisks. That goes for buttons, labels, sections, links,
+  pickers, fields, tabs, navigation titles and the rest. A title in a
+  `String` is shown as it is. A literal that means its `*`, `_`, `` ` `` or
+  `[…](…)` goes in through a `String`, or `Text(verbatim:)` as the label.
