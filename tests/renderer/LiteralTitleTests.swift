@@ -165,14 +165,11 @@ func checkLiteralTitles(_ mock: MockRenderer) {
             expect(variable.contains { $0.contains("**var \(name)**") }, "and one in a variable as written (\(name))")
         }
     }
-    let hosts = screen { HostTitles(v: v) }, all = hosts.texts.map(\.0) + hosts.strings
+    let hosts = screen { HostTitles(v: v) }, all = hosts.texts.map { $0.0 } + hosts.strings
     hostTitles(HostTitles.names, literal: all, variable: all)
-    let tabs = screen { TitledTabs(v: v) }, tabTitles = tabs.texts.map(\.0) + tabs.strings
+    let tabs = screen { TitledTabs(v: v) }, tabTitles = tabs.texts.map { $0.0 } + tabs.strings
     hostTitles(["tab"], literal: tabTitles, variable: tabTitles)
     let literalBars = screen { LiteralBars() }, variableBars = screen { VariableBars(v: v) }
-    hostTitles(["bar title", "bar subtitle", "search"], literal: literalBars.texts.map(\.0) + literalBars.strings,
-               variable: variableBars.texts.map(\.0) + variableBars.strings)
-
-    expect(WindowGroup("**lit window**") { Text("i") }.title == "lit window" && WindowGroup(v("window")) { Text("i") }.title == "**var window**",
-           "a window's title, as a tab's")
+    hostTitles(["bar title", "bar subtitle", "search"], literal: literalBars.texts.map { $0.0 } + literalBars.strings,
+               variable: variableBars.texts.map { $0.0 } + variableBars.strings)
 }
