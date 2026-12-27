@@ -2836,7 +2836,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   // `.safeAreaInset(edge: .bottom/.top)`: the inset is chrome pinned at
   // that edge (translucent, extending into the device's safe area); its
-  // measured height is the inset the content beneath it flows under.
+  // measured height is the inset the content beneath it flows under. A top
+  // one is below the chrome it is in already (a navigation bar), whose inset
+  // is `--iso-inset-outer` here, and adds its own to that for the content.
   function InsetStack({ n, style, kids, edge, hasEdgeScroll, fixed }) {
     const ref = R.useRef(null);
     const barRef = R.useRef(null);
@@ -2844,9 +2846,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const container = ref.current, bar = barRef.current;
       // Document-scrolled, the bar is in the page's flow (sticky): no inset.
       if (!container || !bar || fixed) return undefined;
-      const name = edge === "top" ? "--iso-inset-top" : "--iso-inset-bottom";
       const apply = () => {
-        container.style.setProperty(name, `${bar.getBoundingClientRect().height}px`);
+        const { height } = bar.getBoundingClientRect();
+        if (edge === "top") container.childNodes[0].style.setProperty("--iso-inset-top", `calc(var(--iso-inset-outer, 0px) + ${height}px)`);
+        else container.style.setProperty("--iso-inset-bottom", `${height}px`);
         // The scroll's inset changed without the scroll or its rows changing
         // size (the keyboard came up under a composer): a scroll pinned to
         // its end takes the end again, after the new inset.
@@ -2873,7 +2876,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // page scrolls; at the page's end it rests there, and a focused
         // field in it is scrolled above the keyboard by the browser itself.
         position: fixed ? "sticky" : "absolute", left: 0, right: 0, zIndex: 5,
-        [edge === "top" ? "top" : "bottom"]: 0,
+        ...(edge === "top" ? { top: fixed ? INSET_TOP : "var(--iso-inset-outer, 0px)" } : { bottom: 0 }),
         display: "flex", flexDirection: "column", alignItems: "stretch",
         boxSizing: "border-box",
         // The bottom one sits on the keyboard when it is up (the surface
@@ -2903,7 +2906,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ref,
       style: {
         ...style, display: "flex", flexDirection: "column", position: "relative", minHeight: 0, minWidth: 0,
-        ...(edge === "bottom" ? { marginBottom: "calc(-1 * var(--iso-keyboard, 0px))" } : {}),
+        ...(edge === "bottom" ? { marginBottom: "calc(-1 * var(--iso-keyboard, 0px))" } : { "--iso-inset-outer": INSET_TOP }),
       },
     }, insetContent("content", kids[contentIndex], hasEdgeScroll, edge === "top"), bar);
   }
