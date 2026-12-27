@@ -11,7 +11,9 @@
 // wasm-split writes a copy of the module that notes each function's first
 // call, and the prerenderer (tools/wasm/prerender) has each page's app draw
 // its first screen with it, for a phone's window, a tablet's and a desktop's,
-// light and dark. It then uses everything on that screen (a tap, a key, another tab):
+// light and dark, and what Swift's tasks do only at some timings
+// (swift_ffi/swift_ffi/TaskRehearsal.swift), which any page may need as it
+// starts. It then uses everything on that screen (a tap, a key, another tab):
 // what only that runs is app.1.wasm, the first the page asks for. All else is
 // in the parts after it. A function in the wrong part costs a wait, never a
 // failure: called before its part is here, it is fetched there and then.

@@ -223,6 +223,14 @@ async function noteWhatRuns() {
       place.answer(state);
       await turns(15);
     }
+    // What Swift's tasks do only at some timings (swift_ffi's
+    // TaskRehearsal.swift): a page may need any of it as it starts.
+    const rehearse = instance.exports.swift_ffi_task_rehearse;
+    if (rehearse) {
+      rehearse(1);
+      for (let turn = 0; turn < 100 && !rehearse(0); turn += 1) await turns(6);
+      if (!rehearse(0)) throw new Error("the app's tasks never ended their rehearsal");
+    }
   } finally {
     await note("first");
   }
