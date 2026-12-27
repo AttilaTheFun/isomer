@@ -707,10 +707,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           st.spread = null;
           return;
         }
-        // A press that never moved far enough was a tap, not a drag.
+        // A press that never moved far enough was a tap, not a drag. One the
+        // browser takes over (a finger that scrolls the page) didn't end:
+        // `onEnded` isn't called for it, as in SwiftUI.
         if (st.engaged) {
-          if (n.drag) sendEvent(n.drag, `ended:${st.moved.x},${st.moved.y}${from(st)}`);
-          if (magnify) sendEvent(magnify, `ended:${st.zoom}`);
+          const cancelled = e.type === "pointercancel";
+          if (n.drag) sendEvent(n.drag, cancelled ? "cancelled" : `ended:${st.moved.x},${st.moved.y}${from(st)}`);
+          if (magnify) sendEvent(magnify, cancelled ? "cancelled" : `ended:${st.zoom}`);
         }
         e.currentTarget.__isoGesture = null;
       };

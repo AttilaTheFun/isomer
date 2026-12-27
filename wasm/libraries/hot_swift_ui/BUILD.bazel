@@ -32,7 +32,12 @@ swift_library(
         "-enable-experimental-feature",
         "Extern",
     ] + LIBRARY_EVOLUTION_COPTS,
+    linkopts = select({
+        "@platforms//os:wasi": ["@$(location //wasm/libraries/swift_ui:hot_exports)"],
+        "//conditions:default": [],
+    }),
     module_name = "HotBridge",
+    swiftc_inputs = ["//wasm/libraries/swift_ui:hot_exports"],
     deps = [":hot_swift_ui"] + select({
         # Natively (a host-configuration analysis, or apple/compiled): the
         # host callbacks' C struct (apple/libraries/native_runtime).
