@@ -343,6 +343,7 @@ package final class FlatTreeDecoder {
             out.sliderFraction = n.num ?? 0
             out.sliderSteps = n.params.first { $0.key == "steps" }.flatMap { Double($0.value) }
             if let edit = n.edit {
+                out.identityPath = n.id ?? edit
                 let route = self.send
                 out.sliderSet = { value in route(edit, String(value)) }
             }

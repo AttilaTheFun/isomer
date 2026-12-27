@@ -228,7 +228,10 @@ extension Slider: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let node = RenderNode(kind: .slider)
         node.identityPath = ctx.path
-        node.opacity = ctx.env.opacity
+        node.tint = ctx.env.tint
+        // A host draws its own disabled slider: only the author's opacity.
+        node.buttonDisabled = !ctx.env.isEnabled
+        node.opacity = ctx.env.disabledDimming > 0 ? ctx.env.opacity / ctx.env.disabledDimming : ctx.env.opacity
         let span = bounds.upperBound - bounds.lowerBound
         let fraction = span > 0 ? (value.wrappedValue - bounds.lowerBound) / span : 0
         node.sliderFraction = min(max(fraction, 0), 1)

@@ -115,7 +115,7 @@ struct SliderScreen: View {
     var body: some View {
         VStack {
             Slider(value: Binding(get: { flowers }, set: { flowers = $0 }), in: 0 ... 2000)
-            Slider(value: Binding(get: { rating }, set: { rating = $0 }), in: 1 ... 5, step: 1)
+            Slider(value: Binding(get: { rating }, set: { rating = $0 }), in: 1 ... 5, step: 1).tint(.orange)
             Slider(value: Binding(get: { uneven }, set: { uneven = $0 }), in: 0 ... 1, step: 0.3) { Text("Uneven") }
             Slider(value: .constant(3), in: 1 ... 5, step: 1).disabled(true)
         }
@@ -143,6 +143,9 @@ func checkSliderStep(_ mock: MockRenderer) {
     move(2, "1")
     expect(abs(uneven - 0.9) < 1e-9, "or the last whole step in the range (got \(uneven))")
     expect((sliders[3].edit ?? "").isEmpty, "a disabled one takes none")
+    expect(sliders.map { param($0, "disabled") } == [nil, nil, nil, "1"], "and says so")
+    expect(sliders[3].opacity ?? 1 == 1, "for the host to draw it so: it isn't faded as well (got \(String(describing: sliders[3].opacity)))")
+    expect(sliders.map { param($0, "tint") != nil } == [false, true, false, false], "a tint reaches its slider")
 }
 
 // MARK: .contentShape on a button

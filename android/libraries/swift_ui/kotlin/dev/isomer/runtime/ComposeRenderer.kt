@@ -173,6 +173,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -1467,16 +1468,21 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 FieldFont(j.size.orElse(16.0).toFloat(), textFontFamily(params))
             },
         )
-        "slider" -> Slider(
-            value = j.vNumber(0.0).toFloat(),
-            onValueChange = { events.send(j.edit, it.toString()) },
-            modifier = m.fillMaxWidth(),
-            enabled = j.edit.isNotEmpty(),
-            // Material's stops, where they can be told apart; the app keeps
-            // its value to its steps whatever the slider says.
-            steps = j.params.str("steps")?.toDoubleOrNull()
-                ?.takeIf { it in 2.0..100.0 && it == Math.rint(it) }?.let { it.toInt() - 1 } ?: 0,
-        )
+        "slider" -> {
+            val tint = hexColorOf(j.params.str("tint") ?: "")
+            Slider(
+                value = j.vNumber(0.0).toFloat(),
+                onValueChange = { events.send(j.edit, it.toString()) },
+                modifier = m.fillMaxWidth(),
+                enabled = j.edit.isNotEmpty() && j.params.str("disabled") != "1",
+                // Material's stops, where they can be told apart; the app keeps
+                // its value to its steps whatever the slider says.
+                steps = j.params.str("steps")?.toDoubleOrNull()
+                    ?.takeIf { it in 2.0..100.0 && it == Math.rint(it) }?.let { it.toInt() - 1 } ?: 0,
+                colors = if (tint == null) SliderDefaults.colors()
+                    else SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint),
+            )
+        }
         "progress" -> if (j.hasV()) {
             // `.tint`: the bar's fill (Material's track and shape otherwise).
             val tint = hexColorOf(j.params.str("tint") ?: "")
