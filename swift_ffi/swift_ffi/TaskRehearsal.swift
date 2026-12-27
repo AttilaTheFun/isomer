@@ -93,8 +93,9 @@ private func resumeAndThrow() async {
 }
 
 private func cancelEverything() async {
+    let sleep: UInt64 = 50_000_000
     // While it sleeps, before it starts, and with a handler set.
-    let asleep = Task { try await Task.sleep(nanoseconds: 60_000_000_000) }
+    let asleep = Task { try await Task.sleep(nanoseconds: sleep) }
     let handled = Task {
         await withTaskCancellationHandler { await turns(12) } onCancel: {}
         try Task.checkCancellation()
@@ -112,7 +113,7 @@ private func cancelEverything() async {
     let parent = Task {
         try await withThrowingTaskGroup(of: Int.self) { group in
             group.addTask { throw Rehearsed() }
-            group.addTask { try await Task.sleep(nanoseconds: 60_000_000_000); return 1 }
+            group.addTask { try await Task.sleep(nanoseconds: sleep); return 1 }
             async let _ = turns(12)
             _ = group.addTaskUnlessCancelled { 1 }
             do { for try await _ in group {} } catch { group.cancelAll(); throw error }
@@ -121,7 +122,7 @@ private func cancelEverything() async {
     _ = try? await parent.value
     let discarding = Task {
         try await withThrowingDiscardingTaskGroup { group in
-            group.addTask { try await Task.sleep(nanoseconds: 60_000_000_000) }
+            group.addTask { try await Task.sleep(nanoseconds: sleep) }
             group.addTask { await turns(); throw Rehearsed() }
         }
     }
@@ -135,6 +136,8 @@ private func cancelEverything() async {
     await turns()
     whole.cancel()
     await whole.value
+    // The host wakes the sleepers all the same, once their time is up.
+    try? await Task.sleep(nanoseconds: 2 * sleep)
 }
 
 /// The last word of the rehearsal: 1 once all of it has run.
