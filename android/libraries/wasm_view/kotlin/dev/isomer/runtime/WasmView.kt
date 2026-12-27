@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,6 +106,9 @@ fun WasmView(
     // `runtime`; what its dependencies answer meanwhile goes to it (the
     // engine holds such calls until its feature runs).
     val holder = remember { object { var runtime: WasmEngine? = null; var launching: WasmEngine? = null } }
+    // Patches can arrive while startOffMain is suspended. Keep applying them,
+    // but mount only once the reactor can receive the first layout events.
+    var mount by remember { mutableStateOf<Any?>(null) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     // Foundation's networking (WasmNetworkHosts) joins the app's table for a
     // reactor with the swift_ffi transport (an `ffiPrefix`); an app's own
@@ -279,6 +283,7 @@ fun WasmView(
         // its own (`startOffMain`) while this coroutine waits without
         // blocking the main thread; without it they run here.
         suspend fun launch(bundle: WasmServiceBundle) {
+            mount = null
             holder.runtime?.destroy()
             holder.runtime = null
             // Fresh reactor => fresh diff state; drop the retained tree so the
@@ -313,13 +318,15 @@ fun WasmView(
             } else {
                 created.render()
             }
+            // A reload can finish within one frame and reuse the same reader
+            // IDs. Its root must have fresh remembered measurements.
+            mount = Any()
         }
         provider.initialBundle()?.let { bundle -> launch(bundle) }
         provider.bundleUpdates().collect { bundle -> launch(bundle) }
     }
 
     Box(modifier.fillMaxSize().onSizeChanged { size = it.width to it.height }) {
-        val root = treeState.tree.value
         // The system's appearance, as the guest is told it (setColorScheme
         // above): dark text on light, or light on dark — never one of each.
         // Grounds as iOS's: white or black, grouped greys for sidebars.
@@ -329,7 +336,11 @@ fun WasmView(
                 surfaceVariant = androidx.compose.ui.graphics.Color(0xFFF2F2F7))
         MaterialTheme(colorScheme = scheme) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                if (root != null) IsoRoot(root, treeState.events)
+                mount?.let { id ->
+                    key(id) {
+                        treeState.tree.value?.let { IsoRoot(it, treeState.events) }
+                    }
+                }
             }
         }
     }

@@ -1,0 +1,31 @@
+load("@rules_android//rules:rules.bzl", "android_binary")
+load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
+
+kt_android_library(
+    name = "host",
+    srcs = [
+        "MainActivity.kt",
+        "@isomer//android/libraries/swift_ui:interpreter_kotlin",
+        # Standalone WasmView needs the engine's main queue wake sources.
+        "@isomer//android/libraries/wasm_view:engine_kotlin",
+        "@isomer//android/libraries/wasm_view:runtime_kotlin",
+    ],
+    custom_package = "dev.isomer.geometrytest",
+    manifest = "AndroidManifest.xml",
+    plugins = ["@isomer_android//swift_ui:compose_compiler_plugin"],
+    tags = ["manual"],
+    deps = [
+        "@isomer_android//wasm_view:wasm_engine_bindings",
+        "@isomer//android/maven:androidx",
+    ],
+)
+
+android_binary(
+    name = "geometry_apk",
+    manifest = "AndroidManifest.xml",
+    tags = ["manual"],
+    deps = [
+        ":host",
+        "@isomer_android//wasm_view:engine_native",
+    ],
+)

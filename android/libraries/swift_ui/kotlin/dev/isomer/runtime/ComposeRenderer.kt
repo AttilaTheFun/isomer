@@ -1810,8 +1810,10 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                     // reader would be built again for each.
                     val inScroll = LocalInScroll.current
                     mm = mm.onGloballyPositioned { coordinates ->
-                        val w = (coordinates.size.width / density).toInt()
-                        val h = (coordinates.size.height / density).toInt()
+                        // A child can size itself to this measurement. Whole dp
+                        // can lose pixels on every trip through layout.
+                        val w = coordinates.size.width / density.toDouble()
+                        val h = coordinates.size.height / density.toDouble()
                         if (w > 0 && h > 0) {
                             val place = if (inScroll) "" else coordinates.positionInWindow().let {
                                 "@${(it.x / density).toInt()},${(it.y / density).toInt()}"
