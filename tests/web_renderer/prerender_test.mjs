@@ -2,7 +2,7 @@
 // screens as one, what can't be one, and the markup.
 import { both, bothScreens, bothValues, markup, pageApp } from "./prerender/prerender.mjs";
 import { PageNode } from "./prerender/document.mjs";
-import { screensByWidth } from "./prerender/widths.mjs";
+import { WINDOWS, drawings, screensByWidth } from "./prerender/widths.mjs";
 import { pageOptions } from "./prerender/page_options.mjs";
 
 let failures = 0;
@@ -73,9 +73,14 @@ function shownAt(width, { html, rules }) {
 }
 const lengthsIn = (html) => [...html.matchAll(/(-?[\d.]+)px/g)].map(([, number]) => Number(number));
 const wordsIn = (html) => html.replace(/-?[\d.]+px/g, "?px").replace(/ data-(iso-prebuilt|scheme)="[^"]*"/g, "");
-let drawings = 0;
-const fluid = await screensByWidth((width) => { drawings += 1; return layout(width); });
-const written = bothScreens(fluid, await screensByWidth((width) => layout(width, true)));
+// An app started in each window and made narrower and wider there.
+let count = 0;
+const drawnBy = async (start) => screensByWidth(await Promise.all(WINDOWS.map((window) => {
+  const draw = start(window.width);
+  return drawings((width) => { count += 1; return draw(width); }, window);
+})));
+const fluid = await drawnBy(() => layout), few = count < 120;
+const written = bothScreens(fluid, await drawnBy(() => (width) => layout(width, true)));
 const isAs = (found, screen, tolerance) => {
   const expected = `<div>${screen.map(markup).join("")}</div>`;
   const [lengths, others] = [lengthsIn(found), lengthsIn(expected)];
@@ -86,18 +91,25 @@ check("the page as the app draws it, at any width", Array.from({ length: 3600 },
   const shown = shownAt(width, written);
   return shown.length !== 1 || !isAs(shown[0], inBoth(width), 0.05);
 }), []);
-check("a tree on each side of a break, from few drawings", [fluid.length, written.html.split("\n").length, drawings < 120], [2, 2, true]);
+check("a tree on each side of a break, from few drawings", [fluid.length, written.html.split("\n").length, few], [2, 2, true]);
 check("a length that is the same everywhere is written as it is", written.html.split("height:86px").length, 4);
-const apart = bothScreens(fluid, await screensByWidth((width) => layout(width, true, "Ho")));
+const apart = bothScreens(fluid, await drawnBy(() => (width) => layout(width, true, "Ho")));
 check("a screen that differs by more than colours, for each appearance", [320, 1500].map((width) =>
   shownAt(width, apart).map((html) => html.match(/data-scheme="\w+"/)[0])), Array(2).fill(['data-scheme="light"', 'data-scheme="dark"']));
-const other = bothScreens(fluid, await screensByWidth((width) => layout(width - 50, true)));
+const other = bothScreens(fluid, await drawnBy(() => (width) => layout(width - 50, true)));
 check("and with breaks of its own", [880, 900, 940].map((width) => shownAt(width, other).map((html) => html.includes("display:flex"))),
   [[false, false], [true, false], [true, true]]);
-drawings = 0;
-const restless = await screensByWidth((width) => { drawings += 1; return [["p", {}, {}, [`${width} wide`]]]; });
-check("an app that is another at every width ends all the same", [restless.length, restless[0].from, drawings], [6, 0, 400]);
-check("an SVG's numbers are one drawing's", (await screensByWidth((width) =>
+count = 0;
+const restless = await drawnBy(() => (width) => [["p", {}, {}, [`${width} wide`]]]);
+check("an app that is another at every width ends all the same", [restless.length, restless[0].from, count < 470], [6, 0, true]);
+// A wide window's app opens the first of its pages, and keeps it when the
+// window is made narrow: a phone never opened it.
+const opens = await drawnBy((started) => {
+  let isOpen = started >= 1100;
+  return (width) => { isOpen ||= width >= 1100; return [["p", {}, {}, [isOpen ? "page" : "list"]]]; };
+});
+check("a phone's screen is of an app started on a phone", opens.map(({ from, screen }) => [from, screen[0][3][0]]), [[0, "list"], [1100, "page"]]);
+check("an SVG's numbers are one drawing's", (await drawnBy(() => (width) =>
   [["svg", { viewBox: `0 0 ${width} 10` }, { width: `${width}px` }, []]])).map(({ screen, lengths }) => [screen[0][2], lengths]),
   [[{ width: "var(--iso-w0)" }, [[0, { "--iso-w0": "100vw" }]]]]);
 

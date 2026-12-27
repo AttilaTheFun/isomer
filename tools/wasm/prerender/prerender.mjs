@@ -25,13 +25,8 @@ import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
+import { WINDOWS, screensByWidth } from "./widths.mjs";
 
-// The windows an app is run in to note what it runs (tools/wasm/split).
-const WINDOWS = [
-  { name: "phone", width: 390, height: 844 },
-  { name: "tablet", width: 820, height: 1180 },
-  { name: "desktop", width: 1280, height: 800 },
-];
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const COLOR = /rgba?\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:transparent|white|black)\b/g;
 
@@ -235,12 +230,14 @@ async function prerender(site, page) {
   const module = await compiled(join(site, wasm));
   const opening = text.match(/<body\b[^>]*>/i);
   if (!opening || !/<\/head>/i.test(text)) throw new Error(`${page} has no <head> and <body> to write a first screen into`);
-  const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, module, wasm, ...app, dark })));
-  const { html, rules } = bothScreens(light.screens, dark.screens, root);
+  const [light, dark] = await Promise.all([false, true].map((dark) =>
+    Promise.all(WINDOWS.map((window) => firstScreen({ site, module, wasm, ...app, dark, ...window })))));
+  const [lightScreens, darkScreens] = [light, dark].map((windows) => screensByWidth(windows.map(({ screens }) => screens)));
+  const { html, rules } = bothScreens(lightScreens, darkScreens, root);
   // The renderer's own style sheet, by its id, so the app doesn't add it
   // again; and which screen shows. An address that opens the app elsewhere
   // than its first screen shows none.
-  const style = `<style id="iso-react-style">${light.style}</style>
+  const style = `<style id="iso-react-style">${light[0].style}</style>
 <style data-iso-prebuilt>
 [data-iso-prebuilt]{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column}
 style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}

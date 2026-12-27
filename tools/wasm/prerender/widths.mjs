@@ -10,17 +10,22 @@
 // where the layout breaks. CSS then says each line (a + b·100vw) and each break
 // (@media).
 
-// From a small phone's to a large display's: where the first stretches end,
-// which is where an app's own often do, and where the window's height changes.
-const WIDTHS = [280, 390, 699, 700, 820, 1099, 1100, 1280, 1440, 1920, 2560];
-
-/** The window's height at a width: a phone's, a tablet's, a desktop's. */
-export const heightAt = (width) => width < 700 ? 844 : width < 1100 ? 1180 : 800;
+// The windows an app is started in: a phone's, a tablet's and a desktop's, and
+// the widths each is made to be, from a small phone's to a large display's. The
+// three aren't one app made wider: an app may keep what a wide window had it do
+// (show the first of a list's pages, say), which one that starts on a phone
+// never did. `widths` are where the first stretches end, `width` where it starts.
+export const WINDOWS = [
+  { name: "phone", width: 390, height: 844, widths: [280, 390, 699] },
+  { name: "tablet", width: 820, height: 1180, widths: [700, 820, 1099] },
+  { name: "desktop", width: 1280, height: 800, widths: [1100, 1280, 1440, 1920, 2560] },
+];
 
 // An app whose screen is another at each width (it writes the width as text,
-// say) has no lines to find: after so many drawings nothing more is halved, and
-// the page has no more than so many trees, the narrowest stretches going first.
-const DRAWINGS = 400, TREES = 6;
+// say) has no lines to find: after so many drawings of a window nothing more is
+// halved, and the page has no more than so many trees, the narrowest stretches
+// going first.
+const DRAWINGS = 150, TREES = 6;
 
 const LENGTH = /(?<![\w.#-])-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?px\b/g;
 const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/g;
@@ -62,15 +67,17 @@ function onLine(low, middle, high, share) {
 const isLine = (a, b, c) => a.tree === b.tree && b.tree === c.tree
   && a.lengths.every((length, index) => onLine(length, b.lengths[index], c.lengths[index], (b.width - a.width) / (c.width - a.width)));
 
-/** The widths drawn, in order: between two beside each other the screen is on
- *  their line, or they are a pixel apart. */
-async function drawings(draw, widths) {
+/** A window drawn at as many widths as it takes: between two beside each other
+ *  the screen is on their line, or they are a pixel apart. `draw(width)` gives
+ *  a screen as PageNode's plain() does. The answer is `{ drawn, trees }`: each
+ *  width's lengths and which tree it has, and a screen of each tree. */
+export async function drawings(draw, { width: first, widths }) {
   const drawn = new Map();
   const at = async (width) => {
     if (!drawn.has(width)) drawn.set(width, { width, ...measured(await draw(width)) });
     return drawn.get(width);
   };
-  for (const width of widths) await at(width);
+  await at(first);
   const halve = async (low, high) => {
     if (high.width - low.width <= 1 || drawn.size >= DRAWINGS) return;
     const middle = await at((low.width + high.width) >> 1);
@@ -78,8 +85,14 @@ async function drawings(draw, widths) {
     await halve(low, middle);
     await halve(middle, high);
   };
-  for (let index = 1; index < widths.length; index += 1) await halve(drawn.get(widths[index - 1]), drawn.get(widths[index]));
-  return [...drawn.values()].sort((a, b) => a.width - b.width);
+  for (let index = 1; index < widths.length; index += 1) await halve(await at(widths[index - 1]), await at(widths[index]));
+  const trees = new Map();
+  for (const { tree, screen } of drawn.values()) if (!trees.has(tree)) trees.set(tree, screen);
+  const names = [...trees.keys()];
+  return {
+    drawn: [...drawn.values()].sort((a, b) => a.width - b.width).map(({ width, tree, lengths }) => ({ width, tree: names.indexOf(tree), lengths })),
+    trees: [...trees],
+  };
 }
 
 /** The drawings in stretches, each as long as its first and last have all
@@ -109,14 +122,15 @@ function onStretch({ low, high }, index) {
   return base === "0" ? `${share}vw` : `calc(${base}px + ${share}vw)`;
 }
 
-/** An app's screens by the window's width: `draw(width)` gives one as
- *  PageNode's plain() does. Each is `{ from, screen, lengths }`: shown from
- *  the width `from` until the next one's, its lengths that follow the window
- *  as `var(--iso-wN)`, and what those are from a width on, `[from, { name:
- *  CSS }]` in order. */
-export async function screensByWidth(draw, widths = WIDTHS) {
+/** An app's screens by the window's width, from its windows' drawings. Each is
+ *  `{ from, screen, lengths }`: shown from the width `from` until the next
+ *  one's, its lengths that follow the window as `var(--iso-wN)`, and what those
+ *  are from a width on, `[from, { name: CSS }]` in order. */
+export function screensByWidth(windows) {
+  const screens = new Map(windows.flatMap(({ trees }) => trees));
+  const drawn = windows.flatMap(({ drawn, trees }) => drawn.map((drawing) => ({ ...drawing, tree: trees[drawing.tree][0] })));
   const runs = [];
-  for (const stretch of stretches(await drawings(draw, widths))) {
+  for (const stretch of stretches(drawn)) {
     if (runs.at(-1)?.[0].low.tree === stretch.low.tree) runs.at(-1).push(stretch);
     else runs.push([stretch]);
   }
@@ -127,8 +141,7 @@ export async function screensByWidth(draw, widths = WIDTHS) {
   runs[0][0].from = 0;
   return runs.map((run) => {
     const names = new Map(), rules = run.map(({ from }) => [from, {}]);
-    const { screen } = run[run.length >> 1].high;
-    const written = rewritten(screen, (index) => {
+    const screen = rewritten(screens.get(run[0].low.tree), (index) => {
       const values = run.map((stretch) => onStretch(stretch, index));
       if (values.every((value) => value === values[0]) && !values[0].includes("vw")) return values[0];
       const key = values.join();
@@ -138,6 +151,6 @@ export async function screensByWidth(draw, widths = WIDTHS) {
       }
       return `var(${names.get(key)})`;
     });
-    return { from: run[0].from, screen: written, lengths: rules.filter(([, set]) => Object.keys(set).length) };
+    return { from: run[0].from, screen, lengths: rules.filter(([, set]) => Object.keys(set).length) };
   });
 }
