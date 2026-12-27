@@ -202,7 +202,11 @@ public final class WebMetalDeviceObservation {
     }
 }
 
-final class WebMetalBackend: MetalBackend {
+final class WebMetalBackend: MetalTextureUploadBatching {
+    // The bridge encodes a whole stream at once. Bound its scratch space
+    // even when one texture is much larger than a typical frame's uploads.
+    let textureUploadBatchSize = 4 * 1024 * 1024
+
     private struct Observer {
         weak var observation: WebMetalDeviceObservation?
     }

@@ -46,6 +46,14 @@ extension MetalBackend {
     public var capabilities: MetalCapabilities { .webGPU }
 }
 
+/// A backend that wants large texture uploads in smaller device streams.
+/// The device can send these while a command buffer is still being recorded.
+/// Each stream must be consumed in order, without waiting for GPU completion.
+package protocol MetalTextureUploadBatching: MetalBackend {
+    /// Target bytes per batch. A row and a command are always indivisible.
+    var textureUploadBatchSize: Int { get }
+}
+
 /// What a backend's GPU can do, in Metal's terms: what `MTLDevice` answers
 /// (`supportsFamily`, `supportsTextureSampleCount`, `maxBufferLength`,
 /// `maxThreadgroupMemoryLength`, `maxThreadsPerThreadgroup`). WebGPU's are
