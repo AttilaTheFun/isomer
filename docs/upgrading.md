@@ -746,3 +746,22 @@ own changes, and this page gathers them.
   whatever its style, and Tab reaches it. A browser test that finds buttons by
   role finds more of them. The rows of a picker's menu are `menuitemradio`,
   where they were `menuitem`.
+
+## From 0.82 to 0.83
+
+- **The system colours are iOS 26's.** `Color.red`, `.orange`, `.mint`,
+  `.teal`, `.cyan`, `.blue`, `.indigo`, `.purple`, `.brown` and the accent
+  colour have new values wherever Isomer draws them. A snapshot test that
+  shows one needs a new picture. Where Apple's SwiftUI draws, nothing changes.
+- **`Circle` is the largest circle its frame holds** on the web and in
+  Compose, where it filled a frame that isn't square with an ellipse or a
+  capsule. A view that meant the ellipse uses `Ellipse()`.
+- **Compose draws `.shadow`** in its colour and at its offset. It seldom drew
+  one, so an app on Android can show shadows it didn't have.
+- **A prebuilt page's screens are numbered** (`data-iso-prebuilt="0"`), from
+  the narrowest, where they were `phone`, `tablet` and `desktop`: a script
+  that looks for those names finds none. A page has as many as the app has
+  layouts, six at most.
+- **A guide and a module's reference must not have addresses that differ only
+  in capitals** (`site_docs`): packaging the site fails, where one of the two
+  was lost on a Mac's disk.
