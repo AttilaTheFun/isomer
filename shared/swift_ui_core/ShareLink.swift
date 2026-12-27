@@ -87,6 +87,7 @@ extension ShareLink where Label == DefaultShareLinkLabel {
         }
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) {
         let title = String(title)
         self.init(item: item, subject: subject, message: message) {

@@ -12,9 +12,13 @@ public struct Section<Content: View> {
         self.content = content()
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ titleKey: S, @ViewBuilder content: () -> Content) {
-        let titleKey = String(titleKey)
-        var title = Text(titleKey).font(.footnote).foregroundColor(.secondary)
+        self.init(title: Text(String(titleKey)), content: content)
+    }
+
+    init(title: Text, @ViewBuilder content: () -> Content) {
+        var title = title.font(.footnote).foregroundColor(.secondary)
         title.containerStyled = true
         self.header = AnyView(title)
         self.footer = nil
@@ -312,6 +316,7 @@ public struct LabeledContent<Label: View, Content: View> {
 }
 
 extension LabeledContent where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
         let title = String(title)
         self.init(content: content) { Text(title) }
@@ -319,6 +324,7 @@ extension LabeledContent where Label == Text {
 }
 
 extension LabeledContent where Label == Text, Content == Text {
+    @_disfavoredOverload
     public init<S1: StringProtocol, S2: StringProtocol>(_ title: S1, value: S2) {
         self.label = Text(String(title))
         self.content = Text(String(value))

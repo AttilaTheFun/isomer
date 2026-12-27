@@ -27,7 +27,8 @@ not derived from the module). Interfaces contribute three entries each:
 FIXED names defined once per linked image by the `SwiftFFI` module itself:
 `swift_ffi_alloc`, `swift_ffi_dealloc`, `swift_ffi_string_len`,
 `swift_ffi_string_copy`, `swift_ffi_string_release`, `swift_ffi_closure_call`,
-`swift_ffi_closure_release` (and, on wasm, `swift_ffi_task_run`).
+`swift_ffi_closure_release` (and, on wasm, `swift_ffi_task_run`, and
+`swift_ffi_task_rehearse`, which only the build of a web app in parts calls).
 
 **Scalars** pass flat: Swift `Int` as `intptr_t`, `Int32`, `double`, `bool`.
 

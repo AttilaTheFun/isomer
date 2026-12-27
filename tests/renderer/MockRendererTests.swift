@@ -3551,6 +3551,7 @@ struct Main {
         checkScrollPhaseOnAppear(mock)
         checkNativeChrome(mock)
         checkMarkdownLiteral(mock)
+        checkLiteralTitles(mock)
         checkObservation(mock)
         checkSplitDetailStack(mock)
         checkMultiViewBody(mock)
