@@ -1019,6 +1019,7 @@ export async function boot({
 
   resizeBacking();
   watchDisplayScale((scale) => {
+    raster?.setScale(scale); // text, symbols and pictures
     bridge.isoSetDisplayScale(scale);
     if (dom) return;
     resizeBacking();

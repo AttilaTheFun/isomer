@@ -315,6 +315,21 @@ async function pageLoss() {
     return query;
   };
   const watched = () => queries.filter((query) => query.media.startsWith("(resolution") && query.listeners.size);
+  // A drawing's pixels, as the page hands one to the app.
+  const Offscreen = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { Object.assign(this, { width, height }); }
+    getContext() {
+      const { width, height } = this;
+      const pixels = () => ({ data: new Uint8Array(width * height * 4) });
+      return new Proxy({}, { set: () => true, get: (_, name) => name === "getImageData" ? pixels : () => {} });
+    }
+  };
+  const drawing = (bridge) => {
+    const bytes = bridge.host.rasterize(JSON.stringify({ kind: "gradient", w: 20, h: 10, radius: 0, gradient: { kind: "solid", stops: [{ c: [1, 0, 0, 1], l: 0 }] } }));
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    return [view.getUint32(0, true), view.getUint32(4, true)];
+  };
   const scaled = (scale) => { globalThis.devicePixelRatio = window.devicePixelRatio = scale; };
   for (const renderer of ["dom", "webGPU"]) {
     scaled(1);
@@ -326,7 +341,10 @@ async function pageLoss() {
     scaled(2);
     window.dispatchEvent({ type: "resize" });
     assert.deepEqual(bridge.scales.splice(0), [2], renderer);
-    if (renderer === "webGPU") assert.deepEqual([canvas.width, canvas.height], [200, 80]);
+    if (renderer === "webGPU") {
+      assert.deepEqual([canvas.width, canvas.height], [200, 80]);
+      assert.deepEqual(drawing(bridge), [40, 20], "text and pictures are drawn at the new scale too");
+    }
     scaled(1.5);
     const [query, ...others] = watched();
     assert.equal(query.media, "(resolution: 2dppx)");
@@ -336,6 +354,7 @@ async function pageLoss() {
     assert.deepEqual(bridge.scales.splice(0), [1.5], renderer);
     if (renderer === "webGPU") {
       assert.deepEqual([canvas.width, canvas.height], [150, 60]);
+      assert.deepEqual(drawing(bridge), [30, 15]);
       assert.equal(bridge.resizes, resizes + 1, "the app lays out and draws again");
     }
     window.dispatchEvent({ type: "resize" });
@@ -344,6 +363,7 @@ async function pageLoss() {
   }
   scaled(1);
   window.matchMedia = original;
+  globalThis.OffscreenCanvas = Offscreen;
 }
 
 {
