@@ -161,22 +161,29 @@ export async function boot({
   }
   // What the app asks of its own site as it starts, which the prebuilt screen
   // shows already: uncovered before the answers, the page would go from full to
-  // loading and back. `ownRequests` have no answer yet.
-  let ownRequests = 0;
+  // loading and back. `ownRequests` have no answer yet. A model, a sound or a
+  // film isn't among them: the prebuilt screen has none. `ownLoads` are all of
+  // them, which the later parts of the app's wasm let through first.
+  let ownRequests = 0, ownLoads = 0;
   let sendRequest = pageFetch;
   if (prebuilt.length) {
     const send = pageFetch ?? ((url, init) => globalThis.fetch(url, init));
     sendRequest = async (url, init) => {
-      if (!prebuilt.length || new URL(url, location.href).origin !== location.origin) return send(url, init);
+      const isStarting = prebuilt.length > 0 || !(parts?.isWhole ?? true);
+      if (!isStarting || new URL(url, location.href).origin !== location.origin) return send(url, init);
       ownRequests += 1;
-      const answered = () => { ownRequests -= 1; };
+      ownLoads += 1;
+      let isWaitedFor = true;
+      const answered = () => { if (isWaitedFor) ownRequests -= 1; isWaitedFor = false; };
+      const loaded = () => { answered(); ownLoads -= 1; };
       try {
         const response = await send(url, init);
+        if (/^(audio|model|video)\//.test(response.headers.get("content-type") ?? "")) answered();
         // Its body too: a second reading of it, beside the app's own.
-        response.clone().arrayBuffer().then(answered, answered);
+        (response.clone().body?.pipeTo(new WritableStream()) ?? Promise.resolve()).then(loaded, loaded);
         return response;
       } catch (error) {
-        answered();
+        loaded();
         throw error;
       }
     };
@@ -938,9 +945,14 @@ export async function boot({
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.
   bridge.isoOpenURL(window.location.href);
   if (prebuilt.length) settlePrebuilt();
-  // Once the browser has painted that screen.
+  // Once the browser has painted that screen; the parts nothing has asked for
+  // after what the app loads as it starts, or after eight seconds.
   if (parts && !parts.isWhole) {
-    joinParts(parts, new Promise((shown) => requestAnimationFrame(() => setTimeout(shown, 0))));
+    const until = performance.now() + 8000;
+    const loaded = async () => {
+      while (ownLoads > 0 && performance.now() < until) await new Promise((done) => setTimeout(done, 50));
+    };
+    joinParts(parts, new Promise((shown) => requestAnimationFrame(() => setTimeout(shown, 0))), loaded);
   }
   window.addEventListener("iso:openurl", (event) => {
     if (event.detail) bridge.isoOpenURL(String(event.detail));
