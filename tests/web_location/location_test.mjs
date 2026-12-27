@@ -123,6 +123,22 @@ const deniedError = { code: 1, message: "User denied Geolocation" };
   check("none where it's denied", (await host.requestLocation(10)).failure, 1);
 }
 
+// Updates stopped before the first one came: none comes.
+{
+  const place = standInLocation();
+  place.answer("granted");
+  const reports = [];
+  const host = createLocationHost({ ...place.options, bridge: () => ({ isomerLocationUpdated: (f) => reports.push(f.failure) }) });
+  await tick();
+  host.startUpdates(10, -1);
+  host.stopUpdates();
+  await tick();
+  check("stopped at once: nothing reported", reports, []);
+  host.startUpdates(10, -1);
+  await tick();
+  check("started again: one position", reports, [-1]);
+}
+
 // Continuous updates: each position reported, stopped when asked.
 {
   const geo = geolocation(() => position);
