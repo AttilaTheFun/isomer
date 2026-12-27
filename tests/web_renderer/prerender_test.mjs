@@ -2,6 +2,7 @@
 // screens as one, what can't be one, and the markup.
 import { both, bothValues, markup, pageApp, widthRules } from "./prerender/prerender.mjs";
 import { PageNode } from "./prerender/document.mjs";
+import { pageOptions } from "./prerender/page_options.mjs";
 
 let failures = 0;
 function check(name, found, expected) {
@@ -73,6 +74,20 @@ check("its bundle, where the page names it", pageApp(
 let refused = false;
 try { pageApp('<base href="https://example.com/">', "index.html"); } catch { refused = true; }
 check("a <base> on another site is refused", refused, true);
+
+// The run that notes what an app runs (tools/wasm/split) boots it as its page does.
+const script = (text) => "data:text/javascript," + encodeURIComponent(text);
+const needsGPU = await pageOptions(script(`
+  if (!await navigator.gpu?.requestAdapter()) document.getElementById("failure").textContent = "This page needs a GPU";
+  localStorage.setItem("opened", "yes");
+  globalThis.isoPageBoots({ dependencies: { opened: localStorage.getItem("opened") }, rendererPreferenceKey: "renderer" });`));
+check("a page that needs a GPU gives its app its services", needsGPU.dependencies, { opened: "yes" });
+check("and one that keeps a choice of renderer, that", needsGPU.environment?.ISOMER_COMPONENT_RENDERER, "DOM");
+const said = [], error = console.error;
+console.error = (text) => said.push(text);
+const failed = await pageOptions(script('throw new Error("no such page")'));
+console.error = error;
+check("a script that fails is said to", [failed.dependencies ?? null, said], [null, ["prerender: the page's script: no such page"]]);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
