@@ -1,5 +1,5 @@
-// A worker of prerender.mjs: an app's first screen in one window size and one
-// appearance, as the page's own code draws it. The app is the site's wasm, its
+// A worker of prerender.mjs: an app's first screen in one appearance, at every
+// width of the window (widths.mjs), as the page's own code draws it. The app is the site's wasm, its
 // bindings and renderer the site's modules; the host below stands in for
 // boot.js's. Nothing here reaches the network but the site's own files, read
 // from its directory, and storage is empty, as it is for a visitor's first
@@ -12,8 +12,12 @@ import { PageNode } from "./document.mjs";
 import { asCanvas } from "./gpu.mjs";
 import { standInLocation } from "./location.mjs";
 import { pageOptions } from "./page_options.mjs";
+import { heightAt, screensByWidth } from "./widths.mjs";
 
-const { site, module, wasm, modules, stamp, environment, address, width, height, dark, profile, script } = workerData;
+const { site, module, wasm, modules, stamp, environment, address, dark, profile, script } = workerData;
+// The window it starts in: the one it is drawn in, for a run that notes what
+// the app runs.
+const { width = 1280, height = heightAt(width) } = workerData;
 
 const body = new PageNode("body"), head = new PageNode("head"), documentElement = new PageNode("html");
 const withID = (node, id) => node.id === id ? node
@@ -155,14 +159,17 @@ function settle() {
   }
 }
 bridge.isoOpenURL(location.href);
-const start = performance.now();
-let quiet = 0;
-while (quiet < 3 && performance.now() - start < 10000) {
+async function settled(pause) {
+  const start = performance.now();
+  let quiet = 0;
+  while (quiet < 3 && performance.now() - start < 10000) {
+    settle();
+    await new Promise((turn) => setTimeout(turn, pause));
+    quiet = asked || frameWanted ? 0 : quiet + 1;
+  }
   settle();
-  await new Promise((turn) => setTimeout(turn, 5));
-  quiet = asked || frameWanted ? 0 : quiet + 1;
 }
-settle();
+await settled(5);
 if (!tree) throw new Error("the app drew nothing");
 renderer.render(tree, true);
 
@@ -247,7 +254,16 @@ async function noteWhatRuns() {
   await note("next");
 }
 
+/** The screen in a window as wide. */
+async function screenAt(width) {
+  Object.assign(globalThis, { innerWidth: width, innerHeight: heightAt(width) });
+  bridge.isoResize(width, innerHeight);
+  await settled(0);
+  renderer.render(tree, true);
+  return container.childNodes.map((node) => node.plain());
+}
+
 parentPort.postMessage({
-  title, screen: container.childNodes.map((node) => node.plain()),
+  title, screens: profile ? [] : await screensByWidth(screenAt),
   style: head.childNodes.find((node) => node.id === "iso-react-style")?.textContent ?? "",
 });

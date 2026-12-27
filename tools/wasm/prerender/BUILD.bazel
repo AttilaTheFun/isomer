@@ -19,6 +19,7 @@ filegroup(
         "location.mjs",
         "page_options.mjs",
         "prerender.mjs",
+        "widths.mjs",
     ],
     visibility = ["//visibility:public"],
 )

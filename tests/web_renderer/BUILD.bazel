@@ -270,6 +270,7 @@ genrule(
         "location.mjs",
         "page_options.mjs",
         "prerender.mjs",
+        "widths.mjs",
     ]],
     cmd = "cp $(SRCS) $(RULEDIR)/prerender/",
 )
