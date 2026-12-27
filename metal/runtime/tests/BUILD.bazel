@@ -15,3 +15,10 @@ js_test(
     data = [":runtime"],
     entry_point = "uniform_test.mjs",
 )
+
+js_test(
+    name = "surface_test",
+    size = "small",
+    data = [":runtime"],
+    entry_point = "surface_test.mjs",
+)

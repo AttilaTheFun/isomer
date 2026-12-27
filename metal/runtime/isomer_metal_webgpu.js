@@ -114,6 +114,10 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 // The device owns its surfaces, command tokens and input callbacks.
 const connectedExecutors = new WeakMap();
 
+// How each canvas's context is configured: the device and the format. A canvas
+// can have more than one surface, and be another executor's after a lost GPU.
+const configurations = new WeakMap();
+
 function failureMessage(error) {
   return String(error?.message || error || "GPU command failed") || "GPU command failed";
 }
@@ -354,7 +358,7 @@ class Executor {
   addSurface(id, canvas, maximumScale = 0) {
     const context = canvas.getContext("webgpu");
     const entry = {
-      id, canvas, context, format: null, taken: false, frame: null, listeners: [], observer: null, appSized: false, maximumScale, drawables: [],
+      id, canvas, context, taken: false, frame: null, listeners: [], observer: null, appSized: false, maximumScale, drawables: [],
       presents: 0, probes: [], pending: new Set(),
     };
     this.surfaces.set(id, entry);
@@ -372,9 +376,20 @@ class Executor {
     for (const [type, listener] of entry.listeners) entry.canvas.removeEventListener(type, listener);
     if (entry.listeners.length) entry.canvas.style.touchAction = entry.touchAction;
     this.retireDrawables(entry);
+    // Chromium keeps a configured context after its canvas has gone, with a
+    // texture of the canvas's size. What was drawn has been submitted. (Once
+    // the executor has stopped, its device's textures go with the device, and
+    // the page keeps its last picture.)
+    if (configurations.get(entry.context)?.device === this.device && !this.surfacesOn(entry.context).length) {
+      configurations.delete(entry.context);
+      if (!this.closed) entry.context.unconfigure?.();
+    }
     // Its input handler goes with it.
     this.bridge?.isomerSurfaceRemoved?.(id);
   }
+
+  /** The surfaces whose canvas has this context: one, as a rule. */
+  surfacesOn(context) { return [...this.surfaces.values()].filter((entry) => entry.context === context); }
 
   /** A canvas's content box in CSS pixels (points): inside its padding. */
   contentSize(id) {
@@ -874,7 +889,10 @@ class Executor {
         format: PIXEL_FORMATS[format], dimension: TYPE_VIEW[type],
         baseMipLevel: baseLevel, mipLevelCount: levels, baseArrayLayer: baseSlice, arrayLayerCount: slices,
       });
-      this.objects.set(id, { ...source, view, type, format, baseLevel, baseSlice, isView: true });
+      const object = { ...source, view, type, format, baseLevel, baseSlice, isView: true };
+      this.objects.set(id, object);
+      // A drawable's is refused with it, once the drawable's frame is over.
+      source.surface?.drawables.push([id, object]);
     },
     // writeArena: bytes
     11(r) {
@@ -1148,21 +1166,25 @@ class Executor {
       const surfaceID = r.int(), id = r.int(), format = r.int();
       const surface = this.surfaces.get(surfaceID);
       if (!surface) return;
-      const gpuFormat = PIXEL_FORMATS[format] || "bgra8unorm";
-      if (surface.format !== gpuFormat) {
-        surface.context.configure({ device: this.device, format: gpuFormat, alphaMode: this.alphaMode, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
-        surface.format = gpuFormat;
-      }
       if (!surface.taken) {
         // Acquired after its frame's task: the canvas's current texture is
-        // the next frame's by now, so this one is refused.
+        // the next frame's by now, or another surface's, so this one is
+        // refused.
         this.objects.set(id, this.staleDrawable(format, surface.canvas.width, surface.canvas.height));
         return;
+      }
+      const gpuFormat = PIXEL_FORMATS[format] || "bgra8unorm";
+      const current = configurations.get(surface.context);
+      if (current?.device !== this.device || current.format !== gpuFormat) {
+        // The canvas's texture goes with its old configuration.
+        for (const entry of this.surfacesOn(surface.context)) this.retireDrawables(entry);
+        surface.context.configure({ device: this.device, format: gpuFormat, alphaMode: this.alphaMode, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+        configurations.set(surface.context, { device: this.device, format: gpuFormat });
       }
       // The frame's drawable; refused once the frame's task is over (see
       // takeDrawable), even when this op ran in the frame.
       const texture = surface.context.getCurrentTexture();
-      const object = { kind: "texture", texture, type: 2, format, drawable: true, width: texture.width, height: texture.height };
+      const object = { kind: "texture", texture, type: 2, format, drawable: true, surface, width: texture.width, height: texture.height };
       this.objects.set(id, object);
       surface.drawables.push([id, object]);
     },
