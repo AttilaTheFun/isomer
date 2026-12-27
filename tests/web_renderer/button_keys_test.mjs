@@ -1,5 +1,6 @@
 // A `Button` is reached and pressed with the keyboard, and says what it is; a
-// view that only has a tap gesture isn't one, as in SwiftUI.
+// view that only has a tap gesture isn't one, as in SwiftUI. A menu's items are
+// gone through with the arrows, and Tab stays in what is presented.
 
 import { FakeNode, committed, openPage } from "./fake_page.mjs";
 
@@ -12,9 +13,12 @@ function check(name, found, expected) {
 
 const body = openPage();
 FakeNode.prototype.click = function () {
+  this.onclick?.({ stopPropagation() {} });
   this.dispatchEvent({ type: "click", target: this, currentTarget: this, detail: 0, preventDefault() {}, stopPropagation() {} });
 };
-const { createDOMTreeRenderer } = await import("./dom_renderer.js");
+FakeNode.prototype.focus = function () { document.activeElement = this; };
+FakeNode.prototype.getClientRects = () => [{}];
+const { createDOMTreeRenderer, tabInModal } = await import("./dom_renderer.js");
 const read = (element, name) => element.attributes[name] ?? element.attributes[name.toLowerCase()] ?? element[name] ?? null;
 
 const events = [];
@@ -66,6 +70,77 @@ for (const [name, node] of [
 {
   const view = await draw(box({}));
   check("a tap gesture makes no button", [read(view, "role"), stop(view)], [null, -1]);
+}
+
+{
+  // A menu opened with a key, and one with the pointer.
+  const picker = async (detail) => {
+    events.length = 0;
+    const container = body.appendChild(new FakeNode("div"));
+    createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) }).render({ k: "stack", axis: "v", ch: [
+      { k: "hostView", view: "picker", v: "1", edit: "edit", options: ["Small", "Medium", "Large"], params: { style: "menu" } }] });
+    await committed();
+    const button = container.all().find((element) => element.localName === "button");
+    button.focus();
+    send(button, "click", { detail });
+    await committed();
+    const menu = body.children.at(-1);
+    return { button, rows: menu.children, role: read(menu, "role") };
+  };
+  const menuKey = (name) => { const event = { type: "keydown", key: name, target: document.activeElement, preventDefault() {}, stopPropagation() {} }; document.dispatchEvent(event); };
+  const at = (rows) => rows.indexOf(document.activeElement);
+  {
+    const { button, rows, role } = await picker(0);
+    check("a menu opened with a key has the focus on its choice", [read(button, "aria-haspopup"), role, at(rows)], ["menu", "menu", 1]);
+    check("its items say which is chosen", rows.map((row) => read(row, "aria-checked")), ["false", "true", "false"]);
+    const path = ["ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"].map((name) => { menuKey(name); return at(rows); });
+    check("the arrows go through them, and round", path, [2, 0, 2, 0, 2]);
+    menuKey("Enter");
+    check("Enter chooses, and the focus goes back", [events, document.activeElement === button, rows[0].isConnected], [[["edit", "2"]], true, false]);
+  }
+  {
+    const { button } = await picker(0);
+    menuKey("Escape");
+    check("Escape closes it", [events, document.activeElement === button], [[], true]);
+  }
+  {
+    const { button, rows } = await picker(1);
+    check("one opened with the pointer leaves the focus", document.activeElement === button, true);
+    menuKey("ArrowDown");
+    check("until an arrow", at(rows), 0);
+    menuKey("Escape");
+  }
+}
+{
+  // What a button's key presents has the focus, and gives it back to the
+  // button, which is drawn anew around it.
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent() {} });
+  const opener = box({ feedback: 1, params: { button: "plain" } });
+  const sheet = { k: "presentation", style: "sheet", dismiss: "dismiss", ch: [{ k: "text", v: "Presented" }] };
+  const show = async (node) => { renderer.render({ k: "stack", axis: "v", ch: [node] }); await committed(); };
+  const button = () => container.all().find((element) => element.attributes["data-tap"] === "press");
+  await show(opener);
+  button().focus();
+  key(button(), "Enter");
+  const was = button();
+  document.activeElement = body; // as a browser does with what is taken away
+  await show({ k: "stack", axis: "z", ch: [opener, sheet] });
+  check("what is presented is a dialog with the focus",
+        [read(document.activeElement, "role"), read(document.activeElement, "aria-modal"), document.activeElement.textContent], ["dialog", "true", "Presented"]);
+  document.activeElement = body;
+  await show(opener);
+  check("and gives it back", [document.activeElement === button(), button() === was], [true, false]);
+}
+{
+  const stops = ["first", "middle", "last"].map(() => Object.assign(new FakeNode("button"), { tabIndex: 0 })), behind = new FakeNode("button");
+  const sheet = new FakeNode("div");
+  stops.forEach((stop) => sheet.appendChild(stop));
+  sheet.querySelectorAll = () => stops;
+  const to = (...from) => { const next = tabInModal(...from); return next === undefined ? "browser" : stops.indexOf(next); };
+  check("with nothing presented Tab is the browser's", to(null, behind, false), "browser");
+  check("Tab goes into what is presented", [to(sheet, behind, false), to(sheet, behind, true)], [0, 2]);
+  check("and stays in it", [to(sheet, stops[0], false), to(sheet, stops[2], false), to(sheet, stops[0], true), to(sheet, sheet, true)], ["browser", 0, 2, 2]);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
