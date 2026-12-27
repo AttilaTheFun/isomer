@@ -637,6 +637,12 @@ private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: Layout
                 ctx: ctx
             )
             var rect = alignedRect(size: childSize, container: content, alignment: node.alignment)
+            #if os(iOS)
+            // Shift only the heading by one physical pixel, leaving the first item in place.
+            if !node.hostHints.isEmpty, node.hostHints.contains(where: { $0.0 == "compactLargeTitle" }) {
+                rect.origin.y += 1 / max(1, Runtime.shared.displayScale)
+            }
+            #endif
             if let x = node.positionX, let y = node.positionY {
                 // `.position`: the child's center at (x, y) in this box.
                 rect = CGRect(
