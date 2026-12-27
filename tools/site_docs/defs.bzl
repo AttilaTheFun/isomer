@@ -184,9 +184,10 @@ def site_pages(name, pages, modules, guides, examples, **kwargs):
             if (prefix and not key) or key in (".", "..") or not all([c.isalnum() or c in "_-" for c in key.elems()]):
                 fail("Invalid site path component: " + key)
             path = prefix + key + ("/" if key else "")
-            if path in seen:
-                fail("Duplicate site path: " + path)
-            seen[path] = True
+            # Two that differ only in capitals are one directory on a Mac's disk.
+            if path.lower() in seen:
+                fail("Site path %s is taken by %s" % (repr(path), repr(seen[path.lower()])))
+            seen[path.lower()] = path
             section.append(dict(id = key, path = path, title = title, description = description))
         catalog.append(section)
     _pages(name = name, catalog = json.encode(catalog), **kwargs)

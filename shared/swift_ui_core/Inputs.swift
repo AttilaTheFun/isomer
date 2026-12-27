@@ -172,6 +172,8 @@ extension TextEditor: _PrimitiveView {
 public struct Slider {
     let value: Binding<Double>
     let bounds: ClosedRange<Double>
+    /// Between the values it can have, from the lower bound up; nil, any value.
+    var step: Double?
 
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0 ... 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
@@ -189,6 +191,29 @@ public struct Slider {
         self.init(value: value, in: bounds, onEditingChanged: onEditingChanged)
     }
 
+    /// Only the lower bound and the values whole steps above it.
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, in: bounds, onEditingChanged: onEditingChanged)
+        self.step = Double(step)
+    }
+
+    public init<V: BinaryFloatingPoint, L: View>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
+        @ViewBuilder label: () -> L, onEditingChanged: @escaping (Bool) -> Void = { _ in }
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, in: bounds, step: step, onEditingChanged: onEditingChanged)
+    }
+
+    /// The value at a fraction of the way along.
+    func value(at fraction: Double) -> Double {
+        let span = bounds.upperBound - bounds.lowerBound, along = min(max(fraction, 0), 1) * span
+        guard let step, step > 0 else { return bounds.lowerBound + along }
+        // The last whole step, where the range isn't a number of them.
+        return bounds.lowerBound + min((along / step).rounded(), (span / step + 1e-9).rounded(.down)) * step
+    }
+
     public typealias Body = Never
     public var body: Never { fatalError("primitive view") }
 }
@@ -203,16 +228,21 @@ extension Slider: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let node = RenderNode(kind: .slider)
         node.identityPath = ctx.path
-        node.opacity = ctx.env.opacity
+        node.tint = ctx.env.tint
+        // A host draws its own disabled slider: only the author's opacity.
+        node.buttonDisabled = !ctx.env.isEnabled
+        node.opacity = ctx.env.disabledDimming > 0 ? ctx.env.opacity / ctx.env.disabledDimming : ctx.env.opacity
         let span = bounds.upperBound - bounds.lowerBound
         let fraction = span > 0 ? (value.wrappedValue - bounds.lowerBound) / span : 0
         node.sliderFraction = min(max(fraction, 0), 1)
         if ctx.env.isEnabled {
-            let binding = value
-            let lower = bounds.lowerBound
-            node.sliderSet = { newFraction in
-                binding.wrappedValue = lower + newFraction * span
-            }
+            node.sliderSet = { value.wrappedValue = self.value(at: $0) }
+        }
+        // How many steps its length is, for the hosts' own sliders: a key
+        // moves them by one.
+        if let step, step > 0, span > 0 {
+            let steps = span / step, whole = steps.rounded()
+            node.sliderSteps = abs(steps - whole) < 1e-6 ? whole : steps
         }
         return node
     }

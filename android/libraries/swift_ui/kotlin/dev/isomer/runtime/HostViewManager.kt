@@ -48,7 +48,7 @@ class HostViewManager(
     private val raised = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
 
     private companion object {
-        const val ACCENT = 0xFF0A84FF.toInt()
+        const val ACCENT = 0xFF0091FF.toInt()
         const val BAR_BG_LIGHT = 0xFAF9F9F9.toInt()
         const val BAR_BG_DARK = 0xF21C1C1E.toInt()
         const val TITLE_LIGHT = 0xD9000000.toInt()

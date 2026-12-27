@@ -56,6 +56,7 @@ final class ShaderGenerator {
     var emittedStructs: [String] = []
     var structDecorations: [String: [String: String]] = [:]
     var bufferStructs: Set<String> = []
+    private var uniformStructLayouts: [String: (size: Int, alignment: Int)] = [:]
     var emittedFunctions: [String: FunctionSignature] = [:]
     var functionOrder: [String] = []
     var functionCode: [String: String] = [:]
@@ -470,17 +471,72 @@ final class ShaderGenerator {
         let access = writable ? "read_write" : "read"
         markBufferStruct(type)
         useType(type)
+        let name: String
+        var uniformSize: Int?
         if parameter.isPointer {
             let element = type
-            let name = declareLocal(parameter.name, type: .array(element, nil), isBufferArray: true)
+            name = declareLocal(parameter.name, type: .array(element, nil), isBufferArray: true)
             bindingLines.append("@group(\(group)) @binding(\(binding)) var<storage, \(access)> \(name): array<\(element.wgsl)>;")
         } else {
-            let name = declareLocal(parameter.name, type: type)
+            name = declareLocal(parameter.name, type: type)
             bindingLines.append("@group(\(group)) @binding(\(binding)) var<storage, \(access)> \(name): \(type.wgsl);")
+            // Keep the same direct field accesses in either address space.
+            if parameter.type.addressSpace == "constant", parameter.arraySize == nil,
+               parameter.type.name != "array", !mutated.contains(parameter.name) {
+                uniformSize = uniformLayout(type, source: parameter.type)?.size
+            }
         }
         bindings.append(ShaderBinding(
             group: group, binding: binding, kind: writable ? .storageReadWrite : .storageRead,
-            metalIndex: index, name: wgslIdentifier(parameter.name, declare: false)))
+            metalIndex: index, name: name, uniformSize: uniformSize))
+    }
+
+    /// Return the Metal layout only if the storage declaration also satisfies
+    /// WGSL's uniform rules without changing any field offset or array stride.
+    private func uniformLayout(_ type: ShaderType, source: MSLTypeSpec) -> (size: Int, alignment: Int)? {
+        let limit = Int.max - 16  // Leave room for roundUp's addition on wasm32.
+        switch type {
+        case .array(let element, let count?):
+            // Both T[N] and array<T, N> reach here. Preserve T's spelling.
+            let spec = source.name == "array" ? MSLTypeSpec(name: source.templateArguments.first ?? "") : source
+            guard count > 0, let item = uniformLayout(element, source: spec),
+                  item.size.isMultiple(of: 16), count <= limit / item.size else { return nil }
+            return (item.size * count, item.alignment)
+        case .structure(let name):
+            if let layout = uniformStructLayouts[name] { return layout }
+            guard let fields = structFields[name], !fields.isEmpty else { return nil }
+            var end = 0, alignment = 1, minimumOffset = 0
+            for member in fields {
+                guard member.field.attributes.isEmpty,
+                      let field = uniformLayout(member.type, source: member.field.type) else { return nil }
+                let offset = roundUp(end, field.alignment)
+                guard offset >= minimumOffset, field.size <= limit - offset else { return nil }
+                switch member.type {
+                case .array, .structure:
+                    guard offset.isMultiple(of: 16) else { return nil }
+                default: break
+                }
+                end = offset + field.size
+                alignment = max(alignment, field.alignment)
+                // A member following a nested struct must clear its entire
+                // footprint rounded up to a multiple of 16 bytes.
+                minimumOffset = member.type.isStructure ? roundUp(end, 16) : end
+            }
+            let layout = (size: roundUp(end, alignment), alignment: alignment)
+            uniformStructLayouts[name] = layout
+            return layout
+        case .scalar(.int), .scalar(.uint), .scalar(.float):
+            // Resolution also maps narrower and wider MSL types to 32 bits.
+            guard ["int", "int32_t", "uint", "uint32_t", "float"].contains(source.name) else { return nil }
+        case .vector(let scalar, let count):
+            guard scalar != .bool, source.name == "\(scalar.rawValue)\(count)" else { return nil }
+        case .matrix(let columns, let rows):
+            guard source.name == "float\(columns)x\(rows)" else { return nil }
+        default: return nil
+        }
+        // structDeclaration emits @size(16) on three-component fields.
+        // The same padded size is their stride in arrays and matrix columns.
+        return mslLayout(type, structs: [:])
     }
 
     struct Builtin {

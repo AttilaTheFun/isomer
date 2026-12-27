@@ -1,5 +1,6 @@
-// A worker of prerender.mjs: an app's first screen in one window size and one
-// appearance, as the page's own code draws it. The app is the site's wasm, its
+// A worker of prerender.mjs: an app's first screen in one window (at as many
+// widths as widths.mjs asks for) and one appearance, as the page's own code draws
+// it. The app is the site's wasm, its
 // bindings and renderer the site's modules; the host below stands in for
 // boot.js's. Nothing here reaches the network but the site's own files, read
 // from its directory, and storage is empty, as it is for a visitor's first
@@ -9,9 +10,12 @@ import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { PageNode } from "./document.mjs";
-import { asCanvas, standInGPU } from "./gpu.mjs";
+import { asCanvas } from "./gpu.mjs";
+import { standInLocation } from "./location.mjs";
+import { pageOptions } from "./page_options.mjs";
+import { drawings } from "./widths.mjs";
 
-const { site, module, wasm, modules, stamp, environment, address, width, height, dark, profile, script } = workerData;
+const { site, module, wasm, modules, stamp, environment, address, width, height, widths, dark, profile, script } = workerData;
 
 const body = new PageNode("body"), head = new PageNode("head"), documentElement = new PageNode("html");
 const withID = (node, id) => node.id === id ? node
@@ -125,33 +129,14 @@ const parts = {
   imports: inParts?.imports ?? {},
   attach(started) { instance = started; inParts?.attach(started); },
 };
-const booted = profile ? await pageOptions() : {};
-
-/** For a module that notes what it runs: what the page boots its app with (the
- *  services it gives it), by running the page's own script up to there; and
- *  the environment boot.js gives an app whose page keeps a choice of renderer. */
-async function pageOptions() {
-  // The same each time it is built.
-  crypto.getRandomValues = (bytes) => bytes.fill(7);
-  const kept = new Map();
-  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); }, removeItem: (key) => { kept.delete(key); } };
-  define("localStorage", storage);
-  define("sessionStorage", storage);
-  const options = await new Promise((boots) => {
-    globalThis.isoPageBoots = (options) => { boots(options); return new Promise(() => {}); };
-    import(pathToFileURL(script).href).then(() => setTimeout(() => boots({}), 100), (error) => {
-      console.error(`prerender: the page's script: ${error.message}`);
-      boots({});
-    });
-  });
-  return { dependencies: options.dependencies, environment: options.rendererPreferenceKey
-    && { ISOMER_COMPONENT_RENDERER: "DOM", ISOMER_RENDERER_ACTIVE: "DOM", ISOMER_RENDERER_NEXT: "DOM" } };
-}
+const place = standInLocation();
+// For a module that notes what it runs: what the page boots its app with.
+const booted = profile ? await pageOptions(pathToFileURL(script).href) : {};
 
 const bridge = await load(module, {
   dependencies: {
     ...(Dependencies && browserNetworkHosts(Dependencies, { fetch: ownFile, WebSocket: RefusedSocket })),
-    ...(Dependencies && browserLocationHost(Dependencies, () => bridge)),
+    ...(Dependencies && browserLocationHost(Dependencies, () => bridge, place.options)),
     ...booted.dependencies,
   },
   wasi: (getMemory, builtins) => files.wasi(getMemory, builtins, { environment: { ...environment, ...booted.environment } }),
@@ -172,23 +157,25 @@ function settle() {
   }
 }
 bridge.isoOpenURL(location.href);
-const start = performance.now();
-let quiet = 0;
-while (quiet < 3 && performance.now() - start < 10000) {
+async function settled(pause) {
+  const start = performance.now();
+  let quiet = 0;
+  while (quiet < 3 && performance.now() - start < 10000) {
+    settle();
+    await new Promise((turn) => setTimeout(turn, pause));
+    quiet = asked || frameWanted ? 0 : quiet + 1;
+  }
   settle();
-  await new Promise((turn) => setTimeout(turn, 5));
-  quiet = asked || frameWanted ? 0 : quiet + 1;
 }
-settle();
+await settled(5);
 if (!tree) throw new Error("the app drew nothing");
 renderer.render(tree, true);
 
 if (profile) await noteWhatRuns();
 
 /** A few frames of each MetalView, as boot.js draws them, on a GPU that draws
- *  nothing. */
+ *  nothing (page_options.mjs). */
 async function drawMetalViews() {
-  navigator.gpu = standInGPU();
   globalThis.ResizeObserver = class {
     constructor(changed) { this.changed = changed; }
     observe(target) {
@@ -229,6 +216,13 @@ async function noteWhatRuns() {
   };
   try {
     await turns(30);
+    // A browser that knows the visitor's answer about location says so as the
+    // page starts, to every app: what hears it is in the first part, or the
+    // page would wait for another. An app that uses location gets it at once.
+    for (const state of ["granted", "denied", "prompt"]) {
+      place.answer(state);
+      await turns(15);
+    }
   } finally {
     await note("first");
   }
@@ -258,7 +252,18 @@ async function noteWhatRuns() {
   await note("next");
 }
 
+/** The screen with the window made as wide. */
+async function screenAt(width) {
+  if (width !== innerWidth) {
+    globalThis.innerWidth = width;
+    bridge.isoResize(width, height);
+    await settled(0);
+    renderer.render(tree, true);
+  }
+  return container.childNodes.map((node) => node.plain());
+}
+
 parentPort.postMessage({
-  title, screen: container.childNodes.map((node) => node.plain()),
+  title, screens: profile ? null : await drawings(screenAt, { width, widths }),
   style: head.childNodes.find((node) => node.id === "iso-react-style")?.textContent ?? "",
 });

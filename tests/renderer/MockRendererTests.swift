@@ -141,6 +141,57 @@ func checkOnChangeAfterReappearing(_ mock: MockRenderer) {
     expect(changesSeen == ["0→1", "2→3"], "and reports the next change from the value it came back with (\(changesSeen))")
 }
 
+nonisolated(unsafe) var branchWide = false
+nonisolated(unsafe) var branchValue = 0
+nonisolated(unsafe) var branchChanges: [String] = []
+
+/// An `.onChange` on a `Group` whose content swaps, as a page with a narrow
+/// layout and a wide one does.
+struct BranchScreen: View {
+    var body: some View {
+        Group {
+            if branchWide {
+                HStack { Text("Side"); Text("Wide") }
+            } else {
+                VStack { Text("Narrow") }
+            }
+        }.onChange(of: branchValue) { old, new in branchChanges.append("\(old)→\(new)") }
+    }
+}
+
+/// The value an `.onChange` compares against outlives a swap of the branch
+/// it is on: a change in the very next frame is reported (a page resized
+/// past its breakpoint, then sent to another address at once, kept showing
+/// the old one).
+@MainActor
+func checkOnChangeAcrossBranches(_ mock: MockRenderer) {
+    @MainActor
+    func frame() {
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return }
+        let encoder = FlatTreeEncoder()
+        _ = encoder.encode(root: tree)
+        Runtime.shared.fireTreeAppearances(encoder.appearances, disappearances: encoder.disappearances)
+    }
+    Runtime.shared.installRootView { BranchScreen() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    frame()
+    branchWide = true
+    frame()
+    expect(branchChanges.isEmpty, "swapping the branch is no change (\(branchChanges))")
+    branchValue = 1
+    frame()
+    expect(branchChanges == ["0→1"], "a change right after the branch swapped is reported (\(branchChanges))")
+    branchWide = false
+    branchValue = 2
+    frame()
+    expect(branchChanges == ["0→1", "1→2"], "and one in the same frame as the swap (\(branchChanges))")
+    branchValue = 3
+    frame()
+    expect(branchChanges == ["0→1", "1→2", "2→3"], "and the one after it (\(branchChanges))")
+}
+
 nonisolated(unsafe) var stateMacroMade = 0
 nonisolated(unsafe) var stateMacroDidSet: [Int] = []
 nonisolated(unsafe) var stateMacroRebuilds = 0
@@ -3442,6 +3493,7 @@ struct Main {
         checkLazyRows(mock)
         checkTaskCancellation(mock)
         checkOnChangeAfterReappearing(mock)
+        checkOnChangeAcrossBranches(mock)
         checkStateMacro(mock)
         checkButtonRoles(mock)
         checkDisabledBarItems(mock)

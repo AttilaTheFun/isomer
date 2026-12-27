@@ -537,8 +537,8 @@ def isomer_web_app(
     into the page as HTML while the site is built (tools/wasm/prerender), for
     the DOM renderer: a visitor, or a search engine that runs no wasm, reads
     it before the app has loaded, and the app's first frame takes its place.
-    The app is started for it, in a phone's window and a desktop's, light and
-    dark, with nothing stored and no network but the site's own files.
+    The app is started for it, light and dark, at every width of the window,
+    with nothing stored and no network but the site's own files.
     `pages` (a `site_pages` target, tools/site_docs/defs.bzl) gives the site a
     page at each of its addresses, `index` with that page's title and
     description: the app shows what the address asks for (`.onOpenURL`), and

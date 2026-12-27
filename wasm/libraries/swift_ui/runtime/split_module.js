@@ -198,14 +198,16 @@ export function moduleParts(module, url, { compile = compileFrom, now = bytesNow
     /** Asks for the part the app is most likely to want next. */
     begin() { prepare(parts[0]).catch(() => {}); }, // `join` says, and tries again
     /** Has every part in place, each as soon as it can be: the one likely
-     *  wanted next first, the others after it, together. */
-    async join() {
+     *  wanted next first, the others after it and `loaded` (what the app
+     *  itself is downloading), together. */
+    async join(loaded = null) {
       const put = async (part) => {
         await prepare(part);
         if (!part.joined && !isBroken) join(part);
       };
       const [next, ...others] = parts;
       await put(next);
+      await loaded?.();
       await Promise.all(others.map(put));
     },
     /** Resolves once the part likely wanted next is in place: what draws a
@@ -234,15 +236,15 @@ export function silence(app) {
 
 /**
  * Has every part in place, once `shown` resolves (the app's first screen,
- * where that is all the first part is for), trying again when the network
- * fails; a page whose site has since been published anew is loaded again,
- * once.
+ * where that is all the first part is for), those the app is least likely to
+ * want once `loaded()` does, trying again when the network fails; a page whose
+ * site has since been published anew is loaded again, once.
  */
-export async function joinParts(parts, shown = null) {
+export async function joinParts(parts, shown = null, loaded = null) {
   await shown;
   for (let wait = 1000; !parts.isBroken; wait = Math.min(wait * 2, 60000)) {
     try {
-      await parts.join();
+      await parts.join(loaded);
       if (parts.isWhole) try { sessionStorage.removeItem(RELOADED); } catch (_) {}
       return;
     } catch (error) {

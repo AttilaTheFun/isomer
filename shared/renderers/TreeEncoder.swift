@@ -1489,6 +1489,7 @@ package final class FlatTreeEncoder {
         case .slider:
             out.kind = .slider
             out.num = node.sliderFraction
+            if let steps = node.sliderSteps { out.params = (out.params ?? []) + [("steps", String(steps))] }
             if let set = node.sliderSet {
                 let id = "\(handle()).slider"
                 register(id, { value in set(Double(value) ?? 0) })

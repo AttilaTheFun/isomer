@@ -232,7 +232,10 @@ export function shortcutButton(marked, target) {
 // What Enter presses when it has the focus.
 const BUTTONS = '[role="button"][tabindex],[role^="menuitem"],button,a[href]';
 // What takes a press of its own inside a button (a row's switch or field).
-const CONTROLS = "input,textarea,select,button,a[href],[contenteditable],[tabindex]";
+const CONTROLS = "input,textarea,select,button,a[href],iframe,[contenteditable],[tabindex]";
+
+/** The sheet, alert or cover on top of what is presented. */
+const topModal = () => [...document.querySelectorAll('[aria-modal="true"]')].at(-1);
 
 /** Where Tab goes from `focused`, among what the topmost sheet, alert or cover
  *  holds: what is behind it can't be used. Undefined: where the browser takes
@@ -289,15 +292,26 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // (Tab), as a browser's buttons do: a field that is pressed, or that the
     // app focuses, has its caret, and SwiftUI rings none then either.
     const byKeyboard = (on) => () => { document.documentElement?.toggleAttribute?.("data-iso-keys", on); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Tab") byKeyboard(true)(); }, true);
+    // After what has the focus: an editor that takes Tab for itself, or a
+    // search field that Escape clears, keeps it.
     document.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.key === "Escape") {
+        if (e.target.type !== "search" || !e.target.value) topModal()?.isoEscape?.(e);
+        return;
+      }
       if (e.key !== "Tab") return;
-      byKeyboard(true)();
-      if (document.activeElement?.closest?.('[role="menu"]')) return; // Tab leaves a menu (onMenuKey)
-      const next = tabInModal([...document.querySelectorAll('[aria-modal="true"]')].at(-1), document.activeElement, e.shiftKey);
+      const next = tabInModal(topModal(), document.activeElement, e.shiftKey);
       if (next === undefined) return;
       e.preventDefault();
       next?.focus();
-    }, true);
+    });
+    // Tab out of a web view in a sheet is the browser's: back into the sheet.
+    document.addEventListener("focusin", (e) => {
+      const modal = document.documentElement?.hasAttribute?.("data-iso-keys") && topModal();
+      if (modal && !modal.contains(e.target) && !e.target.closest?.('[role="menu"]')) tabInModal(modal, null, false)?.focus();
+    });
     document.addEventListener("pointerdown", byKeyboard(false), true);
   }
 
@@ -305,17 +319,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const style = document.createElement("style");
     style.id = "iso-react-style";
     style.textContent =
+      // The accent where no `.tint` is set: Color.accentColor (Color.swift).
+      ":root{--iso-tint:#0088ff}@media (prefers-color-scheme: dark){:root{--iso-tint:#0091ff}}" +
       "@keyframes iso-spin{to{transform:rotate(1turn)}}" +
       ".iso-field,.iso-menu-row,[aria-modal]{outline:none}" +
       ".iso-menu-row:is(:hover,:focus){background:rgba(120,120,128,0.18)}" +
-      "[data-iso-keys] :is(.iso-field,.iso-switch,.iso-tap):focus{outline:2px solid var(--iso-tint,#0a84ff);outline-offset:2px}" +
+      "[data-iso-keys] :is(.iso-field,.iso-switch,.iso-tap):focus{outline:2px solid var(--iso-tint);outline-offset:2px}" +
       // A row's inside it: its list clips what is outside.
       "[data-iso-keys] .iso-tap-row:focus{outline-offset:-2px}" +
       // `.progressViewStyle(.linear)` with no value: a third of the bar
       // sliding across its track.
       "@keyframes iso-slide{from{left:-34%}to{left:100%}}" +
       ".iso-indeterminate{position:absolute;top:0;bottom:0;width:34%;border-radius:2px;" +
-      "background:var(--iso-tint,#0a84ff);animation:iso-slide 1.2s ease-in-out infinite}" +
+      "background:var(--iso-tint);animation:iso-slide 1.2s ease-in-out infinite}" +
       // The spinner in the text's own colour, as iOS draws it in the
       // secondary label's: a faint track and a stronger head, so it reads on
       // a dark page and turns white on a selected row (a fixed mid-grey was
@@ -430,7 +446,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-form-sep>*{background:var(--iso-ig-sep)!important}" +
       ".iso-ios-list-label{gap:17px!important}" +
       ".iso-ios-list-label>:first-child{width:24px;min-width:24px;justify-content:center;font-size:17px}" +
-      ".iso-ios-list-label-tint>:first-child,.iso-ios-list-label-tint>:first-child *{color:var(--iso-tint,#007aff)!important}" +
+      ".iso-ios-list-label-tint>:first-child,.iso-ios-list-label-tint>:first-child *{color:var(--iso-tint)!important}" +
       ".iso-mac-form-footer *{font-size:12px!important;line-height:16px!important}" +
       // A grouped cell's fill, for a list outside a grouped container too
       // (the fallback used to be white, which flashed in dark mode).
@@ -850,6 +866,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const press = n.params || {};
       if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
         props.role = props.role || "button";
+        if (press.role === "cancel") props["data-iso-cancel"] = "";
         if (press.disabled === "1") props["aria-disabled"] = "true";
         else {
           props.tabIndex = 0;
@@ -1708,7 +1725,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           flex: 1, border: "none", background: "none", cursor: "pointer",
           display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
           padding: "7px 0 5px", fontSize: 11, opacity: active ? 1 : 0.45,
-          color: active ? "var(--iso-tint, #0a84ff)" : "rgba(0,0,0,0.55)",
+          color: active ? "var(--iso-tint)" : "rgba(0,0,0,0.55)",
         },
       },
         // The tab's symbol from the symbol table, as Android's bar draws
@@ -1983,12 +2000,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const off = action.disabled;
         return h("button", {
           key: action.event, className: "iso-bar-item", disabled: off, onClick: () => sendEvent(n.edit, action.event),
+          "data-iso-cancel": action.place === "cancellationAction" ? "" : undefined,
           style: {
             minWidth: 72, height: 24, padding: "0 12px", borderRadius: 6, fontSize: 13, fontWeight: confirm ? 600 : 400,
             fontFamily: SYSTEM_FONT, cursor: off ? "default" : "pointer",
             border: confirm && !off ? "none" : `1px solid ${dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"}`,
-            background: confirm && !off ? "var(--iso-tint, #0a84ff)" : dark ? "rgba(255,255,255,0.12)" : "#fff",
-            color: off ? (dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.25)") : confirm ? "#fff" : destructive ? "#ff453a" : "inherit",
+            background: confirm && !off ? "var(--iso-tint)" : dark ? "rgba(255,255,255,0.12)" : "#fff",
+            color: off ? (dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.25)") : confirm ? "#fff" : destructive ? (dark ? "#ff4245" : "#ff383c") : "inherit",
           },
         }, action.title);
       })));
@@ -2210,7 +2228,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const overStyle = (item) => {
       const token = item.kind + "/" + item.container + "/" + item.id;
       return over === token && dragging && dragging.id !== item.id
-        ? { boxShadow: "inset 0 2px 0 #0a84ff" } : {};
+        ? { boxShadow: "inset 0 2px 0 var(--iso-tint)" } : {};
     };
     const rows = [];
     const tabRow = (i, item) => {
@@ -2233,9 +2251,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           ...overStyle(item),
         },
       },
-        tabSymbol(p["symbol" + i], 15, { color: "var(--iso-tint, #0a84ff)", width: 22, height: 17 })
+        tabSymbol(p["symbol" + i], 15, { color: "var(--iso-tint)", width: 22, height: 17 })
           || (p["glyph" + i]
-            ? h("span", { style: { fontSize: 15, width: 22, textAlign: "center", color: "var(--iso-tint, #0a84ff)" } }, p["glyph" + i])
+            ? h("span", { style: { fontSize: 15, width: 22, textAlign: "center", color: "var(--iso-tint)" } }, p["glyph" + i])
             : null),
         h("span", null, p["label" + i] || ""));
     };
@@ -2452,11 +2470,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // the pane's tree has no navstack root (see navStack).
     const rows = [];
     if (onBack && !paneHasNavStack(kid)) {
-      rows.push(h("div", {
-        key: "back",
+      rows.push(h("button", {
+        key: "back", type: "button", "aria-label": "Back",
         onClick: onBack,
         style: {
-          padding: "10px 14px", color: "var(--iso-tint, #0a84ff)", cursor: "pointer",
+          border: "none", background: "none", textAlign: "left", padding: "10px 14px", color: "var(--iso-tint)", cursor: "pointer",
           fontSize: 16, flex: "none",
           fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
         },
@@ -2820,7 +2838,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   // `.safeAreaInset(edge: .bottom/.top)`: the inset is chrome pinned at
   // that edge (translucent, extending into the device's safe area); its
-  // measured height is the inset the content beneath it flows under.
+  // measured height is the inset the content beneath it flows under. A top
+  // one is below the chrome it is in already (a navigation bar), whose inset
+  // is `--iso-inset-outer` here, and adds its own to that for the content.
   function InsetStack({ n, style, kids, edge, hasEdgeScroll, fixed }) {
     const ref = R.useRef(null);
     const barRef = R.useRef(null);
@@ -2828,9 +2848,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const container = ref.current, bar = barRef.current;
       // Document-scrolled, the bar is in the page's flow (sticky): no inset.
       if (!container || !bar || fixed) return undefined;
-      const name = edge === "top" ? "--iso-inset-top" : "--iso-inset-bottom";
       const apply = () => {
-        container.style.setProperty(name, `${bar.getBoundingClientRect().height}px`);
+        const { height } = bar.getBoundingClientRect();
+        if (edge === "top") container.childNodes[0].style.setProperty("--iso-inset-top", `calc(var(--iso-inset-outer, 0px) + ${height}px)`);
+        else container.style.setProperty("--iso-inset-bottom", `${height}px`);
         // The scroll's inset changed without the scroll or its rows changing
         // size (the keyboard came up under a composer): a scroll pinned to
         // its end takes the end again, after the new inset.
@@ -2857,7 +2878,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // page scrolls; at the page's end it rests there, and a focused
         // field in it is scrolled above the keyboard by the browser itself.
         position: fixed ? "sticky" : "absolute", left: 0, right: 0, zIndex: 5,
-        [edge === "top" ? "top" : "bottom"]: 0,
+        ...(edge === "top" ? { top: fixed ? INSET_TOP : "var(--iso-inset-outer, 0px)" } : { bottom: 0 }),
         display: "flex", flexDirection: "column", alignItems: "stretch",
         boxSizing: "border-box",
         // The bottom one sits on the keyboard when it is up (the surface
@@ -2887,7 +2908,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ref,
       style: {
         ...style, display: "flex", flexDirection: "column", position: "relative", minHeight: 0, minWidth: 0,
-        ...(edge === "bottom" ? { marginBottom: "calc(-1 * var(--iso-keyboard, 0px))" } : {}),
+        ...(edge === "bottom" ? { marginBottom: "calc(-1 * var(--iso-keyboard, 0px))" } : { "--iso-inset-outer": INSET_TOP }),
       },
     }, insetContent("content", kids[contentIndex], hasEdgeScroll, edge === "top"), bar);
   }
@@ -3240,10 +3261,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           },
           mac ? h("span", { key: "r", style: {
             width: 14, height: 14, borderRadius: 7, boxSizing: "border-box", flex: "0 0 auto",
-            border: i === chosen ? "4px solid var(--iso-tint, #007aff)" : "1px solid rgba(120,120,128,0.6)",
+            border: i === chosen ? "4px solid var(--iso-tint)" : "1px solid rgba(120,120,128,0.6)",
             background: i === chosen ? "#fff" : "transparent" } }) : null,
           h("span", { key: "t", style: { flex: "1 1 auto", minWidth: 0 } }, title),
-          !mac && i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint, #007aff)", 600) : null)));
+          !mac && i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint)", 600) : null)));
         }
         // A pop-up panel (the platform's menu shape), not a <select>: a
         // Menu's options are its label then its actions; a picker's are
@@ -3269,7 +3290,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 h("span", { key: "l" }, label), h("span", { key: "c", style: { fontSize: 10, opacity: 0.7 } }, "⌃⌄"))
             : h("button", { key: "v", type: "button", "aria-haspopup": "menu", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 5, padding: 0, border: "none", background: "none",
-                  color: "var(--iso-tint, #007aff)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
+                  color: "var(--iso-tint)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
                 h("span", { key: "l", style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label),
                 symbolSVG(h, "chevron.up.chevron.down", 13, "currentColor", 600));
           return h("div", {
@@ -3424,15 +3445,37 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function onOutsidePointer(e) { if (openMenu && !openMenu.contains(e.target)) closePopMenu(); }
   // The arrows go through a menu, Enter and Space choose, Escape and Tab leave.
   function onMenuKey(e) {
+    if (!openMenu) { closePopMenu(); return; } // closed before it had begun to listen
     const rows = [...openMenu.childNodes], at = rows.indexOf(document.activeElement);
     if (e.key === "Tab") { closePopMenu(); return; }
     const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
     if (e.key === "Escape") closePopMenu();
     else if (to !== undefined) rows.at(to === rows.length ? 0 : to)?.focus();
-    else if ((e.key === "Enter" || e.key === " ") && at >= 0) { if (!e.repeat) rows[at].click(); }
-    else return;
+    else if ((e.key === "Enter" || e.key === " ") && at >= 0) {
+      if (!e.repeat) rows[at].click();
+      swallowRest(e.key); // the opener has the focus again
+    } else return;
     e.preventDefault();
     e.stopPropagation();
+  }
+  // A key that chose a row is still down when the menu closes: its repeats
+  // and its release are not the opener's. Another key's release doesn't end
+  // this, a new press does, should the release never have come.
+  let endSwallow = null;
+  function swallowRest(key) {
+    endSwallow?.();
+    const onKey = (e) => {
+      if (e.key !== key) return;
+      if (e.type === "keyup" || !e.repeat) endSwallow?.();
+      if (e.type === "keydown" && !e.repeat) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    endSwallow = () => {
+      for (const type of ["keydown", "keyup"]) document.removeEventListener(type, onKey, true);
+      endSwallow = null;
+    };
+    for (const type of ["keydown", "keyup"]) document.addEventListener(type, onKey, true);
   }
   /** `byKeyboard`: opened with a key, it has the focus from the start. */
   function showPopMenu(anchor, items, onPick, byKeyboard = false) {
@@ -3452,7 +3495,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       row.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
       if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
       row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;user-select:none;"
-        + (item.destructive ? "color:#ff3b30;" : "")
+        + (item.destructive ? "color:#ff383c;" : "")
         + (i > 0 ? (dark ? "border-top:0.5px solid rgba(255,255,255,0.12);" : "border-top:0.5px solid rgba(0,0,0,0.1);") : "");
       const title = document.createElement("span");
       title.style.cssText = "flex:1;";
@@ -3558,11 +3601,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         setDx(dx > width * leading.length * 0.5 ? width * leading.length : 0);
       } else setDx(0);
     };
-    const button = (item, i, side) => h("div", {
-      key: side + i,
+    const button = (item, i, side) => h("button", {
+      key: side + i, type: "button",
       onClick: (e) => { e.stopPropagation(); perform(item); },
-      style: { width, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, color: "#fff", fontFamily: MENU_FONT, fontSize: 13, cursor: "pointer",
-        background: item.destructive ? "#ff3b30" : (i === 0 ? (side === "t" ? "#ff9500" : "#34c759") : "#8e8e93") },
+      style: { width, border: "none", padding: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, color: "#fff", fontFamily: MENU_FONT, fontSize: 13, cursor: "pointer",
+        background: item.destructive ? "#ff383c" : (i === 0 ? (side === "t" ? "#ff8d28" : "#34c759") : "#8e8e93") },
     }, [item.symbol ? (symbolSVG(h, item.symbol, 18, "#fff", 400, { verticalAlign: "0" }) || h("span", { key: "g", style: { fontSize: 18 } }, symbolGlyph(item.symbol))) : null, h("span", { key: "t" }, item.title)]);
     // The wrapper is the row in its parent's layout (it takes the node's
     // growth and stretch; content-sized, a row of text and a spacer sat
@@ -3635,6 +3678,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
     const radius = shape === "capsule" ? "9999px" : node.radius ? `${node.radius}px` : "0px";
     return `inset(${top} ${right} ${bottom} ${left} round ${radius})`;
+  }
+
+  // A circle is the largest its frame holds, in the middle: `drawn` in a square
+  // of that size over the box, by container units, where the frame isn't known
+  // to be square (one that is has the circle on the box itself).
+  function inCircle(style, drawn) {
+    const side = "min(100cqw, 100cqh)";
+    return h("div", {
+      key: "circle",
+      style: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, display: "grid", placeItems: "center", containerType: "size", pointerEvents: "none" },
+    }, h("div", { style: { width: side, height: side, boxSizing: "border-box", borderRadius: "50%", ...style } }, drawn));
   }
 
   // A request presentation: the browser's own picker (a file input, with
@@ -3730,9 +3784,20 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   /// What is presented over the rest: a dialog, which has the focus that a
-  /// button behind it had, and gives it back.
-  function Modal({ role = "dialog", panelRef, kids, ...props }) {
+  /// button behind it had, and gives it back. Escape presses its cancel
+  /// button, or closes it (`onEscape`) where it has none; without `onEscape`
+  /// it stays.
+  function Modal({ role = "dialog", panelRef, kids, onEscape, ...props }) {
     const own = R.useRef(null), ref = panelRef || own;
+    R.useEffect(() => {
+      const panel = ref.current;
+      if (panel) panel.isoEscape = onEscape && ((e) => {
+        e.preventDefault();
+        const cancel = panel.querySelector("[data-iso-cancel]:not(:disabled,[aria-disabled])");
+        if (cancel) cancel.click();
+        else onEscape();
+      });
+    });
     R.useEffect(() => {
       const panel = ref.current, focused = document.activeElement;
       const isLost = !focused || focused === document.body;
@@ -3819,6 +3884,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         onClick: () => sendEvent(n.dismiss, ""),
       }, h(Modal, {
         role: "alertdialog", "aria-label": n.title || undefined, kids,
+        onEscape: () => sendEvent(n.dismiss, ""),
         onClick: (e) => e.stopPropagation(),
         style: { background: panelBg, borderRadius: 14, minWidth: 280, maxWidth: 420, padding: 20, boxShadow: "0 12px 40px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column", alignItems: "center" },
       }));
@@ -3934,7 +4000,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       },
       onClick: () => { if (canDismiss) dismiss(); },
     }, h(Modal, {
-      panelRef,
+      panelRef, onEscape: canDismiss ? () => dismiss() : undefined,
       onClick: (e) => e.stopPropagation(),
       onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp,
       style: panelStyle, kids: [grabber ? h("div", {
@@ -4466,7 +4532,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // A frame's own size is its child's to fill (a 1pt hairline is
         // `Rectangle().frame(height: 1)`): no minimum of the shape's own.
         const sizedBefore = sizedByFrame;
-        sizedByFrame = n.k === "box" ? { w: n.width != null, h: n.height != null } : null;
+        sizedByFrame = n.k === "box"
+          ? { w: n.width != null, h: n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
         const cappedBefore = widthCappedByParent, freeBefore = [heightIsFree, widthIsFree];
         [heightIsFree, widthIsFree] = [childIsFree(n, c, "v"), childIsFree(n, c, "h")];
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
@@ -4806,15 +4873,20 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
       case "textField":
         return h(TextInput, { key: n.id || key, n: { ...n, baseStyle: s } });
-      case "slider":
+      case "slider": {
+        // Its length in steps, or a fraction: any, however long its range.
+        const steps = Number((n.params || {}).steps) || 0;
+        const length = steps || 1;
         props.type = "range";
         props.min = 0;
-        props.max = 1;
-        props.step = 0.001;
-        props.value = n.v || 0;
-        props.onChange = (e) => sendEvent(n.edit, e.target.value);
+        props.max = length;
+        props.step = steps ? 1 : "any";
+        props.value = (n.v || 0) * length;
+        props.disabled = !n.edit;
+        props.onChange = (e) => sendEvent(n.edit, String(Number(e.target.value) / length));
         s.alignSelf = "stretch";
         return h("input", props);
+      }
       case "progress":
         // `.progressViewStyle(.linear)` with no value: an indeterminate bar.
         if (n.v == null && (n.params || {}).pstyle === "linear") {
@@ -4834,7 +4906,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           const ring = 2 * Math.PI * 9;
           return h("svg", { ...props, viewBox: "0 0 22 22" },
             h("circle", { cx: 11, cy: 11, r: 9, fill: "none", stroke: "rgba(120,120,128,0.3)", strokeWidth: 2.5 }),
-            h("circle", { cx: 11, cy: 11, r: 9, fill: "none", stroke: "var(--iso-tint, #0a84ff)", strokeWidth: 2.5,
+            h("circle", { cx: 11, cy: 11, r: 9, fill: "none", stroke: "var(--iso-tint)", strokeWidth: 2.5,
                           strokeDasharray: `${fraction * ring} ${ring}`, transform: "rotate(-90 11 11)", strokeLinecap: "round" }));
         }
         if (n.v == null) {
@@ -4862,25 +4934,26 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         s.position = "relative";
         s.background = "rgba(120,120,128,0.24)";
         return h("div", props, h("div", {
-          style: { position: "absolute", left: 0, top: 0, bottom: 0, width: `${fraction * 100}%`, borderRadius: 2, background: "var(--iso-tint, #0a84ff)" },
+          style: { position: "absolute", left: 0, top: 0, bottom: 0, width: `${fraction * 100}%`, borderRadius: 2, background: "var(--iso-tint)" },
         }));
       case "shape":
       case "gradient": {
+        const held = sizedByFrame || {};
+        const across = n.width ?? held.width, down = n.height ?? held.height;
+        const centred = n.shape === "circle" && !(across != null && across === down);
         // `.trim` on a circle: the stroked arc of a ring, drawn as SVG.
         const trim = (n.params || {}).trim;
         if (trim && n.shape === "circle" && n.stroke) {
           const [from, to] = trim.split(",").map(Number);
           const width = n.strokeWidth || 1;
           const span = Math.max(0, Math.min(1, (to || 0) - (from || 0)));
-          if (n.width == null && n.height == null) {
+          if (centred || (n.width == null && n.height == null)) {
             // Sized from outside (a frame on a wrapper: a rotation, an
             // overlay): the ring fills its box, the arc measured in
             // fractions of the circle (pathLength 1) and the radius from
             // the box's own width.
-            return h("svg", {
-              ...props,
-              style: { ...s, display: "block", overflow: "visible", width: "100%", height: "100%" },
-            }, h("circle", {
+            const filled = { display: "block", overflow: "visible", width: "100%", height: "100%" };
+            const ring = (more) => h("svg", more, h("circle", {
               pathLength: 1,
               fill: "none", stroke: rgba(n.stroke), strokeWidth: width, strokeLinecap: "round",
               strokeDasharray: `${span} 1`,
@@ -4890,6 +4963,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 transform: `rotate(${360 * (from || 0)}deg)`,
               },
             }));
+            if (!centred) return ring({ ...props, style: { ...s, ...filled } });
+            if (n.width == null) s.width = "100%";
+            if (n.height == null) s.height = "100%";
+            s.position = s.position || "relative";
+            return h("div", props, inCircle({}, ring({ style: filled })), ...kids);
           }
           const size = n.width || n.height;
           const radius = (size - width) / 2;
@@ -4929,9 +5007,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           }
           return h("div", props, drawn, ...kids);
         }
-        if (n.shape === "circle") s.borderRadius = "50%";
+        if (n.shape === "circle" && !centred) s.borderRadius = "50%";
         if (n.shape === "capsule") s.borderRadius = 9999;
         if (n.fill) s.background = fillCSS(n);
+        // What the box would draw, the circle in it draws.
+        const round = {};
+        if (centred) {
+          s.position = s.position || "relative";
+          for (const name of ["background", "boxShadow", "backdropFilter", "WebkitBackdropFilter"]) {
+            if (s[name] == null) continue;
+            round[name] = s[name];
+            delete s[name];
+          }
+        }
         // A StrokeStyle's dashes, caps and joins (the `strokeStyle` param, as
         // Apple's host and Compose read it), which a border can't draw: the
         // outline as SVG over the box, inset half its width as the border is.
@@ -4953,18 +5041,18 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.position = s.position || "relative";
           s.display = "grid";
           s.placeItems = "center";
-          return h("div", props,
-            h("svg", {
-              key: "stroke",
-              style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block", overflow: "visible", pointerEvents: "none" },
-            }, outline),
-            ...kids);
+          const dashed = h("svg", {
+            key: "stroke",
+            style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block", overflow: "visible", pointerEvents: "none" },
+          }, outline);
+          return h("div", props, centred ? inCircle({ ...round, position: "relative" }, dashed) : dashed, ...kids);
         }
-        if (n.stroke) s.border = `${n.strokeWidth || 1}px solid ${rgba(n.stroke)}`;
+        if (n.stroke) (centred ? round : s).border = `${n.strokeWidth || 1}px solid ${rgba(n.stroke)}`;
         if (n.width == null && !n.expandW && !(sizedByFrame && sizedByFrame.w)) s.minWidth = 10;
         if (n.height == null && !n.expandH && !(sizedByFrame && sizedByFrame.h)) s.minHeight = 10;
         s.display = "grid";
         s.placeItems = "center";
+        if (centred) return h("div", props, inCircle(round), ...kids);
         return h("div", props, kids);
       }
       case "hostView":
@@ -5165,7 +5253,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               // an iPad's inset-grouped sidebar has it.
               props.className = ((props.className || "") + " iso-ig-row" + (separators ? "" : " iso-no-sep")
                 + (selected && !ownBg ? " iso-ig-selected" : "")).trim();
-              if (selected && !ownBg) s.background = "var(--iso-tint, #0a84ff)";
+              if (selected && !ownBg) s.background = "var(--iso-tint)";
             } else if (currentListStyle === "plain") {
               // Messages' inbox: the row on the page, a hairline from the
               // text column, a gray highlight for the selected row.
@@ -5173,7 +5261,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               if (selected && !ownBg) s.background = "rgba(120,120,128,0.22)";
             } else {
               if (separators) s.borderBottom = "1px solid rgba(120,120,128,0.2)";
-              if (selected && !ownBg) s.background = "rgba(10,132,255,0.18)";
+              if (selected && !ownBg) s.background = "rgba(0,136,255,0.18)";
             }
           }
         }
@@ -5213,6 +5301,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   let lastTree = null;
   return {
+    unmount() { root.unmount(); },
     // `now`: committed before this returns (layout effects included), as a
     // reader's gesture needs; otherwise whenever the DOM core schedules it.
     // The same tree as last time (a patch applied in place, or none) on the

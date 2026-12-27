@@ -664,9 +664,17 @@ func _roundCorners(_ radius: CGFloat) -> @MainActor (RenderNode, inout BuildCont
 @MainActor func _clipToBounds(_ inner: RenderNode, _ ctx: inout BuildContext) -> RenderNode {
     // Component hosts clip the box (param "clip"); an image inside
     // also crops itself for the self-drawing path.
-    inner.clipsContent = true
     propagateImageCornerRadius(inner, 0, force: true)
     let box = RenderNode.box(child: inner)
+    // What `.offset`, `.scaleEffect`, `.rotationEffect` or `.position` moves
+    // is cut where the view was laid out: the edge doesn't move with it.
+    // (Nor does the self-drawing path cut anything but a box's content.)
+    var cutsItself = false
+    switch inner.kind {
+    case .box, .image: cutsItself = inner.visualTransforms.isEmpty && inner.positionX == nil
+    default: break
+    }
+    (cutsItself ? inner : box).clipsContent = true
     adoptFixedSize(box, from: inner)
     return box
 }
@@ -1121,6 +1129,13 @@ extension View {
     }
 }
 
+/// The value an `.onChange` last saw, and the node that keeps it (the value
+/// goes when that node leaves the tree).
+struct _OnChangeValue {
+    let value: Any
+    weak var node: RenderNode?
+}
+
 struct _OnChangeView<Child: View, V: Equatable> {
     let child: Child
     let value: V
@@ -1135,8 +1150,8 @@ extension _OnChangeView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let key = ctx.path + "/onchange"
-        let previous = Runtime.shared.onChangeStore[key] as? V
-        Runtime.shared.onChangeStore[key] = value
+        let previous = Runtime.shared.onChangeStore[key]?.value as? V
+        Runtime.shared.onChangeStore[key] = _OnChangeValue(value: value)
         let action = self.action
         let value = self.value
         // Queued during a frame's build, an action runs in the build passes
@@ -1176,6 +1191,7 @@ extension _OnChangeView: _InternalPrimitiveView {
         // (InPlace.swift), as a modifier's in-place change is.
         let keep: @MainActor (RenderNode, inout BuildContext) -> RenderNode = { node, _ in
             if !node.onChangeKeys.contains(key) { node.onChangeKeys.append(key) }
+            Runtime.shared.onChangeStore[key]?.node = node
             return node
         }
         var outer = ctx

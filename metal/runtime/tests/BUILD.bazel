@@ -1,0 +1,24 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+
+# Keep the JS rules local to the tests. The browser runtime is also used
+# downstream, where Isomer's development dependencies are unavailable.
+genrule(
+    name = "runtime",
+    srcs = ["//metal/runtime:runtime_js"],
+    outs = ["isomer_metal_webgpu.js"],
+    cmd = "cp $(SRCS) $@",
+)
+
+js_test(
+    name = "uniform_test",
+    size = "small",
+    data = [":runtime"],
+    entry_point = "uniform_test.mjs",
+)
+
+js_test(
+    name = "surface_test",
+    size = "small",
+    data = [":runtime"],
+    entry_point = "surface_test.mjs",
+)

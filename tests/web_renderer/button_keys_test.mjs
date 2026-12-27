@@ -95,8 +95,24 @@ for (const [name, node] of [
     check("its items say which is chosen", rows.map((row) => read(row, "aria-checked")), ["false", "true", "false"]);
     const path = ["ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"].map((name) => { menuKey(name); return at(rows); });
     check("the arrows go through them, and round", path, [2, 0, 2, 0, 2]);
+    menuKey(" ");
+    const prevented = (type, key, more) => {
+      const event = { type, key, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...more };
+      document.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    check("the rest of that key's press isn't the button's it goes back to, whatever else is let go first",
+          [prevented("keyup", "ArrowDown"), prevented("keydown", " ", { repeat: true }), prevented("keyup", " ")], [false, true, true]);
+    check("the next press is", [prevented("keydown", " "), prevented("keyup", " ")], [false, false]);
+    check("Space chooses, and the focus goes back", [events, document.activeElement === button, rows[0].isConnected], [[["edit", "2"]], true, false]);
+  }
+  {
+    const { button } = await picker(0);
     menuKey("Enter");
-    check("Enter chooses, and the focus goes back", [events, document.activeElement === button, rows[0].isConnected], [[["edit", "2"]], true, false]);
+    check("as Enter does", [events, document.activeElement === button], [[["edit", "1"]], true]);
+    const again = { type: "keydown", key: "Enter", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    document.dispatchEvent(again);
+    check("a release that never came doesn't take the next press", again.defaultPrevented, false);
   }
   {
     const { button } = await picker(0);
@@ -131,6 +147,32 @@ for (const [name, node] of [
   document.activeElement = body;
   await show(opener);
   check("and gives it back", [document.activeElement === button(), button() === was], [true, false]);
+}
+{
+  // Escape, on what is presented.
+  const escape = async (node, { cancel, field } = {}) => {
+    events.length = 0;
+    const container = body.appendChild(new FakeNode("div"));
+    const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) });
+    const opener = box({});
+    for (const ch of [[opener], [opener, node]]) { renderer.render({ k: "stack", axis: "z", ch }); await committed(); }
+    const modal = container.all().find((element) => read(element, "aria-modal") === "true");
+    modal.querySelector = (selector) => cancel && selector.startsWith("[data-iso-cancel]")
+      ? container.all().find((element) => "data-iso-cancel" in element.attributes) ?? null : null;
+    document.querySelectorAll = (selector) => selector.includes("aria-modal") ? [modal] : [];
+    const event = { type: "keydown", key: "Escape", target: field ?? modal, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    document.dispatchEvent(event);
+    await new Promise((done) => setTimeout(done, 250)); // a sheet slides away first
+    document.querySelectorAll = () => [];
+    return [event.defaultPrevented, events.map(([id]) => id)];
+  };
+  const sheet = (params) => ({ k: "presentation", style: "sheet", dismiss: "dismiss", params, ch: [box({ feedback: 1, params: { button: "plain", role: "cancel" } })] });
+  check("Escape closes a sheet", await escape(sheet()), [true, ["dismiss"]]);
+  check("by its cancel button where it has one", await escape(sheet(), { cancel: true }), [true, ["press"]]);
+  check("one that isn't to be dismissed stays", await escape(sheet({ nodismiss: "1" }), { cancel: true }), [false, []]);
+  check("as a cover does", await escape(sheet({ cover: "1" })), [false, []]);
+  check("an alert takes its cancel action", await escape({ ...sheet(), style: "alert" }, { cancel: true }), [true, ["press"]]);
+  check("Escape clears a search field first", await escape(sheet(), { field: { type: "search", value: "word" } }), [false, []]);
 }
 {
   const stops = ["first", "middle", "last"].map(() => Object.assign(new FakeNode("button"), { tabIndex: 0 })), behind = new FakeNode("button");

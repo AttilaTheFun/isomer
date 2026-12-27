@@ -107,6 +107,47 @@ func checkKeyboardType(_ mock: MockRenderer) {
            "the raw values are UIKit's")
 }
 
+// MARK: Slider's step
+
+nonisolated(unsafe) var flowers = 0.0, rating = 1.0, uneven = 0.0
+
+struct SliderScreen: View {
+    var body: some View {
+        VStack {
+            Slider(value: Binding(get: { flowers }, set: { flowers = $0 }), in: 0 ... 2000)
+            Slider(value: Binding(get: { rating }, set: { rating = $0 }), in: 1 ... 5, step: 1).tint(.orange)
+            Slider(value: Binding(get: { uneven }, set: { uneven = $0 }), in: 0 ... 1, step: 0.3) { Text("Uneven") }
+            Slider(value: .constant(3), in: 1 ... 5, step: 1).disabled(true)
+        }
+    }
+}
+
+@MainActor
+func checkSliderStep(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SliderScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    let sliders = flatNodes(lastFlatTree(mock, encoder)) { $0.kind == .slider }
+    expect(sliders.count == 4, "four sliders (got \(sliders.count))")
+    guard sliders.count == 4 else { return }
+    expect(sliders.map { param($0, "steps").flatMap(Double.init).map { ($0 * 100).rounded() / 100 } } == [nil, 4, 3.33, 4],
+           "each says how many steps long it is")
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    func move(_ slider: Int, _ fraction: String) { Runtime.shared.hostViewEvent(id: sliders[slider].edit ?? "", value: fraction) }
+    move(0, "0.0625")
+    expect(flowers == 125, "a slider with no step takes any value (got \(flowers))")
+    move(1, "0.6")
+    expect(rating == 3, "one with a step takes the nearest whole step (got \(rating))")
+    move(1, "1")
+    expect(rating == 5, "up to the end (got \(rating))")
+    move(2, "1")
+    expect(abs(uneven - 0.9) < 1e-9, "or the last whole step in the range (got \(uneven))")
+    expect((sliders[3].edit ?? "").isEmpty, "a disabled one takes none")
+    expect(sliders.map { param($0, "disabled") } == [nil, nil, nil, "1"], "and says so")
+    expect(sliders[3].opacity ?? 1 == 1, "for the host to draw it so: it isn't faded as well (got \(String(describing: sliders[3].opacity)))")
+    expect(sliders.map { param($0, "tint") != nil } == [false, true, false, false], "a tint reaches its slider")
+}
+
 // MARK: .contentShape on a button
 
 struct ContentShapeScreen: View {
@@ -128,6 +169,37 @@ func checkContentShape(_ mock: MockRenderer) {
     expect(taps.count == 4, "four buttons (got \(taps.count))")
     expect(taps.map { param($0, "contentShape") } == ["capsule", "rr:12.0", nil, nil],
            "the shape on the button, from outside or its label; a rectangle is the bounds (got \(taps.map { param($0, "contentShape") ?? "-" }))")
+}
+
+// MARK: .clipped()
+
+/// The edge is where the view was laid out, whatever moved its content.
+@MainActor
+func checkClipped(_ mock: MockRenderer) {
+    let whole = CGRect(x: 0, y: 0, width: 300, height: 200), middle = CGRect(x: 100, y: 50, width: 100, height: 100)
+    func clips(_ view: some View) -> (drawn: [CGRect], nodes: [IsoFlat_Node]) {
+        Runtime.shared.installRootView { view.frame(width: 300, height: 200) }
+        let host = StubHost()
+        Runtime.shared.start(host: host, width: 300, height: 200)
+        var drawn: [CGRect] = []
+        host.onClip = { drawn.append($0) }
+        Runtime.shared.drawTree(root: FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!)))
+        return (drawn.filter { $0 != whole }, flatNodes(lastFlatTree(mock)) { param($0, "clip") == "1" })
+    }
+    let square = Color.blue.frame(width: 100, height: 100)
+    for (name, result) in [
+        ("a frame", clips(square.clipped())),
+        ("a stack", clips(ZStack { square.scaleEffect(2) }.clipped())),
+        ("a scaled view", clips(square.scaleEffect(2).clipped())),
+        ("an offset view", clips(square.offset(x: 40, y: 10).clipped())),
+        ("a turned view", clips(square.rotationEffect(.degrees(30)).clipped())),
+    ] {
+        expect(result.drawn == [middle], "\(name) is cut at its own edges (got \(result.drawn))")
+        expect(result.nodes.count == 1 && param(result.nodes[0], "fx") == nil && (result.nodes.first?.offsetX ?? 0) == 0,
+               "\(name)'s clip is on a node that doesn't move (\(result.nodes.count))")
+    }
+    let placed = clips(square.position(x: 20, y: 30).frame(width: 100, height: 100).clipped())
+    expect(placed.drawn == [middle], "a positioned view is cut at the frame it was placed in (got \(placed.drawn))")
 }
 
 // MARK: A field's font
@@ -1633,6 +1705,112 @@ func checkGesturePlaces(_ mock: MockRenderer) {
 }
 
 @MainActor
+func checkDrawnDragRecognition(_ mock: MockRenderer) {
+    var changes: [DragGesture.Value] = []
+    var ends: [DragGesture.Value] = []
+    var taps: [CGPoint] = []
+    func drag(_ distance: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: distance)
+            .onChanged { changes.append($0) }
+            .onEnded { ends.append($0) }
+    }
+    Runtime.shared.installRootView {
+        VStack(spacing: 0) {
+            Rectangle().frame(width: 180, height: 40)
+                .gesture(drag(12.5))
+                .onTapGesture { (point: CGPoint) in taps.append(point) }
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Rectangle().frame(width: 200, height: 40)
+                        .gesture(drag(0))
+                        .offset(x: -30)
+                }
+                .frame(width: 100, height: 40)
+                Rectangle().frame(width: 80, height: 40)
+                    .onTapGesture { (point: CGPoint) in taps.append(point) }
+            }
+        }
+        .frame(width: 180, height: 80)
+    }
+    Runtime.shared.start(host: StubHost(), width: 180, height: 80)
+    for decoded in [false, true] {
+        changes = []
+        ends = []
+        taps = []
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let drawn = Runtime()
+        let tree = decoded ? decoder.decode(bytes: encoder.encode(root: mock.lastTree!)) : mock.lastTree!
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 180, height: 80)
+            drawn.drawTree(root: tree)
+        }
+        @MainActor func send(_ kind: Int, _ x: Double, _ y: Double) {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: x, y: y) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+        }
+        send(0, 20, 10)
+        send(1, 20, 10)
+        expect(changes.isEmpty && ends.isEmpty && taps == [CGPoint(x: 20, y: 10)],
+               "a still press taps without ending an unrecognized drag")
+        send(0, 20, 10)
+        send(2, 30, 14)
+        expect(changes.isEmpty, "a fractional minimum uses distance from the original press")
+        send(2, 27.5, 20)
+        send(1, 32, 24)
+        expect(changes.count == 1 && changes.first?.startLocation == CGPoint(x: 20, y: 10)
+               && changes.first?.translation == CGSize(width: 7.5, height: 10)
+               && ends.first?.location == CGPoint(x: 32, y: 24) && taps.count == 1,
+               "crossing the minimum delivers the full movement and supersedes the tap")
+        send(0, 20, 10)
+        send(2, 24, 12)
+        send(3, 24, 12)
+        send(0, 125, 55)
+        send(1, 125, 55)
+        expect(changes.count == 1 && ends.count == 1 && taps.count == 2
+               && taps.last == CGPoint(x: 25, y: 15),
+               "a cancelled press and the clipped part of a scroll cannot take the neighboring tap")
+        send(0, 5, 55)
+        send(2, 110, 55)
+        send(1, 142, 55)
+        expect(ends.count == 2 && ends.last?.startLocation == CGPoint(x: 35, y: 15)
+               && ends.last?.location == CGPoint(x: 172, y: 15) && taps.count == 2,
+               "capture keeps the full local frame outside the initial scroll viewport")
+
+        changes = []
+        ends = []
+        taps = []
+        let saved = stubHostNow
+        defer { stubHostNow = saved }
+        stubHostNow = 1
+        for terminal in [3, 1] {
+            send(0, 20, 10)
+            stubHostNow += 0.25 // Let the press age out of the 100 ms velocity window.
+            send(2, 30, 14)
+            stubHostNow += 0.0625
+            send(terminal, 32, 24)
+            if terminal == 3 {
+                expect(changes.isEmpty && ends.isEmpty && taps.isEmpty,
+                       "cancellation past the threshold cannot start a drag")
+            }
+        }
+        expect(taps.isEmpty && changes.count == 1 && ends.count == 1
+               && changes.first?.translation == CGSize(width: 12, height: 14)
+               && ends.first?.location == changes.first?.location,
+               "crossing the minimum on release changes and ends the drag instead of tapping")
+        if !decoded {
+            // The last (2, 10) points in 1/16 s project another (8, 40) points.
+            let prediction = CGSize(width: 20, height: 54)
+            expect(changes.first?.predictedEndTranslation == prediction && ends.first?.predictedEndTranslation == prediction,
+                   "the release flick predicts from the movement before recognition")
+        }
+    }
+}
+
+@MainActor
 func checkDragReset(_ mock: MockRenderer) {
     Runtime.shared.installRootView {
         VStack {
@@ -2174,6 +2352,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkBouncePolicy(mock)
     checkDragReset(mock)
     checkGesturePlaces(mock)
+    checkDrawnDragRecognition(mock)
     checkMagnifyReset(mock)
     checkDecodedLayers(mock)
     checkDecodedSheet(mock)
@@ -2184,7 +2363,9 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkHostModifiers(mock)
     checkSecureField(mock)
     checkKeyboardType(mock)
+    checkSliderStep(mock)
     checkContentShape(mock)
+    checkClipped(mock)
     checkFieldAppFont(mock)
     checkDecodedFields(mock)
     checkDrawnInput(mock)

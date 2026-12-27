@@ -3,6 +3,7 @@
 // Geolocation and a Permissions API played here.
 
 import { createLocationHost } from "./location.js";
+import { standInLocation } from "./stand_in/location.mjs";
 
 let failures = 0;
 function check(name, found, expected) {
@@ -90,6 +91,52 @@ const deniedError = { code: 1, message: "User denied Geolocation" };
   status.onchange();
   check("revoked in the browser's settings", host.authorization(), 2);
   check("the guest told of each change", changes, 2);
+}
+
+// An app that uses location reads each answer as it is told of it, not later;
+// here by the browser that a page's first screen is built with
+// (tools/wasm/prerender), which hasn't been asked at first.
+{
+  const place = standInLocation();
+  const told = [];
+  const host = createLocationHost({ ...place.options, bridge: () => ({ isomerLocationAuthorizationChanged: () => told.push(host.authorization()) }) });
+  await tick();
+  check("not asked yet: nothing to tell", [host.servicesEnabled(), host.authorization(), told], [true, 0, []]);
+  for (const state of ["granted", "denied", "prompt"]) place.answer(state);
+  check("each answer told at once", told, [4, 2, 0]);
+}
+
+// And one that asks as it starts has its answer, and its location, once the
+// browser is answered.
+{
+  const place = standInLocation();
+  const host = createLocationHost(place.options);
+  let answered = null;
+  host.requestAuthorization(false).then((status) => { answered = status; });
+  await tick();
+  check("asked: it waits for the answer", answered, null);
+  place.answer("granted");
+  await tick();
+  check("and has it", answered, 4);
+  check("a fix where it's allowed", (await host.requestLocation(10)).failure, -1);
+  place.answer("denied");
+  check("none where it's denied", (await host.requestLocation(10)).failure, 1);
+}
+
+// Updates stopped before the first one came: none comes.
+{
+  const place = standInLocation();
+  place.answer("granted");
+  const reports = [];
+  const host = createLocationHost({ ...place.options, bridge: () => ({ isomerLocationUpdated: (f) => reports.push(f.failure) }) });
+  await tick();
+  host.startUpdates(10, -1);
+  host.stopUpdates();
+  await tick();
+  check("stopped at once: nothing reported", reports, []);
+  host.startUpdates(10, -1);
+  await tick();
+  check("started again: one position", reports, [-1]);
 }
 
 // Continuous updates: each position reported, stopped when asked.

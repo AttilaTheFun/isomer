@@ -161,22 +161,29 @@ export async function boot({
   }
   // What the app asks of its own site as it starts, which the prebuilt screen
   // shows already: uncovered before the answers, the page would go from full to
-  // loading and back. `ownRequests` have no answer yet.
-  let ownRequests = 0;
+  // loading and back. `ownRequests` have no answer yet. A model, a sound or a
+  // film isn't among them: the prebuilt screen has none. `ownLoads` are all of
+  // them, which the later parts of the app's wasm let through first.
+  let ownRequests = 0, ownLoads = 0;
   let sendRequest = pageFetch;
   if (prebuilt.length) {
     const send = pageFetch ?? ((url, init) => globalThis.fetch(url, init));
     sendRequest = async (url, init) => {
-      if (!prebuilt.length || new URL(url, location.href).origin !== location.origin) return send(url, init);
+      const isStarting = prebuilt.length > 0 || !(parts?.isWhole ?? true);
+      if (!isStarting || new URL(url, location.href).origin !== location.origin) return send(url, init);
       ownRequests += 1;
-      const answered = () => { ownRequests -= 1; };
+      ownLoads += 1;
+      let isWaitedFor = true;
+      const answered = () => { if (isWaitedFor) ownRequests -= 1; isWaitedFor = false; };
+      const loaded = () => { answered(); ownLoads -= 1; };
       try {
         const response = await send(url, init);
+        if (/^(audio|model|video)\//.test(response.headers.get("content-type") ?? "")) answered();
         // Its body too: a second reading of it, beside the app's own.
-        response.clone().arrayBuffer().then(answered, answered);
+        (response.clone().body?.pipeTo(new WritableStream()) ?? Promise.resolve()).then(loaded, loaded);
         return response;
       } catch (error) {
-        answered();
+        loaded();
         throw error;
       }
     };
@@ -223,23 +230,61 @@ export async function boot({
   // GPU renderer or a DOM-path map draws into), made on first use and
   // connected to the app.
   let metalHostStarting = null;
+  let unobserveMetal = null;
   let parts = null; // the app's module's, when it comes in parts
-  async function ensureMetalHost() {
-    if (gpuHost) return gpuHost;
-    metalHostStarting ??= (async () => {
-      const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
-      const executor = await createIsomerMetalHost(canvas);
-      await parts?.next; // what draws with it (split_module.js)
-      executor.connect(bridge);
-      bridge.isoSetDisplayScale(window.devicePixelRatio || 1);
-      gpuHost = executor;
-      return executor;
-    })().catch(error => {
-      // This Run can use DOM. A later Run can retry a failed device request.
+  function useMetalHost(executor) {
+    gpuHost = executor;
+    // Even a device lost before startup completed reports its stop here,
+    // synchronously. Never put that host back in the cache.
+    const unsubscribe = executor.onStop(({ lost, reason, message }) => {
+      if (gpuHost !== executor) return;
+      gpuHost = null;
       metalHostStarting = null;
-      throw error;
+      unobserveMetal = null;
+      metalViews?.stop();
+      if (mapSurface?.el && !mapSurface.stopped) {
+        mapSurface.stopped = true;
+        // A deliberate disconnect or replacement only retires the old surface.
+        if (lost && mapSurface.node) mapSurface.useImages();
+      }
+      if (!dom) {
+        if (lost) console.error("[metal] WebGPU device lost. Drawing stopped.", reason, message);
+        disposeOverlays();
+      }
     });
-    return metalHostStarting;
+    if (gpuHost !== executor) throw new Error("Metal device stopped before startup");
+    unobserveMetal = unsubscribe;
+    // A project borrows the shell's already connected device.
+    if (!project) executor.connect(bridge);
+    if (executor.stopped) throw new Error("Metal device stopped during startup");
+  }
+  async function ensureMetalHost() {
+    // A completion called by Swift while the device is closing can ask
+    // for a host before onStop has cleared the cached one.
+    if (gpuHost?.stopped) await Promise.resolve();
+    if (disposed) throw new Error("App unmounted");
+    if (gpuHost) return gpuHost;
+    if (metalHostStarting) return metalHostStarting;
+    const starting = metalHostStarting = (async () => {
+      const { createIsomerMetalHost } = await import("./isomer_metal_webgpu.js");
+      if (disposed) throw new Error("App unmounted");
+      const executor = await createIsomerMetalHost(canvas);
+      try {
+        await parts?.next; // what draws with it (split_module.js)
+        if (disposed) throw new Error("App unmounted");
+        useMetalHost(executor);
+        bridge.isoSetDisplayScale(window.devicePixelRatio || 1);
+        return executor;
+      } catch (error) {
+        executor.disconnect();
+        throw error;
+      }
+    })();
+    try {
+      return await starting;
+    } finally {
+      if (metalHostStarting === starting) metalHostStarting = null;
+    }
   }
   if (dom) {
     // React owns the surface: mount a root container where the canvas was.
@@ -262,7 +307,8 @@ export async function boot({
       // (Safari animates the viewport in, not out), and the home-indicator
       // inset is dropped while the keyboard covers it — nothing but the
       // page's background sits between the composer and the keys.
-      treeContainer.style.transition = "height 0.25s ease-out, top 0.25s ease-out";
+      const EASED = "height 0.25s ease-out, top 0.25s ease-out";
+      treeContainer.style.transition = EASED;
       // The surface keeps running on under the keyboard: its content lays
       // out above the keys (the keyboard's height is bottom padding), and a
       // bottom `.safeAreaInset` reaches down into that padding, so what
@@ -308,13 +354,17 @@ export async function boot({
           treeContainer.dataset.isoDocument = "1";
         } else {
           treeContainer.style.cssText = surface;
-          treeContainer.style.transition = "height 0.25s ease-out, top 0.25s ease-out";
+          treeContainer.style.transition = EASED;
           treeContainer.style.boxSizing = "border-box";
           delete treeContainer.dataset.isoDocument;
         }
         fit();
       };
+      // The easing is the keyboard's and the browser's bars': a page of another
+      // width (a phone turned, a window resized) has its new height at once.
+      let width = window.innerWidth, turned = -Infinity;
       const fit = () => {
+        if (window.innerWidth !== width) { width = window.innerWidth; turned = performance.now(); }
         if (inDocument) {
           // Only the home indicator's inset, dropped while a field is focused.
           treeContainer.style.setProperty("--iso-safe-bottom", editing() ? "0px" : "env(safe-area-inset-bottom, 0px)");
@@ -324,6 +374,7 @@ export async function boot({
         const keyboard = Math.max(0, Math.round(restHeight - viewport.height - viewport.offsetTop));
         const keyboardUp = editing() && keyboard > 120;
         const lift = keyboardUp ? keyboard : 0;
+        treeContainer.style.transition = performance.now() - turned < 500 ? "none" : EASED;
         const full = keyboardUp ? Math.round(viewport.height) : Math.max(Math.round(viewport.height), pageHeight());
         treeContainer.style.top = `${Math.max(0, viewport.offsetTop)}px`;
         treeContainer.style.height = `${full + lift}px`;
@@ -357,8 +408,9 @@ export async function boot({
       el: null,
       node: null,
       starting: false,
+      stopped: false,
       detachTimer: 0,
-      // The maps drawn as images, once WebGPU has turned out to be missing.
+      // Once WebGPU is unavailable or lost, draw maps as images on this page.
       images: null,
       attach(el, node) {
         if (this.images) {
@@ -370,6 +422,7 @@ export async function boot({
           this.node = node;
           if (el !== this.el) {
             this.el = el;
+            this.stopped = false;
             canvas.style.cssText =
               "position:absolute;inset:0;width:100%;height:100%;display:block";
             el.appendChild(canvas);
@@ -379,9 +432,10 @@ export async function boot({
           // React re-runs ref callbacks (null, then the element) on every
           // render; only a real unmount — no synchronous re-attach — should
           // reclaim the canvas.
+          // Loss before that timer fires must not start tiles for a removed map.
+          this.node = null;
           this.detachTimer = setTimeout(() => {
             this.el = null;
-            this.node = null;
             canvas.remove();
             canvas.style.display = "none";
           }, 0);
@@ -400,23 +454,30 @@ export async function boot({
             });
           }
           await parts?.all; // a map's own code
+          if (disposed || !this.el || this.stopped) return;
           await ensureMetalHost();
           this.draw();
         } catch (err) {
+          if (disposed || this.stopped) return;
           // No WebGPU (an iPhone before iOS 26): the page draws the maps as
           // images instead, for as long as it is open.
           console.warn("[map] WebGPU unavailable, drawing the tiles as images:", err);
-          const { el, node } = this;
-          clearTimeout(this.detachTimer);
-          this.el = this.node = null;
-          canvas.remove();
-          canvas.style.display = "none";
-          this.images = createMapSurface({ tiles: new URLSearchParams(location.search).get("ISO_MAP_TILES") || undefined });
-          if (el) this.images.attach(el, node);
+          this.useImages();
+        } finally {
+          this.starting = false;
         }
       },
+      useImages() {
+        const { el, node } = this;
+        clearTimeout(this.detachTimer);
+        this.el = this.node = null;
+        canvas.remove();
+        canvas.style.display = "none";
+        this.images = createMapSurface({ tiles: new URLSearchParams(location.search).get("ISO_MAP_TILES") || undefined });
+        if (el && node) this.images.attach(el, node);
+      },
       draw() {
-        if (this.images || !this.el || !this.node || !bridge) return;
+        if (disposed || this.stopped || gpuHost?.stopped || this.images || !this.el || !this.node || !bridge) return;
         if (!gpuHost) {
           this.ensure();
           return;
@@ -440,39 +501,64 @@ export async function boot({
     // mounted (`isoMetalViewFrame`), as an MTKView draws by default.
     metalViews = {
       views: new Map(),
+      release(view) {
+        if (view.frame != null) cancelAnimationFrame(view.frame);
+        view.frame = null;
+        // Surface numbers are local to the host that issued them.
+        if (view.surface && !view.owner.stopped) view.owner.removeSurface(view.surface);
+        view.surface = 0;
+        view.owner = null;
+      },
+      stop() {
+        // Keep mounted entries until the DOM detaches them. Updating the
+        // same canvas must not silently start it on a replacement host.
+        for (const view of this.views.values()) this.release(view);
+      },
+      detach(view) {
+        if (this.views.get(view.token) !== view) return;
+        clearTimeout(view.detachTimer);
+        this.views.delete(view.token);
+        this.release(view);
+        // The new tree's handlers are installed before its DOM commits.
+        // An old edit ID can now belong to a different view.
+        if (bridge.isoMetalViewUnmount) bridge.isoMetalViewUnmount(view.token);
+        else view.send("gone"); // older bridges
+      },
       attach(el, token, send) {
+        if (disposed) return;
         const existing = this.views.get(token);
         if (el) {
           if (existing) {
             clearTimeout(existing.detachTimer);
-            if (existing.el === el) return;
-            existing.el = el;
-            existing.surface = 0;
-            return;
+            if (existing.el === el) {
+              existing.send = send;
+              return;
+            }
+            // A new canvas for the same token still needs its Swift entry.
+            this.release(existing);
           }
-          const view = { el, token, send, surface: 0, frame: 0, detachTimer: 0 };
+          const view = { el, token, send, owner: null, surface: 0, frame: null, detachTimer: 0 };
           this.views.set(token, view);
           this.start(view);
         } else if (existing) {
           // React re-runs ref callbacks (null, then the element) on every
           // render: only a real unmount lets the view go.
-          existing.detachTimer = setTimeout(() => {
-            cancelAnimationFrame(existing.frame);
-            if (existing.surface) gpuHost?.removeSurface(existing.surface);
-            this.views.delete(token);
-            existing.send("gone");
-          }, 0);
+          existing.detachTimer = setTimeout(() => this.detach(existing), 0);
         }
       },
       async start(view) {
+        let owner;
         try {
-          await ensureMetalHost();
+          owner = await ensureMetalHost();
         } catch (err) {
-          console.warn("[metal] WebGPU unavailable — MetalView not drawn:", err);
+          if (!disposed) console.warn("[metal] WebGPU unavailable — MetalView not drawn:", err);
           return;
         }
+        const live = () => !disposed && !owner.stopped && gpuHost === owner && this.views.get(view.token) === view;
+        if (!live()) return;
+        view.owner = owner;
         const tick = () => {
-          if (!this.views.has(view.token)) return;
+          if (!live()) return;
           // MetalView's maximumDisplayScale, when it has one.
           const maximum = Number(view.el.dataset.maximumScale) || 0;
           const scale = Math.min(window.devicePixelRatio || 1, maximum || Infinity);
@@ -481,10 +567,11 @@ export async function boot({
           const h = Math.max(1, Math.round(rect.height * scale));
           if (view.el.width !== w) view.el.width = w;
           if (view.el.height !== h) view.el.height = h;
-          if (!view.surface) view.surface = gpuHost.addSurface(view.el, maximum);
-          else gpuHost.setMaximumScale(view.surface, maximum);
+          if (!view.surface) view.surface = owner.addSurface(view.el, maximum);
+          else owner.setMaximumScale(view.surface, maximum);
+          if (!view.surface || !live()) return;
           bridge.isoMetalViewFrame(view.token, view.surface);
-          view.frame = requestAnimationFrame(tick);
+          if (live()) view.frame = requestAnimationFrame(tick);
         };
         view.frame = requestAnimationFrame(tick);
       },
@@ -509,6 +596,7 @@ export async function boot({
     if (disposed || renderFrame) return;
     renderFrame = requestAnimationFrame(() => {
       renderFrame = 0;
+      if (disposed) return;
       const start = performance.now();
       bridge.isoRender();
       frameMs += performance.now() - start;
@@ -535,6 +623,10 @@ export async function boot({
   // A fresh control per focus prevents a delayed blur or focus from
   // affecting the next field. Set password mode before assigning its value.
   let disposed = false;
+  const lifetime = new AbortController();
+  function listen(target, type, listener, options) {
+    target.addEventListener(type, listener, { ...options, signal: lifetime.signal });
+  }
   let textOverlay = null;
   function hideTextOverlay() {
     const input = textOverlay;
@@ -566,7 +658,7 @@ export async function boot({
     const bounds = project ? { left: canvas.offsetLeft, top: canvas.offsetTop } : canvas.getBoundingClientRect();
     Object.assign(input.style, {
       position: project ? "absolute" : "fixed", boxSizing: "border-box", resize: "none", zIndex: "10",
-      border: "2px solid #0a84ff", borderRadius: "6px", outline: "none",
+      border: "2px solid #0088ff", borderRadius: "6px", outline: "none",
       padding: editor ? "6px 7px" : "0 7px",
       fontFamily: mono ? "ui-monospace, monospace" : "system-ui, sans-serif",
       fontSize: `${fontSize}px`, width: `${w}px`, height: `${h}px`,
@@ -698,8 +790,25 @@ export async function boot({
     }
   }
   function disposeOverlays() {
-    cancelAnimationFrame(renderFrame);
+    if (disposed) return;
     disposed = true;
+    lifetime.abort();
+    cancelAnimationFrame(renderFrame);
+    renderFrame = 0;
+    shakes.listen(false);
+    unobserveMetal?.();
+    unobserveMetal = null;
+    metalHostStarting = null;
+    if (metalViews) {
+      for (const view of metalViews.views.values()) metalViews.detach(view);
+    }
+    reactTree?.unmount();
+    if (mapSurface) {
+      clearTimeout(mapSurface.detachTimer);
+      mapSurface.images?.close();
+    }
+    if (!project) gpuHost?.disconnect();
+    gpuHost = null;
     hideTextOverlay();
     for (const [id, entry] of hostViews) removeHostView(id, entry);
   }
@@ -812,6 +921,7 @@ export async function boot({
       if (reactTree) reactTree.invalidate();
     },
     renderTree(tree) {
+      if (disposed) return;
       // Each buffer is a tree.proto `Patch` — the only wire format — applied in
       // arrival order to the retained plain-object tree the React interpreter
       // walks (the first patch after start is a full-tree op at "n").
@@ -831,9 +941,15 @@ export async function boot({
   // The optional project module supplies a bridge on the existing device.
   // It owns the surface and the resize observer, including teardown.
   if (project) {
-    bridge = project.create(host);
-    connectInput();
-    return { bridge, disposeOverlays };
+    try {
+      useMetalHost(project.executor);
+      bridge = project.create(host);
+      connectInput();
+      return { bridge, disposeOverlays };
+    } catch (error) {
+      disposeOverlays();
+      throw error;
+    }
   }
 
   // A `bundle` (bytes from a BundleProvider) takes precedence over `wasmURL`
@@ -887,7 +1003,7 @@ export async function boot({
   parts?.broken.then(() => silence(bridge));
   if (parts && !(!parts.isCautious && dom && prebuilt.length && document.documentElement.dataset.isoLive === undefined)) await joinParts(parts);
   if (gpuHost) {
-    gpuHost.connect(bridge); // Isomer's Metal executor (WebGPU)
+    useMetalHost(gpuHost);
   }
   // Device pixels per point: the GPU renderer's clips, and `\.displayScale`.
   bridge.isoSetDisplayScale(window.devicePixelRatio || 1);
@@ -917,34 +1033,39 @@ export async function boot({
   if (!dom) dropPrebuilt();
 
   // Scene lifecycle: page visibility maps to `@Environment(\.scenePhase)`.
-  document.addEventListener("visibilitychange", () => {
+  listen(document, "visibilitychange", () => {
     bridge.isoSetScenePhase(document.hidden ? "background" : "active");
   });
   // System appearance changes: live on every OS/browser toggle (the initial
   // value was reported before isoStart above).
-  darkQuery.addEventListener("change", (event) => {
+  listen(darkQuery, "change", (event) => {
     bridge.isoSetColorScheme(event.matches);
   });
-  motionQuery.addEventListener("change", (event) => {
+  listen(motionQuery, "change", (event) => {
     bridge.isoSetReduceMotion(event.matches);
   });
   // `.onOpenURL`: the launch URL, plus any the host page dispatches later via
   // `window.dispatchEvent(new CustomEvent("iso:openurl", { detail: url }))`.
   bridge.isoOpenURL(window.location.href);
   if (prebuilt.length) settlePrebuilt();
-  // Once the browser has painted that screen.
+  // Once the browser has painted that screen; the parts nothing has asked for
+  // after what the app loads as it starts, or after eight seconds.
   if (parts && !parts.isWhole) {
-    joinParts(parts, new Promise((shown) => requestAnimationFrame(() => setTimeout(shown, 0))));
+    const until = performance.now() + 8000;
+    const loaded = async () => {
+      while (ownLoads > 0 && performance.now() < until) await new Promise((done) => setTimeout(done, 50));
+    };
+    joinParts(parts, new Promise((shown) => requestAnimationFrame(() => setTimeout(shown, 0))), loaded);
   }
-  window.addEventListener("iso:openurl", (event) => {
+  listen(window, "iso:openurl", (event) => {
     if (event.detail) bridge.isoOpenURL(String(event.detail));
   });
 
   if (dom) {
-    window.addEventListener("resize", () => {
+    listen(window, "resize", () => {
       bridge.isoResize(window.innerWidth, window.innerHeight);
     });
-    return { bridge, container: treeContainer, ensureMetalHost };
+    return { bridge, container: treeContainer, ensureMetalHost, disposeOverlays };
   }
 
   function connectInput() {
@@ -952,7 +1073,7 @@ export async function boot({
       const rect = canvas.getBoundingClientRect();
       return [event.clientX - rect.left, event.clientY - rect.top];
     };
-    canvas.addEventListener("pointerdown", (event) => {
+    listen(canvas, "pointerdown", (event) => {
       // Dragging an exclusion changes the layout, not the DOM focus. Let
       // Runtime decide on pointer-up whether the editor should resign.
       if (textOverlay?.style.pointerEvents === "none" && event.cancelable) event.preventDefault();
@@ -960,31 +1081,31 @@ export async function boot({
       try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
       bridge.isoPointerEvent(event.pointerType === "mouse" ? 4 : 0, ...localPoint(event));
     });
-    canvas.addEventListener("pointermove", (event) => {
+    listen(canvas, "pointermove", (event) => {
       bridge.isoPointerEvent(2, ...localPoint(event));
     });
-    canvas.addEventListener("pointerup", (event) => {
+    listen(canvas, "pointerup", (event) => {
       const previous = textOverlay;
       bridge.isoPointerEvent(1, ...localPoint(event));
       // Focus after the Swift call returns so blur handlers can reenter the
       // bridge, but still inside the tap that authorizes a software keyboard.
       if (textOverlay && textOverlay !== previous) textOverlay.focus();
     });
-    canvas.addEventListener("pointercancel", (event) => {
+    listen(canvas, "pointercancel", (event) => {
       bridge.isoPointerEvent(3, ...localPoint(event));
     });
-    canvas.addEventListener("wheel", (event) => {
+    listen(canvas, "wheel", (event) => {
       event.preventDefault();
       bridge.isoWheelEvent(...localPoint(event), event.deltaX, event.deltaY);
     }, { passive: false });
   }
   connectInput();
-  window.addEventListener("resize", () => {
+  listen(window, "resize", () => {
     resizeBacking();
     bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
   });
 
-  return { bridge, disposeOverlays, ensureMetalHost };
+  return { bridge, disposeOverlays, ensureMetalHost, signal: lifetime.signal };
 }
 
 // Incremental adoption (Level 3): mount a Isomer surface inside an
@@ -1004,19 +1125,24 @@ export async function mountIsomer(container, { wasmURL, bundle, renderer = "webG
   canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none";
   container.appendChild(canvas);
 
-  const { disposeOverlays, ...result } = await boot({
+  const { disposeOverlays, signal, ...result } = await boot({
     canvas, wasmURL: bundle ? undefined : (wasmURL || "./app.wasm"),
     bundle, rendererName: renderer, embedded: true, dependencies, wasi, bundleIdentifier, fetch, WebSocket,
+  }).catch(error => {
+    canvas.remove();
+    throw error;
   });
 
-  if (!isDOMRenderer(renderer) && typeof ResizeObserver !== "undefined") {
+  if (!isDOMRenderer(renderer) && !signal.aborted && typeof ResizeObserver !== "undefined") {
     const scale = window.devicePixelRatio || 1;
     const observer = new ResizeObserver(() => {
+      if (signal.aborted) return;
       canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
       result.bridge.isoResize(canvas.clientWidth, canvas.clientHeight);
     });
     observer.observe(container);
+    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
     result.disconnect = () => observer.disconnect();
   }
 

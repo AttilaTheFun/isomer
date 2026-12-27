@@ -1460,10 +1460,10 @@ def write_index(rows, sdk_version):
                  "`PhotosUI`, `ImageIO`, `Combine`, `Observation` and `Synchronization` are Isomer's (or, for Observation "
                  "and Synchronization, the Swift toolchain's own), with Apple's names and as much of Apple's "
                  "interface as can be written in Swift. Each page says what is implemented, what is not, why, "
-                 "and whether it is planned, and would list what the module has that Apple's does not: "
-                 "declarations, other signatures or conformances. None has any but ImageIO, a known gap "
-                 "(superset.md): each other interface is a strict subset of Apple's, and "
-                 "`tools/parity/parity.py --check --strict` keeps it so.")
+                 "and whether it is planned, and lists what the module has that Apple's does not: "
+                 "declarations, other signatures or conformances. Each interface is meant to be a strict "
+                 "subset of Apple's: superset.md counts what is still beyond it, module by module, and "
+                 "`tools/parity/parity.py --check --strict` fails while there is any but ImageIO's, a known gap.")
     lines.append("")
     lines.append("Against Apple's iOS %s SDK. Regenerate with `tools/parity/parity.py`." % sdk_version)
     lines.append("")

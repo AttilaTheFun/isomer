@@ -94,6 +94,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.composed
@@ -104,7 +105,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -173,6 +173,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -222,6 +223,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -428,8 +430,20 @@ private fun keyPress(events: IsoEvents, id: String, event: androidx.compose.ui.i
     return events.keySink(id, "$mods\u001f$key\u001f$chars")
 }
 
-/** Parses the serialized gradient paint into a Brush (direction approximated). */
-private fun gradientBrush(n: NodeAttrs): androidx.compose.ui.graphics.Brush? {
+/** The serialized gradient paint as a Brush: a gradient's shader is made for
+ *  the box it fills (HostServices.kt's gradientShader, the canvas's too). */
+private class GradientBrush(private val n: NodeAttrs, private val density: Float) : androidx.compose.ui.graphics.ShaderBrush() {
+    override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader =
+        n.gradientSpec?.let { gradientShader(it, size.width, size.height, density) }
+            ?: android.graphics.LinearGradient(0f, 0f, 1f, 1f, 0, 0, android.graphics.Shader.TileMode.CLAMP)
+
+    // The same paint drawn again keeps its shader.
+    override fun equals(other: Any?) = other is GradientBrush && other.n.gradient == n.gradient && other.density == density
+    override fun hashCode() = n.gradient.hashCode()
+}
+
+/** The gradient paint of a node, `density` pixels to a point. */
+private fun gradientBrush(n: NodeAttrs, density: Float): androidx.compose.ui.graphics.Brush? {
     val spec = n.gradientSpec ?: return null
     val stops = spec.optJSONArray("stops") ?: return null
     val colors = (0 until stops.length()).mapNotNull { index ->
@@ -438,12 +452,8 @@ private fun gradientBrush(n: NodeAttrs): androidx.compose.ui.graphics.Brush? {
         }
     }
     if (colors.isEmpty()) return null
-    return when (spec.optString("kind")) {
-        "radial" -> androidx.compose.ui.graphics.Brush.radialGradient(colors)
-        "angular" -> androidx.compose.ui.graphics.Brush.sweepGradient(colors)
-        "solid" -> androidx.compose.ui.graphics.SolidColor(colors.first())
-        else -> androidx.compose.ui.graphics.Brush.linearGradient(colors)
-    }
+    val isFlat = spec.optString("kind") == "solid" || colors.size == 1
+    return if (isFlat) androidx.compose.ui.graphics.SolidColor(colors.first()) else GradientBrush(n, density)
 }
 
 /** A "#rrggbbaa" color, as tints and symbol styles travel. */
@@ -502,7 +512,7 @@ object MaterialGrounds {
 
 /** Shared decorations: size, shadow, corner clip, background, tap, padding. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overflow: Alignment = Alignment.Center): Modifier {
+private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, density: Float, overflow: Alignment = Alignment.Center): Modifier {
     val n = node.attrs
     var m = extra
     // `.matchedGeometryEffect`: the node follows its key (matchedGeometry).
@@ -666,24 +676,19 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
     }
     val radius = if (formRole == "card") 20.0 else n.radius.orElse(0.0)
     val shape = if (radius > 0) RoundedCornerShape(radius.dp) else RoundedCornerShape(0.dp)
-    // Compose draws the full shadow silhouette even for transparent content,
-    // which reads as a gray panel — only elevate nodes that paint a fill.
-    if (n.bg != null || n.gradient.isNotEmpty()) {
-        n.shadowRadius?.let { shadowRadius ->
-            m = m.shadow(
-                elevation = (shadowRadius / 2).dp,
-                shape = shape,
-                clip = false,
-            )
-        }
-    }
-    if (radius > 0) m = m.clip(shape)
+    // The shadow of what is drawn: a transparent box casts none (its
+    // silhouette would read as a grey panel).
+    if (n.shadowRadius != null) castingShape(node)?.let { (cast, opacity) -> m = m.castShadow(n, cast, opacity) }
+    // `.clipped()` has no corners to round. A shape's own radius is for its
+    // outline, half of which is drawn past its edge: it cuts nothing.
+    val outlined = n.kind == "shape" && colorOf(n, "stroke") != null
+    if ((radius > 0 && !outlined) || n.params.str("clip") == "1") m = m.clip(shape)
     colorOf(n, "bg")?.let { m = m.background(it, shape) }
     val kind = n.kind
     if (kind != "shape" && kind != "gradient") {
         // Gradient backgrounds (`.background(LinearGradient…)`); gradient
         // *nodes* paint themselves with their own shape in IsoNode.
-        val brush = gradientBrush(n)
+        val brush = gradientBrush(n, density)
         if (n.gradient.contains("\"material\"")) {
             // A `Material` fill behind a view: opaque here (Material has no
             // blur, and the web's translucent tint would leave the content
@@ -727,7 +732,111 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
             end = p.getOrElse(3) { 0.0 }.dp,
         )
     }
+    val x = n.params.str("posX").toFloatOrNull()
+    val y = n.params.str("posY").toFloatOrNull()
+    if (x != null && y != null) m = m.centredAt(x, y)
     return m
+}
+
+/** What a node with a shadow casts it with: the filled box, shape or picture
+ *  that is all of it, and how opaque its fill is. `.shadow` is a box round
+ *  the view, and other modifiers' boxes may lie between. Null where nothing
+ *  in it is as large as it is (words, a symbol, several views in a row). */
+private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, Float>? {
+    var at = node
+    repeat(8) {
+        val n = at.attrs
+        val rounded = RoundedCornerShape(n.radius.orElse(0.0).dp)
+        val moved = at !== node && (n.hasTransform() || n.hasOpacity())
+        if (moved) return null
+        if (n.gradient.isNotEmpty() || n.bg != null || n.fill != null) {
+            val shape = when {
+                n.kind != "shape" && n.kind != "gradient" -> rounded
+                n.params.str("path").isNotEmpty() -> pathShape(n.params.str("path"), true)
+                n.shape == "circle" -> InscribedCircle
+                n.shape == "capsule" -> RoundedCornerShape(50)
+                else -> rounded
+            }
+            return shape to (if (n.gradient.isNotEmpty()) 1f else colorOf(n, if (n.fill != null) "fill" else "bg")?.alpha ?: 1f)
+        }
+        if (n.kind == "image") return (if (n.fit) FittedPicture(n) else rounded) to 1f
+        if (n.kind != "box" || n.padding != null) return null
+        val inside = at.children.singleOrNull { it.attrs.params.str("layer").isEmpty() } ?: return null
+        // A picture or a filled box in a rounded clip is as round as the clip.
+        if (n.radius.orElse(0.0) > 0 && at !== node) return if (castingShape(inside) != null) rounded to 1f else null
+        // In a frame of its own size, only what fills it is as large.
+        val framed = n.width != null || n.height != null || n.expandW || n.expandH
+        val c = inside.attrs
+        if (framed && !(c.kind == "shape" || c.kind == "gradient" || c.kind == "image") &&
+            !((n.width == null || c.width == n.width) && (n.height == null || c.height == n.height) &&
+                (!n.expandW || c.expandW) && (!n.expandH || c.expandH))) return null
+        at = inside
+    }
+    return null
+}
+
+/** A picture that keeps its proportions, in the middle of the frame it may
+ *  not fill; nothing until it has loaded. */
+private class FittedPicture(private val n: NodeAttrs) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        // Read, so that who draws this draws again as a picture loads.
+        @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
+        val picture = HostServices.imageBitmap(n.src, n.remote)
+            ?: return androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
+        val scale = minOf(size.width / picture.width, size.height / picture.height)
+        val fitted = androidx.compose.ui.geometry.Size(picture.width * scale, picture.height * scale)
+        val corner = with(density) { n.radius.orElse(0.0).dp.toPx() }.coerceAtMost(fitted.minDimension / 2)
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                androidx.compose.ui.geometry.Rect(
+                    Offset((size.width - fitted.width) / 2, (size.height - fitted.height) / 2), fitted),
+                androidx.compose.ui.geometry.CornerRadius(corner)))
+    }
+}
+
+/** `.shadow`: the silhouette blurred, in the shadow's colour and at its
+ *  offset, behind the node. A blur drawn by the GPU needs Android 9; before
+ *  it, Material's elevation, which has a colour and a place of its own. */
+private fun Modifier.castShadow(n: NodeAttrs, shape: androidx.compose.ui.graphics.Shape, opacity: Float): Modifier {
+    val c = n.shadowColor ?: return this
+    val radius = n.shadowRadius.orElse(0.0)
+    if (android.os.Build.VERSION.SDK_INT < 28) return shadow((radius / 2).dp, shape, clip = false)
+    return drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val paint = androidx.compose.ui.graphics.Paint().apply { color = Color(c[0], c[1], c[2], c[3] * opacity) }
+        // The radius is the blur's deviation, which Skia makes of a mask
+        // filter's radius by these two numbers.
+        val blur = (radius.dp.toPx() - 0.5f) / 0.57735f
+        if (blur > 0) paint.asFrameworkPaint().maskFilter =
+            android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        val x = n.shadowX.dp.toPx()
+        val y = n.shadowY.dp.toPx()
+        onDrawBehind {
+            drawIntoCanvas {
+                it.save()
+                it.translate(x, y)
+                it.drawOutline(outline, paint)
+                it.restore()
+            }
+        }
+    }
+}
+
+/** `.position`: the content at its own size, its centre at (x, y) in points,
+ *  in a box that takes all the room it is offered. */
+private fun Modifier.centredAt(x: Float, y: Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val width = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(placeable.width)
+    val height = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.constrainHeight(placeable.height)
+    layout(width, height) {
+        placeable.place(
+            (x.dp.toPx() - placeable.width / 2f).roundToInt(),
+            (y.dp.toPx() - placeable.height / 2f).roundToInt())
+    }
 }
 
 private const val RADIANS_TO_DEGREES = (180.0 / Math.PI).toFloat()
@@ -1042,6 +1151,22 @@ private fun IsoGrid(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     }
 }
 
+/** SwiftUI's circle: the largest its box holds, in the middle of it.
+ *  (Compose's `CircleShape` is a capsule in a box that isn't square.) */
+private val InscribedCircle = object : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val radius = size.minDimension / 2
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                androidx.compose.ui.geometry.Rect(size.center, radius),
+                androidx.compose.ui.geometry.CornerRadius(radius)))
+    }
+}
+
 /** A shape node's `path` param (Shapes.swift: `M x y`, `L x y`, `Z`,
  *  `R x y w h`, `Q x y w h r`, `E x y w h`, in the unit square) as a Compose
  *  shape, scaled to the size it is given. */
@@ -1282,7 +1407,7 @@ fun IsoNode(
 private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: Boolean) {
     val events = LocalIsoEvents.current
     val j = n.attrs
-    var m = baseModifier(n, extra, events, LocalOverflowAlignment.current)
+    var m = baseModifier(n, extra, events, LocalDensity.current.density, LocalOverflowAlignment.current)
     // `.id(_:)` inside a scroll: where a ScrollViewProxy request finds it.
     val vid = j.params.str("vid") ?: ""
     val targets = LocalScrollTargets.current
@@ -1459,11 +1584,21 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 FieldFont(j.size.orElse(16.0).toFloat(), textFontFamily(params))
             },
         )
-        "slider" -> Slider(
-            value = j.vNumber(0.0).toFloat(),
-            onValueChange = { events.send(j.edit, it.toString()) },
-            modifier = m.fillMaxWidth(),
-        )
+        "slider" -> {
+            val tint = hexColorOf(j.params.str("tint") ?: "")
+            Slider(
+                value = j.vNumber(0.0).toFloat(),
+                onValueChange = { events.send(j.edit, it.toString()) },
+                modifier = m.fillMaxWidth(),
+                enabled = j.edit.isNotEmpty() && j.params.str("disabled") != "1",
+                // Material's stops, where they can be told apart; the app keeps
+                // its value to its steps whatever the slider says.
+                steps = j.params.str("steps")?.toDoubleOrNull()
+                    ?.takeIf { it in 2.0..100.0 && it == Math.rint(it) }?.let { it.toInt() - 1 } ?: 0,
+                colors = if (tint == null) SliderDefaults.colors()
+                    else SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint),
+            )
+        }
         "progress" -> if (j.hasV()) {
             // `.tint`: the bar's fill (Material's track and shape otherwise).
             val tint = hexColorOf(j.params.str("tint") ?: "")
@@ -1506,15 +1641,16 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 val to = parts.getOrElse(1) { 1f }
                 val width = j.strokeWidth.orElse(1.0).toFloat()
                 Canvas(m) {
-                    val inset = width / 2
+                    // Half the stroke each side of the circle, as below.
+                    val circle = androidx.compose.ui.geometry.Rect(size.center, size.minDimension / 2)
                     drawArc(
                         color = strokeColor,
                         startAngle = 360f * from,
                         sweepAngle = 360f * (to - from).coerceIn(0f, 1f),
                         useCenter = false,
-                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                        size = androidx.compose.ui.geometry.Size(size.width - width, size.height - width),
-                        style = Stroke(width = width, cap = StrokeCap.Round),
+                        topLeft = circle.topLeft,
+                        size = circle.size,
+                        style = strokeOf(j.params.str("strokeStyle") ?: "", width.dp.toPx(), density),
                     )
                 }
                 return
@@ -1543,14 +1679,14 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             val shape = when {
                 // An app's own shape: its path in the unit square, scaled to the box.
                 custom.isNotEmpty() -> pathShape(custom, pathReady)
-                j.shape == "circle" -> CircleShape
+                j.shape == "circle" -> InscribedCircle
                 j.shape == "capsule" -> RoundedCornerShape(50)
                 else -> RoundedCornerShape(j.radius.orElse(0.0).dp)
             }
             // A material fill (`.thinMaterial`, `.glassEffect`): an opaque
             // tonal surface (MaterialChrome.kt).
             val gradient = j.gradient
-            val tint = (gradientBrush(j) as? androidx.compose.ui.graphics.SolidColor)?.value
+            val tint = (gradientBrush(j, density) as? androidx.compose.ui.graphics.SolidColor)?.value
             if (gradient.contains("\"material\"") && tint != null) {
                 MaterialSurface(shape, tint, modifier = shapeModifier) {
                     for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, bw, bh) }
@@ -1559,7 +1695,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             }
             var box = shapeModifier
             colorOf(j, "fill")?.let { box = box.background(it, shape) }
-            gradientBrush(j)?.let { brush -> box = box.background(brush, shape) }
+            gradientBrush(j, density)?.let { brush -> box = box.background(brush, shape) }
             // `.stroke`: the outline along the shape's edge, half each side
             // of it as SwiftUI strokes a path, over any fill. (Only a trimmed
             // circle's was drawn, above: `Circle().stroke(…)`, a stroked
@@ -3647,8 +3783,8 @@ private fun IsoSwipeRow(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     }) {
         @Composable fun actionButton(item: RowAction, index: Int, trailingSide: Boolean) {
             val color = when {
-                item.destructive -> Color(0xFFFF3B30)
-                index == 0 -> if (trailingSide) Color(0xFFFF9500) else Color(0xFF34C759)
+                item.destructive -> Color(0xFFFF383C)
+                index == 0 -> if (trailingSide) Color(0xFFFF8D28) else Color(0xFF34C759)
                 else -> Color(0xFF8E8E93)
             }
             Column(
@@ -4129,7 +4265,7 @@ private val LocalSidebarList = compositionLocalOf { false }
 @Composable
 private fun SidebarListRow(n: UNode, m: Modifier, params: Params, bw: Boolean, bh: Boolean) {
     val selected = params.str("selected") == "1" && params.str("rowOwnBg") != "1"
-    val blue = if (isSystemInDarkTheme()) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    val blue = if (isSystemInDarkTheme()) Color(0xFF0091FF) else Color(0xFF0088FF)
     val padding = rowInsetsPadding(params, 10f, 16f)
     Box(
         m.fillMaxWidth()
@@ -4237,7 +4373,7 @@ private fun GroupedRow(n: UNode, m: Modifier, params: Params, place: RowPlace, b
     // changes its background colour to the system blue).
     val container = when {
         ownBg -> Color.Transparent
-        selected -> if (isSystemInDarkTheme()) Color(0xFF0A84FF) else Color(0xFF007AFF)
+        selected -> if (isSystemInDarkTheme()) Color(0xFF0091FF) else Color(0xFF0088FF)
         rowBg != null -> rowBg
         else -> groupedRowContainer()
     }
@@ -4874,7 +5010,14 @@ private fun Modifier.guestGestures(
                     it.isConsumed && (it.changedToUpIgnoreConsumed() || it.positionChangedIgnoreConsumed())
                 }
                 val zoom = if (takenAway) 1f else event.calculateZoom()
-                val pan = if (takenAway) androidx.compose.ui.geometry.Offset.Zero else event.calculatePan()
+                // calculatePan leaves out a lifted finger, and with it how far it
+                // moved since the event before: a fast drag ended short of it.
+                val lifted = event.changes.singleOrNull()?.takeIf { it.changedToUpIgnoreConsumed() }
+                val pan = when {
+                    takenAway -> Offset.Zero
+                    lifted != null -> lifted.position - lifted.previousPosition
+                    else -> event.calculatePan()
+                }
                 val goesOn = tracker.event(zoom, pan.x, pan.y, event.changes.any { it.pressed }, takenAway)
                 if (tracker.active && !takenAway) event.changes.forEach { it.consume() }
                 if (!goesOn) break

@@ -119,6 +119,25 @@ js_test(
     entry_point = "button_keys_test.mjs",
 )
 
+# A `Slider`'s value, however long its range, and its steps.
+js_test(
+    name = "slider_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "slider_test.mjs",
+)
+
+# Where an angular gradient begins, and one that spans part of the circle.
+js_test(
+    name = "gradient_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "gradient_test.mjs",
+)
+
 # A sheet's bar on a phone, clear of the sheet's corners, and every other bar.
 js_test(
     name = "sheet_bar_test",
@@ -161,6 +180,28 @@ js_test(
         ":modules",
     ],
     entry_point = "filled_frames_test.mjs",
+)
+
+# `Circle` in frames that are square and that aren't.
+js_test(
+    name = "circle_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "circle_test.mjs",
+)
+
+# `.safeAreaInset(edge: .top)` under a navigation bar.
+js_test(
+    name = "top_inset_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "top_inset_test.mjs",
 )
 
 # `.lineSpacing` on text with and without a line limit.
@@ -225,7 +266,11 @@ genrule(
     outs = ["prerender/" + name for name in [
         "document.mjs",
         "first_screen.mjs",
+        "gpu.mjs",
+        "location.mjs",
+        "page_options.mjs",
         "prerender.mjs",
+        "widths.mjs",
     ]],
     cmd = "cp $(SRCS) $(RULEDIR)/prerender/",
 )
@@ -251,4 +296,52 @@ js_test(
     size = "small",
     data = [":modules"],
     entry_point = "page_base_test.mjs",
+)
+
+# Actual boot, DOM and WebGPU executor, with an app bridge and GPUDevice
+# played by the test so loss can be delivered at any point in a mount.
+_METAL_MOUNT_MODULES = _HOT_HOST_MODULES + [
+    "boot.js",
+    "location.js",
+    "shake.js",
+]
+
+genrule(
+    name = "metal_mount_modules",
+    srcs = [
+        "metal_mount_bridge.js",
+        "//metal/runtime:runtime_js",
+        "//wasm/libraries/swift_ui:runtime/project_renderer.js",
+    ] + ["//wasm/libraries/swift_ui:runtime/" + module for module in _METAL_MOUNT_MODULES],
+    outs = [
+        "mount/app_bridge.js",
+        "mount/project_renderer.js",
+        "mount/runtime/isomer_metal_webgpu.js",
+    ] + ["mount/runtime/" + module for module in _METAL_MOUNT_MODULES],
+    cmd = """
+for f in $(SRCS); do
+  case $$f in
+    */metal_mount_bridge.js) cp $$f $(RULEDIR)/mount/app_bridge.js ;;
+    */project_renderer.js) cp $$f $(RULEDIR)/mount/ ;;
+    *) cp $$f $(RULEDIR)/mount/runtime/ ;;
+  esac
+done
+""",
+)
+
+js_test(
+    name = "metal_mount_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":metal_mount_modules",
+    ],
+    entry_point = "metal_mount_test.mjs",
+)
+
+js_test(
+    name = "metal_queue_test",
+    size = "small",
+    data = [":metal_mount_modules"],
+    entry_point = "metal_queue_test.mjs",
 )

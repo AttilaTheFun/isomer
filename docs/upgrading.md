@@ -708,6 +708,21 @@ own changes, and this page gathers them.
 
 ## From 0.81 to 0.82
 
+- **A WebGPU validation failure now finishes the Metal command buffer with
+  status `.error`.** Previously the console warned and the buffer reported
+  `.completed`. Completion handlers still run. Check `status` before using
+  the results and inspect `error` for the failure. The web backend can
+  submit resource writes before a command buffer commits. Such a batch
+  belongs to the device and has no command buffer identifier. A validation
+  failure there produces a console warning. A later command buffer can
+  still report success, even if it uses that resource.
+
+- **Metal vertex layouts now reject unsupported step rates.** Use `stepRate`
+  1 for `.perVertex` and, on WebGPU, for `.perInstance`. A different rate
+  used to draw as if it were 1. Pipeline creation now throws or passes the
+  error to the completion handler. For a larger instance divisor on the
+  web, repeat each record for the instances that share it.
+
 - **A `ShareLink` with the system's label is a
   `ShareLink<DefaultShareLinkLabel>`**, as in SwiftUI, for code that spells the
   type out.
@@ -727,3 +742,26 @@ own changes, and this page gathers them.
   change. Something that takes `app.wasm` alone out of the site, or gives
   `boot()` a `bundle` of its bytes, needs the others too: load it by its
   address, or give the bundle its `url`.
+- **On the web every `Button` and `NavigationLink` has the role `button`**,
+  whatever its style, and Tab reaches it. A browser test that finds buttons by
+  role finds more of them. The rows of a picker's menu are `menuitemradio`,
+  where they were `menuitem`.
+
+## From 0.82 to 0.83
+
+- **The system colours are iOS 26's.** `Color.red`, `.orange`, `.mint`,
+  `.teal`, `.cyan`, `.blue`, `.indigo`, `.purple`, `.brown` and the accent
+  colour have new values wherever Isomer draws them. A snapshot test that
+  shows one needs a new picture. Where Apple's SwiftUI draws, nothing changes.
+- **`Circle` is the largest circle its frame holds** on the web and in
+  Compose, where it filled a frame that isn't square with an ellipse or a
+  capsule. A view that meant the ellipse uses `Ellipse()`.
+- **Compose draws `.shadow`** in its colour and at its offset. It seldom drew
+  one, so an app on Android can show shadows it didn't have.
+- **A prebuilt page's screens are numbered** (`data-iso-prebuilt="0"`), from
+  the narrowest, where they were `phone`, `tablet` and `desktop`: a script
+  that looks for those names finds none. A page has as many as the app has
+  layouts, six at most.
+- **A guide and a module's reference must not have addresses that differ only
+  in capitals** (`site_docs`): packaging the site fails, where one of the two
+  was lost on a Mac's disk.

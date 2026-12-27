@@ -47,6 +47,10 @@ public struct ShaderBinding: Hashable, Sendable {
     /// -1 for what the shader makes itself.
     public var metalIndex: Int
     public var name: String
+    /// The byte range of a read-only WGSL storage binding that can also
+    /// use the uniform address space. The executor chooses based on its
+    /// device limits. The emitted source and binding kind stay usable as is.
+    public var uniformSize: Int? = nil
 }
 
 public struct ShaderVertexInput: Hashable, Sendable {
@@ -87,7 +91,9 @@ public struct TranslatedEntryPoint: Sendable {
                           "\"index\":\(binding.metalIndex)", "\"name\":\(jsonString(binding.name))"]
             switch binding.kind {
             case .uniform: fields.append("\"kind\":\"uniform\"")
-            case .storageRead: fields.append("\"kind\":\"read-only-storage\"")
+            case .storageRead:
+                fields.append("\"kind\":\"read-only-storage\"")
+                if language == .wgsl, let size = binding.uniformSize { fields.append("\"uniformSize\":\(size)") }
             case .storageReadWrite: fields.append("\"kind\":\"storage\"")
             case .texture(let kind, let scalar):
                 fields.append("\"kind\":\"texture\"")

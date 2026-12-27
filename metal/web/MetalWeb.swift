@@ -22,7 +22,7 @@ import QuartzCore
 @ExportedInterface
 public protocol MetalWebHost {
     /// Performs a command stream (IsomerMetal's MetalCommands format). A
-    /// token other than 0 asks for `metalCompleted(token:readback:)` once
+    /// token other than 0 asks for `metalFinished` once
     /// the GPU has finished the stream's work.
     func metalPerform(commands: [UInt8], token: Int32)
     /// A surface's (canvas's) size in pixels; 0 when there is none.
@@ -49,7 +49,11 @@ public protocol MetalWebHost {
 /// as the host of QuartzCore's layers.
 @ExportedFunction
 public func metalConnect(host: any MetalWebHost) {
-    currentMetalBackend = WebMetalBackend(host: host)
+    let previous = currentMetalBackend as? WebMetalBackend
+    let backend = WebMetalBackend(host: host)
+    currentMetalBackend = backend
+    previous?.close(.replaced)
+    guard currentMetalBackend === backend else { return }
     CADisplayRegistry.install(WebDisplayHost(host: host))
     IsomerSurfaceInput.hostWatch = { surface, watch in host.metalWatchInput(surface: surface, watch: watch) }
 }
@@ -125,38 +129,155 @@ final class WebDisplayHost: CADisplayHost {
     }
 }
 
-/// The executor's answer to a stream performed with a token: the GPU has
-/// finished it, and `readback` holds what it read back (MetalReadback's
-/// format).
+/// The connection that will own callbacks for this executor. A late
+/// response for a retired device must never finish another device's work.
 @ExportedFunction
-public func metalCompleted(token: Int32, readback: [UInt8]) {
-    guard let backend = currentMetalBackend as? WebMetalBackend,
-          let completion = backend.completions.removeValue(forKey: token) else { return }
-    completion(MetalReadback(decoding: readback))
+public func metalConnectionID() -> Int32 {
+    (currentMetalBackend as? WebMetalBackend)?.connection ?? 0
 }
 
-final class WebMetalBackend: MetalBackend {
-    let host: any MetalWebHost
+@ExportedFunction
+public func metalConnectionClosed(connection: Int32, lost: Bool, reason: String, message: String) {
+    guard let backend = currentMetalBackend as? WebMetalBackend, backend.connection == connection else { return }
+    currentMetalBackend = nil
+    backend.close(lost ? .deviceLost(reason: reason, message: message) : .replaced)
+}
+
+/// A failed command has a message. A successful one has the executor's
+/// MetalReadback bytes, which can be empty.
+@ExportedFunction
+public func metalFinished(connection: Int32, token: Int32, readback: [UInt8], failure: String) {
+    guard let backend = currentMetalBackend as? WebMetalBackend, backend.connection == connection,
+          let completion = backend.completions.removeValue(forKey: token) else { return }
+    if failure.isEmpty {
+        completion(MetalReadback(decoding: readback))
+    } else {
+        completion(MetalReadback(error: MTLCommandBufferError(.internal, userInfo: ["NSLocalizedDescription": failure])))
+    }
+}
+
+/// Older executors supply only a token. Tokens keep advancing across connections.
+@ExportedFunction
+public func metalCompleted(token: Int32, readback: [UInt8]) {
+    metalFinished(connection: metalConnectionID(), token: token, readback: readback, failure: "")
+}
+
+/// Observes the end of one web device even when it has no work in flight.
+/// Keep the observation for as long as you want the callback. Drop it or
+/// call cancel() to stop observing. The observation does not keep the device.
+@MainActor
+public final class WebMetalDeviceObservation {
+    public enum Event: Equatable, Sendable {
+        /// The browser reported GPUDevice.lost.
+        case deviceLost(reason: String, message: String)
+        /// The page disconnected this executor or connected a different one.
+        case replaced
+
+        fileprivate var commandError: MTLCommandBufferError {
+            let description: String
+            switch self {
+            case let .deviceLost(reason, message): description = "WebGPU device lost (\(reason)): \(message)"
+            case .replaced: description = "WebGPU device disconnected"
+            }
+            return MTLCommandBufferError(.deviceRemoved, userInfo: ["NSLocalizedDescription": description])
+        }
+    }
+
+    private var callback: (@MainActor (Event) -> Void)?
+
+    /// Returns nil for a device outside IsomerMetalWeb. For a device
+    /// already lost or replaced, calls onLoss before this initializer returns.
+    public init?(device: any MTLDevice, onLoss: @escaping @MainActor (Event) -> Void) {
+        guard let backend = _isomerBackend(of: device) as? WebMetalBackend else { return nil }
+        callback = onLoss
+        backend.observe(self)
+    }
+
+    public func cancel() { callback = nil }
+
+    fileprivate func deliver(_ event: Event) {
+        let action = callback
+        callback = nil
+        action?(event)
+    }
+}
+
+final class WebMetalBackend: MetalTextureUploadBatching {
+    // The bridge encodes a whole stream at once. Bound its scratch space
+    // even when one texture is much larger than a typical frame's uploads.
+    let textureUploadBatchSize = 4 * 1024 * 1024
+
+    private struct Observer {
+        weak var observation: WebMetalDeviceObservation?
+    }
+
+    // The page delivers all commands and callbacks on its event loop.
+    nonisolated(unsafe) private static var lastConnection: Int32 = 0
+    nonisolated(unsafe) private static var lastToken: Int32 = 0
+    let connection: Int32
+    private var host: (any MetalWebHost)?
+    private var observers: [Observer] = []
+    private var terminal: WebMetalDeviceObservation.Event?
     var completions: [Int32: (MetalReadback) -> Void] = [:]
-    private var nextToken: Int32 = 0
 
     init(host: any MetalWebHost) {
         self.host = host
+        Self.lastConnection = Self.lastConnection == Int32.max ? 1 : Self.lastConnection + 1
+        connection = Self.lastConnection
     }
 
-    lazy var name: String = host.metalAdapterName()
+    lazy var name: String = host?.metalAdapterName() ?? "WebGPU"
+
+    @MainActor
+    func observe(_ observation: WebMetalDeviceObservation) {
+        if let terminal {
+            observation.deliver(terminal)
+            return
+        }
+        observers.removeAll { $0.observation == nil }
+        observers.append(Observer(observation: observation))
+    }
+
+    func close(_ event: WebMetalDeviceObservation.Event) {
+        guard terminal == nil else { return }
+        terminal = event
+        // Detach before invoking user code. A handler can submit more
+        // work, release another observation or even connect a new host.
+        let pending = completions
+        completions = [:]
+        let listeners = observers
+        observers = []
+        _isomerReleaseDefault(for: self)
+        CADisplayRegistry.uninstall()
+        IsomerSurfaceInput.uninstall()
+        host = nil
+        let result = MetalReadback(error: event.commandError)
+        for token in pending.keys.sorted() { pending[token]?(result) }
+        if !listeners.isEmpty {
+            MainActor.assumeIsolated {
+                for listener in listeners { listener.observation?.deliver(event) }
+            }
+        }
+    }
 
     func perform(_ commands: [UInt8], completion: ((MetalReadback) -> Void)?) {
+        if let terminal {
+            completion?(MetalReadback(error: terminal.commandError))
+            return
+        }
         var token: Int32 = 0
         if let completion {
-            nextToken = nextToken == Int32.max ? 1 : nextToken + 1
-            token = nextToken
+            repeat {
+                Self.lastToken = Self.lastToken == Int32.max ? 1 : Self.lastToken + 1
+                token = Self.lastToken
+            } while completions[token] != nil
             completions[token] = completion
         }
-        host.metalPerform(commands: commands, token: token)
+        host?.metalPerform(commands: commands, token: token)
     }
 
     func drawableSize(surface: Int32) -> (width: Int, height: Int)? {
+        guard let host else { return nil }
         let width = Int(host.metalSurfaceWidth(surface: surface))
         let height = Int(host.metalSurfaceHeight(surface: surface))
         guard width > 0, height > 0 else { return nil }

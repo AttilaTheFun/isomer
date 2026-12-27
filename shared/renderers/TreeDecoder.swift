@@ -341,7 +341,9 @@ package final class FlatTreeDecoder {
             }
         case .slider:
             out.sliderFraction = n.num ?? 0
+            out.sliderSteps = n.params.first { $0.key == "steps" }.flatMap { Double($0.value) }
             if let edit = n.edit {
+                out.identityPath = n.id ?? edit
                 let route = self.send
                 out.sliderSet = { value in route(edit, String(value)) }
             }
@@ -419,6 +421,7 @@ package final class FlatTreeDecoder {
         for kv in n.params {
             switch kv.key {
             case "button": out.buttonStyleName = kv.value
+            case "compactLargeTitle" where kv.value == "1": out.hostHints.append(("compactLargeTitle", "1"))
             case "undimmedLabel" where kv.value == "1": out.hostHints.append(("undimmedLabel", "1"))
             case "role" where kv.value == "destructive": out.buttonRole = .destructive
             case "controlSize": out.buttonControlSize = kv.value
@@ -479,8 +482,10 @@ package final class FlatTreeDecoder {
             let route = self.send
             var params: [String: String] = [:]
             for pair in n.params where pair.key.hasPrefix("drag") { params[pair.key] = pair.value }
+            // Older guests omitted the distance. Keep the six-point fallback.
+            let distance = params["dragMin"].flatMap(Double.init) ?? 6
             var gesture = DragGesture(
-                minimumDistance: params["dragMin"] == "0" ? 0 : 6,
+                minimumDistance: distance.isFinite ? CGFloat(max(0, distance)) : 6,
                 coordinateSpace: params["dragSpace"] == "global" ? CoordinateSpace.global : .local)
             let from = params["dragAt"] != nil
             let moved = { (value: DragGesture.Value) in
