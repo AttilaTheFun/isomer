@@ -79,6 +79,28 @@ js_test(
     entry_point = ":greeter_web_test.js",
 )
 
+# What Swift's tasks do only at some timings, which a web app in parts has in
+# its first one: on a copy of the reactor that notes what it runs.
+genrule(
+    name = "greeter_noting",
+    srcs = [":greeter_web.wasm"],
+    outs = ["greeter_noting.wasm"],
+    cmd = "for tool in $(execpaths @isomer//tools/wasm_mixed:wasm_split); do case $$tool in */wasm-split) $$tool --instrument --all-features -g $< -o $@ ;; esac; done",
+    tools = ["@isomer//tools/wasm_mixed:wasm_split"],
+)
+
+js_test(
+    name = "task_rehearsal_test",
+    size = "small",
+    args = ["$(rootpath :greeter_noting.wasm)"],
+    data = [
+        "package.json",
+        ":greeter_noting.wasm",
+        ":greeter_web",
+    ],
+    entry_point = "task_rehearsal_test.mjs",
+)
+
 # Bundle the renderer for Electron's Chromium (esbuild consumes app.ts
 # directly, with the bindings as they are; the type checking happened in :ts
 # above).

@@ -34,6 +34,7 @@ _FIXED_RUNTIME_EXPORTS = [
     "swift_ffi_closure_call",
     "swift_ffi_closure_release",
     "swift_ffi_task_run",
+    "swift_ffi_task_rehearse",
     "swift_ffi_async_resume",
 ]
 
