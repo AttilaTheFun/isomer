@@ -3508,6 +3508,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         }
 
     case .slider:
+        let opacity = node.opacity * (node.buttonDisabled ? 0.45 : 1)
         let knobRadius: CGFloat = 10
         let trackRect = CGRect(
             x: node.frame.minX,
@@ -3517,7 +3518,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         )
         host.fillRect(
             trackRect, cornerRadius: 2,
-            color: Color(white: 0, opacity: 0.15 * node.opacity)
+            color: Color(white: 0, opacity: 0.15 * opacity)
         )
         let knobX = node.frame.minX + node.sliderFraction * node.frame.width
         let active = CGRect(
@@ -3526,17 +3527,17 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             width: max(0, knobX - trackRect.minX),
             height: trackRect.height
         )
-        host.fillRect(active, cornerRadius: 2, color: Color.accentColor.opacity(node.opacity))
+        host.fillRect(active, cornerRadius: 2, color: Color.accentColor.opacity(opacity))
         let knobRect = CGRect(
             x: min(max(knobX - knobRadius, node.frame.minX), node.frame.maxX - 2 * knobRadius),
             y: node.frame.midY - knobRadius,
             width: 2 * knobRadius,
             height: 2 * knobRadius
         )
-        host.fillRect(knobRect, cornerRadius: knobRadius, color: Color.white.opacity(node.opacity))
+        host.fillRect(knobRect, cornerRadius: knobRadius, color: Color.white.opacity(opacity))
         host.strokeRect(
             knobRect, cornerRadius: knobRadius, lineWidth: 1,
-            color: Color(white: 0, opacity: 0.25 * node.opacity)
+            color: Color(white: 0, opacity: 0.25 * opacity)
         )
         if let path = node.identityPath, let set = node.sliderSet {
             pass.sliderRegions.append(SliderRegion(rect: node.frame, path: path, set: set))

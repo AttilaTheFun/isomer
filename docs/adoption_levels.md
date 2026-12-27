@@ -264,7 +264,7 @@ their SwiftUI analogs:
 
 With `prerender = True` the page also has the app's first screen in it as
 HTML, for the DOM renderer: written while the site is built, by running the
-app itself (tools/wasm/prerender), for a phone's window and a desktop's, light
+app itself (tools/wasm/prerender), for a phone's window, a tablet's and a desktop's, light
 and dark. It is what a visitor sees and what a search engine reads until the
 app has drawn its own, having been told the page's address (`.onOpenURL`). The
 app is started for it with no network and nothing stored, so a first screen

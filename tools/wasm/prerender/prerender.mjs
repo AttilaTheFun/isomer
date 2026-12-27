@@ -13,9 +13,11 @@
 // makes to the site are written relative to the page.
 //
 // The screen is the app's own: its wasm run here, drawn by the site's DOM
-// renderer (first_screen.mjs), for a phone's window and a desktop's, whose
-// layouts differ at 700 points, each in light and dark. A colour that differs
-// between the two is written once, as `light-dark(…)`. boot.js takes the
+// renderer (first_screen.mjs), for a phone's window, a tablet's and a
+// desktop's, each in light and dark. What the app measured (a GeometryReader)
+// is as wide as the window it was drawn for, so a narrower one shows it scaled
+// down to fit. A colour that differs between light and dark is written once,
+// as `light-dark(…)`. boot.js takes the
 // prebuilt screens away as the app's own first frame is drawn over them. A
 // MetalView is a blank canvas until then.
 import { realpathSync } from "node:fs";
@@ -25,9 +27,12 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
+// Each shows from the width `from` on, and below its own width scaled to the
+// widest of `fits` that the page has room for.
 const WINDOWS = [
-  { name: "phone", width: 390, height: 844 },
-  { name: "desktop", width: 1280, height: 800 },
+  { name: "phone", width: 390, height: 844, from: 0, fits: [280, 320, 360, 375] },
+  { name: "tablet", width: 820, height: 1180, from: 700, fits: [700, 744, 768] },
+  { name: "desktop", width: 1280, height: 800, from: 1100, fits: [1100, 1180] },
 ];
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const COLOR = /rgba?\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:transparent|white|black)\b/g;
@@ -173,6 +178,22 @@ function compiled(path) {
   return modules.get(path);
 }
 
+/** Which of the windows' screens a page shows at its width, and how large. The
+ *  scales are steps, as a length divided by a length isn't CSS everywhere. */
+export function widthRules(windows = WINDOWS) {
+  const rules = [];
+  const add = (query, name, declaration) => rules.push(`@media ${query}{[data-iso-prebuilt="${name}"]{${declaration}}}`);
+  windows.forEach(({ name, width, from, fits }, at) => {
+    const widths = [...fits, width];
+    for (let step = fits.length - 1; step >= 0; step -= 1) {
+      add(`not (min-width:${widths[step + 1]}px)`, name, `zoom:${+(widths[step] / width).toFixed(4)}`);
+    }
+    if (from) add(`not (min-width:${from}px)`, name, "display:none");
+    if (windows[at + 1]) add(`(min-width:${windows[at + 1].from}px)`, name, "display:none");
+  });
+  return rules.join("\n");
+}
+
 /** Has a page's first screens drawn by a module that notes what it runs
  *  (Binaryen's wasm-split --instrument), each screen's notes in files. */
 async function profile(noting, notes, site, page) {
@@ -206,8 +227,7 @@ async function prerender(site, page) {
 <style data-iso-prebuilt>
 [data-iso-prebuilt]{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column}
 style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
-@media (min-width:700px){[data-iso-prebuilt="phone"]{display:none}}
-@media not (min-width:700px){[data-iso-prebuilt="desktop"]{display:none}}
+${widthRules()}
 @media (prefers-color-scheme:dark){[data-iso-prebuilt][data-scheme="light"]{display:none}}
 @media not (prefers-color-scheme:dark){[data-iso-prebuilt][data-scheme="dark"]{display:none}}
 </style>

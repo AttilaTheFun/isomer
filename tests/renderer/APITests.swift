@@ -107,6 +107,47 @@ func checkKeyboardType(_ mock: MockRenderer) {
            "the raw values are UIKit's")
 }
 
+// MARK: Slider's step
+
+nonisolated(unsafe) var flowers = 0.0, rating = 1.0, uneven = 0.0
+
+struct SliderScreen: View {
+    var body: some View {
+        VStack {
+            Slider(value: Binding(get: { flowers }, set: { flowers = $0 }), in: 0 ... 2000)
+            Slider(value: Binding(get: { rating }, set: { rating = $0 }), in: 1 ... 5, step: 1).tint(.orange)
+            Slider(value: Binding(get: { uneven }, set: { uneven = $0 }), in: 0 ... 1, step: 0.3) { Text("Uneven") }
+            Slider(value: .constant(3), in: 1 ... 5, step: 1).disabled(true)
+        }
+    }
+}
+
+@MainActor
+func checkSliderStep(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SliderScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    let sliders = flatNodes(lastFlatTree(mock, encoder)) { $0.kind == .slider }
+    expect(sliders.count == 4, "four sliders (got \(sliders.count))")
+    guard sliders.count == 4 else { return }
+    expect(sliders.map { param($0, "steps").flatMap(Double.init).map { ($0 * 100).rounded() / 100 } } == [nil, 4, 3.33, 4],
+           "each says how many steps long it is")
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    func move(_ slider: Int, _ fraction: String) { Runtime.shared.hostViewEvent(id: sliders[slider].edit ?? "", value: fraction) }
+    move(0, "0.0625")
+    expect(flowers == 125, "a slider with no step takes any value (got \(flowers))")
+    move(1, "0.6")
+    expect(rating == 3, "one with a step takes the nearest whole step (got \(rating))")
+    move(1, "1")
+    expect(rating == 5, "up to the end (got \(rating))")
+    move(2, "1")
+    expect(abs(uneven - 0.9) < 1e-9, "or the last whole step in the range (got \(uneven))")
+    expect((sliders[3].edit ?? "").isEmpty, "a disabled one takes none")
+    expect(sliders.map { param($0, "disabled") } == [nil, nil, nil, "1"], "and says so")
+    expect(sliders[3].opacity ?? 1 == 1, "for the host to draw it so: it isn't faded as well (got \(String(describing: sliders[3].opacity)))")
+    expect(sliders.map { param($0, "tint") != nil } == [false, true, false, false], "a tint reaches its slider")
+}
+
 // MARK: .contentShape on a button
 
 struct ContentShapeScreen: View {
@@ -2184,6 +2225,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkHostModifiers(mock)
     checkSecureField(mock)
     checkKeyboardType(mock)
+    checkSliderStep(mock)
     checkContentShape(mock)
     checkFieldAppFont(mock)
     checkDecodedFields(mock)

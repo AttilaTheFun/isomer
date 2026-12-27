@@ -38,8 +38,16 @@ async function fixture(overrides = {}) {
     };
   }
   const store = descriptor => descriptor;
+  const queue = {
+    submit() {},
+    writeBuffer(buffer, offset, data, start = 0, size = data.length - start) {
+      buffer.bytes ??= new Uint8Array(buffer.size);
+      const source = data.subarray(start, start + size);
+      buffer.bytes.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength), offset);
+    },
+  };
   const device = {
-    limits, queue: { submit() {}, writeBuffer() {} }, pushErrorScope() {}, async popErrorScope() {},
+    limits, queue, pushErrorScope() {}, async popErrorScope() {},
     createCommandEncoder: () => ({ beginRenderPass: pass, beginComputePass: pass, finish() {} }),
     createShaderModule(d) { modules.push(d); return d; },
     createBuffer: store, createBindGroupLayout: store, createBindGroup: store,
@@ -56,10 +64,12 @@ const constant = (group, index, uniformSize, binding = index) =>
   ({ group, binding, index, uniformSize, kind: storage, name: `value${index}` });
 const shader = (id, stage, bindings, code) =>
   [6, id, code, JSON.stringify({ stage, entry: "main", bindings, workgroupOverrides: stage === "kernel" })];
-const pipeline = (fragment, id = 3) => [7, id, JSON.stringify({ vertex: 1, fragment, vertexBuffers: [], colors: [] })];
+const pipeline = (fragment, id = 3, depthFormat) =>
+  [7, id, JSON.stringify({ vertex: 1, fragment, depthFormat, vertexBuffers: [], colors: [] })];
 const begin = [20, 0, -1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 1, 1, 22, 3];
 const bind = (stage, index, id, offset) => [23, stage, index, id, offset];
 const draw = [33, 3, 0, 3, 1, 0];
+const dispatch = x => [42, 1, 1, 1, x, 1, 1, x, 1, 1];
 const types = (call, group = 0) => call.groups[group].layout.entries.map(e => e.buffer.type);
 const resource = (call, group, entry = 0) => call.groups[group].entries[entry].resource;
 
@@ -159,20 +169,58 @@ for (const limits of [{ maxUniformBuffersPerShaderStage: 0 }, { minUniformBuffer
   assert.deepEqual(types(calls[11]), ["uniform", storage, storage, storage]);
 }
 
+// Touch the oldest layout and its module (via a second pipeline). Adding
+// a ninth mask evicts mask 1 instead of the recently used mask 0.
+{
+  const { send, calls } = await fixture({ maxUniformBuffersPerShaderStage: 4 });
+  const bindings = Array.from({ length: 4 }, (_, i) => constant(0, i, 4));
+  const code = bindings.map(b => `@group(0) @binding(${b.binding}) var<storage, read> ${b.name}: f32;`).join("\n");
+  const use = mask => [bindings.map(b => bind(0, b.index, 9, mask & (1 << b.index) ? 0 : 64)), draw];
+  send(shader(1, "vertex", bindings, code), pipeline(null), pipeline(null, 4), [1, 9, 512, 0], begin,
+    Array.from({ length: 8 }, (_, i) => use(i)), use(0), [22, 4], use(0), [22, 3], use(8), use(0), use(1));
+  assert.equal(calls[0].pipeline, calls[11].pipeline);
+  assert.equal(calls[0].pipeline.vertex.module, calls[9].pipeline.vertex.module);
+  assert.notEqual(calls[1].pipeline, calls[12].pipeline);
+  assert.notEqual(calls[1].pipeline.vertex.module, calls[12].pipeline.vertex.module);
+}
+
+// Keep one hot state while a second changes every frame. At 129 distinct
+// states the first cold one is gone, but the second is still cached.
+for (const compute of [false, true]) {
+  const { send, calls } = await fixture();
+  const bias = n => [35, new Int32Array(new Float32Array([n]).buffer)[0], 0, 0];
+  const frame = n => compute
+    ? [[40, 41, 3], bind(2, 5, 9, 0), dispatch(1), dispatch(n + 1)]
+    : [begin, bind(0, 5, 9, 0), draw, bias(n), draw];
+  send(compute ? [shader(1, "kernel", [constant(0, 5, 64, 3)], vs), [8, 3, 1]]
+    : [vertex, pipeline(null, 3, 252)], [1, 9, 256, 0]);
+  for (let i = 1; i <= 128; ++i) send(frame(i));
+  send(frame(2));
+  send(frame(1));
+  assert.equal(calls[0].pipeline, calls[256].pipeline);
+  assert.equal(calls[3].pipeline, calls[257].pipeline);
+  assert.notEqual(calls[1].pipeline, calls[259].pipeline);
+}
+
 // The grid is in group 1 but consumes the same kernel-stage budget.
-// The arena's capacity exceeds both the uploaded data and the size limit.
+// The final 8 bytes occupy a zero-padded slot. Offset 512 is beyond it,
+// even though the reused GPU buffer has ample spare capacity.
 {
   const { send, calls } = await fixture({ maxUniformBuffersPerShaderStage: 2 });
   const grid = { group: 1, binding: 0, index: -1, name: "_isomer_grid", kind: "grid" };
   const code = `@group(0) @binding(0) var<storage, read> value0: vec4<f32>;
 @group(0) @binding(1) var<storage, read> value1: f32;
 @group(1) @binding(0) var<uniform> _isomer_grid: vec3<u32>;`;
-  const dispatch = x => [42, 1, 1, 1, x, 1, 1, x, 1, 1];
+  send([11, new Uint8Array(508).fill(255)]);
   send(shader(1, "kernel", [constant(0, 0, 16), constant(0, 1, 4), grid], code), [8, 3, 1],
-    [11, new Uint8Array(264)], [40, 41, 3], bind(2, 0, -2, 0), bind(2, 1, -2, 0),
-    dispatch(8), bind(2, 0, -2, 256), dispatch(8), bind(2, 0, -2, 0), dispatch(8), dispatch(4));
+    [11, new Uint8Array(264).fill(7)], [40, 41, 3], bind(2, 0, -2, 256), bind(2, 1, -2, 0),
+    dispatch(8), bind(2, 0, -2, 512), dispatch(8), bind(2, 0, -2, 0), dispatch(8), dispatch(4));
   assert.deepEqual(types(calls[0]), ["uniform", storage]);
   assert.deepEqual(types(calls[1]), [storage, "uniform"]);
+  const arena = resource(calls[0], 0).buffer.bytes;
+  assert.deepEqual(arena.slice(0, 264), new Uint8Array(264).fill(7));
+  assert.deepEqual(arena.slice(264, 512), new Uint8Array(248));
+  assert.equal(resource(calls[0], 0).offset, 256);
   assert.equal(resource(calls[0], 0).size, 16);
   assert.equal(resource(calls[0], 1).size, 16);
   assert.equal(resource(calls[1], 1).offset, 256);

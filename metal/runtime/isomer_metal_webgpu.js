@@ -73,10 +73,20 @@ const VIEW_DIMENSIONS = {
 // MTLTextureType → the view a shader binds.
 const TYPE_VIEW = ["1d", "2d-array", "2d", "2d-array", "2d", "cube", "cube-array", "3d", "2d-array", "1d"];
 const ARENA = -2;
+const PIPELINE_VARIANT_LIMIT = 128;
 
 // Different bound offsets may select different subsets of a shader's
 // constants. Keep a bounded number of those subsets and of GPU pipelines
-// for each one, independent of how many buffers a stream cycles through.
+// for each one. Map iteration starts at the least recently used entry.
+function cachedVariant(cache, key) {
+  const value = cache.get(key);
+  if (value && cache.size > 1) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+  return value;
+}
+
 function cacheVariant(cache, key, value, limit) {
   if (cache.size >= limit) cache.delete(cache.keys().next().value);
   cache.set(key, value);
@@ -204,6 +214,7 @@ class Executor {
     this.warned = new Set();
     this.arena = null;
     this.arenaLength = 0;
+    this.arenaTail = new Uint8Array(256);
     this.gridArena = null;
     this.bridge = null;
     this.mipmapPipelines = new Map();
@@ -673,8 +684,8 @@ class Executor {
     // writeArena: bytes
     11(r) {
       const data = r.data();
-      this.arenaLength = data.length;
       const size = (data.length + 255) & ~255;
+      this.arenaLength = size;
       if (!this.arena || this.arena.size < size) {
         this.arena?.destroy();
         this.arena = this.device.createBuffer({
@@ -682,7 +693,16 @@ class Executor {
           usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
       }
-      this.queue.writeBuffer(this.arena, 0, data, 0, data.length & ~3);
+      // CommandBuffer.arenaAppend zero-pads up to the next 256-byte slot
+      // only when another argument follows. Complete the final slot too,
+      // so short inline values can use the same uniform layout every draw.
+      const full = data.length & ~255;
+      if (full) this.queue.writeBuffer(this.arena, 0, data, 0, full);
+      if (full < data.length) {
+        this.arenaTail.set(data.subarray(full));
+        this.arenaTail.fill(0, data.length - full);
+        this.queue.writeBuffer(this.arena, full, this.arenaTail);
+      }
     },
 
     // MARK: Render passes
@@ -823,14 +843,14 @@ class Executor {
       const pipeline = this.selectedPipeline(frame.state);
       if (!pipeline) return;
       const key = `${tx},${ty},${tz}`;
-      let variant = pipeline.variants.get(key);
+      let variant = cachedVariant(pipeline.variants, key);
       if (!variant) {
         const constants = {};
         if (pipeline.shader.reflection.workgroupOverrides) Object.assign(constants, { _isomer_wg_x: tx, _isomer_wg_y: ty, _isomer_wg_z: tz });
         variant = this.device.createComputePipeline({
           layout: pipeline.layout, compute: { module: pipeline.shader.module, entryPoint: pipeline.shader.reflection.entry, constants },
         });
-        cacheVariant(pipeline.variants, key, variant, 32);
+        cacheVariant(pipeline.variants, key, variant, PIPELINE_VARIANT_LIMIT);
       }
       frame.pass.setPipeline(variant);
       const group0 = this.bindGroup(frame, pipeline.layouts[0], pipeline.bindings[0], 0);
@@ -1015,7 +1035,7 @@ class Executor {
 
   selectedShader(shader, key) {
     if (!key) return shader;
-    const cached = shader.variants.get(key);
+    const cached = cachedVariant(shader.variants, key);
     if (cached) return cached;
     let code = shader.code;
     const bindings = shader.reflection.bindings.slice();
@@ -1050,7 +1070,7 @@ class Executor {
     const first = this.uniformKey(shader ?? vertex, buffers[0]);
     const second = this.uniformKey(fragment, buffers[1]);
     const key = `${first}/${second}`;
-    const cached = pipeline.selections.get(key);
+    const cached = cachedVariant(pipeline.selections, key);
     if (cached) return cached;
     // Each selection owns its layouts and its render-state/workgroup cache.
     const selected = shader
@@ -1091,7 +1111,7 @@ class Executor {
     const state = frame.state;
     const d = pipeline.descriptor;
     const key = JSON.stringify([primitive, stripIndexFormat, state.cull, state.winding, state.depthStencil, state.depthBias]);
-    let variant = pipeline.variants.get(key);
+    let variant = cachedVariant(pipeline.variants, key);
     if (variant) return variant;
     const buffers = d.vertexBuffers.map((layout) => ({
       arrayStride: layout.stride, stepMode: layout.step === 2 ? "instance" : "vertex",
@@ -1143,7 +1163,7 @@ class Executor {
       };
     }
     variant = this.device.createRenderPipeline(descriptor);
-    return cacheVariant(pipeline.variants, key, variant, 32);
+    return cacheVariant(pipeline.variants, key, variant, PIPELINE_VARIANT_LIMIT);
   }
 
   prepareDraw(frame, primitive, stripIndexFormat) {
