@@ -4838,15 +4838,20 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
       case "textField":
         return h(TextInput, { key: n.id || key, n: { ...n, baseStyle: s } });
-      case "slider":
+      case "slider": {
+        // Its length in steps, or a fraction: any, however long its range.
+        const steps = Number((n.params || {}).steps) || 0;
+        const length = steps || 1;
         props.type = "range";
         props.min = 0;
-        props.max = 1;
-        props.step = 0.001;
-        props.value = n.v || 0;
-        props.onChange = (e) => sendEvent(n.edit, e.target.value);
+        props.max = length;
+        props.step = steps ? 1 : "any";
+        props.value = (n.v || 0) * length;
+        props.disabled = !n.edit;
+        props.onChange = (e) => sendEvent(n.edit, String(Number(e.target.value) / length));
         s.alignSelf = "stretch";
         return h("input", props);
+      }
       case "progress":
         // `.progressViewStyle(.linear)` with no value: an indeterminate bar.
         if (n.v == null && (n.params || {}).pstyle === "linear") {

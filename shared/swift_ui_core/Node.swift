@@ -579,6 +579,8 @@ package final class RenderNode {
     /// `.id(_:)`: the scroll target name a `ScrollViewProxy.scrollTo` uses.
     var scrollTarget: String?
     var sliderFraction: Double = 0
+    /// The slider's length in steps (param "steps"); nil, it has none.
+    var sliderSteps: Double?
     var sliderSet: ((Double) -> Void)?
 
     // Lifecycle handlers (set by onAppear/onDisappear modifiers).

@@ -1463,6 +1463,11 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             value = j.vNumber(0.0).toFloat(),
             onValueChange = { events.send(j.edit, it.toString()) },
             modifier = m.fillMaxWidth(),
+            enabled = j.edit.isNotEmpty(),
+            // Material's stops, where they can be told apart; the app keeps
+            // its value to its steps whatever the slider says.
+            steps = j.params.str("steps")?.toDoubleOrNull()
+                ?.takeIf { it in 2.0..100.0 && it == Math.rint(it) }?.let { it.toInt() - 1 } ?: 0,
         )
         "progress" -> if (j.hasV()) {
             // `.tint`: the bar's fill (Material's track and shape otherwise).
