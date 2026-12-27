@@ -8,6 +8,7 @@ struct SunsetExample: View {
     var moving = true
     @State private var pipeline: (any MTLRenderPipelineState)?
     @State private var failed = false
+    @State private var started: TimeInterval?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -29,7 +30,10 @@ struct SunsetExample: View {
             guard let pipeline, let buffer = frame.commandQueue.makeCommandBuffer(),
                   let encoder = buffer.makeRenderCommandEncoder(descriptor: frame.currentRenderPassDescriptor) else { return }
 
-            let seconds = reduceMotion ? 0 : ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy: 32)
+            // From its first frame on: what a page shows before it is that frame.
+            let now = ProcessInfo.processInfo.systemUptime
+            if started == nil { started = now }
+            let seconds = reduceMotion ? 0 : (now - (started ?? now)).truncatingRemainder(dividingBy: 32)
             var sky = SIMD4<Float>(Float(frame.texture.width), Float(frame.texture.height), Float(seconds) * .pi / 16, 0)
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentBytes(&sky, length: MemoryLayout.size(ofValue: sky), index: 0)

@@ -13,27 +13,20 @@
 // makes to the site are written relative to the page.
 //
 // The screen is the app's own: its wasm run here, drawn by the site's DOM
-// renderer (first_screen.mjs), for a phone's window, a tablet's and a
-// desktop's, each in light and dark. What the app measured (a GeometryReader)
-// is as wide as the window it was drawn for, so a narrower one shows it scaled
-// down to fit. A colour that differs between light and dark is written once,
-// as `light-dark(…)`. boot.js takes the
-// prebuilt screens away as the app's own first frame is drawn over them. A
-// MetalView is a blank canvas until then.
+// renderer (first_screen.mjs), in light and in dark, at every width a window
+// has: what the app measured (a GeometryReader) follows the window in the page
+// too, and where the app's layout breaks the page has a tree for each side
+// (widths.mjs). A colour that differs between light and dark is written once,
+// as `light-dark(…)`. boot.js takes the prebuilt screens away as the app's own
+// first frame is drawn over them. A MetalView is a blank canvas until then.
 import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
+import { WINDOWS, screensByWidth } from "./widths.mjs";
 
-// Each shows from the width `from` on, and below its own width scaled to the
-// widest of `fits` that the page has room for.
-const WINDOWS = [
-  { name: "phone", width: 390, height: 844, from: 0, fits: [280, 320, 360, 375] },
-  { name: "tablet", width: 820, height: 1180, from: 700, fits: [700, 744, 768] },
-  { name: "desktop", width: 1280, height: 800, from: 1100, fits: [1100, 1180] },
-];
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const COLOR = /rgba?\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:transparent|white|black)\b/g;
 
@@ -178,20 +171,44 @@ function compiled(path) {
   return modules.get(path);
 }
 
-/** Which of the windows' screens a page shows at its width, and how large. The
- *  scales are steps, as a length divided by a length isn't CSS everywhere. */
-export function widthRules(windows = WINDOWS) {
+/** Which of the screens a page shows at its width, and the lengths that follow
+ *  it there. A screen's name in the page is its index, after `names`. */
+export function widthRules(screens, names = "") {
   const rules = [];
-  const add = (query, name, declaration) => rules.push(`@media ${query}{[data-iso-prebuilt="${name}"]{${declaration}}}`);
-  windows.forEach(({ name, width, from, fits }, at) => {
-    const widths = [...fits, width];
-    for (let step = fits.length - 1; step >= 0; step -= 1) {
-      add(`not (min-width:${widths[step + 1]}px)`, name, `zoom:${+(widths[step] / width).toFixed(4)}`);
+  const add = (query, index, css) => {
+    const rule = `[data-iso-prebuilt="${names}${index}"]{${css}}`;
+    rules.push(query ? `@media ${query}{${rule}}` : rule);
+  };
+  screens.forEach(({ from, lengths }, index) => {
+    for (const [width, values] of lengths) {
+      add(width > from && `(min-width:${width}px)`, index, Object.entries(values).map(([name, value]) => `${name}:${value}`).join(";"));
     }
-    if (from) add(`not (min-width:${from}px)`, name, "display:none");
-    if (windows[at + 1]) add(`(min-width:${windows[at + 1].from}px)`, name, "display:none");
+    if (from) add(`not (min-width:${from}px)`, index, "display:none");
+    if (screens[index + 1]) add(`(min-width:${screens[index + 1].from}px)`, index, "display:none");
   });
   return rules.join("\n");
+}
+
+/** The screens' HTML and rules: a screen is one for both appearances where they
+ *  differ by colours alone, otherwise one for each. */
+export function bothScreens(light, dark, root = "./") {
+  const html = (name, scheme, screen) =>
+    `<div data-iso-prebuilt="${name}"${scheme && ` data-scheme="${scheme}"`}>${screen.map(markup).join("").replaceAll(SITE, root)}</div>`;
+  const breaks = (screens) => JSON.stringify(screens.map(({ from, lengths }) => [from, lengths]));
+  if (breaks(light) === breaks(dark)) {
+    return {
+      html: light.flatMap(({ screen }, index) => {
+        const merged = bothLists(screen, dark[index].screen);
+        return merged ? [html(index, "", merged)] : [html(index, "light", screen), html(index, "dark", dark[index].screen)];
+      }).join("\n"),
+      rules: widthRules(light),
+    };
+  }
+  const each = [["light", light], ["dark", dark]];
+  return {
+    html: each.flatMap(([scheme, screens]) => screens.map(({ screen }, index) => html(`${scheme}-${index}`, scheme, screen))).join("\n"),
+    rules: each.map(([scheme, screens]) => widthRules(screens, `${scheme}-`)).join("\n"),
+  };
 }
 
 /** Has a page's first screens drawn by a module that notes what it runs
@@ -213,21 +230,18 @@ async function prerender(site, page) {
   const module = await compiled(join(site, wasm));
   const opening = text.match(/<body\b[^>]*>/i);
   if (!opening || !/<\/head>/i.test(text)) throw new Error(`${page} has no <head> and <body> to write a first screen into`);
-  const screens = await Promise.all(WINDOWS.map(async (window) => {
-    const [light, dark] = await Promise.all([false, true].map((dark) => firstScreen({ site, module, wasm, ...app, dark, ...window })));
-    const merged = bothLists(light.screen, dark.screen);
-    const shown = merged ? [["", merged]] : [["light", light.screen], ["dark", dark.screen]];
-    return { window, style: light.style, html: shown.map(([scheme, nodes]) =>
-      `<div data-iso-prebuilt="${window.name}"${scheme && ` data-scheme="${scheme}"`}>${nodes.map(markup).join("").replaceAll(SITE, root)}</div>`).join("\n") };
-  }));
+  const [light, dark] = await Promise.all([false, true].map((dark) =>
+    Promise.all(WINDOWS.map((window) => firstScreen({ site, module, wasm, ...app, dark, ...window })))));
+  const [lightScreens, darkScreens] = [light, dark].map((windows) => screensByWidth(windows.map(({ screens }) => screens)));
+  const { html, rules } = bothScreens(lightScreens, darkScreens, root);
   // The renderer's own style sheet, by its id, so the app doesn't add it
   // again; and which screen shows. An address that opens the app elsewhere
   // than its first screen shows none.
-  const style = `<style id="iso-react-style">${screens[0].style}</style>
+  const style = `<style id="iso-react-style">${light[0].style}</style>
 <style data-iso-prebuilt>
 [data-iso-prebuilt]{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column}
 style[data-iso-prebuilt],[data-iso-live] [data-iso-prebuilt]{display:none}
-${widthRules()}
+${rules}
 @media (prefers-color-scheme:dark){[data-iso-prebuilt][data-scheme="light"]{display:none}}
 @media not (prefers-color-scheme:dark){[data-iso-prebuilt][data-scheme="dark"]{display:none}}
 </style>
@@ -235,7 +249,7 @@ ${widthRules()}
 `;
   const written = text
     .replace(/<\/head>/i, (end) => style + end)
-    .replace(opening[0], () => `${opening[0]}\n${screens.map((screen) => screen.html).join("\n")}`);
+    .replace(opening[0], () => `${opening[0]}\n${html}`);
   await writeFile(path, written);
 }
 

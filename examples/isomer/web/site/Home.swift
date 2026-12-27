@@ -50,7 +50,7 @@ struct Landscape: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 10) {
             SunsetExample(moving: visible)
-                .background(Dusk())
+                .background(Still(site: site))
                 .frame(width: side, height: side * 0.86)
                 .cornerRadius(26)
             Onward("Metal, written in Swift, in this page →", "examples/sunset/", on: site)
@@ -59,7 +59,20 @@ struct Landscape: View {
     }
 }
 
-/// What a browser without WebGPU shows, and every other until the first frame.
+/// The landscape's first frame as a picture, in this page's shape of it: what the
+/// page shows until Metal has drawn that frame, and all a browser without WebGPU
+/// does.
+struct Still: View {
+    let site: SiteAddress
+
+    var body: some View {
+        AsyncImage(url: site.url("assets/sunset.webp")) { $0.resizable() } placeholder: { Color.clear }
+            .background(Dusk())
+            .accessibilityHidden(true)
+    }
+}
+
+/// The landscape's colours alone, in any shape: until a picture of it is there.
 struct Dusk: View {
     var body: some View {
         LinearGradient(colors: [Color(red: 0.36, green: 0.27, blue: 0.70), Color(red: 1, green: 0.55, blue: 0.42),
