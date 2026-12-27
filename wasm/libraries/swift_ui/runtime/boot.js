@@ -658,7 +658,7 @@ export async function boot({
     const bounds = project ? { left: canvas.offsetLeft, top: canvas.offsetTop } : canvas.getBoundingClientRect();
     Object.assign(input.style, {
       position: project ? "absolute" : "fixed", boxSizing: "border-box", resize: "none", zIndex: "10",
-      border: "2px solid #0a84ff", borderRadius: "6px", outline: "none",
+      border: "2px solid #0088ff", borderRadius: "6px", outline: "none",
       padding: editor ? "6px 7px" : "0 7px",
       fontFamily: mono ? "ui-monospace, monospace" : "system-ui, sans-serif",
       fontSize: `${fontSize}px`, width: `${w}px`, height: `${h}px`,

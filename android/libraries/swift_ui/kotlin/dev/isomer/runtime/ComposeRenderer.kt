@@ -3666,8 +3666,8 @@ private fun IsoSwipeRow(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     }) {
         @Composable fun actionButton(item: RowAction, index: Int, trailingSide: Boolean) {
             val color = when {
-                item.destructive -> Color(0xFFFF3B30)
-                index == 0 -> if (trailingSide) Color(0xFFFF9500) else Color(0xFF34C759)
+                item.destructive -> Color(0xFFFF383C)
+                index == 0 -> if (trailingSide) Color(0xFFFF8D28) else Color(0xFF34C759)
                 else -> Color(0xFF8E8E93)
             }
             Column(
@@ -4148,7 +4148,7 @@ private val LocalSidebarList = compositionLocalOf { false }
 @Composable
 private fun SidebarListRow(n: UNode, m: Modifier, params: Params, bw: Boolean, bh: Boolean) {
     val selected = params.str("selected") == "1" && params.str("rowOwnBg") != "1"
-    val blue = if (isSystemInDarkTheme()) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    val blue = if (isSystemInDarkTheme()) Color(0xFF0091FF) else Color(0xFF0088FF)
     val padding = rowInsetsPadding(params, 10f, 16f)
     Box(
         m.fillMaxWidth()
@@ -4256,7 +4256,7 @@ private fun GroupedRow(n: UNode, m: Modifier, params: Params, place: RowPlace, b
     // changes its background colour to the system blue).
     val container = when {
         ownBg -> Color.Transparent
-        selected -> if (isSystemInDarkTheme()) Color(0xFF0A84FF) else Color(0xFF007AFF)
+        selected -> if (isSystemInDarkTheme()) Color(0xFF0091FF) else Color(0xFF0088FF)
         rowBg != null -> rowBg
         else -> groupedRowContainer()
     }
