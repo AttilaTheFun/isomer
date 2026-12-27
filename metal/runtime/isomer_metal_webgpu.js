@@ -73,6 +73,26 @@ const VIEW_DIMENSIONS = {
 // MTLTextureType → the view a shader binds.
 const TYPE_VIEW = ["1d", "2d-array", "2d", "2d-array", "2d", "cube", "cube-array", "3d", "2d-array", "1d"];
 const ARENA = -2;
+const PIPELINE_VARIANT_LIMIT = 128;
+
+// Different bound offsets may select different subsets of a shader's
+// constants. Keep a bounded number of those subsets and of GPU pipelines
+// for each one. Map iteration starts at the least recently used entry.
+function cachedVariant(cache, key) {
+  const value = cache.get(key);
+  if (value && cache.size > 1) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+  return value;
+}
+
+function cacheVariant(cache, key, value, limit) {
+  if (cache.size >= limit) cache.delete(cache.keys().next().value);
+  cache.set(key, value);
+  return value;
+}
+
 const OPTIONAL_FEATURES = [
   "depth32float-stencil8", "float32-filterable", "rg11b10ufloat-renderable", "bgra8unorm-storage",
   "dual-source-blending", "texture-compression-bc", "unorm16-texture-formats", "snorm16-texture-formats",
@@ -183,6 +203,8 @@ class Reader {
 class Executor {
   constructor(device, adapter, alphaMode) {
     this.device = device;
+    this.uniformAlignment = device.limits?.minUniformBufferOffsetAlignment;
+    this.storageAlignment = device.limits?.minStorageBufferOffsetAlignment ?? 256;
     this.queue = device.queue;
     this.alphaMode = alphaMode;
     this.objects = new Map();
@@ -191,6 +213,8 @@ class Executor {
     this.samplerCache = new Map();
     this.warned = new Set();
     this.arena = null;
+    this.arenaLength = 0;
+    this.arenaTail = new Uint8Array(256);
     this.gridArena = null;
     this.bridge = null;
     this.mipmapPipelines = new Map();
@@ -623,33 +647,19 @@ class Executor {
     // createShader: id, WGSL, reflection
     6(r) {
       const id = r.int(), code = r.string(), reflection = JSON.parse(r.string());
-      const module = this.device.createShaderModule({ code });
-      module.getCompilationInfo?.().then((info) => {
-        for (const m of info.messages) if (m.type === "error") this.warn(`${reflection.entry}: ${m.lineNum}:${m.linePos} ${m.message}`);
-      });
-      this.objects.set(id, { kind: "shader", module, reflection });
+      this.objects.set(id, this.shader(code, reflection));
     },
     // createRenderPipeline: id, descriptor JSON
     7(r) {
       const id = r.int(), descriptor = JSON.parse(r.string());
       const vertex = this.objects.get(descriptor.vertex);
       const fragment = descriptor.fragment != null ? this.objects.get(descriptor.fragment) : null;
-      const layouts = [
-        this.bindGroupLayout(vertex.reflection.bindings.filter((b) => b.group === 0), GPUShaderStage.VERTEX),
-        this.bindGroupLayout(fragment ? fragment.reflection.bindings.filter((b) => b.group === 1) : [], GPUShaderStage.FRAGMENT),
-      ];
-      const layout = this.device.createPipelineLayout({ bindGroupLayouts: layouts });
-      this.objects.set(id, { kind: "render", descriptor, vertex, fragment, layouts, layout, variants: new Map() });
+      this.objects.set(id, this.pipeline({ kind: "render", descriptor, vertex, fragment }));
     },
     // createComputePipeline: id, shader
     8(r) {
       const id = r.int(), shader = this.objects.get(r.int());
-      const layouts = [
-        this.bindGroupLayout(shader.reflection.bindings.filter((b) => b.group === 0), GPUShaderStage.COMPUTE),
-        this.bindGroupLayout(shader.reflection.bindings.filter((b) => b.group === 1), GPUShaderStage.COMPUTE),
-      ];
-      const layout = this.device.createPipelineLayout({ bindGroupLayouts: layouts });
-      this.objects.set(id, { kind: "compute", shader, layouts, layout, variants: new Map() });
+      this.objects.set(id, this.pipeline({ kind: "compute", shader }));
     },
     // destroy: id
     9(r) {
@@ -675,6 +685,7 @@ class Executor {
     11(r) {
       const data = r.data();
       const size = (data.length + 255) & ~255;
+      this.arenaLength = size;
       if (!this.arena || this.arena.size < size) {
         this.arena?.destroy();
         this.arena = this.device.createBuffer({
@@ -682,7 +693,16 @@ class Executor {
           usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
       }
-      this.queue.writeBuffer(this.arena, 0, data, 0, data.length & ~3);
+      // CommandBuffer.arenaAppend zero-pads up to the next 256-byte slot
+      // only when another argument follows. Complete the final slot too,
+      // so short inline values can use the same uniform layout every draw.
+      const full = data.length & ~255;
+      if (full) this.queue.writeBuffer(this.arena, 0, data, 0, full);
+      if (full < data.length) {
+        this.arenaTail.set(data.subarray(full));
+        this.arenaTail.fill(0, data.length - full);
+        this.queue.writeBuffer(this.arena, full, this.arenaTail);
+      }
     },
 
     // MARK: Render passes
@@ -820,25 +840,23 @@ class Executor {
     42(r, frame) {
       const gx = r.int(), gy = r.int(), gz = r.int(), tx = r.int(), ty = r.int(), tz = r.int();
       const grid = [r.int(), r.int(), r.int()];
-      const pipeline = frame.state.pipeline;
+      const pipeline = this.selectedPipeline(frame.state);
       if (!pipeline) return;
       const key = `${tx},${ty},${tz}`;
-      let variant = pipeline.variants.get(key);
+      let variant = cachedVariant(pipeline.variants, key);
       if (!variant) {
         const constants = {};
         if (pipeline.shader.reflection.workgroupOverrides) Object.assign(constants, { _isomer_wg_x: tx, _isomer_wg_y: ty, _isomer_wg_z: tz });
         variant = this.device.createComputePipeline({
           layout: pipeline.layout, compute: { module: pipeline.shader.module, entryPoint: pipeline.shader.reflection.entry, constants },
         });
-        pipeline.variants.set(key, variant);
+        cacheVariant(pipeline.variants, key, variant, PIPELINE_VARIANT_LIMIT);
       }
       frame.pass.setPipeline(variant);
-      const bindings = pipeline.shader.reflection.bindings;
-      const group0 = this.bindGroup(frame, pipeline.layouts[0], bindings.filter((b) => b.group === 0), 0);
+      const group0 = this.bindGroup(frame, pipeline.layouts[0], pipeline.bindings[0], 0);
       if (group0 === false) return;
       frame.pass.setBindGroup(0, group0);
-      const gridBindings = bindings.filter((b) => b.group === 1);
-      if (gridBindings.length) {
+      if (pipeline.bindings[1].length) {
         const offset = this.writeGrid(frame, grid);
         frame.pass.setBindGroup(1, this.device.createBindGroup({
           layout: pipeline.layouts[1], entries: [{ binding: 0, resource: { buffer: this.gridArena, offset, size: 16 } }],
@@ -970,13 +988,107 @@ class Executor {
 
   // MARK: Pipelines and bindings
 
+  compileShader(code, reflection) {
+    const module = this.device.createShaderModule({ code });
+    module.getCompilationInfo?.().then((info) => {
+      for (const m of info.messages) if (m.type === "error") this.warn(`${reflection.entry}: ${m.lineNum}:${m.linePos} ${m.message}`);
+    });
+    return { kind: "shader", module, reflection };
+  }
+
+  // One WGSL module per stage. Only the translator can certify that the
+  // uniform layout matches Metal. Verify its exact declaration before
+  // changing either the WGSL or the corresponding reflected binding.
+  shader(code, reflection) {
+    const limits = this.device.limits;
+    const maxSize = limits?.maxUniformBufferBindingSize ?? 0;
+    let slots = limits?.maxUniformBuffersPerShaderStage ?? 0;
+    const candidates = [];
+    for (const [index, b] of reflection.bindings.entries()) {
+      if (b.kind === "uniform" || b.kind === "grid") slots--;
+      if (b.kind !== "read-only-storage" || !Number.isSafeInteger(b.uniformSize) || b.uniformSize <= 0 ||
+          b.uniformSize % 4 || b.uniformSize > maxSize) continue;
+      const declaration = `@group(${b.group}) @binding(${b.binding}) var<storage, read> ${b.name}:`;
+      const start = code.indexOf(declaration);
+      if (start < 0 || (start && code[start - 1] !== "\n")) continue;
+      candidates.push({ index, binding: b, declaration });
+    }
+    if (!(this.uniformAlignment > 0 && slots > 0 && candidates.length)) return this.compileShader(code, reflection);
+    return { kind: "shader", code, reflection, candidates, slots, variants: new Map() };
+  }
+
+  uniformKey(shader, buffers) {
+    if (!shader?.candidates) return "";
+    // One bit per candidate in reflection order. Only a change in binding
+    // types needs another module, regardless of buffer IDs and offsets.
+    let key = "", slots = shader.slots;
+    for (const { binding: b } of shader.candidates) {
+      const bound = buffers.get(b.index);
+      if (bound && bound.offset >= 0 && bound.offset % this.uniformAlignment === 0 &&
+          bound.offset + b.uniformSize <= (bound.id === ARENA ? this.arenaLength : this.objects.get(bound.id)?.length)) {
+        key += "1";
+        if (--slots === 0) break;
+      } else key += "0";
+    }
+    return key;
+  }
+
+  selectedShader(shader, key) {
+    if (!key) return shader;
+    const cached = cachedVariant(shader.variants, key);
+    if (cached) return cached;
+    let code = shader.code;
+    const bindings = shader.reflection.bindings.slice();
+    for (let i = 0; i < key.length; i++) {
+      if (key[i] !== "1") continue;
+      const { index, binding, declaration } = shader.candidates[i];
+      code = code.replace(declaration, declaration.replace("var<storage, read>", "var<uniform>"));
+      bindings[index] = { ...binding, kind: "uniform" };
+    }
+    const variant = this.compileShader(code, { ...shader.reflection, bindings });
+    return cacheVariant(shader.variants, key, variant, 8);
+  }
+
+  pipeline(p) {
+    const { vertex, fragment, shader } = p;
+    if (vertex?.candidates || fragment?.candidates || shader?.candidates) return { ...p, selections: new Map() };
+    const bindings = [
+      (shader ?? vertex).reflection.bindings.filter((b) => b.group === 0),
+      (shader ?? fragment)?.reflection.bindings.filter((b) => b.group === 1) ?? [],
+    ];
+    const layouts = [
+      this.bindGroupLayout(bindings[0], shader ? GPUShaderStage.COMPUTE : GPUShaderStage.VERTEX),
+      this.bindGroupLayout(bindings[1], shader ? GPUShaderStage.COMPUTE : GPUShaderStage.FRAGMENT),
+    ];
+    const layout = this.device.createPipelineLayout({ bindGroupLayouts: layouts });
+    return { ...p, bindings, layouts, layout, variants: new Map() };
+  }
+
+  selectedPipeline({ pipeline, buffers }) {
+    if (!pipeline?.selections) return pipeline;
+    const { kind, descriptor, vertex, fragment, shader } = pipeline;
+    const first = this.uniformKey(shader ?? vertex, buffers[0]);
+    const second = this.uniformKey(fragment, buffers[1]);
+    const key = `${first}/${second}`;
+    const cached = cachedVariant(pipeline.selections, key);
+    if (cached) return cached;
+    // Each selection owns its layouts and its render-state/workgroup cache.
+    const selected = shader
+      ? this.pipeline({ kind, shader: this.selectedShader(shader, first) })
+      : this.pipeline({ kind, descriptor, vertex: this.selectedShader(vertex, first), fragment: this.selectedShader(fragment, second) });
+    return cacheVariant(pipeline.selections, key, selected, 8);
+  }
+
   bindGroupLayout(bindings, visibility) {
     const entries = bindings.map((b) => {
       const entry = { binding: b.binding, visibility };
       switch (b.kind) {
         case "read-only-storage": entry.buffer = { type: visibility === GPUShaderStage.VERTEX || b.kind === "read-only-storage" ? "read-only-storage" : "storage" }; break;
         case "storage": entry.buffer = { type: "storage" }; break;
-        case "uniform": case "grid": entry.buffer = { type: "uniform" }; break;
+        case "uniform": case "grid":
+          entry.buffer = { type: "uniform" };
+          if (b.uniformSize) entry.buffer.minBindingSize = b.uniformSize;
+          break;
         case "texture":
           entry.texture = {
             sampleType: b.sampleType === "depth" ? "depth" : b.sampleType === "float" ? "float" : b.sampleType,
@@ -999,7 +1111,7 @@ class Executor {
     const state = frame.state;
     const d = pipeline.descriptor;
     const key = JSON.stringify([primitive, stripIndexFormat, state.cull, state.winding, state.depthStencil, state.depthBias]);
-    let variant = pipeline.variants.get(key);
+    let variant = cachedVariant(pipeline.variants, key);
     if (variant) return variant;
     const buffers = d.vertexBuffers.map((layout) => ({
       arrayStride: layout.stride, stepMode: layout.step === 2 ? "instance" : "vertex",
@@ -1051,25 +1163,22 @@ class Executor {
       };
     }
     variant = this.device.createRenderPipeline(descriptor);
-    pipeline.variants.set(key, variant);
-    return variant;
+    return cacheVariant(pipeline.variants, key, variant, PIPELINE_VARIANT_LIMIT);
   }
 
   prepareDraw(frame, primitive, stripIndexFormat) {
     const state = frame.state;
-    const pipeline = state.pipeline;
+    const pipeline = this.selectedPipeline(state);
     if (!pipeline) return false;
     const variant = this.renderVariant(frame, pipeline, primitive, stripIndexFormat);
     if (state.variant !== variant) {
       frame.pass.setPipeline(variant);
       state.variant = variant;
     }
-    const vertexGroup = this.bindGroup(frame, pipeline.layouts[0], pipeline.vertex.reflection.bindings.filter((b) => b.group === 0), 0);
+    const vertexGroup = this.bindGroup(frame, pipeline.layouts[0], pipeline.bindings[0], 0);
     if (vertexGroup === false) return false;
     frame.pass.setBindGroup(0, vertexGroup);
-    const fragmentGroup = pipeline.fragment
-      ? this.bindGroup(frame, pipeline.layouts[1], pipeline.fragment.reflection.bindings.filter((b) => b.group === 1), 1)
-      : this.bindGroup(frame, pipeline.layouts[1], [], 1);
+    const fragmentGroup = this.bindGroup(frame, pipeline.layouts[1], pipeline.bindings[1], 1);
     if (fragmentGroup === false) return false;
     frame.pass.setBindGroup(1, fragmentGroup);
     pipeline.descriptor.vertexBuffers.forEach((layout, slot) => {
@@ -1093,8 +1202,11 @@ class Executor {
           const bound = state.buffers[stage].get(b.index);
           const buffer = bound && this.buffer(bound.id);
           if (!buffer) { this.warn(`${b.name}: no buffer at index ${b.index}`); return false; }
-          if (bound.offset % 256 !== 0) { this.warn(`${b.name}: buffer offset ${bound.offset} is not a multiple of 256 (WebGPU's alignment)`); return false; }
-          resource = { buffer, offset: bound.offset, size: (buffer.size - bound.offset) & ~3 };
+          const uniform = b.kind === "uniform";
+          const alignment = uniform ? this.uniformAlignment ?? 256 : this.storageAlignment;
+          if (bound.offset % alignment !== 0) { this.warn(`${b.name}: buffer offset ${bound.offset} is not a multiple of ${alignment} (WebGPU's alignment)`); return false; }
+          const size = uniform && b.uniformSize ? b.uniformSize : (buffer.size - bound.offset) & ~3;
+          resource = { buffer, offset: bound.offset, size };
           keyParts.push(`${bound.id}@${bound.offset}`);
           break;
         }

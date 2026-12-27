@@ -10,7 +10,7 @@ missing/<Module>.md lists each module's missing declarations one by one, with Ap
 |---|---|---|---|---|---|---|
 | [CoreGraphics](CoreGraphics.md) | 1357 | 425 (31%) | 627 | 303 | 2 | [missing/CoreGraphics.md](missing/CoreGraphics.md) |
 | [Foundation](Foundation.md) | 12079 | 5228 (43%) | 3553 | 3298 | 0 | [missing/Foundation.md](missing/Foundation.md) |
-| [SwiftUI](SwiftUI.md) | 7939 | 2448 (31%) | 511 | 4980 | 0 | [missing/SwiftUI.md](missing/SwiftUI.md) |
+| [SwiftUI](SwiftUI.md) | 7939 | 2450 (31%) | 511 | 4978 | 0 | [missing/SwiftUI.md](missing/SwiftUI.md) |
 | [Metal](Metal.md) | 3580 | 939 (26%) | 1152 | 1488 | 1 | [missing/Metal.md](missing/Metal.md) |
 | [CoreTransferable](CoreTransferable.md) | 83 | 41 (49%) | 2 | 40 | 0 | [missing/CoreTransferable.md](missing/CoreTransferable.md) |
 | [Combine](Combine.md) | 1249 | 1249 (100%) | 0 | 0 | 0 | none |

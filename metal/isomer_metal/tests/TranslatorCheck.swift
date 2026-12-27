@@ -274,6 +274,10 @@ let cases: [Case] = [
 
 let failures: [Failure] = [
     Failure(source: """
+        struct Packed { packed_float3 direction; float intensity; };
+        fragment float4 packedLight(constant Packed &light [[buffer(0)]]) { return float4(light.direction, 1); }
+        """, error: "packed"),
+    Failure(source: """
         vertex float4 v(device float *out [[buffer(0)]]) { out[0] = 1.0; return float4(0); }
         """, error: "cannot write a buffer"),
     Failure(source: """
@@ -682,6 +686,142 @@ func checkMaterialVariants() -> Int {
     return failed
 }
 
+// A uniform-compatible layout is an option for the WebGPU executor. The
+// original WGSL and its reflection must still describe a storage binding.
+private func checkUniformSizes() -> Int {
+    var failures = 0
+    func check(_ shader: TranslatedEntryPoint, _ index: Int, _ name: String, _ type: String,
+               _ size: Int?, writable: Bool = false) {
+        let group = shader.stage == .fragment ? 1 : 0
+        let access = writable ? "read_write" : "read"
+        let kind = writable ? "storage" : "read-only-storage"
+        let line = "@group(\(group)) @binding(\(index)) var<storage, \(access)> \(name): \(type);"
+        let extra = size.map { ",\"uniformSize\":\($0)" } ?? ""
+        let record = "{\"group\":\(group),\"binding\":\(index),\"index\":\(index),"
+            + "\"name\":\"\(name)\",\"kind\":\"\(kind)\"\(extra)}"
+        guard let binding = shader.bindings.first(where: { $0.metalIndex == index }),
+              binding.group == group, binding.binding == index, binding.name == name,
+              binding.kind == (writable ? .storageReadWrite : .storageRead), binding.uniformSize == size,
+              shader.wgsl.contains(line), shader.reflectionJSON.contains(record) else {
+            print("FAIL \(shader.name) expected \(line) and \(record)\n\(shader.reflectionJSON)\n\(shader.wgsl)")
+            failures += 1
+            return
+        }
+    }
+
+    do {
+        // The Tokyo scene's Draw layout has two matrices and fifteen float4s.
+        // The second slot is a pointer in one stage and a fixed value in the other.
+        let mesh = try MSLTranslator(source: """
+            struct Draw {
+                float4x4 clip;
+                float4 tint, options, inverseX, inverseY, inverseZ, ambient;
+                float4 lightDirection, lightColor, direction2, color2, direction3, color3;
+                float4x4 model;
+                float4 eye, properties, emission;
+            };
+            struct Palette { float4 colors[4]; };
+            vertex float4 meshVertex(uint vid [[vertex_id]], constant float4 *records [[buffer(2)]],
+                                     constant Draw &draw [[buffer(1)]]) {
+                return draw.clip * records[vid];
+            }
+            fragment float4 meshFragment(constant Draw &draw [[buffer(1)]],
+                                         constant Palette &records [[buffer(2)]]) {
+                return draw.emission + records.colors[2];
+            }
+            """)
+        let vertex = try mesh.translate(entryPoint: "meshVertex")
+        let fragment = try mesh.translate(entryPoint: "meshFragment")
+        check(vertex, 1, "draw", "Draw", 368)
+        check(vertex, 2, "records", "array<vec4<f32>>", nil)
+        check(fragment, 1, "draw", "Draw", 368)
+        check(fragment, 2, "records", "Palette", 64)
+        if !vertex.wgsl.contains("draw.clip") || !vertex.wgsl.contains("records[vid]")
+            || !fragment.wgsl.contains("draw.emission") || !fragment.wgsl.contains("records.colors[2]") {
+            print("FAIL direct WGSL buffer access\n\(vertex.wgsl)\n\(fragment.wgsl)")
+            failures += 1
+        }
+
+        // A dynamic subscript does not change a known array stride.
+        // Only the member with a 16-byte stride can use a uniform.
+        let indexed = try MSLTranslator(source: """
+            struct Colors { float4 members[4]; };
+            struct Weights { float members[4]; };
+            vertex float4 indexed(uint i [[vertex_id]], constant Colors &colors [[buffer(0)]],
+                                  constant Weights &weights [[buffer(1)]],
+                                  constant array<float4, 4> &extra [[buffer(2)]]) {
+                return colors.members[i] * weights.members[i] + extra[i];
+            }
+            """).translate(entryPoint: "indexed")
+        check(indexed, 0, "colors", "Colors", 64)
+        check(indexed, 1, "weights", "Weights", nil)
+        check(indexed, 2, "extra", "array<vec4<f32>, 4>", nil)
+
+        let buffers = try MSLTranslator(source: """
+            kernel void copyValue(constant float4 *first [[buffer(0)]],
+                                  device const float4 &inputValue [[buffer(1)]],
+                                  device float4 &outputValue [[buffer(2)]]) {
+                outputValue = *first + inputValue;
+            }
+            """).translate(entryPoint: "copyValue")
+        check(buffers, 0, "first", "array<vec4<f32>>", nil)
+        check(buffers, 1, "inputValue", "vec4<f32>", nil)
+        check(buffers, 2, "outputValue", "vec4<f32>", nil, writable: true)
+
+        let renderer = try MSLTranslator(source: swiftGPUShaders)
+        check(try renderer.translate(entryPoint: "tex_vs"), 1, "transform", "mat4x4<f32>", 64)
+        for language in [ShaderLanguage.glsl, .hlsl] {
+            let shader = try renderer.translate(entryPoint: "tex_vs", to: language)
+            if shader.bindings.contains(where: { $0.uniformSize != nil }) || shader.reflectionJSON.contains("uniformSize") {
+                print("FAIL \(language) reported WGSL uniform sizes")
+                failures += 1
+            }
+        }
+    } catch {
+        print("FAIL uniform buffer reflection \(error)")
+        failures += 1
+    }
+
+    // The first three arrays are all 32 bytes. Only the float4 array
+    // has the stride required for an unmodified WGSL uniform.
+    let layouts: [(String, Int?)] = [
+        ("float4 values[2];", 32),
+        ("float2 values[4];", nil),
+        ("float values[8];", nil),
+        ("array<float4, 2> values;", 32),
+        ("array<half4, 2> values;", nil),
+        ("float3 direction; float gain;", 32),
+        ("float3x3 basis;", 48),
+        ("float3x2 basis;", 24),
+        ("bool enabled;", nil),
+        ("half4 color;", nil),
+        ("ushort count;", nil),
+        ("float4 tint; Pair child; float4 tail;", 48),
+        ("float2 offset; Pair child;", nil),  // child starts at byte 8
+        ("Pair child; float gain;", nil),     // gain follows after only 8 bytes
+        ("BadStride child;", nil),
+    ]
+    for (fields, size) in layouts {
+        do {
+            let shader = try MSLTranslator(source: """
+                struct Pair { float2 xy; };
+                struct BadStride { float2 values[2]; };
+                struct Params { \(fields) };
+                fragment float4 probe(constant Params &params [[buffer(3)]]) { return float4(1); }
+                """).translate(entryPoint: "probe")
+            check(shader, 3, "params", "Params", size)
+            if fields.hasPrefix("float3 direction") && !shader.wgsl.contains("@size(16) direction: vec3<f32>,") {
+                print("FAIL float3 lost its Metal padding\n\(shader.wgsl)")
+                failures += 1
+            }
+        } catch {
+            print("FAIL uniform layout \(fields) \(error)")
+            failures += 1
+        }
+    }
+    return failures
+}
+
 // Run the renderer's six entry points through the Direct3D source path.
 // The native compiler and actual device binding are separate backend checks.
 private func checkHLSL() -> Int {
@@ -828,6 +968,7 @@ enum TranslatorCheck {
         }
 
         failed += checkFunctionConstants()
+        failed += checkUniformSizes()
         failed += checkHLSL()
 
         if failed == 0 && !printWGSL && !printGLSL { print("ok") }

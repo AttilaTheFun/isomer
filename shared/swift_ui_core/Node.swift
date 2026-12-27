@@ -594,14 +594,20 @@ package final class RenderNode {
     var hasLifecycle: Bool { onAppear != nil || onDisappear != nil || !onChangeKeys.isEmpty }
 
     /// What runs when the node leaves the tree: its onDisappear, and the
-    /// `.onChange` values it keeps let go of.
+    /// `.onChange` values it keeps let go of. Not a value another node has
+    /// taken over: a `Group`'s `.onChange` rides on the branch its content
+    /// takes, and by the time one branch is seen to have gone the other has
+    /// recorded its value under the same key.
     var disappearHandler: (() -> Void)? {
         guard !onChangeKeys.isEmpty else { return onDisappear }
         let keys = onChangeKeys
         let disappear = onDisappear
-        return {
+        return { [weak self] in
             disappear?()
-            for key in keys { Runtime.shared.onChangeStore[key] = nil }
+            for key in keys {
+                if let holder = Runtime.shared.onChangeStore[key]?.node, holder !== self { continue }
+                Runtime.shared.onChangeStore[key] = nil
+            }
         }
     }
 

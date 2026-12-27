@@ -727,3 +727,7 @@ own changes, and this page gathers them.
   change. Something that takes `app.wasm` alone out of the site, or gives
   `boot()` a `bundle` of its bytes, needs the others too: load it by its
   address, or give the bundle its `url`.
+- **On the web every `Button` and `NavigationLink` has the role `button`**,
+  whatever its style, and Tab reaches it. A browser test that finds buttons by
+  role finds more of them. The rows of a picker's menu are `menuitemradio`,
+  where they were `menuitem`.

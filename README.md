@@ -1580,13 +1580,15 @@ the page downloads the rest behind that screen:
 Over 10 Mbit/s the app takes over from the prebuilt screen after 3.8 seconds
 where it took 6.4 (Chromium). What a reader does before the rest is here works
 too: the page fetches the part it needs there and then, and waits for it. A
-MetalView draws once the first of the other parts has arrived. Where that part
-can't be had (the network is gone, or the site has been published anew), the
-app has been cut off in the middle of something: the page stops asking it for
-anything, and is loaded again once the part can be had. The parts are
-`app.1.wasm`, `app.2.wasm` and so on beside `app.wasm`, and belong to one
-build: publish the whole site together. Two builds of one source may be split
-differently; the addresses' stamp (`?v=`) says which split they are of.
+MetalView draws once the first of the other parts has arrived; the parts after
+it let what the app itself loads as it starts, a model say, through first (for
+eight seconds at most). Where a part the app needs can't be had (the network is
+gone, or the site has been published anew), the app has been cut off in the
+middle of something: the page stops asking it for anything, and is loaded again
+once the part can be had. The parts are `app.1.wasm`, `app.2.wasm` and so on
+beside `app.wasm`, and belong to one build: publish the whole site together.
+Two builds of one source may be split differently; the addresses' stamp (`?v=`)
+says which split they are of.
 
 Opening every story takes as long with the optimized module as without. `-Osize`
 (`--@rules_swift//swift:copt=-Osize`) is not part of it: it saves little more,

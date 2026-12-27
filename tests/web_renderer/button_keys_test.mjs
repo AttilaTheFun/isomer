@@ -96,15 +96,23 @@ for (const [name, node] of [
     const path = ["ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"].map((name) => { menuKey(name); return at(rows); });
     check("the arrows go through them, and round", path, [2, 0, 2, 0, 2]);
     menuKey(" ");
-    const release = { type: "keyup", key: " ", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
-    document.dispatchEvent(release);
-    check("the key's release doesn't press the button it goes back to", release.defaultPrevented, true);
+    const prevented = (type, key, more) => {
+      const event = { type, key, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...more };
+      document.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    check("the rest of that key's press isn't the button's it goes back to, whatever else is let go first",
+          [prevented("keyup", "ArrowDown"), prevented("keydown", " ", { repeat: true }), prevented("keyup", " ")], [false, true, true]);
+    check("the next press is", [prevented("keydown", " "), prevented("keyup", " ")], [false, false]);
     check("Space chooses, and the focus goes back", [events, document.activeElement === button, rows[0].isConnected], [[["edit", "2"]], true, false]);
   }
   {
     const { button } = await picker(0);
     menuKey("Enter");
     check("as Enter does", [events, document.activeElement === button], [[["edit", "1"]], true]);
+    const again = { type: "keydown", key: "Enter", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    document.dispatchEvent(again);
+    check("a release that never came doesn't take the next press", again.defaultPrevented, false);
   }
   {
     const { button } = await picker(0);

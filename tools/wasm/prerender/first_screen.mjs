@@ -9,7 +9,8 @@ import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { PageNode } from "./document.mjs";
-import { asCanvas, standInGPU } from "./gpu.mjs";
+import { asCanvas } from "./gpu.mjs";
+import { pageOptions } from "./page_options.mjs";
 
 const { site, module, wasm, modules, stamp, environment, address, width, height, dark, profile, script } = workerData;
 
@@ -125,28 +126,8 @@ const parts = {
   imports: inParts?.imports ?? {},
   attach(started) { instance = started; inParts?.attach(started); },
 };
-const booted = profile ? await pageOptions() : {};
-
-/** For a module that notes what it runs: what the page boots its app with (the
- *  services it gives it), by running the page's own script up to there; and
- *  the environment boot.js gives an app whose page keeps a choice of renderer. */
-async function pageOptions() {
-  // The same each time it is built.
-  crypto.getRandomValues = (bytes) => bytes.fill(7);
-  const kept = new Map();
-  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); }, removeItem: (key) => { kept.delete(key); } };
-  define("localStorage", storage);
-  define("sessionStorage", storage);
-  const options = await new Promise((boots) => {
-    globalThis.isoPageBoots = (options) => { boots(options); return new Promise(() => {}); };
-    import(pathToFileURL(script).href).then(() => setTimeout(() => boots({}), 100), (error) => {
-      console.error(`prerender: the page's script: ${error.message}`);
-      boots({});
-    });
-  });
-  return { dependencies: options.dependencies, environment: options.rendererPreferenceKey
-    && { ISOMER_COMPONENT_RENDERER: "DOM", ISOMER_RENDERER_ACTIVE: "DOM", ISOMER_RENDERER_NEXT: "DOM" } };
-}
+// For a module that notes what it runs: what the page boots its app with.
+const booted = profile ? await pageOptions(pathToFileURL(script).href) : {};
 
 const bridge = await load(module, {
   dependencies: {
@@ -186,9 +167,8 @@ renderer.render(tree, true);
 if (profile) await noteWhatRuns();
 
 /** A few frames of each MetalView, as boot.js draws them, on a GPU that draws
- *  nothing. */
+ *  nothing (page_options.mjs). */
 async function drawMetalViews() {
-  navigator.gpu = standInGPU();
   globalThis.ResizeObserver = class {
     constructor(changed) { this.changed = changed; }
     observe(target) {

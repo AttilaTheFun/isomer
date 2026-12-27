@@ -24,7 +24,7 @@ const wasm = (...sections) => new WebAssembly.Module(Uint8Array.from([0, 0x61, 0
 const TYPE = section(1, [1, 0x60, 1, 0x7f, 1, 0x7f]);
 const TABLE = "__indirect_function_table";
 // `call(x)` calls the table's first slot with x; the slot has the placeholder.
-const first = wasm(
+const inParts = (...files) => wasm(
   TYPE,
   section(2, [1], text("placeholder.1"), text("0"), [0, 0]),
   section(3, [1, 0]),
@@ -32,8 +32,9 @@ const first = wasm(
   section(7, [2], text("call"), [0, 1], text(TABLE), [1, 0]),
   section(9, [1, 0, 0x41, 0, 0x0b, 1, 0]),
   section(10, [1, 9, 0, 0x20, 0, 0x41, 0, 0x11, 0, 0, 0x0b]),
-  custom({ build: "b1", parts: [{ name: "1", file: "app.1.wasm" }] }),
+  custom({ build: "b1", parts: files.map((file, index) => ({ name: String(index + 1), file })) }),
 );
+const first = inParts("app.1.wasm");
 // The part: a function that doubles x, in the slot, unless it `fills` none.
 const part = (build, fills = true) => wasm(
   TYPE,
@@ -43,7 +44,7 @@ const part = (build, fills = true) => wasm(
   section(10, [1, 7, 0, 0x20, 0, 0x20, 0, 0x6a, 0x0b]),
   custom({ build }),
 );
-const start = (options) => {
+const start = (options, first = inParts("app.1.wasm")) => {
   const asked = [];
   const parts = moduleParts(first, "https://site.example/app/app.wasm?v=12", {
     compile: async (url, signal, cache) => { asked.push(`behind ${url}`); return options.compile(signal, cache); },
@@ -215,6 +216,18 @@ const compiling = (modules, body) => {
   check("a slot its part left alone says so", [error instanceof OtherBuildError, error.message], [true, `${url} lacks the function of slot 0`]);
   await turns();
   check("and the page is loaded again", it.reloads, 1);
+}
+{
+  // What the app is downloading goes before the parts it isn't likely to want.
+  const { parts, asked } = start({ compile: () => part("b1") }, inParts("app.1.wasm", "app.2.wasm", "app.3.wasm"));
+  const files = () => asked.map((line) => line.match(/app\.\d/)[0]);
+  let arrive;
+  const joined = joinParts(parts, null, () => new Promise((done) => { arrive = done; }));
+  await turns();
+  check("the part wanted next doesn't wait for the app's downloads", [files(), parts.isWhole], [["app.1"], false]);
+  arrive();
+  await joined;
+  check("the others do, then come together", [files(), parts.isWhole], [["app.1", "app.2", "app.3"], true]);
 }
 {
   class App { isoRender() { return "drawn"; } }

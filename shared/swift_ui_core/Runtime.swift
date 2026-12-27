@@ -958,7 +958,7 @@ package final class Runtime {
     /// Last values observed by `.animation(_:value:)`, keyed by view path.
     var animationValues: [String: any Equatable] = [:]
     /// Previous values observed by `.onChange(of:)`, keyed by view path.
-    var onChangeStore: [String: Any] = [:]
+    var onChangeStore: [String: _OnChangeValue] = [:]
     /// Actions queued during the build (e.g. `.onChange`) to run after the
     /// frame, so they may mutate state and trigger a follow-up render.
     var deferredActions: [() -> Void] = []

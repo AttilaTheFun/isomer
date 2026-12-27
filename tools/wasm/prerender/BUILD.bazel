@@ -16,6 +16,7 @@ filegroup(
         "document.mjs",
         "first_screen.mjs",
         "gpu.mjs",
+        "page_options.mjs",
         "prerender.mjs",
     ],
     visibility = ["//visibility:public"],

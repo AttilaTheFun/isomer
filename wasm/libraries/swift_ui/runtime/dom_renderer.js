@@ -3448,11 +3448,29 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     else if (to !== undefined) rows.at(to === rows.length ? 0 : to)?.focus();
     else if ((e.key === "Enter" || e.key === " ") && at >= 0) {
       if (!e.repeat) rows[at].click();
-      // The opener has the focus again, and this key's release isn't its.
-      document.addEventListener("keyup", (up) => { if (up.key === e.key) up.preventDefault(); }, { capture: true, once: true });
+      swallowRest(e.key); // the opener has the focus again
     } else return;
     e.preventDefault();
     e.stopPropagation();
+  }
+  // A key that chose a row is still down when the menu closes: its repeats
+  // and its release are not the opener's. Another key's release doesn't end
+  // this, a new press does, should the release never have come.
+  let endSwallow = null;
+  function swallowRest(key) {
+    endSwallow?.();
+    const onKey = (e) => {
+      if (e.key !== key) return;
+      if (e.type === "keyup" || !e.repeat) endSwallow?.();
+      if (e.type === "keydown" && !e.repeat) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    endSwallow = () => {
+      for (const type of ["keydown", "keyup"]) document.removeEventListener(type, onKey, true);
+      endSwallow = null;
+    };
+    for (const type of ["keydown", "keyup"]) document.addEventListener(type, onKey, true);
   }
   /** `byKeyboard`: opened with a key, it has the focus from the start. */
   function showPopMenu(anchor, items, onPick, byKeyboard = false) {
