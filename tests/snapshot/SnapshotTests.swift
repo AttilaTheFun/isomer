@@ -1081,12 +1081,12 @@ text "World" (74.5,64,51,22.1) s17 w400 #000000d9
 """
 
 private let GOLDEN_paddedBackground = """
-fillRect (77.8,17,44.4,46.1) r0 #007affff
+fillRect (77.8,17,44.4,46.1) r0 #0088ffff
 text "Hi" (89.8,29,20.4,22.1) s17 w400 #000000d9
 """
 
 private let GOLDEN_shapeInFrame = """
-fillRect (30,30,40,40) r20 #ff3b30ff
+fillRect (30,30,40,40) r20 #ff383cff
 """
 
 private let GOLDEN_hstackSpacer = """
