@@ -85,7 +85,8 @@ genrule(
     name = "greeter_noting",
     srcs = [":greeter_web.wasm"],
     outs = ["greeter_noting.wasm"],
-    cmd = "for tool in $(execpaths @isomer//tools/wasm_mixed:wasm_split); do case $$tool in */wasm-split) $$tool --instrument --all-features -g $< -o $@ ;; esac; done",
+    # Its features: what tools/wasm/split gives an app's.
+    cmd = "for tool in $(execpaths @isomer//tools/wasm_mixed:wasm_split); do case $$tool in */wasm-split) $$tool --instrument --enable-bulk-memory --enable-extended-const --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext --enable-simd --enable-threads -g $< -o $@ ;; esac; done",
     tools = ["@isomer//tools/wasm_mixed:wasm_split"],
 )
 
