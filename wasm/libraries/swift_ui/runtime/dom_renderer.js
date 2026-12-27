@@ -187,7 +187,6 @@ const TITLE_SCRIPT = `<script>(() => {
 // a guest's. Each marks its container, so that what is looked up by an
 // attribute is taken from the renderer that drew it.
 
-/** The mark ({ guest }) of the renderer that drew `node`, or null. */
 /** Where a pointer event is: in the window, or in `element`'s own points
  *  (a scaled view's too). */
 function placeIn(element, e, inWindow) {
@@ -206,6 +205,7 @@ function tapPlace(n, e) {
   return `${at.x},${at.y}`;
 }
 
+/** The mark ({ guest }) of the renderer that drew `node`, or null. */
 function rendererOf(node) {
   for (let at = node; at; at = at.parentNode) if (at.__isoRenderer) return at.__isoRenderer;
   return null;

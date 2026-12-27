@@ -11,7 +11,7 @@ struct SunsetExample: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        MetalView { frame in
+        MetalView(maximumDisplayScale: 2) { frame in
             guard moving, !failed else { return }
             if pipeline == nil {
                 do {

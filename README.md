@@ -1567,7 +1567,28 @@ Storybook's, at 0.81:
 | optimized | 14.5 MB | 5.2 MB |
 | optimized, with `-Osize` too | 13.8 MB | 5.0 MB |
 
-Opening every story takes as long either way. `-Osize`
+A page with `prerender = True` doesn't wait for all of that. Its module comes
+in parts (tools/wasm/split, with Binaryen's `wasm-split`): `app.wasm` has what
+the app's first screen runs, found by running it while the site is built, and
+the page downloads the rest behind that screen:
+
+| Storybook, gzip | downloaded before the app takes over | in all |
+|---|---|---|
+| whole | 5.3 MB | 5.3 MB |
+| in parts | 1.9 MB | 5.7 MB |
+
+Over 10 Mbit/s the app takes over from the prebuilt screen after 3.8 seconds
+where it took 6.4 (Chromium). What a reader does before the rest is here works
+too: the page fetches the part it needs there and then, and waits for it. A
+MetalView draws once the first of the other parts has arrived. Where that part
+can't be had (the network is gone, or the site has been published anew), the
+app has been cut off in the middle of something: the page stops asking it for
+anything, and is loaded again once the part can be had. The parts are
+`app.1.wasm`, `app.2.wasm` and so on beside `app.wasm`, and belong to one
+build: publish the whole site together. Two builds of one source may be split
+differently; the addresses' stamp (`?v=`) says which split they are of.
+
+Opening every story takes as long with the optimized module as without. `-Osize`
 (`--@rules_swift//swift:copt=-Osize`) is not part of it: it saves little more,
 and what an app computes itself may run slower.
 

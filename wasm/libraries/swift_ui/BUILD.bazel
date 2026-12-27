@@ -286,6 +286,7 @@ exports_files([
     "runtime/location.js",
     "runtime/haptics.js",
     "runtime/shake.js",
+    "runtime/split_module.js",
     "runtime/fonts.js",
 ])
 

@@ -34,6 +34,7 @@ struct Reference: Codable {
         let signature: String
         let documentation: String?
         let module: String
+        var inheritedFrom: String?
 
         var owner: String {
             // Parse the path, leaving argument labels and operator names intact.

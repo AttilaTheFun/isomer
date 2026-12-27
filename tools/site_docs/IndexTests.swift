@@ -37,6 +37,57 @@ final class IndexTests: XCTestCase {
         XCTAssertEqual(sections[3].members.first?.name, "TruncationMode.tail")
     }
 
+    func testPropertiesAcrossUnlistedSupportBases() throws {
+        func property(_ id: String, _ path: [String], _ text: String) -> Symbol {
+            Symbol(identifier: .init(precise: id), kind: .init(displayName: "Instance Property"),
+                   pathComponents: path, declarationFragments: [.init(spelling: text, preciseIdentifier: nil)],
+                   accessLevel: "public", spi: nil, docComment: nil)
+        }
+        let api = Graph(module: .init(name: "Library"), symbols: [
+            symbol("leafAlias", ["Leaf"], "Leaf", target: "leaf"),
+            symbol("nodeAlias", ["Node"], "Node", target: "node"),
+        ], relationships: [])
+        let core = Graph(module: .init(name: "Core"), symbols: [
+            symbol("leaf", ["Leaf"], "class Leaf"),
+            symbol("base", ["Base"], "class Base"),
+            symbol("other", ["Other"], "class Other"),
+            symbol("node", ["Node"], "class Node"),
+            property("leafColor", ["Leaf", "color"], "override var color: Int"),
+            property("color", ["Base", "color"], "var color: Int"),
+            property("power", ["Base", "power"], "override var power: Float"),
+            property("otherPower", ["Other", "power"], "var power: Float"),
+            property("version", ["Other", "version"], "let version: Int"),
+            property("position", ["Node", "position"], "var position: Float"),
+            symbol("init", ["Base", "init(_:)"], "init(_ n: Int)"),
+            symbol("nested", ["Base", "Nested"], "struct Nested"),
+            property("hidden", ["Base", "Nested", "hidden"], "var hidden: Bool"),
+        ], relationships: [
+            .init(source: "leaf", target: "base", kind: "inheritsFrom"),
+            .init(source: "base", target: "other", kind: "inheritsFrom"),
+            .init(source: "other", target: "node", kind: "inheritsFrom"),
+            .init(source: "leafColor", target: "leaf", kind: "memberOf"),
+            .init(source: "color", target: "base", kind: "memberOf"),
+            .init(source: "power", target: "base", kind: "memberOf"),
+            .init(source: "otherPower", target: "other", kind: "memberOf"),
+            .init(source: "version", target: "other", kind: "memberOf"),
+            .init(source: "position", target: "node", kind: "memberOf"),
+            .init(source: "init", target: "base", kind: "memberOf"),
+            .init(source: "nested", target: "base", kind: "memberOf"),
+            .init(source: "hidden", target: "nested", kind: "memberOf"),
+        ])
+        let index = Index(name: "Library", exports: [], support: ["Core"])
+        let pages = index.build([api, core])
+        XCTAssertEqual(pages.map(\.name), ["Leaf", "Node"])
+        let leaf = try XCTUnwrap(pages.first)
+        XCTAssertEqual(leaf.parent, "Base")
+        XCTAssertEqual(leaf.members.map(\.signature),
+                       ["override var color: Int", "override var power: Float", "let version: Int"])
+        XCTAssertEqual(leaf.members.map(\.inheritedFrom), [nil, "Base", "Other"])
+        XCTAssertEqual(pages.last?.members.map(\.name), ["position"])
+        let reexport = Index(name: "Library", exports: ["Core"], support: [])
+        XCTAssertEqual(reexport.build([core, api]).first { $0.name == "Leaf" }?.members.map(\.name), ["color"])
+    }
+
     func testPublicSurface() throws {
         let api = Graph(module: .init(name: "Library"), symbols: [
             symbol("alias", ["Box"], "Box", target: "box"),
