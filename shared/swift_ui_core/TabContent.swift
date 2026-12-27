@@ -62,6 +62,7 @@ public struct Tab<Value: Hashable, Content: View>: TabContent, _AnyTabContent {
     var value: AnyHashable? = nil
 
     /// A tab `TabView(selection:)` selects by `value`.
+    @_disfavoredOverload
     public init<S: StringProtocol>(
         _ title: S, systemImage: String, value: Value,
         @ViewBuilder content: () -> Content
@@ -72,6 +73,7 @@ public struct Tab<Value: Hashable, Content: View>: TabContent, _AnyTabContent {
         self.value = AnyHashable(value)
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(
         _ title: S, systemImage: String,
         @ViewBuilder content: () -> Content
@@ -129,6 +131,7 @@ public struct TabSection<Content: TabContent>: TabContent, _AnyTabContent {
     var cid = ""
     var pinned = false
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, @TabContentBuilder<Content.TabValue> content: () -> Content) {
         let title = String(title)
         self.title = title

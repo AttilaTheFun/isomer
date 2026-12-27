@@ -8,6 +8,7 @@ public struct TextField {
     /// A `selection` binding, as UTF-16 offsets into the text (TextSelection.swift).
     var selection: FieldSelectionBinding?
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ placeholder: S, text: Binding<String>) {
         let placeholder = String(placeholder)
         self.placeholder = placeholder
@@ -20,11 +21,13 @@ public struct TextField {
     /// `.lineLimit(1...6)` (mirrors `TextField(_:text:axis:)`).
     /// `prompt:` overrides the placeholder (the title is the accessibility
     /// label in SwiftUI; here the prompt's text becomes the placeholder).
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?) {
         let title = String(title)
         self.init(prompt?.content ?? title, text: text)
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ placeholder: S, text: Binding<String>, axis: Axis) {
         let placeholder = String(placeholder)
         self.placeholder = placeholder
@@ -82,6 +85,7 @@ extension TextField: _PrimitiveView {
 public struct SecureField {
     let field: TextField
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, text: Binding<String>) {
         let title = String(title)
         field = TextField(title, text: text)
@@ -89,6 +93,7 @@ public struct SecureField {
 
     /// `prompt:` is the placeholder (the title is what assistive technology
     /// reads).
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?) {
         let title = String(title)
         field = TextField(title, text: text, prompt: prompt)
@@ -256,6 +261,7 @@ public struct Stepper {
     let canIncrement: Bool
     let canDecrement: Bool
 
+    @_disfavoredOverload
     public init<S: StringProtocol, V: Strideable>(
         _ title: S,
         value: Binding<V>,

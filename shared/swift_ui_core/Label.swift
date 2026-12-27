@@ -36,6 +36,7 @@ public struct Label<Title: View, Icon: View> {
 }
 
 extension Label where Title == Text, Icon == Image {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, systemImage: String) {
         let title = String(title)
         self.title = Text(title)
