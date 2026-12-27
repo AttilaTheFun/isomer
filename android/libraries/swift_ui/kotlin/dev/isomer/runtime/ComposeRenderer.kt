@@ -759,7 +759,7 @@ private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, 
             }
             return shape to (if (n.gradient.isNotEmpty()) 1f else colorOf(n, if (n.fill != null) "fill" else "bg")?.alpha ?: 1f)
         }
-        if (n.kind == "image" && (n.params.str("symbol").isEmpty())) return rounded to 1f
+        if (n.kind == "image") return (if (n.fit) FittedPicture(n) else rounded) to 1f
         if (n.kind != "box" || n.padding != null) return null
         val inside = at.children.singleOrNull { it.attrs.params.str("layer").isEmpty() } ?: return null
         // A picture or a filled box in a rounded clip is as round as the clip.
@@ -773,6 +773,29 @@ private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, 
         at = inside
     }
     return null
+}
+
+/** A picture that keeps its proportions, in the middle of the frame it may
+ *  not fill; nothing until it has loaded. */
+private class FittedPicture(private val n: NodeAttrs) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        // Read, so that who draws this draws again as a picture loads.
+        @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
+        val picture = HostServices.imageBitmap(n.src, n.remote)
+            ?: return androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
+        val scale = minOf(size.width / picture.width, size.height / picture.height)
+        val fitted = androidx.compose.ui.geometry.Size(picture.width * scale, picture.height * scale)
+        val corner = with(density) { n.radius.orElse(0.0).dp.toPx() }.coerceAtMost(fitted.minDimension / 2)
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                androidx.compose.ui.geometry.Rect(
+                    Offset((size.width - fitted.width) / 2, (size.height - fitted.height) / 2), fitted),
+                androidx.compose.ui.geometry.CornerRadius(corner)))
+    }
 }
 
 /** `.shadow`: the silhouette blurred, in the shadow's colour and at its
