@@ -171,6 +171,37 @@ func checkContentShape(_ mock: MockRenderer) {
            "the shape on the button, from outside or its label; a rectangle is the bounds (got \(taps.map { param($0, "contentShape") ?? "-" }))")
 }
 
+// MARK: .clipped()
+
+/// The edge is where the view was laid out, whatever moved its content.
+@MainActor
+func checkClipped(_ mock: MockRenderer) {
+    let whole = CGRect(x: 0, y: 0, width: 300, height: 200), middle = CGRect(x: 100, y: 50, width: 100, height: 100)
+    func clips(_ view: some View) -> (drawn: [CGRect], nodes: [IsoFlat_Node]) {
+        Runtime.shared.installRootView { view.frame(width: 300, height: 200) }
+        let host = StubHost()
+        Runtime.shared.start(host: host, width: 300, height: 200)
+        var drawn: [CGRect] = []
+        host.onClip = { drawn.append($0) }
+        Runtime.shared.drawTree(root: FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: mock.lastTree!)))
+        return (drawn.filter { $0 != whole }, flatNodes(lastFlatTree(mock)) { param($0, "clip") == "1" })
+    }
+    let square = Color.blue.frame(width: 100, height: 100)
+    for (name, result) in [
+        ("a frame", clips(square.clipped())),
+        ("a stack", clips(ZStack { square.scaleEffect(2) }.clipped())),
+        ("a scaled view", clips(square.scaleEffect(2).clipped())),
+        ("an offset view", clips(square.offset(x: 40, y: 10).clipped())),
+        ("a turned view", clips(square.rotationEffect(.degrees(30)).clipped())),
+    ] {
+        expect(result.drawn == [middle], "\(name) is cut at its own edges (got \(result.drawn))")
+        expect(result.nodes.count == 1 && param(result.nodes[0], "fx") == nil && (result.nodes.first?.offsetX ?? 0) == 0,
+               "\(name)'s clip is on a node that doesn't move (\(result.nodes.count))")
+    }
+    let placed = clips(square.position(x: 20, y: 30).frame(width: 100, height: 100).clipped())
+    expect(placed.drawn == [middle], "a positioned view is cut at the frame it was placed in (got \(placed.drawn))")
+}
+
 // MARK: A field's font
 
 struct FieldFontScreen: View {
@@ -2334,6 +2365,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkKeyboardType(mock)
     checkSliderStep(mock)
     checkContentShape(mock)
+    checkClipped(mock)
     checkFieldAppFont(mock)
     checkDecodedFields(mock)
     checkDrawnInput(mock)

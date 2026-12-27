@@ -3187,7 +3187,7 @@ private func blurBounds(_ node: RenderNode, nested: Bool = false) -> CGRect? {
     }
     if let mask = node.mask.first {
         bounds = bounds.union(mask.frame)
-    } else if !(node.clipsContent && node.cornerRadius > 0) {
+    } else if !node.clipsContent {
         for (i, child) in node.children.enumerated() where node.fitsAxes == nil || i == node.fitsChosen {
             guard let area = blurBounds(child, nested: true) else { return nil }
             bounds = bounds.union(area)
@@ -3278,10 +3278,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         }
         // `.mask`: drawn only within the mask's frame (exact for a
         // rectangle, the mask's bounds for any other shape).
-        // Only an explicit clip rounds the content. A rounded fill
+        // Only an explicit clip cuts the content. A rounded fill
         // or shadow alone must leave its foreground untouched.
-        let rounded = node.clipsContent && node.cornerRadius > 0
-        if rounded { host.pushClip(node.frame, cornerRadius: node.cornerRadius) }
+        let clipped = node.clipsContent
+        if clipped { host.pushClip(node.frame, cornerRadius: node.cornerRadius) }
         let masked = node.mask.first?.frame
         if let masked { host.pushClip(masked, cornerRadius: Double(node.mask.first?.cornerRadius ?? 0)) }
         // A ViewThatFits draws only the candidate its layout chose.
@@ -3293,7 +3293,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             drawDecoration(overlay, radius: node.cornerRadius, pass: pass)
         }
         if masked != nil { host.popClip() }
-        if rounded { host.popClip() }
+        if clipped { host.popClip() }
         if transformed { host.popTransform() }
         if isolated { host.endBlur() }
 
