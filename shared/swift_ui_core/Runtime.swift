@@ -842,7 +842,9 @@ package final class Runtime {
     /// each frame from the system preference, overridden by `.preferredColorScheme`.
     public var colorScheme: ColorScheme = .light
     /// Device pixels per point, set by the host (`@Environment(\.displayScale)`).
-    public var displayScale: CGFloat = 1
+    public var displayScale: CGFloat = 1 {
+        didSet { if oldValue != displayScale { layoutInputsChanged() } }
+    }
     /// Pictures whose bytes went to the host at their first draw (a host
     /// that does not decode off the main thread; see `Image(_:scale:label:)`).
     var handedImages: Set<String> = []
