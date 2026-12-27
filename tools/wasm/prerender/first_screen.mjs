@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { PageNode } from "./document.mjs";
 import { asCanvas } from "./gpu.mjs";
+import { standInLocation } from "./location.mjs";
 import { pageOptions } from "./page_options.mjs";
 
 const { site, module, wasm, modules, stamp, environment, address, width, height, dark, profile, script } = workerData;
@@ -126,13 +127,14 @@ const parts = {
   imports: inParts?.imports ?? {},
   attach(started) { instance = started; inParts?.attach(started); },
 };
+const place = standInLocation();
 // For a module that notes what it runs: what the page boots its app with.
 const booted = profile ? await pageOptions(pathToFileURL(script).href) : {};
 
 const bridge = await load(module, {
   dependencies: {
     ...(Dependencies && browserNetworkHosts(Dependencies, { fetch: ownFile, WebSocket: RefusedSocket })),
-    ...(Dependencies && browserLocationHost(Dependencies, () => bridge)),
+    ...(Dependencies && browserLocationHost(Dependencies, () => bridge, place.options)),
     ...booted.dependencies,
   },
   wasi: (getMemory, builtins) => files.wasi(getMemory, builtins, { environment: { ...environment, ...booted.environment } }),
@@ -209,6 +211,13 @@ async function noteWhatRuns() {
   };
   try {
     await turns(30);
+    // A browser that knows the visitor's answer about location says so as the
+    // page starts, to every app: what hears it is in the first part, or the
+    // page would wait for another. An app that uses location gets it at once.
+    for (const state of ["granted", "denied", "prompt"]) {
+      place.answer(state);
+      await turns(15);
+    }
   } finally {
     await note("first");
   }
