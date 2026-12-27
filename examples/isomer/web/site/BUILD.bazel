@@ -38,7 +38,7 @@ site_pages(
     guides = {
         "how-it-works": ("How Isomer works", "Where your SwiftUI runs, what draws it on each platform, and what is missing."),
         "web": ("Web pages", "Build a web site from SwiftUI: prerendered pages, addresses, links and headings."),
-        "metal": ("Drawing with Metal", "Draw with Metal and its shading language beside your views, in a browser and on Android."),
+        "drawing-with-metal": ("Drawing with Metal", "Draw with Metal and its shading language beside your views, in a browser and on Android."),
         "existing-app": ("In an app you have", "Put one SwiftUI view into an existing web page, Android app or Apple app."),
     },
     modules = {name: (name, about) for name, about in _MODULES.items()},

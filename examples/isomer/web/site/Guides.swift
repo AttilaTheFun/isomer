@@ -12,7 +12,7 @@ struct GuidePage: View {
             switch id {
             case "how-it-works": howItWorks
             case "web": web
-            case "metal": metal
+            case "drawing-with-metal": metal
             case "existing-app": existingApp
             default: Text("There is no guide by that name.")
             }

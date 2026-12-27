@@ -92,6 +92,8 @@ genrule(
         find $$site -name index.html -exec perl -pi -e "s/\\@VERSION\\@/$$version/g" {} +
         cp -RL $(location :storybook_web_application_site) $$site/app
         chmod -R u+w,a+rX $$site
+        clash=$$(cd $$site && find . | sort -f | uniq -di)
+        [ -z "$$clash" ] || { echo "isomer_site: paths that differ only in capitals: $$clash" >&2; exit 1; }
         tar -czf $@ -C $$site .
     """,
 )
