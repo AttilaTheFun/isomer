@@ -60,6 +60,14 @@ private fun pressWithNoDistance() {
     check(taken.kinds("d") == listOf("changed", "cancelled"), "a press taken by a button inside sent ${taken.sent}")
 }
 
+/** A tap whose finger slid as it lifted is no drag. */
+private fun slipOnRelease() {
+    val p = Probe(drag = true, magnify = true)
+    p.tracker.event(1f, 2f, 0f, pressed = true, takenAway = false)
+    p.tracker.event(1f, 30f, 0f, pressed = false, takenAway = false)
+    check(p.sent.isEmpty(), "a slip on release sent ${p.sent}")
+}
+
 /** Taken away (or lost) before the slop: nothing is sent at all. */
 private fun cancelBeforeActivation() {
     val taken = Probe(drag = true, magnify = true)
@@ -102,6 +110,7 @@ fun main() {
     dragThenSyntheticRelease()
     pinchThenLost()
     normalRelease()
+    slipOnRelease()
     cancelBeforeActivation()
     pressWithNoDistance()
     println("GuestGestureTracker: a synthetic consumed release and a lost coroutine cancel, a release ends, and an inactive gesture sends nothing")

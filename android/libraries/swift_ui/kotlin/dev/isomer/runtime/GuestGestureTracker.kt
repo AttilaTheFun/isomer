@@ -55,7 +55,8 @@ class GuestGestureTracker(
         zoom *= zoomChange
         panX += panDx
         panY += panDy
-        if (!active) {
+        // (The movement of a release alone, a hasty tap's, begins nothing.)
+        if (!active && pressed) {
             val pinching = magnifyID.isNotEmpty() && kotlin.math.abs(zoom - 1f) > 0.02f
             val dragging = dragID.isNotEmpty() && kotlin.math.hypot(panX, panY) > touchSlop
             active = pinching || dragging

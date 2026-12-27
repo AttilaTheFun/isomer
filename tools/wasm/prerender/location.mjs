@@ -25,9 +25,11 @@ export function standInLocation() {
           else setTimeout(() => reply(...request), 0);
         },
         watchPosition(...request) {
-          watches.set(watch += 1, request);
-          if (status.state !== "prompt") setTimeout(() => reply(...request), 0);
-          return watch;
+          const id = watch += 1;
+          watches.set(id, request);
+          // Not if it has been cleared by then.
+          if (status.state !== "prompt") setTimeout(() => { if (watches.has(id)) reply(...request); }, 0);
+          return id;
         },
         clearWatch(id) { watches.delete(id); },
       },

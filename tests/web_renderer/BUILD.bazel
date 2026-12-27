@@ -182,6 +182,28 @@ js_test(
     entry_point = "filled_frames_test.mjs",
 )
 
+# `Circle` in frames that are square and that aren't.
+js_test(
+    name = "circle_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "circle_test.mjs",
+)
+
+# `.safeAreaInset(edge: .top)` under a navigation bar.
+js_test(
+    name = "top_inset_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "top_inset_test.mjs",
+)
+
 # `.lineSpacing` on text with and without a line limit.
 js_test(
     name = "line_spacing_test",

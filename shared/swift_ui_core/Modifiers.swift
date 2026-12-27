@@ -664,9 +664,17 @@ func _roundCorners(_ radius: CGFloat) -> @MainActor (RenderNode, inout BuildCont
 @MainActor func _clipToBounds(_ inner: RenderNode, _ ctx: inout BuildContext) -> RenderNode {
     // Component hosts clip the box (param "clip"); an image inside
     // also crops itself for the self-drawing path.
-    inner.clipsContent = true
     propagateImageCornerRadius(inner, 0, force: true)
     let box = RenderNode.box(child: inner)
+    // What `.offset`, `.scaleEffect`, `.rotationEffect` or `.position` moves
+    // is cut where the view was laid out: the edge doesn't move with it.
+    // (Nor does the self-drawing path cut anything but a box's content.)
+    var cutsItself = false
+    switch inner.kind {
+    case .box, .image: cutsItself = inner.visualTransforms.isEmpty && inner.positionX == nil
+    default: break
+    }
+    (cutsItself ? inner : box).clipsContent = true
     adoptFixedSize(box, from: inner)
     return box
 }

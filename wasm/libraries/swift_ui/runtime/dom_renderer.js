@@ -2836,7 +2836,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   // `.safeAreaInset(edge: .bottom/.top)`: the inset is chrome pinned at
   // that edge (translucent, extending into the device's safe area); its
-  // measured height is the inset the content beneath it flows under.
+  // measured height is the inset the content beneath it flows under. A top
+  // one is below the chrome it is in already (a navigation bar), whose inset
+  // is `--iso-inset-outer` here, and adds its own to that for the content.
   function InsetStack({ n, style, kids, edge, hasEdgeScroll, fixed }) {
     const ref = R.useRef(null);
     const barRef = R.useRef(null);
@@ -2844,9 +2846,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const container = ref.current, bar = barRef.current;
       // Document-scrolled, the bar is in the page's flow (sticky): no inset.
       if (!container || !bar || fixed) return undefined;
-      const name = edge === "top" ? "--iso-inset-top" : "--iso-inset-bottom";
       const apply = () => {
-        container.style.setProperty(name, `${bar.getBoundingClientRect().height}px`);
+        const { height } = bar.getBoundingClientRect();
+        if (edge === "top") container.childNodes[0].style.setProperty("--iso-inset-top", `calc(var(--iso-inset-outer, 0px) + ${height}px)`);
+        else container.style.setProperty("--iso-inset-bottom", `${height}px`);
         // The scroll's inset changed without the scroll or its rows changing
         // size (the keyboard came up under a composer): a scroll pinned to
         // its end takes the end again, after the new inset.
@@ -2873,7 +2876,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // page scrolls; at the page's end it rests there, and a focused
         // field in it is scrolled above the keyboard by the browser itself.
         position: fixed ? "sticky" : "absolute", left: 0, right: 0, zIndex: 5,
-        [edge === "top" ? "top" : "bottom"]: 0,
+        ...(edge === "top" ? { top: fixed ? INSET_TOP : "var(--iso-inset-outer, 0px)" } : { bottom: 0 }),
         display: "flex", flexDirection: "column", alignItems: "stretch",
         boxSizing: "border-box",
         // The bottom one sits on the keyboard when it is up (the surface
@@ -2903,7 +2906,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ref,
       style: {
         ...style, display: "flex", flexDirection: "column", position: "relative", minHeight: 0, minWidth: 0,
-        ...(edge === "bottom" ? { marginBottom: "calc(-1 * var(--iso-keyboard, 0px))" } : {}),
+        ...(edge === "bottom" ? { marginBottom: "calc(-1 * var(--iso-keyboard, 0px))" } : { "--iso-inset-outer": INSET_TOP }),
       },
     }, insetContent("content", kids[contentIndex], hasEdgeScroll, edge === "top"), bar);
   }
@@ -3673,6 +3676,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
     const radius = shape === "capsule" ? "9999px" : node.radius ? `${node.radius}px` : "0px";
     return `inset(${top} ${right} ${bottom} ${left} round ${radius})`;
+  }
+
+  // A circle is the largest its frame holds, in the middle: `drawn` in a square
+  // of that size over the box, by container units, where the frame isn't known
+  // to be square (one that is has the circle on the box itself).
+  function inCircle(style, drawn) {
+    const side = "min(100cqw, 100cqh)";
+    return h("div", {
+      key: "circle",
+      style: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, display: "grid", placeItems: "center", containerType: "size", pointerEvents: "none" },
+    }, h("div", { style: { width: side, height: side, boxSizing: "border-box", borderRadius: "50%", ...style } }, drawn));
   }
 
   // A request presentation: the browser's own picker (a file input, with
@@ -4516,7 +4530,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // A frame's own size is its child's to fill (a 1pt hairline is
         // `Rectangle().frame(height: 1)`): no minimum of the shape's own.
         const sizedBefore = sizedByFrame;
-        sizedByFrame = n.k === "box" ? { w: n.width != null, h: n.height != null } : null;
+        sizedByFrame = n.k === "box"
+          ? { w: n.width != null, h: n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
         const cappedBefore = widthCappedByParent, freeBefore = [heightIsFree, widthIsFree];
         [heightIsFree, widthIsFree] = [childIsFree(n, c, "v"), childIsFree(n, c, "h")];
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
@@ -4921,21 +4936,22 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }));
       case "shape":
       case "gradient": {
+        const held = sizedByFrame || {};
+        const across = n.width ?? held.width, down = n.height ?? held.height;
+        const centred = n.shape === "circle" && !(across != null && across === down);
         // `.trim` on a circle: the stroked arc of a ring, drawn as SVG.
         const trim = (n.params || {}).trim;
         if (trim && n.shape === "circle" && n.stroke) {
           const [from, to] = trim.split(",").map(Number);
           const width = n.strokeWidth || 1;
           const span = Math.max(0, Math.min(1, (to || 0) - (from || 0)));
-          if (n.width == null && n.height == null) {
+          if (centred || (n.width == null && n.height == null)) {
             // Sized from outside (a frame on a wrapper: a rotation, an
             // overlay): the ring fills its box, the arc measured in
             // fractions of the circle (pathLength 1) and the radius from
             // the box's own width.
-            return h("svg", {
-              ...props,
-              style: { ...s, display: "block", overflow: "visible", width: "100%", height: "100%" },
-            }, h("circle", {
+            const filled = { display: "block", overflow: "visible", width: "100%", height: "100%" };
+            const ring = (more) => h("svg", more, h("circle", {
               pathLength: 1,
               fill: "none", stroke: rgba(n.stroke), strokeWidth: width, strokeLinecap: "round",
               strokeDasharray: `${span} 1`,
@@ -4945,6 +4961,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 transform: `rotate(${360 * (from || 0)}deg)`,
               },
             }));
+            if (!centred) return ring({ ...props, style: { ...s, ...filled } });
+            if (n.width == null) s.width = "100%";
+            if (n.height == null) s.height = "100%";
+            s.position = s.position || "relative";
+            return h("div", props, inCircle({}, ring({ style: filled })), ...kids);
           }
           const size = n.width || n.height;
           const radius = (size - width) / 2;
@@ -4984,9 +5005,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           }
           return h("div", props, drawn, ...kids);
         }
-        if (n.shape === "circle") s.borderRadius = "50%";
+        if (n.shape === "circle" && !centred) s.borderRadius = "50%";
         if (n.shape === "capsule") s.borderRadius = 9999;
         if (n.fill) s.background = fillCSS(n);
+        // What the box would draw, the circle in it draws.
+        const round = {};
+        if (centred) {
+          s.position = s.position || "relative";
+          for (const name of ["background", "boxShadow", "backdropFilter", "WebkitBackdropFilter"]) {
+            if (s[name] == null) continue;
+            round[name] = s[name];
+            delete s[name];
+          }
+        }
         // A StrokeStyle's dashes, caps and joins (the `strokeStyle` param, as
         // Apple's host and Compose read it), which a border can't draw: the
         // outline as SVG over the box, inset half its width as the border is.
@@ -5008,18 +5039,18 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.position = s.position || "relative";
           s.display = "grid";
           s.placeItems = "center";
-          return h("div", props,
-            h("svg", {
-              key: "stroke",
-              style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block", overflow: "visible", pointerEvents: "none" },
-            }, outline),
-            ...kids);
+          const dashed = h("svg", {
+            key: "stroke",
+            style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block", overflow: "visible", pointerEvents: "none" },
+          }, outline);
+          return h("div", props, centred ? inCircle({ ...round, position: "relative" }, dashed) : dashed, ...kids);
         }
-        if (n.stroke) s.border = `${n.strokeWidth || 1}px solid ${rgba(n.stroke)}`;
+        if (n.stroke) (centred ? round : s).border = `${n.strokeWidth || 1}px solid ${rgba(n.stroke)}`;
         if (n.width == null && !n.expandW && !(sizedByFrame && sizedByFrame.w)) s.minWidth = 10;
         if (n.height == null && !n.expandH && !(sizedByFrame && sizedByFrame.h)) s.minHeight = 10;
         s.display = "grid";
         s.placeItems = "center";
+        if (centred) return h("div", props, inCircle(round), ...kids);
         return h("div", props, kids);
       }
       case "hostView":

@@ -94,6 +94,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.composed
@@ -104,7 +105,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -686,7 +686,10 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             )
         }
     }
-    if (radius > 0) m = m.clip(shape)
+    // `.clipped()` has no corners to round. A shape's own radius is for its
+    // outline, half of which is drawn past its edge: it cuts nothing.
+    val outlined = n.kind == "shape" && colorOf(n, "stroke") != null
+    if ((radius > 0 && !outlined) || n.params.str("clip") == "1") m = m.clip(shape)
     colorOf(n, "bg")?.let { m = m.background(it, shape) }
     val kind = n.kind
     if (kind != "shape" && kind != "gradient") {
@@ -736,7 +739,23 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             end = p.getOrElse(3) { 0.0 }.dp,
         )
     }
+    val x = n.params.str("posX").toFloatOrNull()
+    val y = n.params.str("posY").toFloatOrNull()
+    if (x != null && y != null) m = m.centredAt(x, y)
     return m
+}
+
+/** `.position`: the content at its own size, its centre at (x, y) in points,
+ *  in a box that takes all the room it is offered. */
+private fun Modifier.centredAt(x: Float, y: Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val width = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(placeable.width)
+    val height = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.constrainHeight(placeable.height)
+    layout(width, height) {
+        placeable.place(
+            (x.dp.toPx() - placeable.width / 2f).roundToInt(),
+            (y.dp.toPx() - placeable.height / 2f).roundToInt())
+    }
 }
 
 private const val RADIANS_TO_DEGREES = (180.0 / Math.PI).toFloat()
@@ -1048,6 +1067,22 @@ private fun IsoGrid(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 pl.placeRelative(x, tops[index] + dy)
             }
         }
+    }
+}
+
+/** SwiftUI's circle: the largest its box holds, in the middle of it.
+ *  (Compose's `CircleShape` is a capsule in a box that isn't square.) */
+private val InscribedCircle = object : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val radius = size.minDimension / 2
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                androidx.compose.ui.geometry.Rect(size.center, radius),
+                androidx.compose.ui.geometry.CornerRadius(radius)))
     }
 }
 
@@ -1525,15 +1560,16 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 val to = parts.getOrElse(1) { 1f }
                 val width = j.strokeWidth.orElse(1.0).toFloat()
                 Canvas(m) {
-                    val inset = width / 2
+                    // Half the stroke each side of the circle, as below.
+                    val circle = androidx.compose.ui.geometry.Rect(size.center, size.minDimension / 2)
                     drawArc(
                         color = strokeColor,
                         startAngle = 360f * from,
                         sweepAngle = 360f * (to - from).coerceIn(0f, 1f),
                         useCenter = false,
-                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                        size = androidx.compose.ui.geometry.Size(size.width - width, size.height - width),
-                        style = Stroke(width = width, cap = StrokeCap.Round),
+                        topLeft = circle.topLeft,
+                        size = circle.size,
+                        style = strokeOf(j.params.str("strokeStyle") ?: "", width.dp.toPx(), density),
                     )
                 }
                 return
@@ -1562,7 +1598,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             val shape = when {
                 // An app's own shape: its path in the unit square, scaled to the box.
                 custom.isNotEmpty() -> pathShape(custom, pathReady)
-                j.shape == "circle" -> CircleShape
+                j.shape == "circle" -> InscribedCircle
                 j.shape == "capsule" -> RoundedCornerShape(50)
                 else -> RoundedCornerShape(j.radius.orElse(0.0).dp)
             }
@@ -4893,7 +4929,14 @@ private fun Modifier.guestGestures(
                     it.isConsumed && (it.changedToUpIgnoreConsumed() || it.positionChangedIgnoreConsumed())
                 }
                 val zoom = if (takenAway) 1f else event.calculateZoom()
-                val pan = if (takenAway) androidx.compose.ui.geometry.Offset.Zero else event.calculatePan()
+                // calculatePan leaves out a lifted finger, and with it how far it
+                // moved since the event before: a fast drag ended short of it.
+                val lifted = event.changes.singleOrNull()?.takeIf { it.changedToUpIgnoreConsumed() }
+                val pan = when {
+                    takenAway -> Offset.Zero
+                    lifted != null -> lifted.position - lifted.previousPosition
+                    else -> event.calculatePan()
+                }
                 val goesOn = tracker.event(zoom, pan.x, pan.y, event.changes.any { it.pressed }, takenAway)
                 if (tracker.active && !takenAway) event.changes.forEach { it.consume() }
                 if (!goesOn) break
