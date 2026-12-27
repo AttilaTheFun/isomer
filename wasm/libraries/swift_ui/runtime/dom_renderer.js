@@ -232,7 +232,10 @@ export function shortcutButton(marked, target) {
 // What Enter presses when it has the focus.
 const BUTTONS = '[role="button"][tabindex],[role^="menuitem"],button,a[href]';
 // What takes a press of its own inside a button (a row's switch or field).
-const CONTROLS = "input,textarea,select,button,a[href],[contenteditable],[tabindex]";
+const CONTROLS = "input,textarea,select,button,a[href],iframe,[contenteditable],[tabindex]";
+
+/** The sheet, alert or cover on top of what is presented. */
+const topModal = () => [...document.querySelectorAll('[aria-modal="true"]')].at(-1);
 
 /** Where Tab goes from `focused`, among what the topmost sheet, alert or cover
  *  holds: what is behind it can't be used. Undefined: where the browser takes
@@ -289,15 +292,26 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // (Tab), as a browser's buttons do: a field that is pressed, or that the
     // app focuses, has its caret, and SwiftUI rings none then either.
     const byKeyboard = (on) => () => { document.documentElement?.toggleAttribute?.("data-iso-keys", on); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Tab") byKeyboard(true)(); }, true);
+    // After what has the focus: an editor that takes Tab for itself, or a
+    // search field that Escape clears, keeps it.
     document.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.key === "Escape") {
+        if (e.target.type !== "search" || !e.target.value) topModal()?.isoEscape?.(e);
+        return;
+      }
       if (e.key !== "Tab") return;
-      byKeyboard(true)();
-      if (document.activeElement?.closest?.('[role="menu"]')) return; // Tab leaves a menu (onMenuKey)
-      const next = tabInModal([...document.querySelectorAll('[aria-modal="true"]')].at(-1), document.activeElement, e.shiftKey);
+      const next = tabInModal(topModal(), document.activeElement, e.shiftKey);
       if (next === undefined) return;
       e.preventDefault();
       next?.focus();
-    }, true);
+    });
+    // Tab out of a web view in a sheet is the browser's: back into the sheet.
+    document.addEventListener("focusin", (e) => {
+      const modal = document.documentElement?.hasAttribute?.("data-iso-keys") && topModal();
+      if (modal && !modal.contains(e.target) && !e.target.closest?.('[role="menu"]')) tabInModal(modal, null, false)?.focus();
+    });
     document.addEventListener("pointerdown", byKeyboard(false), true);
   }
 
@@ -850,6 +864,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const press = n.params || {};
       if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
         props.role = props.role || "button";
+        if (press.role === "cancel") props["data-iso-cancel"] = "";
         if (press.disabled === "1") props["aria-disabled"] = "true";
         else {
           props.tabIndex = 0;
@@ -1983,6 +1998,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const off = action.disabled;
         return h("button", {
           key: action.event, className: "iso-bar-item", disabled: off, onClick: () => sendEvent(n.edit, action.event),
+          "data-iso-cancel": action.place === "cancellationAction" ? "" : undefined,
           style: {
             minWidth: 72, height: 24, padding: "0 12px", borderRadius: 6, fontSize: 13, fontWeight: confirm ? 600 : 400,
             fontFamily: SYSTEM_FONT, cursor: off ? "default" : "pointer",
@@ -2452,11 +2468,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // the pane's tree has no navstack root (see navStack).
     const rows = [];
     if (onBack && !paneHasNavStack(kid)) {
-      rows.push(h("div", {
-        key: "back",
+      rows.push(h("button", {
+        key: "back", type: "button", "aria-label": "Back",
         onClick: onBack,
         style: {
-          padding: "10px 14px", color: "var(--iso-tint, #0a84ff)", cursor: "pointer",
+          border: "none", background: "none", textAlign: "left", padding: "10px 14px", color: "var(--iso-tint, #0a84ff)", cursor: "pointer",
           fontSize: 16, flex: "none",
           fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
         },
@@ -3424,13 +3440,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function onOutsidePointer(e) { if (openMenu && !openMenu.contains(e.target)) closePopMenu(); }
   // The arrows go through a menu, Enter and Space choose, Escape and Tab leave.
   function onMenuKey(e) {
+    if (!openMenu) { closePopMenu(); return; } // closed before it had begun to listen
     const rows = [...openMenu.childNodes], at = rows.indexOf(document.activeElement);
     if (e.key === "Tab") { closePopMenu(); return; }
     const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
     if (e.key === "Escape") closePopMenu();
     else if (to !== undefined) rows.at(to === rows.length ? 0 : to)?.focus();
-    else if ((e.key === "Enter" || e.key === " ") && at >= 0) { if (!e.repeat) rows[at].click(); }
-    else return;
+    else if ((e.key === "Enter" || e.key === " ") && at >= 0) {
+      if (!e.repeat) rows[at].click();
+      // The opener has the focus again, and this key's release isn't its.
+      document.addEventListener("keyup", (up) => { if (up.key === e.key) up.preventDefault(); }, { capture: true, once: true });
+    } else return;
     e.preventDefault();
     e.stopPropagation();
   }
@@ -3558,10 +3578,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         setDx(dx > width * leading.length * 0.5 ? width * leading.length : 0);
       } else setDx(0);
     };
-    const button = (item, i, side) => h("div", {
-      key: side + i,
+    const button = (item, i, side) => h("button", {
+      key: side + i, type: "button",
       onClick: (e) => { e.stopPropagation(); perform(item); },
-      style: { width, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, color: "#fff", fontFamily: MENU_FONT, fontSize: 13, cursor: "pointer",
+      style: { width, border: "none", padding: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, color: "#fff", fontFamily: MENU_FONT, fontSize: 13, cursor: "pointer",
         background: item.destructive ? "#ff3b30" : (i === 0 ? (side === "t" ? "#ff9500" : "#34c759") : "#8e8e93") },
     }, [item.symbol ? (symbolSVG(h, item.symbol, 18, "#fff", 400, { verticalAlign: "0" }) || h("span", { key: "g", style: { fontSize: 18 } }, symbolGlyph(item.symbol))) : null, h("span", { key: "t" }, item.title)]);
     // The wrapper is the row in its parent's layout (it takes the node's
@@ -3730,9 +3750,20 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   /// What is presented over the rest: a dialog, which has the focus that a
-  /// button behind it had, and gives it back.
-  function Modal({ role = "dialog", panelRef, kids, ...props }) {
+  /// button behind it had, and gives it back. Escape presses its cancel
+  /// button, or closes it (`onEscape`) where it has none; without `onEscape`
+  /// it stays.
+  function Modal({ role = "dialog", panelRef, kids, onEscape, ...props }) {
     const own = R.useRef(null), ref = panelRef || own;
+    R.useEffect(() => {
+      const panel = ref.current;
+      if (panel) panel.isoEscape = onEscape && ((e) => {
+        e.preventDefault();
+        const cancel = panel.querySelector("[data-iso-cancel]:not(:disabled,[aria-disabled])");
+        if (cancel) cancel.click();
+        else onEscape();
+      });
+    });
     R.useEffect(() => {
       const panel = ref.current, focused = document.activeElement;
       const isLost = !focused || focused === document.body;
@@ -3819,6 +3850,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         onClick: () => sendEvent(n.dismiss, ""),
       }, h(Modal, {
         role: "alertdialog", "aria-label": n.title || undefined, kids,
+        onEscape: () => sendEvent(n.dismiss, ""),
         onClick: (e) => e.stopPropagation(),
         style: { background: panelBg, borderRadius: 14, minWidth: 280, maxWidth: 420, padding: 20, boxShadow: "0 12px 40px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column", alignItems: "center" },
       }));
@@ -3934,7 +3966,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       },
       onClick: () => { if (canDismiss) dismiss(); },
     }, h(Modal, {
-      panelRef,
+      panelRef, onEscape: canDismiss ? () => dismiss() : undefined,
       onClick: (e) => e.stopPropagation(),
       onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp,
       style: panelStyle, kids: [grabber ? h("div", {
@@ -4806,15 +4838,20 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
       case "textField":
         return h(TextInput, { key: n.id || key, n: { ...n, baseStyle: s } });
-      case "slider":
+      case "slider": {
+        // Its length in steps, or a fraction: any, however long its range.
+        const steps = Number((n.params || {}).steps) || 0;
+        const length = steps || 1;
         props.type = "range";
         props.min = 0;
-        props.max = 1;
-        props.step = 0.001;
-        props.value = n.v || 0;
-        props.onChange = (e) => sendEvent(n.edit, e.target.value);
+        props.max = length;
+        props.step = steps ? 1 : "any";
+        props.value = (n.v || 0) * length;
+        props.disabled = !n.edit;
+        props.onChange = (e) => sendEvent(n.edit, String(Number(e.target.value) / length));
         s.alignSelf = "stretch";
         return h("input", props);
+      }
       case "progress":
         // `.progressViewStyle(.linear)` with no value: an indeterminate bar.
         if (n.v == null && (n.params || {}).pstyle === "linear") {

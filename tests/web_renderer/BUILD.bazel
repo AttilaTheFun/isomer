@@ -119,6 +119,25 @@ js_test(
     entry_point = "button_keys_test.mjs",
 )
 
+# A `Slider`'s value, however long its range, and its steps.
+js_test(
+    name = "slider_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "slider_test.mjs",
+)
+
+# Where an angular gradient begins, and one that spans part of the circle.
+js_test(
+    name = "gradient_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "gradient_test.mjs",
+)
+
 # A sheet's bar on a phone, clear of the sheet's corners, and every other bar.
 js_test(
     name = "sheet_bar_test",

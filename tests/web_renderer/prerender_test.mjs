@@ -1,6 +1,6 @@
 // An app's first screen as HTML (tools/wasm/prerender): the light and dark
 // screens as one, what can't be one, and the markup.
-import { both, bothValues, markup, pageApp } from "./prerender/prerender.mjs";
+import { both, bothValues, markup, pageApp, widthRules } from "./prerender/prerender.mjs";
 import { PageNode } from "./prerender/document.mjs";
 
 let failures = 0;
@@ -42,6 +42,25 @@ check("what the renderer wrote, as HTML", markup(page.plain()),
   '<div><a href="/docs?a=1&amp;b=2" data-iso-key="k" class="iso-link" style="background-color:red;-webkit-line-clamp:2;--iso-tint:#0a84ff">a &lt; b</a><br><input checked><video></video></div>');
 
 const boot = (path) => `<script type="module">import { boot } from "${path}runtime/boot.js?v=12"; boot({ wasmURL: "${path}app.wasm?v=12" });</script>`;
+// What a page as wide shows, by the rules' own order: which screen, how large.
+function shownAt(width) {
+  const screens = { phone: {}, tablet: {}, desktop: {} };
+  for (const [, not, from, name, property, value] of widthRules().matchAll(
+    /^@media (not )?\(min-width:(\d+)px\)\{\[data-iso-prebuilt="(\w+)"\]\{(\w+):([^}]*)\}\}$/gm)) {
+    if ((width >= Number(from)) !== Boolean(not)) screens[name][property] = value;
+  }
+  return Object.entries(screens).filter(([, style]) => style.display !== "none").map(([name, { zoom = "1" }]) => [name, Number(zoom)]);
+}
+const DRAWN = { phone: 390, tablet: 820, desktop: 1280 };
+check("one screen at any width, no wider than the page",
+      Array.from({ length: 1700 }, (_, at) => at + 280).filter((width) => {
+        const shown = shownAt(width);
+        return shown.length !== 1 || DRAWN[shown[0][0]] * shown[0][1] > width + 0.5;
+      }), []);
+check("as drawn where there is room", [390, 699, 820, 1099, 1280, 1920].map(shownAt),
+      ["phone", "phone", "tablet", "tablet", "desktop", "desktop"].map((name) => [[name, 1]]));
+check("a small phone's fills it", shownAt(320), [["phone", 0.8205]]);
+
 check("the app of a site's own page", pageApp(boot("./"), "index.html"),
   { address: "", modules: "", wasm: "app.wasm", stamp: "?v=12", environment: {}, root: "./" });
 check("one directory down, the app in another", pageApp(boot("../app/"), "quick-start/index.html"),

@@ -98,7 +98,17 @@ export function gradientCSS(n) {
     // Elliptical: its radii fractions of the box's width and height.
     if (ell) return `radial-gradient(ellipse ${ell[1] * 100}% ${ell[1] * 100}%${at}, ${colors})`;
     if (g.kind === "radial") return `radial-gradient(circle ${Math.max(g.er || 0, 0.01)}px${at}, ${colors})`;
-    if (g.kind === "angular") return `conic-gradient(${colors})`;
+    if (g.kind === "angular") {
+      // CSS's starts at the top, SwiftUI's at the trailing edge. One that
+      // spans less of the circle has its last colour, then its first, each
+      // over half of what is left.
+      const from = g.a0 || 0, turns = ((g.a1 ?? from + 2 * Math.PI) - from) / (2 * Math.PI);
+      const partial = turns > 0 && turns < 0.9999;
+      const percent = (value) => `${Math.round(value * 1000) / 10}%`;
+      const shades = (g.stops || []).map((stop) => `${rgba(stop.c)} ${percent((stop.l || 0) * (partial ? turns : 1))}`);
+      if (partial) shades.push(`${rgba(g.stops.at(-1).c)} ${percent((1 + turns) / 2)}`, `${rgba(g.stops[0].c)} ${percent((1 + turns) / 2)}`);
+      return `conic-gradient(from ${Math.round((from * 180 / Math.PI + 90) * 100) / 100}deg${at}, ${shades.join(",")})`;
+    }
     if (g.kind === "solid") return rgba((g.stops[0] || {}).c);
     const angle = g.p0 && g.p1
       ? Math.atan2(g.p1[1] - g.p0[1], g.p1[0] - g.p0[0]) * 180 / Math.PI + 90

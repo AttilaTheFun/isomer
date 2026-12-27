@@ -753,12 +753,21 @@ struct NodeView: View, Equatable {
         return styled
     }
 
+    @ViewBuilder
     private var sliderBody: some View {
-        Slider(value: Binding(
+        let value = Binding(
             get: { node.num ?? 0 },
             set: { value in
                 if let edit = node.edit { send(edit, String(value)) }
-            }))
+            })
+        Group {
+            if let steps = nodeParam("steps").flatMap(Double.init), steps >= 1 {
+                Slider(value: value, in: 0 ... 1, step: 1 / steps)
+            } else {
+                Slider(value: value)
+            }
+        }
+        .disabled(nodeParam("disabled") == "1")
     }
 
     /// A field's edit, to the guest.

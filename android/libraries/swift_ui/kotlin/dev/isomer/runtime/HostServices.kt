@@ -501,56 +501,9 @@ object HostServices {
         return lines
     }
 
-    private fun argbColor(r: Double, g: Double, b: Double, a: Double): Int {
+    internal fun argbColor(r: Double, g: Double, b: Double, a: Double): Int {
         fun channel(v: Double) = (v.coerceIn(0.0, 1.0) * 255 + 0.5).toInt()
         return (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
-    }
-
-    private fun gradientShader(spec: org.json.JSONObject, w: Float, h: Float): android.graphics.Shader? {
-        val stopsArray = spec.getJSONArray("stops")
-        val colors = IntArray(stopsArray.length())
-        val locs = FloatArray(stopsArray.length())
-        for (i in 0 until stopsArray.length()) {
-            val stop = stopsArray.getJSONObject(i)
-            val c = stop.getJSONArray("c")
-            colors[i] = argbColor(c.getDouble(0), c.getDouble(1), c.getDouble(2), c.getDouble(3))
-            locs[i] = stop.getDouble("l").toFloat()
-        }
-        if (colors.size < 2) return null
-        return when (spec.getString("kind")) {
-            "linear" -> {
-                val p0 = spec.getJSONArray("p0"); val p1 = spec.getJSONArray("p1")
-                android.graphics.LinearGradient(
-                    p0.getDouble(0).toFloat() * w, p0.getDouble(1).toFloat() * h,
-                    p1.getDouble(0).toFloat() * w, p1.getDouble(1).toFloat() * h,
-                    colors, locs, android.graphics.Shader.TileMode.CLAMP,
-                )
-            }
-            "radial" -> {
-                val c = spec.getJSONArray("c")
-                val cx = c.getDouble(0).toFloat() * w
-                val cy = c.getDouble(1).toFloat() * h
-                // Elliptical ("ell": its radii fractions of the bounds): a
-                // circle as wide as the bounds' radius, squashed to their
-                // proportions. Android's starts at the center, so the stops
-                // move out by the start radius's share.
-                val ell = spec.optJSONArray("ell")
-                val start = if (ell != null) ell.getDouble(0).toFloat() * w else spec.optDouble("sr", 0.0).toFloat()
-                val end = maxOf(if (ell != null) ell.getDouble(1).toFloat() * w else spec.getDouble("er").toFloat(), 0.01f)
-                val inner = (start / end).coerceIn(0f, 1f)
-                val moved = FloatArray(locs.size) { inner + locs[it] * (1 - inner) }
-                android.graphics.RadialGradient(cx, cy, end, colors, moved, android.graphics.Shader.TileMode.CLAMP).apply {
-                    if (ell != null && w > 0f) setLocalMatrix(android.graphics.Matrix().apply { setScale(1f, h / w, cx, cy) })
-                }
-            }
-            "angular" -> {
-                val c = spec.getJSONArray("c")
-                android.graphics.SweepGradient(
-                    c.getDouble(0).toFloat() * w, c.getDouble(1).toFloat() * h, colors, locs,
-                )
-            }
-            else -> null
-        }
     }
 
     // Keep the optional Compose vector and tint implementation in the native host.
@@ -814,5 +767,67 @@ object HostServices {
             }
         }
         return ByteArray(0)
+    }
+}
+
+/**
+ * A serialized gradient paint over a box of `w` by `h`, whose points are
+ * `scale` of its units; null for a solid one. Compose draws with it too
+ * (ComposeRenderer's gradientBrush).
+ */
+internal fun gradientShader(spec: org.json.JSONObject, w: Float, h: Float, scale: Float = 1f): android.graphics.Shader? {
+    val stopsArray = spec.getJSONArray("stops")
+    val colors = IntArray(stopsArray.length())
+    val locs = FloatArray(stopsArray.length())
+    for (i in 0 until stopsArray.length()) {
+        val stop = stopsArray.getJSONObject(i)
+        val c = stop.getJSONArray("c")
+        colors[i] = HostServices.argbColor(c.getDouble(0), c.getDouble(1), c.getDouble(2), c.getDouble(3))
+        locs[i] = stop.getDouble("l").toFloat()
+    }
+    if (colors.size < 2) return null
+    val clamp = android.graphics.Shader.TileMode.CLAMP
+    fun point(key: String): Pair<Float, Float> =
+        spec.getJSONArray(key).let { it.getDouble(0).toFloat() * w to it.getDouble(1).toFloat() * h }
+    return when (spec.getString("kind")) {
+        "linear" -> {
+            val (x0, y0) = point("p0")
+            val (x1, y1) = point("p1")
+            android.graphics.LinearGradient(x0, y0, x1, y1, colors, locs, clamp)
+        }
+        "radial" -> {
+            val (cx, cy) = point("c")
+            // Elliptical ("ell": its radii fractions of the bounds): a
+            // circle as wide as the bounds' radius, squashed to their
+            // proportions. Android's starts at the center, so the stops
+            // move out by the start radius's share.
+            val ell = spec.optJSONArray("ell")
+            val start = if (ell != null) ell.getDouble(0).toFloat() * w else spec.optDouble("sr", 0.0).toFloat() * scale
+            val end = maxOf(if (ell != null) ell.getDouble(1).toFloat() * w else spec.getDouble("er").toFloat() * scale, 0.01f)
+            val inner = (start / end).coerceIn(0f, 1f)
+            val moved = FloatArray(locs.size) { inner + locs[it] * (1 - inner) }
+            android.graphics.RadialGradient(cx, cy, end, colors, moved, clamp).apply {
+                if (ell != null && w > 0f) setLocalMatrix(android.graphics.Matrix().apply { setScale(1f, h / w, cx, cy) })
+            }
+        }
+        "angular" -> {
+            val (cx, cy) = point("c")
+            val turn = 2 * Math.PI
+            val from = spec.optDouble("a0", 0.0)
+            val turns = ((spec.optDouble("a1", from + turn) - from) / turn).toFloat()
+            // Android's goes once round from the trailing edge. One that
+            // spans less of the circle has its last colour, then its first,
+            // each over half of what is left.
+            val partial = turns > 0f && turns < 0.9999f
+            val shades = if (partial) colors + colors.last() + colors.first() else colors
+            val places = if (partial) {
+                val half = (1 + turns) / 2
+                FloatArray(locs.size) { locs[it] * turns } + half + half
+            } else locs
+            android.graphics.SweepGradient(cx, cy, shades, places).apply {
+                setLocalMatrix(android.graphics.Matrix().apply { setRotate(Math.toDegrees(from).toFloat(), cx, cy) })
+            }
+        }
+        else -> null
     }
 }

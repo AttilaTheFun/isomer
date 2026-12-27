@@ -262,7 +262,8 @@ export async function boot({
       // (Safari animates the viewport in, not out), and the home-indicator
       // inset is dropped while the keyboard covers it — nothing but the
       // page's background sits between the composer and the keys.
-      treeContainer.style.transition = "height 0.25s ease-out, top 0.25s ease-out";
+      const EASED = "height 0.25s ease-out, top 0.25s ease-out";
+      treeContainer.style.transition = EASED;
       // The surface keeps running on under the keyboard: its content lays
       // out above the keys (the keyboard's height is bottom padding), and a
       // bottom `.safeAreaInset` reaches down into that padding, so what
@@ -308,13 +309,17 @@ export async function boot({
           treeContainer.dataset.isoDocument = "1";
         } else {
           treeContainer.style.cssText = surface;
-          treeContainer.style.transition = "height 0.25s ease-out, top 0.25s ease-out";
+          treeContainer.style.transition = EASED;
           treeContainer.style.boxSizing = "border-box";
           delete treeContainer.dataset.isoDocument;
         }
         fit();
       };
+      // The easing is the keyboard's and the browser's bars': a page of another
+      // width (a phone turned, a window resized) has its new height at once.
+      let width = window.innerWidth, turned = -Infinity;
       const fit = () => {
+        if (window.innerWidth !== width) { width = window.innerWidth; turned = performance.now(); }
         if (inDocument) {
           // Only the home indicator's inset, dropped while a field is focused.
           treeContainer.style.setProperty("--iso-safe-bottom", editing() ? "0px" : "env(safe-area-inset-bottom, 0px)");
@@ -324,6 +329,7 @@ export async function boot({
         const keyboard = Math.max(0, Math.round(restHeight - viewport.height - viewport.offsetTop));
         const keyboardUp = editing() && keyboard > 120;
         const lift = keyboardUp ? keyboard : 0;
+        treeContainer.style.transition = performance.now() - turned < 500 ? "none" : EASED;
         const full = keyboardUp ? Math.round(viewport.height) : Math.max(Math.round(viewport.height), pageHeight());
         treeContainer.style.top = `${Math.max(0, viewport.offsetTop)}px`;
         treeContainer.style.height = `${full + lift}px`;
