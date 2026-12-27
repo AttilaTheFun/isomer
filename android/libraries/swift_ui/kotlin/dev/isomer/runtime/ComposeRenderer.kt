@@ -4893,7 +4893,14 @@ private fun Modifier.guestGestures(
                     it.isConsumed && (it.changedToUpIgnoreConsumed() || it.positionChangedIgnoreConsumed())
                 }
                 val zoom = if (takenAway) 1f else event.calculateZoom()
-                val pan = if (takenAway) androidx.compose.ui.geometry.Offset.Zero else event.calculatePan()
+                // calculatePan leaves out a lifted finger, and with it how far it
+                // moved since the event before: a fast drag ended short of it.
+                val lifted = event.changes.singleOrNull()?.takeIf { it.changedToUpIgnoreConsumed() }
+                val pan = when {
+                    takenAway -> Offset.Zero
+                    lifted != null -> lifted.position - lifted.previousPosition
+                    else -> event.calculatePan()
+                }
                 val goesOn = tracker.event(zoom, pan.x, pan.y, event.changes.any { it.pressed }, takenAway)
                 if (tracker.active && !takenAway) event.changes.forEach { it.consume() }
                 if (!goesOn) break
