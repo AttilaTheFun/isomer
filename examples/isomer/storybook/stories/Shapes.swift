@@ -51,8 +51,12 @@ extension StoryCatalog {
         ) { MaterialsStory() },
         Story(
             "shapes.effects", "Shadows and effects",
-            summary: "A shadow under a view, black or in a colour, a blur over it, its opacity, and a shape it is clipped to."
+            summary: "A shadow under a view, a blur over it, its opacity, and a shape it is clipped to."
         ) { EffectsStory() },
+        Story(
+            "shapes.shadows", "Shadows in a color",
+            summary: "A shadow's own color, blur and offset: one set to a side, and one all the way round."
+        ) { ColoredShadowsStory() },
         Story(
             "shapes.mask", "Masks",
             summary: "A view shown only where its mask is drawn (mask): a gradient cut to the largest circle its frame holds, and one shown across part of its width, the mask aligned to its leading edge."
@@ -343,33 +347,38 @@ struct MaterialsStory: View {
 // story: shapes.effects
 struct EffectsStory: View {
     var body: some View {
-        VStack(spacing: 24) {
-            HStack(spacing: 20) {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white)
-                    .frame(width: 70, height: 70)
-                    .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 5)
-                Text("Blur")
-                    .font(.title)
-                    .blur(radius: 2)
-                Circle().fill(Color.blue).frame(width: 60, height: 60).opacity(0.4)
-                LinearGradient(colors: [.green, .blue], startPoint: .top, endPoint: .bottom)
-                    .frame(width: 70, height: 70)
-                    .clipShape(Capsule())
-            }
-            // Shadows in a colour: to one side, and all the way round.
-            HStack(spacing: 40) {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.orange)
-                    .frame(width: 70, height: 70)
-                    .shadow(color: .red, radius: 4, x: 12, y: 12)
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 60, height: 60)
-                    .shadow(color: .blue, radius: 12)
-            }
+        HStack(spacing: 20) {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white)
+                .frame(width: 70, height: 70)
+                .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 5)
+            Text("Blur")
+                .font(.title)
+                .blur(radius: 2)
+            Circle().fill(Color.blue).frame(width: 60, height: 60).opacity(0.4)
+            LinearGradient(colors: [.green, .blue], startPoint: .top, endPoint: .bottom)
+                .frame(width: 70, height: 70)
+                .clipShape(Capsule())
         }
         .padding(10)
+    }
+}
+// end story
+
+// story: shapes.shadows
+struct ColoredShadowsStory: View {
+    var body: some View {
+        HStack(spacing: 40) {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.orange)
+                .frame(width: 70, height: 70)
+                .shadow(color: .red, radius: 4, x: 12, y: 12)
+            Circle()
+                .fill(Color.white)
+                .frame(width: 60, height: 60)
+                .shadow(color: .blue, radius: 12)
+        }
+        .padding(20)
     }
 }
 // end story
