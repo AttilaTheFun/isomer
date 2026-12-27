@@ -421,6 +421,7 @@ package final class FlatTreeDecoder {
         for kv in n.params {
             switch kv.key {
             case "button": out.buttonStyleName = kv.value
+            case "compactLargeTitle" where kv.value == "1": out.hostHints.append(("compactLargeTitle", "1"))
             case "undimmedLabel" where kv.value == "1": out.hostHints.append(("undimmedLabel", "1"))
             case "role" where kv.value == "destructive": out.buttonRole = .destructive
             case "controlSize": out.buttonControlSize = kv.value

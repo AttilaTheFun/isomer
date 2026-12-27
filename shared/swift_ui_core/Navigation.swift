@@ -502,14 +502,23 @@ extension NavigationStack: _PrimitiveView {
             titleText.font = Font.system(size: 34, weight: .bold)
             titleText.color = Color.primary.opacity(transT)
             let titleBox = RenderNode.box(child: titleText)
-            // In a regular split the large title occupies the 62 points
-            // below the detail toolbar. Align it with the content margin.
-            // A wrapped title can still grow beyond that minimum.
+            // The compact iOS large title and the regular split detail
+            // share a minimum row below the toolbar. Anchor the text to
+            // the bottom so a shorter line adds space above the heading.
             let margin: CGFloat = ctx.regularSplitDetail ? 20 : 16
             titleBox.padding = EdgeInsets(top: 6, leading: margin, bottom: 8, trailing: margin)
+            var reservesTitleRow = ctx.regularSplitDetail
+            #if os(iOS)
+            if #available(iOS 26, *), !ctx.regularSplitDetail, Runtime.shared.compactWidth,
+               Renderer.current.componentStyle == .swiftUI {
+                reservesTitleRow = true
+                // The feature building this tree may not know the drawing screen's scale.
+                titleBox.hostHints.append(("compactLargeTitle", "1"))
+            }
+            #endif
             titleBox.expandsWidth = true
-            if ctx.regularSplitDetail { titleBox.minHeight = 62 }
-            titleBox.alignment = ctx.regularSplitDetail ? .bottomLeading : .leading
+            if reservesTitleRow { titleBox.minHeight = 62 }
+            titleBox.alignment = reservesTitleRow ? .bottomLeading : .leading
             var headerChildren: [RenderNode] = [titleBox]
             // Inject the `.searchable` field as a scrolling header directly
             // below the large title (like iOS): the canonical `search`
