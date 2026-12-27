@@ -215,6 +215,17 @@ js_test(
     entry_point = "line_spacing_test.mjs",
 )
 
+# The style sheet's colours under an app's `.preferredColorScheme`.
+js_test(
+    name = "app_scheme_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "app_scheme_test.mjs",
+)
+
 # Two renderers on one page: each finds its own shortcuts and rows, not the
 # other's.
 js_test(

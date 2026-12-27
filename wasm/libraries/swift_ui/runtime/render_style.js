@@ -254,6 +254,14 @@ export const pageDark = () => {
   const { theme } = document.documentElement.dataset;
   return theme ? theme === "dark" : !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
 };
+/** Style sheet rules for a dark page: one the system makes dark, unless the app
+ *  is light by choice, or one the app does. `rules` writes them, given the
+ *  selector of such a page; `where` is a media condition of theirs. */
+export function inDark(rules, where) {
+  const system = `@media ${where ? `${where} and ` : ""}(prefers-color-scheme: dark){${rules("html:not([data-theme=light])")}}`;
+  const app = rules("html[data-theme=dark]");
+  return system + (where ? `@media ${where}{${app}}` : app);
+}
 /** The window's ground (Color.windowBackground), the page's own under a
  *  component renderer. */
 export const pageGround = () => (pageDark() ? "rgb(18, 18, 20)" : "#ffffff");
