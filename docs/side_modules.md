@@ -49,12 +49,14 @@ relocations and constructors (Swift's `swiftrt.o` registers its metadata).
   link map, and removes exactly those stores (every site must be accounted
   for, or it fails).
 - **What a runtime exports.** Every public symbol of Isomer's runtime is
-  129,053 exports, more than the 100,000 the WebAssembly JS API lets a
-  browser or web view load (WasmKit has no such limit).
+  54,884 exports (at 0.82), which engines load (the WebAssembly JS API's
+  limit is 1,000,000; it was 100,000, and older browsers and Node keep that).
+  Each keeps its code in the module, though: optimized, 20.1 MB (6.5 MB
+  gzip).
   `wasm_runtime_module(exports_for = [<side modules>])` exports what the host
-  calls and what those side modules import instead: 1,001 for the
-  Storybook's (tools/wasm/side_module_imports). A feature binds to its
-  runtime's build either way.
+  calls and what those side modules import instead: 1,149 for the Storybook's
+  and the corpus's (tools/wasm/side_module_imports), 14.3 MB (5.1 MB gzip).
+  A feature binds to its runtime's build either way.
 - **Checked by rendering.** examples' //isomer/tests/side_modules: the Storybook's
   app as a side module over its runtime module renders what its
   self-contained reactor renders, byte for byte (the first frame and a tap on

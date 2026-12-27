@@ -166,7 +166,7 @@ final class _StateLocation<Value> {
 /// names the macro, whose expansion names the module `SwiftUI` (as an app
 /// spells it), which Isomer's modules don't import by that name. A typealias
 /// can't name a macro, so `@_PlainState` is always the wrapper.
-public typealias _PlainState<Value> = State<Value>
+package typealias _PlainState<Value> = State<Value>
 
 @propertyWrapper
 public struct State<Value>: _DynamicProperty {

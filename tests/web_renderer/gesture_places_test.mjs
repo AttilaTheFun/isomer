@@ -67,6 +67,18 @@ const dragged = (all) => all.find((e) => e.listeners.pointermove?.size);
         ["drag=changed:0,0,20,10", "drag=changed:6,8,20,10", "drag=ended:6,8,20,10"]);
 }
 {
+  // A finger the browser takes over to scroll the page: the drag didn't end.
+  const { events, place, all } = await draw({ k: "box", drag: "drag", params: { dragMin: "0", dragAt: "1", magnify: "pinch" }, ch: [text] });
+  const element = place(dragged(all));
+  send(element, "pointerdown", 50, 40);
+  send(element, "pointercancel", 50, 40);
+  check("a press the browser takes over", events, ["drag=changed:0,0,20,10", "drag=cancelled", "pinch=cancelled"]);
+  events.length = 0;
+  send(element, "pointerdown", 50, 40);
+  send(element, "pointerup", 50, 40);
+  check("the press after it", events, ["drag=changed:0,0,20,10", "drag=ended:0,0,20,10", "pinch=ended:1"]);
+}
+{
   // A button inside keeps its press until the finger moves.
   const { place, all } = await draw({ k: "box", drag: "drag", params: { dragMin: "0", dragAt: "1" }, ch: [{ k: "box", tap: "inner", ch: [text] }] });
   const element = place(dragged(all)), inner = all.find((e) => e.attributes["data-tap"] === "inner");
