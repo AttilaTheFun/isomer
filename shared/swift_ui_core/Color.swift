@@ -88,7 +88,8 @@ public struct Color: Hashable, Sendable {
 
     /// A system colour: Apple's light and dark values, and its name.
     static func system(_ name: String, light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
-        var color = Color(l: (light.0, light.1, light.2, 1), d: (dark.0, dark.1, dark.2, 1))
+        var color = Color(
+            l: (light.0 / 255, light.1 / 255, light.2 / 255, 1), d: (dark.0 / 255, dark.1 / 255, dark.2 / 255, 1))
         color.systemName = name
         return color
     }
@@ -103,27 +104,28 @@ public struct Color: Hashable, Sendable {
     public static let clear = Color(white: 0, opacity: 0).named("clear")
     public static let black = Color(white: 0).named("black")
     public static let white = Color(white: 1).named("white")
-    // The system colours, Apple's light and dark values.
-    public static let gray = Color.system("gray", light: (0.56, 0.56, 0.58), dark: (0.56, 0.56, 0.58))
-    public static let red = Color.system("red", light: (1.0, 0.23, 0.19), dark: (1.0, 0.27, 0.23))
-    public static let orange = Color.system("orange", light: (1.0, 0.58, 0.0), dark: (1.0, 0.62, 0.04))
-    public static let yellow = Color.system("yellow", light: (1.0, 0.8, 0.0), dark: (1.0, 0.84, 0.04))
-    public static let green = Color.system("green", light: (0.2, 0.78, 0.35), dark: (0.19, 0.82, 0.35))
-    public static let mint = Color.system("mint", light: (0.0, 0.78, 0.75), dark: (0.39, 0.9, 0.89))
-    public static let teal = Color.system("teal", light: (0.19, 0.69, 0.78), dark: (0.25, 0.78, 0.88))
-    public static let cyan = Color.system("cyan", light: (0.19, 0.68, 0.9), dark: (0.39, 0.82, 1.0))
-    public static let blue = Color.system("blue", light: (0.0, 0.48, 1.0), dark: (0.04, 0.52, 1.0))
-    public static let indigo = Color.system("indigo", light: (0.35, 0.34, 0.84), dark: (0.37, 0.36, 0.9))
-    public static let purple = Color.system("purple", light: (0.69, 0.32, 0.87), dark: (0.75, 0.35, 0.95))
-    public static let pink = Color.system("pink", light: (1.0, 0.18, 0.33), dark: (1.0, 0.22, 0.37))
-    public static let brown = Color.system("brown", light: (0.64, 0.52, 0.37), dark: (0.67, 0.56, 0.41))
+    // The system colours: Apple's light and dark values since iOS 26, as iOS
+    // 27.2 resolves them, of 255.
+    public static let gray = Color.system("gray", light: (142, 142, 147), dark: (142, 142, 147))
+    public static let red = Color.system("red", light: (255, 56, 60), dark: (255, 66, 69))
+    public static let orange = Color.system("orange", light: (255, 141, 40), dark: (255, 146, 48))
+    public static let yellow = Color.system("yellow", light: (255, 204, 0), dark: (255, 214, 0))
+    public static let green = Color.system("green", light: (52, 199, 89), dark: (48, 209, 88))
+    public static let mint = Color.system("mint", light: (0, 200, 179), dark: (0, 218, 195))
+    public static let teal = Color.system("teal", light: (0, 195, 208), dark: (0, 210, 224))
+    public static let cyan = Color.system("cyan", light: (0, 192, 232), dark: (60, 211, 254))
+    public static let blue = Color.system("blue", light: (0, 136, 255), dark: (0, 145, 255))
+    public static let indigo = Color.system("indigo", light: (97, 85, 245), dark: (109, 124, 255))
+    public static let purple = Color.system("purple", light: (203, 48, 224), dark: (219, 52, 242))
+    public static let pink = Color.system("pink", light: (255, 45, 85), dark: (255, 55, 95))
+    public static let brown = Color.system("brown", light: (172, 127, 94), dark: (183, 138, 102))
 
     // Semantic colors (light / dark).
     public static let primary = Color.dynamic(
         light: (0, 0, 0, 0.85), dark: (1, 1, 1, 0.92)).named("primary")
     public static let secondary = Color.dynamic(
         light: (0.24, 0.24, 0.26, 0.6), dark: (0.92, 0.92, 0.96, 0.6)).named("secondary")
-    public static let accentColor = Color.system("accentColor", light: (0.0, 0.48, 1.0), dark: (0.04, 0.52, 1.0))
+    public static let accentColor = Color.system("accentColor", light: (0, 136, 255), dark: (0, 145, 255))
 
     /// The window/background fill (drawn behind everything each frame).
     static let windowBackground = Color.dynamic(
