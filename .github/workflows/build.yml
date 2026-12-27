@@ -99,6 +99,10 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ci]
     timeout-minutes: 240
+    permissions:
+      contents: read
+      # main's pictures of the base commit, looked for (below).
+      actions: read
     env:
       ISOMER_PLATFORMS: web linux android
       ISOMER_ANDROID_X86_64: "1"
@@ -124,14 +128,30 @@ jobs:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh pr
       # The Android Storybook on apksim, against the pictures main's job made
-      # of this pull request's base (or the latest it made). A pull request
-      # that means to change them is labelled android-pictures-change.
+      # of this pull request's base, and no other's. A pull request that means
+      # to change them is labelled android-pictures-change.
+      # One opened as its base lands can get here first: it waits 5 minutes at
+      # most, and only while main's run of the base is going. Without the
+      # pictures the check itself fails, and says what to do.
+      - name: main's pictures of the base, saved
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for attempt in $(seq 0 15 300); do
+            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$BASE" \
+              --json status --jq '.[0].status // "none"')" || run="unknown"
+            saved="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=apksim-main-$BASE&ref=refs/heads/main" --jq .total_count)" || saved="unknown"
+            echo "main's run of $BASE: $run; its pictures saved: $saved"
+            case "$saved $run" in [1-9]* | *" completed" | *" none") exit 0 ;; esac
+            [ "$attempt" = 300 ] || sleep 15
+          done
       - uses: actions/cache/restore@v4
         if: ${{ !cancelled() }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.event.pull_request.base.sha }}
-          restore-keys: apksim-main-
       - name: The Android Storybook on apksim
         if: ${{ !cancelled() }}
         working-directory: examples
