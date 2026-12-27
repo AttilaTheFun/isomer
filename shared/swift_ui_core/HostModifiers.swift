@@ -54,6 +54,7 @@ extension View {
     }
 
     /// `.help(_:)`: what the view does, shown when the pointer rests on it.
+    @_disfavoredOverload
     nonisolated public func help<S: StringProtocol>(_ text: S) -> some View {
         let text = String(text)
         return _ModifiedView(child: self, descend: "help", pure: true) { inner, _ in

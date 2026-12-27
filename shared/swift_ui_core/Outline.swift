@@ -31,6 +31,7 @@ public struct DisclosureGroup<Label: View, Content: View> {
 }
 
 extension DisclosureGroup where Label == Text {
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ titleKey: S, @ViewBuilder content: @escaping () -> Content) {
         let titleKey = String(titleKey)
         self.content = content()
@@ -38,6 +39,7 @@ extension DisclosureGroup where Label == Text {
         self.isExpanded = nil
     }
 
+    @_disfavoredOverload
     public init<S: StringProtocol>(
         _ titleKey: S,
         isExpanded: Binding<Bool>,
