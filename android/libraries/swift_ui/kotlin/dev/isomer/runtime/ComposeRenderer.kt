@@ -428,8 +428,20 @@ private fun keyPress(events: IsoEvents, id: String, event: androidx.compose.ui.i
     return events.keySink(id, "$mods\u001f$key\u001f$chars")
 }
 
-/** Parses the serialized gradient paint into a Brush (direction approximated). */
-private fun gradientBrush(n: NodeAttrs): androidx.compose.ui.graphics.Brush? {
+/** The serialized gradient paint as a Brush: a gradient's shader is made for
+ *  the box it fills (HostServices.kt's gradientShader, the canvas's too). */
+private class GradientBrush(private val n: NodeAttrs, private val density: Float) : androidx.compose.ui.graphics.ShaderBrush() {
+    override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader =
+        n.gradientSpec?.let { gradientShader(it, size.width, size.height, density) }
+            ?: android.graphics.LinearGradient(0f, 0f, 1f, 1f, 0, 0, android.graphics.Shader.TileMode.CLAMP)
+
+    // The same paint drawn again keeps its shader.
+    override fun equals(other: Any?) = other is GradientBrush && other.n.gradient == n.gradient && other.density == density
+    override fun hashCode() = n.gradient.hashCode()
+}
+
+/** The gradient paint of a node, `density` pixels to a point. */
+private fun gradientBrush(n: NodeAttrs, density: Float): androidx.compose.ui.graphics.Brush? {
     val spec = n.gradientSpec ?: return null
     val stops = spec.optJSONArray("stops") ?: return null
     val colors = (0 until stops.length()).mapNotNull { index ->
@@ -438,12 +450,8 @@ private fun gradientBrush(n: NodeAttrs): androidx.compose.ui.graphics.Brush? {
         }
     }
     if (colors.isEmpty()) return null
-    return when (spec.optString("kind")) {
-        "radial" -> androidx.compose.ui.graphics.Brush.radialGradient(colors)
-        "angular" -> androidx.compose.ui.graphics.Brush.sweepGradient(colors)
-        "solid" -> androidx.compose.ui.graphics.SolidColor(colors.first())
-        else -> androidx.compose.ui.graphics.Brush.linearGradient(colors)
-    }
+    val isFlat = spec.optString("kind") == "solid" || colors.size == 1
+    return if (isFlat) androidx.compose.ui.graphics.SolidColor(colors.first()) else GradientBrush(n, density)
 }
 
 /** A "#rrggbbaa" color, as tints and symbol styles travel. */
@@ -502,7 +510,7 @@ object MaterialGrounds {
 
 /** Shared decorations: size, shadow, corner clip, background, tap, padding. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overflow: Alignment = Alignment.Center): Modifier {
+private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, density: Float, overflow: Alignment = Alignment.Center): Modifier {
     val n = node.attrs
     var m = extra
     // `.matchedGeometryEffect`: the node follows its key (matchedGeometry).
@@ -683,7 +691,7 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, overfl
     if (kind != "shape" && kind != "gradient") {
         // Gradient backgrounds (`.background(LinearGradient…)`); gradient
         // *nodes* paint themselves with their own shape in IsoNode.
-        val brush = gradientBrush(n)
+        val brush = gradientBrush(n, density)
         if (n.gradient.contains("\"material\"")) {
             // A `Material` fill behind a view: opaque here (Material has no
             // blur, and the web's translucent tint would leave the content
@@ -1282,7 +1290,7 @@ fun IsoNode(
 private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: Boolean) {
     val events = LocalIsoEvents.current
     val j = n.attrs
-    var m = baseModifier(n, extra, events, LocalOverflowAlignment.current)
+    var m = baseModifier(n, extra, events, LocalDensity.current.density, LocalOverflowAlignment.current)
     // `.id(_:)` inside a scroll: where a ScrollViewProxy request finds it.
     val vid = j.params.str("vid") ?: ""
     val targets = LocalScrollTargets.current
@@ -1555,7 +1563,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             // A material fill (`.thinMaterial`, `.glassEffect`): an opaque
             // tonal surface (MaterialChrome.kt).
             val gradient = j.gradient
-            val tint = (gradientBrush(j) as? androidx.compose.ui.graphics.SolidColor)?.value
+            val tint = (gradientBrush(j, density) as? androidx.compose.ui.graphics.SolidColor)?.value
             if (gradient.contains("\"material\"") && tint != null) {
                 MaterialSurface(shape, tint, modifier = shapeModifier) {
                     for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, bw, bh) }
@@ -1564,7 +1572,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             }
             var box = shapeModifier
             colorOf(j, "fill")?.let { box = box.background(it, shape) }
-            gradientBrush(j)?.let { brush -> box = box.background(brush, shape) }
+            gradientBrush(j, density)?.let { brush -> box = box.background(brush, shape) }
             // `.stroke`: the outline along the shape's edge, half each side
             // of it as SwiftUI strokes a path, over any fill. (Only a trimmed
             // circle's was drawn, above: `Circle().stroke(…)`, a stroked
