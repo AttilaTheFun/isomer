@@ -31,10 +31,12 @@ bazel run @isomer//tools/android/apksim_storybook -- \
 - **Where the pictures come from in CI:**
   - main's job keeps its pictures as `apksim-main-<commit>` in GitHub's
     Actions cache, with the commit in `commit.txt` (`--commit`);
-  - a pull request compares with its base commit's. If those are gone, it
-    falls back to the latest main's and says which commit it used
-    (`--base`). With none at all, the summary says "no goldens: nothing
-    compared";
+  - a pull request compares with its base commit's alone (`--base`). It
+    waits up to 5 minutes for them while main's run of that commit is still
+    going. Without them it fails as "NOT COMPARED", naming the commit: an
+    older commit's pictures would show other changes as the pull request's.
+    Rerun the job once main's run has saved them, or bring main into the
+    branch when that run has ended without them;
   - the release compares with its own commit's. It fails, and says why,
     when they're missing: main's apksim step failed or the entry expired
     (`fail-on-cache-miss`, `--require-goldens`). It also fails when a
