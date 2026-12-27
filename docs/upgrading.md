@@ -708,6 +708,12 @@ own changes, and this page gathers them.
 
 ## From 0.81 to 0.82
 
+- **Metal vertex layouts now reject unsupported step rates.** Use `stepRate`
+  1 for `.perVertex` and, on WebGPU, for `.perInstance`. A different rate
+  used to draw as if it were 1. Pipeline creation now throws or passes the
+  error to the completion handler. For a larger instance divisor on the
+  web, repeat each record for the instances that share it.
+
 - **A `ShareLink` with the system's label is a
   `ShareLink<DefaultShareLinkLabel>`**, as in SwiftUI, for code that spells the
   type out.

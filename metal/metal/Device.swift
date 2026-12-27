@@ -940,6 +940,15 @@ final class IsomerRenderPipelineState: MTLRenderPipelineState, @unchecked Sendab
             }
             for bufferIndex in byBuffer.keys.sorted() {
                 let layout = vertexDescriptor.layouts.items[bufferIndex] ?? MTLVertexBufferLayoutDescriptor()
+                // Metal requires one step per vertex. WebGPU also has no
+                // instance divisor, so silently dropping it changes the draw.
+                if layout.stepFunction == .perVertex, layout.stepRate != 1 {
+                    throw RenderPipelineError("Vertex buffer \(bufferIndex) with perVertex requires stepRate 1, got \(layout.stepRate)")
+                }
+                if layout.stepFunction == .perInstance, device.backend.shaderLanguage == .wgsl,
+                   layout.stepRate != 1 {
+                    throw RenderPipelineError("WebGPU requires stepRate 1 for instance buffer \(bufferIndex), got \(layout.stepRate)")
+                }
                 json.beginObject()
                 json.value("index", bufferIndex)
                 json.value("stride", layout.stride)
