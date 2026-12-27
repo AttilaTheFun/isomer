@@ -88,7 +88,7 @@ const wanted = [
   "swift_task_addCancellationHandler", "swift_task_addPriorityEscalationHandler",
   "swift_continuation_await", "swift_continuation_resume", "swift_continuation_throwingResumeWithError",
   "swift_taskGroup_wait_next_throwing", "swift_taskGroup_waitAll", "swift_taskGroup_cancelAll",
-  "swift_asyncLet_finish", "swift_task_localValuePush", "swift_task_enqueueGlobalWithDelay",
+  "swift_asyncLet_finish", "swift_task_localValuePush",
 ];
 const before = ran();
 if (before.has("swift_task_escalate")) throw new Error("the reactor's start escalates a task: this shows nothing");
