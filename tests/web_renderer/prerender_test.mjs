@@ -109,6 +109,7 @@ const opens = await drawnBy((started) => {
   return (width) => { isOpen ||= width >= 1100; return [["p", {}, {}, [isOpen ? "page" : "list"]]]; };
 });
 check("a phone's screen is of an app started on a phone", opens.map(({ from, screen }) => [from, screen[0][3][0]]), [[0, "list"], [1100, "page"]]);
+check("a handler's name makes no tree of its own", (await drawnBy((started) => () => [["a", { "data-tap": `n${started}.tap` }, {}, []]])).length, 1);
 check("an SVG's numbers are one drawing's", (await drawnBy(() => (width) =>
   [["svg", { viewBox: `0 0 ${width} 10` }, { width: `${width}px` }, []]])).map(({ screen, lengths }) => [screen[0][2], lengths]),
   [[{ width: "var(--iso-w0)" }, [[0, { "--iso-w0": "100vw" }]]]]);

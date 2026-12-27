@@ -47,14 +47,15 @@ function rewritten(screen, write, keep = (_, attributes) => attributes) {
 }
 
 /** A screen's tree, the same text at widths that differ by lengths alone, and
- *  those lengths. The numbers of an SVG's own attributes are neither: they
- *  aren't CSS, so they can't follow the width, and are as one drawing had
- *  them. */
+ *  those lengths. Two things are neither, and are as one drawing had them: the
+ *  numbers of an SVG's own attributes, which aren't CSS and can't follow the
+ *  width, and the names of the app's handlers, which nothing in the page uses
+ *  before the app draws its own. */
 function measured(screen) {
   const lengths = [];
-  const tree = rewritten(screen, (_, length) => { lengths.push(length); return "?"; }, (name, attributes) => !SVG.has(name) ? attributes
-    : Object.fromEntries(Object.entries(attributes).map(([key, value]) =>
-      [key, /^(data-.*|id|class|href)$/.test(key) ? value : value.replace(NUMBER, "?")])));
+  const tree = rewritten(screen, (_, length) => { lengths.push(length); return "?"; }, (name, attributes) =>
+    Object.fromEntries(Object.entries(attributes).map(([key, value]) => [key, key === "data-tap" ? "?"
+      : SVG.has(name) && !/^(data-.*|id|class|href)$/.test(key) ? value.replace(NUMBER, "?") : value])));
   return { screen, tree: JSON.stringify(tree), lengths };
 }
 
