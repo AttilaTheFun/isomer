@@ -145,7 +145,7 @@ func checkLiteralTitles(_ mock: MockRenderer) {
         collect(getRoot(byteBuffer: &buffer) as IsoFlat_Node)
         return (texts, strings)
     }
-    let v = { "**var \($0)**" }
+    let v: (String) -> String = { "**var \($0)**" }
 
     let (texts, _) = screen { TextTitles(v: v) }
     for name in TextTitles.names {
