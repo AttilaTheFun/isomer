@@ -126,6 +126,7 @@ extension Button: _PrimitiveView {
             if !style.customTriggers {
                 node.tapAction = enabled ? action : {}
                 node.buttonDisabled = !enabled
+                node.hostHints.append(("pressable", "1")) // a button, though its style shows the press
                 node.buttonRole = role
                 node.linkDestination = linkDestination
             }

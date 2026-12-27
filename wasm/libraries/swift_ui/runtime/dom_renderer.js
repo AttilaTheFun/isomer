@@ -229,6 +229,11 @@ export function shortcutButton(marked, target) {
   return best ? best.button : null;
 }
 
+// What Enter presses when it has the focus.
+const BUTTONS = '[role="button"][tabindex],button,a[href]';
+// What takes a press of its own inside a button (a row's switch or field).
+const CONTROLS = "input,textarea,select,button,a[href],[contenteditable],[tabindex]";
+
 // `guest`: the tree is not the page's own app's but a wasm bundle's the page
 // runs, or an app's on a server, which may be anyone's: the HTML it shows in
 // a web view runs in an origin of its own, not this page's, whose storage and
@@ -262,6 +267,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const marked = document.querySelectorAll(`[data-shortcut="${CSS.escape(parts.join("+"))}"]`);
       const button = shortcutButton(marked, e.target);
       if (!button) return;
+      // Enter and Space press what has the focus, where that is a button.
+      if (/^(enter|space)$/.test(parts.join("+")) && e.target.closest?.(BUTTONS)) return;
       e.preventDefault();
       button.click();
     }, true);
@@ -279,7 +286,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     style.textContent =
       "@keyframes iso-spin{to{transform:rotate(1turn)}}" +
       ".iso-field{outline:none}" +
-      "[data-iso-keys] :is(.iso-field,.iso-switch):focus{outline:2px solid var(--iso-tint,#0a84ff);outline-offset:2px}" +
+      "[data-iso-keys] :is(.iso-field,.iso-switch,.iso-tap):focus{outline:2px solid var(--iso-tint,#0a84ff);outline-offset:2px}" +
+      // A row's inside it: its list clips what is outside.
+      "[data-iso-keys] .iso-tap-row:focus{outline-offset:-2px}" +
       // `.progressViewStyle(.linear)` with no value: a third of the bar
       // sliding across its track.
       "@keyframes iso-slide{from{left:-34%}to{left:100%}}" +
@@ -807,6 +816,28 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       };
       // Web-idiomatic press feedback on tappable regions.
       props.className = ((props.className || "") + " iso-tap").trim();
+      // A button (one that shows its press, or whose style does), not a view
+      // with a tap gesture: Tab reaches it, Enter and Space press it, and a
+      // screen reader hears what it is. A pointer's press doesn't focus it, as
+      // in SwiftUI; the keyboard's focus stays where it was.
+      const press = n.params || {};
+      if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
+        props.role = props.role || "button";
+        if (press.disabled === "1") props["aria-disabled"] = "true";
+        else {
+          props.tabIndex = 0;
+          props.onKeyDown = (e) => {
+            if ((e.key !== "Enter" && e.key !== " ") || e.target !== e.currentTarget || e.defaultPrevented) return;
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            e.preventDefault();
+            if (!e.repeat) e.currentTarget.click();
+          };
+          props.onMouseDown = (e) => {
+            const inner = e.target.closest?.(CONTROLS);
+            if (!inner || inner === e.currentTarget || !e.currentTarget.contains(inner)) e.preventDefault();
+          };
+        }
+      }
       // A row's button of the automatic style, two columns wide: the Mac's
       // push button (a Form's on the Mac), not the iPhone's tinted words.
       const pp = n.params || {};
@@ -820,7 +851,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
       // List rows keep their list's corners (an inset group rounds only its
       // first and last row); other tappables get a soft press shape.
-      if (props.style.borderRadius == null && (n.params || {}).cell == null) props.style.borderRadius = 8;
+      if ((n.params || {}).cell != null) props.className += " iso-tap-row";
+      else if (props.style.borderRadius == null) props.style.borderRadius = 8;
     }
     return props;
   }
