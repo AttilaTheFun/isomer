@@ -140,6 +140,7 @@ func checkLiteralTitles(_ mock: MockRenderer) {
         func collect(_ n: IsoFlat_Node) {
             if n.kind == .text { texts.append((n.v ?? "", n.params.first { $0.key == "runs" }?.value)) } else if let v = n.v { strings.append(v) }
             strings += n.params.compactMap(\.value)
+            if let placeholder = n.placeholder { strings.append(placeholder) }
             for i in 0..<n.ch.count { collect(n.ch[i]) }
         }
         collect(getRoot(byteBuffer: &buffer) as IsoFlat_Node)
