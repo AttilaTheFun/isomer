@@ -1569,8 +1569,9 @@ Storybook's, at 0.81:
 
 A page with `prerender = True` doesn't wait for all of that. Its module comes
 in parts (tools/wasm/split, with Binaryen's `wasm-split`): `app.wasm` has what
-the app's first screen runs, found by running it while the site is built, and
-the page downloads the rest behind that screen:
+the app's first screen runs, found by running it while the site is built (with
+what Swift's own tasks do only at some timings), and the page downloads the rest
+behind that screen:
 
 | Storybook, gzip | downloaded before the app takes over | in all |
 |---|---|---|

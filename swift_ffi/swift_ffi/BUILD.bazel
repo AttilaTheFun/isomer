@@ -47,6 +47,7 @@ swift_library(
         "Result+Bridgeable.swift",
         "Runtime.swift",
         "SharedABI.swift",
+        "TaskRehearsal.swift",
         "IsomerFFI.swift",
     ],
     data = select({
