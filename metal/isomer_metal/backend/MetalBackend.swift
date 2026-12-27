@@ -17,8 +17,8 @@ public protocol MetalBackend: AnyObject {
 
     /// Performs a stream of commands, in order after the streams before
     /// it. `completion` is called once the GPU has finished the stream's
-    /// work, with what the stream asked to read back (MetalReadback); a
-    /// stream that only makes resources passes nil.
+    /// work, with what the stream asked to read back or the error that
+    /// stopped it. A stream that only makes resources passes nil.
     func perform(_ commands: [UInt8], completion: ((MetalReadback) -> Void)?)
 
     /// The size in pixels of a surface's next drawable (the canvas it
@@ -44,6 +44,14 @@ extension MetalBackend {
     public var shaderLanguage: ShaderLanguage { .wgsl }
     public var performsAtOnce: Bool { false }
     public var capabilities: MetalCapabilities { .webGPU }
+}
+
+/// A backend that wants large texture uploads in smaller device streams.
+/// The device can send these while a command buffer is still being recorded.
+/// Each stream must be consumed in order, without waiting for GPU completion.
+package protocol MetalTextureUploadBatching: MetalBackend {
+    /// Target bytes per batch. A row and a command are always indivisible.
+    var textureUploadBatchSize: Int { get }
 }
 
 /// What a backend's GPU can do, in Metal's terms: what `MTLDevice` answers
@@ -151,6 +159,12 @@ public struct MetalReadback: Sendable {
     }
 
     public var items: [Item]
+    package private(set) var error: (any Error)?
+
+    package init(error: any Error) {
+        items = []
+        self.error = error
+    }
 
     public init(items: [Item] = []) {
         self.items = items

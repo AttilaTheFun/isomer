@@ -59,8 +59,8 @@ Each backend runs the same command stream, and these differ by backend. On WebGP
 
 ### Instancing
 
-- **WebGPU:** Instance counts, base vertex and base instance are drawn as asked. Per-instance vertex buffers step once an instance: `stepRate` is not read, and `.constant` steps per vertex.
-- **OpenGL ES 3.1:** Instance counts are drawn as asked, and per-instance buffers step as on WebGPU. A base vertex or base instance other than 0 is drawn from 0, with a warning: they need OpenGL ES 3.2.
+- **WebGPU:** Instance counts, base vertex and base instance are drawn as asked. Per-instance buffers advance once per instance. A pipeline using a per-vertex or per-instance buffer requires `stepRate` 1. Other rates throw when the pipeline is created. The `.constant` mode still steps per vertex.
+- **OpenGL ES 3.1:** Instance counts are drawn as asked. Per-vertex buffers require `stepRate` 1. Per-instance buffers advance once per instance regardless of `stepRate`. A base vertex or base instance other than 0 is drawn from 0, with a warning: they need OpenGL ES 3.2.
 
 ### Depth and stencil
 

@@ -135,6 +135,7 @@ final class IsomerCommandBuffer: MTLCommandBuffer {
         for handler in scheduledHandlers { handler(self) }
         scheduledHandlers = []
         device.backend.perform(stream.bytes) { [self] readback in
+            guard self.status == .scheduled else { return }
             for item in readback.items {
                 if let buffer = written.first(where: { $0.id == item.id }) {
                     buffer.receive(item.bytes)
@@ -143,9 +144,13 @@ final class IsomerCommandBuffer: MTLCommandBuffer {
                 }
             }
             for buffer in written { buffer.pendingGPUWrites -= 1 }
-            self.status = .completed
-            for handler in self.completedHandlers { handler(self) }
+            self.writtenBuffers = [:]
+            self.textureReads = []
+            self.error = readback.error
+            self.status = readback.error == nil ? .completed : .error
+            let handlers = self.completedHandlers
             self.completedHandlers = []
+            for handler in handlers { handler(self) }
             self.buffers = [:]
             self.retained = []
         }
@@ -160,7 +165,7 @@ final class IsomerCommandBuffer: MTLCommandBuffer {
     }
 
     func addCompletedHandler(_ block: @escaping MTLCommandBufferHandler) {
-        if status == .completed {
+        if status == .completed || status == .error {
             block(self)
         } else {
             completedHandlers.append(block)
@@ -183,7 +188,7 @@ final class IsomerCommandBuffer: MTLCommandBuffer {
         commands.int(drawable.surface)
         commands.int(drawable.isomerTexture.id)
         retain(drawable)
-        addCompletedHandler { _ in drawable._presented() }
+        addCompletedHandler { result in drawable.finishPresentation(success: result.status == .completed) }
     }
 
     /// Shown with the next display frame, as every present is here (the
@@ -784,12 +789,13 @@ package final class _IsomerSurfaceDrawable: MTLDrawable {
         presentedHandlers.append(block)
     }
 
-    /// Its command buffer has completed: the host shows it with this frame.
-    /// `presentedTime` is then, on CACurrentMediaTime's clock.
-    func _presented() {
-        presentedTime = _isomerMediaTime()
+    /// Drop the handlers even on failure. Only a successful command
+    /// presents this drawable and records a time on CACurrentMediaTime's clock.
+    func finishPresentation(success: Bool) {
         let handlers = presentedHandlers
         presentedHandlers = []
+        guard success else { return }
+        presentedTime = _isomerMediaTime()
         for handler in handlers { handler(self) }
     }
 }

@@ -43,7 +43,12 @@ open class CAMetalLayer: CALayer {
     open var presentsWithTransaction = false
 
     /// The surface this layer draws to (0: none), set by a host's API.
-    package var _surface: Int32 = 0
+    package var _surface: Int32 = 0 {
+        didSet { generation = CADisplayRegistry.generation }
+    }
+    private var generation = CADisplayRegistry.generation
+    var hasCurrentSurface: Bool { _surface != 0 && generation == CADisplayRegistry.generation }
+    private var surfaceHost: (any CADisplayHost)? { hasCurrentSurface ? CADisplayRegistry.host : nil }
     private var warnedNoDrawable = false
 
     public override init() {
@@ -54,11 +59,11 @@ open class CAMetalLayer: CALayer {
 
     open var drawableSize: CGSize {
         get {
-            guard let size = CADisplayRegistry.host?.drawableSize(surface: _surface) else { return .zero }
+            guard let size = surfaceHost?.drawableSize(surface: _surface) else { return .zero }
             return CGSize(width: size.width, height: size.height)
         }
         set {
-            CADisplayRegistry.host?.setDrawableSize(
+            surfaceHost?.setDrawableSize(
                 surface: _surface, width: Int(newValue.width.rounded()), height: Int(newValue.height.rounded()))
         }
     }
@@ -66,7 +71,7 @@ open class CAMetalLayer: CALayer {
     /// The surface's next frame, or nil at once when none is free (one is out
     /// this frame already), the layer has no surface or no device.
     open func nextDrawable() -> (any CAMetalDrawable)? {
-        guard _surface != 0, let host = CADisplayRegistry.host,
+        guard let host = surfaceHost,
               let device = device ?? MTLCreateSystemDefaultDevice() else { return nil }
         guard host.takeDrawable(surface: _surface),
               let drawable = _isomerNextDrawable(device: device, surface: _surface, pixelFormat: pixelFormat) else {
@@ -85,7 +90,7 @@ open class CAMetalLayer: CALayer {
 
     /// The bounds and scale the host reports for the surface now.
     package func _refreshMetrics() {
-        guard let metrics = CADisplayRegistry.host?.metrics(surface: _surface) else { return }
+        guard let metrics = surfaceHost?.metrics(surface: _surface) else { return }
         bounds = CGRect(x: 0, y: 0, width: metrics.width, height: metrics.height)
         contentsScale = metrics.scale
     }

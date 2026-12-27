@@ -16,9 +16,20 @@ genrule(
     cmd = "cp $(SRCS) $(RULEDIR)/location.js",
 )
 
+# The location a page's first screen is built with (tools/wasm/prerender).
+genrule(
+    name = "stand_in",
+    srcs = ["//tools/wasm/prerender"],
+    outs = ["stand_in/location.mjs"],
+    cmd = "for f in $(SRCS); do case $$f in */location.mjs) cp $$f $@ ;; esac; done",
+)
+
 js_test(
     name = "location_test",
     size = "small",
-    data = [":modules"],
+    data = [
+        ":modules",
+        ":stand_in",
+    ],
     entry_point = "location_test.mjs",
 )

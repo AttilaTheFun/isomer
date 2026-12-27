@@ -18,3 +18,32 @@ extension MetalRenderer {
         return MetalRenderer(services: services, surface: surface, componentStyle: style)
     }
 }
+
+#if canImport(SwiftMap)
+import IsomerMetalWeb
+import Metal
+
+extension MetalRenderer {
+    // The DOM map's page canvas belongs to one device. Reuse its tile
+    // state while that device lives. Only a new draw can create another.
+    @MainActor private static var mapSurface: (
+        device: ObjectIdentifier, renderer: MetalRenderer, observation: WebMetalDeviceObservation
+    )?
+
+    @MainActor
+    package static func mapCanvas(services: HostBridge, scale: @escaping () -> Double) -> MetalRenderer? {
+        guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+        let id = ObjectIdentifier(device)
+        if let cached = mapSurface, cached.device == id { return cached.renderer }
+        guard let renderer = canvas(services: services, scale: scale) else { return nil }
+        let observation = WebMetalDeviceObservation(device: device) { _ in
+            // A completion can reenter and install a replacement first.
+            if mapSurface?.device == id { mapSurface = nil }
+        }
+        // Loss during setup can also notify the observer synchronously.
+        guard let observation, MTLCreateSystemDefaultDevice() === device else { return nil }
+        mapSurface = (id, renderer, observation)
+        return renderer
+    }
+}
+#endif

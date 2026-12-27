@@ -184,13 +184,7 @@ package func isoRender() {
 }
 
 #if canImport(SwiftMap)
-/// The DOMRenderer path's map surface: one Metal renderer reserved for
-/// `Map` host views, drawing into the page's WebGPU canvas (which the page
-/// positions inside the map's DOM element). The page passes the serialized
-/// map node's fields back verbatim; `id` (the node's host-event id) keys the
-/// engine/tile state across frames, so camera moves reuse the loaded tiles.
-nonisolated(unsafe) var mapSurfaceRenderer: MetalRenderer?
-nonisolated(unsafe) private var reportedMissingMapDevice = false
+@MainActor private var reportedMissingMapDevice = false
 #endif
 
 /// Draw one frame of the `Map` host view at `width`×`height` points.
@@ -201,30 +195,29 @@ package func isoMapSurfaceRender(
     polylines: String, width: Double, height: Double
 ) {
     #if canImport(SwiftMap)
-    if mapSurfaceRenderer == nil {
-        guard let renderer = MetalRenderer.canvas(services: WasmHostBridge(), scale: { displayScale }) else {
+    MainActor.assumeIsolated {
+        guard let webHost else { return }
+        guard let renderer = MetalRenderer.mapCanvas(services: WasmHostBridge(host: webHost), scale: { displayScale }) else {
             if !reportedMissingMapDevice {
                 _WebBridgeCalls.log("[map] No Metal device. Connect the WebGPU executor before drawing maps.")
                 reportedMissingMapDevice = true
             }
             return
         }
-        mapSurfaceRenderer = renderer
+        renderer.beginFrame(width: width, height: height)
+        _ = renderer.drawHostView(
+            id: id,
+            kind: "map",
+            value: camera,
+            params: [
+                "annotations": annotations,
+                "polygons": polygons,
+                "polylines": polylines,
+            ],
+            in: CGRect(x: 0, y: 0, width: width, height: height)
+        )
+        renderer.endFrame()
     }
-    guard let renderer = mapSurfaceRenderer else { return }
-    renderer.beginFrame(width: width, height: height)
-    _ = renderer.drawHostView(
-        id: id,
-        kind: "map",
-        value: camera,
-        params: [
-            "annotations": annotations,
-            "polygons": polygons,
-            "polylines": polylines,
-        ],
-        in: CGRect(x: 0, y: 0, width: width, height: height)
-    )
-    renderer.endFrame()
     #endif
 }
 

@@ -105,9 +105,18 @@ struct SliderRegion {
 
 struct DragRegion {
     var hittable = true
+    // A scroll viewport restricts the initial press. Positions remain
+    // relative to the whole view, including the part outside the viewport.
+    let hitRect: CGRect
     let rect: CGRect
     let gesture: DragGesture
     let finished: (() -> Void)?
+
+    func reachedMinimum(from start: CGPoint, to point: CGPoint) -> Bool {
+        let dx = point.x - start.x
+        let dy = point.y - start.y
+        return dx * dx + dy * dy >= gesture.minimumDistance * gesture.minimumDistance
+    }
 
     /// The drag at `point`, both of the window: a local one's positions are
     /// in the view as it stood when the drag began, so a view that moves
@@ -1088,12 +1097,11 @@ package final class Runtime {
     var activePressFeedback: TapRegion?
     var activeSlider: SliderRegion?
     var activeDrag: DragRegion?
-    var dragStartPoint = CGPoint.zero
     /// The active drag's velocity, for its value's predicted end.
     var dragVelocityTracker = DragGesture.VelocityTracker()
-    /// A horizontal-swipe drag waiting to see if the gesture is horizontal (then
-    /// it engages) or vertical (then it yields to scrolling). See `swipeGesture`.
-    var pendingHorizontalDrag: DragRegion?
+    /// Keep the frame from the press while waiting for the minimum distance
+    /// or for a horizontal swipe to establish its direction.
+    var pendingDrag: DragRegion?
 
     // Inertial ("flick") scrolling: a smoothed drag velocity (points/sec) is
     // captured on release and decays over time, so scrolling glides like a
@@ -2559,33 +2567,25 @@ package final class Runtime {
                 return
             }
             activeDrag = nil
-            pendingHorizontalDrag = nil
-            if let candidate = dragRegions.reversed().first(where: { $0.hittable && $0.rect.contains(point) }) {
-                // A horizontal swipe waits to see the drag direction before
-                // engaging: only a clearly horizontal drag engages it, so taps
-                // still fire and vertical drags scroll. A free drag (e.g. the
-                // meme caption) engages immediately.
-                if candidate.gesture.isHorizontalSwipe {
-                    pendingHorizontalDrag = candidate
+            pendingDrag = nil
+            if let candidate = dragRegions.last(where: { $0.hittable && $0.hitRect.contains(point) }) {
+                if candidate.gesture.isHorizontalSwipe || candidate.gesture.minimumDistance > 0 {
+                    pendingDrag = candidate
                 } else {
                     activeDrag = candidate
-                    dragStartPoint = point
-                    // With no distance to move first, the press begins it.
-                    if candidate.gesture.minimumDistance <= 0 {
-                        candidate.gesture.onChangedAction?(candidate.value(from: point, to: point, velocity: .zero))
-                        setNeedsRender()
-                    }
+                    candidate.gesture.onChangedAction?(candidate.value(from: point, to: point, velocity: .zero))
+                    setNeedsRender()
                 }
             }
             pressedTap = tapRegions.last { $0.hittable && $0.rect.contains(point) }
             if let host {
                 let showing = drawnSelection.copyButton != nil
-                let available = activeDrag == nil && pendingHorizontalDrag == nil &&
+                let available = activeDrag == nil && pendingDrag == nil &&
                     (pressedTap == nil || pressedTap?.feedback == PressFeedback.none)
                 if drawnSelection.begin(at: point, host: host, enabled: available) {
                     pressedTap = nil
                     activeDrag = nil
-                    pendingHorizontalDrag = nil
+                    pendingDrag = nil
                     sheetCandidate = nil
                     return
                 }
@@ -2642,29 +2642,26 @@ package final class Runtime {
                 pointerLast = point
                 return
             }
-            // Resolve a deferred horizontal swipe: engage it once the drag is
-            // clearly horizontal; once it's clearly vertical, yield to scrolling.
-            if activeDrag == nil, let pending = pendingHorizontalDrag {
-                let dx = point.x - pointerStart.x
-                let dy = point.y - pointerStart.y
-                let threshold = max(pending.gesture.minimumDistance, 8)
-                if abs(dx) > abs(dy), abs(dx) > threshold {
-                    activeDrag = pending
-                    dragStartPoint = pointerStart
-                    pendingHorizontalDrag = nil
-                    pressedTap = nil
-                    releasePressFeedback()
-                } else if abs(dy) > abs(dx), abs(dy) > threshold {
-                    pendingHorizontalDrag = nil  // a vertical drag → let it scroll
-                } else {
+            if let pending = pendingDrag {
+                let dx = abs(point.x - pointerStart.x)
+                let dy = abs(point.y - pointerStart.y)
+                let horizontal = pending.gesture.isHorizontalSwipe
+                let ready = horizontal ? dx != dy && max(dx, dy) > max(pending.gesture.minimumDistance, 8)
+                                       : pending.reachedMinimum(from: pointerStart, to: point)
+                guard ready else {
+                    // The press may be older than the velocity window when the drag begins.
+                    _ = dragVelocityTracker.add(point, at: host?.now() ?? 0)
                     pointerLast = point
-                    return  // still ambiguous; wait for a clearer direction
+                    return
                 }
+                pendingDrag = nil
+                // A vertical move through a swipe row goes to its scroll.
+                if !horizontal || dx > dy { activeDrag = pending }
             }
             if let drag = activeDrag {
                 // A drag gesture preempts scroll/tap once it owns the pointer.
                 let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
-                drag.gesture.onChangedAction?(drag.value(from: dragStartPoint, to: point, velocity: velocity))
+                drag.gesture.onChangedAction?(drag.value(from: pointerStart, to: point, velocity: velocity))
                 pressedTap = nil
                 releasePressFeedback()
                 pointerLast = point
@@ -2764,7 +2761,7 @@ package final class Runtime {
                 pressedTap = nil
                 activeSlider = nil
                 activeDrag = nil
-                pendingHorizontalDrag = nil
+                pendingDrag = nil
                 releasePressFeedback()
             }
             if let editor = pagingDocument {
@@ -2812,9 +2809,22 @@ package final class Runtime {
                 if let path = dragScrollPath, edgePulls[path] == nil { reportScrollPhase(path, .idle) }
                 return
             }
+            // The host can report the first movement past the threshold
+            // on release. Use the same sample for both callbacks.
+            let startsOnRelease = pendingDrag.map {
+                !$0.gesture.isHorizontalSwipe && $0.reachedMinimum(from: pointerStart, to: point)
+            } ?? false
+            if startsOnRelease {
+                activeDrag = pendingDrag
+                pendingDrag = nil
+                pressedTap = nil
+                releasePressFeedback()
+            }
             if let drag = activeDrag {
                 let velocity = dragVelocityTracker.add(point, at: host?.now() ?? 0)
-                drag.gesture.onEndedAction?(drag.value(from: dragStartPoint, to: point, velocity: velocity))
+                let value = drag.value(from: pointerStart, to: point, velocity: velocity)
+                if startsOnRelease { drag.gesture.onChangedAction?(value) }
+                drag.gesture.onEndedAction?(value)
                 drag.finished?()
                 setNeedsRender()
                 return
@@ -3259,7 +3269,9 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } }))
         }
         if let gesture = node.dragGesture {
-            pass.dragRegions.append(DragRegion(rect: node.frame, gesture: gesture, finished: node.gestureFinished))
+            let hit = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
+            pass.dragRegions.append(DragRegion(hitRect: hit, rect: node.frame,
+                                               gesture: gesture, finished: node.gestureFinished))
         }
         if node.hasLifecycle, let path = node.identityPath ?? node.onChangeKeys.first {
             pass.lifecycle[path] = (node.onAppear, node.disappearHandler)

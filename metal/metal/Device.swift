@@ -1,7 +1,8 @@
 // Isomer's Metal device and its resources. What they do is recorded as
 // commands (IsomerMetal's MetalCommands) for the backend the platform
 // connected (`currentMetalBackend`): resources are made and written by
-// device commands, sent with the next command buffer committed.
+// device commands, normally sent with the next command buffer committed.
+// A backend can also take those commands in batches during large uploads.
 //
 // Memory the CPU sees: a buffer that is not `.storageModePrivate` keeps
 // its bytes in this process too (what `contents()` returns). Its bytes go
@@ -91,12 +92,14 @@ final class IsomerDevice: MTLDevice, @unchecked Sendable {
     nonisolated(unsafe) static var shared: IsomerDevice?
 
     let backend: any MetalBackend
+    let textureUploadBatchSize: Int?
     /// Device commands not yet performed: they go with the next stream.
     var pending = MetalCommandWriter()
     private var nextID: Int32 = 0
 
     init(backend: any MetalBackend) {
         self.backend = backend
+        textureUploadBatchSize = (backend as? any MetalTextureUploadBatching)?.textureUploadBatchSize
     }
 
     func makeID() -> Int32 {
@@ -534,22 +537,48 @@ final class IsomerTexture: MTLTexture {
         let images = max(region.size.depth, 1)
         let imageBytes = bytesPerImage > 0 ? bytesPerImage : bytesPerRow * rows
         let count = imageBytes * (images - 1) + bytesPerRow * (rows - 1) + rowBytes
-        let pending = { (writer: inout MetalCommandWriter) in
-            writer.op(.writeTexture)
-            writer.int(self.id)
-            writer.int(level)
-            writer.int(slice)
-            writer.int(region.origin.x)
-            writer.int(region.origin.y)
-            writer.int(region.origin.z)
-            writer.int(region.size.width)
-            writer.int(rows)
-            writer.int(images)
-            writer.int(bytesPerRow)
-            writer.int(imageBytes)
-            writer.data(UnsafeRawBufferPointer(start: pixelBytes, count: count))
+        let limit = isomerDevice.textureUploadBatchSize
+        func write(y: Int, z: Int, height: Int, depth: Int, pitch: Int, bytes: UnsafeRawPointer, length: Int) {
+            func record(_ writer: inout MetalCommandWriter) {
+                writer.op(.writeTexture)
+                writer.int(id)
+                writer.int(level)
+                writer.int(slice)
+                writer.int(region.origin.x)
+                writer.int(region.origin.y + y)
+                writer.int(region.origin.z + z)
+                writer.int(region.size.width)
+                writer.int(height)
+                writer.int(depth)
+                writer.int(bytesPerRow)
+                writer.int(pitch)
+                writer.data(UnsafeRawBufferPointer(start: bytes, count: length))
+            }
+            record(&isomerDevice.pending)
+            // Drain the entire device prefix, including any earlier buffer
+            // writes and drawable acquisition. Encoders write to a separate
+            // stream that remains with their command buffer until commit.
+            if let limit, isomerDevice.pending.bytes.count >= limit {
+                let batch = isomerDevice.takePending()
+                isomerDevice.backend.perform(batch.bytes, completion: nil)
+            }
         }
-        pending(&isomerDevice.pending)
+
+        guard let limit, count > limit, rowBytes > 0, bytesPerRow >= rowBytes else {
+            write(y: 0, z: 0, height: rows, depth: images, pitch: imageBytes, bytes: pixelBytes, length: count)
+            return
+        }
+        // Only whole rows of a linear format. Skip padding between images,
+        // and never read padding beyond the last pixel of a band.
+        let bandRows = 1 + max(0, limit - rowBytes) / bytesPerRow
+        for z in 0..<images {
+            let image = pixelBytes + z * imageBytes
+            for y in stride(from: 0, to: rows, by: bandRows) {
+                let height = min(bandRows, rows - y)
+                write(y: y, z: z, height: height, depth: 1, pitch: height * bytesPerRow,
+                      bytes: image + y * bytesPerRow, length: (height - 1) * bytesPerRow + rowBytes)
+            }
+        }
     }
 
     func replace(region: MTLRegion, mipmapLevel level: Int, withBytes pixelBytes: UnsafeRawPointer, bytesPerRow: Int) {
@@ -940,6 +969,15 @@ final class IsomerRenderPipelineState: MTLRenderPipelineState, @unchecked Sendab
             }
             for bufferIndex in byBuffer.keys.sorted() {
                 let layout = vertexDescriptor.layouts.items[bufferIndex] ?? MTLVertexBufferLayoutDescriptor()
+                // Metal requires one step per vertex. WebGPU also has no
+                // instance divisor, so silently dropping it changes the draw.
+                if layout.stepFunction == .perVertex, layout.stepRate != 1 {
+                    throw RenderPipelineError("Vertex buffer \(bufferIndex) with perVertex requires stepRate 1, got \(layout.stepRate)")
+                }
+                if layout.stepFunction == .perInstance, device.backend.shaderLanguage == .wgsl,
+                   layout.stepRate != 1 {
+                    throw RenderPipelineError("WebGPU requires stepRate 1 for instance buffer \(bufferIndex), got \(layout.stepRate)")
+                }
                 json.beginObject()
                 json.value("index", bufferIndex)
                 json.value("stride", layout.stride)

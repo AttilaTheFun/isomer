@@ -68,7 +68,7 @@ struct _MetalHostView: PlatformViewRepresentable {
     }
     var value: String { token }
 
-    /// The page says "gone" when the view's canvas is unmounted.
+    /// Older pages signal unmount through the view's edit handler.
     func onValueChanged(_ value: String) {
         if value == "gone" {
             MainActor.assumeIsolated { MetalViews.forget(token) }
@@ -89,7 +89,13 @@ enum MetalViews {
     private static var entries: [String: Entry] = [:]
     private static var layers: [String: IsomerMetalLayer] = [:]
     private static var offscreen: [String: any MTLTexture] = [:]
-    private static var queues: [ObjectIdentifier: any MTLCommandQueue] = [:]
+
+    private struct DeviceQueue {
+        let queue: any MTLCommandQueue
+        var observation: WebMetalDeviceObservation?
+    }
+
+    private static var queues: [ObjectIdentifier: DeviceQueue] = [:]
     private static var counter = 0
 
     nonisolated static func makeToken() -> String {
@@ -119,10 +125,18 @@ enum MetalViews {
     }
 
     private static func queue(for device: any MTLDevice) -> (any MTLCommandQueue)? {
-        if let queue = queues[ObjectIdentifier(device)] { return queue }
-        let queue = device.makeCommandQueue()
-        queues[ObjectIdentifier(device)] = queue
-        return queue
+        let id = ObjectIdentifier(device)
+        if let cached = queues[id] { return cached.queue }
+        guard let queue = device.makeCommandQueue() else { return nil }
+        queues[id] = DeviceQueue(queue: queue)
+        let observation = WebMetalDeviceObservation(device: device) { _ in
+            queues[id] = nil
+            layers = layers.filter { $0.value.device.map { ObjectIdentifier($0) } != id }
+            offscreen = offscreen.filter { ObjectIdentifier($0.value.device) != id }
+        }
+        // A device already lost calls its observer immediately.
+        queues[id]?.observation = observation
+        return queues[id]?.queue
     }
 
     private static func passDescriptor(_ texture: any MTLTexture, _ entry: Entry) -> MTLRenderPassDescriptor {
@@ -200,4 +214,10 @@ package func isoMetalViewFrame(token: String, surface: Int32) {
     MainActor.assumeIsolated {
         MetalViews.drawToSurface(token, surface: surface)
     }
+}
+
+/// The canvas went away. Its edit handler may already belong to another view.
+@ExportedFunction
+package func isoMetalViewUnmount(token: String) {
+    MainActor.assumeIsolated { MetalViews.forget(token) }
 }
