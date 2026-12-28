@@ -54,6 +54,7 @@ func page(_ page: SitePage, from index: String) throws -> String {
         let root = String(repeating: "../", count: page.path.split(separator: "/").count)
         // Before anything the page names by address, its scripts included.
         try required("<head>", "<head>\n  <base href=\"\(root)\">", "<head>")
+        if let error = BesidePage(html, at: page.path + "index.html") { throw PageError(description: error.description) }
     }
     return html
 }

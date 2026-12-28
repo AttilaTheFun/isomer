@@ -13,6 +13,9 @@ struct SiteAddress {
     let page: SiteSection
     let root: URL
     let section, selection: String
+    /// The page of the menu alone (documentation/browse/), for a window too
+    /// narrow to have it beside the article.
+    let menu: Bool
     let version = ProcessInfo.processInfo.environment["ISOMER_BUNDLE_SHORT_VERSION"] ?? ""
 
     init(_ location: URL) {
@@ -22,14 +25,17 @@ struct SiteAddress {
         if let current = SiteSection(rawValue: directory.lastPathComponent) {
             page = current
             section = ""
+            menu = false
             root = parent
         } else if let current = SiteSection(rawValue: parent.lastPathComponent), current == .documentation || current == .examples {
             page = current
-            section = directory.lastPathComponent
+            menu = directory.lastPathComponent == "browse"
+            section = menu ? "" : directory.lastPathComponent
             root = URL(string: "../", relativeTo: parent)!.absoluteURL
         } else {
             page = .home
             section = ""
+            menu = false
             root = directory
         }
     }

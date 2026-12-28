@@ -274,9 +274,17 @@ waits for either is written as it looks while waiting; a `MetalView` is a
 blank canvas, until its first frame (put a picture of that frame behind it, as
 Isomer's own home page does). It runs by the building machine's clock: a first
 screen that shows a date or "5 minutes ago" keeps the build's until the app
-has drawn its own, and is built differently each time. It has the bundle's
+has drawn its own, and is built differently each time. Its links work, and its
+buttons don't until the app has taken over: what a visitor needs at once, a menu
+say, is better a `Link` to a page of its own. It has the bundle's
 name and version that `boot()` is given, where the page writes them as plain
 strings. An address with a fragment opens the app without it.
+A page whose `<base>` is another folder starts the app by an `import` at the
+top of its script (`import { boot } from "./runtime/boot.js";`): Safari looks
+for a relative `import("./runtime/boot.js")` beside the page instead (WebKit
+bug 201692), the app never starts there, and the build refuses the page. Where
+the import has to wait, give it the whole address:
+`import(new URL("./runtime/boot.js", document.baseURI).href)`.
 
 Platform-specific behaviors keep a SwiftUI shape — modifiers that no-op
 everywhere else, riding a generic `platformCommand(key, value)` host

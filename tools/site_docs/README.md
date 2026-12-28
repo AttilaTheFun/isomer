@@ -36,6 +36,8 @@ library sources. The prerender step takes `:catalog`, a JSON array with
 the site's root and include a trailing slash, except for the root itself
 (`""`). Guides and modules share the documentation directory. Module and
 example URLs look like `documentation/SwiftUI/#Text` and `examples/counter/`.
+The catalog adds `documentation/browse/` and `examples/browse/`, the menus' own
+pages, which a phone opens before the app runs.
 Each page needs its own title, description and base URL pointing back to
 the site root for the runtime and WebAssembly files.
 

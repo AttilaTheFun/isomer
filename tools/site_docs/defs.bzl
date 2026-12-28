@@ -190,5 +190,13 @@ def site_pages(name, pages, modules, guides, examples, **kwargs):
             seen[path.lower()] = path
             section.append(dict(id = key, path = path, title = title, description = description))
         catalog.append(section)
+
+    # The menus' own pages (SiteBrowser), which a phone opens before the app runs.
+    for key in ["documentation", "examples"]:
+        path = key + "/browse/"
+        if path in seen:
+            fail("Site path %s is the menu's" % repr(seen[path]))
+        title, description = pages[key]
+        catalog[0].append(dict(id = key + "/browse", path = path, title = "Browse " + title, description = description))
     _pages(name = name, catalog = json.encode(catalog), **kwargs)
     native.filegroup(name = name + "_swift", srcs = [":" + name], output_group = "swift", **kwargs)

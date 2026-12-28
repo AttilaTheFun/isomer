@@ -16,7 +16,10 @@ struct SiteBrowser<Guide: View, Example: View>: View {
     @State var limit = 60
     @State var query = ""
     @State var choice: String?
-    @State var expanded = false
+    /// The menu, opened or closed since the page opened.
+    @State var expanded: Bool?
+
+    private var showsMenu: Bool { expanded ?? site.menu }
 
     private var docs: Bool { site.page == .documentation }
     private var compact: Bool { width < 750 }
@@ -242,15 +245,20 @@ struct SiteBrowser<Guide: View, Example: View>: View {
         Group {
             if compact {
                 VStack(spacing: 0) {
-                    Button { expanded.toggle() } label: {
+                    // A page of its own until the app runs, which then opens it here.
+                    Link(destination: site.url(site.page.rawValue + (showsMenu ? "/" : "/browse/"))) {
                         HStack {
                             Text(docs ? "Guides & symbols" : "Examples")
                             Spacer()
-                            Text(expanded ? "Close −" : "Browse +")
+                            Text(showsMenu ? "Close −" : "Browse +")
                         }.foregroundColor(accent).font(.system(size: 15, weight: .semibold))
                             .frame(height: 46).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    if expanded { sidebar } else { article(width) }
+                        .environment(\.openURL, OpenURLAction { _ in
+                            expanded = !showsMenu
+                            return .handled
+                        })
+                    if showsMenu { sidebar } else { article(width) }
                 }
             } else {
                 HStack(alignment: .top, spacing: 0) {
