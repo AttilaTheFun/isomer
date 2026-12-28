@@ -2,7 +2,7 @@
 // The SwiftPM manifest rules_swift_package_manager consumes for every
 // example. SwiftProtobuf provides protoc-gen-swift + the runtime and the
 // grpc-swift-2 family the transport for the proto greeter. (AgentUI and
-// OpenRouterKit were the Playground's, which moved to AttilaTheFun/playground
+// OpenRouterKit were the Playground's, which moved to AttilaTheFun/shaker
 // in 0.47.)
 import PackageDescription
 

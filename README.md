@@ -118,7 +118,7 @@ package's values in `.bazelrc` (`build --minimum_os_version=14.0` next to
 
 **The Playground** (write SwiftUI on the device, build it there, run it on
 Isomer: an iOS app, a web site and an Android app) is
-[AttilaTheFun/playground](https://github.com/AttilaTheFun/playground) since
+[AttilaTheFun/shaker](https://github.com/AttilaTheFun/shaker) since
 0.47, an application on Isomer that depends on it by version. It was here,
 in `examples/playground/`, until then.
 
