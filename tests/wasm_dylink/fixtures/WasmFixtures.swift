@@ -175,8 +175,8 @@ public enum WasmFixtures {
 
     /// Side module A: 64 bytes of memory aligned to 16, two table slots
     /// aligned to 4 (both `side_f`), `side_f(x) = main_helper(x) + 1`, and
-    /// `side_data` (its memory base, where "SIDE" is at +32). Its data
-    /// relocations write, at its memory base: +8 its own address +16, +12
+    /// `side_data` ("SIDE", at +32: exported as wasm-ld does, how far into its
+    /// memory it is). Its data relocations write, at its memory base: +8 its own address +16, +12
     /// `GOT.mem.main_data`, +20 `GOT.func.main_helper`; its constructor 42 at +0.
     public static func sideA(dylink: [UInt8]? = nil) -> [UInt8] {
         var m = WasmModuleBuilder()
@@ -199,7 +199,7 @@ public enum WasmFixtures {
             0x0b,
         ])
         m.function(type: void, code: [0x23, 0x00, 0x41, 0x2a, 0x36, 0x02, 0x00, 0x0b])  // 3: __wasm_call_ctors
-        m.global(mutable: false, WasmModuleBuilder.globalGet(0))  // 5: side_data = __memory_base
+        m.global(mutable: false, WasmModuleBuilder.const32(32))  // 5: side_data
         m.export("side_f", kind: 0, index: 1)
         m.export("__wasm_apply_data_relocs", kind: 0, index: 2)
         m.export("__wasm_call_ctors", kind: 0, index: 3)
@@ -211,8 +211,8 @@ public enum WasmFixtures {
 
     /// Side module B, loaded after A: 16 bytes aligned to 4, no table slots;
     /// its constructor writes at its memory base: +0 `side_f(1)` (102: A's
-    /// function calling the main module's), +4 `GOT.mem.side_data` (A's
-    /// memory base), +8 `GOT.func.side_f` (a new slot for A's function).
+    /// function calling the main module's), +4 `GOT.mem.side_data` (where A's
+    /// "SIDE" is), +8 `GOT.func.side_f` (a new slot for A's function).
     public static func sideB() -> [UInt8] {
         var m = WasmModuleBuilder()
         m.customs = [("dylink.0", WasmModuleBuilder.dylink(memorySize: 16, memoryAlignment: 2, tableSize: 0, tableAlignment: 0))]

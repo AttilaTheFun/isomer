@@ -61,7 +61,7 @@ refuses("overlong LEB", () => parseDylink(new Uint8Array([1, 6, 0x80, 0x80, 0x80
   // A second binds the first's symbols.
   const b = linker.load(fixture("side_b.wasm"));
   check("second: side_f(1) through the first", word(b.memoryBase), 102);
-  check("second: GOT.mem of the first's data", word(b.memoryBase + 4), a.memoryBase);
+  check("second: GOT.mem of the first's data", bytes(word(b.memoryBase + 4), 4), [..."SIDE"].map((c) => c.charCodeAt(0)));
   check("second: GOT.func slot", word(b.memoryBase + 8), 7);
   check("second: that slot", slot(7, 2), 103);
   check("loaded", linker.loaded.length, 2);

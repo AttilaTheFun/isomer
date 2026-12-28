@@ -22,9 +22,10 @@
 //   • Every other `env` import is a symbol: a function or global the main
 //     module or a side module loaded before exports, the main module's
 //     first. `GOT.mem.<name>` is a global holding a data symbol's address
-//     (a module exports its data symbols as globals whose values are their
-//     addresses); `GOT.func.<name>` one holding a function's table index
-//     (the function gets one slot for all its GOT entries).
+//     (a module exports its data symbols as globals: the main module's hold
+//     their addresses, a side module's how far into its memory they are);
+//     `GOT.func.<name>` one holding a function's table index (the function
+//     gets one slot for all its GOT entries).
 //   • Instantiating runs the side module's start function, which relocates
 //     its globals; the loader then calls `__wasm_apply_data_relocs` (the
 //     addresses in its data: pointers, function pointers in witness tables)
@@ -362,11 +363,16 @@ public final class WasmSideModuleLinker<Engine: WasmLinkEngine> {
         return nil
     }
 
-    /// A data symbol's address: the value of the global its module exports
-    /// for it (a side module's has its memory base added already, by its
-    /// global relocations).
+    /// A data symbol's address. The global the main module exports for it
+    /// holds that; a side module's holds how far into its own memory it is.
     func dataAddress(_ name: String) -> UInt32? {
-        global(named: name).flatMap(engine.address(of:))
+        if let global = engine.mainGlobal(named: name) { return engine.address(of: global) }
+        for module in loaded {
+            if let global = engine.global(named: name, in: module.instance) {
+                return engine.address(of: global).map { module.memoryBase &+ $0 }
+            }
+        }
+        return nil
     }
 
     /// A function's index in the table: one slot added for it, the first

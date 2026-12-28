@@ -188,7 +188,7 @@ final class WasmSideModuleLinkerTests: XCTestCase {
         engine.mainFunctions = ["shared": "main.shared", "only_main": "main.only_main"]
         engine.mainGlobals = ["data": 1024]
         engine.instanceFunctions = ["a": ["shared": "a.shared", "only_a": "a.only_a"]]
-        engine.instanceGlobals = ["a": ["a_data": 5000]]
+        engine.instanceGlobals = ["a": ["a_data": 8, "data": 12]]
         let linker = WasmSideModuleLinker(engine: engine)
         let none = WasmDylinkInfo(memorySize: 16, memoryAlignment: 0, tableSize: 0, tableAlignment: 0)
         let i32 = WasmImportDescriptor.Kind.global(valueType: 0x7f, mutable: false)
@@ -206,11 +206,12 @@ final class WasmSideModuleLinkerTests: XCTestCase {
             "env.memory=memory", "env.__indirect_function_table=table", "env.__stack_pointer=sp",
             "env.__memory_base=const \(a.memoryBase)", "env.__table_base=const 1",
         ])
-        // The main module's `shared` before side module a's; GOT.func gives
+        // The main module's `shared` and `data` before side module a's; a's
+        // own data from its memory base on; GOT.func gives
         // `only_main` one slot however many entries name it.
         XCTAssertEqual(engine.instantiated[1].bindings, [
             "env.shared=main.shared", "env.only_a=a.only_a",
-            "GOT.mem.data=got 1024", "GOT.mem.a_data=got 5000",
+            "GOT.mem.data=got 1024", "GOT.mem.a_data=got \(a.memoryBase + 8)",
             "GOT.func.only_main=got 1", "GOT.func.only_a=got 2", "GOT.func.only_main=got 1",
         ])
         XCTAssertEqual(engine.tableFunctions, [1: "main.only_main", 2: "a.only_a"])
@@ -294,7 +295,7 @@ final class WasmKitDynamicLinkerTests: XCTestCase {
         XCTAssertEqual(b.memoryBase % 4, 0)
         XCTAssertGreaterThanOrEqual(b.memoryBase, a.memoryBase + 64)
         XCTAssertEqual(word(b.memoryBase), 102)
-        XCTAssertEqual(word(b.memoryBase + 4), a.memoryBase)
+        XCTAssertEqual(bytes(word(b.memoryBase + 4), 4), Array("SIDE".utf8))
         XCTAssertEqual(word(b.memoryBase + 8), 7)
         XCTAssertEqual(try callSlot(7, 2), 103)
         XCTAssertNotNil(linker.function(named: "side_f"))

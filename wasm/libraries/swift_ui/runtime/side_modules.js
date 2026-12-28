@@ -118,6 +118,19 @@ export class SideModuleLinker {
     return null;
   }
 
+  /**
+   * A data symbol's address. The main module's global holds it; a side
+   * module's holds how far into its own memory the symbol is.
+   */
+  dataAddress(name) {
+    if (this.main[name] instanceof WebAssembly.Global) return this.main[name].value >>> 0;
+    for (const { instance, memoryBase } of this.loaded) {
+      const global = instance.exports[name];
+      if (global instanceof WebAssembly.Global) return (memoryBase + global.value) >>> 0;
+    }
+    return null;
+  }
+
   functionSlot(name) {
     if (this.functionSlots.has(name)) return this.functionSlots.get(name);
     const f = this.function(name);
@@ -171,8 +184,8 @@ export class SideModuleLinker {
       else if (key === "env.__table_base") { expect(item.kind === "global", item); env.__table_base = constant(tableBase); }
       else if (item.module === "GOT.mem") {
         expect(item.kind === "global", item);
-        const global = this.global(item.name);
-        if (global) gotMem[item.name] = got(global.value >>> 0); else unresolved.push(`GOT.mem.${item.name}`);
+        const address = this.dataAddress(item.name);
+        if (address !== null) gotMem[item.name] = got(address); else unresolved.push(`GOT.mem.${item.name}`);
       } else if (item.module === "GOT.func") {
         expect(item.kind === "global", item);
         const slot = this.functionSlot(item.name);
