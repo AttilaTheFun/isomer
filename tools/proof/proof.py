@@ -496,15 +496,17 @@ def diff_images(reference, capture, out):
     return changed
 
 
-def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook"):
+def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook", opening=True):
     """The Storybook's opening screen and every story's page into `out`:
     in place through `switcher` where the platform has one, a launch each
-    otherwise (and for a story that didn't open in place)."""
-    shots = [("Stories", "stories.png")]
+    otherwise (and for a story that didn't open in place). `opening`: False
+    where another phone pictures the opening screen (ios's parts)."""
+    shots = [("Stories", "stories.png")] if opening else []
     try:
         if switcher:
-            switcher.start(os.path.join(out, "stories.png"))
-        else:
+            with tempfile.TemporaryDirectory(prefix="proof-opening-") as elsewhere:
+                switcher.start(os.path.join(out if opening else elsewhere, "stories.png"))
+        elif opening:
             launcher(app, {}, waits["open"], os.path.join(out, "stories.png"))
     except Exception as error:
         log(f"{app} stories: {error}")
@@ -684,11 +686,11 @@ class LocalSimulator:
         return relative, request, shown
 
 
-def here_simulator():
+def here_simulator(number=1):
     """--here: an iPhone simulator of the run's own on this Mac (GitHub's
     `xcode-27` runner), as Shireworks' ios leases are: an iPhone 17 of the
     newest iOS this Xcode has (PROOF_IOS_DEVICE, PROOF_IOS_RUNTIME to
-    choose), booted. Its exports, as a lease's."""
+    choose), booted. `number`: which of the run's. Its exports, as a lease's."""
     device = os.environ.get("PROOF_IOS_DEVICE", "iPhone 17")
     runtimes = json.loads(sh(["xcrun", "simctl", "list", "runtimes", "-j"]).stdout)["runtimes"]
     ios = [r for r in runtimes if r.get("platform") == "iOS" and r.get("isAvailable")
@@ -699,19 +701,69 @@ def here_simulator():
     if not ios:
         raise RuntimeError(f"no iOS runtime here for {device} ({wanted or 'any'})")
     runtime = max(ios, key=lambda r: [int(n) for n in r["version"].split(".")])
-    udid = sh(["xcrun", "simctl", "create", f"proof-{os.getpid()}", device, runtime["identifier"]]).stdout.strip()
+    udid = sh(["xcrun", "simctl", "create", f"proof-{os.getpid()}-{number}", device, runtime["identifier"]]).stdout.strip()
     sh(["xcrun", "simctl", "boot", udid])
     sh(["xcrun", "simctl", "bootstatus", udid, "-b"])
     log(f"made {device}, iOS {runtime['version']}: {udid}")
     return {"NIMBUS_ID": udid, "NIMBUS_UDID": udid, "here": True}
 
 
+def phone_parts(apps, story_list, phones):
+    """What each of `phones` pictures: every app's stories in order, cut into
+    as many runs of the same length, each [(app, its stories, whether this
+    phone pictures the app's opening screen)]. The same cut every time, so a
+    story follows the same story in every run of the proof."""
+    screens = [(app, story) for app in apps for story in [None] + story_list]
+    parts = []
+    for phone in range(phones):
+        mine = screens[len(screens) * phone // phones:len(screens) * (phone + 1) // phones]
+        parts.append([(app, [story for of, story in mine if of == app and story], (app, None) in mine)
+                      for app in apps if any(of == app for of, _ in mine)])
+    return parts
+
+
 def ios(review, story_list, builds):
+    """The Storybook, then the one compiled against Isomer's frameworks, each
+    story beside the one shot with Apple's SwiftUI. With --here, on
+    PROOF_IOS_PHONES simulators at once (default 1)."""
+    if "storybook" not in CHOSEN:
+        return
+    cells = {"storybook": review.dir("ios-storybook"), "storybook-isomer": review.dir("ios-storybook-isomer")}
+    parts = phone_parts(list(cells), story_list, int(os.environ.get("PROOF_IOS_PHONES") or 1) if HERE else 1)
+    done, errors = [None] * len(parts), []
+
+    def picture(number):
+        try:
+            done[number] = ios_phone(cells, parts[number], builds, number + 1)
+        except BaseException as error:
+            errors.append(error)
+            log(f"FAILED: {error}")
+
+    phones = [threading.Thread(target=picture, args=(number,), name=f"ios {number + 1}") for number in range(len(parts))]
+    for phone in phones: phone.start()
+    for phone in phones: phone.join()
+    if errors:
+        raise errors[0]
+    shots = {app: [shot for phone in done for shot in phone.get(app, [])] for app in cells}
+    review.cell("ios-storybook", "storybook", "iPhone (simulator)", "portrait", shots["storybook"])
+    compared = []
+    for title, capture in shots["storybook-isomer"]:
+        reference = capture.replace(".png", ".reference.png")
+        if os.path.exists(os.path.join(cells["storybook"], capture)):
+            shutil.copyfile(os.path.join(cells["storybook"], capture), os.path.join(cells["storybook-isomer"], reference))
+        compared.append((title, capture, reference))
+    review.compared_cell("ios-storybook-isomer", "storybook", "iPhone (simulator), Isomer's SwiftUI against Apple's",
+                         "portrait", compared)
+
+
+def ios_phone(cells, part, builds, number):
+    """One phone's part of the pictures (phone_parts), into the apps' folders
+    (`cells`): each app's shots."""
     local = HERE or os.environ.get("PROOF_IOS", "lease") == "local"
     if not local and (api := shireworks_api()) < 20:
         raise RuntimeError(f"the iPhone's proof needs Shireworks' API 20 (an ios lease's launch environment and its "
                            f"folder's files); this server's is {api}. PROOF_IOS=local for a server whose simulators are its Mac's")
-    env = here_simulator() if HERE else lease("ios")
+    env = here_simulator(number) if HERE else lease("ios")
     try:
         simulator = LocalSimulator(env["NIMBUS_UDID"]) if local else LeasedSimulator(env["NIMBUS_ID"])
         for app, ipa in builds.items():
@@ -762,23 +814,11 @@ def ios(review, story_list, builds):
                             request=request, shown=shown, shoot=simulator.screenshot)
 
         waits = {"open": 5, "story": 4}
-        shoot_apps(review, "ios", "iPhone (simulator)", "portrait", launcher, story_list, waits, switcher("storybook"))
-        # The Storybook compiled against Isomer's frameworks, each story
-        # beside the one just shot with Apple's SwiftUI.
-        if "storybook" in CHOSEN:
-            native = review.dir("ios-storybook")
-            out = review.dir("ios-storybook-isomer")
-            shots = []
-            for title, capture in storybook_shots(out, story_list, launcher, waits, switcher("storybook-isomer"),
-                                                  app="storybook-isomer"):
-                reference = capture.replace(".png", ".reference.png")
-                if os.path.exists(os.path.join(native, capture)):
-                    shutil.copyfile(os.path.join(native, capture), os.path.join(out, reference))
-                shots.append((title, capture, reference))
-            review.compared_cell("ios-storybook-isomer", "storybook", "iPhone (simulator), Isomer's SwiftUI against Apple's",
-                                 "portrait", shots)
+        shots = {app: storybook_shots(cells[app], story_list, launcher, waits, switcher(app), app=app, opening=opening)
+                 for app, story_list, opening in part}
         for app in everyone:
             simulator.terminate(app["bundle"])
+        return shots
     finally:
         if env.get("here"):
             sh(["xcrun", "simctl", "shutdown", env["NIMBUS_UDID"]], check=False)
