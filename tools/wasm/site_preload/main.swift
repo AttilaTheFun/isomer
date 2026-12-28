@@ -75,6 +75,10 @@ do {
     fail("can't read \(site): \(error)")
 }
 for page in pages {
+    if let text = contents(page), text.range(of: #"<base\b"#, options: [.regularExpression, .caseInsensitive]) != nil,
+       let address = importBesidePage(text) {
+        fail("\(page): " + besidePageError(address))
+    }
     guard let text = contents(page), let wasm = findAll(wasmAddress, text).first,
           isFile(joined(site, normalized(bare(wasm)))),
           let end = text.range(of: "</head>", options: .caseInsensitive) else { continue }

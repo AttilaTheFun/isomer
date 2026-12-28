@@ -48,6 +48,26 @@ package func references(_ path: String, _ contents: String) -> [(String, Bool)] 
     return found
 }
 
+private let relativeImport = pattern(#"\bimport\s*\(\s*["'`](\.{1,2}/[^"'`]+)"#)
+private let inlineScript = pattern(
+    #"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>"#, [.caseInsensitive, .dotMatchesLineSeparators])
+
+/// What a page's own script loads by a relative `import(…)`. On a page with a
+/// `<base>`, Safari takes it from beside the page instead (WebKit bug 201692),
+/// and the script stops there. An `import` at the top of the script is right
+/// everywhere.
+package func importBesidePage(_ html: String) -> String? {
+    let script = findAll(inlineScript, html).joined(separator: "\n")
+    let code = comments.stringByReplacingMatches(
+        in: script, range: NSRange(script.startIndex..., in: script), withTemplate: "")
+    return findAll(relativeImport, code).first
+}
+
+package func besidePageError(_ address: String) -> String {
+    #"the page has a <base>, which Safari doesn't use for import("\#(address)"): "#
+        + #"import it at the top of the script (import { … } from "\#(address)")"#
+}
+
 /// Python's os.path.normpath of a relative or absolute POSIX path.
 package func normalized(_ path: String) -> String {
     let absolute = path.hasPrefix("/")

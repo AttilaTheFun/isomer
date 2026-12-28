@@ -15,7 +15,7 @@
 // What it shows inside its div is drawn by Isomer's renderer, which needs
 // no React (dom_core.js).
 //
-//   const { Isomer } = await import("./runtime/react_embed.js");
+//   import { Isomer } from "./runtime/react_embed.js";
 //   <Isomer wasmURL="./app.wasm" renderer="react" style={{ height: 480 }} />
 //   // or, with hot reload / dynamic delivery:
 //   <Isomer provider={appBundleProvider("./app.wasm", { hotReloadURL })} />

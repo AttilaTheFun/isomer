@@ -153,7 +153,7 @@ export function bootScript(text, page, site) {
 export function pageApp(text, page) {
   const { address, base } = pageBase(text, page);
   // Safari asks for the module beside the page itself, whatever its <base>
-  // says, and the app never starts there.
+  // says (WebKit bug 201692), and the app never starts there.
   const inline = [...text.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)<\/script>/gis)].map(([, script]) => script).join("\n")
     .replace(/\/\*.*?\*\/|(?<![:'"\\])\/\/[^\n]*/gs, "");
   const loaded = /<base\b/i.test(text) && inline.match(/\bimport\s*\(\s*["'`](\.{1,2}\/[^"'`]+)/)?.[1];

@@ -35,6 +35,24 @@ private let index = """
     #expect(html.contains("<title>Isomer</title>"))
 }
 
+@Test(arguments: [
+    #"const { boot } = await import("./runtime/boot.js");"#,
+    "import('../app/runtime/boot.js').then(start)",
+]) func aPageSafariCannotStartIsRefused(_ script: String) throws {
+    let index = index.replacingOccurrences(of: "<body></body>", with: "<body><script type=\"module\">\(script)</script></body>")
+    #expect(throws: PageError.self) { try page(SitePage(path: "a/", title: "A", description: "d"), from: index) }
+    // Without a <base>, Safari finds it.
+    _ = try page(SitePage(path: "", title: "A", description: "d"), from: index)
+}
+
+@Test(arguments: [
+    #"import { boot } from "./runtime/boot.js"; // not import("./runtime/boot.js")"#,
+    #"import(new URL("./runtime/boot.js", document.baseURI).href)"#,
+]) func anotherImportIsNot(_ script: String) throws {
+    let index = index.replacingOccurrences(of: "<body></body>", with: "<body><script type=\"module\">\(script)</script></body>")
+    _ = try page(SitePage(path: "a/", title: "A", description: "d"), from: index)
+}
+
 @Test func anIndexWithNoTitleIsRefused() {
     #expect(throws: PageError.self) {
         try page(SitePage(path: "a/", title: "A", description: "d"), from: "<html><head></head></html>")
