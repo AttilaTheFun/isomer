@@ -139,7 +139,7 @@ enum RemoteSession {
         case .dark(let dark):
             runtime.setSystemColorScheme(dark: dark)
         case .displayScale(let scale):
-            runtime.displayScale = CGFloat(scale)
+            runtime.setDisplayScale(scale)
         case .scenePhase(let phase):
             switch phase {
             case .background: runtime.setScenePhase(.background)

@@ -99,7 +99,12 @@ nonisolated(unsafe) package private(set) var displayScale: Double = 1
 @ExportedFunction
 package func isoSetDisplayScale(scale: Double) {
     displayScale = scale
-    MainActor.assumeIsolated { Runtime.shared.displayScale = CGFloat(scale) }
+    MainActor.assumeIsolated {
+        Runtime.shared.setDisplayScale(scale)
+        for scene in KeyedScenes.all.values where scene.root !== Runtime.shared {
+            Runtime.run(in: scene.root) { scene.root.setDisplayScale(scale) }
+        }
+    }
 }
 
 @ExportedFunction

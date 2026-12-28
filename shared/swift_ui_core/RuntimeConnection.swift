@@ -20,8 +20,14 @@ extension Runtime: RuntimeConnection {
         keyPressEvent(id: id, value: value)
     }
 
+    /// The host reports its screen's scale here, at the start and when it
+    /// changes (a page zoomed, a window moved to another screen). Any view
+    /// may read `\.displayScale`, so all are built again.
     package func setDisplayScale(_ scale: Double) {
+        guard displayScale != CGFloat(scale) else { return }
         displayScale = CGFloat(scale)
+        resetBuildCache()
+        if host != nil { setNeedsRender() }
     }
 
     package func scenePhaseChanged(to phase: HostScenePhase) {

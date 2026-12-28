@@ -14,7 +14,7 @@
 import { createDOMTreeRenderer, guestLink } from "./dom_renderer.js";
 import { applyPatch } from "./flat_tree.js";
 import { registerImageBytes } from "./raster.js";
-import { setPageScheme } from "./render_style.js";
+import { setPageScheme, watchDisplayScale } from "./render_style.js";
 import { clientMessage, readServerMessage } from "./session_messages.js";
 
 export { clientMessage, readServerMessage };
@@ -97,6 +97,7 @@ export function connectIsomer({
   socket.addEventListener("close", () => onClose?.());
 
   window.addEventListener("resize", () => send(clientMessage.resize(window.innerWidth, window.innerHeight)));
+  watchDisplayScale((scale) => send(clientMessage.displayScale(scale)));
   darkQuery.addEventListener("change", (event) => send(clientMessage.dark(event.matches)));
   document.addEventListener("visibilitychange", () => send(clientMessage.scenePhase(document.hidden ? 2 : 0)));
   // Event injection for headless smoke tests, as boot.js's.

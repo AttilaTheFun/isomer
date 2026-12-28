@@ -774,3 +774,6 @@ own changes, and this page gathers them.
   pickers, fields, tabs, navigation titles and the rest. A title in a
   `String` is shown as it is. A literal that means its `*`, `_`, `` ` `` or
   `[…](…)` goes in through a `String`, or `Text(verbatim:)` as the label.
+- **The page's `--iso-…` CSS variables are the renderer's own**, not for apps:
+  a `:root` rule that sets one no longer wins in dark mode. Color an app with
+  `.tint(_:)` and its other modifiers.
