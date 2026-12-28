@@ -99,14 +99,16 @@ if has ios; then
             "$udid" "$bundle" >/dev/null || return 2
         sleep 4
         # The web-view app's reactor compiled by WebKit first: a picture every
-        # 2 s until one has drawn, for at most <wait> seconds.
-        local waited=0
-        until [ "$wait" -eq 0 ] || { ios_shot "$picture" && drawn "$picture"; }; do
+        # 2 s until its page says the app drew (session_host.js; an error page
+        # is a picture too) and one shows it, for at most <wait> seconds.
+        local waited=0 log="${picture%.png}.log" frame="the app's first frame"
+        until [ "$wait" -eq 0 ] || { grep -q "$frame" "$log" && ios_shot "$picture" && drawn "$picture"; }; do
             [ "$waited" -lt "$wait" ] || break
             sleep 2
             waited=$((waited + 2))
         done
-        steady ios_shot "$picture" && drawn "$picture"
+        steady ios_shot "$picture" && drawn "$picture" || return 1
+        [ "$wait" -eq 0 ] || grep -q "$frame" "$log" || return 3
     }
     ios_stories() {
         local kind="$1" bundle="$2" wait="$3" story status
@@ -120,6 +122,7 @@ if has ios; then
             case $status in
             0) echo "hosted_apple_test: $kind $story" ;;
             2) echo "hosted_apple_test: $kind $story: didn't launch" >&2; failures=$((failures + 1)) ;;
+            3) echo "hosted_apple_test: $kind $story: its page never drew the app (an error page?)" >&2; failures=$((failures + 1)) ;;
             *) echo "hosted_apple_test: $kind $story: nothing drawn" >&2; failures=$((failures + 1)) ;;
             esac
         done
@@ -129,7 +132,8 @@ if has ios; then
     # when given: the Storybook as wasm in a web view out of sight, drawn by the
     # tree renderer over the session; each story opened as the Storybook's are,
     # its picture checked for having drawn (not the spinner of a session that
-    # never began).
+    # never began), and its page's log for the app's first frame (not the
+    # error page of one that failed).
     webview_count=0
     if [ -n "$webview_ipa" ]; then
         WEBVIEW_BUNDLE=com.LoganShire.IsomerExamples.WebView
