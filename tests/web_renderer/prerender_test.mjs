@@ -126,6 +126,13 @@ check("its bundle, where the page names it", pageApp(
 let refused = false;
 try { pageApp('<base href="https://example.com/">', "index.html"); } catch { refused = true; }
 check("a <base> on another site is refused", refused, true);
+const starts = (base, script) => {
+  try { return pageApp(`${base}<script type="module">${script}</script>`, "documentation/index.html").wasm; } catch (error) { return error.message.includes("Safari"); }
+};
+const loads = 'const { boot } = await import("./runtime/boot.js"); boot({ wasmURL: "./app.wasm" });';
+check("an import() Safari takes from beside the page is refused, where there is a <base>",
+  [starts('<base href="../">', loads), starts("", loads), starts('<base href="../">', `// was import("./runtime/boot.js")\nimport { boot } from "./runtime/boot.js"; boot({ wasmURL: "./app.wasm" });`)],
+  [true, "documentation/app.wasm", "app.wasm"]);
 
 // The run that notes what an app runs (tools/wasm/split) boots it as its page does.
 const script = (text) => "data:text/javascript," + encodeURIComponent(text);

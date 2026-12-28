@@ -152,6 +152,15 @@ export function bootScript(text, page, site) {
  *  plain strings, and the site's root as a link in the page says it. */
 export function pageApp(text, page) {
   const { address, base } = pageBase(text, page);
+  // Safari asks for the module beside the page itself, whatever its <base>
+  // says, and the app never starts there.
+  const inline = [...text.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)<\/script>/gis)].map(([, script]) => script).join("\n")
+    .replace(/\/\*.*?\*\/|(?<![:'"\\])\/\/[^\n]*/gs, "");
+  const loaded = /<base\b/i.test(text) && inline.match(/\bimport\s*\(\s*["'`](\.{1,2}\/[^"'`]+)/)?.[1];
+  if (loaded) {
+    throw new Error(`the page has a <base>, which Safari doesn't use for import("${loaded}"): ` +
+      `import it at the top of the script (import { … } from "${loaded}")`);
+  }
   const path = (reference) => decodeURIComponent(new URL(reference, base).pathname.slice(1));
   const [, modules, stamp = ""] = text.match(/["']([^"']*)runtime\/boot\.js(\?v=\d+)?["']/) ?? ["", "./"];
   const wasm = text.match(/["']([^"'?]+\.wasm)(\?v=\d+)?["']/)?.[1] ?? `${modules}app.wasm`;
