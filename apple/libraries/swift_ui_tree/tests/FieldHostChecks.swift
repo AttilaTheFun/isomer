@@ -24,7 +24,7 @@ struct FieldHostCheck: Sendable, CustomTestStringConvertible {
     @MainActor
     func run() async throws {
         var node = Wire_Node()
-        node.kind = .textfield
+        node.kind = .textField
         node.v = "secret"
         node.placeholder = "Password"
         node.params = params.sorted { $0.key < $1.key }.map { key, value in
