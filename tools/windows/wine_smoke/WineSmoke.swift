@@ -87,11 +87,13 @@ func stage(_ options: Options, into folder: URL) throws -> (exe: URL, manifest: 
 }
 
 /// How an app that ended by itself did, and the last of what it and Wine
-/// wrote: a CI job's own files go with its machine.
+/// wrote: a CI job's own files go with its machine. Of a crash Wine writes
+/// about 150 lines, what it was in the first of them. The status is the last
+/// byte of Windows' (5 of 0xC0000005, an access fault).
 func ending(of process: Process, log: URL) -> String {
     let how = process.terminationReason == .uncaughtSignal ? "signal" : "exit"
     let data = (try? Data(contentsOf: log)) ?? Data()
-    let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).suffix(80)
+    let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).suffix(200)
     return " (\(how) \(process.terminationStatus)). The end of its log:\n" + lines.joined(separator: "\n")
 }
 
