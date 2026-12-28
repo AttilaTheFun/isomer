@@ -126,12 +126,13 @@ def _static_site_impl(ctx):
     # file in the site. A broken module graph evaluates NOTHING at runtime —
     # the page renders as a silent blank — so turn the miss into a build
     # error naming the file. (Import specifiers are static strings here; a
-    # simple grep is faithful.)
+    # simple grep is faithful, comments' own lines left out.)
     commands.append(r"""
 cd {out} && for js in *.js runtime/*.js; do
   [ -f "$js" ] || continue
   dir=$(dirname "$js")
-  grep -oE "(from|import)[[:space:]]+['\"](\./|\.\./)[^'\"]+['\"]" "$js" 2>/dev/null \
+  grep -vE "^[[:space:]]*//" "$js" \
+    | grep -oE "(from|import)[[:space:]]+['\"](\./|\.\./)[^'\"]+['\"]" \
     | grep -oE "['\"][^'\"]+['\"]" | tr -d "'\"" | while read -r spec; do
       target="$dir/$spec"
       norm=$(cd "$(dirname "$target")" 2>/dev/null && pwd)/$(basename "$target")
