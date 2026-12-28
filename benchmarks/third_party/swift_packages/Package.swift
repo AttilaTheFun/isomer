@@ -31,10 +31,11 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/shireworks_kit.git", exact: "0.3.0"),
         // build_tools: CI's shared tools, built here and run by the release
         // jobs: `sign` (an APK, a Mac app, an
-        // iPhone app, with the release environment's keys), `release` (a
+        // iPhone app, with the release environment's keys), `icons` (the Apple
+        // apps' icon as Xcode draws it), `release` (a
         // draft's files attached) and `proof-diff`
         // (the proof's comparison, proof-diff.json). CI's alone: no app or
         // library of Isomer's depends on it.
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.15.0"),
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.16.0"),
     ]
 )
