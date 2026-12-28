@@ -12,10 +12,12 @@
 //
 // --commit records the commit the pictures are of (commit.txt beside them:
 // main's job's, the reference later runs read). With --goldens the summary
-// says which commit's pictures it compared against (and that it isn't
-// --base, the pull request's base, when main's pictures of that were gone);
-// with none there it says "no goldens: nothing compared", and fails under
-// --require-goldens (the release, which compares with its own commit's).
+// says which commit's pictures it compared against; with none there it says
+// "no goldens: nothing compared", and fails under --require-goldens (the
+// release, which compares with its own commit's). Under --base, a pull
+// request's base commit, it compares with that commit's pictures alone: another
+// commit's may differ by a change that isn't the pull request's. Without them
+// it still pictures every story, then fails as not compared.
 //
 // --apk-target builds the label with Bazel and takes its signed .apk (run by
 // `bazel run` in the examples, as CI does). Relative paths are the caller's
@@ -131,13 +133,16 @@ func run() throws -> Int32 {
     let apk = options.apk.isEmpty ? try builtAPK(options.apkTarget) : options.apk
     // main's pictures, if any: a folder with android-<id>.png files and the
     // commit they are of (commit.txt, when main's job recorded it).
-    let goldens: String? = options.goldens.flatMap { dir in
+    let found: String? = options.goldens.flatMap { dir in
         let pictures = (try? files.contentsOfDirectory(atPath: dir))?.filter { $0.hasPrefix("android-") && $0.hasSuffix(".png") } ?? []
         return pictures.isEmpty ? nil : dir
     }
-    let goldenCommit = goldens.flatMap {
+    let goldenCommit = found.flatMap {
         (try? String(contentsOfFile: $0 + "/commit.txt", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+    // Under --base, the base's pictures or none.
+    let missingBase = options.base.flatMap { found != nil && goldenCommit == $0 ? nil : $0 }
+    let goldens = missingBase == nil ? found : nil
     if goldens == nil && options.requireGoldens {
         throw Failure("no goldens: main's pictures of this commit are missing (\(options.goldens ?? "no --goldens")); main's apksim step failed, or its cache entry expired")
     }
@@ -225,12 +230,13 @@ func run() throws -> Int32 {
     var lines = ["# The Android Storybook on apksim", "",
                  "\(results.count) of \(list.count) stories in \(String(format: "%.1f", total)) s (launch \(String(format: "%.1f", launched)) s)."]
     if goldens != nil {
-        var of = goldenCommit.map { "main's pictures of \($0)" } ?? "main's pictures (commit unrecorded)"
-        if let base = options.base, let goldenCommit, goldenCommit != base {
-            of += ", not of the base \(base): main's pictures of that are gone"
-        }
+        let of = goldenCommit.map { "main's pictures of \($0)" } ?? "main's pictures (commit unrecorded)"
         lines.append("\(compared) compared with \(of); \(changed.count) changed.")
         if comparedNothing { lines.append("- FAIL: nothing compared, so this run proves nothing.") }
+    } else if let missingBase {
+        lines.append("- FAIL: NOT COMPARED. main's pictures of the base commit \(missingBase) aren't there. "
+            + "If main's run of it is still going, rerun this job once it has saved them. "
+            + "If that run has ended, bring main into the branch, for a base that has them.")
     } else {
         lines.append("no goldens: nothing compared.")
     }
@@ -252,7 +258,7 @@ func run() throws -> Int32 {
         handle.write(Data(summary.utf8))
     }
 
-    if !problems.isEmpty || missing > 0 || comparedNothing || !uncompared.isEmpty || badEnding != nil { return 1 }
+    if !problems.isEmpty || missing > 0 || missingBase != nil || comparedNothing || !uncompared.isEmpty || badEnding != nil { return 1 }
     if !changed.isEmpty && !options.allowChanges {
         print("apksim-storybook: pictures changed from main's; a pull request that means to change them is labelled android-pictures-change")
         return 1

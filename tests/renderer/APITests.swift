@@ -2394,6 +2394,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkWebPage(mock)
     checkAccessibilityText(mock)
     checkReduceMotion(mock)
+    checkDisplayScale(mock)
     checkTemplateImages(mock)
     checkPathArcs()
     checkDragPrediction()
@@ -2508,6 +2509,29 @@ func checkReduceMotion(_ mock: MockRenderer) {
     runtime.setScenePhase(.active)
     runtime.renderFrame()
     expect(shows("still"), "a host that tells of changes itself is not overruled")
+}
+
+/// As above, for the screen's scale.
+struct DisplayScaleScreen: View {
+    struct Reader: View {
+        @Environment(\.displayScale) var scale
+        var body: some View { Text("scale \(Int(scale))") }
+    }
+    var body: some View { VStack { Text("Title"); Reader() } }
+}
+
+@MainActor
+func checkDisplayScale(_ mock: MockRenderer) {
+    let runtime = Runtime.shared, before = runtime.displayScale
+    defer { runtime.setDisplayScale(Double(before)) }
+    func shows(_ text: String) -> Bool { countFlatTexts(HostFrame(mock.lastTree!).root, text) == 1 }
+    runtime.installRootView { DisplayScaleScreen() }
+    runtime.setDisplayScale(2)
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    expect(shows("scale 2"), "displayScale is the host's from the first frame")
+    runtime.setDisplayScale(3)
+    runtime.renderFrame()
+    expect(shows("scale 3"), "and a view of its own reads a new one")
 }
 
 struct AccessibilityTextScreen: View {

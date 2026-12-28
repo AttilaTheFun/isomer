@@ -76,6 +76,7 @@ public enum TextSelectionAffinity: Equatable, Hashable, Sendable {
 extension TextField {
     /// A field that says where its caret is, and shows a selection the app
     /// sets (see the top of this file).
+    @_disfavoredOverload
     public init<S: StringProtocol>(
         _ title: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil
     ) {

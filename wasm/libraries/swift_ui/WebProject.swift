@@ -85,6 +85,7 @@ private final class ProjectSurface: WebProject {
     func isoResize(width: Double, height: Double) {
         guard width > 0, height > 0 else { return }
         inProject {
+            root.setDisplayScale(displayScale)
             root.resize(width: width, height: height)
             host.scheduleRender()
         }

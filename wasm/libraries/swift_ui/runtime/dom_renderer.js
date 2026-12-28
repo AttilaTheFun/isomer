@@ -36,6 +36,7 @@ import {
   fontFamilyCSS,
   gradientCSS,
   heaviestFace,
+  inDark,
   isDesktop,
   pageDark,
   rgba,
@@ -320,7 +321,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     style.id = "iso-react-style";
     style.textContent =
       // The accent where no `.tint` is set: Color.accentColor (Color.swift).
-      ":root{--iso-tint:#0088ff}@media (prefers-color-scheme: dark){:root{--iso-tint:#0091ff}}" +
+      ":root{--iso-tint:#0088ff}" + inDark((page) => `${page}{--iso-tint:#0091ff}`) +
       "@keyframes iso-spin{to{transform:rotate(1turn)}}" +
       ".iso-field,.iso-menu-row,[aria-modal]{outline:none}" +
       ".iso-menu-row:is(:hover,:focus){background:rgba(120,120,128,0.18)}" +
@@ -428,18 +429,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       "[data-iso-hscroll]>*{flex-shrink:0!important;min-width:max-content!important}" +
       // The Mac's push button (a Form's button at regular width): a
       // rounded fill, its label in the text colour.
-      // Dark by the system's setting unless the app chose light, or by
-      // the app's choice.
       ".iso-mac-push{background:rgba(0,0,0,0.06);box-shadow:inset 0 0 0 0.5px rgba(0,0,0,0.18)}" +
       ".iso-mac-push,.iso-mac-push *{color:rgba(0,0,0,0.85)!important}" +
-      "@media (prefers-color-scheme: dark){html:not([data-theme=light]) .iso-mac-push{background:rgba(255,255,255,0.13);box-shadow:inset 0 0.5px 0 rgba(255,255,255,0.12)}" +
-      "html:not([data-theme=light]) .iso-mac-push,html:not([data-theme=light]) .iso-mac-push *{color:rgba(255,255,255,0.88)!important}}" +
-      "html[data-theme=dark] .iso-mac-push{background:rgba(255,255,255,0.13);box-shadow:inset 0 0.5px 0 rgba(255,255,255,0.12)}" +
-      "html[data-theme=dark] .iso-mac-push,html[data-theme=dark] .iso-mac-push *{color:rgba(255,255,255,0.88)!important}" +
+      inDark((page) => `${page} .iso-mac-push{background:rgba(255,255,255,0.13);box-shadow:inset 0 0.5px 0 rgba(255,255,255,0.12)}` +
+        `${page} .iso-mac-push,${page} .iso-mac-push *{color:rgba(255,255,255,0.88)!important}`) +
       // Disabled, its label dimmed as the Mac dims it.
       ".iso-mac-push[data-disabled],.iso-mac-push[data-disabled] *{color:rgba(0,0,0,0.25)!important}" +
-      "@media (prefers-color-scheme: dark){html:not([data-theme=light]) .iso-mac-push[data-disabled],html:not([data-theme=light]) .iso-mac-push[data-disabled] *{color:rgba(255,255,255,0.25)!important}}" +
-      "html[data-theme=dark] .iso-mac-push[data-disabled],html[data-theme=dark] .iso-mac-push[data-disabled] *{color:rgba(255,255,255,0.25)!important}" +
+      inDark((page) => `${page} .iso-mac-push[data-disabled],${page} .iso-mac-push[data-disabled] *{color:rgba(255,255,255,0.25)!important}`) +
       ".iso-mac-form-header,.iso-mac-form-header *{font-size:13px!important;line-height:16px!important;font-weight:600!important;color:inherit!important}" +
       ".iso-ios-form-header{padding-top:4px;padding-bottom:4px}" +
       ".iso-ios-form-header *{font-size:17px!important;line-height:22px!important;font-weight:600!important}" +
@@ -451,12 +447,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // A grouped cell's fill, for a list outside a grouped container too
       // (the fallback used to be white, which flashed in dark mode).
       ":root{--iso-cell-bg:#fff;--iso-separator:rgba(60,60,67,0.29);--iso-ig-sep:rgba(60,60,67,0.12);--iso-mac-selection:#0064e1}" +
-      "@media (prefers-color-scheme: dark){:root{--iso-mac-selection:#0058d0}}" +
-      "html[data-theme=dark]{--iso-mac-selection:#0058d0}html[data-theme=light]{--iso-mac-selection:#0064e1}" +
-      "@media (prefers-color-scheme: dark){:root{--iso-cell-bg:#1c1c1e;--iso-separator:rgba(84,84,88,0.65);--iso-ig-sep:rgba(84,84,88,0.6)}}" +
       "@media (min-width: 700px){:root{--iso-ig-sep:rgba(60,60,67,0.18)}}" +
-      "@media (min-width: 700px) and (prefers-color-scheme: dark){:root{--iso-ig-sep:rgba(255,255,255,0.1)}}" +
-      "@media (min-width: 700px) and (prefers-color-scheme: dark){:root{--iso-cell-bg:#2e2e30}}" +
+      inDark((page) => `${page}{--iso-cell-bg:#1c1c1e;--iso-separator:rgba(84,84,88,0.65);--iso-ig-sep:rgba(84,84,88,0.6);--iso-mac-selection:#0058d0}`) +
+      inDark((page) => `${page}{--iso-cell-bg:#2e2e30;--iso-ig-sep:rgba(255,255,255,0.1)}`, "(min-width: 700px)") +
       ".iso-plain-row{position:relative}" +
       ".iso-plain-row::after{content:'';position:absolute;left:16px;right:0;bottom:0;height:1px;background:rgba(120,120,128,0.3)}" +
       ".iso-plain-row:last-child::after{display:none}" +

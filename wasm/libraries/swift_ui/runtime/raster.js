@@ -186,6 +186,8 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
   }
 
   return {
+    /// Pixels per point from here on; what was drawn before stays as it is.
+    setScale(pixels) { scale = pixels; },
     // Canvas can measure a complete word but not reliably report interior
     // offsets. Use collapsed ranges on the same shaped word at the Swift
     // grapheme boundaries. Only words touched by a selection need a probe.
