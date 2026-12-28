@@ -159,13 +159,16 @@ XCTESTRUN
     [ "$status" -eq 0 ] || { tail -30 "$out/$name/test.log"; failures=$((failures + 1)); }
 }
 # One test target, its outputs kept.
+# Always run, never a reused pass: Bazel doesn't see the app these tests drive
+# (installed on the device above, or named by --test_env), so a changed app
+# would not make them run again.
 run() {
     local target="$1" out="$2"
     shift 2
     # Downloads retried: a GitHub release's 504 once failed a whole job.
     # The repository cache the job keeps in GitHub's cache (build.yml), and
     # GitHub's downloads tried at Bazel's mirror after GitHub.
-    (cd "$ROOT/examples" && bazel test --test_output=errors --experimental_repository_downloader_retries=5 \
+    (cd "$ROOT/examples" && bazel test --nocache_test_results --test_output=errors --experimental_repository_downloader_retries=5 \
         --repository_cache="$HOME/.cache/isomer-bazel-repository" --downloader_config="$work/downloader.cfg" \
         "$@" "$package:$target") || failures=$((failures + 1))
     local logs
