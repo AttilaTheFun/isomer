@@ -51,7 +51,7 @@ extension TextField: _PrimitiveView {
         node.identityPath = ctx.path
         node.font = ctx.env.font
         node.fontAuto = !ctx.env.fontSet
-        node.opacity = ctx.env.opacity
+        node.opacity = fieldOpacity(ctx.env, style: ctx.env.textFieldStyle)
         // SwiftUI text fields expand to the width their container offers
         // (the classic composer `HStack { TextField; Button }` gives the
         // field all remaining space).
@@ -79,6 +79,15 @@ extension TextField: _PrimitiveView {
         }
         return node
     }
+}
+
+/// A field's opacity: the app's own. A disabled one looks as its platform
+/// draws it (an iPhone's isn't dimmed at all, a Mac's greys its text), which
+/// the host does. Compose dims the outlined field alone, so a plain one or an
+/// editor is dimmed here.
+private func fieldOpacity(_ env: EnvironmentValues, style: String?) -> Double {
+    if Renderer.current.componentStyle == .jetpackCompose && style == "plain" || env.disabledDimming <= 0 { return env.opacity }
+    return env.opacity / env.disabledDimming
 }
 
 /// `SecureField`: a one-line field whose text is masked (a password): the
@@ -154,7 +163,7 @@ extension TextEditor: _PrimitiveView {
         node.identityPath = ctx.path
         node.font = ctx.env.font
         node.fontAuto = !ctx.env.fontSet
-        node.opacity = ctx.env.opacity
+        node.opacity = fieldOpacity(ctx.env, style: "plain")
         node.expandsWidth = true
         node.expandsHeight = true
         node.textFieldStyle = "plain"
@@ -164,7 +173,7 @@ extension TextEditor: _PrimitiveView {
         node.textAxis = .vertical
         node.textEditor = true
         node.document = container
-        node.color = ctx.env.foregroundColor.opacity(ctx.env.opacity)
+        node.color = ctx.env.foregroundColor.opacity(node.opacity)
         let binding = text
         node.textGet = { binding.wrappedValue }
         node.buttonDisabled = !ctx.env.isEnabled

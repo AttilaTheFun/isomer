@@ -709,7 +709,9 @@ struct NodeView: View, Equatable {
         // `TextField(_:text:selection:)` in the guest: the selection goes back
         // and forth too (SelectionTextField), where SwiftUI has it.
         let field = EchoedText(value: guestText, send: sendEdit) { text in
-            if #available(iOS 18.0, macOS 15.0, *), let selectionID {
+            if nodeParam("secure") == "1" {
+                SecureField(placeholder, text: text)
+            } else if #available(iOS 18.0, macOS 15.0, *), let selectionID {
                 SelectionTextField(
                     placeholder: placeholder, text: text, vertical: vertical, minLines: minLines, maxLines: maxLines,
                     request: selectionRequest, guestText: guestText, report: { send(selectionID, $0) })

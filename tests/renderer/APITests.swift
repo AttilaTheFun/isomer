@@ -106,6 +106,8 @@ func checkDisabledFields(_ mock: MockRenderer) {
     expect(fields.map(\.v) == ["Ada", "secret", "notes", "Paris"], "disabled fields keep their text (got \(fields.map(\.v)))")
     expect(fields.map { param($0, "disabled") } == ["1", "1", "1", nil], "the host is told which are disabled")
     expect(fields.map { $0.edit == nil } == [true, true, true, false], "a disabled field takes no typing")
+    expect(fields.map { param($0, "secure") } == [nil, "1", nil, nil], "the host is told which hides its text")
+    expect(fields.allSatisfy { ($0.opacity ?? 1) == 1 }, "a disabled field's look is its host's to draw (got \(fields.map(\.opacity)))")
 }
 
 // MARK: .keyboardType
