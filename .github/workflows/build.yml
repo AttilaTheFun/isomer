@@ -230,10 +230,20 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_APPLE
       - name: The Windows targets, built into the cache and run under Wine
+        id: windows
         if: ${{ !cancelled() }}
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh all
+      # What the Storybook and Wine wrote, whole, should the Storybook have ended by itself.
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && steps.windows.outcome == 'failure' }}
+        with:
+          name: windows-wine
+          path: .ci/windows-wine
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       # main's Android pictures on apksim, kept by commit for the pull
       # requests after it and the release of it.
       - name: The Android Storybook on apksim, main's pictures
@@ -451,10 +461,20 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh
       - name: The Windows targets built on Linux, and run under Wine
+        id: windows
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh
+      # What the Storybook and Wine wrote, whole, should the Storybook have ended by itself.
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && steps.windows.outcome == 'failure' }}
+        with:
+          name: windows-wine
+          path: .ci/windows-wine
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: The tests that draw (the web in Chrome, Linux under Xvfb)
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         env:
