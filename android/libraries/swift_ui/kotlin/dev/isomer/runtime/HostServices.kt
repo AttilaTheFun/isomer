@@ -415,10 +415,18 @@ object HostServices {
         android.system.Os.getenv("ISO_COMPONENT_STYLE") != "swiftUI"
     }
 
-    private fun lineHeightPx(paint: android.graphics.Paint): Float {
+    private fun lineHeightPx(paint: android.graphics.Paint, design: String?): Float {
         if (!materialMetrics) return paint.textSize * LINE_HEIGHT
         val metrics = paint.fontMetricsInt
-        return (metrics.descent - metrics.ascent).toFloat()
+        val natural = metrics.descent - metrics.ascent
+        // Compose's LineHeightStyleSpan rounds up before distributing
+        // extra leading. Keep taller font metrics intact.
+        if (design == "materialHeadlineMedium") {
+            // With nonlinear font scaling, Compose scales the line in
+            // proportion to the resolved type size, not as a separate 36 sp.
+            return maxOf(natural.toFloat(), kotlin.math.ceil(paint.textSize * 36f / 28f))
+        }
+        return natural.toFloat()
     }
 
     private val measurePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -474,7 +482,7 @@ object HostServices {
         }
         return doubleArrayOf(
             (maxWidth / density).toDouble(),
-            lines.size * lineHeightPx(measurePaint).toDouble() / density,
+            lines.size * lineHeightPx(measurePaint, design).toDouble() / density,
         )
     }
 
@@ -687,18 +695,23 @@ object HostServices {
                 // configurePaint scales textSize by density: the paint
                 // measures and draws in DEVICE PIXELS (no canvas scale).
                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                configurePaint(paint, size, weight, json.optString("family"), json.optString("design"))
+                val design = json.optString("design")
+                configurePaint(paint, size, weight, json.optString("family"), design)
                 paint.color = argbColor(json.getDouble("r"), json.getDouble("g"), json.getDouble("b"), json.getDouble("a"))
                 // +1px epsilon: the wrap width is usually the measured
                 // width itself; density rounding must not re-wrap it.
                 val lines = wrapLines(paint, text, if (wrap > 0) wrap * scale + 1f else null)
                 var maxWidthPx = 1f
                 for (line in lines) maxWidthPx = maxOf(maxWidthPx, paint.measureText(line))
-                val lineHeightPx = lineHeightPx(paint)
+                val lineHeightPx = lineHeightPx(paint, design)
                 val width = maxOf(1, maxWidthPx.toInt() + 1)
                 val height = maxOf(1, (lines.size * lineHeightPx).toInt())
                 val baseline = if (materialMetrics) {
-                    -paint.fontMetricsInt.ascent.toFloat()
+                    val metrics = paint.fontMetricsInt
+                    val extra = lineHeightPx.toInt() - (metrics.descent - metrics.ascent)
+                    // Center the ink within the line. Compose puts an odd
+                    // pixel of extra leading below the baseline.
+                    (-metrics.ascent + extra / 2).toFloat()
                 } else {
                     val metrics = paint.fontMetrics
                     (lineHeightPx - metrics.ascent - metrics.descent) / 2

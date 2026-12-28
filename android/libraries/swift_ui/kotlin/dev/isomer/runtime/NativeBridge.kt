@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -104,6 +105,11 @@ object NativeBridge {
                 }
                 key == "pasteboard" -> appContext?.getSystemService(android.content.ClipboardManager::class.java)
                     ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: ""
+                // Match LocalDensity, including AndroidX's nonlinear sp
+                // conversion. Return layout units, before the display scale.
+                key == "materialHeadlineSize" -> (surface?.context ?: activity?.get() ?: appContext)?.let {
+                    with(Density(it)) { 28.sp.toDp().value.toString() }
+                } ?: ""
                 key == "reduceMotion" -> HostServices.reduceMotion()
                 key.startsWith("package.") -> AppPackages.value(key)
                 else -> ""

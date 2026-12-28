@@ -381,7 +381,7 @@ package final class RenderNode {
     package var keepsItsBuild: Bool { isReusedSubtreeRoot || rebuildSite?.node === self }
     /// Bumped when a node below this one is replaced in place (InPlace.swift):
     /// what an encoder kept of this node's subtree is stale then.
-    var contentEpoch = 0
+    package internal(set) var contentEpoch = 0
     /// A List row not built this frame (off screen): an empty cell with the
     /// row's identity (param "placeholder").
     var isRowPlaceholder = false
