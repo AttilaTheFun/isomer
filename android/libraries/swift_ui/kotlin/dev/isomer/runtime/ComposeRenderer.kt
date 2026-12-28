@@ -565,6 +565,9 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
         // Keep an active gesture structurally stable at identity. For
         // decoration alone, add a target only while transformed, or a
         // transparent overlay at rest would intercept the button behind it.
+        // One that fingers are on stays until they lift: a pointer node that
+        // goes in the middle of a touch's path cancels every gesture below it,
+        // such as the drag that just brought this view back to its place.
         if (transform) {
             m = if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m.pointerInput(Unit) {}
             else m.composed {
@@ -573,7 +576,18 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
                         GestureLayers.moved(layer.offsetX, layer.offsetY, layer.scale, layer.rotation)
                     }
                 }
-                if (moved) Modifier.pointerInput(Unit) {} else Modifier
+                var touched by remember { mutableStateOf(false) }
+                if (moved || touched) Modifier.pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        touched = true
+                        try {
+                            while (awaitPointerEvent().changes.any { it.pressed }) {}
+                        } finally {
+                            touched = false
+                        }
+                    }
+                } else Modifier
             }
         }
     }

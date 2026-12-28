@@ -549,8 +549,12 @@ if has android; then
         bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/apksim-insets" \
             --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
         results+=($?)
+        # A drag lasts until its finger lifts, whatever the app moves under it.
+        bazel run @isomer//tools/android/apksim_gestures -- --out "$root/.ci/apksim-gestures" \
+            --apk-target //isomer/tests/android_gestures:gestures_apk
+        results+=($?)
     else
-        echo "container_build.sh: no apksim here, so the insets check was not run"
+        echo "container_build.sh: no apksim here, so the insets and gestures checks were not run"
     fi
     # An Android app whose libraries use CLLocationManager without declaring
     # location: the build must stop before linking, naming the attribute.
