@@ -52,20 +52,32 @@ private let relativeImport = pattern(#"\bimport\s*\(\s*["'`](\.{1,2}/[^"'`]+)"#)
 private let inlineScript = pattern(
     #"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>"#, [.caseInsensitive, .dotMatchesLineSeparators])
 
-/// What a page's own script loads by a relative `import(…)`. On a page with a
-/// `<base>`, Safari takes it from beside the page instead (WebKit bug 201692),
-/// and the script stops there. An `import` at the top of the script is right
-/// everywhere.
-package func importBesidePage(_ html: String) -> String? {
-    let script = findAll(inlineScript, html).joined(separator: "\n")
-    let code = comments.stringByReplacingMatches(
-        in: script, range: NSRange(script.startIndex..., in: script), withTemplate: "")
-    return findAll(relativeImport, code).first
-}
+private let baseAddress = pattern(#"<base\b[^>]*\bhref\s*=\s*["']([^"']*)["']"#, [.caseInsensitive])
 
-package func besidePageError(_ address: String) -> String {
-    #"the page has a <base>, which Safari doesn't use for import("\#(address)"): "#
-        + #"import it at the top of the script (import { … } from "\#(address)")"#
+/// An `import(…)` of a page's own script that Safari takes from beside the
+/// page, whatever its `<base>` says (WebKit bug 201692): the script stops
+/// there. An `import` at the top of the script is right everywhere.
+package struct BesidePage {
+    package let description: String
+    /// Whether it is another address for certain: a `<base>` that isn't
+    /// relative may be where the site is served from.
+    package let isCertain: Bool
+
+    /// The first one of `html`, a page at `path` in its site; nil where the
+    /// `<base>` changes nothing.
+    package init?(_ html: String, at path: String) {
+        let script = findAll(inlineScript, html).joined(separator: "\n")
+        let code = comments.stringByReplacingMatches(
+            in: script, range: NSRange(script.startIndex..., in: script), withTemplate: "")
+        guard let base = findAll(baseAddress, html).first, let address = findAll(relativeImport, code).first else { return nil }
+        isCertain = !base.hasPrefix("/") && !base.contains(":")
+        if isCertain {
+            let folder = joined(directory(path), bare(base).lastIndex(of: "/").map { String(base[...$0]) } ?? "")
+            guard normalized(joined(folder, address)) != normalized(joined(directory(path), address)) else { return nil }
+        }
+        description = #"\#(path): Safari doesn't use the page's <base> for import("\#(address)"), and never loads it: "#
+            + #"import it at the top of the script (import { … } from "\#(address)")"#
+    }
 }
 
 /// Python's os.path.normpath of a relative or absolute POSIX path.

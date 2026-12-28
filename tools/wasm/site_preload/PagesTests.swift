@@ -1,4 +1,5 @@
 import Foundation
+import SiteModules
 import Testing
 
 private let index = """
@@ -40,7 +41,8 @@ private let index = """
     "import('../app/runtime/boot.js').then(start)",
 ]) func aPageSafariCannotStartIsRefused(_ script: String) throws {
     let index = index.replacingOccurrences(of: "<body></body>", with: "<body><script type=\"module\">\(script)</script></body>")
-    #expect(throws: PageError.self) { try page(SitePage(path: "a/", title: "A", description: "d"), from: index) }
+    let error = #expect(throws: PageError.self) { try page(SitePage(path: "a/", title: "A", description: "d"), from: index) }
+    #expect(error?.description.hasPrefix("a/index.html: Safari") == true)
     // Without a <base>, Safari finds it.
     _ = try page(SitePage(path: "", title: "A", description: "d"), from: index)
 }
@@ -51,6 +53,15 @@ private let index = """
 ]) func anotherImportIsNot(_ script: String) throws {
     let index = index.replacingOccurrences(of: "<body></body>", with: "<body><script type=\"module\">\(script)</script></body>")
     _ = try page(SitePage(path: "a/", title: "A", description: "d"), from: index)
+}
+
+@Test(arguments: [
+    ("./", "index.html", nil), ("index.html", "index.html", nil), ("../a/", "a/index.html", nil), ("", "index.html", nil),
+    ("../", "a/index.html", true), ("app/", "index.html", true), ("/three/", "index.html", false), ("https://a.b/", "index.html", false),
+] as [(String, String, Bool?)]) func onlyABaseThatMovesTheImportCounts(_ base: String, _ path: String, _ isCertain: Bool?) {
+    let html = "<base href=\"\(base)\"><script type=\"module\">await import(\"./x.js\")</script>"
+    #expect(BesidePage(html, at: path)?.isCertain == isCertain)
+    #expect(BesidePage(html.replacingOccurrences(of: "href=\"\(base)\"", with: "target=\"_blank\""), at: path) == nil)
 }
 
 @Test func anIndexWithNoTitleIsRefused() {

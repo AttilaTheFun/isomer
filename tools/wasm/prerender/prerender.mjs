@@ -156,10 +156,13 @@ export function pageApp(text, page) {
   // says (WebKit bug 201692), and the app never starts there.
   const inline = [...text.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)<\/script>/gis)].map(([, script]) => script).join("\n")
     .replace(/\/\*.*?\*\/|(?<![:'"\\])\/\/[^\n]*/gs, "");
-  const loaded = /<base\b/i.test(text) && inline.match(/\bimport\s*\(\s*["'`](\.{1,2}\/[^"'`]+)/)?.[1];
-  if (loaded) {
-    throw new Error(`the page has a <base>, which Safari doesn't use for import("${loaded}"): ` +
-      `import it at the top of the script (import { … } from "${loaded}")`);
+  const loaded = inline.match(/\bimport\s*\(\s*["'`](\.{1,2}\/[^"'`]+)/)?.[1];
+  if (loaded && new URL(loaded, base).href !== new URL(loaded, new URL(address, SITE)).href) {
+    const problem = `${page}: Safari doesn't use the page's <base> for import("${loaded}"), and never loads it: ` +
+      `import it at the top of the script (import { … } from "${loaded}")`;
+    // Where a site is served from may be what a <base> with no "../" says.
+    if (!/<base\b[^>]*\shref="\//i.test(text)) throw new Error(problem);
+    console.error(`prerender: warning: ${problem}, unless the <base> is the page's own folder`);
   }
   const path = (reference) => decodeURIComponent(new URL(reference, base).pathname.slice(1));
   const [, modules, stamp = ""] = text.match(/["']([^"']*)runtime\/boot\.js(\?v=\d+)?["']/) ?? ["", "./"];

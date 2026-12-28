@@ -75,9 +75,9 @@ do {
     fail("can't read \(site): \(error)")
 }
 for page in pages {
-    if let text = contents(page), text.range(of: #"<base\b"#, options: [.regularExpression, .caseInsensitive]) != nil,
-       let address = importBesidePage(text) {
-        fail("\(page): " + besidePageError(address))
+    if let error = contents(page).flatMap({ BesidePage($0, at: page) }) {
+        if error.isCertain { fail(error.description) }
+        FileHandle.standardError.write(Data("site_preload: warning: \(error.description), unless the <base> is the page's own folder\n".utf8))
     }
     guard let text = contents(page), let wasm = findAll(wasmAddress, text).first,
           isFile(joined(site, normalized(bare(wasm)))),
