@@ -30,7 +30,10 @@ struct AppleStorybook: App {
 
     var body: some Scene {
         #if os(macOS)
-        WindowGroup("Storybook") { catalog.shireworks() }
+        WindowGroup("Storybook") {
+            // A storybook:// link goes to the window that is open, not to a new one.
+            catalog.shireworks().handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        }
             .defaultSize(width: 1280, height: 820)
             .commands {
                 ShakeKitCommands()
