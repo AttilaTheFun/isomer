@@ -1,7 +1,7 @@
 """Isomer's applications — a STANDALONE Bazel module: the Storybook
 (//isomer/storybook, its apps //<platform>/storybook_<platform>_application) and
 the example applications and probes. (The Playground was //playground here
-until 0.47; it is AttilaTheFun/playground's.)
+until 0.47; it is AttilaTheFun/shaker's.)
 
 This module consumes isomer exactly the way an external application
 does: `bazel_dep` + an override (here `local_path_override` on the parent

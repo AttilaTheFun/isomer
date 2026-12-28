@@ -1,9 +1,10 @@
 # The Playground's own repository (2026-11-08)
 
 The owner's decision: the Playground leaves isomer for a new public
-repository, AttilaTheFun/playground, an application on Isomer and AgentUI as
-Visor is. isomer then depends on no AgentUI; AgentUI depends on isomer for its
-UI tests (headless in Linux containers, headful where a GUI is needed).
+repository, AttilaTheFun/shaker (AttilaTheFun/playground until 28 December
+2026), an application on Isomer and AgentUI as Visor is. isomer then depends
+on no AgentUI; AgentUI depends on isomer for its UI tests (headless in Linux
+containers, headful where a GUI is needed).
 
     isomer  ◀── agent_ui (tests only) ◀── playground ──▶ isomer
                                     ◀── visor ──────▶ isomer
@@ -13,7 +14,7 @@ Visor.
 
 ## What moves
 
-To AttilaTheFun/playground, at its root:
+To AttilaTheFun/shaker, at its root:
 
 - examples/playground/**: the iPhone, Mac, web and Android apps, the splash
   page, the compilers' build scripts (tools/playground_toolchain,
@@ -98,7 +99,7 @@ isomer by version, from the registry.
 
 1. 0.46 published; isomer pins stay as they are. (Done: 0.46.1.)
 2. The repository made; the history filtered into it; its module building
-   against isomer 0.46.1 in CI. (Made; its first CI, playground#1.)
+   against isomer 0.46.1 in CI. (Made; its first CI, shaker#1.)
 3. isomer's pull request removing the Playground (and agent_ui) and moving
    the version number to the Storybook's, merged when the Playground's CI is
    green.
