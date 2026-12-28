@@ -557,12 +557,14 @@ jobs:
             cd ..
           fi
           for module in . examples benchmarks; do (cd "$module" && bazel shutdown); done
-          # Xcode's own toolchain there, not rules_applecross's: its settings while it runs, this job's back after.
+          # Xcode's own toolchain there, not rules_applecross's: its settings while it runs, all of them here, this job's
+          # back after. No import: juicebox's macOS has none of the runner's paths, and .bazelrc's try-import passes over
+          # the rest of a file from an import it can't read, without a word. Left out: Nimbus' downloader config, whose
+          # placeholders only Linux's builds ask for.
           for module in . examples; do cp "$module/.bazelrc.user" "$RUNNER_TEMP/bazelrc-$(basename "$PWD/$module").user"; done
           trap 'for module in . examples; do cp "$RUNNER_TEMP/bazelrc-$(basename "$PWD/$module").user" "$module/.bazelrc.user"; done' EXIT
-          rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux --dir "$RUNNER_TEMP/nimbus-juicebox")"
-          printf '%s\n' "import $rc" "common --experimental_convenience_symlinks=ignore" \
-            "common --experimental_repository_downloader_retries=5" | tee .bazelrc.user > examples/.bazelrc.user
+          printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 \
+            | tee .bazelrc.user > examples/.bazelrc.user
           juicebox-ci up
           mac() { local seconds="$1"; shift; juicebox-ci run --timeout "$seconds" -- env -u RUNNER_TEMP "$@"; }
           if [ "$TESTS" = true ]; then
