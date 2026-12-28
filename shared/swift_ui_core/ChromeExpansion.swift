@@ -71,17 +71,20 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         let leading = split("leading"), trailing = split("trailingItems")
         // The host may scroll a retained tree without another guest patch.
         // The bar and its content are siblings in the navigation column.
-        let large = spec.params["large"] == "1"
+        // A fixed headline below the bar needs no second title as it scrolls.
+        let fixedHeadline = spec.params["fixedHeadline"] == "1"
+        let large = !fixedHeadline && spec.params["large"] == "1"
         let scroll = large ? parent.children.last.flatMap(firstVerticalScroll) : nil
         let symbols = { (side: String) in
             (spec.params[side + "Symbols"] ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         }
         return DrawnNavBar(
-            title: spec.params["title"] ?? "",
+            title: fixedHeadline ? "" : (spec.params["title"] ?? ""),
             inlineAlpha: large ? (Double(spec.params["inlineAlpha"] ?? "") ?? 1) : 1,
             scrollPath: scroll.map { $0.identityPath ?? "" },
             leadingSymbols: symbols("leading"),
             trailingSymbols: symbols("trailing"),
+            barBackground: fixedHeadline ? .clear : .barBackground,
             sidebar: spec.params["sidebar"] == "1",
             splitDetail: spec.params["splitDetail"] == "1",
             showsBack: spec.params["back"] == "1",
