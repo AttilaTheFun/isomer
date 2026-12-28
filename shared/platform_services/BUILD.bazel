@@ -22,7 +22,7 @@ load("//swift_ffi/rules:swift_wasm_library.bzl", "swift_wasm_library")
 package(default_visibility = ["//visibility:public"])
 
 # Foundation-backed implementations Swift hosts share (compiled apps, the
-# Apple WasmView hosts, the Playground); each adds its own conformances.
+# Apple WasmView hosts, Shaker); each adds its own conformances.
 filegroup(
     name = "native_srcs",
     srcs = [

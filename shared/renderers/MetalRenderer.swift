@@ -7,7 +7,7 @@ private typealias DrawingPass = MetalDrawingPass
 package import IsomerSwiftUI
 #if ISOMER_GPU_RENDERER_MODULE
 // Its own module (IsomerGPURenderer) over a platform's SwiftUI; compiled
-// into a core instead (the cores beside Apple's SwiftUI, the Playground's
+// into a core instead (the cores beside Apple's SwiftUI, Shaker's
 // GPU reactor), it is part of that core already.
 package import IsomerSwiftUICore
 #endif

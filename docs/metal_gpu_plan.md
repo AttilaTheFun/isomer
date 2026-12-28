@@ -80,7 +80,7 @@ The phases below record the migration in implementation order.
    allows one).
 4. **Everything else off SwiftGPU's own devices.** SwiftMap draws through
    Metal on every platform but Windows: its Android library takes an
-   OpenGL ES 3.1 context with the same fallback. The Playground's GPU
+   OpenGL ES 3.1 context with the same fallback. Shaker's GPU
    reactor, whose wasm guest called OpenGL ES 2 through imports and which
    no host has run since 0.38, is removed (its last commit is 14ef9b2), and
    with it `//swift_gpu/android`'s module.

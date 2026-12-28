@@ -1,5 +1,5 @@
-// Built against a wasm_sdk_bundle out of band (program.bzl), as the
-// Playground builds a project, and run as a WASI command: Foundation,
+// Built against a wasm_sdk_bundle out of band (program.bzl), as
+// Shaker builds a project, and run as a WASI command: Foundation,
 // CoreGraphics and Combine from the Swift SDK through the bundle, and
 // FoundationInternationalization when the SDK is the -i18n one. Prints
 // "FAIL …" for a wrong answer and "ok" at the end.

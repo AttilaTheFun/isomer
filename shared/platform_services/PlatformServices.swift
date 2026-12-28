@@ -1,5 +1,5 @@
 // The platform services injected into feature code, defined with swift_ffi:
-// the app (and the Playground's agent-written apps) call these protocols;
+// the app (and Shaker's agent-written apps) call these protocols;
 // networking, files and preferences are Foundation's own on every platform
 // (URLSession, FileManager in the app's directories, UserDefaults), so they
 // are not among them;

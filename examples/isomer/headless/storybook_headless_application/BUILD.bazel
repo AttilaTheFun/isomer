@@ -289,7 +289,7 @@ ios_xctestrun_runner(
     device_type = "iPhone 17",
     tags = ["manual"],
     # The Safari driver's too (tests/safari_probe), on the simulator its
-    # caller made (the Playground's e2e, ISOMER_SIMULATOR).
+    # caller made (Shaker's e2e, ISOMER_SIMULATOR).
     visibility = ["//isomer/tests/safari_probe:__pkg__"],
 )
 

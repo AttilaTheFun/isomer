@@ -281,7 +281,7 @@ struct StoryPage: View {
     }
 }
 
-/// A story's source in a monospaced card, coloured as the Playground's
+/// A story's source in a monospaced card, coloured as Shaker's
 /// editor colours it.
 struct CodeCard: View {
     let code: String

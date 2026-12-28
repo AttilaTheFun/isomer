@@ -507,7 +507,7 @@ if has windows; then
 fi
 if has android; then
     # The WasmKit host runtime for Android too: an app may host reactors
-    # there (the Playground does), though no app here does; and mixed mode
+    # there (Shaker does), though no app here does; and mixed mode
     # over it (its thread on the Foundation of the Swift SDK there).
     # CoreLocation and its provider for Android, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:android_arm64 @isomer//shared/wasm_host:wasmkit_runtime \
@@ -634,7 +634,7 @@ if has linux; then
         //isomer/headless/storybook_headless_application:storybook_headful_linux_test
     results+=($?)
     cd "$root"
-    # The Linux wasm cell too (the Linux Playground links it; nothing
+    # The Linux wasm cell too (Shaker on Linux links it; nothing
     # here does), mixed mode on Linux (its thread on corelibs Foundation),
     # and the metal-cpp check (its C ABI, headers and C++, built here and
     # run by hand, as the Metal checks on OpenGL ES are).

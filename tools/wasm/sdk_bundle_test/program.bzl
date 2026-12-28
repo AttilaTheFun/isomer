@@ -1,4 +1,4 @@
-"""A program built out of band against a wasm_sdk_bundle, as the Playground
+"""A program built out of band against a wasm_sdk_bundle, as Shaker
 builds a project: swift-frontend compiles the sources against the bundle's
 modules and C modules alone, and wasm-ld links the object with the bundle's
 archives (whole-archive) and the Swift SDK's standard library. Nothing of
@@ -6,7 +6,7 @@ Bazel's Swift rules takes part, and nothing of the SDK's Foundation is
 linked but what the bundle carries: a module or archive missing from it is
 a compile or link error here.
 
-The Playground links a reactor (crt1-reactor.o, its hosts' entries
+Shaker links a reactor (crt1-reactor.o, its hosts' entries
 exported); this links a WASI command (crt1-command.o), so a test can run it.
 """
 
@@ -63,8 +63,8 @@ def _sdk_bundle_program_impl(ctx):
     bundle = ctx.file.bundle
     out = ctx.actions.declare_file(ctx.label.name + ".wasm")
     # And FoundationInternationalization when the SDK is the -i18n one, and
-    # Dispatch when the SDK has it (Foundation is built against it: the
-    # Playground's compiler, whose resources are not the SDK's, finds it in
+    # Dispatch when the SDK has it (Foundation is built against it:
+    # Shaker's compiler, whose resources are not the SDK's, finds it in
     # the bundle or nowhere).
     expected = list(ctx.attr.expected_modules)
     for module in ["FoundationInternationalization", "Dispatch"]:
@@ -121,7 +121,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # The resource directory the program compiles against: the SDK's with only
 # the Swift standard library's modules, as a compiler carrying resources of
-# its own (the Playground's) has. Everything the SDK adds (Foundation and
+# its own (Shaker's) has. Everything the SDK adds (Foundation and
 # what it's built against, Dispatch among them; Combine, CoreGraphics, the
 # collections; their C modules) must come from the bundle, so a module the
 # bundle lacks fails the compile here as it would on the device.
@@ -142,7 +142,7 @@ for entry in "$static/wasi"/*; do
     *) ln -s "$entry" "$pruned/wasi/$name" ;;
   esac
 done
-# CompilerArguments.frontend's, as the Playground's compilers run it.
+# CompilerArguments.frontend's, as Shaker's compilers run it.
 "$frontend" -frontend -c "${sources[@]}" \\
   -target "$triple" -disable-objc-interop \\
   -sdk "$wasi" -I "$bundle/modules" "${clang[@]}" \\
@@ -191,5 +191,5 @@ sdk_bundle_program = rule(
             default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
         ),
     },
-    doc = "A WASI command compiled and linked out of band against a wasm_sdk_bundle (the Playground's way).",
+    doc = "A WASI command compiled and linked out of band against a wasm_sdk_bundle (Shaker's way).",
 )

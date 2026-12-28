@@ -2,7 +2,7 @@
 // native WasmView. Where boot.js drives an app reactor through its GENERATED
 // swift_ffi bindings (app_bridge.js), this host speaks the fixed `iso_hot`
 // render ABI directly, so it can run ANY feature bundle — including one
-// compiled outside bazel (the Playground app's on-the-fly user builds) —
+// compiled outside bazel (Shaker's on-the-fly user builds) —
 // with no generated code. The reactor pushes tree.proto patches. By default
 // these mount as DOM. A page can offer its Metal renderer to draw them.
 //
@@ -34,7 +34,7 @@ const encoder = new TextEncoder();
  *  SwiftUI, whose HotBridge installs what is injected under `isomerHTTP` and
  *  `isomerWebSocket` (a bundle on the slim one never asks). The hosts are
  *  wrapped with the generated builders of the bindings beside this file
- *  (app_bridge.js, where isomer_web_app and the Playground's sites put
+ *  (app_bridge.js, where isomer_web_app and Shaker's sites put
  *  them): IsomerNetworkHost's are the same in every reactor's bindings.
  *  None without them. */
 async function pageNetworkHosts(options) {
@@ -121,7 +121,7 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     iso_hot: {
       render_tree(ptr, len) {
         const bytes = new Uint8Array(memory.buffer, ptr, len).slice();
-        // Keep the driver tree on both paths. Playground reads tree()
+        // Keep the driver tree on both paths. Shaker reads tree()
         // for ui_tree, tap, type_text and swipe, including GPU projects.
         retainedTree = applyPatch(retainedTree, bytes, renderer?.layers);
         if (surface) surface.bridge.applyPatch(bytes);

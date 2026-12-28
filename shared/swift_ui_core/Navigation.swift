@@ -2545,7 +2545,7 @@ extension ToolbarItem: _PrimitiveView {
 
 /// `ToolbarItemGroup(placement:) { Button; Button; … }`: every button in the
 /// group becomes its own bar item in the placement's slot, in declaration
-/// order (the iOS Playground's pencil / play cluster).
+/// order (Shaker's on iOS, its pencil / play cluster).
 public struct ToolbarItemGroup<Content: View> {
     let placement: ToolbarItemPlacement
     let content: Content

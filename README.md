@@ -116,8 +116,8 @@ twice → "redefinition of module 'SwiftABI'"). Pin the flags to the
 package's values in `.bazelrc` (`build --minimum_os_version=14.0` next to
 `--macos_minimum_os=14.0`) and the transition is a no-op.
 
-**The Playground** (write SwiftUI on the device, build it there, run it on
-Isomer: an iOS app, a web site and an Android app) is
+**Shaker** (write SwiftUI on the device, build it there, run it on Isomer: an
+iOS app, a web site and an Android app; the Playground until December 2026) is
 [AttilaTheFun/shaker](https://github.com/AttilaTheFun/shaker) since
 0.47, an application on Isomer that depends on it by version. It was here,
 in `examples/playground/`, until then.
@@ -319,7 +319,7 @@ runs; `ISO_STORYBOOK_STORY=<id>` in the launch environment (the web page's
 query) opens one.
 
 The mini apps (Pokédex, 2048, Date Planner, Map Explorer and the rest) are
-the [Playground](playground/)'s canned projects.
+[Shaker](https://github.com/AttilaTheFun/shaker)'s canned projects.
 
 Everything is interactive on every target.
 

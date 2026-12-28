@@ -137,7 +137,8 @@ Things the fold taught:
   isomer overrode every consumer's SDK choice. Consumers declare
   `swift.toolchain`/`wasm_sdk`/`android_sdk` and register the Swift
   toolchains themselves (examples/MODULE.bazel is the block to copy).
-- **The Playground is AttilaTheFun/shaker's** (since 0.47: public, a
+- **Shaker, the Playground until December 2026, is AttilaTheFun/shaker's**
+  (since 0.47: public, a
   Bazel module of its own that depends on isomer by version, with CI and
   releases of its own; agent_ui is its dependency, not isomer's). It was
   `examples/*/playground_*` until 0.15, a repository of its own until 0.35,
@@ -214,7 +215,7 @@ a repository of its own):
   Isomer's own (iOS 16, macOS 13; #2639 applies none off Apple).
   - **The package's modules share one output directory**, and SwiftCompile
     runs unsandboxed: a build whose SwiftUI isn't the package's (Apple's beside
-    the tree views, a core compiled in place: IsomerCore, the Playground's slim
+    the tree views, a core compiled in place: IsomerCore, Shaker's slim
     reactor SwiftUI, the core's tests) takes the package's modules through a
     configuration of its own (`one_configuration(configuration =
     "own_swift_ui")`, e.g. `//shared/isomer_swift_ui:beside_own_swift_ui`), or
@@ -1042,8 +1043,8 @@ Apple's). Every library compiling the core lists the plugin
 `-module-alias SwiftUI=<name>` in the modules that use `@State` against it.
 Declared only under Swift 6.4 (`#if compiler(>=6.4)`: Apple's expansion
 makes a memberwise initializer private before 6.4): on every platform since
-0.41's move to 6.4.2 (Apple's alone before); never in hot_swift_ui (the
-Playground's compilers run no plugin). docs/swiftui_macros.md.
+0.41's move to 6.4.2 (Apple's alone before); never in hot_swift_ui
+(Shaker's compilers run no plugin). docs/swiftui_macros.md.
 
 ## Apple's frameworks off Apple (0.31)
 
