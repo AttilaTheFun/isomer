@@ -231,7 +231,8 @@ SLOW_STORIES = {"images.async": 4, "isomer.webview": 5, "isomer.map": 5, "isomer
 def steady_shot(shoot, path, tries=6, pause=2.0):
     """`shoot(path)` again until two shots in a row are the same, at most
     `tries` more: what was still settling as the screen came up (iOS's
-    glass toolbar of a build that just started) settles before it counts."""
+    glass toolbar of a build that just started) settles before it counts.
+    Whether they were: a screen that moves (a spinner, a video) never is."""
     shoot(path)
     again = path + ".again.png"
     for _ in range(tries):
@@ -240,7 +241,8 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
         same = open(path, "rb").read() == open(again, "rb").read()
         os.replace(again, path)
         if same:
-            return
+            return True
+    return False
 
 
 def drawn_below_status_bar(path):
@@ -269,14 +271,26 @@ def wait_until(check, seconds):
     return False
 
 
+def require_shown(shown, story, seconds=120):
+    """Raises unless the app just launched says, by its control file, that
+    it shows `story` ("stories": its list) within `seconds`. A slow launch
+    otherwise leaves the Home Screen in the picture, as steady as any
+    screen."""
+    if not wait_until(lambda: shown() == story, seconds):
+        raise RuntimeError(f"the app didn't say it shows {story} in {seconds} s")
+
+
 class Switcher:
     """The Storybook taken through its stories in one launch. `start(path)`
     launches it (its control file set) and shoots its opening screen;
     `request(story)` asks for a story; `shown()` says which story it last
-    opened (None where it can't say: then a fixed wait); `shoot(path)`."""
+    opened (None where it can't say: then a fixed wait); `shoot(path)`.
+    `launch(story, path)`: a launch afresh to a story that didn't open in
+    place (None: the platform's launcher)."""
 
-    def __init__(self, start, request, shoot, shown=None, settle=1.0):
+    def __init__(self, start, request, shoot, shown=None, settle=1.0, launch=None):
         self.start, self.request, self.shoot, self.shown, self.settle = start, request, shoot, shown, settle
+        self.launch = launch
 
     def show(self, story, path):
         """The story shot in place: False when it didn't open."""
@@ -286,7 +300,8 @@ class Switcher:
         elif not wait_until(lambda: self.shown() == story, 10):
             return False
         time.sleep(self.settle + SLOW_STORIES.get(story, 0))
-        self.shoot(path)
+        if not steady_shot(self.shoot, path, tries=10, pause=0.5):
+            log(f"{story} was still moving after 10 more pictures: its last one is taken")
         return True
 
 
@@ -499,7 +514,10 @@ def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook")
             if not (switcher and switcher.show(story, capture)):
                 if switcher:
                     log(f"{app} {story}: didn't open in place; launched to")
-                launcher(app, {"ISO_STORYBOOK_STORY": story}, waits["story"] + SLOW_STORIES.get(story, 0), capture)
+                if switcher and switcher.launch:
+                    switcher.launch(story, capture)
+                else:
+                    launcher(app, {"ISO_STORYBOOK_STORY": story}, waits["story"] + SLOW_STORIES.get(story, 0), capture)
         except Exception as error:
             log(f"{app} {story}: {error}")
         shots.append((title, f"{story}.png"))
@@ -654,6 +672,9 @@ class LocalSimulator:
                 os.remove(stale)
 
         def request(story):
+            # The last answer first: a launch afresh has to give its own.
+            if os.path.exists(control + ".shown"):
+                os.remove(control + ".shown")
             with open(control, "w") as file:
                 file.write(story)
 
@@ -704,13 +725,17 @@ def ios(review, story_list, builds):
         simulator.prepare()
         everyone = list(APPS.values()) + [ISOMER_STORYBOOK]
 
-        def launcher(app, environment, wait, path):
+        def launcher(app, environment, wait, path, ask=None, ready=None):
             bundle = ISOMER_STORYBOOK["bundle"] if app == "storybook-isomer" else APPS[app]["bundle"]
             # Every app closed: launched with another in front, iOS shows a
             # "◀ <that app>" link in the status bar.
             for other in everyone:
                 simulator.terminate(other["bundle"])
+            if ask:
+                ask()   # now that no earlier launch can answer
             simulator.launch(bundle, {**HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment})
+            if ready:
+                ready()
             time.sleep(wait)
             # Drawn first: an agent-sim phone can take longer than `wait`
             # to draw a fresh launch, and its black screen is as steady as
@@ -729,7 +754,11 @@ def ios(review, story_list, builds):
             if not in_place:
                 return None
             control, request, shown = simulator.control(app)
-            return Switcher(start=lambda path: launcher(app, {"ISO_STORYBOOK_CONTROL": control}, 5, path),
+
+            def launch(story, path):
+                launcher(app, {"ISO_STORYBOOK_CONTROL": control}, 5 + SLOW_STORIES.get(story, 0), path,
+                         ask=lambda: request(story), ready=lambda: require_shown(shown, story))
+            return Switcher(start=lambda path: launch("stories", path), launch=launch,
                             request=request, shown=shown, shoot=simulator.screenshot)
 
         waits = {"open": 5, "story": 4}
@@ -888,8 +917,10 @@ def macos_here(review, story_list, builds):
             time.sleep(2)
         cut_corners(path)
 
-    def launcher(app, environment, wait, path):
+    def launcher(app, environment, wait, path, ask=None, ready=None):
         stop()
+        if ask:
+            ask()   # now that no earlier launch can answer
         bundle = bundles[app]
         executable = sh(["plutil", "-extract", "CFBundleExecutable", "raw", "-o", "-",
                          os.path.join(bundle, "Contents", "Info.plist")]).stdout.strip()
@@ -909,19 +940,28 @@ def macos_here(review, story_list, builds):
             raise RuntimeError(f"{APPS[app]['name']} didn't start")
         if not wait_until(lambda: window() != "", 60):
             raise RuntimeError(f"no window of {APPS[app]['name']} in a minute")
+        if ready:
+            ready()
         time.sleep(wait)
         shoot(path, app)
 
     def request(story):
+        # The last answer first: a launch afresh has to give its own.
+        if os.path.exists(control + ".shown"):
+            os.remove(control + ".shown")
         with open(control, "w") as file:
             file.write(story)
 
     def shown():
         path = control + ".shown"
         return open(path).read().strip() if os.path.exists(path) else None
+
+    def launch(story, path):
+        launcher("storybook", {"ISO_STORYBOOK_CONTROL": control}, 6 + SLOW_STORIES.get(story, 0), path,
+                 ask=lambda: request(story), ready=lambda: require_shown(shown, story))
     version = sh(["sw_vers", "-productVersion"]).stdout.strip()
     try:
-        switcher = Switcher(start=lambda path: launcher("storybook", {"ISO_STORYBOOK_CONTROL": control}, 6, path),
+        switcher = Switcher(start=lambda path: launch("stories", path), launch=launch,
                             request=request, shown=shown, shoot=shoot)
         shoot_apps(review, "macos", f"Mac (macOS {version})", "landscape", launcher, story_list,
                    {"open": 6, "story": 4}, switcher)

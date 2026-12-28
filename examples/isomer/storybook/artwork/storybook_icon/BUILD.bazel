@@ -2,10 +2,14 @@ package(default_visibility = ["//visibility:public"])
 
 # The Storybook's icon as an Icon Composer document: what the iOS and Mac
 # apps compile through `app_icons` (the platform supplies the shape and the
-# material treatment).
+# material treatment). Without Xcode's own images of it (Flattened), which go
+# into the published apps after they're built (README.md).
 filegroup(
     name = "app_icon",
-    srcs = glob(["Storybook.icon/**"]),
+    srcs = glob(
+        ["Storybook.icon/**"],
+        exclude = ["Storybook.icon/Flattened/**"],
+    ),
 )
 
 # The Android launcher icon: the 1024 px export at 192 px
