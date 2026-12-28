@@ -27,10 +27,10 @@ final class PlaygroundPhoneTests: XCTestCase {
     /// site served from a lease, say): ISO_PLAYGROUND_TEST_SITE in the test
     /// runner's environment (the .xctestrun's EnvironmentVariables).
     static var site: String {
-        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"] ?? "https://attilathefun.github.io/playground/playground/"
+        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"] ?? "https://attilathefun.github.io/shaker/app/"
     }
     /// ISO_PLAYGROUND_TEST_REOPEN=1: each Safari case opens its URL a second
-    /// time in the same Safari, as a reload does (playground#117: Safari ended
+    /// time in the same Safari, as a reload does (shaker#117: Safari ended
     /// the page while it built again).
     static var reopen: Bool { ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_REOPEN"] == "1" }
     static let projects = ["Living Typography", "Floating Menu", "Counter"]

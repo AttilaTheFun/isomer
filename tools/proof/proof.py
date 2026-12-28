@@ -10,7 +10,7 @@ on the web, OpenGL on Linux, DirectX on Windows).
     (examples/isomer/apple/storybook_isomer_ios_application, a test, not released):
     each story beside its Apple-SwiftUI shot, with a diff, which should be
     empty (review-ios-storybook-isomer). A difference is Isomer's.
-  (The Playground, pictured here too until 0.47, is AttilaTheFun/playground's,
+  (The Playground, pictured here too until 0.47, is AttilaTheFun/shaker's,
   with a proof of its own.)
 
   tools/proof/proof.py [ios] [macos] [android] [web] [linux] [windows] --review <dir>
