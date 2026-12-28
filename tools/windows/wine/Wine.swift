@@ -79,13 +79,24 @@ public final class WineSession {
 
     public init(work: URL, logs: URL) throws {
         var environment = ProcessInfo.processInfo.environment
-        let display = ":\(90 + Int.random(in: 0..<100))"
-        xvfb = try start(["Xvfb", display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
-                         environment: environment, log: logs.appendingPathComponent("xvfb.log"))
-        for _ in 0..<50 {
-            if FileManager.default.fileExists(atPath: "/tmp/.X11-unix/X\(display.dropFirst())") { break }
+        // Xvfb takes the first display that is free and writes its number once
+        // it answers there. (With a number picked here, two sessions at once
+        // could pick the same one, and the first to end took the other's away.)
+        let xvfbLog = logs.appendingPathComponent("xvfb.log")
+        xvfb = try start(["Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+                         environment: environment, log: xvfbLog)
+        var number: Int?
+        for _ in 0..<100 where number == nil && xvfb.isRunning {
             Thread.sleep(forTimeInterval: 0.1)
+            let written = (try? String(contentsOf: xvfbLog, encoding: .utf8)) ?? ""
+            // A whole line: its last digits may still be coming.
+            number = written.split(separator: "\n", omittingEmptySubsequences: false).dropLast().compactMap { Int($0) }.first
         }
+        guard let number else {
+            xvfb.terminate()
+            throw Failure("Xvfb gave no display (xvfb.log)")
+        }
+        let display = ":\(number)"
         environment["DISPLAY"] = display
         environment["WINEPREFIX"] = work.appendingPathComponent("prefix").path
         environment["WINEDEBUG"] = "fixme-all"
