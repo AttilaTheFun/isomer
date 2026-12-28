@@ -777,3 +777,6 @@ own changes, and this page gathers them.
 - **The page's `--iso-…` CSS variables are the renderer's own**, not for apps:
   a `:root` rule that sets one no longer wins in dark mode. Color an app with
   `.tint(_:)` and its other modifiers.
+- **On Android a `GeometryReader` reports fractions of a point**, where it cut
+  its size to whole points. One that is resized or animated can report more
+  often, and a test that expects a whole number needs the exact size.
