@@ -2183,7 +2183,9 @@ private fun IsoTextField(
             visualTransformation = masking,
             keyboardOptions = keys,
             keyboardActions = actions,
-            textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily, color = LocalContentColor.current),
+            // Disabled, greyed as Material's own field is.
+            textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily,
+                color = LocalContentColor.current.let { if (enabled) it else it.copy(alpha = it.alpha * 0.38f) }),
             decorationBox = { inner ->
                 Box {
                     if (local.text.isEmpty()) Text(placeholder, fontSize = fontSize, fontFamily = fontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
