@@ -70,7 +70,8 @@ public func output(_ arguments: [String], environment: [String: String]) -> Stri
 
 /// Xvfb on a display of its own and a fresh Wine prefix in `work`, booted;
 /// `close()` ends Wine's server and the display. `environment` runs programs
-/// there (DISPLAY, WINEPREFIX, no Wine debug output, no Mono or Gecko).
+/// there (DISPLAY, WINEPREFIX, Wine's errors but not its fixmes, no Mono or
+/// Gecko).
 public final class WineSession {
     public let environment: [String: String]
     private let xvfb: Process
@@ -87,7 +88,7 @@ public final class WineSession {
         }
         environment["DISPLAY"] = display
         environment["WINEPREFIX"] = work.appendingPathComponent("prefix").path
-        environment["WINEDEBUG"] = "-all"
+        environment["WINEDEBUG"] = "fixme-all"
         // No Mono or Gecko installers: their prompts wait for an answer forever.
         environment["WINEDLLOVERRIDES"] = "mscoree=;mshtml="
         self.environment = environment
