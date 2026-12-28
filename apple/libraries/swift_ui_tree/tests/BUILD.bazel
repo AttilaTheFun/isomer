@@ -37,11 +37,22 @@ swift_test(
 )
 
 # The system's own fields: a SecureField's text hidden, a disabled field's
-# shown and closed to typing.
+# shown and closed to typing. The iPhone's run in the examples' Storybook
+# (storybook_hosted_ios_test).
+filegroup(
+    name = "field_host_checks",
+    testonly = True,
+    srcs = ["FieldHostChecks.swift"],
+    visibility = ["//visibility:public"],
+)
+
 swift_test(
     name = "field_host_tests",
     package_name = "isomer",
-    srcs = ["FieldHostTests.swift"],
+    srcs = [
+        "FieldHostTests.swift",
+        ":field_host_checks",
+    ],
     linkopts = [
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
