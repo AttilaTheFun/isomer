@@ -65,9 +65,11 @@ extension TextField: _PrimitiveView {
             node.lineRange = ctx.env.lineRange
                 ?? ctx.env.lineLimit.map { 1 ... max(1, $0) }
         }
+        // Its text shows disabled too (`.disabled(true)`): it can't be edited.
+        let binding = text
+        node.textGet = { binding.wrappedValue }
+        node.buttonDisabled = !ctx.env.isEnabled
         if ctx.env.isEnabled {
-            let binding = text
-            node.textGet = { binding.wrappedValue }
             node.textSet = { binding.wrappedValue = $0 }
             node.textSubmit = ctx.env.onSubmit
             node.keyPress = ctx.env.keyPressHandlers.reversed()
@@ -163,9 +165,10 @@ extension TextEditor: _PrimitiveView {
         node.textEditor = true
         node.document = container
         node.color = ctx.env.foregroundColor.opacity(ctx.env.opacity)
+        let binding = text
+        node.textGet = { binding.wrappedValue }
+        node.buttonDisabled = !ctx.env.isEnabled
         if ctx.env.isEnabled {
-            let binding = text
-            node.textGet = { binding.wrappedValue }
             node.textSet = { binding.wrappedValue = $0 }
             selection?.connect(text: text, to: node, at: ctx.path)
             node.keyPress = ctx.env.keyPressHandlers.reversed()

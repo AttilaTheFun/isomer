@@ -81,6 +81,33 @@ func checkSecureField(_ mock: MockRenderer) {
     expect(password == "hunter2", "typing into the SecureField sets its binding (got \(password))")
 }
 
+// MARK: Disabled text fields
+
+private struct DisabledFieldsScreen: View {
+    var body: some View {
+        VStack {
+            Group {
+                TextField("Name", text: .constant("Ada"))
+                SecureField("Password", text: .constant("secret"))
+                TextEditor(text: .constant("notes")).frame(height: 80)
+            }
+            .disabled(true)
+            TextField("City", text: .constant("Paris")).disabled(false)
+        }
+    }
+}
+
+/// A disabled field shows its text, as SwiftUI's does, and takes no typing.
+@MainActor
+func checkDisabledFields(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { DisabledFieldsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let fields = flatNodes(lastFlatTree(mock, FlatTreeEncoder())) { $0.kind == .textfield }
+    expect(fields.map(\.v) == ["Ada", "secret", "notes", "Paris"], "disabled fields keep their text (got \(fields.map(\.v)))")
+    expect(fields.map { param($0, "disabled") } == ["1", "1", "1", nil], "the host is told which are disabled")
+    expect(fields.map { $0.edit == nil } == [true, true, true, false], "a disabled field takes no typing")
+}
+
 // MARK: .keyboardType
 
 struct KeyboardScreen: View {
@@ -2362,6 +2389,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDisabledButton(mock)
     checkHostModifiers(mock)
     checkSecureField(mock)
+    checkDisabledFields(mock)
     checkKeyboardType(mock)
     checkSliderStep(mock)
     checkContentShape(mock)

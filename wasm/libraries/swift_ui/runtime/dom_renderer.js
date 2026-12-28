@@ -1034,6 +1034,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ref: focusRef,
       value,
       placeholder: n.placeholder,
+      disabled: p.disabled === "1",
       onChange: (e) => {
         setValue(e.target.value);
         pending.current.push(e.target.value);

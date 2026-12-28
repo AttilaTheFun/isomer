@@ -667,7 +667,13 @@ struct NodeView: View, Equatable {
         }
     }
 
+    /// The field, disabled where the guest's is: its text shows, and it
+    /// takes no focus or typing.
     private var textFieldBody: some View {
+        editableFieldBody.disabled(nodeParam("disabled") == "1")
+    }
+
+    private var editableFieldBody: some View {
         let size = node.size.map { CGFloat($0) } ?? 15
         let design: Font.Design = nodeParam("mono") == "1" ? .monospaced : .default
         // The field's text style where it has one (the platform's metrics,
