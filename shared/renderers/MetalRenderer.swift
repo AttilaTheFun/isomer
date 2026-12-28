@@ -1083,8 +1083,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         }
 
         state.engine.resize(width: rect.width, height: rect.height)
-        state.pollTiles()
+        state.pollTiles(scale: surface.displayScale)
         let frame = state.engine.buildFrame()
+        state.redrawTiles(in: frame, scale: surface.displayScale)
 
         // Draw the scene into this node's rect: scissor to it (respecting
         // the current clip) and remap the frame's viewport-NDC matrices into
@@ -1117,6 +1118,8 @@ private final class MapHostState: SwiftMap.MapEngineHost {
     let scene: MetalMapScene
     let services: HostBridge
     var pending: [SwiftMap.TileKey: String] = [:]
+    /// The tiles the scene has, by texture key: where each came from, and the display scale its pixels were made for.
+    private var drawn: [String: (url: String, scale: Double)] = [:]
     var lastCameraCSV = ""
     var lastAnnotations = ""
     var lastPolygons = ""
@@ -1139,6 +1142,7 @@ private final class MapHostState: SwiftMap.MapEngineHost {
     }
 
     func evictTile(key: SwiftMap.TileKey) {
+        drawn[key.id] = nil
         scene.removeTexture(forKey: key.id)
     }
 
@@ -1146,10 +1150,8 @@ private final class MapHostState: SwiftMap.MapEngineHost {
         services.scheduleRender()
     }
 
-    /// Resolve pending tiles whose bytes have arrived: decode through the
-    /// raster service and hand the texture to the scene. (Tiles are opaque,
-    /// so the service's premultiplied output is also valid straight alpha.)
-    func pollTiles() {
+    /// Resolve pending tiles whose bytes have arrived.
+    func pollTiles(scale: Double) {
         guard !pending.isEmpty else { return }
         for (key, url) in pending {
             switch services.imageInfo(url, isRemote: true) {
@@ -1159,31 +1161,41 @@ private final class MapHostState: SwiftMap.MapEngineHost {
                 pending[key] = nil
                 engine.tileFailed(key: key)
             case .ready:
-                let payload = services.rasterize(
-                    "{\"kind\":\"image\",\"source\":\"\(url)\",\"remote\":true}")
-                guard payload.count > 8 else {
-                    pending[key] = nil
-                    engine.tileFailed(key: key)
-                    continue
-                }
-                let width = Int(payload[0]) | Int(payload[1]) << 8
-                    | Int(payload[2]) << 16 | Int(payload[3]) << 24
-                let height = Int(payload[4]) | Int(payload[5]) << 8
-                    | Int(payload[6]) << 16 | Int(payload[7]) << 24
-                guard width > 0, height > 0, height <= (payload.count - 8) / 4 / width else {
-                    pending[key] = nil
-                    engine.tileFailed(key: key)
-                    continue
-                }
                 pending[key] = nil
-                let rgba = Array(payload[8...])
-                guard scene.setTexture(rgba: rgba, width: width, height: height, forKey: key.id) else {
+                if drawTile(url, scale: scale, forKey: key.id) {
+                    engine.tileLoaded(key: key)
+                } else {
                     engine.tileFailed(key: key)
-                    continue
                 }
-                engine.tileLoaded(key: key)
             }
         }
+    }
+
+    /// The frame's tiles that were made for another display scale (a page zoomed since, a window on another screen),
+    /// made again for this one from the pictures the host still has. A tile stays as it was where that can't be done.
+    func redrawTiles(in frame: SwiftMap.MapFrame, scale: Double) {
+        for key in Set(frame.quads.map(\.textureKey)) {
+            guard let tile = drawn[key], tile.scale != scale else { continue }
+            if case .loading = services.imageInfo(tile.url, isRemote: true) { continue }
+            if !drawTile(tile.url, scale: scale, forKey: key) { drawn[key] = (tile.url, scale) }
+        }
+    }
+
+    /// Decode through the raster service, at the display scale, and hand the
+    /// texture to the scene. (Tiles are opaque, so the service's
+    /// premultiplied output is also valid straight alpha.)
+    private func drawTile(_ url: String, scale: Double, forKey key: String) -> Bool {
+        let payload = services.rasterize(
+            "{\"kind\":\"image\",\"source\":\"\(url)\",\"remote\":true}")
+        guard payload.count > 8 else { return false }
+        let width = Int(payload[0]) | Int(payload[1]) << 8
+            | Int(payload[2]) << 16 | Int(payload[3]) << 24
+        let height = Int(payload[4]) | Int(payload[5]) << 8
+            | Int(payload[6]) << 16 | Int(payload[7]) << 24
+        guard width > 0, height > 0, height <= (payload.count - 8) / 4 / width,
+              scene.setTexture(rgba: Array(payload[8...]), width: width, height: height, forKey: key) else { return false }
+        drawn[key] = (url, scale)
+        return true
     }
 }
 
