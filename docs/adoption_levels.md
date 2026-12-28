@@ -280,8 +280,11 @@ say, is better a `Link` to a page of its own. It has the bundle's
 name and version that `boot()` is given, where the page writes them as plain
 strings. An address with a fragment opens the app without it.
 A page whose `<base>` is another folder starts the app by an `import` at the
-top of its script: Safari looks for a relative `import("…")` beside the page
-instead (WebKit bug 201692), and the build refuses one.
+top of its script (`import { boot } from "./runtime/boot.js";`): Safari looks
+for a relative `import("./runtime/boot.js")` beside the page instead (WebKit
+bug 201692), the app never starts there, and the build refuses the page. Where
+the import has to wait, give it the whole address:
+`import(new URL("./runtime/boot.js", document.baseURI).href)`.
 
 Platform-specific behaviors keep a SwiftUI shape — modifiers that no-op
 everywhere else, riding a generic `platformCommand(key, value)` host
