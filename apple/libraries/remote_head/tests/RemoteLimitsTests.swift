@@ -20,6 +20,12 @@ private struct PlayedApp: IsomerConnection {
     }
 }
 
+/// Takes a click in a window that isn't in front too, where AppKit would only
+/// bring the window forward: other apps come forward beside a test.
+private final class ClickedView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 final class RemoteLimitsTests: XCTestCase {
     @MainActor
     func testARemoteAppOpensLinksAndNoFiles() async throws {
@@ -92,11 +98,10 @@ final class RemoteLimitsTests: XCTestCase {
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled],
                                   backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: root)
+            window.contentView = ClickedView(rootView: root)
             window.makeKeyAndOrderFront(nil)
             defer { window.close() }
-            XCTAssertTrue(runs { window.isKeyWindow && window.occlusionState.contains(.visible) },
-                          "the window is in front", line: line)
+            XCTAssertTrue(runs { window.occlusionState.contains(.visible) }, "the window is on the screen", line: line)
             // Queued, and dealt out as the app's own loop does: a click is
             // followed from its press to its release.
             func click(y: CGFloat) throws {
