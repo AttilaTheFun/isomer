@@ -1107,7 +1107,9 @@ themselves an external consumer (a standalone module over
 `git_override`, plus
 [`examples/.bazelrc`](examples/.bazelrc) for the required flags (Android
 license acceptance, `--strategy=SwiftCompile=local`, …) and
-`.bazelversion` for the Bazel release.
+`.bazelversion` for the Bazel release. If you build on Linux against a cache
+that Isomer's own CI fills, copy its two `C_INCLUDE_PATH` lines too: the value
+is part of every action's key, and without them nearly nothing is shared.
 
 **Bazel 8.** isomer builds with 9.1.1; a consumer may build with 8.5.0 or
 later (MODULE.bazel's `bazel_compatibility`). One issue seen there: a Mac

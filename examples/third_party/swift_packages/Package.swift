@@ -13,11 +13,11 @@ let package = Package(
         // Isomer's Swift (SwiftUI and the frameworks off Apple), this
         // repository's: an application elsewhere lists it by revision.
         .package(path: "../../.."),
-        .package(url: "https://github.com/apple/swift-protobuf.git", exact: "1.38.1"),
+        .package(url: "https://github.com/apple/swift-protobuf.git", exact: "1.39.0"),
         // 2.4.3 is the first release with WASI support (grpc/grpc-swift-2#52).
-        .package(url: "https://github.com/grpc/grpc-swift-2.git", exact: "2.4.3"),
+        .package(url: "https://github.com/grpc/grpc-swift-2.git", exact: "2.4.4"),
         .package(url: "https://github.com/grpc/grpc-swift-protobuf.git", exact: "2.4.1"),
-        .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", exact: "2.10.0"),
+        .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", exact: "2.12.0"),
         // SQLite: its C API and the Swift layer over it (the files probe and
         // the WASI check).
         .package(url: "https://github.com/AttilaTheFun/swift_sql.git", exact: "0.35.0"),
