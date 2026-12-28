@@ -20,6 +20,12 @@ private struct PlayedApp: IsomerConnection {
     }
 }
 
+/// Takes a click in a window that isn't in front too, where AppKit would only
+/// bring the window forward: other apps come forward beside a test.
+private final class ClickedView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 final class RemoteLimitsTests: XCTestCase {
     @MainActor
     func testARemoteAppOpensLinksAndNoFiles() async throws {
@@ -63,39 +69,59 @@ final class RemoteLimitsTests: XCTestCase {
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
         app.activate(ignoringOtherApps: true)
-        func clicked(_ address: String, guest: Bool) throws -> [String] {
+        /// Deals out the app's events, as its own loop does, until `done`;
+        /// false if it isn't within half a minute.
+        func runs(until done: () -> Bool) -> Bool {
+            let deadline = Date(timeIntervalSinceNow: 30)
+            while !done() {
+                guard Date() < deadline else { return false }
+                let step = Date(timeIntervalSinceNow: 0.02)
+                if let event = app.nextEvent(matching: .any, until: step, inMode: .default, dequeue: true) {
+                    app.sendEvent(event)
+                }
+            }
+            return true
+        }
+        let web = "https://below.example/"
+        /// What one click on a link to `address` opened. The link below it is
+        /// clicked next, and must open: by then the first click was dealt with.
+        func clicked(_ address: String, guest: Bool, line: UInt = #line) throws -> [String] {
             var opened: [String] = []
-            var text = AttributedString(String(repeating: "link ", count: 40))
-            text.link = URL(string: address)
-            let link = Text(text).frame(width: 200, height: 100)
-            let root = Group { if guest { link.treeOfGuest() } else { link } }
+            func link(_ address: String) -> some View {
+                var text = AttributedString(String(repeating: "link ", count: 40))
+                text.link = URL(string: address)
+                return Text(text).frame(width: 200, height: 100)
+            }
+            let links = VStack(spacing: 0) { link(address); link(web) }
+            let root = Group { if guest { links.treeOfGuest() } else { links } }
                 .environment(\.openURL, OpenURLAction { opened.append($0.absoluteString); return .handled })
-            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled],
                                   backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: root)
+            window.contentView = ClickedView(rootView: root)
             window.makeKeyAndOrderFront(nil)
             defer { window.close() }
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+            XCTAssertTrue(runs { window.occlusionState.contains(.visible) }, "the window is on the screen", line: line)
             // Queued, and dealt out as the app's own loop does: a click is
             // followed from its press to its release.
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                app.postEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                    with: type, location: CGPoint(x: 60, y: 50), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)), atStart: false)
+            func click(y: CGFloat) throws {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    app.postEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                        with: type, location: CGPoint(x: 60, y: y), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)), atStart: false)
+                }
             }
-            let end = Date(timeIntervalSinceNow: 0.5)
-            while let event = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) {
-                app.sendEvent(event)
-            }
+            try click(y: 150)
+            try click(y: 50)
+            XCTAssertTrue(runs { opened.last == web }, "the click after it reaches its link", line: line)
             return opened
         }
         let file = "file:///System/Applications/Calculator.app"
-        XCTAssertEqual(try clicked(file, guest: false), [file], "the click reaches the link")
-        XCTAssertEqual(try clicked("https://example.com/", guest: true), ["https://example.com/"])
-        XCTAssertEqual(try clicked(file, guest: true), [])
-        XCTAssertEqual(try clicked("x-apple.systempreferences:", guest: true), [])
+        XCTAssertEqual(try clicked(file, guest: false), [file, web], "the click reaches the link")
+        XCTAssertEqual(try clicked("https://example.com/", guest: true), ["https://example.com/", web])
+        XCTAssertEqual(try clicked(file, guest: true), [web])
+        XCTAssertEqual(try clicked("x-apple.systempreferences:", guest: true), [web])
     }
 
     /// What the tree renderer opens with no command from the app.
