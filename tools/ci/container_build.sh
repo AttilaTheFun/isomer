@@ -143,12 +143,6 @@ if [ "${1:-}" = package ]; then
     chmod 775 "$out"
     mode=package
     shift 2
-    # What ships files no crashes by itself: with this set, the apps carry
-    # ShireworksRepository (examples/tools/signing/extension.bzl), and
-    # ShireworksKit then files crashes, those saved by earlier versions too,
-    # as public issues here, in the signed-in person's name, without asking.
-    # A builder who wants that names the repository in ISOMER_INFOPLIST.
-    unset GITHUB_REPOSITORY
 elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
     mode=checks
     [ $# -eq 0 ] || mode="$*"
