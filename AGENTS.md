@@ -137,7 +137,7 @@ Things the fold taught:
   isomer overrode every consumer's SDK choice. Consumers declare
   `swift.toolchain`/`wasm_sdk`/`android_sdk` and register the Swift
   toolchains themselves (examples/MODULE.bazel is the block to copy).
-- **The Playground is AttilaTheFun/playground's** (since 0.47: public, a
+- **The Playground is AttilaTheFun/shaker's** (since 0.47: public, a
   Bazel module of its own that depends on isomer by version, with CI and
   releases of its own; agent_ui is its dependency, not isomer's). It was
   `examples/*/playground_*` until 0.15, a repository of its own until 0.35,
@@ -351,7 +351,7 @@ screenshot of every story's page (`ISO_STORYBOOK_STORY=<id>` opens one; the
 web page's `?ISO_STORYBOOK_STORY=`). A story uses only what both Apple's
 SwiftUI (iOS 17, macOS 14) and Isomer's have: the web build is the check.
 **The release proof** (tools/proof/proof.py, since 0.38): the Storybook
-(alone since 0.47, when the Playground moved to AttilaTheFun/playground,
+(alone since 0.47, when the Playground moved to AttilaTheFun/shaker,
 which proves its own) on Isomer's tier-1 platforms, one renderer each (SwiftUI on iOS and the Mac,
 Compose on Android, the DOM renderer on the web; since 2026-11-05 CI pictures only
 these, to save its time, and builds Linux and Windows without running them;

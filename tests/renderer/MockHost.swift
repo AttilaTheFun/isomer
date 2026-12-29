@@ -28,8 +28,9 @@ final class MockRenderer: TreeRenderer {
 /// A do-nothing services host: enough for build + serialize (no layout).
 final class StubHost: HostBridge {
     var caretPositions: HostCaretPositions?
+    var textHeight: ((String, Double) -> Double)?
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
-        CGSize(width: fontSize * 0.6 * Double(text.count), height: fontSize * 1.3)
+        CGSize(width: fontSize * 0.6 * Double(text.count), height: textHeight?(text, fontSize) ?? fontSize * 1.3)
     }
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
     /// The host's settings, by `hostValue`'s keys.
@@ -54,10 +55,12 @@ final class StubHost: HostBridge {
     var onTextCenter: ((String, Double, Double) -> Void)?
     var onVisibleText: ((String) -> Void)?
     var onTextColors: ((String, [HostTextColor]) -> Void)?
+    var onTextDesign: ((String, String?) -> Void)?
     var onInk: ((String, Int, HostColor) -> Void)?
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?,
                   design: String?, color: HostColor, colors: [HostTextColor]) {
         onTextColors?(text, colors)
+        onTextDesign?(text, design)
         drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color)
     }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {

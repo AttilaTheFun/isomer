@@ -82,7 +82,7 @@ for it. One `WebView` shows a page at a time, as in WebKit.
 |---|---|---|---|---|---|
 | Apple (`WKWebView`) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Android (`android.webkit.WebView`) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Web (`<iframe>`) | ✅¹ | ✅¹ | same origin only² | 0, then 1 | no³ |
+| Web (`<iframe>`)⁴ | ✅¹ | ✅¹ | same origin only² | 0, then 1 | no³ |
 | Linux, Windows | the first load only | no | no | no | no |
 
 1. The iframe sees a page's loads (its `load` event) but, for a page of
@@ -100,6 +100,13 @@ for it. One `WebView` shows a page at a time, as in WebKit.
    any site read. It still gives its title.
 3. An iframe fires `load` for a page that didn't load as for one that did;
    `stopLoading()` ends the navigation with an error.
+4. In Safari, HTML loaded with `load(html:baseURL:)` gets a relative
+   `import("./x.js")` of its own scripts from the app's page's folder, not
+   from `baseURL` (Safari 27.0.1;
+   [WebKit bug 201692](https://bugs.webkit.org/show_bug.cgi?id=201692)). Import at the top of
+   the script (`import { x } from "./x.js";`), or give the whole address:
+   `import(new URL("./x.js", document.baseURI).href)`. Both are right in
+   every browser and in Apple's `WKWebView`.
 
 Linux (WebKitGTK) and Windows (the WebBrowser control) show the page's URL
 as `WebView(url:)` does, and report nothing back.

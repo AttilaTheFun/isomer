@@ -2,7 +2,25 @@
 // bar, and `.navigationTitle`. The pushed-destination stack persists in
 // state storage keyed by the stack's structural identity.
 
+// One scrolling title per visible stack. The scroll owns the wrapper.
+// A reused search field forwards edits to the current binding.
+private final class ScrollingHeader {
+    struct Inputs: Equatable {
+        let title: String
+        let opacity: Double
+        let detail, reservesRow: Bool
+        let prompt, query: String?
+    }
+
+    let inputs: Inputs
+    weak var wrapper: RenderNode?
+    var setSearch: ((String) -> Void)?
+
+    init(_ inputs: Inputs) { self.inputs = inputs }
+}
+
 final class NavigationState {
+    fileprivate var scrollingHeader: ScrollingHeader?
     struct Entry {
         let makeView: () -> any View
         var title: String?
@@ -484,7 +502,7 @@ extension NavigationStack: _PrimitiveView {
         }
         contentNode = _withBottomBar(contentNode, nav: nav, ctx: &sub)
 
-        // Large title (iOS/Android "Settings" style): inject the title as a big
+        // Collapsing large title: inject the title as a big
         // header at the top of the content's scroll, so it scrolls away
         // naturally; the bar shows a compact inline title only once the large
         // one collapses (crossfading by the scroll offset).
@@ -496,74 +514,107 @@ extension NavigationStack: _PrimitiveView {
         // `.toolbarVisibility(.hidden, for: .navigationBar)`: no bar, and no
         // title in it or above the content.
         let barHidden = nav.barVisibility == .hidden
-        if !barHidden, !inlineTitle, !nav.currentTitle.isEmpty, let scroll = firstVerticalScroll(contentNode) {
+        // A retained scroll can still hold a title or search field from
+        // the previous frame, even when the new bar is inline or hidden.
+        let scroll = firstVerticalScroll(contentNode)
+        let marker = ctx.path + "#largetitle"
+        let oldHeader = scroll?.children.first.flatMap {
+            $0.identityPath == marker && scroll?.children.count == 1 ? $0 : nil
+        }
+        let largeScroll = !barHidden && !inlineTitle && !nav.currentTitle.isEmpty ? scroll : nil
+        // Ordinary leading and trailing items share the app bar. Compose
+        // puts the fixed headline below it. A principal item or a search
+        // field has its own layout and retains the scrolling header.
+        let materialHeader = Renderer.current.componentStyle == .jetpackCompose
+            && largeScroll != nil && Runtime.shared.pendingSearch == nil
+            && !ctx.regularSplitDetail && Runtime.shared.splitColumnBuilding == nil
+            && ctx.sidebarToggle == nil && nav.principalContent == nil
+            && nav.currentSubtitle.isEmpty && nav.barBackground == .automatic
+            && nav.principalIndex == nil
+        if materialHeader || largeScroll == nil {
+            nav.scrollingHeader = nil
+            if let scroll, let oldHeader {
+                scroll.children = oldHeader.children.filter { !($0.identityPath?.hasPrefix(marker + "/") ?? false) }
+                scroll.contentEpoch &+= 1
+            }
+        }
+        if materialHeader {
             hasLargeTitle = true
-            let titleText = RenderNode(kind: .text(nav.currentTitle))
-            titleText.font = Font.system(size: 34, weight: .bold)
-            titleText.color = Color.primary.opacity(transT)
-            let titleBox = RenderNode.box(child: titleText)
-            // The compact iOS large title and the regular split detail
-            // share a minimum row below the toolbar. Anchor the text to
-            // the bottom so a shorter line adds space above the heading.
-            let margin: CGFloat = ctx.regularSplitDetail ? 20 : 16
-            titleBox.padding = EdgeInsets(top: 6, leading: margin, bottom: 8, trailing: margin)
+            inlineAlpha = 0
+        } else if let scroll = largeScroll {
+            hasLargeTitle = true
             var reservesTitleRow = ctx.regularSplitDetail
             #if os(iOS)
-            if #available(iOS 26, *), !ctx.regularSplitDetail, Runtime.shared.compactWidth,
-               Renderer.current.componentStyle == .swiftUI {
+            if #available(iOS 26, *), Runtime.shared.compactWidth, Renderer.current.componentStyle == .swiftUI {
                 reservesTitleRow = true
-                // The feature building this tree may not know the drawing screen's scale.
-                titleBox.hostHints.append(("compactLargeTitle", "1"))
             }
             #endif
-            titleBox.expandsWidth = true
-            if reservesTitleRow { titleBox.minHeight = 62 }
-            titleBox.alignment = reservesTitleRow ? .bottomLeading : .leading
-            var headerChildren: [RenderNode] = [titleBox]
-            // Inject the `.searchable` field as a scrolling header directly
-            // below the large title (like iOS): the canonical `search`
-            // host-view node — a native field (DOM <input>, Compose
-            // TextField) under component systems, the drawn field via chrome
-            // expansion on the self-drawing path.
-            if let search = Runtime.shared.pendingSearch {
-                let searchID = ctx.path + "#searchfield"
-                let searchSpec = HostViewSpec(
-                    id: searchID,
-                    kind: "search",
-                    params: ["prompt": search.prompt],
-                    value: search.get(),
-                    options: [],
-                    onChange: { search.set($0) }
-                )
-                let searchNode = RenderNode(kind: .hostView(searchSpec))
-                searchNode.identityPath = searchID
-                searchNode.fixedHeight = 36
-                searchNode.expandsWidth = true
-                // Inset the field from the column edges via layout (not CSS), so
-                // the host-view frame the field is positioned at is exactly the
-                // visible field rect.
-                let searchBox = RenderNode.box(child: searchNode)
-                searchBox.padding = EdgeInsets(top: 0, leading: margin, bottom: 8, trailing: margin)
-                searchBox.expandsWidth = true
-                headerChildren.append(searchBox)
-                Runtime.shared.pendingSearch = nil
+            let search = Runtime.shared.pendingSearch
+            Runtime.shared.pendingSearch = nil
+            let inputs = ScrollingHeader.Inputs(
+                title: nav.currentTitle, opacity: transT, detail: ctx.regularSplitDetail,
+                reservesRow: reservesTitleRow, prompt: search?.prompt, query: search?.get())
+            if let oldHeader, let current = nav.scrollingHeader,
+               current.wrapper === oldHeader, current.inputs == inputs {
+                current.setSearch = search?.set
+            } else {
+                let header = ScrollingHeader(inputs)
+                header.setSearch = search?.set
+                let titleText = RenderNode(kind: .text(nav.currentTitle))
+                titleText.font = Font.system(size: 34, weight: .bold)
+                titleText.color = Color.primary.opacity(transT)
+                let titleBox = RenderNode.box(child: titleText)
+                let margin: CGFloat = ctx.regularSplitDetail ? 20 : 16
+                titleBox.padding = EdgeInsets(top: 6, leading: margin, bottom: 8, trailing: margin)
+                if reservesTitleRow && !ctx.regularSplitDetail {
+                    // The feature may not know the drawing screen's scale.
+                    titleBox.hostHints.append(("compactLargeTitle", "1"))
+                }
+                titleBox.expandsWidth = true
+                if reservesTitleRow { titleBox.minHeight = 62 }
+                titleBox.alignment = reservesTitleRow ? .bottomLeading : .leading
+                var headerChildren: [RenderNode] = [titleBox]
+                // Inject the `.searchable` field as a scrolling header directly
+                // below the large title (like iOS): the canonical `search`
+                // host-view node — a native field (DOM <input>, Compose
+                // TextField) under component systems, the drawn field via chrome
+                // expansion on the self-drawing path.
+                if let search, let query = inputs.query {
+                    let searchID = ctx.path + "#searchfield"
+                    let searchSpec = HostViewSpec(
+                        id: searchID,
+                        kind: "search",
+                        params: ["prompt": search.prompt],
+                        value: query,
+                        options: [],
+                        onChange: { header.setSearch?($0) }
+                    )
+                    let searchNode = RenderNode(kind: .hostView(searchSpec))
+                    searchNode.identityPath = searchID
+                    searchNode.fixedHeight = 36
+                    searchNode.expandsWidth = true
+                    // Inset the field from the column edges via layout (not CSS), so
+                    // the host-view frame the field is positioned at is exactly the
+                    // visible field rect.
+                    let searchBox = RenderNode.box(child: searchNode)
+                    searchBox.padding = EdgeInsets(top: 0, leading: margin, bottom: 8, trailing: margin)
+                    searchBox.expandsWidth = true
+                    headerChildren.append(searchBox)
+                }
+                titleBox.identityPath = marker + "/title"
+                headerChildren.last?.identityPath = headerChildren.count > 1 ? marker + "/search" : marker + "/title"
+                let wrapper = RenderNode(kind: .stack(.vertical))
+                wrapper.identityPath = marker
+                wrapper.stackSpacing = 0
+                wrapper.expandsWidth = true
+                wrapper.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
+                let content = oldHeader?.children.filter { !($0.identityPath?.hasPrefix(marker + "/") ?? false) }
+                wrapper.children = headerChildren + (content ?? scroll.children)
+                header.wrapper = wrapper
+                nav.scrollingHeader = header
+                scroll.children = [wrapper]
+                scroll.contentEpoch &+= 1
             }
-            // The scroll may be last frame's (a reused subtree's): the header
-            // put in then is taken out first, or every frame would add one.
-            let marker = ctx.path + "#largetitle"
-            titleBox.identityPath = marker + "/title"
-            headerChildren.last?.identityPath = headerChildren.count > 1 ? marker + "/search" : marker + "/title"
-            var content = scroll.children
-            if content.count == 1, content[0].identityPath == marker {
-                content = content[0].children.filter { !($0.identityPath?.hasPrefix(marker + "/") ?? false) }
-            }
-            let wrapper = RenderNode(kind: .stack(.vertical))
-            wrapper.identityPath = marker
-            wrapper.stackSpacing = 0
-            wrapper.expandsWidth = true
-            wrapper.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
-            wrapper.children = headerChildren + content
-            scroll.children = [wrapper]
             let offset = Runtime.shared.scrollOffsets[scroll.identityPath ?? ""] ?? 0
             inlineAlpha = DrawnNavBar.titleAlpha(offset: offset)
         } else if !barHidden, staticTitleFallback, !inlineTitle, !nav.currentTitle.isEmpty, nav.stack.isEmpty {
@@ -703,6 +754,7 @@ extension NavigationStack: _PrimitiveView {
             barSpec.params["sidebar"] = "1"
         }
         if ctx.regularSplitDetail { barSpec.params["splitDetail"] = "1" }
+        if materialHeader { barSpec.params["fixedHeadline"] = "1" }
         // The items' places and colours (`.offset`, padding, `.foregroundStyle`).
         barSpec.params.merge(_barItemStyleParams(leading: leadingItems, trailing: trailingItems)) { $1 }
         // At a root view the large title leads the content, so a reserved bar
@@ -721,6 +773,13 @@ extension NavigationStack: _PrimitiveView {
             || (inlineTitle && !nav.currentTitle.isEmpty)
             || (!hasLargeTitle && !nav.currentTitle.isEmpty)
             || splitBack != nil
+        // Compose rounds each inset separately. LineHeightStyleSpan rounds
+        // the line height up before splitting the extra space.
+        let scale = Runtime.shared.displayScale
+        func materialDimension(_ value: CGFloat, rounding: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> CGFloat {
+            guard scale.isFinite && scale > 0 else { return value }
+            return (value * scale).rounded(rounding) / scale
+        }
         let bar: RenderNode
         if barHidden || (nav.stack.isEmpty && !barHasContent && nav.barVisibility != .visible) {
             bar = RenderNode(kind: .box)
@@ -729,7 +788,7 @@ extension NavigationStack: _PrimitiveView {
         } else {
             bar = RenderNode(kind: .hostView(barSpec))
             bar.identityPath = barID
-            bar.fixedHeight = 44
+            bar.fixedHeight = materialHeader ? materialDimension(64) : 44
             if let content = nav.principalContent { bar.children = [content] }
         }
         bar.expandsWidth = true
@@ -744,7 +803,31 @@ extension NavigationStack: _PrimitiveView {
         column.stackSpacing = 0
         column.expandsWidth = true
         column.expandsHeight = true
-        column.children = [bar, contentBox]
+        if materialHeader {
+            let heading = RenderNode(kind: .text(nav.currentTitle))
+            // The Android host reports the resolved sp size in layout units.
+            // Include it in the font so both measurement and raster caches
+            // distinguish different system font scales.
+            let scaled = Runtime.shared.host?.hostValue("materialHeadlineSize").flatMap(Double.init)
+            let size = scaled.flatMap { $0.isFinite && $0 > 0 ? CGFloat($0) : nil } ?? 28
+            heading.font = Font(size: size, weight: .regular, textStyle: "materialHeadlineMedium")
+            heading.color = MaterialPalette.onSurface.opacity(transT)
+            let title = RenderNode.box(child: heading)
+            title.identityPath = marker + "/title"
+            title.offsetX = contentBox.offsetX
+            let top = materialDimension(bar.fixedHeight == 0 ? 28 : 8)
+            let bottom = materialDimension(12)
+            let inset = materialDimension(16)
+            title.padding = EdgeInsets(top: top, leading: inset, bottom: bottom, trailing: inset)
+            // Keep the headlineMedium line-to-type ratio at every scale.
+            // A taller font or wrapped text can exceed this minimum.
+            title.minHeight = top + materialDimension(size * 36 / 28, rounding: .up) + bottom
+            title.expandsWidth = true
+            title.alignment = ctx.env.layoutDirection == .rightToLeft ? .trailing : .leading
+            column.children = [bar, title, contentBox]
+        } else {
+            column.children = [bar, contentBox]
+        }
         column.ownsNavigation = true
         column.navigationContent = contentNode
         return column
@@ -1256,6 +1339,7 @@ struct DrawnNavBar {
     let scrollPath: String?
     let leadingSymbols: [String]
     let trailingSymbols: [String]
+    var barBackground: Color = .barBackground
     var sidebar = false
     var splitDetail = false
     var showsBack: Bool = true
@@ -1334,7 +1418,7 @@ struct DrawnNavBar {
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(sidebar ? Color.sidebarBackground : (splitDetail ? Color.windowBackground : Color.barBackground))
+        .background(sidebar ? Color.sidebarBackground : (splitDetail ? Color.windowBackground : barBackground))
     }
 }
 
@@ -3129,7 +3213,7 @@ func firstTapAction(_ node: RenderNode) -> (() -> Void)? {
 }
 
 /// First vertical scroll node in a subtree (where a large title is injected).
-func firstVerticalScroll(_ node: RenderNode) -> RenderNode? {
+package func firstVerticalScroll(_ node: RenderNode) -> RenderNode? {
     if case .scroll(let axis) = node.kind, axis == .vertical {
         return node
     }

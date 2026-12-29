@@ -2399,6 +2399,11 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkPathArcs()
     checkDragPrediction()
     checkBackButtonHidden(mock)
+    checkComposePageHeader(scale: 2.75, rtl: false)
+    checkComposePageHeader(scale: 2.625, rtl: true)
+    checkComposePageHeader(scale: 2.5625, rtl: false)
+    checkScaledMaterialHeadline()
+    checkRetainedMaterialHeadline()
     checkToolbarVisibility(mock)
     checkGeometryReaderPlacement(mock)
     checkPrincipalTitleView(mock)
@@ -2475,6 +2480,84 @@ func checkToggleStyles(_ mock: MockRenderer) {
     frame.tap("is ON")
     frame = HostFrame(mock.lastTree!)
     expect(frame.shows("is OFF"), "a custom style's button flips $isOn")
+    // A custom outer button style should build the same marker around
+    // the toggle as around an ordinary button.
+    struct Marked: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text("style marker") }
+        }
+    }
+    Runtime.shared.installRootView {
+        VStack {
+            Button("Reference") {}.buttonStyle(Marked())
+            Toggle("Styled", isOn: .constant(false)).toggleStyle(.button).buttonStyle(Marked())
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    frame = HostFrame(mock.lastTree!)
+    let reference = flatNodes(frame.root) { $0.tap != nil && findText($0, "Reference") }
+    expect(reference.count == 1 && countFlatTexts(reference[0], "style marker") == 1,
+           "the ordinary button builds its custom style")
+    let styled = flatNodes(frame.root) { param($0, "buttonToggle") != nil }
+    expect(styled.count == 1 && findText(styled[0], "Styled") && styled[0].tap != nil,
+           "the button-style toggle keeps its label and tap")
+    if let toggle = styled.first {
+        let markers = countFlatTexts(toggle, "style marker")
+        if markers == 0 {
+            print("XFAIL: button-style Toggle drops the outer ButtonStyle marker")
+        } else {
+            expect(false, "unexpected marker count \(markers), replace the known failure with a positive check")
+        }
+    }
+    // Host evidence must distinguish a button-style toggle from an
+    // ordinary button of the same appearance, even after a partial update.
+    struct Buttons: View {
+        @State private var active = false
+        var body: some View {
+            VStack {
+                Toggle("Bold", isOn: $active).toggleStyle(.button)
+                Button("Ordinary") {}.buttonStyle(.bordered)
+                Toggle("Fixed", isOn: .constant(false)).toggleStyle(.button).buttonStyle(.bordered)
+                Toggle("Disabled", isOn: .constant(true)).toggleStyle(.button).disabled(true)
+            }
+        }
+    }
+    Runtime.shared.installRootView { Buttons() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let initialButtons = flatNodes(HostFrame(mock.lastTree!).root) { param($0, "button") != nil }
+    let initialKeys = initialButtons.map(\.key)
+    let initialTaps = initialButtons.map(\.tap)
+    for value in ["0", "1", "0"] {
+        frame = HostFrame(mock.lastTree!)
+        let items = flatNodes(frame.root) { param($0, "button") != nil }
+        expect(items.map(\.key) == initialKeys && items.map(\.tap) == initialTaps,
+               "selection keeps the same button keys and tap targets")
+        expect(items.map { param($0, "buttonToggle") } == [value, nil, "0", "1"],
+               "only button-style toggles carry their current selection")
+        expect(items.map { param($0, "button") } == [value == "1" ? "borderedProminent" : "bordered",
+                                                     "bordered", "bordered", "borderedProminent"],
+               "button fallback still works on a host without toggle support")
+        expect(items.last.map { param($0, "disabled") == "1" } == true, "disabled selection stays disabled")
+        expect(items.map { param($0, "toggleButtonStyle") } == [nil, nil, "bordered", nil],
+               "explicit outer style stays separate from the fallback")
+        frame.tap("Fixed")
+        frame = HostFrame(mock.lastTree!)
+        expect(flatNodes(frame.root) { param($0, "buttonToggle") != nil }.map { param($0, "buttonToggle") }
+               == [value, "0", "1"], "refused writes leave the app in charge of selection")
+        if let tap = frame.tapTarget("Bold") {
+            Runtime.shared.installTreeHandlers(frame.encoder.handlers)
+            Runtime.shared.hostViewEvent(id: tap, value: "")
+            Runtime.shared.hostViewEvent(id: tap, value: "")
+            Runtime.shared.renderFrame()
+            frame = HostFrame(mock.lastTree!)
+            expect(flatNodes(frame.root) { param($0, "buttonToggle") != nil }.first.map {
+                param($0, "buttonToggle") == value
+            } == true, "two taps before the next frame cancel out")
+        } else {
+            expect(false, "active button-style toggle has a tap")
+        }
+        frame.tap("Bold")
+    }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
 }
 
@@ -2632,6 +2715,257 @@ func checkDragPrediction() {
     // A finger held still before letting go flings nothing.
     let still = tracker.add(CGPoint(x: 20, y: 0), at: 1.5)
     expect(still == .zero, "a pause brings the velocity to rest (\(still))")
+}
+
+@MainActor
+func checkComposePageHeader(scale: Double, rtl: Bool) {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle = .jetpackCompose
+        let semanticNavigation = false
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    let saved = stubHostNow
+    defer { stubHostNow = saved }
+    let root = Runtime()
+    let host = StubHost()
+    var levels = [1]
+    var centers = [String: Double]()
+    var titleX: Double?
+    var rowX: Double?
+    var design: String?
+    var weight: Int?
+    var coveredBar = false
+    var detailDraws = 0
+    let line = (36 * scale).rounded(.up) / scale
+    // Simulate a wrapped headline in one variant and a shorter natural
+    // line in the other. The host's measured text may exceed the minimum.
+    let titleHeight = rtl ? line * 2 : 33
+    host.textHeight = { text, size in text == "Detail" ? titleHeight : (text == "Home" ? 33 : size * 1.3) }
+    host.onRect = { rect, color in
+        if near(rect.minY, 0), near(rect.width, 390), near(rect.height, 64), color.opacity > 0 {
+            coveredBar = true
+        }
+    }
+    host.onTextDesign = { text, value in if text == "Detail" { design = value } }
+    host.onInk = { text, value, _ in if text == "Detail" { weight = value } }
+    host.onTextCenter = { text, x, y in
+        centers[text] = y
+        if text == "Detail" { titleX = x; detailDraws += 1 }
+        if text == "Row" { rowX = x }
+    }
+    Runtime.run(in: root) {
+        Renderer.bind(Drawing())
+        root.displayScale = scale
+        root.installRootView {
+            NavigationStack(path: Binding(get: { levels }, set: { levels = $0 })) {
+                ScrollView { Text("Root").frame(height: 100) }.navigationTitle("Home")
+                    .navigationDestination(for: Int.self) { _ in
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                Text("Row").frame(height: 100)
+                                Color.clear.frame(height: 900)
+                            }
+                        }
+                        .navigationTitle("Detail")
+                    }
+            }
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+        }
+        stubHostNow = 1
+        root.start(host: host, width: 390, height: 844)
+        stubHostNow = 1.16
+        root.renderFrame()
+        let movingTitle = titleX, movingRow = rowX
+        stubHostNow = 2
+        root.renderFrame()
+        if let movingTitle, let movingRow, let titleX, let rowX {
+            expect(movingTitle > titleX && near(movingTitle - titleX, movingRow - rowX),
+                   "the headline slides in with the pushed page")
+        } else {
+            expect(false, "the push draws a headline and row")
+        }
+        let detailHeight = max(line, titleHeight)
+        let bottom = (12 * scale).rounded() / scale
+        let above = 64 + (8 * scale).rounded() / scale
+        let top = above + detailHeight + bottom
+        let inset = 16 + 6 * 28 * 0.6 / 2
+        expect(!coveredBar, "the Material top app bar leaves the screen background visible")
+        expect(near(centers["Row"], top + 50), "the viewport begins below the headline")
+        expect(near(titleX, rtl ? 390 - inset : inset) && weight == 400 && design == "materialHeadlineMedium",
+               "the leading headline requests regular Material type and line height")
+        centers.removeAll()
+        detailDraws = 0
+        root.wheelEvent(x: 100, y: 300, deltaX: 0, deltaY: 30)
+        root.renderFrame()
+        expect(detailDraws == 1 && near(centers["Detail"], above + detailHeight / 2) && near(centers["Row"], top + 20),
+               "the row scrolls below one fixed headline")
+        levels.removeAll()
+        root.setNeedsRender()
+        root.renderFrame()
+        stubHostNow = 3
+        root.renderFrame()
+        let rootTop = (28 * scale).rounded() / scale
+        expect(near(centers["Root"], rootTop + line + bottom + 50),
+               "the root headline has more top padding and no empty app bar")
+    }
+}
+
+@MainActor
+func checkScaledMaterialHeadline() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle = .jetpackCompose
+        let semanticNavigation = false
+        @MainActor func render(tree: RenderNode) { Runtime.shared.drawTree(root: tree) }
+    }
+    // The Android host applies its nonlinear font conversion first. Its
+    // reported size and line height can both shrink as well as grow.
+    for (size, pixels) in [(28.8, 102.0), (23.8, 85.0)] {
+        let root = Runtime()
+        let host = StubHost()
+        host.values["materialHeadlineSize"] = String(size)
+        var measured: Double?
+        var row: Double?
+        host.textHeight = { label, value in
+            if label != "Scale" { return 20 }
+            measured = value
+            return 20 // shorter than either requested line
+        }
+        host.onTextCenter = { label, _, y in if label == "Row" { row = y } }
+        Runtime.run(in: root) {
+            Renderer.bind(Drawing())
+            root.displayScale = 2.75
+            root.installRootView {
+                NavigationStack {
+                    ScrollView { Text("Row").frame(height: 100) }.navigationTitle("Scale")
+                }
+            }
+            root.start(host: host, width: 390, height: 844)
+            expect(near(measured, size) && near(row, 28 + pixels / 2.75 + 12 + 50),
+                   "a scaled Material headline uses its host line height and dp insets")
+        }
+    }
+}
+
+// Its modifiers change outside the body. Reusing this scroll is what
+// lets an injected heading from an earlier screen configuration survive.
+@MainActor
+private struct RetainedHeadlineScroll: View {
+    static var builds = 0
+    var body: some View {
+        Self.builds += 1
+        return ScrollView { Text("Row").frame(height: 100) }
+    }
+}
+
+@MainActor
+func checkRetainedMaterialHeadline() {
+    guard #available(iOS 16, macOS 13, tvOS 16, watchOS 9, *) else { return }
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle
+        let semanticNavigation = false
+        var scroll: RenderNode?
+        init(_ style: ComponentStyle) { componentStyle = style }
+        @MainActor func render(tree: RenderNode) {
+            scroll = firstVerticalScroll(tree)
+            Runtime.shared.drawTree(root: tree)
+        }
+    }
+    enum Mode { case fixed, items, legacy, scrolling, inline, hidden }
+    var mode = Mode.fixed
+    var title = "Inbox"
+    var titles: [Int] = []
+    var labels: [String: CGPoint] = [:]
+    var taps = 0
+    let root = Runtime()
+    let host = StubHost()
+    host.onInk = { text, weight, color in
+        if text == title && color.opacity > 0 { titles.append(weight) }
+    }
+    host.onTextCenter = { text, x, y in labels[text] = CGPoint(x: x, y: y) }
+    Runtime.run(in: root) {
+        let drawing = Drawing(.jetpackCompose)
+        Renderer.bind(drawing)
+        root.installRootView {
+            NavigationStack {
+                RetainedHeadlineScroll()
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(mode == .inline ? .inline : .large)
+                    .toolbarBackground(mode == .scrolling ? .hidden : .automatic, for: .navigationBar)
+                    .toolbar(mode == .hidden ? .hidden : .automatic, for: .navigationBar)
+                    .toolbar {
+                        if mode == .items {
+                            ToolbarItem(placement: .topBarLeading) { Button("Sort") { taps += 1 } }
+                            ToolbarItem(placement: .topBarTrailing) { Button("Edit") { taps += 1 } }
+                        }
+                    }
+                    .toolbar { if mode == .legacy { Button("Save") { taps += 1 } } }
+            }
+        }
+        root.start(host: host, width: 390, height: 844)
+        let builds = RetainedHeadlineScroll.builds
+        expect(titles == [400], "the root starts with one fixed title")
+        guard let original = drawing.scroll else { return expect(false, "missing scroll") }
+        @MainActor func show(_ next: Mode, _ expected: [Int], changed: Bool = false) {
+            let epoch = original.contentEpoch
+            titles.removeAll()
+            labels.removeAll()
+            mode = next
+            root.setNeedsRender()
+            root.renderFrame()
+            expect(titles == expected && labels["Row"] != nil, "exactly the requested titles in \(next), got \(titles)")
+            expect(RetainedHeadlineScroll.builds == builds && drawing.scroll === original,
+                   "the original scroll survives the change to \(next)")
+            expect(original.contentEpoch == epoch + (changed ? 1 : 0),
+                   "only a changed scrolling header invalidates the scroll in \(next)")
+        }
+        @MainActor func tap(_ label: String) {
+            guard let p = labels[label] else { return expect(false, "missing toolbar button " + label) }
+            root.pointerEvent(kind: 0, x: p.x, y: p.y)
+            root.pointerEvent(kind: 1, x: p.x, y: p.y)
+        }
+        show(.items, [400])
+        tap("Sort")
+        tap("Edit")
+        show(.legacy, [400])
+        tap("Save")
+        expect(taps == 3 && labels["Sort"] == nil && labels["Edit"] == nil,
+               "changing the toolbar replaces its actions while the headline stays fixed")
+        show(.scrolling, [700], changed: true)
+        show(.scrolling, [700])
+        title = "Archive"
+        show(.scrolling, [700], changed: true)
+        show(.scrolling, [700])
+        show(.inline, [600], changed: true)
+        show(.scrolling, [700], changed: true)
+        show(.hidden, [], changed: true)
+        show(.hidden, [])
+        show(.fixed, [400])
+        title = "Inbox"
+        show(.fixed, [400])
+        show(.scrolling, [700], changed: true)
+        show(.items, [400], changed: true)
+    }
+
+    let swiftRoot = Runtime()
+    Runtime.run(in: swiftRoot) {
+        let drawing = Drawing(.swiftUI)
+        Renderer.bind(drawing)
+        swiftRoot.installRootView {
+            NavigationStack { RetainedHeadlineScroll().navigationTitle(title) }
+        }
+        swiftRoot.start(host: StubHost(), width: 390, height: 844)
+        guard let original = drawing.scroll else { return expect(false, "missing SwiftUI scroll") }
+        let epoch = original.contentEpoch
+        swiftRoot.setNeedsRender()
+        swiftRoot.renderFrame()
+        expect(drawing.scroll === original && original.contentEpoch == epoch,
+               "rebuilding a stable SwiftUI title keeps the original scroll and cache")
+        title = "Archive"
+        swiftRoot.setNeedsRender()
+        swiftRoot.renderFrame()
+        expect(drawing.scroll === original && original.contentEpoch == epoch + 1,
+               "a changed SwiftUI title invalidates the reused scroll once")
+    }
 }
 
 // MARK: navigationBarBackButtonHidden

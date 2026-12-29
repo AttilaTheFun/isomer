@@ -1,6 +1,6 @@
 #!/bin/bash
 # Isomer's proof, from CI: the Storybook (the Playground's is
-# AttilaTheFun/playground's since 0.47) on its tier-1 platforms (PLATFORMS
+# AttilaTheFun/shaker's since 0.47) on its tier-1 platforms (PLATFORMS
 # below), each with its one renderer (SwiftUI on iOS and the Mac, Compose
 # on Android, React on the web), pictured (tools/proof/proof.py), and the
 # proof Reviews reads made of them in its format 2
