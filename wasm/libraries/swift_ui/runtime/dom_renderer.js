@@ -1424,7 +1424,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   // A segmented control (`.pickerStyle(.segmented)`, inline or in a bar).
   // In a Form's or a List's row it takes the row's width (`wide`), as iOS's.
-  function Segmented({ options, selected, dark, onSelect, compact, wide, disabled }) {
+  // A tab's `.badge`: its words on red.
+  function tabBadge(words, style) {
+    return words ? h("span", {
+      key: "badge",
+      style: {
+        display: "inline-block", boxSizing: "border-box", minWidth: 16, height: 16, padding: "0 5px", borderRadius: 8,
+        background: "#ff383c", color: "#fff", fontSize: 11, lineHeight: "16px", fontWeight: 400, textAlign: "center",
+        whiteSpace: "nowrap", ...style,
+      },
+    }, words) : null;
+  }
+
+  function Segmented({ options, badges, selected, dark, onSelect, compact, wide, disabled }) {
     return h("div", {
       role: "tablist",
       "aria-disabled": disabled ? "true" : undefined,
@@ -1449,7 +1461,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         color: dark ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.85)",
         boxShadow: i === selected ? "0 1px 3px rgba(0,0,0,0.15)" : "none",
       },
-    }, label)));
+    }, label, tabBadge(badges && badges[i], { marginLeft: 5 }))));
   }
 
   // The centre slot for a `.principal` view of the app's own. Taller than
@@ -1689,7 +1701,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         },
       }, n.pill
         ? h(Segmented, {
-            options: n.pill.options, selected: n.pill.selected, dark, compact: true,
+            options: n.pill.options, badges: n.pill.badges, selected: n.pill.selected, dark, compact: true,
             onSelect: n.pill.onSelect,
           })
         : !leadingTitle && principal < 0 && p.subtitle
@@ -1761,6 +1773,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   function tabBar(n) {
     const p = n.params || {};
+    const badge = (i) => tabBadge(p["badge" + i], { position: "absolute", left: "50%", top: 3, marginLeft: 5 });
     const count = Number(p.count || 0);
     const selected = Number(p.selected || 0);
     const tabs = [];
@@ -1770,10 +1783,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         key: i,
         onClick: () => sendEvent(n.edit, String(i)),
         style: {
-          flex: 1, border: "none", background: "none", cursor: "pointer",
+          flex: 1, border: "none", background: "none", cursor: "pointer", position: "relative",
+          padding: 0, fontSize: 11, color: active ? "var(--iso-tint)" : "rgba(0,0,0,0.55)",
+        },
+      }, h("span", {
+        style: {
           display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-          padding: "7px 0 5px", fontSize: 11, opacity: active ? 1 : 0.45,
-          color: active ? "var(--iso-tint)" : "rgba(0,0,0,0.55)",
+          padding: "7px 0 5px", opacity: active ? 1 : 0.45,
         },
       },
         // The tab's symbol from the symbol table, as Android's bar draws
@@ -1786,7 +1802,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           : p["icon" + i]
             ? h("img", { src: `${assetBase}${p["icon" + i]}.png`, style: { width: 24, height: 24, objectFit: "contain" } })
             : null,
-        h("span", null, p["label" + i] || "")));
+        h("span", null, p["label" + i] || "")), badge(i)));
     }
     return h("div", {
       style: {
@@ -2303,7 +2319,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           || (p["glyph" + i]
             ? h("span", { style: { fontSize: 15, width: 22, textAlign: "center", color: "var(--iso-tint)" } }, p["glyph" + i])
             : null),
-        h("span", null, p["label" + i] || ""));
+        h("span", null, p["label" + i] || ""),
+        // The sidebar's: a quiet number at the row's end, as the Mac's.
+        p["badge" + i] ? h("span", { style: { marginLeft: "auto", opacity: 0.55 } }, p["badge" + i]) : null);
     };
     for (const root of roots) {
       if (!root.isSection) {
@@ -4515,7 +4533,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const labels = [];
       for (let i = 0; i < Number(tp.count || 0); i++) labels.push(tp["label" + i] || "");
       tabPill = {
-        options: labels, selected: Number(tp.selected || 0), consumed: false,
+        options: labels, badges: labels.map((_, i) => tp["badge" + i]), selected: Number(tp.selected || 0), consumed: false,
         depth: renderDepth + 1, // the selected tab's root, rendered next
         onSelect: (i) => sendEvent(n.edit, String(i)),
       };
@@ -5138,7 +5156,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                   padding: "6px 12px", background: "transparent",
                 },
               }, h(Segmented, {
-                options: labels, selected: Number(p.selected || 0), dark, compact: true,
+                options: labels, badges: labels.map((_, i) => p["badge" + i]), selected: Number(p.selected || 0), dark, compact: true,
                 onSelect: (i) => sendEvent(n.edit, String(i)),
               })),
               h("div", { key: "content", style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } }, kids));

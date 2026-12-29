@@ -2557,6 +2557,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkScaledMaterialHeadline()
     checkRetainedMaterialHeadline()
     checkToolbarVisibility(mock)
+    checkTabBadges(mock)
     checkGeometryReaderPlacement(mock)
     checkPrincipalTitleView(mock)
     checkPlacedBarItems(mock)
@@ -3514,6 +3515,47 @@ struct TabBarVisibilityScreen: View {
                 .tag(1)
         }
     }
+}
+
+/// Tabs with badges: a number, none for 0, words, a literal's words without
+/// their marks, and none for a nil Text; two modifiers on one tab both hold.
+struct TabBadgeScreen: View {
+    let unread: Int
+    let words: String
+
+    var body: some View {
+        TabView {
+            Tab("Inbox", systemImage: "tray") { Text("a") }
+                .badge(unread)
+            Tab("Drafts", systemImage: "pencil") { Text("b") }
+                .badge(words)
+            Tab("News", systemImage: "bell") { Text("c") }
+                .badge("**New**")
+                .customizationID("news")
+            Tab("Plain", systemImage: "gear") { Text("d") }
+                .badge(Text?.none)
+            Tab("Pinned", systemImage: "pin") { Text("e") }
+                .customizationID("pinned")
+                .customizationBehavior(.disabled, for: .sidebar)
+                .badge(Text("7"))
+        }
+        .tabViewCustomization(.constant(TabViewCustomization()))
+    }
+}
+
+@MainActor
+func checkTabBadges(_ mock: MockRenderer) {
+    func params(_ unread: Int, _ words: String) -> [String?] {
+        Runtime.shared.installRootView { TabBadgeScreen(unread: unread, words: words) }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let tree = lastFlatTree(mock)
+        return (0..<5).map { findParam(tree, key: "badge\($0)") }
+    }
+    expect(params(3, "*new*") == ["3", "*new*", "New", nil, "7"], "a tab's badge: a number, words as they are, a literal's without its marks")
+    expect(params(0, "") == [nil, nil, "New", nil, "7"], "no badge for 0, for no words, or for a nil Text")
+    let tree = lastFlatTree(mock)
+    expect(findParam(tree, key: "cid2") == "news" && findParam(tree, key: "cid4") == "pinned" && findParam(tree, key: "fixed4") == "1",
+           "a tab keeps its customization beside its badge, and each of two modifiers on it")
 }
 
 func flatHasNavbar(_ node: IsoFlat_Node) -> Bool {
