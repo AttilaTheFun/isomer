@@ -5,12 +5,12 @@ bazel_dep(name = "isomer", version = "0.57.1")
 
 _swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
 _swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
-    sha256 = "dcbeb743dcc3b2eb16fa0f15fb483677c516f58cf6ee499a6a09c306f01e6b44",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "91b65667d65edcc7b3bb0e88a385f448638a912378d74956eabf4ca541b7a812",
 )
 _swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
-    sha256 = "9ecd1ffc3add2ffc4e199ac994df242f85baa670df93eb575459d2d1b54318e6",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "889b89e160f46481feb08c51e62d373bd8610fded4ea6798c514edfb9f64cb3b",
 )
 
 _android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)

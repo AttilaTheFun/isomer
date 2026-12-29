@@ -954,8 +954,8 @@ If you build for Android:
 
 ```starlark
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "5d6ca80c503fe96e75c284ef3b0481fe1511a4793af1467afd0a40fe5ac3c304",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "fc235faa9e6be7acf3097c848a7ec3cef617220f59e576dde204b89f32ac6bb6",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
@@ -978,8 +978,8 @@ If you build for the web:
 
 ```starlark
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "fefd72a074d43d5399e726882760ea457e07a59895737b2b8c20871b1b5009da",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "c7a306182acf47d33e6417532d12881faefa7cb8a426e29daf281127cdf00ff2",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
@@ -993,15 +993,15 @@ and ICU (tens of megabytes of data, which `icu_locales` trims on the web):
 ```starlark
 # Android, formatting:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
-    sha256 = "dcbeb743dcc3b2eb16fa0f15fb483677c516f58cf6ee499a6a09c306f01e6b44",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "91b65667d65edcc7b3bb0e88a385f448638a912378d74956eabf4ca541b7a812",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 # The web, formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
-    sha256 = "9ecd1ffc3add2ffc4e199ac994df242f85baa670df93eb575459d2d1b54318e6",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "889b89e160f46481feb08c51e62d373bd8610fded4ea6798c514edfb9f64cb3b",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
@@ -1015,15 +1015,15 @@ exceptions: Chrome or Edge 137+, Firefox 131+ or Safari 18.4+.
 ```starlark
 # The web, C++ exceptions:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
-    sha256 = "5b3656ebfd3c21ce730e299dd2b44a8e1c65089ff1b66b73a084b0da49c215a2",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-exceptions.artifactbundle.tar.gz",
+    sha256 = "82209836cff20de617d3a9b914315ac8e551c2e284612da705770d0cfa5b553d",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 # The web, C++ exceptions and formatting:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
-    sha256 = "2d4b1675d115b049f66b935ff1c5735b8ad576987d428c307fff6f3a03f81f38",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-exceptions-i18n.artifactbundle.tar.gz",
+    sha256 = "0bd8949ffcea919265a38f4f7721dadff93965729bcb0cb6a32a64bc1a1e63fc",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
@@ -1040,8 +1040,8 @@ and `:swift_toolchain_wasm32_threads_<host>`, as examples/MODULE.bazel does):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
-    sha256 = "857d0814c342c90276fa58393cfea835200ed485faeb73c73d3de130a34dd459",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    sha256 = "6bccd96bbf986d6d0ae5a4938ed580405f99d599748b1b85b5e09a4d95ef3fd6",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
@@ -1053,8 +1053,8 @@ threads SDK in its place (ICU built with threads, from isomer-6.4.2.10):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
-    sha256 = "43b1e6cbad1acde25bd9431207cc0085c29073786ab4d163aca4843c437f9519",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
+    sha256 = "c63dd120bf4cf655020b727a706d930d24022442f4405ef67b70ea38392c6e6e",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
