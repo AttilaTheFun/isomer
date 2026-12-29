@@ -98,6 +98,13 @@ private final class AXReading {
     }
 }
 
+/// What a menu says while one of its items is chosen (AppKit posts it on the
+/// main thread, where it is read too).
+private final class MenuEvents: @unchecked Sendable {
+    var sentAction = false
+    var closed = false
+}
+
 /// Reads the tree (on the main thread: AppKit answers in process).
 private enum AXClient {
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -282,10 +289,19 @@ private enum AXClient {
 
     /// An action done: a press that opens something modal (an alert)
     /// returns before it completes, and one that closes its own window (an
-    /// alert's Cancel) leaves its element gone; both still pressed.
+    /// alert's Cancel) leaves its element gone; both still pressed. Said on
+    /// stderr, as a press that was lost would be answered the same.
     static func perform(_ element: AXUIElement, _ action: String) -> Bool {
         let result = AXUIElementPerformAction(element, action as CFString)
+        report(result, action)
         return result == .success || result == .cannotComplete || result == .invalidUIElement
+    }
+
+    /// A line for an action counted as done that macOS didn't call done.
+    static func report(_ result: AXError, _ action: String) {
+        guard result == .cannotComplete || result == .invalidUIElement else { return }
+        let why = result == .cannotComplete ? "it didn't complete" : "its element is gone"
+        FileHandle.standardError.write(Data("driver: \(action) counted as done, though macOS answered that \(why)\n".utf8))
     }
 
     static func set(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) -> Bool {
@@ -371,6 +387,7 @@ extension AccessibilityDriver {
         let row = target.kind == "AXRow"
         let before: Wire_Screen
         if let settled { before = settled } else { before = await screen().wire }
+        if target.kind == "AXMenuItem" { return await choose(ax, in: before) }
         let done = await off {
             if row { return AXClient.set(ax.element, kAXSelectedAttribute, kCFBooleanTrue) }
             return AXClient.perform(ax.element, kAXPressAction)
@@ -381,6 +398,37 @@ extension AccessibilityDriver {
         // screen changed.
         try? await Task.sleep(nanoseconds: 300_000_000)
         return await screen().wire != before
+    }
+
+    /// An open menu's item, pressed, and its action called (or a submenu
+    /// opened). The press is answered at once; AppKit closes the menu and
+    /// calls the action afterwards, on turns of the main thread's run loop.
+    /// Reading the screen holds that thread, on a slow machine for seconds at
+    /// a time, so the screen isn't read while waiting: AppKit says when. A
+    /// menu that stays open is a press not taken, and `refusal` says how far
+    /// it came.
+    private func choose(_ item: UncheckedAX, in menu: Wire_Screen) async -> Bool {
+        let opensAnother = AXClient.children(item.element).contains { AXClient.string($0, kAXRoleAttribute) == "AXMenu" }
+        let seen = MenuEvents()
+        let center = NotificationCenter.default
+        let observers = [
+            center.addObserver(forName: NSMenu.didSendActionNotification, object: nil, queue: nil) { _ in seen.sentAction = true },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in seen.closed = true },
+        ]
+        defer { observers.forEach(center.removeObserver) }
+        let result = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
+        AXClient.report(result, kAXPressAction)
+        if opensAnother { return result == .success }
+        let start = Date()
+        while !seen.sentAction, Date().timeIntervalSince(start) < 10 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        if seen.sentAction { return true }
+        // Not said: the screen tells whether the menu is still there.
+        if await screen().wire != menu { return true }
+        refusal = "its menu is still open after 10 s (the press answered \(result.rawValue), the item's action wasn't sent, "
+            + "the menu \(seen.closed ? "ended" : "didn't end") its tracking)"
+        return false
     }
 
     func type(_ text: String, into target: AccessibilityScreen.Element) async -> Bool {

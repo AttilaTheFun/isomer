@@ -44,6 +44,9 @@ pid=$!
 stop() {
     kill "$pid" 2> /dev/null || true
     wait "$pid" 2> /dev/null || true
+    # What the app's driver had to say (AXClientAccessibility.swift), in the
+    # test's log: the app's own is gone at its next launch.
+    grep '^driver: ' "$home/app.log" >&2
     exit 0
 }
 trap stop TERM INT

@@ -202,6 +202,8 @@ final class AccessibilityDriver {
     /// A context menu the driver holds open (the Mac's `longPress`), until a
     /// command other than reading the screen closes it.
     var heldMenu: AnyObject?
+    /// Why the last element didn't take its tap, where the platform's file knows.
+    var refusal: String?
     /// The screen as it last held still (nil after a wait that ran out).
     var settled: Wire_Screen?
 
@@ -322,7 +324,10 @@ final class AccessibilityDriver {
             } else if let element, element.disabled {
                 error = "\(element.name.isEmpty ? target : element.name) is disabled"
             } else if let element {
-                if !(await activate(element)) { error = "\(element.name.isEmpty ? target : element.name) didn't take the tap" }
+                refusal = nil
+                if !(await activate(element)) {
+                    error = "\(element.name.isEmpty ? target : element.name) didn't take the tap" + (refusal.map { ": \($0)" } ?? "")
+                }
             } else {
                 error = "no button \(target)"
             }
