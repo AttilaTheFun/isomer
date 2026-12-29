@@ -13,6 +13,37 @@
 // popup, a stepper) survives across frames exactly as it did when the chrome
 // was built inline.
 
+/// A whole feature can be a control without a parent slot. The drawing
+/// root may change, but the driver and guest patches keep the original root.
+/// Only inline controls are handled here. Menus register presentations
+/// during a build, and a retained tree can be laid out more than once.
+@MainActor
+func expandedDrawingRoot(_ source: RenderNode) -> RenderNode {
+    if case .hostView(let spec) = source.kind, let view = inlineControl(for: spec) {
+        return drawnSubtree(view, spec: spec, replacing: source)
+    }
+    expandDrawnChrome(source)
+    return source
+}
+
+@MainActor
+private func inlineControl(for spec: HostViewSpec) -> (any View)? {
+    let value = spec.value
+    let onChange = spec.onChange
+    switch spec.kind {
+    case "toggle":
+        return DrawnToggle(on: value == "1", disabled: spec.params["disabled"] == "1",
+                           onToggle: { onChange?(value == "1" ? "0" : "1") })
+    case "picker" where spec.params["style"] == "segmented":
+        return DrawnSegmented(options: spec.options, selectedIndex: Int(value) ?? 0,
+                              disabled: spec.params["disabled"] == "1",
+                              fillsRow: spec.params["formRow"] == "1",
+                              onSelect: { onChange?(String($0)) })
+    default:
+        return nil
+    }
+}
+
 @MainActor
 func expandDrawnChrome(_ node: RenderNode) {
     // Expanded already, and nothing below it put in since: not walked again
@@ -54,12 +85,10 @@ func expandDrawnChrome(_ node: RenderNode) {
 /// host owns natively (maps via `drawHostView`, app-authored representables).
 @MainActor
 private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replacing child: RenderNode) -> (any View)? {
+    if let control = inlineControl(for: spec) { return control }
     let value = spec.value
     let onChange = spec.onChange
     switch spec.kind {
-    case "toggle":
-        return DrawnToggle(on: value == "1", disabled: spec.params["disabled"] == "1",
-                           onToggle: { onChange?(value == "1" ? "0" : "1") })
     case "navbar":
         let split = { (key: String) -> [String] in
             (spec.params[key] ?? "").split(separator: "\n").map(String.init)
@@ -118,12 +147,6 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         ))
     case "picker":
         let selected = Int(value) ?? 0
-        if spec.params["style"] == "segmented" {
-            return DrawnSegmented(options: spec.options, selectedIndex: selected,
-                                  disabled: spec.params["disabled"] == "1",
-                                  fillsRow: spec.params["formRow"] == "1",
-                                  onSelect: { onChange?(String($0)) })
-        }
         let label = spec.options.indices.contains(selected)
             ? spec.options[selected] : (spec.params["title"] ?? "")
         return DrawnPopUpList(
@@ -178,6 +201,9 @@ private func drawnSubtree(
     if node.opacity != 1 { subtree.opacity *= node.opacity }
     if node.hitTestingDisabled { subtree.hitTestingDisabled = true }
     if let identity = node.identityPath { subtree.identityPath = identity }
+    if node.accessibilityHidden { subtree.accessibilityHidden = true }
+    if let id = node.accessibilityIdentifier { subtree.accessibilityIdentifier = id }
+    if let label = node.accessibilityLabel { subtree.accessibilityLabel = label }
     subtree.semanticNode = node
     return subtree
 }
