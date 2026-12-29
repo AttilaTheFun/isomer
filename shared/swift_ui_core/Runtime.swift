@@ -844,7 +844,13 @@ package final class Runtime {
     public var colorScheme: ColorScheme = .light
     /// Device pixels per point, set by the host (`@Environment(\.displayScale)`).
     public var displayScale: CGFloat = 1 {
-        didSet { if oldValue != displayScale { layoutInputsChanged() } }
+        didSet {
+            if oldValue != displayScale {
+                // Hosts may round text bounds to the display's pixel grid.
+                measureCache.removeAll(keepingCapacity: true)
+                layoutInputsChanged()
+            }
+        }
     }
     /// Pictures whose bytes went to the host at their first draw (a host
     /// that does not decode off the main thread; see `Image(_:scale:label:)`).
