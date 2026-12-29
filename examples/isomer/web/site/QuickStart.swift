@@ -15,9 +15,9 @@ struct QuickStart: View {
             Paragraph("An Isomer app is an ordinary SwiftUI app. Bazel builds it for each platform.")
 
             step(1, "Try it in your browser")
-            Paragraph("The Playground is an editor for Swift apps built on Isomer. It compiles and runs what you write, "
+            Paragraph("Shaker is an editor for Swift apps built on Isomer. It compiles and runs what you write, "
                 + "in the page, with nothing to install.")
-            Onward("Open the Playground", Site.playground)
+            Onward("Open Shaker", Site.shaker)
 
             step(2, "Run the examples")
             Paragraph("Install Bazelisk. For the iPhone and the Mac you also need a Mac with Xcode. Everything else, "

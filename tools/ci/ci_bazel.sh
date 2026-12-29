@@ -58,7 +58,7 @@
 # BuildBuddy's cache is partitioned by the dependency graph
 # (--remote_instance_name, a hash of both modules' MODULE.bazel and both
 # SwiftPM graphs' Package.resolved): a cache from before a Swift SDK
-# change served the changed tree a stale object (the Playground's CI,
+# change served the changed tree a stale object (Shaker's CI,
 # isomer 0.55.1's cache to 0.56.1: the Android link failed on the old
 # Foundation's symbols). Its cause isn't pinned down: the SDK's files are
 # SwiftCompile's inputs (rules_swift 4.3.0; a wasm SDK swapped, the compile

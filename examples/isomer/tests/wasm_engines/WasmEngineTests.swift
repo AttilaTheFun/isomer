@@ -224,7 +224,7 @@ final class WasmEngineTests: XCTestCase {
     /// What a drag costs under each engine: launch, the first frame, then
     /// `changed` events each followed by a render — a finger moving across a
     /// view with a DragGesture. Runs only when `ISO_BENCH_WASM` names a
-    /// reactor (a Playground build of the 2048 sample, say): `bazel test
+    /// reactor (a Shaker build of the 2048 sample, say): `bazel test
     /// //isomer/tests/wasm_engines:wasm_engine_tests
     /// --test_env=ISO_BENCH_WASM=/tmp/Game2048.wasm --test_output=all
     /// --test_filter=WasmEngineTests/testBenchmarkDrag`.

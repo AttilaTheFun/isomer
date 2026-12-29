@@ -1,6 +1,6 @@
 // Foundation-backed implementations of the platform services for hosts
 // written in Swift — the compiled Apple/Linux/Windows apps, the Apple
-// WasmView hosts, and the Playground. This file imports neither
+// WasmView hosts, and Shaker. This file imports neither
 // `PlatformServices` (the guest module) nor `PlatformServicesHost` (the
 // generated host bindings): each consumer adds one-line conformances to
 // whichever protocol family it links, so the implementations live once.

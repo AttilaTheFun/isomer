@@ -106,7 +106,7 @@ struct Below: View {
 
     @ViewBuilder private var links: some View {
         Onward("Storybook", "app/", on: site)
-        Onward("Playground", Site.playground)
+        Onward("Shaker", Site.shaker)
         Onward("Three", Site.three)
         Onward("Releases", Site.repository + "/releases")
         Onward("Roadmap", Site.source("docs/roadmap.md"))

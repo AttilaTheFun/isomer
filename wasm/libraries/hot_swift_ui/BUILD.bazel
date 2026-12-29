@@ -19,7 +19,7 @@ package(default_visibility = ["//visibility:public"])
 # wildcard build that spans the partial-wasm app (this slim module) and the
 # full-wasm app (the full module). Distinct packages give distinct output dirs.
 # The framework-owned `iso_hot` bridge as a LIBRARY on the slim module, so
-# out-of-band toolchains (the Playground app's on-the-fly user builds) link a
+# out-of-band toolchains (Shaker's on-the-fly user builds) link a
 # prebuilt archive instead of recompiling HotBridge.swift with every user
 # compile. `alwayslink`: its @_cdecl exports are reached only by the host,
 # never by a Swift reference.
@@ -47,14 +47,14 @@ swift_library(
 )
 
 # The same bridge with Foundation's networking, for reactors whose host speaks
-# swift_ffi (the Playground's builds): network/BUILD.bazel. A package of its
+# swift_ffi (Shaker's builds): network/BUILD.bazel. A package of its
 # own: it is a module named HotBridge too, and the examples build both.
 alias(
     name = "hot_bridge_network",
     actual = "//wasm/libraries/hot_swift_ui/network:hot_bridge_network",
 )
 
-# The Isomer module against the slim SwiftUI (the Playground SDK): what
+# The Isomer module against the slim SwiftUI (Shaker's SDK): what
 # Isomer adds to Apple's frameworks (//shared/swift_ui_extensions), without
 # IsomerFFI (the slim SDK has no swift_ffi).
 swift_library(
@@ -114,8 +114,8 @@ swift_library(
     ],
     # The `Extern` feature is for the `@_extern(c, "main")` trampoline the
     # reactor uses to run the app's @main (it has no _start).
-    # SwiftUI's macros left out (Macros.swift): this is the SwiftUI the
-    # Playground's compilers build against, in a browser or on a phone,
+    # SwiftUI's macros left out (Macros.swift): this is the SwiftUI
+    # Shaker's compilers build against, in a browser or on a phone,
     # where no compiler plugin can run; a reactor built here with Bazel
     # means the same with the property wrapper.
     copts = [
@@ -132,7 +132,7 @@ swift_library(
     ],
 )
 
-# `SwiftUI` as a page or a Playground project imports it: the façade over the
+# `SwiftUI` as a page or a Shaker project imports it: the façade over the
 # slim core (IsomerSwiftUICore), which Isomer's own slim modules import.
 swift_library(
     name = "hot_swift_ui",

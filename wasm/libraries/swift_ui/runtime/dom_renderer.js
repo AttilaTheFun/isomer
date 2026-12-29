@@ -3400,7 +3400,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       case "surface": {
         // A page-owned surface: the host mounts its own DOM into this
         // element (`window.isoSurfaceMount(name, element | null, send)`),
-        // e.g. the Playground's running build; `send` reports back through
+        // e.g. Shaker's running build; `send` reports back through
         // the host view's value channel. Only the page's own app calls the
         // hook: a guest could declare a `surface` host view too (the type is
         // public), but the page's hook is the page's to call, never a
@@ -3837,7 +3837,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   /// it stays.
   function Modal({ role = "dialog", panelRef, kids, onEscape, ...props }) {
     const own = R.useRef(null), ref = panelRef || own;
-    R.useEffect(() => {
+    // With the panel itself: an Escape before the next turn is taken too.
+    R.useLayoutEffect(() => {
       const panel = ref.current;
       if (panel) panel.isoEscape = onEscape && ((e) => {
         e.preventDefault();

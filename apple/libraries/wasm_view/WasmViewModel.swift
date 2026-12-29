@@ -79,7 +79,7 @@ public final class WasmViewModel: ObservableObject {
 
     /// Every runtime log line (guest `print`/`Bridge.log` output arrives as
     /// "[wasm] …", load/reload phases and failures as themselves) — for hosts
-    /// that surface a running feature's logs (the Playground's agent tools).
+    /// that surface a running feature's logs (Shaker's agent tools).
     public var onLog: ((String) -> Void)? {
         get { logRelay.handler }
         set { logRelay.handler = newValue }
@@ -93,7 +93,7 @@ public final class WasmViewModel: ObservableObject {
     /// The guest's home (its Documents, Application Support, Caches and
     /// UserDefaults) and the bundle identifier it is told, for the runtimes
     /// made after they are set: the app's own container and identifier when
-    /// nil. A host that runs several apps (the Playground's projects) gives
+    /// nil. A host that runs several apps (Shaker's projects) gives
     /// each its own. The directory is made when missing.
     public var guestHomeDirectory: String? {
         get { home.directory }

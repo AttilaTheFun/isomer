@@ -3,7 +3,7 @@
 //
 // A page whose module graph has a missing file does not run at all: the browser
 // drops the whole graph and the page stays blank, with the error only in the
-// console. (The Playground's "Run on the web" page shipped blank twice that way,
+// console. (Shaker's "Run on the web" page shipped blank twice that way,
 // when the renderer gained an import its site's file list did not name.)
 //
 //   site_imports_check <site directory> <entry> [<entry> ...] [--optional <path> ...]

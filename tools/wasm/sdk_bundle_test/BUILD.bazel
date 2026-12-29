@@ -1,6 +1,6 @@
 # wasm_sdk_bundle's check (tools/wasm/defs.bzl): a bundle of a small library
 # and the registered wasm Swift SDK's Foundation family, and a program
-# compiled and linked against it out of band (program.bzl, the Playground's
+# compiled and linked against it out of band (program.bzl, Shaker's
 # compiler's arguments), run as a WASI command in headless Chrome. isomer's
 # own module registers the -i18n SDK (MODULE.bazel), so the bundle carries
 # FoundationInternationalization and ICU too (the program rule then expects
