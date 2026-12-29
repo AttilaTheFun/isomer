@@ -400,14 +400,15 @@ extension AccessibilityDriver {
         return await screen().wire != before
     }
 
-    /// An open menu's item, pressed, and what it does begun: its menu closed
-    /// (or a submenu opened). The press can be answered while the menu is
-    /// still open, and on a slow machine it can stay open longer than an
-    /// action is given to start (`settle`). The pauses are longer than
-    /// `settle`'s: a reading holds the main thread, which closing the menu
-    /// needs. A menu that stays open is a press not taken, and `refusal` says
-    /// how far it came.
+    /// An open menu's item, pressed, and its action called (or a submenu
+    /// opened). The press is answered at once; AppKit closes the menu and
+    /// calls the action afterwards, on turns of the main thread's run loop.
+    /// Reading the screen holds that thread, on a slow machine for seconds at
+    /// a time, so the screen isn't read while waiting: AppKit says when. A
+    /// menu that stays open is a press not taken, and `refusal` says how far
+    /// it came.
     private func choose(_ item: UncheckedAX, in menu: Wire_Screen) async -> Bool {
+        let opensAnother = AXClient.children(item.element).contains { AXClient.string($0, kAXRoleAttribute) == "AXMenu" }
         let seen = MenuEvents()
         let center = NotificationCenter.default
         let observers = [
@@ -417,13 +418,16 @@ extension AccessibilityDriver {
         defer { observers.forEach(center.removeObserver) }
         let result = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
         AXClient.report(result, kAXPressAction)
-        let deadline = Date().addingTimeInterval(10)
-        repeat {
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            if await screen().wire != menu { return true }
-        } while Date() < deadline
-        refusal = "its menu is still open after 10 s (the press answered \(result.rawValue), the item's action was "
-            + "\(seen.sentAction ? "" : "not ")sent, the menu \(seen.closed ? "ended" : "didn't end") its tracking)"
+        if opensAnother { return result == .success }
+        let start = Date()
+        while !seen.sentAction, Date().timeIntervalSince(start) < 10 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        if seen.sentAction { return true }
+        // Not said: the screen tells whether the menu is still there.
+        if await screen().wire != menu { return true }
+        refusal = "its menu is still open after 10 s (the press answered \(result.rawValue), the item's action wasn't sent, "
+            + "the menu \(seen.closed ? "ended" : "didn't end") its tracking)"
         return false
     }
 
