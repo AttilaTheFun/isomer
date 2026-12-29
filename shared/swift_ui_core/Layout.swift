@@ -581,12 +581,13 @@ private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: Layout
     case .geometryReader:
         // Now that our frame is known, build the content and lay it out to fill.
         guard let build = node.geometryBuild else { break }
-        let child = build(frame.size, frame.origin)
-        node.children = [child]
+        node.children = [build(frame.size, frame.origin)]
         // The content was built after the pre-layout expansion pass, so
         // expand any semantic chrome inside it here.
         node.chromeExpandedAt = -1
         expandDrawnChrome(node)
+        // Expansion can replace a control directly inside the reader.
+        let child = node.children[0]
         _ = measure(child, proposal: ProposedSize(width: frame.width, height: frame.height), ctx: ctx)
         place(child, in: frame, ctx: ctx)
 

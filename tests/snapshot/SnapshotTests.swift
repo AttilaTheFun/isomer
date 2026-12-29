@@ -674,7 +674,14 @@ struct SnapshotRunner {
                 failures += 1
                 print("FAIL missing sheet scroll fixture")
             }
-            let views = runtime.layoutPresentations().flatMap { laidOutViews($0) }
+            let views = runtime.layoutPresentations().enumerated().flatMap { index, tree in
+                laidOutViews(tree, layer: index + 1)
+            }
+            let pickers = views.filter { $0.kind == "picker" }
+            if pickers.count != 1 || pickers.first?.layer != 1 || pickers.first?.frame.isEmpty != false {
+                failures += 1
+                print("FAIL sheet Picker must have one placed record on layer one")
+            }
             if views.contains(where: {
                 $0.kind == "button" && $0.label.contains("Settings") && $0.label.contains("DOM")
             }) {
