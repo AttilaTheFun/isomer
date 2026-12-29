@@ -27,7 +27,7 @@ toolchains (see the `swift` extension below); the wasm/android targets are plain
 
 module(
     name = "isomer",
-    version = "0.86.1",
+    version = "0.87.1",
     # The oldest Bazel a consumer builds with (isomer itself takes
     # .bazelversion's): 8.5 has module_ctx.facts, which windows_support (the
     # MSVC runtime, a dependency's) reads. CI's bazel8 job builds the
@@ -42,7 +42,7 @@ bazel_dep(name = "platforms", version = "1.1.0")
 # isomer_frameworks', released with isomer at its version (frameworks/module):
 # a module that doesn't depend on isomer selects on it too. A root that
 # overrides isomer (a local path, a commit) overrides it the same way.
-bazel_dep(name = "isomer_frameworks", version = "0.86.1")
+bazel_dep(name = "isomer_frameworks", version = "0.87.1")
 local_path_override(
     module_name = "isomer_frameworks",
     path = "frameworks/module",
@@ -202,7 +202,7 @@ use_repo(isomer_swift_package_patches, "isomer_swift_package_patches")
 
 # The wire protos' Swift, which the package generates with swift-protobuf's
 # build plugin, a plugin rules_swift_package_manager doesn't run:
-# swift_proto_library's modules, which IsomerSwiftUI and IsomerWire re-export
+# swift_proto_library's module, which IsomerWire re-exports
 # (//shared/wire). The generated repositories see @isomer by the
 # application's inject_repo (README: "Consuming isomer").
 #
@@ -221,10 +221,6 @@ swift_deps.configure_package(
         "sed -i.orig '/\\.product(name: \"SwiftProtobuf\", package: \"swift-protobuf\"),/d' Package.swift && rm Package.swift.orig",
     ],
     target_deps = {
-        "IsomerSwiftUI": [
-            "@isomer//shared/wire:tree_messages",
-            "@isomer//:package_swift_protobuf",
-        ],
         "IsomerWire": [
             "@isomer//shared/wire:wire_messages",
             "@isomer//:package_swift_protobuf",
@@ -436,7 +432,7 @@ bazel_dep(name = "rules_shell", version = "0.8.0")
 bazel_dep(name = "rules_android", version = "0.7.3", dev_dependency = True)
 bazel_dep(name = "rules_java", version = "9.3.0", dev_dependency = True)
 bazel_dep(name = "rules_kotlin", version = "2.2.2", dev_dependency = True)
-bazel_dep(name = "isomer_android", version = "0.86.1", dev_dependency = True)
+bazel_dep(name = "isomer_android", version = "0.87.1", dev_dependency = True)
 local_path_override(
     module_name = "isomer_android",
     path = "android/module",
@@ -469,7 +465,7 @@ use_repo(rules_java_toolchains, "remote_java_tools")
 android_maven = use_extension("//android/maven:extensions.bzl", "android_maven")
 use_repo(android_maven, "isomer_android_maven_set")
 
-bazel_dep(name = "isomer_android_maven", version = "0.86.1", dev_dependency = True)
+bazel_dep(name = "isomer_android_maven", version = "0.87.1", dev_dependency = True)
 local_path_override(
     module_name = "isomer_android_maven",
     path = "android/maven_module",

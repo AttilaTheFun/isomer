@@ -147,7 +147,6 @@ wasm_mixed_native(
         "Isomer",
         "IsomerFFI",
         "IsomerSwiftUI",
-        "IsomerTreeMessages",
         "Observation",
         "SwiftUI",
     ],

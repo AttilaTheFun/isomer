@@ -1,17 +1,14 @@
 // The render tree as a reader sees it (Apple's tree view, the GPU renderer's
 // decoder, the headless host, the tests): the wire format's messages
-// (shared/wire/tree.proto's, generated as it builds) with an optional where
-// a field may be absent, under the names the tree's readers have always used
-// (IsoFlat_*, from when the wire format was FlatBuffers).
-
-import SwiftProtobuf
-// tree.proto's messages: generated into this module by swift-protobuf's
-// plugin in a SwiftPM build; a module of their own under Bazel
-// (//shared/wire:tree_messages), re-exported, so `import IsomerSwiftUI` gives
-// them either way.
-#if canImport(IsomerTreeMessages)
-@_exported import IsomerTreeMessages
-#endif
+// (shared/wire/tree.proto's) with an optional where a field may be absent,
+// under the names the tree's readers have always used (IsoFlat_*, from when
+// the wire format was FlatBuffers).
+//
+// Read by hand from the bytes (below), and written by hand
+// (TreeEncoder.swift): nothing here uses SwiftProtobuf, so no app links it
+// for Isomer's sake, nor two of it where the app has its own. The messages
+// swift-protobuf generates from tree.proto are IsomerWire's, and the renderer
+// tests hold every tree and patch to them.
 
 /// A tree (or a patch) that doesn't parse as the wire format's message.
 public struct IsoFlatDecodingError: Error {}
@@ -19,40 +16,23 @@ public struct IsoFlatDecodingError: Error {}
 public enum IsoFlat_Kind: UInt8, Sendable {
     case box = 0, text, shape, stack, spacer, divider, scroll, image, textfield, slider, gradient, hostview,
         progress, presentation
-
-    init(_ wire: Wire_Kind) { self = IsoFlat_Kind(rawValue: UInt8(clamping: wire.rawValue)) ?? .box }
-    public var wire: Wire_Kind { Wire_Kind(rawValue: Int(rawValue)) ?? .box }
 }
 
 public enum IsoFlat_Axis: UInt8, Sendable {
     case horizontal = 0, vertical, depth
-
-    init(_ wire: Wire_Axis) { self = IsoFlat_Axis(rawValue: UInt8(clamping: wire.rawValue)) ?? .horizontal }
-    public var wire: Wire_Axis { Wire_Axis(rawValue: Int(rawValue)) ?? .horizontal }
 }
 
 /// Leading/top, center, trailing/bottom (per the node's axis).
 public enum IsoFlat_Align: UInt8, Sendable {
     case start = 0, center, end
-
-    init(_ wire: Wire_Align) { self = IsoFlat_Align(rawValue: UInt8(clamping: wire.rawValue)) ?? .start }
-    public var wire: Wire_Align { Wire_Align(rawValue: Int(rawValue)) ?? .start }
 }
 
 public enum IsoFlat_Shape: UInt8, Sendable {
     case rect = 0, circle, capsule
-
-    init(_ wire: Wire_Shape) { self = IsoFlat_Shape(rawValue: UInt8(clamping: wire.rawValue)) ?? .rect }
-    public var wire: Wire_Shape { Wire_Shape(rawValue: Int(rawValue)) ?? .rect }
 }
 
 public enum IsoFlat_PresentationStyle: UInt8, Sendable {
     case sheet = 0, popover, alert
-
-    init(_ wire: Wire_PresentationStyle) {
-        self = IsoFlat_PresentationStyle(rawValue: UInt8(clamping: wire.rawValue)) ?? .sheet
-    }
-    public var wire: Wire_PresentationStyle { Wire_PresentationStyle(rawValue: Int(rawValue)) ?? .sheet }
 }
 
 public struct IsoFlat_ColorRGBA: Equatable, Sendable {
@@ -66,17 +46,6 @@ public struct IsoFlat_ColorRGBA: Equatable, Sendable {
         self.g = g
         self.b = b
         self.a = a
-    }
-
-    init(_ wire: Wire_Color) { self.init(r: wire.r, g: wire.g, b: wire.b, a: wire.a) }
-
-    public var wire: Wire_Color {
-        var color = Wire_Color()
-        color.r = r
-        color.g = g
-        color.b = b
-        color.a = a
-        return color
     }
 }
 
@@ -92,31 +61,15 @@ public struct IsoFlat_ShadowSpec: Equatable, Sendable {
         self.x = x
         self.y = y
     }
-
-    init(_ wire: Wire_Shadow) { self.init(color: IsoFlat_ColorRGBA(wire.color), radius: wire.radius, x: wire.x, y: wire.y) }
-
-    public var wire: Wire_Shadow {
-        var shadow = Wire_Shadow()
-        shadow.color = color.wire
-        shadow.radius = radius
-        shadow.x = x
-        shadow.y = y
-        return shadow
-    }
 }
 
 public struct IsoFlat_KV: Equatable, Sendable {
     public var key: String!
     public var value: String!
 
-    init(key: String, value: String) {
+    package init(key: String, value: String) {
         self.key = key
         self.value = value
-    }
-
-    init(_ wire: Wire_KV) {
-        key = wire.key
-        value = wire.value
     }
 }
 
@@ -180,8 +133,8 @@ public struct IsoFlat_Node: Equatable, Sendable {
         self = try _WireReader.read(treeBytes) { try IsoFlat_Node(reading: &$0) }
     }
 
-    /// A node with nothing set, for the reader to fill.
-    init() {
+    /// A node with nothing set, for the reader (or a test) to fill.
+    package init() {
         kind = .box
         options = []
         params = []
@@ -191,59 +144,6 @@ public struct IsoFlat_Node: Equatable, Sendable {
         expandW = false
         expandH = false
         ch = []
-    }
-
-    public init(_ wire: Wire_Node) {
-        kind = IsoFlat_Kind(wire.kind)
-        v = wire.hasV ? wire.v : nil
-        num = wire.hasNum ? wire.num : nil
-        id = wire.hasID ? wire.id : nil
-        size = wire.hasSize ? wire.size : nil
-        weight = wire.hasWeight ? wire.weight : nil
-        color = wire.hasColor ? IsoFlat_ColorRGBA(wire.color) : nil
-        lines = wire.hasLines ? wire.lines : nil
-        shape = wire.hasShape ? IsoFlat_Shape(wire.shape) : nil
-        fill = wire.hasFill ? IsoFlat_ColorRGBA(wire.fill) : nil
-        stroke = wire.hasStroke ? IsoFlat_ColorRGBA(wire.stroke) : nil
-        strokeWidth = wire.hasStrokeWidth ? wire.strokeWidth : nil
-        axis = wire.hasAxis ? IsoFlat_Axis(wire.axis) : nil
-        spacing = wire.hasSpacing ? wire.spacing : nil
-        min = wire.hasMin ? wire.min : nil
-        src = wire.hasSrc ? wire.src : nil
-        remote = wire.hasRemote ? wire.remote : nil
-        resizable = wire.hasResizable ? wire.resizable : nil
-        fit = wire.hasFit ? wire.fit : nil
-        placeholder = wire.hasPlaceholder ? wire.placeholder : nil
-        edit = wire.hasEdit ? wire.edit : nil
-        view = wire.hasView ? wire.view : nil
-        options = wire.options.map { $0 }
-        params = wire.params.map(IsoFlat_KV.init)
-        growW = wire.growW
-        growH = wire.growH
-        alignH = wire.hasAlignH ? IsoFlat_Align(wire.alignH) : nil
-        alignV = wire.hasAlignV ? IsoFlat_Align(wire.alignV) : nil
-        shadow = wire.hasShadow ? IsoFlat_ShadowSpec(wire.shadow) : nil
-        padding = wire.padding
-        width = wire.hasWidth ? wire.width : nil
-        height = wire.hasHeight ? wire.height : nil
-        expandW = wire.expandW
-        expandH = wire.expandH
-        radius = wire.hasRadius ? wire.radius : nil
-        opacity = wire.hasOpacity ? wire.opacity : nil
-        bg = wire.hasBg ? IsoFlat_ColorRGBA(wire.bg) : nil
-        gradient = wire.hasGradient ? wire.gradient : nil
-        tap = wire.hasTap ? wire.tap : nil
-        feedback = wire.hasFeedback ? wire.feedback : nil
-        style = wire.hasStyle ? IsoFlat_PresentationStyle(wire.style) : nil
-        title = wire.hasTitle ? wire.title : nil
-        message = wire.hasMessage ? wire.message : nil
-        dismiss = wire.hasDismiss ? wire.dismiss : nil
-        ch = wire.ch.map(IsoFlat_Node.init)
-        offsetX = wire.hasOffsetX ? wire.offsetX : nil
-        offsetY = wire.hasOffsetY ? wire.offsetY : nil
-        scale = wire.hasScale ? wire.scale : nil
-        drag = wire.hasDrag ? wire.drag : nil
-        key = wire.hasKey ? wire.key : nil
     }
 }
 
@@ -263,15 +163,6 @@ public struct IsoFlat_PatchOp: Sendable {
         order = []
         hasOrder = false
         inserts = []
-    }
-
-    init(_ wire: Wire_PatchOp) {
-        path = wire.path
-        node = wire.hasNode ? IsoFlat_Node(wire.node) : nil
-        attrsOnly = wire.attrsOnly
-        order = wire.order
-        hasOrder = wire.reorder
-        inserts = wire.inserts.map(IsoFlat_Node.init)
     }
 }
 
