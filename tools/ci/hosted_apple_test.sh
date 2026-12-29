@@ -12,7 +12,9 @@
 #   tools/ci/hosted_apple_test.sh <storybook_ios_sim_application .ipa> <storybook_macos_application .zip> <out> [<webview_ios_application .ipa>]
 #
 #   HOSTED_APPLE_PLATFORMS  ios, macos or both (the default): the half or
-#                           halves run here (the other's file may be "")
+#                           halves run here (the other's file may be "").
+#                           Both: the Mac's stories beside the iPhone's, once
+#                           the simulator answers launches
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 absolute() { printf '%s/%s' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"; }
@@ -29,16 +31,15 @@ stories=($(sed -n 's/^ *"\([a-z]*\.[a-z]*\)",$/\1/p' "$ROOT/examples/isomer/test
 [ ${#stories[@]} -gt 0 ] || { echo "hosted_apple_test: no stories" >&2; exit 1; }
 BUNDLE=com.LoganShire.Storybook
 work="$(mktemp -d)"
-udid="" pid=""
+udid="" pid="" mac_side=""
 cleanup() {
     [ -n "$pid" ] && kill "$pid" 2>/dev/null
-    if [ -n "$udid" ]; then
-        xcrun simctl shutdown "$udid" >/dev/null 2>&1
-        xcrun simctl delete "$udid" >/dev/null 2>&1
-    fi
+    [ -n "$mac_side" ] && kill "$mac_side" 2>/dev/null
+    [ -z "$udid" ] || hosted_sim_end
     rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'exit 143' TERM INT
 # A picture of almost nothing (one colour compresses to a few KB): nothing drawn.
 drawn() {
     [ -s "$1" ] && [ "$(wc -c <"$1")" -gt 20000 ]
@@ -88,6 +89,12 @@ if has ios; then
         echo "hosted_apple_test: launches still unanswered after $try tries; going on" >&2
     }
     ios_ready
+    # The Mac's half beside this one, a run of this script: its window is on
+    # the Mac's own screen, the simulator has none there.
+    if has macos; then
+        HOSTED_APPLE_PLATFORMS=macos "$0" "" "$macos_zip" "$out" > "$work/macos.log" 2>&1 &
+        mac_side=$!
+    fi
     ios_shot() { xcrun simctl io "$udid" screenshot --mask=black "$1" >/dev/null 2>&1; }
     # A story opened and pictured; once more if the simulator went down under it.
     ios_story() {
@@ -153,12 +160,15 @@ if has ios; then
             grep -h "the app's first frame" "$out/ios-webview-$story.log" 2>/dev/null | sed "s/^/$story: /"
         done | tee "$out/ios-webview-starts.txt"
     fi
-    xcrun simctl shutdown "$udid" >/dev/null 2>&1
-    xcrun simctl delete "$udid" >/dev/null 2>&1
-    udid=""
+    hosted_sim_end
 fi
 
-if has macos; then
+if [ -n "$mac_side" ]; then
+    wait "$mac_side" || failures=$((failures + 1))
+    mac_side=""
+    echo "== the Mac's stories"
+    cat "$work/macos.log"
+elif has macos; then
     # The Mac: this Mac's own screen, the app's window pictured alone.
     ditto -x -k "$macos_zip" "$work/mac" || exit 1
     app="$(ls -d "$work/mac/"*.app | head -1)"
