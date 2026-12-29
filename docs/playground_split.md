@@ -1,5 +1,8 @@
 # The Playground's own repository (2026-11-08)
 
+The Playground is called Shaker since December 2026. This plan keeps the name
+it was written with.
+
 The owner's decision: the Playground leaves isomer for a new public
 repository, AttilaTheFun/shaker (AttilaTheFun/playground until 28 December
 2026), an application on Isomer and AgentUI as Visor is. isomer then depends
