@@ -289,10 +289,19 @@ private enum AXClient {
 
     /// An action done: a press that opens something modal (an alert)
     /// returns before it completes, and one that closes its own window (an
-    /// alert's Cancel) leaves its element gone; both still pressed.
+    /// alert's Cancel) leaves its element gone; both still pressed. Said on
+    /// stderr, as a press that was lost would be answered the same.
     static func perform(_ element: AXUIElement, _ action: String) -> Bool {
         let result = AXUIElementPerformAction(element, action as CFString)
+        report(result, action)
         return result == .success || result == .cannotComplete || result == .invalidUIElement
+    }
+
+    /// A line for an action counted as done that macOS didn't call done.
+    static func report(_ result: AXError, _ action: String) {
+        guard result == .cannotComplete || result == .invalidUIElement else { return }
+        let why = result == .cannotComplete ? "it didn't complete" : "its element is gone"
+        FileHandle.standardError.write(Data("driver: \(action) counted as done, though macOS answered that \(why)\n".utf8))
     }
 
     static func set(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) -> Bool {
@@ -407,6 +416,7 @@ extension AccessibilityDriver {
         ]
         defer { observers.forEach(center.removeObserver) }
         let result = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
+        AXClient.report(result, kAXPressAction)
         let deadline = Date().addingTimeInterval(10)
         repeat {
             try? await Task.sleep(nanoseconds: 200_000_000)
