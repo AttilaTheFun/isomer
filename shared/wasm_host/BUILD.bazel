@@ -49,6 +49,14 @@ swift_library(
     module_name = "IsomerWasmDylink",
 )
 
+# WasmKit itself, at Isomer's version with Isomer's patch, for a program that
+# runs plain wasm modules beside Isomer: one copy of it for both. Its API is
+# WasmKit's own and changes when Isomer moves to another version.
+alias(
+    name = "wasmkit",
+    actual = "@wasmkit//:WasmKit",
+)
+
 # `WasmKitRuntime` — the engine on every native host (WAMR's place until 0.38),
 # on WasmKit (the Swift interpreter; MODULE.bazel's `wasmkit`): WASI, the
 # render callbacks and the swift_ffi transport in Swift, and WASI Threads for

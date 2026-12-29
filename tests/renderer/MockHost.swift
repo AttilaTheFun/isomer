@@ -28,6 +28,8 @@ final class MockRenderer: TreeRenderer {
 /// A do-nothing services host: enough for build + serialize (no layout).
 final class StubHost: HostBridge {
     var caretPositions: HostCaretPositions?
+    /// Linux's window has no text field to show: false there.
+    var showsTextInput = true
     var textHeight: ((String, Double) -> Double)?
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         CGSize(width: fontSize * 0.6 * Double(text.count), height: textHeight?(text, fontSize) ?? fontSize * 1.3)

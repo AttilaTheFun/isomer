@@ -1,0 +1,229 @@
+// A field edited by the runtime itself, on a host with no text field of its
+// own to show (Linux's window): its text is drawn while it is edited, and
+// the keys, the mouse and the clipboard edit the binding's own text, however
+// long it is.
+
+import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
+import IsomerSwiftUI
+
+private var editorText = ""
+private var fieldText = ""
+private var secretText = ""
+private var submits = 0
+private var writes = 0
+
+private struct EditedFields: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            TextEditor(text: Binding(get: { editorText }, set: { editorText = $0; writes += 1 }))
+                .font(.system(size: 10)).frame(width: 116, height: 79)
+            TextField("Name", text: Binding(get: { fieldText }, set: { fieldText = $0; writes += 1 }))
+                .font(.system(size: 10)).frame(width: 116, height: 40)
+                .onSubmit { submits += 1 }
+            SecureField("Password", text: Binding(get: { secretText }, set: { secretText = $0 }))
+                .font(.system(size: 10)).frame(width: 116, height: 40)
+        }
+    }
+}
+
+@MainActor
+func checkFieldEditor(_ mock: MockRenderer) {
+    // A letter is 6 pt wide and a line 13 pt high: 100 pt of text a line (16
+    // letters), 65 pt of lines (5) in the editor's box, 8 and 7 pt inside it.
+    let runtime = Runtime.shared, host = StubHost()
+    host.showsTextInput = false
+    var drawn: [String] = [], carets: [CGRect] = []
+    host.onVisibleText = { drawn.append($0) }
+    host.onRect = { rect, _ in if rect.width == 1.5 { carets.append(rect) } }
+    editorText = "one two\nthree"
+    fieldText = ""
+    secretText = ""
+    runtime.installRootView { EditedFields() }
+    runtime.start(host: host, width: 116, height: 159)
+    func draw() -> [String] {
+        drawn = []
+        carets = []
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        runtime.drawTree(root: mock.lastTree!)
+        return drawn
+    }
+    func press(_ x: Double, _ y: Double, to: (Double, Double)? = nil) {
+        runtime.pointerEvent(kind: 4, x: x, y: y)
+        if let to { runtime.pointerEvent(kind: 2, x: to.0, y: to.1) }
+        runtime.pointerEvent(kind: 1, x: to?.0 ?? x, y: to?.1 ?? y)
+        stubHostNow += 1
+    }
+    func key(_ name: String, shift: Bool = false, control: Bool = false) { runtime.fieldKey(name, shift: shift, control: control) }
+
+    expect(draw().contains("three") && carets.isEmpty, "a text not being edited is drawn, without a caret")
+    // Between the t and the w of "two".
+    press(8 + 30.5, 7 + 5)
+    expect(draw().filter { ["one", "two", "three"].contains($0) } == ["one", "two", "three"],
+           "a focused editor's text stays drawn: \(drawn)")
+    expect(carets == [CGRect(x: 8 + 30, y: 7, width: 1.5, height: 13)], "the caret is where it was pressed: \(carets)")
+    runtime.insertText("X")
+    expect(editorText == "one tXwo\nthree", "typing goes in at the caret")
+    key("return")
+    expect(editorText == "one tX\nwo\nthree", "Return is a new line in a TextEditor")
+    key("backspace")
+    key("backspace")
+    expect(editorText == "one two\nthree", "Backspace takes the letter before the caret")
+    key("down")
+    runtime.insertText("!")
+    expect(editorText == "one two\nthree!", "Down stops at the end of a shorter line")
+    key("up")
+    key("home")
+    key("right", control: true)
+    key("delete", control: true)
+    expect(editorText == "one\nthree!", "Control moves and deletes by words")
+    key("z", control: true)
+    expect(editorText == "one two\nthree!", "Control-Z takes the last edit back")
+    key("y", control: true)
+    expect(editorText == "one\nthree!", "and Control-Y makes it again")
+
+    // Selected by the mouse, by a double click and by the keys.
+    press(8, 7 + 5, to: (8 + 12, 7 + 18))
+    runtime.insertText("T")
+    expect(editorText == "Tree!", "a drag over two lines selects them: \(editorText)")
+    editorText = "alpha beta"
+    _ = draw()
+    press(8 + 40, 7 + 5)
+    stubHostNow -= 0.9
+    press(8 + 40, 7 + 5)
+    key("c", control: true)
+    expect(host.copied == "beta", "a double click selects a word: \(host.copied ?? "nothing")")
+    key("x", control: true)
+    expect(editorText == "alpha ", "Control-X takes it out")
+    host.values["pasteboard"] = "a\r\nb"
+    key("v", control: true)
+    expect(editorText == "alpha a\nb", "Control-V puts the clipboard's text in")
+    key("a", control: true)
+    key("left")
+    key("right", shift: true)
+    runtime.insertText("👩‍👩‍👧")
+    expect(editorText == "👩‍👩‍👧lpha a\nb", "Shift extends the selection")
+    key("backspace")
+    expect(editorText == "lpha a\nb", "a family of emoji goes as one letter")
+
+    // A text longer than any buffer, scrolled to its caret.
+    let long = (0..<2000).map { "line \($0)" }.joined(separator: "\n")
+    editorText = long
+    _ = draw()
+    key("end", control: true)
+    runtime.insertText("!")
+    expect(editorText == long + "!", "a long text is whole after a key")
+    expect(draw().contains("1999!") && !drawn.contains("0"), "and the view is scrolled to the caret: \(drawn)")
+    let bottom = carets.first?.minY
+    runtime.wheelEvent(x: 50, y: 40, deltaX: 0, deltaY: -13)
+    expect(draw().contains("1994") && carets.first?.minY == bottom.map { $0 + 13 }, "a wheel scrolls it")
+
+    // Texts around 1,023 bytes, where they were cut before 0.87.1, and far
+    // above: of one-, two-, three- and four-byte letters, so that byte falls
+    // inside one; in the editor and in one line.
+    for letter in ["a", "é", "語", "🌐"] {
+        for bytes in [1022, 1023, 1024, 1027, 200_000] {
+            let count = bytes / letter.utf8.count
+            let text = String(repeating: letter, count: count - 1) + "|"
+            for one in [false, true] {
+                // (A line of 200,000 bytes without a space in it is another test's.)
+                if one, bytes > 5000 { continue }
+                let value = one ? text : text.enumerated().map { $0.offset % 50 == 49 ? "\n" : String($0.element) }.joined()
+                let name = "\(value.utf8.count) bytes of \(letter) in \(one ? "one line" : "the editor")"
+                if one { fieldText = value } else { editorText = value }
+                func now() -> String { one ? fieldText : editorText }
+                key("escape")
+                _ = draw()
+                writes = 0
+                press(20, one ? 79 + 20 : 20)
+                _ = draw()
+                for name in ["left", "down", "home", "end"] { key(name) }
+                key("a", control: true)
+                key("c", control: true)
+                key("escape")
+                _ = draw()
+                expect(writes == 0 && now() == value, "\(name): untouched by being focused, moved in and copied")
+                expect(host.copied == value, "\(name): copied whole")
+                press(20, one ? 79 + 20 : 20)
+                key("end", control: true)
+                runtime.insertText("z")
+                expect(now() == value + "z", "\(name): whole after a key")
+                host.values["pasteboard"] = text
+                key("v", control: true)
+                expect(now() == value + "z" + text, "\(name): whole after a paste as long")
+                key("z", control: true)
+                key("z", control: true)
+                expect(now() == value, "\(name): as it was, taken back")
+            }
+        }
+    }
+
+    // Undone up to where the app put a text of its own, not past it.
+    press(20, 20)
+    runtime.insertText("mine")
+    editorText = "the app's"
+    _ = draw()
+    key("z", control: true)
+    expect(editorText == "the app's", "Control-Z never brings back a text the app replaced")
+    runtime.insertText("a")
+    editorText = editorText.uppercased()
+    _ = draw()
+    runtime.insertText("b")
+    key("z", control: true)
+    expect(editorText == "THE APP'SA", "and takes back a letter typed after it: \(editorText)")
+
+    // One line.
+    fieldText = ""
+    _ = draw()
+    press(20, 79 + 20)
+    expect(draw().contains("Name") && carets.count == 1, "an empty field being edited shows its placeholder and a caret")
+    runtime.insertText("two\nlines")
+    expect(fieldText == "two lines", "no line break gets into one line")
+    fieldText = "changed by the app"
+    _ = draw()
+    runtime.insertText(".")
+    expect(fieldText == "changed by the app.", "typing after the app changed the text adds to the new one")
+    expect(draw().contains("app.") && carets.first.map { $0.minX > 100 && $0.maxX <= 109 } == true,
+           "a line longer than its field is scrolled to the caret: \(carets)")
+    key("return")
+    expect(submits == 1 && !runtime.fieldKey("left", shift: false, control: false), "Return submits it")
+
+    // A NUL stays in the text, and hides nothing after it: a host that hands
+    // text on as a C string leaves it out of what it shows and copies.
+    fieldText = "abc\0def"
+    _ = draw()
+    press(108, 79 + 20)
+    key("end")
+    runtime.insertText("z")
+    expect(Array(fieldText.utf8) == Array("abc\0defz".utf8), "typing after a NUL keeps it: \(Array(fieldText.utf8))")
+    expect(fieldText.withoutNULs == "abcdefz" && "\0".withoutNULs == "" && "\0é\0👍🏽\0".withoutNULs == "é👍🏽"
+               && "one\ntwo".withoutNULs == "one\ntwo", "only the NULs are left out")
+
+    // A password.
+    press(20, 119 + 20)
+    runtime.insertText("pass word")
+    expect(draw().contains("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}") && !drawn.contains("pass"),
+           "a password is drawn as dots: \(drawn)")
+    host.copied = nil
+    key("a", control: true)
+    key("c", control: true)
+    expect(host.copied == nil, "and can't be copied")
+    key("left", control: true)
+    runtime.insertText("1")
+    expect(secretText == "1pass word", "its words aren't told apart")
+    key("tab")
+    runtime.insertText("typed")
+    expect(editorText == "typed", "Tab goes to the next field, its text selected")
+    key("escape")
+    expect(!runtime.fieldKey("left", shift: false, control: false), "Escape ends editing")
+
+    // A host that shows a field of its own draws nothing here, as before.
+    host.showsTextInput = true
+    editorText = "own"
+    _ = draw()
+    runtime.pointerEvent(kind: 0, x: 20, y: 20)
+    runtime.pointerEvent(kind: 1, x: 20, y: 20)
+    expect(!draw().contains("own") && !runtime.fieldKey("left", shift: false, control: false),
+           "a host with its own text field shows the text itself")
+    runtime.textInputEnded()
+}

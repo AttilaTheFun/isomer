@@ -99,14 +99,17 @@ void iso_draw_image(const char* source, int source_len, int is_remote,
 
 // --- Text input ---------------------------------------------------------
 
-// The host enables SDL text input between begin/end and reports edits via the
-// callbacks below (mirroring the runtime's textChanged/textSubmitted).
-typedef void (*iso_text_changed_callback)(const char* utf8, int len);
-typedef void (*iso_text_submit_callback)(void);
-void iso_set_text_changed_callback(iso_text_changed_callback cb);
-void iso_set_text_submit_callback(iso_text_submit_callback cb);
+// The host enables SDL text input between begin/end and passes on what is
+// typed and the keys pressed; the runtime keeps the text and edits it
+// (Runtime.insertText and fieldKey).
+typedef void (*iso_text_input_callback)(const char* utf8);
+// "left", "right", "up", "down", "home", "end", "pageup", "pagedown",
+// "backspace", "delete", "return", "tab", "escape", or a letter with Control.
+typedef void (*iso_text_key_callback)(const char* name, int shift, int control);
+void iso_set_text_input_callback(iso_text_input_callback cb);
+void iso_set_text_key_callback(iso_text_key_callback cb);
 
-void iso_begin_text_input(const char* text, int text_len);
+void iso_begin_text_input(void);
 void iso_end_text_input(void);
 
 // --- Networking (async HTTP GET) ----------------------------------------

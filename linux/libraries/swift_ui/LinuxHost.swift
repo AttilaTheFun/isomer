@@ -20,11 +20,17 @@ package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, I
     }
 }
 
+/// Text for the C renderer to measure, draw or copy, which it reads as a C
+/// string: without the NULs that would end it early (`withoutNULs`).
+private func withCText(_ text: String, _ body: (UnsafePointer<CChar>?, Int32) -> Void) {
+    withUTF8Pointer(text.withoutNULs, body)
+}
+
 struct LinuxHostBridge: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         var width: Double = 0
         var height: Double = 0
-        withUTF8Pointer(text) { ptr, length in
+        withCText(text) { ptr, length in
             iso_measure_text(ptr, length, fontSize, Int32(weight), wrapWidth ?? -1, &width, &height)
         }
         return CGSize(width: width, height: height)
@@ -62,7 +68,7 @@ struct LinuxHostBridge: HostBridge {
     // [w u32 LE][h u32 LE][premultiplied RGBA], empty when unavailable.
     func rasterize(_ spec: String) -> [UInt8] {
         var result: [UInt8] = []
-        withUTF8Pointer(spec) { ptr, length in
+        withCText(spec) { ptr, length in
             var payloadLength: Int32 = 0
             guard let payload = iso_rasterize(ptr, length, &payloadLength),
                   payloadLength > 0 else { return }
@@ -108,10 +114,12 @@ struct LinuxHostBridge: HostBridge {
 
     func endHostViewSync() { iso_host_sync_end() }
 
+    /// The window has no text field to lay over the drawn one: the runtime
+    /// draws the text being edited, and takes what is typed (below).
+    var showsTextInput: Bool { false }
+
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
-        withUTF8Pointer(text) { ptr, length in
-            iso_begin_text_input(ptr, length)
-        }
+        iso_begin_text_input()
     }
 
     func endTextInput() {
@@ -125,7 +133,7 @@ struct LinuxHostBridge: HostBridge {
     /// The desktop's clipboard (`Clipboard.string`, Copy on selected text).
     func platformCommand(_ key: String, _ value: String) {
         switch key {
-        case "copy": withUTF8Pointer(value) { iso_clipboard_set($0, $1) }
+        case "copy": withCText(value) { iso_clipboard_set($0, $1) }
         case "openURL": openURL(value)
         default: break
         }
@@ -195,20 +203,14 @@ func linuxFetchComplete(_ id: Int32, _ ok: Int32, _ body: UnsafePointer<CChar>?,
 
 // MARK: - Text input callbacks
 
-func linuxTextChanged(_ utf8: UnsafePointer<CChar>?, _ len: Int32) {
-    let text: String
-    if let utf8, len > 0 {
-        text = utf8.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { p in
-            String(decoding: UnsafeBufferPointer(start: p, count: Int(len)), as: UTF8.self)
-        }
-    } else {
-        text = ""
-    }
-    Runtime.shared.textChanged(text)
+func linuxTextInput(_ utf8: UnsafePointer<CChar>?) {
+    guard let utf8 else { return }
+    Runtime.shared.insertText(String(cString: utf8))
 }
 
-func linuxTextSubmit() {
-    Runtime.shared.textSubmitted(endEditing: true)
+func linuxTextKey(_ name: UnsafePointer<CChar>?, _ shift: Int32, _ control: Int32) {
+    guard let name else { return }
+    Runtime.shared.fieldKey(String(cString: name), shift: shift != 0, control: control != 0)
 }
 
 // MARK: - Native control change callback
@@ -263,8 +265,8 @@ enum LinuxApp {
             MainActor.assumeIsolated { Runtime.shared.resize(width: width, height: height) }
         }
         iso_set_fetch_callback(linuxFetchComplete)
-        iso_set_text_changed_callback(linuxTextChanged)
-        iso_set_text_submit_callback(linuxTextSubmit)
+        iso_set_text_input_callback(linuxTextInput)
+        iso_set_text_key_callback(linuxTextKey)
         iso_set_control_changed_callback(linuxControlChanged)
 
         // The app's `WindowGroup` title (installed before run()), else Isomer.
