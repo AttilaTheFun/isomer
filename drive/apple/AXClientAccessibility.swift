@@ -24,6 +24,80 @@ private struct AXNode: @unchecked Sendable {
     var disabled = false
 }
 
+/// One element as a reading of the screen finds it. What places it in the
+/// tree (its role, its children) is asked for at once, in one call; what a
+/// node needs besides, in a second one, only for an element that becomes a
+/// node: a reading passes through every row and cell of a list, and AppKit
+/// makes a cell's description from all it holds. Each is asked for once,
+/// however many passes go through the tree.
+private final class AXReading {
+    let element: AXUIElement
+    private let place: [String: CFTypeRef]
+    private lazy var details = Self.ask(element, role == "AXRow" ? Self.rowNames : Self.detailNames)
+    private(set) lazy var children = (place[kAXChildrenAttribute] as? [AXUIElement] ?? []).map(AXReading.init)
+
+    private static let placeNames = [kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute]
+    /// A list's row is named by its texts, not by its own description.
+    private static let rowNames = [
+        kAXIdentifierAttribute, kAXHelpAttribute, kAXEnabledAttribute, kAXPositionAttribute, kAXSizeAttribute,
+    ]
+    private static let detailNames = rowNames + [
+        kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute,
+    ]
+
+    init(_ element: AXUIElement) {
+        self.element = element
+        place = Self.ask(element, Self.placeNames)
+    }
+
+    /// The attributes `element` has of `names`, asked for in one call.
+    private static func ask(_ element: AXUIElement, _ names: [String]) -> [String: CFTypeRef] {
+        var answer: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, names as CFArray, AXCopyMultipleAttributeOptions(), &answer) == .success,
+              let list = answer as? [CFTypeRef], list.count == names.count else {
+            // Not answered as one: each by itself.
+            return Dictionary(uniqueKeysWithValues: names.compactMap { name in
+                AXClient.attribute(element, name).map { (name, $0) }
+            })
+        }
+        // An attribute the element doesn't have is an error in its place.
+        return Dictionary(uniqueKeysWithValues: zip(names, list).filter { _, value in
+            CFGetTypeID(value) != CFNullGetTypeID()
+                && !(CFGetTypeID(value) == AXValueGetTypeID() && AXValueGetType(value as! AXValue) == .axError)
+        })
+    }
+
+    func attribute(_ name: String) -> CFTypeRef? {
+        Self.placeNames.contains(name) ? place[name] : details[name]
+    }
+
+    func string(_ name: String) -> String? {
+        guard let text = attribute(name) as? String, !text.isEmpty else { return nil }
+        return text
+    }
+
+    var role: String { string(kAXRoleAttribute) ?? "" }
+
+    var value: String? {
+        guard let value = attribute(kAXValueAttribute) else { return nil }
+        if let text = value as? String { return text }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
+    var frame: CGRect {
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        if let position = attribute(kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID() {
+            AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+        }
+        if let extent = attribute(kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID() {
+            AXValueGetValue(extent as! AXValue, .cgSize, &size)
+        }
+        return CGRect(origin: origin, size: size)
+    }
+}
+
 /// Reads the tree (on the main thread: AppKit answers in process).
 private enum AXClient {
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -47,18 +121,6 @@ private enum AXClient {
         return nil
     }
 
-    static func frame(_ element: AXUIElement) -> CGRect {
-        var origin = CGPoint.zero
-        var size = CGSize.zero
-        if let position = attribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID() {
-            AXValueGetValue(position as! AXValue, .cgPoint, &origin)
-        }
-        if let extent = attribute(element, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID() {
-            AXValueGetValue(extent as! AXValue, .cgSize, &size)
-        }
-        return CGRect(origin: origin, size: size)
-    }
-
     /// The window's chrome (close, zoom, minimize), not the app's.
     static let chrome: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"]
 
@@ -66,11 +128,14 @@ private enum AXClient {
     /// its elements in order, and what is presented.
     static func read(_ pid: pid_t) -> (nodes: [AXNode], presented: [(String, String, String)], size: CGSize) {
         let app = AXUIElementCreateApplication(pid)
-        let windows = (attribute(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        let focused = attribute(app, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
-        func isPresented(_ element: AXUIElement) -> Bool {
-            string(element, kAXRoleAttribute) == "AXSheet"
-                || ["AXDialog", "AXSystemDialog", "AXFloatingWindow"].contains(string(element, kAXSubroleAttribute) ?? "")
+        let windows = ((attribute(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).map(AXReading.init)
+        // The focused window: one of those, read once.
+        let focused = attribute(app, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }.map { window in
+            windows.first { CFEqual($0.element, window) } ?? AXReading(window)
+        }
+        func isPresented(_ element: AXReading) -> Bool {
+            element.role == "AXSheet"
+                || ["AXDialog", "AXSystemDialog", "AXFloatingWindow"].contains(element.string(kAXSubroleAttribute) ?? "")
         }
         // The main window: the focused one, or the first standard one.
         let main = [focused].compactMap { $0 }.first { !isPresented($0) }
@@ -78,50 +143,50 @@ private enum AXClient {
         guard let main else { return ([], [], .zero) }
         // What it presents: a sheet among its children or the app's windows,
         // a dialog window, the focused one if it is one.
-        var presentations = children(main).filter(isPresented) + windows.filter(isPresented)
-        if let focused, isPresented(focused), !presentations.contains(where: { CFEqual($0, focused) }) {
+        var presentations = main.children.filter(isPresented) + windows.filter(isPresented)
+        if let focused, isPresented(focused), !presentations.contains(where: { CFEqual($0.element, focused.element) }) {
             presentations.append(focused)
         }
         var root = main
         var presented: [(String, String, String)] = []
         // Each presentation, the one on top last (a sheet presented from a
         // sheet is the outer's child); the screen is the topmost's.
-        var stack: [AXUIElement] = []
+        var stack: [AXReading] = []
         var level = presentations.first
         while let current = level {
             stack.append(current)
-            level = children(current).first(where: isPresented)
+            level = current.children.first(where: isPresented)
         }
-        for presentation in presentations where !stack.contains(where: { CFEqual($0, presentation) }) {
+        for presentation in presentations where !stack.contains(where: { CFEqual($0.element, presentation.element) }) {
             stack.append(presentation)
         }
         for sheet in stack {
             root = sheet
             var texts: [String] = []
-            func collect(_ element: AXUIElement) {
-                if string(element, kAXRoleAttribute) == "AXStaticText", let text = value(element) ?? string(element, kAXDescriptionAttribute) {
+            func collect(_ element: AXReading) {
+                if element.role == "AXStaticText", let text = element.value ?? element.string(kAXDescriptionAttribute) {
                     texts.append(text)
                 }
-                for child in children(element) { collect(child) }
+                for child in element.children { collect(child) }
             }
             collect(sheet)
             // Sheet or alert: AppKit says which (AXClientAccessibility's
             // screen()); the texts are its title and message.
-            presented.append(("sheet", texts.first ?? string(sheet, kAXTitleAttribute) ?? "", texts.dropFirst().first ?? ""))
+            presented.append(("sheet", texts.first ?? sheet.string(kAXTitleAttribute) ?? "", texts.dropFirst().first ?? ""))
         }
         // An open menu (a Menu's pull-down, a pop-up's): an AXMenu under its
         // button, which a button's node doesn't lead into; a context menu,
         // one of the application's own. While it's open it is all that can
         // be used, as a person sees it; its items are buttons (AXMenuItem).
-        if let menu = openMenu(in: root) ?? children(app).first(where: isMenu) { root = menu }
+        if let menu = openMenu(in: root) ?? children(app).lazy.map(AXReading.init).first(where: isMenu) { root = menu }
         var nodes: [AXNode] = []
         visit(root, &nodes)
-        return (nodes, presented, frame(main).size)
+        return (nodes, presented, main.frame.size)
     }
 
     /// The menu open under `element` (an AXMenu with items), if one is.
-    static func openMenu(in element: AXUIElement) -> AXUIElement? {
-        for child in children(element) {
+    static func openMenu(in element: AXReading) -> AXReading? {
+        for child in element.children {
             if isMenu(child) { return child }
             if let found = openMenu(in: child) { return found }
         }
@@ -129,26 +194,23 @@ private enum AXClient {
     }
 
     /// An open menu: an AXMenu with items.
-    static func isMenu(_ element: AXUIElement) -> Bool {
-        string(element, kAXRoleAttribute) == "AXMenu"
-            && children(element).contains(where: { string($0, kAXRoleAttribute) == "AXMenuItem" })
+    static func isMenu(_ element: AXReading) -> Bool {
+        element.role == "AXMenu" && element.children.contains(where: { $0.role == "AXMenuItem" })
     }
 
-    static func visit(_ element: AXUIElement, _ nodes: inout [AXNode]) {
-        let role = string(element, kAXRoleAttribute) ?? ""
-        let subrole = string(element, kAXSubroleAttribute)
+    static func visit(_ element: AXReading, _ nodes: inout [AXNode]) {
+        let role = element.role
+        let subrole = element.string(kAXSubroleAttribute)
         if let subrole, chrome.contains(subrole) { return }
-        let label = string(element, kAXDescriptionAttribute) ?? string(element, kAXTitleAttribute) ?? ""
-        let id = string(element, kAXIdentifierAttribute)
-        let frame = frame(element)
-        var params = ["role": role, "frame": AccessibilityScreen.describe(frame)]
-        if let subrole { params["subrole"] = subrole }
-        if let help = string(element, kAXHelpAttribute) { params["help"] = help }
-        // AXEnabled false: listed as disabled, as Isomer's driver lists it.
-        let disabled = (attribute(element, kAXEnabledAttribute) as? Bool) == false
-        func node(_ role: String, _ label: String, _ value: String?, _ options: [String] = []) -> AXNode {
-            AXNode(role: role, label: label, value: value, id: id, options: options, element: element,
-                   kind: role == "text" ? "AXStaticText" : params["role"]!, params: params, disabled: disabled)
+        var label: String { element.string(kAXDescriptionAttribute) ?? element.string(kAXTitleAttribute) ?? "" }
+        func node(_ kind: String, _ label: String, _ value: String?, _ options: [String] = []) -> AXNode {
+            var params = ["role": role, "frame": AccessibilityScreen.describe(element.frame)]
+            if let subrole { params["subrole"] = subrole }
+            if let help = element.string(kAXHelpAttribute) { params["help"] = help }
+            // AXEnabled false: listed as disabled, as Isomer's driver lists it.
+            let disabled = (element.attribute(kAXEnabledAttribute) as? Bool) == false
+            return AXNode(role: kind, label: label, value: value, id: element.string(kAXIdentifierAttribute), options: options,
+                          element: element.element, kind: kind == "text" ? "AXStaticText" : role, params: params, disabled: disabled)
         }
         switch role {
         case "AXButton", "AXLink", "AXMenuButton", "AXMenuItem":
@@ -156,7 +218,7 @@ private enum AXClient {
             // A navigation stack's Back (its chevron's symbol for an
             // identifier): named as UIKit's bar names it, so a test finds
             // it by one identifier on either.
-            if id == "chevron.backward", label == "Back" { button.id = "BackButton" }
+            if button.id == "chevron.backward", label == "Back" { button.id = "BackButton" }
             nodes.append(button)
         case "AXRadioButton":
             // A tab of a tab group (SwiftUI's TabView on the Mac: an
@@ -165,27 +227,27 @@ private enum AXClient {
             // (AXRadioGroup, below, doesn't visit them).
             nodes.append(node("button", label, nil))
         case "AXCheckBox", "AXSwitch":
-            nodes.append(node("toggle", label, value(element)))
+            nodes.append(node("toggle", label, element.value))
         case "AXTextField", "AXTextArea", "AXComboBox", "AXSearchField":
-            let placeholder = string(element, kAXPlaceholderValueAttribute) ?? ""
-            nodes.append(node("textField", label.isEmpty ? placeholder.isEmpty ? fieldTitle(element) : placeholder : label,
-                              value(element)))
+            let placeholder = element.string(kAXPlaceholderValueAttribute) ?? ""
+            nodes.append(node("textField", label.isEmpty ? placeholder.isEmpty ? fieldTitle(element.element) : placeholder : label,
+                              element.value))
         case "AXSlider":
-            nodes.append(node("slider", label, value(element)))
+            nodes.append(node("slider", label, element.value))
         case "AXIncrementor":
-            nodes.append(node("stepper", label, value(element)))
+            nodes.append(node("stepper", label, element.value))
         case "AXPopUpButton":
-            nodes.append(node("picker", label, value(element)))
+            nodes.append(node("picker", label, element.value))
         case "AXRadioGroup":
-            let options = children(element).compactMap { string($0, kAXTitleAttribute) ?? string($0, kAXDescriptionAttribute) }
+            let options = element.children.compactMap { $0.string(kAXTitleAttribute) ?? $0.string(kAXDescriptionAttribute) }
             nodes.append(node("segmented", label, nil, options))
         case "AXStaticText":
-            if let text = value(element) ?? (label.isEmpty ? nil : label) { nodes.append(node("text", text, nil)) }
+            if let text = element.value ?? (label.isEmpty ? nil : label) { nodes.append(node("text", text, nil)) }
         case "AXRow":
             // A list's row that holds only texts is a button (it selects, it
             // opens), as Isomer's renderers give it: its texts, then it.
             let start = nodes.count
-            for child in children(element) { visit(child, &nodes) }
+            for child in element.children { visit(child, &nodes) }
             let added = nodes[start...]
             if !added.isEmpty, added.allSatisfy({ $0.role == "text" }) {
                 var row = node("button", added.map(\.label).joined(separator: " "), nil)
@@ -197,7 +259,7 @@ private enum AXClient {
                 nodes.append(row)
             }
         default:
-            for child in children(element) { visit(child, &nodes) }
+            for child in element.children { visit(child, &nodes) }
         }
     }
 
@@ -307,7 +369,8 @@ extension AccessibilityDriver {
         }
         let ax = UncheckedAX(element(target))
         let row = target.kind == "AXRow"
-        let before = await screen().wire
+        let before: Wire_Screen
+        if let settled { before = settled } else { before = await screen().wire }
         let done = await off {
             if row { return AXClient.set(ax.element, kAXSelectedAttribute, kCFBooleanTrue) }
             return AXClient.perform(ax.element, kAXPressAction)
@@ -425,7 +488,7 @@ extension AccessibilityDriver {
 
     /// An element's window and its middle there (AppKit's coordinates).
     private static func place(_ element: AXUIElement) -> (NSWindow, NSPoint)? {
-        let frame = AXClient.frame(element)
+        let frame = AXReading(element).frame
         // Accessibility's coordinates have their origin at the top left of
         // the main screen, AppKit's at its bottom left.
         guard !frame.isEmpty, let main = NSScreen.screens.first else { return nil }
