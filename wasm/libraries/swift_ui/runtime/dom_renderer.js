@@ -324,6 +324,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ":root{--iso-tint:#0088ff}" + inDark((page) => `${page}{--iso-tint:#0091ff}`) +
       "@keyframes iso-spin{to{transform:rotate(1turn)}}" +
       ".iso-field,.iso-menu-row,[aria-modal]{outline:none}" +
+      // Safari fades a disabled field; an iPhone's isn't dimmed.
+      ".iso-field:disabled{opacity:1;-webkit-text-fill-color:currentcolor}" +
       ".iso-menu-row:is(:hover,:focus){background:rgba(120,120,128,0.18)}" +
       "[data-iso-keys] :is(.iso-field,.iso-switch,.iso-tap):focus{outline:2px solid var(--iso-tint);outline-offset:2px}" +
       // A row's inside it: its list clips what is outside.
@@ -1034,6 +1036,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ref: focusRef,
       value,
       placeholder: n.placeholder,
+      disabled: p.disabled === "1",
       onChange: (e) => {
         setValue(e.target.value);
         pending.current.push(e.target.value);
