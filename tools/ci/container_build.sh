@@ -111,12 +111,17 @@ if [ "$*" = mac ]; then
     # as a Swift package, and can't read one with bazel-* links in it.
     rm -f "$ROOT"/bazel-* "$ROOT"/examples/bazel-*
     links=--experimental_convenience_symlinks=ignore
+    # A head start on the Swift packages (the script says why): without it the
+    # build gets them, one after another.
+    packages() { swift "$ROOT/tools/ci/fetch_swift_packages.swift" || echo "::warning::the Swift packages were not fetched ahead of the build"; }
     cd "$ROOT"
+    packages
     tests="$(bazel query 'attr(target_compatible_with, "os:macos", tests(//...))')" || exit
     [ -n "$tests" ] || { echo "container_build.sh: no Mac tests found in isomer's module" >&2; exit 1; }
     bazel test $links --test_output=errors $tests || status=1
     tests="$(swift "$ROOT/tools/ci/check_example_tests.swift" --at mac)" || exit
     cd "$ROOT/examples"
+    packages
     bazel test $links --test_output=errors $tests || status=1
     exit $status
 fi
@@ -198,7 +203,11 @@ fi
 steps='
 root=$1 mode=$2 out=$3 platforms=$4; shift 4
 has() { [[ $platforms == *" $1 "* ]]; }
+# A head start on the Swift packages of the module this is in (the script says
+# why): without it the build gets them, one after another.
+packages() { swift "$root/tools/ci/fetch_swift_packages.swift" || echo "::warning::the Swift packages were not fetched ahead of the build"; }
 cd "$root/examples"
+packages
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"
@@ -333,7 +342,7 @@ if [ "$mode" != headful ]; then
         bench_apps=(//tap_counter/isomer:tap_counter_ios //tap_counter/isomer:tap_counter_direct_metal_ios
                     //tap_counter/isomer:tap_counter_metal_renderer_ios //contacts/isomer:contacts_ios)
     fi
-    (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?
+    (cd "$root/benchmarks" && packages && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?
      [ ${#bench_apps[@]} -eq 0 ] || bazel build -c opt --config=ci_device --keep_going \
          --experimental_convenience_symlinks=ignore "${bench_apps[@]}" || status=1
      bazel shutdown; exit $status)
@@ -634,6 +643,7 @@ if has linux; then
         //isomer/headless/storybook_headless_application:storybook_headful_linux_test
     results+=($?)
     cd "$root"
+    packages
     # The Linux wasm cell too (the Linux Playground links it; nothing
     # here does), mixed mode on Linux (its thread on corelibs Foundation),
     # and the metal-cpp check (its C ABI, headers and C++, built here and
