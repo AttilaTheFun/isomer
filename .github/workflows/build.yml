@@ -401,6 +401,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/check_version_line.sh "$VERSION"
 
+      # main's run of this commit is waited for further down, once the Apple
+      # step is done. One look now: if it has failed already, so will this.
+      - name: main's run of this commit, not failed
+        if: env.TESTS == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
+            --json databaseId,status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion != "success") | "\(.databaseId) (\(.conclusion))"')" ||
+            { echo "::warning::main's run of $GITHUB_SHA could not be read; it is waited for below"; exit 0; }
+          [ -z "$failed" ] || { echo "::error::main's run $failed of $GITHUB_SHA didn't pass. Fix main and run the release again."; exit 1; }
       # verify: every build and the tests in this container.
       - name: The web, Linux and Android built and tested
         if: env.TESTS == 'true'
@@ -416,42 +427,6 @@ jobs:
       - name: The web view and the wasm page, on Android 13
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
-      # main's run of this commit saves the pictures compared below. A
-      # release dispatched as the commit lands waits for it (at most 30
-      # minutes), and fails, saying which, when it failed or never finished.
-      - name: main's run of this commit, finished
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in $(seq 60); do
-            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
-              --json databaseId,status,conclusion --jq '.[0] | select(.) | "\(.databaseId) \(.status) \(.conclusion)"')"
-            case "$run" in
-              *" completed success") echo "main's run ${run%% *} of $GITHUB_SHA passed"; exit 0 ;;
-              *" completed "*) echo "::error::main's run ${run%% *} of $GITHUB_SHA ended ${run##* }: its apksim pictures may be missing. Fix main and run the release again."; exit 1 ;;
-            esac
-            sleep 30
-          done
-          echo "::error::main's run of $GITHUB_SHA ${run:+(${run%% *}) }didn't finish within 30 minutes (or there is none). Run the release again once it has."; exit 1
-      # The Storybook's stories on apksim, against main's pictures of this
-      # very commit: any difference is the release's (or apksim's). With none
-      # (main's apksim step failed, or the cache entry is gone) the release
-      # fails, and says so: it never passes having compared nothing.
-      - uses: actions/cache/restore@v4
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        with:
-          path: .ci/apksim-main
-          key: apksim-main-${{ github.sha }}
-          fail-on-cache-miss: true
-      - name: The Android Storybook on apksim
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        working-directory: examples
-        run: >-
-          bazel run @isomer//tools/android/apksim_storybook --
-          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
-          --storybook isomer/storybook
-          --out ../.ci/apksim --goldens ../.ci/apksim-main --require-goldens
       - name: The Storybook's tests, headful on Android 13
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         run: tools/ci/hosted_headful_test.sh android .ci/platforms/headful/storybook-arm64-v8a.apk .ci/platform-tests/android/headful
@@ -586,7 +561,9 @@ jobs:
           printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 \
             | tee .bazelrc.user > examples/.bazelrc.user
           juicebox-ci up
-          mac() { local seconds="$1"; shift; juicebox-ci run --timeout "$seconds" -- env -u RUNNER_TEMP "$@"; }
+          # HOSTED_SIM_KEPT: one iPhone simulator for all of these steps, cleaned between them
+          # (tools/ci/hosted_simulator.sh); a new one's first minutes are its slowest.
+          mac() { local seconds="$1"; shift; juicebox-ci run --timeout "$seconds" -- env -u RUNNER_TEMP HOSTED_SIM_KEPT=/tmp/isomer-simulator "$@"; }
           if [ "$TESTS" = true ]; then
             mac 3000 HOSTED_APPLE_PLATFORMS="ios macos" tools/ci/hosted_apple_test.sh "$(ls .ci/platforms/*storybook_ios*.ipa | head -1)" \
               "$(ls .ci/platforms/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple "$(ls .ci/platforms/*webview_ios*.ipa 2>/dev/null | head -1)" || failed=1
@@ -596,9 +573,15 @@ jobs:
             mac 5400 tools/ci/container_build.sh mac || failed=1
           fi
           if [ "$PROOF" = true ]; then
+            # The iPhone's and the Mac's at the same time, each one's log whole as it ends.
             for platform in ios macos; do
               mac 3000 tools/ci/proof.sh --stage shoot --platform "$platform" --kind "$PROOF_KIND" \
-                --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || failed=1
+                --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" > "$RUNNER_TEMP/proof-$platform.log" 2>&1 &
+              declare "$platform=$!"
+            done
+            for platform in macos ios; do
+              wait "${!platform}" || failed=1
+              echo "== the pictures: $platform"; cat "$RUNNER_TEMP/proof-$platform.log"
             done
           fi
           put() { "$icons" put --icon "$ICON" --catalog examples/isomer/storybook/assets/Assets.xcassets --actool "$actool" "$@"; }
@@ -660,6 +643,42 @@ jobs:
           path: .ci/platform-tests
           retention-days: 14
 
+      # main's run of this commit saves the pictures compared below. A
+      # release dispatched as the commit lands waits for it (at most 30
+      # minutes), and fails, saying which, when it failed or never finished.
+      - name: main's run of this commit, finished
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 60); do
+            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
+              --json databaseId,status,conclusion --jq '.[0] | select(.) | "\(.databaseId) \(.status) \(.conclusion)"')"
+            case "$run" in
+              *" completed success") echo "main's run ${run%% *} of $GITHUB_SHA passed"; exit 0 ;;
+              *" completed "*) echo "::error::main's run ${run%% *} of $GITHUB_SHA ended ${run##* }: its apksim pictures may be missing. Fix main and run the release again."; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "::error::main's run of $GITHUB_SHA ${run:+(${run%% *}) }didn't finish within 30 minutes (or there is none). Run the release again once it has."; exit 1
+      # The Storybook's stories on apksim, against main's pictures of this
+      # very commit: any difference is the release's (or apksim's). With none
+      # (main's apksim step failed, or the cache entry is gone) the release
+      # fails, and says so: it never passes having compared nothing.
+      - uses: actions/cache/restore@v4
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        with:
+          path: .ci/apksim-main
+          key: apksim-main-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        working-directory: examples
+        run: >-
+          bazel run @isomer//tools/android/apksim_storybook --
+          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
+          --storybook isomer/storybook
+          --out ../.ci/apksim --goldens ../.ci/apksim-main --require-goldens
       # The proof (Reviews' format 2: proof.json and its files) from every
       # part that came back (a missing platform's pictures fail it), and its
       # comparison with the release before's (proof-diff.json, build_tools'
