@@ -102,16 +102,12 @@ public struct SwitchToggleStyle: ToggleStyle, _BuiltInToggleStyle {
 /// the tint when on (as iOS draws it).
 public struct ButtonToggleStyle: ToggleStyle {
     nonisolated public init() {}
-    @ViewBuilder
     nonisolated public func makeBody(configuration: Configuration) -> some View {
         let isOn = configuration.$isOn
-        if isOn.wrappedValue {
-            Button { isOn.wrappedValue = false } label: { configuration.label }
-                .buttonStyle(BorderedProminentButtonStyle())
-        } else {
-            Button { isOn.wrappedValue = true } label: { configuration.label }
-                .buttonStyle(BorderedButtonStyle())
-        }
+        let selected = isOn.wrappedValue
+        let button = Button { isOn.wrappedValue = !isOn._read() } label: { configuration.label }
+        return _StackScopedView(content: button, keyPath: \.buttonStyleStack,
+                                value: selected ? ButtonStyleOption.borderedProminent : .bordered)
     }
 }
 
@@ -149,6 +145,15 @@ extension Toggle {
         defer { Runtime.shared.toggleStyleStack = enclosing }
         let made = custom(configuration)
         var sub = ctx.descend("togglestyle")
-        return buildNode(view: made, ctx: &sub)
+        let node = buildNode(view: made, ctx: &sub)
+        // A native host can restore Toggle semantics without guessing from
+        // the label or border. The button and its tap remain the fallback.
+        if enclosing.last?.customType == ObjectIdentifier(ButtonToggleStyle.self) {
+            node.hostHints.append(("buttonToggle", isOn.wrappedValue ? "1" : "0"))
+            if let style = Runtime.shared.buttonStyleStack.last, style.custom == nil {
+                node.hostHints.append(("toggleButtonStyle", style.name))
+            }
+        }
+        return node
     }
 }

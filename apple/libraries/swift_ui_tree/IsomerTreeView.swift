@@ -3645,14 +3645,26 @@ struct NativeButtonBody: View {
 
     var body: some View {
         let label = pnode.children.filter { child in !child.flat.params.contains { $0.key == "layer" } }
-        Button(role: role) {
-            if let tap = pnode.flat.tap { send(tap, "") }
-        } label: {
-            ForEach(0..<label.count, id: \.self) { index in
-                NodeView(pnode: label[index], send: send)
+        let contents = ForEach(0..<label.count, id: \.self) { index in
+            NodeView(pnode: label[index], send: send)
+        }
+        Group {
+            if let value = param("buttonToggle") {
+                Toggle(isOn: Binding(
+                    get: { value == "1" },
+                    set: { next in
+                        if next != (value == "1"), let tap = pnode.flat.tap { send(tap, "") }
+                    }
+                )) { contents }
+                .toggleStyle(.button)
+                .modifier(HostButtonStyle(name: param("toggleButtonStyle")))
+            } else {
+                Button(role: role) {
+                    if let tap = pnode.flat.tap { send(tap, "") }
+                } label: { contents }
+                .modifier(HostButtonStyle(name: param("button")))
             }
         }
-        .modifier(HostButtonStyle(name: param("button")))
         .modifier(HostControlSize(name: param("controlSize")))
         .modifier(HostBorderShape(name: param("borderShape")))
         .disabled(param("disabled") == "1")

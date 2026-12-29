@@ -2510,6 +2510,84 @@ func checkToggleStyles(_ mock: MockRenderer) {
     frame.tap("is ON")
     frame = HostFrame(mock.lastTree!)
     expect(frame.shows("is OFF"), "a custom style's button flips $isOn")
+    // A custom outer button style should build the same marker around
+    // the toggle as around an ordinary button.
+    struct Marked: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text("style marker") }
+        }
+    }
+    Runtime.shared.installRootView {
+        VStack {
+            Button("Reference") {}.buttonStyle(Marked())
+            Toggle("Styled", isOn: .constant(false)).toggleStyle(.button).buttonStyle(Marked())
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    frame = HostFrame(mock.lastTree!)
+    let reference = flatNodes(frame.root) { $0.tap != nil && findText($0, "Reference") }
+    expect(reference.count == 1 && countFlatTexts(reference[0], "style marker") == 1,
+           "the ordinary button builds its custom style")
+    let styled = flatNodes(frame.root) { param($0, "buttonToggle") != nil }
+    expect(styled.count == 1 && findText(styled[0], "Styled") && styled[0].tap != nil,
+           "the button-style toggle keeps its label and tap")
+    if let toggle = styled.first {
+        let markers = countFlatTexts(toggle, "style marker")
+        if markers == 0 {
+            print("XFAIL: button-style Toggle drops the outer ButtonStyle marker")
+        } else {
+            expect(false, "unexpected marker count \(markers), replace the known failure with a positive check")
+        }
+    }
+    // Host evidence must distinguish a button-style toggle from an
+    // ordinary button of the same appearance, even after a partial update.
+    struct Buttons: View {
+        @State private var active = false
+        var body: some View {
+            VStack {
+                Toggle("Bold", isOn: $active).toggleStyle(.button)
+                Button("Ordinary") {}.buttonStyle(.bordered)
+                Toggle("Fixed", isOn: .constant(false)).toggleStyle(.button).buttonStyle(.bordered)
+                Toggle("Disabled", isOn: .constant(true)).toggleStyle(.button).disabled(true)
+            }
+        }
+    }
+    Runtime.shared.installRootView { Buttons() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let initialButtons = flatNodes(HostFrame(mock.lastTree!).root) { param($0, "button") != nil }
+    let initialKeys = initialButtons.map(\.key)
+    let initialTaps = initialButtons.map(\.tap)
+    for value in ["0", "1", "0"] {
+        frame = HostFrame(mock.lastTree!)
+        let items = flatNodes(frame.root) { param($0, "button") != nil }
+        expect(items.map(\.key) == initialKeys && items.map(\.tap) == initialTaps,
+               "selection keeps the same button keys and tap targets")
+        expect(items.map { param($0, "buttonToggle") } == [value, nil, "0", "1"],
+               "only button-style toggles carry their current selection")
+        expect(items.map { param($0, "button") } == [value == "1" ? "borderedProminent" : "bordered",
+                                                     "bordered", "bordered", "borderedProminent"],
+               "button fallback still works on a host without toggle support")
+        expect(items.last.map { param($0, "disabled") == "1" } == true, "disabled selection stays disabled")
+        expect(items.map { param($0, "toggleButtonStyle") } == [nil, nil, "bordered", nil],
+               "explicit outer style stays separate from the fallback")
+        frame.tap("Fixed")
+        frame = HostFrame(mock.lastTree!)
+        expect(flatNodes(frame.root) { param($0, "buttonToggle") != nil }.map { param($0, "buttonToggle") }
+               == [value, "0", "1"], "refused writes leave the app in charge of selection")
+        if let tap = frame.tapTarget("Bold") {
+            Runtime.shared.installTreeHandlers(frame.encoder.handlers)
+            Runtime.shared.hostViewEvent(id: tap, value: "")
+            Runtime.shared.hostViewEvent(id: tap, value: "")
+            Runtime.shared.renderFrame()
+            frame = HostFrame(mock.lastTree!)
+            expect(flatNodes(frame.root) { param($0, "buttonToggle") != nil }.first.map {
+                param($0, "buttonToggle") == value
+            } == true, "two taps before the next frame cancel out")
+        } else {
+            expect(false, "active button-style toggle has a tap")
+        }
+        frame.tap("Bold")
+    }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
 }
 

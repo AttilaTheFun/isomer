@@ -663,6 +663,34 @@
       "why": "a dependency of swift-nio-extras targets that no app links"
     },
     {
+      "package": "build_tools",
+      "why": "the release and signing tools: run on the building machine, in no app"
+    },
+    {
+      "package": "swift-argument-parser",
+      "why": "a dependency of build_tools and of Isomer's own tools: in no app"
+    },
+    {
+      "package": "swift-subprocess",
+      "why": "a dependency of build_tools: in no app"
+    },
+    {
+      "package": "grpc-swift-protobuf",
+      "why": "the examples' gRPC greeter alone: Isomer doesn't link it, an app that does carries its notice"
+    },
+    {
+      "package": "swift_sql",
+      "why": "SQLite for the examples' and the benchmarks' probes: Isomer doesn't link it, an app that does carries its notice"
+    },
+    {
+      "package": "shireworks_kit",
+      "why": "the Storybook's for iOS and macOS alone: Isomer doesn't link it"
+    },
+    {
+      "package": "kscrash",
+      "why": "a dependency of shireworks_kit: the Storybook's own notices have its text (examples/isomer/storybook/notices/KSCrash.txt)"
+    },
+    {
       "maven": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable",
       "why": "the Compose compiler: runs on the building machine, in no app"
     }
