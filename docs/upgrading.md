@@ -780,3 +780,11 @@ own changes, and this page gathers them.
 - **On Android a `GeometryReader` reports fractions of a point**, where it cut
   its size to whole points. One that is resized or animated can report more
   often, and a test that expects a whole number needs the exact size.
+
+## From 0.85 to 0.86
+
+- **Isomer's Swift SDKs are isomer-6.4.2.12's.** Move the Android and wasm
+  bundles you register to it (README, "Isomer's Swift SDKs", has each URL and
+  checksum). With the ones before, a search or comparison that ignores case,
+  accents or width ends the app at the first letter beyond ASCII:
+  `"Pokédex".localizedCaseInsensitiveContains("Pl")` is enough.

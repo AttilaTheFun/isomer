@@ -281,7 +281,7 @@ has them with their checksums):
 ```starlark
 # If you build for Android:
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "…",
     # Isomer's SwiftUI and the frameworks beside it, supplied by the
     # toolchain (below, "Isomer's frameworks without a dependency").
@@ -290,7 +290,7 @@ swift.android_sdk(
 )
 # If you build for the web:
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
@@ -311,14 +311,14 @@ MODULE.bazel does:
 ```starlark
 swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "…",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-threads.artifactbundle.tar.gz",
     sha256 = "…",
     implicit_deps = ["@isomer//:implicit_frameworks"],
     cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
@@ -383,8 +383,8 @@ plain threads SDK (`threads = True` takes one):
 ```starlark
 swift.wasm_sdk(
     threads = True,
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
-    sha256 = "43b1e6cbad1acde25bd9431207cc0085c29073786ab4d163aca4843c437f9519",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.12/swift-6.4.2-RELEASE_wasm-threads-i18n.artifactbundle.tar.gz",
+    sha256 = "c63dd120bf4cf655020b727a706d930d24022442f4405ef67b70ea38392c6e6e",
 )
 ```
 
