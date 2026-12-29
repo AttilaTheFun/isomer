@@ -9,6 +9,24 @@ import XCTest
 // Also check the layer queue, since readback alone cannot see a stray layer.
 final class CapsuleTests: XCTestCase {
     @MainActor
+    func testBodyMeasurementAfterChangingOnlyDisplayScale() {
+        let runtime = Runtime()
+        let services = GPUTreeServicesHost()
+        runtime.host = services
+        Runtime.run(in: runtime) {
+            services.displayScale = { 3 }
+            runtime.displayScale = 3
+            let initial = runtime.cachedMeasure(text: "Bluetooth", font: .body, wrapWidth: nil)
+            services.displayScale = { 1 }
+            runtime.displayScale = 1
+            let fresh = services.measureText("Bluetooth", fontSize: Font.body.size, weight: 400,
+                                             family: nil, design: "body", wrapWidth: nil)
+            XCTAssertNotEqual(initial.height, fresh.height)
+            XCTAssertEqual(runtime.cachedMeasure(text: "Bluetooth", font: .body, wrapWidth: nil), fresh)
+        }
+    }
+
+    @MainActor
     func testCompactNavigationReservesOnlyTheLargeTitleRow() throws {
         guard #available(iOS 26, *) else { throw XCTSkip("floating iOS navigation") }
         let surface = try XCTUnwrap(MetalKitSurface())
