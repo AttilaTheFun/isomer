@@ -582,6 +582,8 @@ package final class RenderNode {
     /// The slider's length in steps (param "steps"); nil, it has none.
     var sliderSteps: Double?
     var sliderSet: ((Double) -> Void)?
+    /// Told true as an edit of it begins, false as it ends.
+    var sliderEditing: ((Bool) -> Void)?
 
     // Lifecycle handlers (set by onAppear/onDisappear modifiers).
     var onAppear: (() -> Void)?

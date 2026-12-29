@@ -191,12 +191,16 @@ public struct Slider {
     let bounds: ClosedRange<Double>
     /// Between the values it can have, from the lower bound up; nil, any value.
     var step: Double?
+    /// Told true as a drag, a click or a run of key presses begins, false as
+    /// it ends.
+    let onEditingChanged: (Bool) -> Void
 
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0 ... 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) })
         self.bounds = Double(bounds.lowerBound) ... Double(bounds.upperBound)
+        self.onEditingChanged = onEditingChanged
     }
 
     /// With a label, which SwiftUI reads to VoiceOver and does not draw
@@ -254,6 +258,7 @@ extension Slider: _PrimitiveView {
         node.sliderFraction = min(max(fraction, 0), 1)
         if ctx.env.isEnabled {
             node.sliderSet = { value.wrappedValue = self.value(at: $0) }
+            node.sliderEditing = onEditingChanged
         }
         // How many steps its length is, for the hosts' own sliders: a key
         // moves them by one.
@@ -282,8 +287,17 @@ public struct Stepper {
         onEditingChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         self.title = String(title)
-        increment = { value.wrappedValue = Swift.min(bounds.upperBound, value.wrappedValue.advanced(by: step)) }
-        decrement = { value.wrappedValue = Swift.max(bounds.lowerBound, value.wrappedValue.advanced(by: -step)) }
+        // Each press is an edit of its own.
+        increment = {
+            onEditingChanged(true)
+            value.wrappedValue = Swift.min(bounds.upperBound, value.wrappedValue.advanced(by: step))
+            onEditingChanged(false)
+        }
+        decrement = {
+            onEditingChanged(true)
+            value.wrappedValue = Swift.max(bounds.lowerBound, value.wrappedValue.advanced(by: -step))
+            onEditingChanged(false)
+        }
         canIncrement = value.wrappedValue < bounds.upperBound
         canDecrement = value.wrappedValue > bounds.lowerBound
     }
