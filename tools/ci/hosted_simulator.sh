@@ -20,11 +20,10 @@
 # HOSTED_SIM_KEPT=<file>: one simulator for all of a job's steps, its udid in
 # <file>. The first step that starts one makes it, and hosted_sim_end leaves it
 # booted for the next. Nothing of a step's reaches the next one: the apps come
-# off with their data, and the keychain, status bar, appearance, text size and
-# contrast go back
-# (hosted_sim_clean), both when a step ends and when the next takes over (a
-# step killed for its time never gets to its end). A simulator that can't be
-# cleaned isn't used again. Kept, because a new one's first minutes are its
+# off with their data and settings, and the keychain, status bar, appearance,
+# text size and contrast go back (hosted_sim_clean), both when a step ends and
+# when the next takes over (a step killed for its time never gets to its end).
+# A simulator that can't be cleaned isn't used again. Kept, because a new one's first minutes are its
 # slowest (iOS sets up its wallpapers, widgets and databases, and answers
 # launches late), and slow whatever runs beside it.
 #
@@ -76,6 +75,9 @@ hosted_sim_clean() {
     for app in $(hosted_sim_apps); do
         xcrun simctl terminate "$udid" "$app" > /dev/null 2>&1
         xcrun simctl uninstall "$udid" "$app" > /dev/null 2>&1
+        # Its settings written from outside it (simctl spawn … defaults write)
+        # are the simulator's, and stay when the app goes.
+        xcrun simctl spawn "$udid" defaults delete "$app" > /dev/null 2>&1
     done
     xcrun simctl keychain "$udid" reset > /dev/null 2>&1
     xcrun simctl status_bar "$udid" clear > /dev/null 2>&1
