@@ -1272,6 +1272,75 @@ struct CustomShapeScreen: View {
     }
 }
 
+/// A retained guest can switch between a row and bare controls. Use one
+/// encoder and decoder so both full replacements and attribute edits at "n"
+/// have to address the wire root after the previous control was drawn.
+@MainActor
+func checkDecodedControlRoot(_ mock: MockRenderer) {
+    let encoder = FlatTreeEncoder()
+    var edits: [String] = []
+    let decoder = FlatTreeDecoder { id, value in encoder.handlers[id]?(value) }
+    var retained: RenderNode?
+    let drawing = Runtime()
+    let host = StubHost()
+    var labels: [String: (Double, Double)] = [:]
+    host.onTextCenter = { labels[$0] = ($1, $2) }
+    Runtime.run(in: drawing) {
+        Renderer.bind(MockRenderer())
+        drawing.start(host: host, width: 390, height: 844)
+    }
+
+    for (step, kind) in ["row", "picker", "toggle", "picker"].enumerated() {
+        switch kind {
+        case "row":
+            Runtime.shared.installRootView { Toggle("Lights", isOn: .constant(false)) }
+        case "toggle":
+            // Toggle normally wraps its switch in a row. Exercise the bare wire form too.
+            Runtime.shared.installRootView {
+                HostViewPrimitive(kind: "toggle", parameters: [:], value: "0") { edits.append("toggle " + $0) }
+            }
+        default:
+            Runtime.shared.installRootView {
+                Picker("Choice", selection: Binding(get: { 37 }, set: { edits.append("picker " + String($0)) })) {
+                    Text("Sun").tag(11)
+                    Text("Moon").tag(37)
+                }.pickerStyle(.segmented)
+            }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let bytes = encoder.encodePatch(root: mock.lastTree!)
+        let patch = try? IsoFlat_Patch(patchBytes: bytes)
+        guard let patch, patch.ops.count == 1 else {
+            return expect(false, "one replacement for " + kind)
+        }
+        let op = patch.ops[0]
+        expect(op.path == "n" && op.node != nil && op.attrsOnly == (step > 1), "root patch for " + kind)
+        let tree = decoder.applyPatch(bytes: bytes, to: retained)
+        retained = tree
+        Runtime.run(in: drawing) {
+            for _ in 0..<2 {
+                labels.removeAll()
+                drawing.drawTree(root: decoder.prepareForDrawing(tree))
+                if kind != "row" {
+                    let original = HostFrame(tree).root
+                    expect(original.kind == .hostview && original.view == kind && original.ch.count == 0,
+                           "drawing preserves the wire root for " + kind)
+                }
+            }
+            if kind == "row" {
+                expect(labels["Lights"] != nil, "draw the initial Toggle row")
+                return
+            }
+            if kind == "toggle" { expect(labels["Sun"] == nil, "no stale segment after replacement") }
+            let target = kind == "toggle" ? (195.0, 422.0) : labels["Sun"]
+            guard let (x, y) = target else { return expect(false, "the replacement has a tap target") }
+            drawing.pointerEvent(kind: 0, x: x, y: y)
+            drawing.pointerEvent(kind: 1, x: x, y: y)
+        }
+    }
+    expect(edits == ["picker 11", "toggle 1", "picker 11"], "each replacement routes its own edit once")
+}
+
 /// Patch the original label after the drawn renderer has replaced the menu
 /// with its button. The button style also adds a sibling for the indicator.
 @MainActor
@@ -3527,6 +3596,8 @@ struct Main {
         checkModifierOverGroup(mock)
         checkScrollEdgeStyle(mock)
         checkProgressTint(mock)
+        checkHeadlessControlRoot(mock)
+        checkDecodedControlRoot(mock)
         checkDecodedMenuLabel(mock)
         checkCustomShape(mock)
         checkSizedCustomShape(mock)
@@ -4787,6 +4858,101 @@ func checkStateLifetime(_ mock: MockRenderer) {
 
 // MARK: - Why a frame is built whole
 
+/// Headless layout reads drawn segments. The driver still sees the Picker.
+@MainActor
+func checkHeadlessControlRoot(_ previous: MockRenderer) {
+    let headless = HeadlessLikeRenderer()
+    Renderer.bind(headless)
+    defer { Renderer.bind(previous) }
+    let runtime = Runtime.shared
+    runtime.installRootView {
+        Picker("Choice", selection: .constant(1)) {
+            Text("Sun").tag(0)
+            Text("Moon").tag(1)
+        }.pickerStyle(.segmented).accessibilityIdentifier("choice")
+            .accessibilityLabel("Sky")
+    }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    guard let source = runtime.retainedTree else { return expect(false, "retained Picker") }
+    for width in [390.0, 414.0, 390.0] {
+        runtime.resize(width: width, height: 844)
+        guard let tree = headless.lastTree else { return expect(false, "laid-out Picker") }
+        let views = laidOutViews(tree)
+        let frame = views.first?.frame ?? .zero
+        let titles = views.filter { $0.kind == "text" }
+        expect(!frame.isEmpty && frame != laidOutViews(source).first?.frame &&
+               titles.allSatisfy { frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) },
+               "the Picker reports its placed frame instead of the semantic frame")
+        expect(views.first?.kind == "picker" && views.first?.depth == 0,
+               "headless layout keeps the Picker at depth zero")
+        expect(views.first?.identifier == "choice" && views.first?.label == "Sky",
+               "headless layout keeps the root identifier and label")
+        expect(views.dropFirst().allSatisfy { $0.depth > 0 && $0.identifier != "choice" },
+               "the drawn segments are descendants of a single Picker")
+        let labels = views.filter { $0.kind == "text" && $0.frame.width > 0 }.map { $0.label }
+        expect(labels.contains("Sun") && labels.contains("Moon"), "headless layout includes both segments")
+        expect(runtime.retainedTree === source && HostFrame(source).root.view == "picker",
+               "resize leaves the semantic root at its original path")
+    }
+
+    // A bare control also has a root record without accessibility modifiers.
+    runtime.installRootView {
+        Picker("", selection: .constant(0)) {
+            Text("Red").tag(0)
+            Text("Blue").tag(1)
+        }.pickerStyle(.segmented)
+    }
+    runtime.renderFrame()
+    guard let picker = headless.lastTree else { return expect(false, "unlabelled Picker") }
+    let choices = laidOutViews(picker)
+    expect(choices.first?.frame.isEmpty == false,
+           "the unlabelled Picker reports its placed frame")
+    expect(choices.first?.kind == "picker" && choices.first?.depth == 0,
+           "an unlabelled Picker keeps its root kind")
+    let titles = choices.filter { $0.kind == "text" && $0.depth > 0 }.map { $0.label }
+    expect(titles == ["Red", "Blue"], "the unlabelled Picker still reports both drawn segments")
+
+    // Public Toggle wraps its switch in a row. Exercise the bare switch.
+    runtime.installRootView {
+        HostViewPrimitive(kind: "toggle", parameters: [:], value: "1") { _ in }
+    }
+    runtime.renderFrame()
+    guard let toggle = headless.lastTree else { return expect(false, "unlabelled switch") }
+    let switches = laidOutViews(toggle)
+    expect(switches.first?.frame.isEmpty == false,
+           "the switch reports its placed frame")
+    expect(switches.first?.kind == "toggle" && switches.first?.depth == 0,
+           "an unlabelled switch keeps its root kind")
+    expect(switches.dropFirst().allSatisfy { $0.depth > 0 }, "the switch has only one root record")
+
+    runtime.installRootView {
+        VStack {
+            Picker("First", selection: .constant(1)) {
+                Text("Day").tag(0)
+                Text("Night").tag(1)
+            }.pickerStyle(.segmented)
+                .accessibilityIdentifier("nested")
+                .accessibilityLabel("Time of day")
+            Picker("Second", selection: .constant(0)) {
+                Text("Hidden A").tag(0)
+                Text("Hidden B").tag(1)
+            }.pickerStyle(.segmented)
+                .accessibilityIdentifier("hidden")
+                .accessibilityHidden(true)
+        }
+    }
+    runtime.renderFrame()
+    guard let stack = headless.lastTree else { return expect(false, "nested Pickers") }
+    let rows = laidOutViews(stack)
+    let visible = rows.filter { $0.identifier == "nested" }
+    expect(visible.count == 1 && visible.first?.label == "Time of day",
+           "nested Picker keeps its identifier and label")
+    expect(rows.contains { $0.label == "Day" } && rows.contains { $0.label == "Night" },
+           "visible Picker reports its segments")
+    expect(!rows.contains { $0.identifier == "hidden" || $0.label.hasPrefix("Hidden ") },
+           "hidden Picker omits its segments")
+}
+
 /// Renders as the headless head does (headless/libraries/swift_ui/
 /// HeadlessHead.swift): the tree laid out with its chrome drawn, as the
 /// self-drawing renderer lays it out, then encoded for its handlers and
@@ -4800,12 +4966,12 @@ final class HeadlessLikeRenderer: TreeRenderer {
 
     func render(tree: RenderNode) {
         let runtime = Runtime.shared
-        let reports = runtime.layoutTree(root: tree)
+        let (drawn, reports) = runtime.layoutTree(root: tree)
         _ = runtime.layoutPresentations()
         _ = encoder.encodePatch(root: tree)
         runtime.installTreeHandlers(encoder.handlers)
         runtime.fireTreeAppearances(encoder.appearances, disappearances: encoder.disappearances)
-        lastTree = tree
+        lastTree = drawn
         for report in reports { report() }
     }
 }
@@ -5121,9 +5287,9 @@ final class LayingOutMockRenderer: TreeRenderer {
     private(set) var layers: [RenderNode] = []
 
     func render(tree: RenderNode) {
-        let reports = Runtime.shared.layoutTree(root: tree)
+        let (drawn, reports) = Runtime.shared.layoutTree(root: tree)
         layers = Runtime.shared.layoutPresentations()
-        lastTree = tree
+        lastTree = drawn
         for report in reports { report() }
     }
 }

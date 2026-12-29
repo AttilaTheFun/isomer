@@ -32,8 +32,8 @@ final class HeadlessHead: TreeRenderer {
 
     func render(tree: RenderNode) {
         let runtime = Runtime.shared
-        let reports = runtime.layoutTree(root: tree)
-        var views = laidOutViews(tree)
+        let (drawn, reports) = runtime.layoutTree(root: tree)
+        var views = laidOutViews(drawn)
         for (index, layer) in runtime.layoutPresentations().enumerated() {
             views += laidOutViews(layer, layer: index + 1)
         }
@@ -41,7 +41,7 @@ final class HeadlessHead: TreeRenderer {
         _ = encoder.encodePatch(root: tree)
         runtime.installTreeHandlers(encoder.handlers)
         runtime.fireTreeAppearances(encoder.appearances, disappearances: encoder.disappearances)
-        for report in reports { report() }
+        withExtendedLifetime(drawn) { for report in reports { report() } }
     }
 
     /// The layout as it stands, as layout.proto has it.
