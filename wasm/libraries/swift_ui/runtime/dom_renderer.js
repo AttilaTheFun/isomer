@@ -896,6 +896,58 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return props;
   }
 
+  // The browser's slider, saying when an edit of it begins and ends: a press
+  // until its release, a run of keys until the key comes up, and any other
+  // change (a screen reader's) on its own. Only a guest that asks is told
+  // (param "editing"): another reads "begin" as a value.
+  function SliderInput({ n, length, props }) {
+    const node = R.useRef(n), edit = R.useRef(null), keyDown = R.useRef(false);
+    node.current = n;
+    const send = (value) => { if (node.current.edit) sendEvent(node.current.edit, value); };
+    const begin = (by) => {
+      if (edit.current || (node.current.params || {}).editing !== "1") return;
+      edit.current = { by };
+      send("begin");
+    };
+    const end = (by) => {
+      const { current } = edit;
+      if (!current || (by && current.by !== by)) return;
+      edit.current = null;
+      if (current.stop) current.stop();
+      send("end");
+    };
+    R.useEffect(() => () => { if (edit.current && edit.current.stop) edit.current.stop(); }, []);
+    const also = (name, handler) => {
+      const before = props[name];
+      return (e) => { handler(e); if (before) before(e); };
+    };
+    return h("input", {
+      ...props,
+      onPointerDown: also("onPointerDown", (e) => {
+        if (!n.edit || e.button > 0) return;
+        end();
+        begin("press");
+        if (!edit.current) return;
+        // The release may be anywhere on the page. A touch ends with its
+        // touch: its pointer is cancelled where the browser moves the
+        // slider itself.
+        const ends = e.pointerType === "touch" ? ["touchend", "touchcancel"] : ["pointerup", "pointercancel"];
+        const release = () => end("press");
+        for (const type of ends) window.addEventListener(type, release);
+        edit.current.stop = () => { for (const type of ends) window.removeEventListener(type, release); };
+      }),
+      onKeyDown: also("onKeyDown", () => { keyDown.current = true; }),
+      onKeyUp: also("onKeyUp", () => { keyDown.current = false; end("key"); }),
+      onBlur: also("onBlur", () => { keyDown.current = false; end(); }),
+      onChange: (e) => {
+        const alone = !edit.current && !keyDown.current;
+        begin(keyDown.current ? "key" : "change");
+        send(String(Number(e.target.value) / length));
+        if (alone) end("change");
+      },
+    });
+  }
+
   // A text input holding local state between keystroke echoes so re-renders
   // from Swift don't reset the caret — but a PROGRAMMATIC guest change (a new
   // serialized value that is neither the current text nor an in-flight edit
@@ -4880,9 +4932,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         props.step = steps ? 1 : "any";
         props.value = (n.v || 0) * length;
         props.disabled = !n.edit;
-        props.onChange = (e) => sendEvent(n.edit, String(Number(e.target.value) / length));
         s.alignSelf = "stretch";
-        return h("input", props);
+        return h(SliderInput, { key: n.id || key, n, length, props });
       }
       case "progress":
         // `.progressViewStyle(.linear)` with no value: an indeterminate bar.

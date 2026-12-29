@@ -1492,8 +1492,18 @@ package final class FlatTreeEncoder {
             if let steps = node.sliderSteps { out.params = (out.params ?? []) + [("steps", String(steps))] }
             if let set = node.sliderSet {
                 let id = "\(handle()).slider"
-                register(id, { value in set(Double(value) ?? 0) })
+                let editing = node.sliderEditing
+                register(id, { value in
+                    switch value {
+                    case "begin": editing?(true)
+                    case "end": editing?(false)
+                    default: set(Double(value) ?? 0)
+                    }
+                })
                 out.edit = id
+                // Asks the host to say when an edit begins and ends, by the
+                // edit's own event. One that doesn't know this says neither.
+                if editing != nil { out.params = (out.params ?? []) + [("editing", "1")] }
             }
         case .gradient(let shapeKind, let paint):
             out.kind = .gradient
