@@ -21,11 +21,14 @@
 # <file>. The first step that starts one makes it, and hosted_sim_end leaves it
 # booted for the next. Nothing of a step's reaches the next one: the apps come
 # off with their data and settings, and the keychain, status bar, appearance,
-# text size and contrast go back (hosted_sim_clean), both when a step ends and
-# when the next takes over (a step killed for its time never gets to its end).
-# A simulator that can't be cleaned isn't used again. Kept, because a new one's first minutes are its
-# slowest (iOS sets up its wallpapers, widgets and databases, and answers
-# launches late), and slow whatever runs beside it.
+# text size, contrast and clipboard go back (hosted_sim_clean), both when a
+# step ends and when the next takes over (a step killed for its time never gets
+# to its end). A simulator that can't be cleaned isn't used again. What stays
+# is a picture added to its photo library (simctl can't take one out), and
+# iOS's own caches and logs: a step that adds pictures needs a simulator of its
+# own. Kept, because a new one's first minutes are its slowest (iOS sets up its
+# wallpapers, widgets and databases, and answers launches late), and slow
+# whatever runs beside it; erasing it takes as long as a new one.
 #
 # <prepare function> is called with the simulator booted, its udid in $udid
 # (its appearance, status bar, apps installed); it returns non-zero if it
@@ -68,8 +71,9 @@ hosted_sim_apps() {
         /^ *CFBundleIdentifier = / && user { gsub(/.*= "?|"?;.*/, ""); print; user = 0 }'
 }
 
-# As a new one: none of our apps or their data, nothing in the keychain, the
-# status bar, appearance, text size and contrast its own. Non-zero if an app wouldn't come off.
+# As a new one: none of our apps or their data, nothing in the keychain or on
+# the clipboard, the status bar, appearance, text size and contrast its own.
+# Non-zero if an app wouldn't come off.
 hosted_sim_clean() {
     local app
     for app in $(hosted_sim_apps); do
@@ -80,6 +84,7 @@ hosted_sim_clean() {
         xcrun simctl spawn "$udid" defaults delete "$app" > /dev/null 2>&1
     done
     xcrun simctl keychain "$udid" reset > /dev/null 2>&1
+    xcrun simctl pbcopy "$udid" < /dev/null > /dev/null 2>&1
     xcrun simctl status_bar "$udid" clear > /dev/null 2>&1
     xcrun simctl ui "$udid" appearance light > /dev/null 2>&1
     xcrun simctl ui "$udid" content_size large > /dev/null 2>&1   # an iPhone's own
