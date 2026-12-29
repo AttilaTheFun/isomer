@@ -2473,6 +2473,8 @@ struct FillsAndJoinedFontsScreen: View {
                 .accessibilityIdentifier("spinner")
             ProgressView("Labelled bar", value: 0.5)
             ProgressView("Labelled spinner")
+            Image(systemName: "heart.fill").symbolRenderingMode(.multicolor)
+            Image(systemName: "folder").symbolRenderingMode(.hierarchical)
             Toggle("Tinted", isOn: $on).tint(.orange)
             Text("Bold ").font(.system(size: 16, weight: .bold))
                 + Text("semibold ").font(.system(size: 16, weight: .semibold))
@@ -2496,6 +2498,11 @@ func checkFillsAndJoinedFonts(_ mock: MockRenderer) {
     func label(_ words: String) -> String? { flatNodes(tree) { $0.v == words }.first.flatMap { param($0, "colorName") } }
     expect(label("Labelled bar") == "primary" && label("Labelled spinner") == "secondary",
            "a bar's label is the text's colour, a spinner's secondary")
+    func symbol(_ name: String) -> [String?] {
+        flatNodes(tree) { param($0, "symbol") == name }.first.map { [param($0, "symbolMode"), param($0, "colorName")] } ?? []
+    }
+    expect(symbol("heart.fill") == ["multicolor", "red"] && symbol("folder") == ["hierarchical", "primary"],
+           "a symbol's rendering mode goes with it, a multicolour one's own colour too")
     let toggle = flatNodes(tree) { $0.view == "toggle" }.first
     expect(toggle.flatMap { param($0, "tint") } != nil, "a toggle's switch has its tint")
     let runs = flatNodes(tree) { ($0.v ?? "").hasPrefix("Bold ") }.first.flatMap { param($0, "runs") } ?? "none"

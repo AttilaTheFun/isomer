@@ -394,7 +394,7 @@ struct NodeView: View, Equatable {
             if nodeParam("symbolImage") == "1" {
                 // `.imageScale` in the app: the symbol's size beside its font.
                 let scale: Image.Scale = nodeParam("imageScale") == "small" ? .small : nodeParam("imageScale") == "large" ? .large : .medium
-                let image = Image(systemName: symbol).font(textFont).imageScale(scale)
+                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont).imageScale(scale)
                 if let color { return AnyView(image.foregroundColor(color)) }
                 return AnyView(image)
             }
@@ -541,6 +541,17 @@ struct NodeView: View, Equatable {
         }
         if index < string.endIndex { result = result + Text(verbatim: String(string[index...])) }
         return result
+    }
+
+    /// `.symbolRenderingMode` in the app; nil, the symbol's own.
+    private var symbolMode: SymbolRenderingMode? {
+        switch nodeParam("symbolMode") {
+        case "monochrome": .monochrome
+        case "multicolor": .multicolor
+        case "hierarchical": .hierarchical
+        case "palette": .palette
+        default: nil
+        }
     }
 
     /// The text's font: its text style where it has one (the platform's
