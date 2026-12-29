@@ -4494,6 +4494,16 @@ func checkComposeControls() {
     }
     final class Host: HostBridge, ControlRasterDrawing {
         var layers: [CapsuleLayer] = []
+        var hostKinds: [String] = []
+        var hostID: String?
+        var syncedViews = ""
+        func drawHostView(
+            id: String, kind: String, value: String, params: [String: String], in rect: CGRect
+        ) -> Bool {
+            hostKinds.append(kind)
+            hostID = id
+            return false
+        }
         var opaqueLabels: [String: HostColor] = [:]
         var symbols: [String: CGRect] = [:]
         var squareTints: [Double] = []
@@ -4506,6 +4516,9 @@ func checkComposeControls() {
         var acceptRaster = true
         func beginFrame(width: Double, height: Double) {
             layers.removeAll()
+            hostKinds.removeAll()
+            hostID = nil
+            syncedViews = ""
             opaqueLabels.removeAll()
             symbols.removeAll()
             squareTints.removeAll()
@@ -4549,7 +4562,7 @@ func checkComposeControls() {
             CGSize(width: 40, height: 20)
         }
         func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .failed }
-        func syncHostViews(_ viewsJSON: String) {}
+        func syncHostViews(_ viewsJSON: String) { syncedViews = viewsJSON }
         func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {}
         func endTextInput() {}
         func scheduleRender() {}
@@ -4661,6 +4674,63 @@ func checkComposeControls() {
         }
         root.renderFrame()
         expect(host.opaqueLabels.isEmpty, "a label touching the rounded edge stays on the standard path")
+
+        // A semantic host view can be the whole feature. Keep the root bare
+        // in one pass so a parent cannot expand the control on its behalf.
+        @MainActor func draw<V: View>(standalone: Bool, _ make: @escaping () -> V) {
+            if standalone {
+                root.installRootView { make() }
+            } else {
+                root.installRootView { VStack { make() } }
+            }
+            root.renderFrame()
+        }
+        for standalone in [false, true] {
+            let path = standalone ? "standalone" : "nested"
+            var choice = 37
+            var writes = 0
+            draw(standalone: standalone) {
+                Picker("Choice", selection: Binding(get: { choice }, set: { choice = $0; writes += 1 })) {
+                    Text("Sun").tag(11)
+                    Text("Moon").tag(37)
+                }.pickerStyle(.segmented)
+            }
+            let count = host.layers.filter { $0.outline != nil }.count
+            let moonCheck = host.symbols["material.check"]
+            expect(count == 2 && host.frames["Sun"] != nil && host.frames["Moon"] != nil && moonCheck != nil,
+                   path + " draws both Picker segments and a selection")
+            expect(host.hostKinds.isEmpty && host.syncedViews == "[]", path + " draws Picker without a native widget")
+            if host.frames["Sun"] != nil {
+                tap("Sun")
+                expect(choice == 11 && writes == 1, path + " Picker writes the first tag once")
+                if let before = moonCheck, let after = host.symbols["material.check"] {
+                    expect(after.midX < before.midX, path + " Picker moves the check to the first segment")
+                } else {
+                    expect(false, path + " Picker keeps its check after selection")
+                }
+            }
+
+            draw(standalone: standalone) {
+                Picker("Fixed", selection: Binding(get: { choice }, set: { _ in writes += 1 })) {
+                    Text("Sun").tag(11)
+                    Text("Moon").tag(37)
+                }.pickerStyle(.segmented).disabled(true)
+            }
+            let before = writes
+            tap("Moon")
+            expect(before == writes && host.hostKinds.isEmpty, path + " disabled Picker ignores input")
+
+            var edits: [String] = []
+            draw(standalone: standalone) {
+                HostViewPrimitive(kind: "custom-dial", parameters: [:], value: "low") { edits.append($0) }
+            }
+            expect(host.hostKinds == ["custom-dial"] && host.syncedViews.contains("\"kind\":\"custom-dial\"")
+                   && host.syncedViews.contains("\"value\":\"low\""),
+                   path + " leaves an unknown widget to the native host")
+            if let id = host.hostID { root.hostViewEvent(id: id, value: "high") }
+            expect(edits == ["high"], path + " routes the native widget's edit once")
+        }
+
         root.installRootView {
             VStack(spacing: 16) {
                 Picker("Short", selection: .constant(0)) {
