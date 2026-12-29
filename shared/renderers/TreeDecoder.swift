@@ -205,11 +205,16 @@ package final class FlatTreeDecoder {
                     }
                     if (0...1).contains(opacity) { out.color = label.opacity(opacity) }
                 case "mono" where pair.value == "1": out.font.design = .monospaced
+                case "tnum" where pair.value == "1": out.font = out.font.monospacedDigit()
                 case "design" where pair.value == "serif": out.font.design = .serif
                 case "design" where pair.value == "rounded": out.font.design = .rounded
                 case "family": out.font.family = pair.value
                 case "symbol": out.symbolName = pair.value
                 case "symbolImage": out.symbolIsImage = pair.value == "1"
+                case "imageScale":
+                    if let scale = pair.value, scale == "small" || scale == "large" {
+                        out.hostHints.append(("imageScale", scale))
+                    }
                 case "symbol2": out.symbolSecondary = pair.value.flatMap(Self.hexColor)
                 default: break
                 }

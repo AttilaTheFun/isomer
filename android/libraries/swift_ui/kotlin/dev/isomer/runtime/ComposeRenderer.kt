@@ -565,6 +565,9 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
         // Keep an active gesture structurally stable at identity. For
         // decoration alone, add a target only while transformed, or a
         // transparent overlay at rest would intercept the button behind it.
+        // One that fingers are on stays until they lift: a pointer node that
+        // goes in the middle of a touch's path cancels every gesture below it,
+        // such as the drag that just brought this view back to its place.
         if (transform) {
             m = if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m.pointerInput(Unit) {}
             else m.composed {
@@ -573,7 +576,18 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
                         GestureLayers.moved(layer.offsetX, layer.offsetY, layer.scale, layer.rotation)
                     }
                 }
-                if (moved) Modifier.pointerInput(Unit) {} else Modifier
+                var touched by remember { mutableStateOf(false) }
+                if (moved || touched) Modifier.pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        touched = true
+                        try {
+                            while (awaitPointerEvent().changes.any { it.pressed }) {}
+                        } finally {
+                            touched = false
+                        }
+                    }
+                } else Modifier
             }
         }
     }
@@ -1583,6 +1597,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             appFont = j.params.takeIf { it.str("appFont") == "1" }?.let { params ->
                 FieldFont(j.size.orElse(16.0).toFloat(), textFontFamily(params))
             },
+            enabled = j.params.str("disabled") != "1",
         )
         "slider" -> {
             val tint = hexColorOf(j.params.str("tint") ?: "")
@@ -2046,6 +2061,7 @@ private fun IsoTextField(
     editor: Boolean = false,
     keyboardName: String = "",
     appFont: FieldFont? = null,
+    enabled: Boolean = true,
 ) {
     val events = LocalIsoEvents.current
     val fontSize = (appFont?.size ?: 16f).sp
@@ -2174,13 +2190,16 @@ private fun IsoTextField(
         BasicTextField(
             value = local,
             onValueChange = edited,
+            enabled = enabled,
             modifier = fieldModifier.fillMaxWidth(),
             singleLine = !multiline,
             maxLines = lines,
             visualTransformation = masking,
             keyboardOptions = keys,
             keyboardActions = actions,
-            textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily, color = LocalContentColor.current),
+            // Disabled, greyed as Material's own field is.
+            textStyle = TextStyle(fontSize = fontSize, fontFamily = fontFamily,
+                color = LocalContentColor.current.let { if (enabled) it else it.copy(alpha = it.alpha * 0.38f) }),
             decorationBox = { inner ->
                 Box {
                     if (local.text.isEmpty()) Text(placeholder, fontSize = fontSize, fontFamily = fontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2193,6 +2212,7 @@ private fun IsoTextField(
     OutlinedTextField(
         value = local,
         onValueChange = edited,
+        enabled = enabled,
         modifier = fieldModifier.fillMaxWidth(),
         placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         leadingIcon = if (search) {

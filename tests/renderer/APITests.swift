@@ -81,6 +81,35 @@ func checkSecureField(_ mock: MockRenderer) {
     expect(password == "hunter2", "typing into the SecureField sets its binding (got \(password))")
 }
 
+// MARK: Disabled text fields
+
+private struct DisabledFieldsScreen: View {
+    var body: some View {
+        VStack {
+            Group {
+                TextField("Name", text: .constant("Ada"))
+                SecureField("Password", text: .constant("secret"))
+                TextEditor(text: .constant("notes")).frame(height: 80)
+            }
+            .disabled(true)
+            TextField("City", text: .constant("Paris")).disabled(false)
+        }
+    }
+}
+
+/// A disabled field shows its text, as SwiftUI's does, and takes no typing.
+@MainActor
+func checkDisabledFields(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { DisabledFieldsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let fields = flatNodes(lastFlatTree(mock, FlatTreeEncoder())) { $0.kind == .textfield }
+    expect(fields.map(\.v) == ["Ada", "secret", "notes", "Paris"], "disabled fields keep their text (got \(fields.map(\.v)))")
+    expect(fields.map { param($0, "disabled") } == ["1", "1", "1", nil], "the host is told which are disabled")
+    expect(fields.map { $0.edit == nil } == [true, true, true, false], "a disabled field takes no typing")
+    expect(fields.map { param($0, "secure") } == [nil, "1", nil, nil], "the host is told which hides its text")
+    expect(fields.allSatisfy { ($0.opacity ?? 1) == 1 }, "a disabled field's look is its host's to draw (got \(fields.map(\.opacity)))")
+}
+
 // MARK: .keyboardType
 
 struct KeyboardScreen: View {
@@ -1084,6 +1113,53 @@ func checkDecodedSymbol(_ mock: MockRenderer) {
     let symbols = flatNodes(again) { param($0, "symbol") == "app.dashed" }
     expect(symbols.count == 1 && symbols.first.map { param($0, "symbolImage") == "1" } == true,
            "a decoded project label preserves its standalone symbol")
+}
+
+/// The drawing host must distinguish a plain Label from one with scaled
+/// artwork or tabular digits, including after a retained patch removes them.
+@MainActor
+func checkDecodedLabelStyles(_ mock: MockRenderer) {
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    let cases: [(Image.Scale, String?, Bool)] = [
+        (.small, "small", true), (.large, "large", false),
+        (.medium, nil, true), (.medium, nil, false)
+    ]
+    for (scale, encodedScale, tabular) in cases {
+        Runtime.shared.installRootView {
+            Label {
+                Text("42").font(tabular ? Font.body.monospacedDigit() : .body)
+            } icon: {
+                Image(systemName: "antenna.radiowaves.left.and.right").imageScale(scale)
+            }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+        let root = mock.lastTree!
+        func check(_ bytes: [UInt8], _ phase: String) {
+            var buffer = ByteBuffer(bytes: bytes)
+            let flat = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+            let images = flatNodes(flat) { param($0, "symbolImage") == "1" }
+            let titles = flatNodes(flat) { $0.kind == .text && $0.v == "42" }
+            expect(images.count == 1 && titles.count == 1, "label parts survive \(phase)")
+            expect(images.first.map { param($0, "imageScale") == encodedScale } == true,
+                   "label image scale survives \(phase) at \(scale)")
+            expect(titles.first.map { param($0, "tnum") == (tabular ? "1" : nil) } == true,
+                   "label tabular digits survive \(phase) at \(scale)")
+        }
+        let bytes = FlatTreeEncoder().encode(root: root)
+        check(bytes, "encoding")
+        check(FlatTreeEncoder().encode(root: decoder.decode(bytes: bytes)), "full decode")
+        let patch = encoder.encodePatch(root: root)
+        if retained != nil {
+            let decoded = try? IsoFlat_Patch(patchBytes: patch)
+            expect(decoded?.ops.contains { $0.path?.hasPrefix("n.") == true } == true,
+                   "a later style change patches a descendant")
+        }
+        let next = decoder.applyPatch(bytes: patch, to: retained)
+        check(FlatTreeEncoder().encode(root: next), "patch decode")
+        retained = next
+    }
 }
 
 /// A mixed listing stays one text. The wire counts Characters and the
@@ -2336,6 +2412,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedPatchLayout(mock)
     checkDecodedSpacerAxis(mock)
     checkDecodedSymbol(mock)
+    checkDecodedLabelStyles(mock)
     checkDecodedTextColors(mock)
     checkJoinedTextColors(mock)
     checkDecodedLayerGeometry(mock)
@@ -2362,6 +2439,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDisabledButton(mock)
     checkHostModifiers(mock)
     checkSecureField(mock)
+    checkDisabledFields(mock)
     checkKeyboardType(mock)
     checkSliderStep(mock)
     checkContentShape(mock)
