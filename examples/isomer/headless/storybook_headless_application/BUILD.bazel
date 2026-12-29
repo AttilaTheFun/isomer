@@ -266,11 +266,17 @@ macos_command_line_application(
 swift_library(
     name = "storybook_hosted_tests",
     testonly = True,
-    srcs = ["StorybookHeadlessTests.swift"],
+    srcs = [
+        "HostedFieldTests.swift",
+        "StorybookHeadlessTests.swift",
+        "@isomer//apple/libraries/swift_ui_tree/tests:field_host_checks",
+    ],
     module_name = "StorybookHostedTests",
     tags = ["manual"],
     deps = [
+        "@isomer//apple/libraries/swift_ui_tree",
         "@isomer//headless/isomer_headless",
+        "@isomer//shared/isomer_swift_ui:beside_own_swift_ui",
         "@isomer//shared/wire/swift",
     ],
 )
