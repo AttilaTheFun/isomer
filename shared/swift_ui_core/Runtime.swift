@@ -338,6 +338,7 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
     }
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
+    var showsTextInput: Bool { base.showsTextInput }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -479,6 +480,7 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
     }
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
+    var showsTextInput: Bool { base.showsTextInput }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -1215,6 +1217,12 @@ package final class Runtime {
     // Text-input focus.
     let drawnSelection = DrawnTextSelection()
     var documents: [String: DocumentEditor] = [:]
+    /// The fields edited here, on a host with no text field of its own
+    /// (FieldEditor.swift), by path; the press selecting in one, and the
+    /// last press, for a double click.
+    var fieldEditors: [String: FieldEditor] = [:]
+    var fieldDrag: (path: String, anchor: Int)?
+    var lastFieldPress: (path: String, index: Int, time: Double)?
     private var documentDrag: (field: TextFieldRegion, anchor: Int, previous: Range<Int>?, began: Double)?
     private var selectingDocument = false
     private var mouseDown = false
@@ -2057,6 +2065,9 @@ package final class Runtime {
         sliderRegions = pass.sliderRegions
         dragRegions = pass.dragRegions
         textFieldRegions = pass.textFieldRegions
+        if !fieldEditors.isEmpty {
+            fieldEditors = fieldEditors.filter { key, _ in textFieldRegions.contains { $0.path == key } }
+        }
         if !documents.isEmpty {
             documents = documents.filter { key, _ in textFieldRegions.contains { $0.path == key && $0.document != nil } }
         }
@@ -2483,6 +2494,7 @@ package final class Runtime {
     public func wheelEvent(x: Double, y: Double, deltaX: Double, deltaY: Double) {
         let point = CGPoint(x: x, y: y)
         let vertical = abs(deltaY) >= abs(deltaX)
+        if vertical, scrollField(at: point, by: CGFloat(deltaY)) { return }
         if vertical && deltaY != 0, let host {
             let time = host.now()
             if lastWheelTime == nil || time - (lastWheelTime ?? 0) > 0.2 ||
@@ -2599,6 +2611,11 @@ package final class Runtime {
                     return
                 }
                 if showing { setNeedsRender() }
+                if available, mouseDown, pressField(at: point) {
+                    pressedTap = nil
+                    sheetCandidate = nil
+                    return
+                }
                 if available,
                    let field = textFieldRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
                    let document = field.document, let offset = document.index(at: point, host: host) {
@@ -2613,6 +2630,7 @@ package final class Runtime {
 
         case 2:
             guard pointerIsDown, pagingDocument == nil else { return }
+            if fieldDrag != nil { return dragField(to: point) }
             if let drag = documentDrag, let host,
                let offset = drag.field.document?.index(at: point, host: host),
                selectingDocument || abs(point.x - pointerStart.x) + abs(point.y - pointerStart.y) > 4 {
@@ -2776,6 +2794,10 @@ package final class Runtime {
                 activeDrag = nil
                 pendingDrag = nil
                 releasePressFeedback()
+            }
+            if fieldDrag != nil {
+                fieldDrag = nil
+                return
             }
             if let editor = pagingDocument {
                 pagingDocument = nil
@@ -3001,6 +3023,11 @@ package final class Runtime {
         host?.beginTextInput(field.get(), in: field.rect, fontSize: field.fontSize,
                              secure: field.secure, multiline: field.multiline, monospaced: field.monospaced,
                              drawn: field.document != nil)
+        if editsFields {
+            // The caret at the text's end, until a press or the app places it.
+            let end = field.get().utf16.count
+            fieldEditor(field.path).select(end..<end)
+        }
         updateSelection(field)
         setNeedsRender()
     }
@@ -3016,6 +3043,10 @@ package final class Runtime {
         let end = text.utf16Index(max(range.start, range.end)).utf16Offset(in: text)
         if let editor = field.document, editor.selection != start..<end {
             editor.select(start..<end)
+            setNeedsRender()
+        }
+        if editsFields {
+            fieldEditor(field.path).select(start..<end)
             setNeedsRender()
         }
         host?.setTextSelection(text, start: start, end: end)
@@ -3493,8 +3524,14 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 : Color.separator.opacity(node.opacity * 2)
         )
         let value = node.textGet?() ?? ""
-        // While focused the host's native input overlay renders the live text.
-        if !focused {
+        // While focused the host's native input overlay renders the live
+        // text; on a host without one it is drawn here, as it is when no
+        // longer edited (scrolled as it was left).
+        let drawsText = !host.showsTextInput && (focused || !value.isEmpty)
+        if drawsText, let path = node.identityPath {
+            Runtime.shared.fieldEditor(path).draw(node: node, text: value, multiline: multiline, focused: focused, host: host)
+        }
+        if !focused && !drawsText || drawsText && value.isEmpty {
             let display = value.isEmpty ? placeholder : node.secureEntry ? String(repeating: "\u{2022}", count: value.count) : value
             let color = value.isEmpty
                 ? Color.secondary.opacity(0.6 * node.opacity)

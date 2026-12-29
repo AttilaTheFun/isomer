@@ -10,6 +10,7 @@ swift_binary(
     srcs = [
         "APITests.swift",
         "DragBench.swift",
+        "FieldEditorTests.swift",
         "ListRowSpanTests.swift",
         "LiteralTitleTests.swift",
         "MockHost.swift",
