@@ -9,7 +9,8 @@
 #       (a Nimbus macOS VM) a simulator made for the run, then the Mac's own
 #       screen; HEADFUL_APPLE_PARTS picks some of them (default "ios hosted
 #       macos": the tests driving the iPhone app, the tests hosted in it, the
-#       Mac's). `hosted` runs on Linux too, on agent-sim's phones (a Nimbus
+#       Mac's), the phone's and the Mac's at the same time when their tests
+#       come built (below). `hosted` runs on Linux too, on agent-sim's phones (a Nimbus
 #       runner with Apple's runtime), so CI runs it there and the rest in the VM
 #   tools/ci/hosted_headful_test.sh android <the .apk, for the phone's ABI> <out>
 #       (Ubuntu with KVM) tools/ci/hosted_android_emulator.sh's phone
@@ -31,10 +32,7 @@ shift
 work="$(mktemp -d)"
 udid=""
 cleanup() {
-    if [ -n "$udid" ]; then
-        xcrun simctl shutdown "$udid" > /dev/null 2>&1
-        xcrun simctl delete "$udid" > /dev/null 2>&1
-    fi
+    [ -z "$udid" ] || hosted_sim_end
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -187,6 +185,29 @@ apple)
     [ -f "$runner" ] || runner=""
     hosted_dir="$(dirname "$ipa")/hosted"
     [ -d "$hosted_dir" ] || hosted_dir=""
+    # The phone's and the Mac's parts side by side: a run of this script each
+    # (the simulator has no window on the Mac's screen, and each part's app,
+    # home and outputs are its own). Each one's log is printed whole as it
+    # ends. Tests built here run one after the other: one Bazel builds them.
+    if [[ $parts == *" macos "* && $parts != " macos " && -n "$runner" ]]; then
+        phone_parts="${parts/ macos / }"
+        for side in phone mac; do
+            [ "$side" = phone ] && side_parts="${phone_parts# }" || side_parts=macos
+            HEADFUL_APPLE_PARTS="${side_parts% }" "$0" apple "$ipa" "$zip" "$out" > "$out/$side.log" 2>&1 &
+            declare "$side=$!"
+        done
+        trap 'kill "$phone" "$mac" 2> /dev/null; cleanup' EXIT
+        trap 'exit 143' TERM INT
+        for side in mac phone; do
+            wait "${!side}" || failures=$((failures + 1))
+            echo "== the $side's tests"
+            cat "$out/$side.log"
+        done
+        trap cleanup EXIT
+        echo "hosted_headful_test: apple: $failures of 2 sides failed"
+        [ "$failures" -eq 0 ]
+        exit
+    fi
     if [[ $parts == *" ios "* || $parts == *" hosted "* ]]; then
         # The iPhone: a simulator of the run's own, the apps installed
         # (tools/ci/hosted_simulator.sh, which starts it again should
@@ -237,11 +258,7 @@ apple)
                 --test_env=ISOMER_SIMULATOR="$udid"
         fi
     fi
-    if [ -n "$udid" ]; then
-        xcrun simctl shutdown "$udid" > /dev/null 2>&1
-        xcrun simctl delete "$udid" > /dev/null 2>&1
-        udid=""
-    fi
+    [ -z "$udid" ] || hosted_sim_end
     if [[ $parts == *" macos "* ]]; then
         # The Mac: this VM's own screen.
         ditto -x -k "$zip" "$work/mac" || exit 1

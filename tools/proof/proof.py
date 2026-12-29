@@ -688,7 +688,15 @@ def here_simulator():
     """--here: an iPhone simulator of the run's own on this Mac (GitHub's
     `xcode-27` runner), as Shireworks' ios leases are: an iPhone 17 of the
     newest iOS this Xcode has (PROOF_IOS_DEVICE, PROOF_IOS_RUNTIME to
-    choose), booted. Its exports, as a lease's."""
+    choose), booted. Its exports, as a lease's. The job's own, if an earlier
+    step left one up (HOSTED_SIM_KEPT, tools/ci/hosted_simulator.sh)."""
+    kept = os.environ.get("HOSTED_SIM_KEPT")
+    if kept and os.path.exists(kept) and "PROOF_IOS_DEVICE" not in os.environ and "PROOF_IOS_RUNTIME" not in os.environ:
+        udid = open(kept).read().strip()
+        script = os.path.join(ISOMER, "tools/ci/hosted_simulator.sh")
+        if sh(["bash", "-c", '. "$0"; udid="$1"; hosted_sim_healthy && hosted_sim_clean', script, udid], check=False).returncode == 0:
+            log(f"the job's simulator, cleaned: {udid}")
+            return {"NIMBUS_ID": udid, "NIMBUS_UDID": udid, "here": True, "kept": True}
     device = os.environ.get("PROOF_IOS_DEVICE", "iPhone 17")
     runtimes = json.loads(sh(["xcrun", "simctl", "list", "runtimes", "-j"]).stdout)["runtimes"]
     ios = [r for r in runtimes if r.get("platform") == "iOS" and r.get("isAvailable")
@@ -780,7 +788,9 @@ def ios(review, story_list, builds):
         for app in everyone:
             simulator.terminate(app["bundle"])
     finally:
-        if env.get("here"):
+        if env.get("kept"):
+            pass   # up for the job's next step; it goes with the job's macOS
+        elif env.get("here"):
             sh(["xcrun", "simctl", "shutdown", env["NIMBUS_UDID"]], check=False)
             sh(["xcrun", "simctl", "delete", env["NIMBUS_UDID"]], check=False)
         else:
