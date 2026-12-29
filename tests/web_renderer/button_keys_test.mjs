@@ -150,13 +150,19 @@ for (const [name, node] of [
 }
 {
   // Escape, on what is presented.
-  const escape = async (node, { cancel, field } = {}) => {
+  const presented = (container) => container.all().find((element) => read(element, "aria-modal") === "true");
+  const escape = async (node, { cancel, field, atOnce } = {}) => {
     events.length = 0;
     const container = body.appendChild(new FakeNode("div"));
     const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) });
     const opener = box({});
-    for (const ch of [[opener], [opener, node]]) { renderer.render({ k: "stack", axis: "z", ch }); await committed(); }
-    const modal = container.all().find((element) => read(element, "aria-modal") === "true");
+    const show = (ch) => renderer.render({ k: "stack", axis: "z", ch });
+    show([opener]);
+    await committed();
+    show([opener, node]);
+    if (atOnce) while (!presented(container)) await new Promise(setImmediate);
+    else await committed();
+    const modal = presented(container);
     modal.querySelector = (selector) => cancel && selector.startsWith("[data-iso-cancel]")
       ? container.all().find((element) => "data-iso-cancel" in element.attributes) ?? null : null;
     document.querySelectorAll = (selector) => selector.includes("aria-modal") ? [modal] : [];
@@ -168,6 +174,7 @@ for (const [name, node] of [
   };
   const sheet = (params) => ({ k: "presentation", style: "sheet", dismiss: "dismiss", params, ch: [box({ feedback: 1, params: { button: "plain", role: "cancel" } })] });
   check("Escape closes a sheet", await escape(sheet()), [true, ["dismiss"]]);
+  check("in the very turn it is presented", await escape(sheet(), { atOnce: true }), [true, ["dismiss"]]);
   check("by its cancel button where it has one", await escape(sheet(), { cancel: true }), [true, ["press"]]);
   check("one that isn't to be dismissed stays", await escape(sheet({ nodismiss: "1" }), { cancel: true }), [false, []]);
   check("as a cover does", await escape(sheet({ cover: "1" })), [false, []]);

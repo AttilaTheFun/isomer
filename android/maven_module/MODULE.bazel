@@ -52,7 +52,7 @@ maven.install(
         "androidx.compose.material3:material3:1.3.2",
         "androidx.compose.runtime:runtime:1.7.8",
         "androidx.compose.ui:ui:1.7.8",
-        # Chrome Custom Tabs (the Playground's "Run on the web").
+        # Chrome Custom Tabs (Shaker's "Run on the web").
         "androidx.browser:browser:1.8.0",
         # ProfileInstaller's receiver in each app (a macrobenchmark's
         # DROP_SHADER_CACHE broadcast targets it; baseline profiles).

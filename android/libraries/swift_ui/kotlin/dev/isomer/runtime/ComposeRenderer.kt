@@ -565,6 +565,9 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
         // Keep an active gesture structurally stable at identity. For
         // decoration alone, add a target only while transformed, or a
         // transparent overlay at rest would intercept the button behind it.
+        // One that fingers are on stays until they lift: a pointer node that
+        // goes in the middle of a touch's path cancels every gesture below it,
+        // such as the drag that just brought this view back to its place.
         if (transform) {
             m = if (dragID.isNotEmpty() || magnifyID.isNotEmpty()) m.pointerInput(Unit) {}
             else m.composed {
@@ -573,7 +576,18 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
                         GestureLayers.moved(layer.offsetX, layer.offsetY, layer.scale, layer.rotation)
                     }
                 }
-                if (moved) Modifier.pointerInput(Unit) {} else Modifier
+                var touched by remember { mutableStateOf(false) }
+                if (moved || touched) Modifier.pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        touched = true
+                        try {
+                            while (awaitPointerEvent().changes.any { it.pressed }) {}
+                        } finally {
+                            touched = false
+                        }
+                    }
+                } else Modifier
             }
         }
     }
@@ -1587,9 +1601,25 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
         )
         "slider" -> {
             val tint = hexColorOf(j.params.str("tint") ?: "")
+            // An edit's beginning and end, only to a guest that asks: another
+            // reads "begin" as a value.
+            val saysEditing = j.params.str("editing") == "1"
+            var editing by remember { mutableStateOf(false) }
             Slider(
                 value = j.vNumber(0.0).toFloat(),
-                onValueChange = { events.send(j.edit, it.toString()) },
+                onValueChange = {
+                    if (saysEditing && !editing) {
+                        editing = true
+                        events.send(j.edit, "begin")
+                    }
+                    events.send(j.edit, it.toString())
+                },
+                onValueChangeFinished = {
+                    if (editing) {
+                        editing = false
+                        events.send(j.edit, "end")
+                    }
+                },
                 modifier = m.fillMaxWidth(),
                 enabled = j.edit.isNotEmpty() && j.params.str("disabled") != "1",
                 // Material's stops, where they can be told apart; the app keeps

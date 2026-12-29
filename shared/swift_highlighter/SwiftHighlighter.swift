@@ -1,8 +1,8 @@
-// Colours a story's Swift as the Playground's editor does: keywords, types,
+// Colours a story's Swift as Shaker's editor does: keywords, types,
 // strings (their interpolations left plain), comments, numbers, and
 // attributes and directives (`@State`, `#if`), in Xcode's palettes, the
-// dark one in dark appearance. The Playground's lexer (AttilaTheFun/
-// playground's apple/playground_ios_application/CodeEditor.swift) in plain
+// dark one in dark appearance. Shaker's lexer (AttilaTheFun/
+// shaker's CodeEditor.swift) in plain
 // Swift, so it runs on every platform: the result is one Text, the whole
 // listing, its tokens' coloured Texts interpolated into it with the line
 // breaks between them (not an AttributedString,

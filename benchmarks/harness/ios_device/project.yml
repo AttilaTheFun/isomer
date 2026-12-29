@@ -1,4 +1,4 @@
-# Apps on Nimbus' lab iPhone, pictured (PlaygroundPhoneTests.swift): an
+# Apps on Nimbus' lab iPhone, pictured (ShakerPhoneTests.swift): an
 # XCUITest bundle with no target app of its own, driving installed apps and
 # Mobile Safari by bundle id. XcodeGen writes the project, `xcodebuild
 # build-for-testing` builds it unsigned, its runner is signed afterwards
@@ -11,11 +11,11 @@ options:
   deploymentTarget:
     iOS: "17.0"
 targets:
-  PlaygroundPhoneTests:
+  ShakerPhoneTests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - PlaygroundPhoneTests.swift
+      - ShakerPhoneTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.LoganShire.Isomer.Benchmarks.devicetests
@@ -23,10 +23,10 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
-  PlaygroundPhoneTests:
+  ShakerPhoneTests:
     build:
       targets:
-        PlaygroundPhoneTests: [test]
+        ShakerPhoneTests: [test]
     test:
       targets:
-        - PlaygroundPhoneTests
+        - ShakerPhoneTests

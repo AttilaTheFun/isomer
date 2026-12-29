@@ -65,7 +65,7 @@ def _language_feature(feature):
 # Which build of isomer's Swift package's modules `actual` is ("" for the
 # one every application links). A build with a SwiftUI that isn't the
 # package's builds them apart ("own_swift_ui"): Apple's SwiftUI beside
-# Isomer's tree views, a core compiled in place (the Playground's slim reactor
+# Isomer's tree views, a core compiled in place (Shaker's slim reactor
 # SwiftUI, IsomerCore, the core's tests). The package's modules share one
 # output directory, and the package's SwiftUI, built there for an application
 # in the same build, would shadow that build's own in its compiles

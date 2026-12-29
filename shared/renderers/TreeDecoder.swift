@@ -205,11 +205,16 @@ package final class FlatTreeDecoder {
                     }
                     if (0...1).contains(opacity) { out.color = label.opacity(opacity) }
                 case "mono" where pair.value == "1": out.font.design = .monospaced
+                case "tnum" where pair.value == "1": out.font = out.font.monospacedDigit()
                 case "design" where pair.value == "serif": out.font.design = .serif
                 case "design" where pair.value == "rounded": out.font.design = .rounded
                 case "family": out.font.family = pair.value
                 case "symbol": out.symbolName = pair.value
                 case "symbolImage": out.symbolIsImage = pair.value == "1"
+                case "imageScale":
+                    if let scale = pair.value, scale == "small" || scale == "large" {
+                        out.hostHints.append(("imageScale", scale))
+                    }
                 case "symbol2": out.symbolSecondary = pair.value.flatMap(Self.hexColor)
                 default: break
                 }
@@ -346,6 +351,10 @@ package final class FlatTreeDecoder {
                 out.identityPath = n.id ?? edit
                 let route = self.send
                 out.sliderSet = { value in route(edit, String(value)) }
+                // Only a guest that asks: another reads "begin" as a value.
+                if n.params.contains(where: { $0.key == "editing" && $0.value == "1" }) {
+                    out.sliderEditing = { editing in route(edit, editing ? "begin" : "end") }
+                }
             }
         default:
             break

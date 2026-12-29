@@ -2,7 +2,7 @@ package dev.isomer.runtime
 
 // App-authored host views under the Compose renderer: the composable drawn
 // for a SwiftUI `PlatformViewRepresentable` whose `kind` the app registers
-// here (the Playground's code editor and its run surface, say). The node's
+// here (Shaker's code editor and its run surface, say). The node's
 // `v` is the representable's `value`, its `params` the representable's
 // parameters; `edit` is the event id `sendEvent(edit, value)` reports a
 // changed value through (the representable's `onValueChanged`). Register

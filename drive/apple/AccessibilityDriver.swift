@@ -202,6 +202,8 @@ final class AccessibilityDriver {
     /// A context menu the driver holds open (the Mac's `longPress`), until a
     /// command other than reading the screen closes it.
     var heldMenu: AnyObject?
+    /// The screen as it last held still (nil after a wait that ran out).
+    var settled: Wire_Screen?
 
     init() {
         let bundle = Bundle.main
@@ -215,8 +217,10 @@ final class AccessibilityDriver {
         Self.enableAccessibility()
     }
 
-    /// Frames until the screen holds still (five readings alike, or the
-    /// timeout): animations, transitions and the app's tasks run meanwhile.
+    /// Frames until the screen holds still (alike for a quarter of a second, in
+    /// three readings at least, or the timeout): animations, transitions and the
+    /// app's tasks run meanwhile. By the clock more than by readings: where one
+    /// takes long, many of them took seconds, and ran into the timeout.
     /// After an action (`unchanged`: the screen before it), a screen still as
     /// it was is given a while longer to change: what a tap starts may begin
     /// a few turns of the run loop later (a sheet presented from a sheet,
@@ -239,33 +243,52 @@ final class AccessibilityDriver {
         await busy()
         var current = await screen()
         var last = current.wire
-        var still = 0
+        var still = 0, stillSince = Date()
+        settled = nil
         while Date() < deadline {
             try? await Task.sleep(nanoseconds: 50_000_000)
             if transitioning() {
                 await busy()
                 still = 0
+                stillSince = Date()
             }
+            let began = Date()
             current = await screen()
             let reading = current.wire
             if reading == last {
                 still += 1
                 // Still as it was before the action: up to a second and a
                 // half for what it started to show.
-                if still >= 5, before != reading || Date().timeIntervalSince(start) > 1.5 { break }
+                if still >= 3, began.timeIntervalSince(stillSince) >= 0.25,
+                   before != reading || Date().timeIntervalSince(start) > 1.5 {
+                    settled = reading
+                    break
+                }
             } else {
                 still = 0
+                stillSince = Date()
                 last = reading
             }
         }
         return current
     }
 
+    /// The screen a command begins on: as the last one left it, if a reading
+    /// finds it so (it held still then); else once it holds still.
+    func beginning() async -> AccessibilityScreen {
+        if let settled, !transitioning() {
+            let now = await screen()
+            if now.wire == settled { return now }
+        }
+        return await settle()
+    }
+
     func handle(_ command: Wire_Command) async -> Wire_Answer {
         var error: String?
         var waited: AccessibilityScreen?
         let target = command.target
-        let before = await settle()
+        // Settled first, but for what doesn't act on what is there.
+        let before = ["quit", "thaw"].contains(command.cmd) ? await screen() : await beginning()
         switch command.cmd {
         case "ls", "info", "quit":
             break
@@ -381,6 +404,9 @@ final class AccessibilityDriver {
             answer.screen = before.wire
         } else if command.cmd == "wait", let waited {
             answer.screen = waited.wire
+        } else if ["freeze", "thaw"].contains(command.cmd) {
+            // Neither leads anywhere: no while for something to begin.
+            answer.screen = await settle().wire
         } else {
             answer.screen = await settle(after: before).wire
         }

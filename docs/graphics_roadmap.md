@@ -1,6 +1,6 @@
 # Graphics and portable development roadmap
 
-The goal is to open Playground on any device, edit a Swift application,
+The goal is to open Shaker on any device, edit a Swift application,
 interact with it, and ship it from the same source. Keep platform decisions
 in the host bindings. Application code should need no platform conditionals.
 Apple-named modules must remain [strict interface subsets](parity/superset.md).
@@ -18,7 +18,7 @@ Exercise real command submission, presentation and readback. Preserve the
 Android GLES 2 and Windows fallback coverage while removing SwiftGPU and
 its remaining dependencies.
 
-In both Storybook and Playground, let users choose the platform component
+In both Storybook and Shaker, let users choose the platform component
 renderer or MetalRenderer in Settings. Use the macOS menu bar and a leading
 sidebar toolbar item elsewhere. Persist the choice for the next launch.
 Keep explicit launch overrides available for automation. Offer a choice
@@ -41,7 +41,7 @@ comparison from the recorded settings and inputs.
 
 Use native SwiftUI as the reference for how MetalRenderer should look and
 respond. Start with the gaps visible in Storybook on iPad. Fix shared
-behaviour in the renderer so Playground and the other GPU backends benefit.
+behaviour in the renderer so Shaker and the other GPU backends benefit.
 
 1. **Scrolling and gestures.** Make the last sidebar row fully reachable
    after layout, rotation and resize. A drag in the sidebar must leave the
@@ -82,9 +82,9 @@ integrate the same layout and drawing work into SwiftUI.
 **Demonstration.** Drag a shape through an editable document. Text reflows
 around it while selection and the caret track the underlying text.
 
-## M3. Build Living Typography inside Playground
+## M3. Build Living Typography inside Shaker
 
-Ship an editable Playground example that projects a bouncing ray-traced
+Ship an editable Shaker example that projects a bouncing ray-traced
 glass sphere onto a text plane. Use its silhouette for exclusion, with
 reflection, refraction, physics and pointer interaction.
 
@@ -93,7 +93,7 @@ Run the same Swift source on Apple, Android and a WebGPU browser.
 
 ## M4. Edit the running example with an agent
 
-Reuse Playground's agent UI and Swift-to-Wasm compiler. Cache prebuilt
+Reuse Shaker's agent UI and Swift-to-Wasm compiler. Cache prebuilt
 frameworks, rebuild changed code incrementally, and replace the preview
 while preserving compatible state. Return diagnostics and visual feedback
 to the editor. Keep a working preview when compilation fails.
@@ -102,13 +102,13 @@ to the editor. Keep a working preview when compilation fails.
 and change its refractive index. Review the diff and interact with the
 updated scene without leaving the browser.
 
-## M5. Develop Playground inside Playground
+## M5. Develop Shaker inside Shaker
 
-Open Playground's own application sources as a project. Consume the
+Open Shaker's own application sources as a project. Consume the
 compiler and frameworks as prebuilt dependencies. Run a changed version
 in isolation, retain the previous working version and support rollback.
 
-**Demonstration.** Add an editor feature from inside Playground, test it in
+**Demonstration.** Add an editor feature from inside Shaker, test it in
 a second instance, then adopt it and use it to edit another example.
 
 ## M6. Make the build environment portable
@@ -130,7 +130,7 @@ installable native package from that revision.
 
 ## Parallel work
 
-Prioritize M1 through M4. Framework parity and layout, Playground compiler
+Prioritize M1 through M4. Framework parity and layout, Shaker compiler
 latency, Apple reference environments and cross-build tooling can advance
 in parallel. Use small browser-hosting experiments to guide M6 without
 holding up the earlier demonstrations.

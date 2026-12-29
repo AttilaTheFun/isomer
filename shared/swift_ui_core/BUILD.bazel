@@ -2,7 +2,7 @@ load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
 
 # Platform-agnostic SwiftUI reimplementation sources: isomer's Swift
 # package's SwiftUI target (Package.swift), and the cores that compile them
-# themselves (Apple's IsomerCore and IsomerGPUTreeView, the Playground's slim
+# themselves (Apple's IsomerCore and IsomerGPUTreeView, Shaker's slim
 # reactor SwiftUI, the core's tests).
 filegroup(
     name = "srcs",
