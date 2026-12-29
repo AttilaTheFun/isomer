@@ -56,6 +56,12 @@ package func laidOutViews(_ root: RenderNode, layer: Int = 0) -> [LaidOutView] {
         default:
             break
         }
+        // A switch or segmented Picker keeps its semantic kind. Its
+        // frame and the children below it come from the laid-out tree.
+        if layer == 0, depth == 0, case .hostView(let spec)? = node.semanticNode?.kind,
+           spec.kind == "toggle" || (spec.kind == "picker" && spec.params["style"] == "segmented") {
+            kind = spec.kind
+        }
         if kind == nil, node.tapAction != nil {
             kind = "button"
             if label.isEmpty { label = texts(node).joined(separator: " ") }

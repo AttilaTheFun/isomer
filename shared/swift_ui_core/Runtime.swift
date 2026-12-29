@@ -844,7 +844,13 @@ package final class Runtime {
     public var colorScheme: ColorScheme = .light
     /// Device pixels per point, set by the host (`@Environment(\.displayScale)`).
     public var displayScale: CGFloat = 1 {
-        didSet { if oldValue != displayScale { layoutInputsChanged() } }
+        didSet {
+            if oldValue != displayScale {
+                // Hosts may round text bounds to the display's pixel grid.
+                measureCache.removeAll(keepingCapacity: true)
+                layoutInputsChanged()
+            }
+        }
     }
     /// Pictures whose bytes went to the host at their first draw (a host
     /// that does not decode off the main thread; see `Image(_:scale:label:)`).
@@ -1839,13 +1845,12 @@ package final class Runtime {
     /// search, media, images) replaced by their drawn implementations, then
     /// measured and placed, every node's `frame` in the window's points. The
     /// GPU renderer draws from it (`drawTree`); the headless head keeps it,
-    /// for tests to read (IsomerLayoutServer). Returns the decoded tree's
-    /// geometry readers' reports, to run once the frame is done (a report can
-    /// make its guest draw again).
+    /// for tests to read (IsomerLayoutServer). Return the laid-out root and
+    /// geometry reports to run once the frame is done.
     @MainActor
-    package func layoutTree(root: RenderNode) -> [() -> Void] {
+    package func layoutTree(root source: RenderNode) -> (RenderNode, [() -> Void]) {
         frameImageStatuses.removeAll(keepingCapacity: true)
-        expandDrawnChrome(root)
+        let root = expandedDrawingRoot(source)
         var layoutCtx = layoutContext()
         let bounds = contentBounds
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
@@ -1876,7 +1881,7 @@ package final class Runtime {
             return found
         }
         _ = collect(root)
-        return reports
+        return (root, reports)
     }
 
     /// The presented layers (sheets, alerts, menus) over the window, each
@@ -1901,14 +1906,14 @@ package final class Runtime {
     /// (MetalRenderer). Also reconciles native host views, hit-test
     /// regions, lifecycle, and continued-animation scheduling.
     @MainActor
-    public func drawTree(root: RenderNode) {
+    public func drawTree(root source: RenderNode) {
         guard let host else { return }
         // No app build runs in this mode, so resolve the scheme here: the
         // drawn chrome and window background must match the scheme the
         // feature resolved its colors in (`setSystemColorScheme`).
         colorScheme = systemColorScheme
-        let reports = layoutTree(root: root)
-        defer { for report in reports { report() } }
+        let (root, reports) = layoutTree(root: source)
+        defer { withExtendedLifetime(root) { for report in reports { report() } } }
         let layoutCtx = layoutContext()
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
 
