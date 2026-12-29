@@ -2546,6 +2546,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkAccessibilityText(mock)
     checkReduceMotion(mock)
     checkDisplayScale(mock)
+    checkScaleMeasurementCache()
     checkTemplateImages(mock)
     checkPathArcs()
     checkDragPrediction()
@@ -2743,6 +2744,47 @@ func checkReduceMotion(_ mock: MockRenderer) {
     runtime.setScenePhase(.active)
     runtime.renderFrame()
     expect(shows("still"), "a host that tells of changes itself is not overruled")
+}
+
+/// Identical proposals can have different text bounds after a change of screen.
+@MainActor
+private func checkScaleMeasurementCache() {
+    let root = Runtime(), host = StubHost(), mock = MockRenderer()
+    Runtime.run(in: root) {
+        Renderer.bind(mock)
+        var calls = 0
+        var height: Double?
+        host.textHeight = { _, _ in
+            calls += 1
+            let scale = Double(Runtime.shared.displayScale)
+            return (15.2 * scale).rounded(.up) / scale
+        }
+        // A line limit exposes the text's frame as a clip.
+        host.onClip = { height = Double($0.height) }
+        root.installRootView { Text(verbatim: "Bluetooth").lineLimit(1) }
+        root.start(host: host, width: 390, height: 844)
+        guard let source = mock.lastTree else { return expect(false, "missing text tree") }
+        let bytes = FlatTreeEncoder().encode(root: source)
+        let decoder = FlatTreeDecoder { _, _ in }
+        let retained = decoder.decode(bytes: bytes)
+        @MainActor func check(_ tree: RenderNode, _ expected: Double, _ count: Int) {
+            height = nil
+            root.drawTree(root: tree)
+            expect(height == expected && calls == count,
+                   "scale \(root.displayScale) expected height \(expected) after \(count) measurements,"
+                    + " got \(height ?? -1) after \(calls)")
+        }
+        root.displayScale = 2
+        check(retained, 15.5, 1)
+        // Fresh nodes bypass the layout retained on the first tree.
+        root.displayScale = 2
+        check(decoder.decode(bytes: bytes), 15.5, 1)
+        root.setDisplayScale(1)
+        check(retained, 16, 2)
+        root.displayScale = 2
+        check(retained, 15.5, 3)
+        check(decoder.decode(bytes: bytes), 15.5, 3)
+    }
 }
 
 /// As above, for the screen's scale.
