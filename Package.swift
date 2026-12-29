@@ -118,14 +118,9 @@ let package = Package(
         // UniformTypeIdentifiers and ImageIO under Apple's names.
         .target(
             name: "IsomerSwiftUI",
-            dependencies: [
-                .product(name: "SwiftProtobuf", package: "swift-protobuf"),
-            ],
+            // (Not SwiftProtobuf: every app would link it. TreeReader.swift.)
             path: "shared/isomer_swift_ui",
-            exclude: ["BUILD.bazel"],
-            // tree.proto's Swift, generated as it builds (swift-protobuf-config.json);
-            // Bazel's, which runs no plugin: //shared/isomer_swift_ui:tree_messages.
-            plugins: [.plugin(name: "SwiftProtobufPlugin", package: "swift-protobuf")]
+            exclude: ["BUILD.bazel"]
         ),
         .target(
             name: "IsomerCoreTransferable",
@@ -335,8 +330,8 @@ let package = Package(
             ],
             path: "shared/wire/swift",
             exclude: ["BUILD.bazel"],
-            // session.proto's and headless.proto's Swift, generated as it builds
-            // (swift-protobuf-config.json); Bazel's: //shared/wire/swift:messages.
+            // The protos' Swift, generated as it builds
+            // (swift-protobuf-config.json); Bazel's: //shared/wire:wire_messages.
             plugins: [.plugin(name: "SwiftProtobufPlugin", package: "swift-protobuf")]
         ),
         .target(

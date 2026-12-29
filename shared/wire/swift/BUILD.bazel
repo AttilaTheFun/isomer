@@ -12,7 +12,7 @@ one_configuration(
 )
 
 # SwiftProtobuf in the configuration the package's modules are built in
-# (IsomerSwiftUI and IsomerWire depend on it there): reached directly, it
+# (IsomerWire depends on it there): reached directly, it
 # would be built a second time beside them, and a binary with both (the
 # headless host's) fails to link on Linux on duplicate symbols.
 one_configuration(
@@ -27,5 +27,11 @@ one_configuration(
 one_configuration(
     name = "beside_own_swift_ui",
     actual = "@swiftpkg_isomer//:IsomerWire",
+    configuration = "own_swift_ui",
+)
+
+one_configuration(
+    name = "swift_protobuf_beside_own_swift_ui",
+    actual = "//:package_swift_protobuf",
     configuration = "own_swift_ui",
 )

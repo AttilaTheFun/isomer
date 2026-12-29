@@ -2,7 +2,7 @@
 import Foundation
 
 let check = AppleModuleCheck(features: ["Catalog"], host: "Host", entry: "Catalog")
-let names = ["Catalog", "Host", "IsomerSwiftUICore", "HotBridge", "IsomerSwiftUI", "IsomerTreeMessages",
+let names = ["Catalog", "Host", "IsomerSwiftUICore", "HotBridge", "IsomerSwiftUI",
              "IsomerPortable", "IsomerPortableMapKit", "IsomerCoreTransferable", "IsomerQuickLook",
              "IsomerPhotosUI", "SwiftProtobuf", "IsomerFFI"]
 let configs = [ActionGraph.Configuration(id: 1, isTool: false, mnemonic: "darwin_arm64-fastbuild")]
@@ -60,7 +60,7 @@ reject("Missing aliases") {
     try verify(partial)
 }
 reject("No Apple compile for IsomerPhotosUI") {
-    try verify(actions.filter { $0.targetId != 10 })
+    try verify(actions.filter { $0.targetId != names.firstIndex(of: "IsomerPhotosUI") })
 }
 reject("Expected one IsomerSwiftUIMacros provider") {
     var doubled = actions

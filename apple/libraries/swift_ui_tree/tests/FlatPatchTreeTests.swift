@@ -1,5 +1,6 @@
 @testable import IsomerTree
 import IsomerSwiftUI
+import IsomerWire
 import Observation
 import SwiftUI
 import XCTest

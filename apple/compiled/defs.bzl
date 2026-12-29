@@ -28,7 +28,6 @@ def isomer_feature_library(name, module_name, entry_point = False, module_aliase
     reserved = FEATURE_ALIASES.keys() + FEATURE_ALIASES.values() + [
         "IsomerFFI",
         "IsomerSwiftUI",
-        "IsomerTreeMessages",
         "IsomerNetworkHost",
         "IsomerFoundation",
         "HotBridge",

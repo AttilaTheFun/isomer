@@ -81,8 +81,9 @@ _CONFIGURATION = str(Label("//foundation:configuration"))
 # host's features, so they stay in the configuration they are built in
 # without it (a flag would follow them there, and build them twice).
 # `in_app_configuration` keeps it: what Isomer's frameworks depend on can't
-# depend on them in turn (on Android, a SwiftProtobuf the app also links is
-# then two builds of it, as without the in-app flag).
+# depend on them in turn. So a library an app may also link itself, such as
+# SwiftProtobuf, must not be one of them: the app's link would have two builds
+# of it (examples/isomer/tests/own_swift_protobuf).
 _BUILDING_FRAMEWORKS = "swift.no_toolchain_implicit_deps"
 
 # What `_clear_minimum_os` changes, kept so `in_app_configuration` can give

@@ -788,3 +788,18 @@ own changes, and this page gathers them.
   checksum). With the ones before, a search or comparison that ignores case,
   accents or width ends the app at the first letter beyond ASCII:
   `"Pokédex".localizedCaseInsensitiveContains("Pl")` is enough.
+
+## From 0.86 to 0.87
+
+- **Isomer's SwiftUI no longer links SwiftProtobuf.** An app that uses it
+  names it in its own `deps` (`@swiftpkg_swift_protobuf//:SwiftProtobuf`);
+  one that reached it only through Isomer stops compiling. On Android and the
+  web an app that links its own no longer gets "duplicate symbol" errors, and
+  needs no flag for it. On Apple's platforms
+  `--@isomer//:swift_protobuf_in_app_configuration` is only for an app with a
+  remote head or the driver now, no longer for `WasmView` alone.
+- **The render tree's generated messages are IsomerWire's.** `Wire_Node`,
+  `Wire_Patch` and the rest of tree.proto's came with `import IsomerSwiftUI`;
+  they need `import IsomerWire` (`@isomer//shared/wire/swift`). The `IsoFlat_…`
+  types stay where they were, without their conversions to and from the
+  generated ones (`.wire`, `IsoFlat_Node(_ wire:)`).
