@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val shown = remember { mutableStateOf<UNode?>(null) }
             val sent = remember { ArrayList<String>() }
-            val events = remember { IsoEvents().apply { sink = { id, value -> sent += "$id=${value.substringBefore(':')}" } } }
+            val events = remember { IsoEvents().apply { sink = { id, value -> sent += "$id=${if (value.toDoubleOrNull() != null) "number" else value.substringBefore(':')}" } } }
             val center = remember { arrayOf(Offset.Zero) }
             Box(Modifier.fillMaxSize().onGloballyPositioned {
                 center[0] = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f)
@@ -87,6 +87,13 @@ class MainActivity : ComponentActivity() {
                     down(); above.rest(); frames(); up(); frames()
                     down(); up()
                 }
+                // A slider says when an edit begins and ends, to an app that asks.
+                fun slider(vararg asks: Pair<String, String>) = node(200.0) { kind = "slider"; edit = "slider"; num = 0.2; params = Params.of(*asks) }
+                val edit = listOf("slider=begin", "slider=number", "slider=end")
+                case("slider, dragged", slider("editing" to "1"), edit) { down(); move(30f, 0f); move(60f, 0f); up() }
+                case("slider, tapped", slider("editing" to "1"), edit) { down(); up() }
+                case("slider, taken away", slider("editing" to "1"), edit) { down(); move(30f, 0f); move(60f, 0f); cancel() }
+                case("slider, an app that doesn't ask", slider(), listOf("slider=number")) { down(); move(30f, 0f); up() }
                 if (wrong.isEmpty()) say("PASS") else wrong.forEach { say("FAIL $it") }
                 say("DONE")
             }

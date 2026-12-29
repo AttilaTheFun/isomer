@@ -609,7 +609,7 @@ def isomer_web_app(
         prerender_node = Label("//tools/wasm/prerender:node") if prerender else None,
         # The generic iso_hot host sits at the site root beside the ffi
         # runtime it imports (it runs feature bundles compiled outside bazel —
-        # the web Playground's user builds).
+        # Shaker's user builds on the web).
         root_js = [":app_bridge", Label("//wasm/libraries/swift_ui:runtime/hot_host.js")],
         runtime_js = _ISO_RUNTIME_JS,
         visibility = site_visibility,
@@ -756,7 +756,7 @@ wasm_toolchain_files = rule(
 # Foundation on the web is the Swift SDK's (Isomer's Swift SDKs,
 # docs/hermetic_toolchains.md): nothing in a build depends on a Foundation
 # of Bazel's, so the bundle's deps bring none, and a compiler that carries a
-# wasm SDK's resources of its own (the Playground's staged ones: corelibs'
+# wasm SDK's resources of its own (Shaker's staged ones: corelibs'
 # Foundation, or none) would meet another Foundation than the bundle's
 # SwiftUI was built against. So the bundle carries the registered SDK's:
 # its modules, its C modules and its archives, as it carried
@@ -1040,7 +1040,7 @@ wasm_sdk_bundle = rule(
     doc = "Collects `deps`' transitive wasm32 .swiftmodules + static archives, " +
           "and the registered wasm Swift SDK's Foundation family, " +
           "into one directory with a manifest.json — the compile-against/" +
-          "link-with SDK an out-of-band toolchain (the Playground app) uses " +
+          "link-with SDK an out-of-band toolchain (Shaker) uses " +
           "to build user Swift code into a `iso_hot` reactor without bazel.",
 )
 

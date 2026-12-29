@@ -1,4 +1,4 @@
-// Apps on Nimbus' lab iPhone, pictured (harness/ios_device: the Playground's
+// Apps on Nimbus' lab iPhone, pictured (harness/ios_device: Shaker's
 // shell, its templates and the live site), packaged as the benchmark's own
 // XCUITest bundle is (IOS.swift), in two steps around their signing:
 //
@@ -27,7 +27,7 @@ enum DeviceTests {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         try run(["xcodegen", "generate", "--spec", "project.yml"], in: harness, quiet: false)
         try run(["xcodebuild", "build-for-testing", "-project", "\(harness)/DeviceTests.xcodeproj",
-                 "-scheme", "PlaygroundPhoneTests", "-destination", "generic/platform=iOS", "-derivedDataPath", "\(work)/DD",
+                 "-scheme", "ShakerPhoneTests", "-destination", "generic/platform=iOS", "-derivedDataPath", "\(work)/DD",
                  "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY=",
                  "DEBUG_INFORMATION_FORMAT=dwarf"], quiet: false)
         let products = "\(out)/device-tests-products"

@@ -4,7 +4,7 @@ What comes next, in order. The north star: an iOS or macOS app's Swift,
 written against Apple's frameworks, builds for Android, the web, Linux and
 Windows against Isomer's without changes, or with as few as possible
 (AppKit and Objective-C aside, and UIKit until later: below). Progress is measured by the apps we
-onboard and what each one needs: the Storybook, the Playground, Visor,
+onboard and what each one needs: the Storybook, Shaker, Visor,
 Convo, downstream apps' pass-backs, and later an Android Shireworks and the
 Nimbus iPhone app.
 
@@ -22,7 +22,7 @@ behind its binding:
 
 - **`@State` as Apple's 27 SDK's macros store it.** Isomer's SwiftUI is
   versionless: the macro form is the one on every platform and OS version
-  (the Playground's in-browser compilers, which can run no compiler plugin,
+  (Shaker's in-browser compilers, which can run no compiler plugin,
   keep the property wrapper over the same storage). What changes is the
   storage behind the expansion: `State` holds its value inline and
   `LazyState` its thunk or value, each with an optional location the

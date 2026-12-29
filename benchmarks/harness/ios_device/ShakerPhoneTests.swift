@@ -1,16 +1,19 @@
-// The Playground on a real iPhone, pictured (project.yml): the installed
+// Shaker on a real iPhone, pictured (project.yml): the installed
 // app's shell and its templates under each renderer, upright and on its
 // side, and the live site in Mobile Safari, each picture kept in the run's
 // .xcresult. Nimbus runs them on its lab iPhone; pick some with
-// --only-testing (PlaygroundPhoneTests/PlaygroundPhoneTests/testMetalShellPortrait,
+// --only-testing (ShakerPhoneTests/ShakerPhoneTests/testMetalShellPortrait,
 // …/testSafariLivingTypographyDefault).
 //
+// The app was the Playground, and an installed one may still be: either is
+// driven, and each setting is given under both names (`settings`).
+//
 // The app's launch environment does the navigating, so no taps are needed:
-// - ISO_PLAYGROUND_RENDERER: the shell's renderer (component or metal);
-// - ISO_PLAYGROUND_PROJECT_RENDERER: a run's (component or metal);
-// - ISO_PLAYGROUND_TEMPLATE: the project to open, made from that template
+// - ISO_SHAKER_RENDERER: the shell's renderer (component or metal);
+// - ISO_SHAKER_PROJECT_RENDERER: a run's (component or metal);
+// - ISO_SHAKER_TEMPLATE: the project to open, made from that template
 //   when the install has none (one installed before it shipped);
-// - ISO_PLAYGROUND_RUN_PROJECT: build and run that project at launch.
+// - ISO_SHAKER_RUN_PROJECT: build and run that project at launch.
 //
 // A run builds on the phone first, so each is pictured at fixed times
 // after launch rather than on some text appearing: under MetalRenderer the
@@ -21,18 +24,56 @@ import XCTest
 import UIKit
 
 @MainActor
-final class PlaygroundPhoneTests: XCTestCase {
-    static let playground = "com.LoganShire.Playground"
-    /// The live site, or another serving the same pages (an older release's
-    /// site served from a lease, say): ISO_PLAYGROUND_TEST_SITE in the test
-    /// runner's environment (the .xctestrun's EnvironmentVariables).
-    static var site: String {
-        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"] ?? "https://attilathefun.github.io/shaker/app/"
+final class ShakerPhoneTests: XCTestCase {
+    private static var installedApp: String?
+
+    /// The installed app: Shaker, or the Playground where only that is (its
+    /// name before; XCTest has no question for what is installed, so Shaker
+    /// is opened once to see). ISO_SHAKER_TEST_APP names another.
+    private func shaker() -> XCUIApplication {
+        if Self.installedApp == nil { Self.installedApp = Self.setting("APP") }
+        if Self.installedApp == nil {
+            let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
+            let options = XCTExpectedFailure.Options()
+            options.isStrict = false
+            XCTExpectFailure("Shaker may still be installed as the Playground", options: options) { app.launch() }
+            let runs = app.state == .runningForeground
+            if runs { app.terminate() }
+            Self.installedApp = runs ? "com.LoganShire.Shaker" : "com.LoganShire.Playground"
+        }
+        return XCUIApplication(bundleIdentifier: Self.installedApp!)
     }
-    /// ISO_PLAYGROUND_TEST_REOPEN=1: each Safari case opens its URL a second
+
+    /// The app's settings under the names Shaker reads and the Playground's.
+    private static func settings(_ values: [String: String]) -> [String: String] {
+        var all: [String: String] = [:]
+        for (name, value) in values {
+            all["ISO_SHAKER_" + name] = value
+            all["ISO_PLAYGROUND_" + name] = value
+        }
+        return all
+    }
+
+    /// The same in a page's address.
+    private static func query(_ values: [String: String]) -> [URLQueryItem] {
+        settings(values).sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+    }
+
+    /// These tests' own settings, from the test runner's environment (the
+    /// .xctestrun's EnvironmentVariables): ISO_SHAKER_TEST_<name>.
+    private static func setting(_ name: String) -> String? {
+        ProcessInfo.processInfo.environment["ISO_SHAKER_TEST_" + name]
+    }
+
+    /// The live site, or another serving the same pages (an older release's
+    /// site served from a lease, say): ISO_SHAKER_TEST_SITE.
+    static var site: String {
+        Self.setting("SITE") ?? "https://attilathefun.github.io/shaker/app/"
+    }
+    /// ISO_SHAKER_TEST_REOPEN=1: each Safari case opens its URL a second
     /// time in the same Safari, as a reload does (shaker#117: Safari ended
     /// the page while it built again).
-    static var reopen: Bool { ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_REOPEN"] == "1" }
+    static var reopen: Bool { Self.setting("REOPEN") == "1" }
     static let projects = ["Living Typography", "Floating Menu", "Counter"]
 
     private func capture(_ name: String) {
@@ -92,7 +133,7 @@ final class PlaygroundPhoneTests: XCTestCase {
     /// all under the `shell` renderer, held `orientation`.
     private func installed(shell: String, _ orientation: UIDeviceOrientation, named side: String) {
         continueAfterFailure = true
-        let app = XCUIApplication(bundleIdentifier: Self.playground)
+        let app = shaker()
         XCUIDevice.shared.orientation = orientation
         var runs: [(project: String, renderer: String?)] = [("", nil)]
         for project in Self.projects {
@@ -100,15 +141,15 @@ final class PlaygroundPhoneTests: XCTestCase {
         }
         for run in runs {
             app.terminate()
-            // The app keeps the screen on while in front (playground's
-            // ISO_PLAYGROUND_KEEP_AWAKE): the phone's Auto-Lock is a minute.
-            var environment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_KEEP_AWAKE": "1"]
+            // The app keeps the screen on while in front (its
+            // KEEP_AWAKE setting): the phone's Auto-Lock is a minute.
+            var environment = ["RENDERER": shell, "KEEP_AWAKE": "1"]
             if let renderer = run.renderer {
-                environment["ISO_PLAYGROUND_PROJECT_RENDERER"] = renderer
-                environment["ISO_PLAYGROUND_TEMPLATE"] = run.project
-                environment["ISO_PLAYGROUND_RUN_PROJECT"] = run.project
+                environment["PROJECT_RENDERER"] = renderer
+                environment["TEMPLATE"] = run.project
+                environment["RUN_PROJECT"] = run.project
             }
-            app.launchEnvironment = environment
+            app.launchEnvironment = Self.settings(environment)
             app.launch()
             let name = run.project.isEmpty
                 ? "\(side)-shell-\(shell)"
@@ -116,44 +157,40 @@ final class PlaygroundPhoneTests: XCTestCase {
             capture(name, at: run.project.isEmpty ? [4] : [8, 20])
             // A launch that hung or crashed is said, and the next one goes on.
             if app.state != .runningForeground {
-                XCTFail("\(name): the Playground isn't running (\(app.state.rawValue))")
+                XCTFail("\(name): Shaker isn't running (\(app.state.rawValue))")
             }
         }
         app.terminate()
     }
 
-    /// A control: Counter opened, not run (ISO_PLAYGROUND_OPEN_PROJECT), under
+    /// A control: Counter opened, not run (OPEN_PROJECT), under
     /// each shell renderer. In 0.58.1 the Metal shell hung presenting a
     /// project at launch with no build at all.
     func testOpenOnlyCounter() {
         continueAfterFailure = true
-        let app = XCUIApplication(bundleIdentifier: Self.playground)
+        let app = shaker()
         XCUIDevice.shared.orientation = .portrait
         for shell in ["component", "metal"] {
             app.terminate()
-            app.launchEnvironment = ["ISO_PLAYGROUND_RENDERER": shell, "ISO_PLAYGROUND_OPEN_PROJECT": "Counter",
-                                     "ISO_PLAYGROUND_KEEP_AWAKE": "1"]
+            app.launchEnvironment = Self.settings(["RENDERER": shell, "OPEN_PROJECT": "Counter", "KEEP_AWAKE": "1"])
             app.launch()
             capture("portrait-shell-\(shell)-open-Counter", at: [6, 15])
             if app.state != .runningForeground {
-                XCTFail("open-only Counter under the \(shell) shell: the Playground isn't running (\(app.state.rawValue))")
+                XCTFail("open-only Counter under the \(shell) shell: Shaker isn't running (\(app.state.rawValue))")
             }
         }
         app.terminate()
     }
 
     /// Exercise the installed app's loopback page, separate from native Run
-    /// and from the hosted Playground in Safari.
+    /// and from the hosted Shaker in Safari.
     func testCounterOnWeb() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication(bundleIdentifier: Self.playground)
-        app.launchEnvironment = [
-            "ISO_PLAYGROUND_RENDERER": "component",
-            "ISO_PLAYGROUND_TEMPLATE": "Counter",
-            "ISO_PLAYGROUND_OPEN_PROJECT": "Counter",
-            "ISO_PLAYGROUND_KEEP_AWAKE": "1",
-        ]
+        let app = shaker()
+        app.launchEnvironment = Self.settings([
+            "RENDERER": "component", "TEMPLATE": "Counter", "OPEN_PROJECT": "Counter", "KEEP_AWAKE": "1",
+        ])
         app.launch()
         defer { app.terminate() }
         front(app)
@@ -188,8 +225,7 @@ final class PlaygroundPhoneTests: XCTestCase {
         var url = URLComponents(string: Self.site)!
         // The template too: a browser whose storage predates it makes the
         // project first.
-        url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: project),
-                          URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: project)]
+        url.queryItems = Self.query(["TEMPLATE": project, "RUN_PROJECT": project])
         if webGPU { url.queryItems?.append(URLQueryItem(name: "projectRenderer", value: "webGPU")) }
         // Started afresh (Nimbus refuses any outside launch while a test holds
         // the phone; on its phone a URL opened through the system fails while
@@ -270,13 +306,13 @@ final class PlaygroundPhoneTests: XCTestCase {
     // Give this case a fresh, disposable site on a new port. Never edit
     // projects in the lab phone's live account or clear its browser data.
     func testSafariSaveAndReopen() throws {
-        guard ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_DISPOSABLE"] == "1",
-              let site = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_SITE"],
+        guard Self.setting("DISPOSABLE") == "1",
+              let site = Self.setting("SITE"),
               let url = URL(string: site), url.scheme == "http", url.port != nil,
               let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
               !host.isEmpty, host != "attilathefun.github.io", url.query == nil,
               url.user == nil, url.password == nil, url.fragment == nil else {
-            throw XCTSkip("Requires a fresh forwarded Playground origin on the lab LAN")
+            throw XCTSkip("Requires a fresh forwarded Shaker origin on the lab LAN")
         }
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         continueAfterFailure = false
@@ -307,17 +343,16 @@ final class PlaygroundPhoneTests: XCTestCase {
     }
 
     // A single named case per invocation keeps the old timing and reopen
-    // cases unchanged. Set ISO_PLAYGROUND_TEST_PROJECT to the template name.
+    // cases unchanged. Set ISO_SHAKER_TEST_PROJECT to the template name.
     func testSafariInteraction() throws {
-        guard let name = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEST_PROJECT"] else {
-            throw XCTSkip("Set ISO_PLAYGROUND_TEST_PROJECT to a template name")
+        guard let name = Self.setting("PROJECT") else {
+            throw XCTSkip("Set ISO_SHAKER_TEST_PROJECT to a template name")
         }
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         continueAfterFailure = false
         defer { safari.terminate() }
         var url = try XCTUnwrap(URLComponents(string: Self.site))
-        url.queryItems = [URLQueryItem(name: "ISO_PLAYGROUND_TEMPLATE", value: name),
-                          URLQueryItem(name: "ISO_PLAYGROUND_RUN_PROJECT", value: name)]
+        url.queryItems = Self.query(["TEMPLATE": name, "RUN_PROJECT": name])
         openSite(safari, try XCTUnwrap(url.url))
         capture("before", at: [5, 30, 50], keepingAwake: safari)
         // 65 seconds from the first picture puts the last in another minute.
@@ -346,7 +381,7 @@ final class PlaygroundPhoneTests: XCTestCase {
 // The installed Storybook uses the same signed device runner. On the XS,
 // landscape leaves enough room to see the effect but forces the article to
 // scroll. The Metal text has no accessibility labels to wait for.
-extension PlaygroundPhoneTests {
+extension ShakerPhoneTests {
     private func storybook(_ story: String? = nil, steps: [Step]? = nil) throws {
         guard ProcessInfo.processInfo.environment["ISO_TEST_STORYBOOK"] == "1" else {
             throw XCTSkip("Set ISO_TEST_STORYBOOK=1 with the Storybook installed")

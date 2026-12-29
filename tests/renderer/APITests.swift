@@ -177,6 +177,77 @@ func checkSliderStep(_ mock: MockRenderer) {
     expect(sliders.map { param($0, "tint") != nil } == [false, true, false, false], "a tint reaches its slider")
 }
 
+nonisolated(unsafe) var speed = 0.0, speedLog: [String] = []
+
+struct SliderEditingScreen: View {
+    var body: some View {
+        Slider(value: Binding(get: { speed }, set: { speed = $0; speedLog.append("\($0)") }), in: 0 ... 10,
+               onEditingChanged: { speedLog.append($0 ? "began" : "ended") })
+    }
+}
+
+/// `onEditingChanged`, from a host's own slider and from the drawn one: true
+/// before a drag's first value, false after its last.
+@MainActor
+func checkSliderEditing(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SliderEditingScreen() }
+    Runtime.shared.start(host: StubHost(), width: 200, height: 40)
+    let encoder = FlatTreeEncoder()
+    guard let slider = flatNodes(lastFlatTree(mock, encoder), where: { $0.kind == .slider }).first else {
+        expect(false, "a slider")
+        return
+    }
+    expect(param(slider, "editing") == "1", "the host is asked to say when an edit begins and ends")
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    speedLog = []
+    for value in ["begin", "0.25", "0.5", "end"] { Runtime.shared.hostViewEvent(id: slider.edit ?? "", value: value) }
+    expect(speedLog == ["began", "2.5", "5.0", "ended"], "a host's slider says so (got \(speedLog))")
+
+    let drawn = Runtime()
+    let decoder = FlatTreeDecoder { id, value in encoder.handlers[id]?(value) }
+    let tree = decoder.decode(bytes: encoder.encode(root: mock.lastTree!))
+    speedLog = []
+    Runtime.run(in: drawn) {
+        Renderer.bind(MockRenderer())
+        drawn.start(host: StubHost(), width: 200, height: 40)
+        drawn.drawTree(root: decoder.prepareForDrawing(tree))
+        drawn.pointerEvent(kind: 0, x: 100, y: 20)
+        drawn.pointerEvent(kind: 2, x: 150, y: 20)
+        drawn.pointerEvent(kind: 1, x: 150, y: 20)
+        drawn.pointerEvent(kind: 0, x: 50, y: 20)
+        drawn.pointerEvent(kind: 3, x: 50, y: 20)
+    }
+    expect(speedLog.filter { !$0.contains(".") } == ["began", "ended", "began", "ended"], "the drawn one too, a cancelled one as well (got \(speedLog))")
+    expect(speedLog.first == "began" && speedLog.last == "ended" && speedLog.count == 7, "with the values between (got \(speedLog))")
+
+    // One nobody can move asks for nothing.
+    Runtime.shared.installRootView { SliderEditingScreen().disabled(true) }
+    Runtime.shared.start(host: StubHost(), width: 200, height: 40)
+    let disabled = flatNodes(lastFlatTree(mock, FlatTreeEncoder())) { $0.kind == .slider }
+    expect(disabled.count == 1 && param(disabled[0], "editing") == nil, "a disabled slider asks for nothing")
+}
+
+nonisolated(unsafe) var guests = 1, guestsLog: [String] = []
+
+struct StepperEditingScreen: View {
+    var body: some View {
+        Stepper("Guests", value: Binding(get: { guests }, set: { guests = $0; guestsLog.append("\($0)") }), in: 1 ... 4,
+                onEditingChanged: { guestsLog.append($0 ? "began" : "ended") })
+    }
+}
+
+@MainActor
+func checkStepperEditing(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { StepperEditingScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    let buttons = flatNodes(lastFlatTree(mock, encoder)) { $0.tap != nil }
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    guestsLog = []
+    Runtime.shared.hostViewEvent(id: buttons.last?.tap ?? "", value: "")
+    expect(guestsLog == ["began", "2", "ended"], "each press of a stepper is an edit (got \(guestsLog))")
+}
+
 // MARK: .contentShape on a button
 
 struct ContentShapeScreen: View {
@@ -2182,7 +2253,7 @@ func checkScrollRelease(_ mock: MockRenderer) {
     }
 }
 
-/// The Playground composer bounds a flexible scroll view. Losing the cap
+/// Shaker's composer bounds a flexible scroll view. Losing the cap
 /// lets it take the whole window and pushes the toolbar off the top.
 @MainActor
 func checkDecodedFrameLimits(_ mock: MockRenderer) {
@@ -2442,6 +2513,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDisabledFields(mock)
     checkKeyboardType(mock)
     checkSliderStep(mock)
+    checkSliderEditing(mock)
+    checkStepperEditing(mock)
     checkContentShape(mock)
     checkClipped(mock)
     checkFieldAppFont(mock)

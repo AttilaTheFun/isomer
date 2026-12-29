@@ -60,7 +60,7 @@ sharing a pool with visor's and agent_ui's. Moved between releases:
   variables, if any are left.
 - The new URL where the old one is written:
   - bazel_registry's isomer entries (new ones; old ones redirect);
-  - README, AGENTS.md, docs, the Playground's links;
+  - README, AGENTS.md, docs, Shaker's links;
   - the Pages site's address (`attilathefun.github.io/isomer` → the
     organization's), and the links to it;
   - consumers' MODULE.bazel comments and docs (Visor, Reviews).
@@ -70,8 +70,8 @@ sharing a pool with visor's and agent_ui's. Moved between releases:
 
 The Build workflow's proof jobs picture the Storybook on every tier-1
 platform when run by hand (release, or proof alone), each picture compared with
-the previous release's (AGENTS.md). Since 0.47 the Storybook alone: the
-Playground's proof is AttilaTheFun/shaker's.
+the previous release's (AGENTS.md). Since 0.47 the Storybook alone:
+Shaker's proof is AttilaTheFun/shaker's.
 
 - **Reviews' Publish waits for the proof** of the release's commit (a
   change in Reviews).
@@ -189,9 +189,9 @@ docs/drive_plan.md the order. Open:
     rebuilt and diffed each frame, held to the Storybook's pictures and DOM
     (renderer_compare.sh with BASELINE) and timed on a long list and on
     Visor's transcript.
-- **The Playground over sessions** (owner, 2026-11-08): the hot reloader a
-  head paired with a headless app, a rebuild swapping the app; Playgrounds
-  peer to peer (headless wasm in a browser one Playground proxies, drawn by
+- **Shaker over sessions** (owner, 2026-11-08): the hot reloader a
+  head paired with a headless app, a rebuild swapping the app; Shakers
+  peer to peer (headless wasm in a browser one Shaker proxies, drawn by
   another).
 - **Android's thin client in CI.** It was checked by hand on an emulator
   (drawn, tapped, typed into). The `android` job could run it: the app built
@@ -280,7 +280,7 @@ windowResizability, the Mac's stand-ins. Owed:
 
 ## WebAssembly on the platforms' own engines (owner, 2026-11-11)
 
-The Playground's web-view engine ran 2048 on an iPhone at a mean of 3.5 ms
+Shaker's web-view engine ran 2048 on an iPhone at a mean of 3.5 ms
 from event to frame against WasmKit's 11.7 (first frame 158 ms against
 119): WebKit's JIT. So outside the web a reactor runs on each platform's own
 JavaScript engine, and WasmKit goes:
@@ -304,7 +304,7 @@ JavaScript engine, and WasmKit goes:
   the dependencies module building the table from the generated bindings.
 - The headless side is identical on every engine: the same build and the
   same inputs give byte-identical patches. examples' //isomer/tests/wasm_engines
-  compares every engine's patches; the Playground's e2e runs one script
+  compares every engine's patches; Shaker's e2e runs one script
   under both iPhone engines and compares their trees.
 - Benchmarks: first frame and event to frame on each engine. On Apple also
   where the web view lives: the 1x1 view in the key window, a transparent
@@ -406,7 +406,7 @@ JavaScript engine, and WasmKit goes:
   has a root per feature; the routed list is still the Storybook's; Android
   reactors on WasmKit's guard pages (upstream's #527) checked on an
   emulator.
-- The Playground: an end-to-end test of the web-view engine; caching a
+- Shaker: an end-to-end test of the web-view engine; caching a
   feature's compiled module. ("BE…", 2048's BEST label truncated on the
   owner's iPhone, was the tree renderer's identity scale and offset on
   every view, gone since 0.52 (#189); the Storybook's layout.centred holds
@@ -783,7 +783,7 @@ Electron's own Node, part of the Electron app rather than the build.
   Windows toolchains moved from 6.3.2 to swift.org's 6.4.2: rules_swift
   4.2.2.isomer.3, NDK r30, swift-foundation at swift-6.4.2-RELEASE's
   commit (no fork since 0.40), compiled features' Observation from 6.4.2's
-  sources, SwiftUI's macros on every platform, and the Playground's
+  sources, SwiftUI's macros on every platform, and Shaker's
   on-device compilers' build scripts at swift-6.4.2-RELEASE. rules_apple
   and apple_support had moved in 0.40. rules_applecross still brings
   swift.org's 6.4.0 (the Swift that built Xcode 27.0's SDKs) for the Apple

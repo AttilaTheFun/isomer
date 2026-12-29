@@ -91,5 +91,11 @@ export function openPage() {
   return body;
 }
 
-/** Past the DOM core's own scheduling (a message to itself). */
-export const committed = () => new Promise((resolve) => setTimeout(resolve, 20));
+/**
+ * Past the DOM core's own scheduling: messages to itself, a commit's and then
+ * its effects'. One long timer can end before them, on a machine too busy to
+ * have read them; each of these waits for a turn in which they are read.
+ */
+export async function committed() {
+  for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setTimeout(resolve, 2));
+}

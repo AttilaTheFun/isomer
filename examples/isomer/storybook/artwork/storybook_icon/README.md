@@ -2,7 +2,7 @@
 
 `Storybook.icon` is the Icon Composer document for the Storybook: an open
 book on a deep indigo ground, code on its left page and the controls it
-makes on its right, in the Playground's orange, blue and purple. The iOS
+makes on its right, in Shaker's orange, blue and purple. The iOS
 and Mac apps compile it through `app_icons`. `Storybook-1024.png` is its
 1024 px export for the web site's favicon and touch icon, and
 `ic_launcher.png` that at 192 px for Android; regenerate them after an edit
