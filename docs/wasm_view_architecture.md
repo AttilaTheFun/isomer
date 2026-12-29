@@ -236,7 +236,7 @@ down before releasing the view, uses that initializer and the
 memory and dependency table, so independent features can run in separate
 runtimes anywhere in the hierarchy without seeing each other. Shared native
 services are just the same dependency objects passed to both tables; they
-must tolerate concurrent callers. Verified by the Playground's
+must tolerate concurrent callers. Verified by Shaker's
 `testCoexistingRuns` probe (a full-screen user run beside the agent's
 offscreen run).
 
@@ -268,7 +268,7 @@ guest spinning in synchronous code cannot be cancelled cooperatively; the
 host thread is blocked in the call anyway.
 
 **Memory per instance** (measured 2026-09-06, under WAMR, removed in 0.38
-for WasmKit; not yet measured again; in the iPhone 17 Pro simulator, phys_footprint of the Playground process, a 17.7 MB
+for WasmKit; not yet measured again; in the iPhone 17 Pro simulator, phys_footprint of Shaker's process, a 17.7 MB
 unoptimized feature build with a 16 MiB guest stack):
 
 | engine | before run | run loaded | after release |

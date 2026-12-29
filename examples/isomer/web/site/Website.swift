@@ -34,7 +34,7 @@ struct Website: View {
 enum Site {
     static let repository = "https://github.com/AttilaTheFun/isomer"
     static let three = "https://attilathefun.github.io/three/"
-    static let playground = "https://attilathefun.github.io/shaker/"
+    static let shaker = "https://attilathefun.github.io/shaker/"
     static let lightAccent = Color(red: 0.36, green: 0.22, blue: 0.78)
     static let darkAccent = Color(red: 0.72, green: 0.62, blue: 1.0)
 

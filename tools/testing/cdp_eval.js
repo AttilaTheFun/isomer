@@ -1,6 +1,6 @@
 // cdp_eval.js <url> <waitSeconds> <expression> — loads the page in headless
 // Chrome and prints the awaited result of an expression (the page's dev
-// hooks, e.g. window.__playgroundHost.uiTree()).
+// hooks, e.g. window.__shakerHost.uiTree()).
 const { spawn } = require("child_process");
 const fs = require("fs");
 const [url, waitS = "10", expression = "1"] = process.argv.slice(2);

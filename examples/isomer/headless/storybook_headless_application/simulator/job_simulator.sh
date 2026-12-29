@@ -1,7 +1,7 @@
 #!/bin/bash
 # The simulator the test runs on: the one its caller booted, handed over as
 # ISOMER_SIMULATOR (the hosted iPhone test's job, which installed the
-# headful Storybook in it, tools/ci/hosted_headful_test.sh; the Playground's
+# headful Storybook in it, tools/ci/hosted_headful_test.sh; Shaker's
 # e2e, for the Safari driver). Without it, the test makes one as
 # rules_apple's creator does.
 set -euo pipefail

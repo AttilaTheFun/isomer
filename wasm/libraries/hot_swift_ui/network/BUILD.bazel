@@ -4,12 +4,12 @@ load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 package(default_visibility = ["//visibility:public"])
 
 # The iso_hot bridge with Foundation's networking, for reactors whose host
-# speaks swift_ffi (the Playground's builds): it installs the transports the
+# speaks swift_ffi (Shaker's builds): it installs the transports the
 # host injects (the page's fetch and WebSocket, WasmView's URLSession,
 # Android's), so URLSession reaches the network. The plain one
 # (../:hot_bridge) keeps the slim reactors free of swift_ffi. In a package
 # of its own: both are modules named HotBridge, and a build that has both
-# (the examples' module: its reactors and the Playground) would write two
+# (the examples' module: its reactors and Shaker) would write two
 # HotBridge.swiftmodule in one directory.
 swift_library(
     name = "hot_bridge_network",

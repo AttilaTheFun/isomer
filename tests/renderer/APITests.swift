@@ -2182,7 +2182,7 @@ func checkScrollRelease(_ mock: MockRenderer) {
     }
 }
 
-/// The Playground composer bounds a flexible scroll view. Losing the cap
+/// Shaker's composer bounds a flexible scroll view. Losing the cap
 /// lets it take the whole window and pushes the toolbar off the top.
 @MainActor
 func checkDecodedFrameLimits(_ mock: MockRenderer) {

@@ -1,5 +1,5 @@
 // A "surface" host view is the page's to mount (window.isoSurfaceMount, e.g.
-// the Playground's run cover). A guest project can declare one too (the type
+// Shaker's run cover). A guest project can declare one too (the type
 // is public), but the page's hook must never be called for a guest — on
 // mount or on removal — or a running project could reattach the page's runner
 // to an element it controls. The page's own app still mounts normally.

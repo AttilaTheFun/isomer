@@ -13,8 +13,8 @@
 // Xcode's 6.4 on it); until then wasm, Android, Linux and Windows built with
 // 6.3.2, where `@State` was the property wrapper alone.
 //
-// ISOMER_NO_SWIFTUI_MACROS leaves them out too, from the SwiftUI the
-// Playground's compilers build against (wasm/libraries/hot_swift_ui): in a
+// ISOMER_NO_SWIFTUI_MACROS leaves them out too, from the SwiftUI
+// Shaker's compilers build against (wasm/libraries/hot_swift_ui): in a
 // browser or on an iPhone no compiler plugin can run, and `@State` as the
 // property wrapper alone means the same.
 
