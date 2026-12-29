@@ -1,7 +1,7 @@
 // Runs an app on apksim (github.com/aglose/apksim, in CI's image at
 // /opt/apksim: Android headless in one JVM, no emulator) and drives it by its
 // control channel: what the checks here share (apksim_storybook,
-// apksim_insets).
+// apksim_insets, apksim_gestures).
 
 import Foundation
 import Glibc

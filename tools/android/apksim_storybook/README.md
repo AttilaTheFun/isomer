@@ -107,3 +107,17 @@ cd examples
 bazel run @isomer//tools/android/apksim_insets -- --out ../.ci/apksim-insets \
   --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
 ```
+
+## Gestures
+
+`tools/android/apksim_gestures` sends real touches to the renderer's own
+Compose nodes (`examples/isomer/tests/android_gestures`): a drag in a view that
+the app moves back to its place under the finger must still end as a drag, one
+the system takes must be cancelled, and a view at rest must let a tap through
+to the button behind it. `tools/ci/container_build.sh pr` runs it.
+
+```sh
+cd examples
+bazel run @isomer//tools/android/apksim_gestures -- --out ../.ci/apksim-gestures \
+  --apk-target //isomer/tests/android_gestures:gestures_apk
+```
