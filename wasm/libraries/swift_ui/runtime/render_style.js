@@ -83,7 +83,9 @@ export const MATERIAL_BLUR = "blur(14px)";
 
 // A gradient's colours mix in Oklab, as SwiftUI's do unless told otherwise
 // (`Gradient.ColorSpace.perceptual`): each times its alpha first, which is
-// CSS's rule too.
+// CSS's rule too. Known: between two pure primaries SwiftUI's own mix is a
+// little off Oklab. Pure red to pure blue on iOS 27.2 differs from this by 6
+// to 7 levels of 255 on average, and by up to 21, in the red.
 export function gradientCSS(n) {
   if (!n.gradient) return undefined;
   try {
