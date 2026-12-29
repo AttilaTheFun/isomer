@@ -375,12 +375,26 @@ extension AccessibilityDriver {
             if row { return AXClient.set(ax.element, kAXSelectedAttribute, kCFBooleanTrue) }
             return AXClient.perform(ax.element, kAXPressAction)
         }
-        if done { return true }
+        if done {
+            if target.kind == "AXMenuItem" { await menuActs(before) }
+            return true
+        }
         // A press can report failure and still have done what it does (an
         // alert's button closes the alert as it answers): it took if the
         // screen changed.
         try? await Task.sleep(nanoseconds: 300_000_000)
         return await screen().wire != before
+    }
+
+    /// Until what a chosen menu item does has begun: its menu closed (or a
+    /// submenu opened). The press can be answered while the menu is still
+    /// open, and on a slow machine it can stay open longer than an action is
+    /// given to start (`settle`). The pauses are longer than `settle`'s: a
+    /// reading holds the main thread, which closing the menu needs.
+    private func menuActs(_ menu: Wire_Screen) async {
+        let deadline = Date().addingTimeInterval(10)
+        repeat { try? await Task.sleep(nanoseconds: 200_000_000) }
+        while await screen().wire == menu && Date() < deadline
     }
 
     func type(_ text: String, into target: AccessibilityScreen.Element) async -> Bool {
