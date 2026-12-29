@@ -783,15 +783,91 @@ object HostServices {
     }
 }
 
+/** A colour in Oklab (https://bottosson.github.io/posts/oklab/): its L, a and b times its alpha, and its alpha. */
+private fun oklab(color: Int): DoubleArray {
+    fun linear(shift: Int): Double {
+        val c = (color shr shift and 0xff) / 255.0
+        return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    }
+    val r = linear(16)
+    val g = linear(8)
+    val b = linear(0)
+    val l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    val m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    val s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    val alpha = (color ushr 24) / 255.0
+    return doubleArrayOf(
+        (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s) * alpha,
+        (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) * alpha,
+        (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s) * alpha,
+        alpha,
+    )
+}
+
+/** Back to sRGB, 8 bits a channel. */
+private fun sRGB(lab: DoubleArray): Int {
+    val alpha = lab[3]
+    if (alpha <= 0.0) return 0
+    val (x, a, b) = DoubleArray(3) { lab[it] / alpha }
+    fun cube(v: Double) = v * v * v
+    val l = cube(x + 0.3963377774 * a + 0.2158037573 * b)
+    val m = cube(x - 0.1055613458 * a - 0.0638541728 * b)
+    val s = cube(x - 0.0894841775 * a - 1.2914855480 * b)
+    fun byte(c: Double) = Math.round(255 * c.coerceIn(0.0, 1.0)).toInt()
+    fun encoded(c: Double) = byte(if (c <= 0.0031308) 12.92 * c else 1.055 * Math.pow(c, 1 / 2.4) - 0.055)
+    return (byte(alpha) shl 24) or
+        (encoded(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) shl 16) or
+        (encoded(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) shl 8) or
+        encoded(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+}
+
+/**
+ * A gradient's stops with those between them added, where the colours mix in
+ * Oklab (each times its alpha first). Android's shaders mix in sRGB alone:
+ * each stretch is halved until its middle is within a level of theirs, which
+ * takes a few stops, and some 25 where a channel starts from nothing.
+ */
+private fun oklabStops(colors: IntArray, places: FloatArray): Pair<IntArray, FloatArray> {
+    val between = ArrayList<Int>()
+    val at = ArrayList<Float>()
+    fun halve(from: DoubleArray, to: DoubleArray, first: Int, last: Int, start: Float, end: Float, depth: Int) {
+        val middle = DoubleArray(4) { (from[it] + to[it]) / 2 }
+        val color = sRGB(middle)
+        if (depth >= 2 && (depth >= 8 || nearMiddle(color, first, last))) return
+        val place = (start + end) / 2
+        halve(from, middle, first, color, start, place, depth + 1)
+        between += color
+        at += place
+        halve(middle, to, color, last, place, end, depth + 1)
+    }
+    for (i in colors.indices) {
+        if (i > 0 && colors[i] != colors[i - 1] && places[i] > places[i - 1]) {
+            halve(oklab(colors[i - 1]), oklab(colors[i]), colors[i - 1], colors[i], places[i - 1], places[i], 0)
+        }
+        between += colors[i]
+        at += places[i]
+    }
+    return between.toIntArray() to at.toFloatArray()
+}
+
+/** Whether `color` is within a level of halfway between two in sRGB, each times its alpha. */
+private fun nearMiddle(color: Int, first: Int, last: Int): Boolean {
+    fun part(c: Int, shift: Int) = if (shift == 24) (c ushr 24).toDouble() else (c shr shift and 0xff) * (c ushr 24) / 255.0
+    return intArrayOf(0, 8, 16, 24).all { Math.abs(part(color, it) - (part(first, it) + part(last, it)) / 2) <= 1.0 }
+}
+
 /**
  * A serialized gradient paint over a box of `w` by `h`, whose points are
  * `scale` of its units; null for a solid one. Compose draws with it too
- * (ComposeRenderer's gradientBrush).
+ * (ComposeRenderer's gradientBrush), its colours mixed in Oklab
+ * (`perceptual`), as SwiftUI's are unless told otherwise.
  */
-internal fun gradientShader(spec: org.json.JSONObject, w: Float, h: Float, scale: Float = 1f): android.graphics.Shader? {
+internal fun gradientShader(
+    spec: org.json.JSONObject, w: Float, h: Float, scale: Float = 1f, perceptual: Boolean = false,
+): android.graphics.Shader? {
     val stopsArray = spec.getJSONArray("stops")
-    val colors = IntArray(stopsArray.length())
-    val locs = FloatArray(stopsArray.length())
+    var colors = IntArray(stopsArray.length())
+    var locs = FloatArray(stopsArray.length())
     for (i in 0 until stopsArray.length()) {
         val stop = stopsArray.getJSONObject(i)
         val c = stop.getJSONArray("c")
@@ -799,6 +875,7 @@ internal fun gradientShader(spec: org.json.JSONObject, w: Float, h: Float, scale
         locs[i] = stop.getDouble("l").toFloat()
     }
     if (colors.size < 2) return null
+    if (perceptual) oklabStops(colors, locs).let { (between, places) -> colors = between; locs = places }
     val clamp = android.graphics.Shader.TileMode.CLAMP
     fun point(key: String): Pair<Float, Float> =
         spec.getJSONArray(key).let { it.getDouble(0).toFloat() * w to it.getDouble(1).toFloat() * h }

@@ -434,7 +434,7 @@ private fun keyPress(events: IsoEvents, id: String, event: androidx.compose.ui.i
  *  the box it fills (HostServices.kt's gradientShader, the canvas's too). */
 private class GradientBrush(private val n: NodeAttrs, private val density: Float) : androidx.compose.ui.graphics.ShaderBrush() {
     override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader =
-        n.gradientSpec?.let { gradientShader(it, size.width, size.height, density) }
+        n.gradientSpec?.let { gradientShader(it, size.width, size.height, density, perceptual = true) }
             ?: android.graphics.LinearGradient(0f, 0f, 1f, 1f, 0, 0, android.graphics.Shader.TileMode.CLAMP)
 
     // The same paint drawn again keeps its shader.

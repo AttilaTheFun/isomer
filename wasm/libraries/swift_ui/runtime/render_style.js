@@ -81,6 +81,9 @@ export const alignCSS = { leading: "flex-start", center: "center", trailing: "fl
 // The frost of materials and bar buttons.
 export const MATERIAL_BLUR = "blur(14px)";
 
+// A gradient's colours mix in Oklab, as SwiftUI's do unless told otherwise
+// (`Gradient.ColorSpace.perceptual`): each times its alpha first, which is
+// CSS's rule too.
 export function gradientCSS(n) {
   if (!n.gradient) return undefined;
   try {
@@ -96,8 +99,8 @@ export function gradientCSS(n) {
     if (!colors) return undefined;
     const at = g.c ? ` at ${g.c[0] * 100}% ${g.c[1] * 100}%` : "";
     // Elliptical: its radii fractions of the box's width and height.
-    if (ell) return `radial-gradient(ellipse ${ell[1] * 100}% ${ell[1] * 100}%${at}, ${colors})`;
-    if (g.kind === "radial") return `radial-gradient(circle ${Math.max(g.er || 0, 0.01)}px${at}, ${colors})`;
+    if (ell) return `radial-gradient(ellipse ${ell[1] * 100}% ${ell[1] * 100}%${at} in oklab, ${colors})`;
+    if (g.kind === "radial") return `radial-gradient(circle ${Math.max(g.er || 0, 0.01)}px${at} in oklab, ${colors})`;
     if (g.kind === "angular") {
       // CSS's starts at the top, SwiftUI's at the trailing edge. One that
       // spans less of the circle has its last colour, then its first, each
@@ -107,13 +110,13 @@ export function gradientCSS(n) {
       const percent = (value) => `${Math.round(value * 1000) / 10}%`;
       const shades = (g.stops || []).map((stop) => `${rgba(stop.c)} ${percent((stop.l || 0) * (partial ? turns : 1))}`);
       if (partial) shades.push(`${rgba(g.stops.at(-1).c)} ${percent((1 + turns) / 2)}`, `${rgba(g.stops[0].c)} ${percent((1 + turns) / 2)}`);
-      return `conic-gradient(from ${Math.round((from * 180 / Math.PI + 90) * 100) / 100}deg${at}, ${shades.join(",")})`;
+      return `conic-gradient(from ${Math.round((from * 180 / Math.PI + 90) * 100) / 100}deg${at} in oklab, ${shades.join(",")})`;
     }
     if (g.kind === "solid") return rgba((g.stops[0] || {}).c);
     const angle = g.p0 && g.p1
       ? Math.atan2(g.p1[1] - g.p0[1], g.p1[0] - g.p0[0]) * 180 / Math.PI + 90
       : 180;
-    return `linear-gradient(${angle}deg, ${colors})`;
+    return `linear-gradient(${angle}deg in oklab, ${colors})`;
   } catch (_) {
     return undefined;
   }
