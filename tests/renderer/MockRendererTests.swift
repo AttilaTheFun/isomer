@@ -4939,16 +4939,38 @@ func checkHeadlessControlRoot(_ previous: MockRenderer) {
             }.pickerStyle(.segmented)
                 .accessibilityIdentifier("hidden")
                 .accessibilityHidden(true)
+            Picker("Season", selection: .constant("Spring")) {
+                Text("Spring")
+                Text("Autumn")
+            }.pickerStyle(.segmented)
+            HostViewPrimitive(kind: "toggle", parameters: [:], value: "1") { _ in }
+                .accessibilityIdentifier("power")
+                .accessibilityLabel("Lights")
+            Button("Save") {}
         }
     }
     runtime.renderFrame()
     guard let stack = headless.lastTree else { return expect(false, "nested Pickers") }
     let rows = laidOutViews(stack)
+    let controls = rows.filter { $0.depth == 1 }
+    expect(controls.map { $0.kind } == ["picker", "picker", "toggle", "button"],
+           "nested controls keep their kinds beside an ordinary button")
+    expect(controls.allSatisfy { $0.frame.width > 0 && $0.frame.height > 0 },
+           "nested controls report their drawn frames")
+    expect(controls.filter { $0.kind == "picker" }.map { $0.identifier } == ["nested", ""],
+           "both identified and anonymous Pickers keep one record")
+    expect(controls.contains { $0.kind == "toggle" && $0.identifier == "power" && $0.label == "Lights" },
+           "nested switch keeps its identifier and label")
+    expect(controls.contains { $0.kind == "button" && $0.label == "Save" },
+           "ordinary button keeps its title")
     let visible = rows.filter { $0.identifier == "nested" }
     expect(visible.count == 1 && visible.first?.label == "Time of day",
            "nested Picker keeps its identifier and label")
-    expect(rows.contains { $0.label == "Day" } && rows.contains { $0.label == "Night" },
-           "visible Picker reports its segments")
+    let segments = rows.filter { $0.kind == "text" && $0.label != "Save" }
+    expect(segments.map { $0.label } == ["Day", "Night", "Spring", "Autumn"],
+           "both Pickers report their segments in order")
+    expect(segments.allSatisfy { $0.depth > 1 && $0.frame.width > 0 && $0.frame.height > 0 },
+           "segment titles have frames below their Picker")
     expect(!rows.contains { $0.identifier == "hidden" || $0.label.hasPrefix("Hidden ") },
            "hidden Picker omits its segments")
 }
