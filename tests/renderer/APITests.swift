@@ -4163,6 +4163,64 @@ func checkPageCommands(_ mock: MockRenderer) {
     text = "é"
     runtime.drawTree(root: currentTree())
     expect(pages.visibleRange == 0..<1, "composed replacement updates the visible range")
+
+    // Page requests and font changes can arrive in the same guest update.
+    // Start each case with its own controller and history.
+    func turn(_ action: String, from initial: Font, to updated: Font,
+              after advances: Int, back: Bool = false, edit: Bool = false,
+              expectRange: Range<Int>, canGoBack: Bool, canGoForward: Bool) {
+        for patch in [false, true] {
+            let guest = Runtime()
+            Runtime.run(in: guest) {
+                Renderer.bind(mock)
+                let host = StubHost()
+                let controller = TextContainerController()
+                var font = initial
+                var text = "one\ntwo\nthree\nfour\nfive"
+                guest.installRootView {
+                    TextEditor(text: .constant(text))
+                        .textContainer(lineHeight: 24, controller: controller)
+                        .font(font)
+                }
+                guest.start(host: host, width: 120, height: 48)
+                let encoder = FlatTreeEncoder()
+                let decoder = FlatTreeDecoder { id, value in encoder.handlers[id]?(value) }
+                var tree: RenderNode?
+                @MainActor func draw() {
+                    guest.setNeedsRender()
+                    guest.renderFrame()
+                    let root = mock.lastTree!
+                    tree = patch ? decoder.applyPatch(bytes: encoder.encodePatch(root: root), to: tree)
+                                 : decoder.decode(bytes: encoder.encode(root: root))
+                    guest.drawTree(root: tree!)
+                }
+                draw()
+                for _ in 0..<advances {
+                    controller.goForward()
+                    draw()
+                }
+                expect(back ? controller.canGoBack : controller.canGoForward, "can request " + action)
+                if back { controller.goBack() } else { controller.goForward() }
+                font = updated
+                if edit { text = "zero\n" + text }
+                draw()
+                expect(controller.visibleRange == expectRange && controller.canGoBack == canGoBack &&
+                       controller.canGoForward == canGoForward, action + (patch ? " (patch)" : " (full tree)"))
+            }
+        }
+    }
+    let fixed = Font.system(size: 12)
+    turn("Next with a semantic style", from: fixed, to: .caption, after: 0,
+         expectRange: 8..<19, canGoBack: true, canGoForward: true)
+    turn("Back with a fixed size", from: .caption, to: fixed, after: 1, back: true,
+         expectRange: 0..<8, canGoBack: false, canGoForward: true)
+    turn("editing the prefix cancels Next", from: fixed, to: .caption, after: 1, edit: true,
+         expectRange: 0..<9, canGoBack: false, canGoForward: true)
+    // At 20 pt the page holds one line. After shrinking, the remaining
+    // two lines fit together. Start at the next word, not the page number.
+    turn("Next when five pages become three", from: .system(size: 20), to: fixed, after: 2,
+         expectRange: 14..<23, canGoBack: true, canGoForward: false)
+
 }
 
 @MainActor

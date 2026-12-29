@@ -215,7 +215,9 @@ final class DocumentEditor {
                 if !keepStart { history.removeAll(keepingCapacity: true) }
             }
             if changed && focused { followSelection = true }
-            requestedPage = nil
+            // A simultaneous style update reshapes the same source. Keep a
+            // pending page turn anchored to that source, as with a resize.
+            if changed { requestedPage = nil }
             base = span
             storage = TextTypesetter([span], reusing: storage, measure: measure)
             storage?.caretPositions = host.caretPositions
