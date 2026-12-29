@@ -21,6 +21,7 @@ swift_binary(
         "RootsTests.swift",
         "RoundedCornerTests.swift",
         "WebPageTests.swift",
+        "WireMessages.swift",
         # The Isomer module's WebView and WebPage, with what they stand on.
         "//shared/swift_ui_extensions:JSON.swift",
         "//shared/swift_ui_extensions:PlatformViews.swift",
@@ -31,7 +32,13 @@ swift_binary(
     # IsomerCore here, so the name is aliased to it, as in the core itself.
     copts = ["-parse-as-library", "-DISOMER_SWIFTUI", "-module-alias", "SwiftUI=IsomerCore"],
     testonly = True,
-    deps = ["//tests/snapshot:core_host"],
+    deps = [
+        # tree.proto's generated messages, which the reader and the encoder
+        # are checked against.
+        "//shared/wire/swift:beside_own_swift_ui",
+        "//shared/wire/swift:swift_protobuf_beside_own_swift_ui",
+        "//tests/snapshot:core_host",
+    ],
 )
 
 sh_test(

@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import Observation
 import IsomerSwiftUI
+import IsomerWire
 import SwiftProtobuf
 
 struct ToggleScreen: View {

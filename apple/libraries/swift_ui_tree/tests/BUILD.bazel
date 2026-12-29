@@ -59,7 +59,10 @@ swift_test(
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
     ],
     target_compatible_with = ["@platforms//os:macos"],
-    deps = ["//apple/libraries/swift_ui_tree"],
+    deps = [
+        "//apple/libraries/swift_ui_tree",
+        "//shared/wire/swift:beside_own_swift_ui",
+    ],
 )
 
 # The applier (FlatPatchTree): ops changed in place, layer-only changes
@@ -74,5 +77,8 @@ swift_test(
         "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
     ],
     target_compatible_with = ["@platforms//os:macos"],
-    deps = ["//apple/libraries/swift_ui_tree"],
+    deps = [
+        "//apple/libraries/swift_ui_tree",
+        "//shared/wire/swift:beside_own_swift_ui",
+    ],
 )

@@ -202,7 +202,7 @@ use_repo(isomer_swift_package_patches, "isomer_swift_package_patches")
 
 # The wire protos' Swift, which the package generates with swift-protobuf's
 # build plugin, a plugin rules_swift_package_manager doesn't run:
-# swift_proto_library's modules, which IsomerSwiftUI and IsomerWire re-export
+# swift_proto_library's module, which IsomerWire re-exports
 # (//shared/wire). The generated repositories see @isomer by the
 # application's inject_repo (README: "Consuming isomer").
 #
@@ -221,10 +221,6 @@ swift_deps.configure_package(
         "sed -i.orig '/\\.product(name: \"SwiftProtobuf\", package: \"swift-protobuf\"),/d' Package.swift && rm Package.swift.orig",
     ],
     target_deps = {
-        "IsomerSwiftUI": [
-            "@isomer//shared/wire:tree_messages",
-            "@isomer//:package_swift_protobuf",
-        ],
         "IsomerWire": [
             "@isomer//shared/wire:wire_messages",
             "@isomer//:package_swift_protobuf",

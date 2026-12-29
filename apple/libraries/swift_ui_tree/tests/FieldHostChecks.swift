@@ -1,5 +1,6 @@
 import IsomerSwiftUI
 import IsomerTree
+import IsomerWire
 import SwiftUI
 import Testing
 

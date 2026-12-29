@@ -196,18 +196,21 @@ a repository of its own):
   `target_deps`: the wire protos' Swift (shared/wire): the package generates it as it
   builds with swift-protobuf's build plugin (each target's
   swift-protobuf-config.json), a plugin rules_swift_package_manager doesn't
-  run, so under Bazel swift_proto_library generates it as modules of their
-  own (IsomerTreeMessages, IsomerWireMessages), which configure_package's
-  target_deps hand IsomerSwiftUI and IsomerWire and they re-export. No
+  run, so under Bazel swift_proto_library generates it as a module of its
+  own (IsomerWireMessages), which configure_package's target_deps hand
+  IsomerWire and it re-exports. No
   generated protobuf code is checked in; IsomerGRPCTransport registers and
   calls session_service.proto's methods by name, its messages as bytes.
   Other generated sources the package compiles are checked in, with
   diff_tests (shared/swift_ui_core/JSONInternal.swift).
 - **The render tree's wire format is protobuf (0.45)**: shared/wire/tree.proto
   (FlatBuffers' tree.fbs before, field for field: a field's number is its old
-  slot + 1). FlatTreeEncoder writes `Wire_Node`/`Wire_Patch`
-  (SwiftProtobuf, IsomerSwiftUI's dependency in the package); readers in Swift
-  use IsomerSwiftUI's TreeReader.swift (`IsoFlat_Node`, `IsoFlat_Patch`: the
+  slot + 1). FlatTreeEncoder writes `Wire_Node`/`Wire_Patch`'s
+  bytes by hand. IsomerSwiftUI must not depend on SwiftProtobuf: an app that
+  links its own would link two on Android and the web
+  (examples/isomer/tests/own_swift_protobuf). The generated messages are
+  IsomerWire's, and the renderer tests check both against them; readers in
+  Swift use IsomerSwiftUI's TreeReader.swift (`IsoFlat_Node`, `IsoFlat_Patch`: the
   names from the FlatBuffers days, an optional where a field may be absent);
   the web's (runtime/flat_tree.js) and Android's (FlatTree.kt) readers are
   hand-written against protobuf's wire format (npm- and Maven-free). A stream
@@ -989,7 +992,7 @@ and reload methods require iOS 18 or macOS 15.
 
 The SDK imports its dependencies by their real names. The native SwiftUI
 host, GPUTreeView, IsomerView and linked feature share the runtime code,
-wire types, SwiftFFI exports and SwiftProtobuf. Keep shared services free
+wire types and SwiftFFI exports. Keep shared services free
 of aliased framework types in their public and package signatures.
 
 Use `isomer_feature_library` in apple/compiled/defs.bzl for each UI library
