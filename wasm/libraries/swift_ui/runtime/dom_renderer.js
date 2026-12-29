@@ -3782,7 +3782,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   /// it stays.
   function Modal({ role = "dialog", panelRef, kids, onEscape, ...props }) {
     const own = R.useRef(null), ref = panelRef || own;
-    R.useEffect(() => {
+    // With the panel itself: an Escape before the next turn is taken too.
+    R.useLayoutEffect(() => {
       const panel = ref.current;
       if (panel) panel.isoEscape = onEscape && ((e) => {
         e.preventDefault();
