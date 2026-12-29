@@ -760,11 +760,15 @@ struct NodeView: View, Equatable {
             set: { value in
                 if let edit = node.edit { send(edit, String(value)) }
             })
+        // Only to a guest that asks: another reads "begin" as a value.
+        let editing = { (editing: Bool) in
+            if nodeParam("editing") == "1" { sendEdit(editing ? "begin" : "end") }
+        }
         Group {
             if let steps = nodeParam("steps").flatMap(Double.init), steps >= 1 {
-                Slider(value: value, in: 0 ... 1, step: 1 / steps)
+                Slider(value: value, in: 0 ... 1, step: 1 / steps, onEditingChanged: editing)
             } else {
-                Slider(value: value)
+                Slider(value: value, onEditingChanged: editing)
             }
         }
         .disabled(nodeParam("disabled") == "1")

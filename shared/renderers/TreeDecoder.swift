@@ -346,6 +346,10 @@ package final class FlatTreeDecoder {
                 out.identityPath = n.id ?? edit
                 let route = self.send
                 out.sliderSet = { value in route(edit, String(value)) }
+                // Only a guest that asks: another reads "begin" as a value.
+                if n.params.contains(where: { $0.key == "editing" && $0.value == "1" }) {
+                    out.sliderEditing = { editing in route(edit, editing ? "begin" : "end") }
+                }
             }
         default:
             break

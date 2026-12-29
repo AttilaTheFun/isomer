@@ -101,6 +101,7 @@ struct SliderRegion {
     let rect: CGRect
     let path: String
     let set: (Double) -> Void
+    let editing: ((Bool) -> Void)?
 }
 
 struct DragRegion {
@@ -2565,6 +2566,7 @@ package final class Runtime {
                 $0.hittable && $0.rect.insetBy(dx: -6, dy: -6).contains(point)
             }
             if let slider = activeSlider {
+                slider.editing?(true)
                 applySlider(slider, x: point.x)
                 return
             }
@@ -2761,7 +2763,11 @@ package final class Runtime {
                 dragScrollPath = nil
                 mapDragID = nil
                 pressedTap = nil
-                activeSlider = nil
+                if let slider = activeSlider {
+                    activeSlider = nil
+                    slider.editing?(false)
+                    setNeedsRender()
+                }
                 activeDrag = nil
                 pendingDrag = nil
                 releasePressFeedback()
@@ -3554,7 +3560,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             color: Color(white: 0, opacity: 0.25 * opacity)
         )
         if let path = node.identityPath, let set = node.sliderSet {
-            pass.sliderRegions.append(SliderRegion(rect: node.frame, path: path, set: set))
+            pass.sliderRegions.append(SliderRegion(rect: node.frame, path: path, set: set, editing: node.sliderEditing))
         }
 
     case .spacer:

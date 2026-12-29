@@ -1586,9 +1586,25 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
         )
         "slider" -> {
             val tint = hexColorOf(j.params.str("tint") ?: "")
+            // An edit's beginning and end, only to a guest that asks: another
+            // reads "begin" as a value.
+            val saysEditing = j.params.str("editing") == "1"
+            var editing by remember { mutableStateOf(false) }
             Slider(
                 value = j.vNumber(0.0).toFloat(),
-                onValueChange = { events.send(j.edit, it.toString()) },
+                onValueChange = {
+                    if (saysEditing && !editing) {
+                        editing = true
+                        events.send(j.edit, "begin")
+                    }
+                    events.send(j.edit, it.toString())
+                },
+                onValueChangeFinished = {
+                    if (editing) {
+                        editing = false
+                        events.send(j.edit, "end")
+                    }
+                },
                 modifier = m.fillMaxWidth(),
                 enabled = j.edit.isNotEmpty() && j.params.str("disabled") != "1",
                 // Material's stops, where they can be told apart; the app keeps
