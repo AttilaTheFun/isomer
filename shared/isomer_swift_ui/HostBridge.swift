@@ -174,6 +174,11 @@ public protocol HostBridge {
     /// overlay. Existing hosts keep the ordinary input path by default.
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double,
                         secure: Bool, multiline: Bool, monospaced: Bool, drawn: Bool)
+    /// Whether the host shows a focused field's text in a native field of its
+    /// own, over the drawn one (`beginTextInput`). Default: true. A host that
+    /// has none says false: the runtime draws the text, the selection and the
+    /// caret, and takes its keys (`Runtime.insertText`, `fieldKey`).
+    var showsTextInput: Bool { get }
     /// Apply a programmatic edit and its UTF-16 range to the active input.
     /// Hosts without a native selection API keep their own caret.
     func setTextSelection(_ text: String, start: Int, end: Int)
@@ -231,6 +236,7 @@ public protocol HostBridge {
 
 extension HostBridge {
     public var caretPositions: HostCaretPositions? { nil }
+    public var showsTextInput: Bool { true }
     public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: nil).width
     }

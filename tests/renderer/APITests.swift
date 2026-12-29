@@ -2652,7 +2652,9 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkScaledMaterialHeadline()
     checkRetainedMaterialHeadline()
     checkToolbarVisibility(mock)
+    checkFieldEditor(mock)
     checkGeometryReaderPlacement(mock)
+    checkGeometryControlPlacement()
     checkPrincipalTitleView(mock)
     checkPlacedBarItems(mock)
     checkIconFontBarItem(mock)
@@ -3502,6 +3504,49 @@ func checkGeometryReaderPlacement(_ mock: MockRenderer) {
     expect(readers.count == 1, "one reader (got \(readers.count))")
     expect(readers.first.map { $0.alignH == .start && $0.alignV == .start } == true,
            "a host places the reader's content at its top leading corner, as SwiftUI does")
+}
+
+/// A control built during placement can be replaced by its drawing subtree.
+@MainActor
+private func checkGeometryControlPlacement() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle
+        let semanticNavigation = false
+        init(_ style: ComponentStyle) { componentStyle = style }
+        private(set) var lastTree: RenderNode?
+        @MainActor func render(tree: RenderNode) { lastTree = tree }
+    }
+    for style in [ComponentStyle.swiftUI, .jetpackCompose] {
+        let runtime = Runtime(), host = StubHost(), drawing = Drawing(style)
+        Runtime.run(in: runtime) {
+            Renderer.bind(drawing)
+            var edits: [Int] = []
+            runtime.installRootView {
+                GeometryReader { _ in
+                    Picker("Choice", selection: Binding(get: { 11 }, set: { edits.append($0) })) {
+                        Text("Left").tag(11)
+                        Text("Right").tag(37)
+                    }.pickerStyle(.segmented)
+                }
+            }
+            runtime.start(host: host, width: 390, height: 844)
+            guard let tree = drawing.lastTree else { return expect(false, "missing reader") }
+            for width in [390.0, 414.0] {
+                if width != 390 { runtime.resize(width: width, height: 844) }
+                expect(drawing.lastTree === tree, "the reader is retained across a resize")
+                runtime.drawTree(root: tree)
+                let labels = laidOutViews(tree).filter { $0.kind == "text" && !$0.frame.isEmpty }
+                expect(labels.map { $0.label } == ["Left", "Right"],
+                       "\(style) places both segments inside a reader at width \(width)")
+                if width == 414, let right = labels.first(where: { $0.label == "Right" }) {
+                    let x = Double(right.frame.midX), y = Double(right.frame.midY)
+                    runtime.pointerEvent(kind: 0, x: x, y: y)
+                    runtime.pointerEvent(kind: 1, x: x, y: y)
+                }
+            }
+            expect(edits == [37], "\(style) reader selects the tapped tag once after resize")
+        }
+    }
 }
 
 // MARK: toolbarVisibility
