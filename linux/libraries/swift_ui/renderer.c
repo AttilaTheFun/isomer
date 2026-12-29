@@ -107,8 +107,8 @@ typedef struct {
   iso_pointer_callback pointerCb;
   iso_wheel_callback wheelCb;
   iso_resize_callback resizeCb;
-  iso_text_changed_callback textChangedCb;
-  iso_text_submit_callback textSubmitCb;
+  iso_text_input_callback textInputCb;
+  iso_text_key_callback textKeyCb;
   iso_fetch_callback fetchCb;
   iso_control_changed_callback controlChangedCb;
 
@@ -133,7 +133,6 @@ typedef struct {
   TTF_Font *fontBold[64];
 
   // Text input buffer (we own the edited string; runtime renders the field).
-  char textBuf[1024];
   int textActive;
 
   // Native controls drawn this frame, kept for hit-testing.
@@ -376,8 +375,8 @@ static void drawQuad(int mode, float gx, float gy, float gw, float gh,
 void iso_set_pointer_callback(iso_pointer_callback cb) { g.pointerCb = cb; }
 void iso_set_wheel_callback(iso_wheel_callback cb) { g.wheelCb = cb; }
 void iso_set_resize_callback(iso_resize_callback cb) { g.resizeCb = cb; }
-void iso_set_text_changed_callback(iso_text_changed_callback cb) { g.textChangedCb = cb; }
-void iso_set_text_submit_callback(iso_text_submit_callback cb) { g.textSubmitCb = cb; }
+void iso_set_text_input_callback(iso_text_input_callback cb) { g.textInputCb = cb; }
+void iso_set_text_key_callback(iso_text_key_callback cb) { g.textKeyCb = cb; }
 void iso_set_fetch_callback(iso_fetch_callback cb) { g.fetchCb = cb; }
 void iso_set_control_changed_callback(iso_control_changed_callback cb) { g.controlChangedCb = cb; }
 
@@ -467,6 +466,33 @@ double iso_window_scale(void) { return g.scale > 0 ? g.scale : 1.0; }
 
 static int g_quit = 0;
 
+// A key's name for the field being edited (renderer.h), or NULL for one that
+// types a character (SDL_TEXTINPUT brings it) or means nothing there.
+static const char *editingKey(SDL_Keycode key, int control) {
+  switch (key) {
+    case SDLK_LEFT: return "left";
+    case SDLK_RIGHT: return "right";
+    case SDLK_UP: return "up";
+    case SDLK_DOWN: return "down";
+    case SDLK_HOME: return "home";
+    case SDLK_END: return "end";
+    case SDLK_PAGEUP: return "pageup";
+    case SDLK_PAGEDOWN: return "pagedown";
+    case SDLK_BACKSPACE: return "backspace";
+    case SDLK_DELETE: return "delete";
+    case SDLK_RETURN: case SDLK_KP_ENTER: return "return";
+    case SDLK_TAB: return "tab";
+    case SDLK_ESCAPE: return "escape";
+    case SDLK_a: return control ? "a" : NULL;
+    case SDLK_c: return control ? "c" : NULL;
+    case SDLK_v: return control ? "v" : NULL;
+    case SDLK_x: return control ? "x" : NULL;
+    case SDLK_y: return control ? "y" : NULL;
+    case SDLK_z: return control ? "z" : NULL;
+    default: return NULL;
+  }
+}
+
 static void handleEvent(SDL_Event e) {
     switch (e.type) {
       case SDL_QUIT:
@@ -525,22 +551,13 @@ static void handleEvent(SDL_Event e) {
         break;
       }
       case SDL_TEXTINPUT:
-        if (g.textActive) {
-          strncat(g.textBuf, e.text.text, sizeof(g.textBuf) - strlen(g.textBuf) - 1);
-          if (g.textChangedCb) g.textChangedCb(g.textBuf, (int)strlen(g.textBuf));
-        }
+        if (g.textActive && g.textInputCb) g.textInputCb(e.text.text);
         break;
       case SDL_KEYDOWN:
-        if (g.textActive) {
-          if (e.key.keysym.sym == SDLK_BACKSPACE) {
-            int n = (int)strlen(g.textBuf);
-            while (n > 0 && ((unsigned char)g.textBuf[n - 1] & 0xC0) == 0x80) n--;  // utf8
-            if (n > 0) n--;
-            g.textBuf[n] = 0;
-            if (g.textChangedCb) g.textChangedCb(g.textBuf, (int)strlen(g.textBuf));
-          } else if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER) {
-            if (g.textSubmitCb) g.textSubmitCb();
-          }
+        if (g.textActive && g.textKeyCb) {
+          int control = (e.key.keysym.mod & KMOD_CTRL) != 0;
+          const char *name = editingKey(e.key.keysym.sym, control);
+          if (name) g.textKeyCb(name, (e.key.keysym.mod & KMOD_SHIFT) != 0, control);
         }
         break;
     }
@@ -1150,18 +1167,13 @@ void iso_draw_image(const char *source, int source_len, int is_remote,
 // Text input
 // ---------------------------------------------------------------------------
 
-void iso_begin_text_input(const char *text, int text_len) {
-  int n = text_len < (int)sizeof(g.textBuf) - 1 ? text_len : (int)sizeof(g.textBuf) - 1;
-  if (n < 0) n = 0;
-  memcpy(g.textBuf, text, n);
-  g.textBuf[n] = 0;
+void iso_begin_text_input(void) {
   g.textActive = 1;
   SDL_StartTextInput();
 }
 
 void iso_end_text_input(void) {
   g.textActive = 0;
-  g.textBuf[0] = 0;
   SDL_StopTextInput();
 }
 
