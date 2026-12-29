@@ -20,11 +20,17 @@ package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, I
     }
 }
 
+/// Text for the C renderer to measure, draw or copy, which it reads as a C
+/// string: without the NULs that would end it early (`withoutNULs`).
+private func withCText(_ text: String, _ body: (UnsafePointer<CChar>?, Int32) -> Void) {
+    withUTF8Pointer(text.withoutNULs, body)
+}
+
 struct LinuxHostBridge: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         var width: Double = 0
         var height: Double = 0
-        withUTF8Pointer(text) { ptr, length in
+        withCText(text) { ptr, length in
             iso_measure_text(ptr, length, fontSize, Int32(weight), wrapWidth ?? -1, &width, &height)
         }
         return CGSize(width: width, height: height)
@@ -62,7 +68,7 @@ struct LinuxHostBridge: HostBridge {
     // [w u32 LE][h u32 LE][premultiplied RGBA], empty when unavailable.
     func rasterize(_ spec: String) -> [UInt8] {
         var result: [UInt8] = []
-        withUTF8Pointer(spec) { ptr, length in
+        withCText(spec) { ptr, length in
             var payloadLength: Int32 = 0
             guard let payload = iso_rasterize(ptr, length, &payloadLength),
                   payloadLength > 0 else { return }
@@ -127,7 +133,7 @@ struct LinuxHostBridge: HostBridge {
     /// The desktop's clipboard (`Clipboard.string`, Copy on selected text).
     func platformCommand(_ key: String, _ value: String) {
         switch key {
-        case "copy": withUTF8Pointer(value) { iso_clipboard_set($0, $1) }
+        case "copy": withCText(value) { iso_clipboard_set($0, $1) }
         case "openURL": openURL(value)
         default: break
         }

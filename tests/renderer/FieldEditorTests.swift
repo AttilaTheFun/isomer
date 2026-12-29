@@ -165,6 +165,12 @@ func checkFieldEditor(_ mock: MockRenderer) {
     _ = draw()
     key("z", control: true)
     expect(editorText == "the app's", "Control-Z never brings back a text the app replaced")
+    runtime.insertText("a")
+    editorText = editorText.uppercased()
+    _ = draw()
+    runtime.insertText("b")
+    key("z", control: true)
+    expect(editorText == "THE APP'SA", "and takes back a letter typed after it: \(editorText)")
 
     // One line.
     fieldText = ""
@@ -181,6 +187,17 @@ func checkFieldEditor(_ mock: MockRenderer) {
            "a line longer than its field is scrolled to the caret: \(carets)")
     key("return")
     expect(submits == 1 && !runtime.fieldKey("left", shift: false, control: false), "Return submits it")
+
+    // A NUL stays in the text, and hides nothing after it: a host that hands
+    // text on as a C string leaves it out of what it shows and copies.
+    fieldText = "abc\0def"
+    _ = draw()
+    press(108, 79 + 20)
+    key("end")
+    runtime.insertText("z")
+    expect(Array(fieldText.utf8) == Array("abc\0defz".utf8), "typing after a NUL keeps it: \(Array(fieldText.utf8))")
+    expect(fieldText.withoutNULs == "abcdefz" && "\0".withoutNULs == "" && "\0é\0👍🏽\0".withoutNULs == "é👍🏽"
+               && "one\ntwo".withoutNULs == "one\ntwo", "only the NULs are left out")
 
     // A password.
     press(20, 119 + 20)

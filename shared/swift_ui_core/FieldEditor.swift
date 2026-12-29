@@ -64,6 +64,7 @@ final class FieldEditor {
         known = text
         done = []
         undone = []
+        typing = false  // what is typed next is a step back to this text
         let count = text.utf16.count
         if count != length, anchor == length, head == length { anchor = count; head = count }
         length = count
@@ -461,5 +462,15 @@ extension Runtime {
               field.multiline, let editor = fieldEditors[field.path], editor.scroll(by: delta) else { return false }
         setNeedsRender()
         return true
+    }
+}
+
+extension String {
+    /// The text as it can be shown: a NUL has no glyph and no width, and ends
+    /// a C string, so whatever follows it would be lost. The app's own text
+    /// keeps its NULs.
+    package var withoutNULs: String {
+        guard utf8.contains(0) else { return self }
+        return String(decoding: utf8.lazy.filter { $0 != 0 }, as: UTF8.self)
     }
 }
