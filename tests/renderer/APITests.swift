@@ -1233,6 +1233,99 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
     }
 }
 
+/// Fixed and semantic fonts can have the same point size. Check the label
+/// children and field even when the new style is absent from the wire.
+@MainActor
+func checkDecodedFontStyles(_ mock: MockRenderer) {
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    let cases: [(Font, String?)] = [
+        (.system(size: 15), nil), (.subheadline, "subheadline"),
+        (.system(size: 15), nil), (.body, "body"),
+        (.custom("Courier", size: 17, relativeTo: .body), nil)
+    ]
+    for (font, style) in cases {
+        Runtime.shared.installRootView {
+            VStack {
+                Label("Network", systemImage: "antenna.radiowaves.left.and.right").font(font)
+                TextField("Name", text: .constant("Ada")).font(font)
+            }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+        let root = mock.lastTree!
+        func check(_ tree: RenderNode, _ phase: String) {
+            var buf = ByteBuffer(bytes: FlatTreeEncoder().encode(root: tree))
+            let flat = getRoot(byteBuffer: &buf) as IsoFlat_Node
+            let parts = flatNodes(flat) {
+                $0.kind == .text && ($0.v == "Network" || param($0, "symbolImage") == "1")
+            }
+            let fields = flatNodes(flat) { $0.kind == .textfield }
+            expect(parts.count == 2 && parts.allSatisfy { param($0, "textStyle") == style },
+                   "label text styles survive \(phase) at \(style ?? "fixed")")
+            expect(fields.count == 1 && fields.allSatisfy { param($0, "textStyle") == style },
+                   "field text style survives \(phase) at \(style ?? "fixed")")
+        }
+        check(root, "encoding")
+        check(decoder.decode(bytes: FlatTreeEncoder().encode(root: root)), "full decode")
+        let patch = encoder.encodePatch(root: root)
+        if retained != nil {
+            let delta = try? IsoFlat_Patch(patchBytes: patch)
+            expect(delta?.ops.contains { $0.path?.hasPrefix("n.") == true } == true,
+                   "font style updates a descendant")
+        }
+        let next = decoder.applyPatch(bytes: patch, to: retained)
+        check(next, "patch decode")
+        retained = next
+    }
+}
+
+/// A segmented button and a page heading ask the host for different type.
+@MainActor
+func checkDecodedMaterialStyles() {
+    final class Drawing: TreeRenderer {
+        let componentStyle: ComponentStyle = .jetpackCompose
+        let semanticNavigation = false
+        var lastTree: RenderNode?
+        @MainActor func render(tree: RenderNode) {
+            Runtime.shared.drawTree(root: tree)
+            lastTree = tree
+        }
+    }
+    let runtime = Runtime()
+    let host = StubHost()
+    let drawing = Drawing()
+    Runtime.run(in: runtime) {
+        Renderer.bind(drawing)
+        var styles: [String: String] = [:]
+        host.onTextDesign = { label, design in styles[label] = design }
+        runtime.installRootView {
+            NavigationStack {
+                ScrollView {
+                    Picker("Sky", selection: .constant(0)) {
+                        Text("Sun").tag(0)
+                        Text("Moon").tag(1)
+                    }.pickerStyle(.segmented)
+                }.navigationTitle("Weather")
+            }
+        }
+        runtime.start(host: host, width: 390, height: 844)
+        func check(_ phase: String) {
+            expect(styles["Sun"] == "materialLabelLarge", "Material button design at \(phase)")
+            expect(styles["Weather"] == "materialHeadlineMedium", "Material headline design at \(phase)")
+        }
+        check("source")
+        let source = drawing.lastTree!
+        let decoder = FlatTreeDecoder { _, _ in }
+        styles.removeAll()
+        runtime.drawTree(root: decoder.decode(bytes: FlatTreeEncoder().encode(root: source)))
+        check("full decode")
+        styles.removeAll()
+        runtime.drawTree(root: decoder.applyPatch(bytes: FlatTreeEncoder().encodePatch(root: source), to: nil))
+        check("patch decode")
+    }
+}
+
 /// A mixed listing stays one text. The wire counts Characters and the
 /// rasterizer indexes UTF-16, including an unstyled span between tokens.
 @MainActor
@@ -2484,6 +2577,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedSpacerAxis(mock)
     checkDecodedSymbol(mock)
     checkDecodedLabelStyles(mock)
+    checkDecodedFontStyles(mock)
+    checkDecodedMaterialStyles()
     checkDecodedTextColors(mock)
     checkJoinedTextColors(mock)
     checkDecodedLayerGeometry(mock)

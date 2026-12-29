@@ -205,6 +205,7 @@ package final class FlatTreeDecoder {
                     }
                     if (0...1).contains(opacity) { out.color = label.opacity(opacity) }
                 case "mono" where pair.value == "1": out.font.design = .monospaced
+                case "textStyle": out.font.textStyle = pair.value
                 case "tnum" where pair.value == "1": out.font = out.font.monospacedDigit()
                 case "design" where pair.value == "serif": out.font.design = .serif
                 case "design" where pair.value == "rounded": out.font.design = .rounded
@@ -273,6 +274,7 @@ package final class FlatTreeDecoder {
                     out.selectionGet = { (start, end, request) }
                 case "editor": out.textEditor = kv.value == "1"
                 case "mono" where kv.value == "1": out.font = out.font.monospaced()
+                case "textStyle": out.font.textStyle = kv.value
                 case "appFont": out.fontAuto = kv.value != "1"
                 case "axis" where kv.value == "v": out.textAxis = .vertical
                 case "minLines": minimumLines = max(1, Int(kv.value ?? "") ?? 1)
