@@ -675,6 +675,8 @@ fi
 if has web && has linux && has android; then
     swift "$root/tools/ci/check_example_tests.swift" "${example_tests[@]}"
     results+=($?)
+    swift "$root/tools/ci/check_package_lists.swift"
+    results+=($?)
 fi
 echo "container_build.sh: the tests took $((SECONDS - start)) s"
 

@@ -94,7 +94,7 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   (tools/ci/shireworks/windows-swift.ps1: Visual Studio's build tools, Swift,
   Python), in MSVC's environment with Git's bash and POSIX tools (the
   release proof, tools/proof/proof.py, says how): the Storybook drawn by
-  each platform's renderer (the Playground's, AttilaTheFun/playground's
+  each platform's renderer (the Playground's, AttilaTheFun/shaker's
   since 0.47, compiling projects there too). Visual Studio and an
   installed Swift are a stopgap until the hermetic toolchains replace them.
 - **An inline picker is drawn as a menu** by the GPU renderer (Linux,
