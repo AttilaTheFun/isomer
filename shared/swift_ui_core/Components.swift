@@ -98,11 +98,19 @@ extension ProgressView: _PrimitiveView {
         let stack = RenderNode(kind: .stack(.vertical))
         stack.stackSpacing = 6
         var sub = ctx.descend("label")
+        // A spinner above its label, centred, the label secondary; a bar
+        // below its label, which starts where the bar does and is the text's
+        // own colour. The label's own font and colour come before these.
+        if value == nil {
+            if !sub.env.foregroundColorSet {
+                sub.env.foregroundColor = .secondary
+                sub.env.foregroundColorSet = true
+            }
+        } else {
+            stack.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
+        }
         let labelNode = buildNode(view: label, ctx: &sub)
         labelNode.pinRebuildSite()
-        labelNode.font = .caption
-        labelNode.color = Color(white: 0, opacity: 0.5)
-        // Spinner above its label; bar below its label (matches SwiftUI).
         stack.children = value == nil ? [bar, labelNode] : [labelNode, bar]
         // Hosts with the system's ProgressView draw it with the label
         // (host hint "native"): its font and colour, not these.

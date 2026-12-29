@@ -13,6 +13,10 @@ struct TextRun: Equatable {
     /// Its weight when it set one (`.fontWeight(.semibold)`), which hosts
     /// with fonts of every weight use; `bold` stands for it elsewhere.
     var weight: Int?
+    /// The font set on this part (`Text("6").font(.largeTitle) + Text("pm")`).
+    var font: Font?
+    /// Its size where that is not the text's own, set as the text is built.
+    var size: Double?
     /// A markdown link's URL (`[title](url)`, a bare URL in a literal).
     var link: String?
     /// Markdown's strong emphasis / emphasis (`**`, `*`), which a host with
@@ -52,6 +56,8 @@ public struct Text {
     var monospacedDigits = false
     /// Set once two differently styled Texts are joined; empty otherwise.
     var runs: [TextRun] = []
+    /// `explicitFont` is one side's of a joined text: not the other's.
+    var fontOfOneSide = false
 
     /// A string, as it is (a literal is a `LocalizedStringKey`, whose
     /// markdown is styling, as in SwiftUI).
@@ -153,9 +159,29 @@ public struct Text {
     var ownRun: TextRun {
         TextRun(length: content.count, bold: boldTrait || explicitWeight == .bold || explicitWeight == .semibold || explicitWeight == .heavy,
                 italic: isItalic, monospaced: isMonospaced, underline: isUnderlined, strikethrough: isStruck, color: explicitColor,
-                weight: explicitWeight?.value, tabular: monospacedDigits,
+                weight: explicitWeight?.value, font: explicitFont, tabular: monospacedDigits,
                 underlineColor: isUnderlined ? underlineColor : nil, strikethroughColor: isStruck ? strikethroughColor : nil,
                 symbol: symbolName)
+    }
+
+    /// The runs of a joined text, each saying its size and weight where its
+    /// own font (or, with none, its surroundings') is not the text's: `base`
+    /// is the text's, `surrounding` what is set around it.
+    private func resolvedRuns(base: Font, surrounding: Font) -> [TextRun] {
+        runs.map { run in
+            var run = run
+            var own = run.font ?? (fontOfOneSide ? surrounding : explicitFont ?? surrounding)
+            if let weight = explicitWeight { own = own.weight(weight) } else if boldTrait { own = own.weight(.bold) }
+            let setsWeight = run.weight != nil || run.bold
+            if own.size != base.size { run.size = Double(own.size) }
+            if !setsWeight, own.weight != base.weight || run.size != nil {
+                run.weight = own.weight.value
+                run.bold = own.weight.value >= Font.Weight.semibold.value
+            }
+            if own.isItalic { run.italic = true }
+            if own.design == .monospaced, base.design != .monospaced { run.monospaced = true }
+            return run
+        }
     }
 
     public func fontWeight(_ weight: Font.Weight?) -> Text {
@@ -167,6 +193,7 @@ public struct Text {
     public func font(_ font: Font?) -> Text {
         var copy = self
         copy.explicitFont = font
+        copy.fontOfOneSide = false
         return copy
     }
 
@@ -216,7 +243,7 @@ extension Text: _PrimitiveView {
         node.fontAuto = ((explicitFont == nil && explicitWeight == nil && !boldTrait) || containerStyled) && !ctx.env.fontSet
         node.lineLimit = ctx.env.lineLimit
         if !runs.isEmpty {
-            node.textRuns = runs
+            node.textRuns = resolvedRuns(base: font, surrounding: ctx.env.font)
         } else if isItalic || font.isItalic || isUnderlined || isStruck || isMonospaced {
             var styled = self
             styled.isItalic = isItalic || font.isItalic
@@ -232,6 +259,7 @@ extension Text {
     public static func + (lhs: Text, rhs: Text) -> Text {
         var joined = Text(lhs.content + rhs.content)
         joined.explicitFont = lhs.explicitFont ?? rhs.explicitFont
+        joined.fontOfOneSide = lhs.fontOfOneSide || rhs.fontOfOneSide || lhs.explicitFont != rhs.explicitFont
         // A side's colour is its own: words with none beside it take what
         // the joined text is given, as SwiftUI's do.
         joined.explicitColor = lhs.explicitColor == rhs.explicitColor ? lhs.explicitColor : nil
@@ -243,6 +271,7 @@ extension Text {
             return text.runs.map { run in
                 var run = run
                 run.color = run.color ?? whole.color
+                if run.font == nil, !text.fontOfOneSide { run.font = whole.font }
                 if run.weight == nil, !run.bold {
                     run.weight = whole.weight
                     run.bold = whole.bold

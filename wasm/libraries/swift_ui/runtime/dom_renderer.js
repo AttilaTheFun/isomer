@@ -94,9 +94,14 @@ function svgPathData(text) {
   return out.join(" ");
 }
 
+// The symbol of that name; for a `.fill` the table lacks, its outline.
+function symbolEntry(name) {
+  return SYMBOLS[name] || SYMBOLS[String(name).replace(/\.fill$/, "")];
+}
+
 let symbolMasks = 0;
 function symbolSVG(h, name, size, color, weight, extraStyle, secondary) {
-  const entry = SYMBOLS[name];
+  const entry = symbolEntry(name);
   if (!entry) return null;
   const px = Math.round((Number(size) || 17) * 1.15);
   const bold = Number(weight) >= 600;
@@ -1602,8 +1607,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const circle = desktop
       ? { ...button, width: 30, height: 28, minWidth: 30, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }
       : { ...button, width: 44, height: 44, minWidth: 44, padding: 0, borderRadius: 22, display: "inline-flex", alignItems: "center", justifyContent: "center" };
-    const itemContent = (title, symbol) => (symbol && SYMBOLS[symbol]) ? symbolSVG(h, symbol, desktop ? 17 : 21, "currentColor", 600, { verticalAlign: "0" }) : title;
-    const itemStyle = (symbol) => (symbol && SYMBOLS[symbol]) ? circle : button;
+    const itemContent = (title, symbol) => (symbol && symbolEntry(symbol)) ? symbolSVG(h, symbol, desktop ? 17 : 21, "currentColor", 600, { verticalAlign: "0" }) : title;
+    const itemStyle = (symbol) => (symbol && symbolEntry(symbol)) ? circle : button;
     // Each item's place and colour (the stack's "leadingOffsets" "x,y",
     // "leadingPaddings" "top,leading,bottom,trailing", "leadingColors"
     // "r,g,b,a", and the trailing ones): its content's `.offset` moves it
@@ -3268,7 +3273,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           checked: n.v === "1",
           // Disabled, as Apple's: the switch faded and inert, its label not dimmed.
           disabled: p.disabled === "1",
-          style: p.disabled === "1" ? { opacity: 0.5 } : undefined,
+          style: { opacity: p.disabled === "1" ? 0.5 : undefined,
+                   backgroundColor: p.tint && n.v === "1" ? p.tint : undefined },
           onChange: (e) => sendEvent(n.edit, e.target.checked ? "1" : "0"),
         });
       case "picker":
@@ -3576,7 +3582,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   /// A symbol as a detached SVG element (for the imperative pop-up panel).
   function symbolElement(name, size, color) {
-    const entry = SYMBOLS[name];
+    const entry = symbolEntry(name);
     if (!entry) return null;
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
@@ -3673,8 +3679,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   /// A concatenated Text's spans: `length:flags[:r,g,b,a]` per run, ";"
-  /// between (flags ⊂ b i m u s), applied over the text's own style.
-  function styledRuns(h, text, encoded) {
+  /// between (flags ⊂ b i m u s t, `w600` its weight, `z34` its size), applied
+  /// over the text's own style, `size` being the text's size.
+  function styledRuns(h, text, encoded, size) {
     const chars = Array.from(text);
     let at = 0;
     return String(encoded).split(";").map((part, i) => {
@@ -3682,9 +3689,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const slice = chars.slice(at, at + Number(len)).join("");
       at += Number(len);
       const style = {};
-      if (flags.includes("b")) style.fontWeight = 600;
+      const weight = /w(\d+)/.exec(flags), own = /z([\d.]+)/.exec(flags);
+      if (weight) style.fontWeight = Number(weight[1]);
+      else if (flags.includes("b")) style.fontWeight = 600;
       if (flags.includes("i")) style.fontStyle = "italic";
       if (flags.includes("m")) { style.fontFamily = MONO_FONT; style.fontSize = "0.92em"; }
+      if (own && size > 0) style.fontSize = `${Number(own[1]) / size}em`;
       if (flags.includes("t")) style.fontVariantNumeric = "tabular-nums";
       const decorations = [flags.includes("u") ? "underline" : "", flags.includes("s") ? "line-through" : ""].filter(Boolean);
       if (decorations.length) style.textDecoration = decorations.join(" ");
@@ -4116,6 +4126,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // Inside a List or Form row (not the sidebar's): at regular width a
   // button of the automatic style there is the Mac's push button.
   let inListCell = false;
+  // Inside an inset-grouped list's section header, where a text whose font is
+  // left to its container is the header's: iOS 26's 17pt semibold, whether the
+  // section was given a title or a view.
+  let inListHeader = false;
 
   // What the render walk carries down besides the node (the module
   // variables above and below), as a child saw it when its parent rendered:
@@ -4124,14 +4138,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return {
       listStyle: currentListStyle, separators: currentListSeparators, minRow: currentListMinRowHeight,
       sidebar: inSidebar, splitBack: currentSplitBack, column: currentDesktopColumn, depth: renderDepth,
-      cell: inListCell, sized: sizedByFrame, capped: widthCappedByParent, free: heightIsFree, freeWidth: widthIsFree, presented: presentationDepth, sheet: inSheet,
+      cell: inListCell, header: inListHeader, sized: sizedByFrame, capped: widthCappedByParent, free: heightIsFree, freeWidth: widthIsFree, presented: presentationDepth, sheet: inSheet,
       pill: pendingTabPill, page: pageKey,
     };
   }
   function restoreContext(c) {
     currentListStyle = c.listStyle; currentListSeparators = c.separators; currentListMinRowHeight = c.minRow;
     inSidebar = c.sidebar; currentSplitBack = c.splitBack; currentDesktopColumn = c.column; renderDepth = c.depth;
-    inListCell = c.cell; sizedByFrame = c.sized; widthCappedByParent = c.capped; heightIsFree = c.free; widthIsFree = c.freeWidth; presentationDepth = c.presented; inSheet = c.sheet;
+    inListCell = c.cell; inListHeader = c.header; sizedByFrame = c.sized; widthCappedByParent = c.capped; heightIsFree = c.free; widthIsFree = c.freeWidth; presentationDepth = c.presented; inSheet = c.sheet;
     pendingTabPill = c.pill;
   }
   // Whether a child would render the same under either context. A split
@@ -4140,7 +4154,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // child rendered under one is drawn the same under the next.
   function sameContext(a, b) {
     return a.listStyle === b.listStyle && a.separators === b.separators && a.minRow === b.minRow
-      && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell
+      && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell && a.header === b.header
       && a.capped === b.capped && a.free === b.free && a.freeWidth === b.freeWidth && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
       && (a.sized === b.sized || (!!a.sized && !!b.sized && a.sized.w === b.sized.w && a.sized.h === b.sized.h))
       && (a.column ? a.column.column : null) === (b.column ? b.column.column : null);
@@ -4306,6 +4320,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const formRow = !!(n.params && n.params.form === "row");
     const cellBefore = inListCell;
     if (formRow) inListCell = true;
+    const headerBefore = inListHeader;
+    const cell = (n.params || {}).cell;
+    if (cell) inListHeader = cell === "header" && currentListStyle === "insetGrouped" && !isDesktop();
     try {
       const element = renderNode(n, key, parentAxis);
       // A box or a stack drawn as an element of its own, its transform and
@@ -4326,6 +4343,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (presented) presentationDepth -= 1;
       inSheet = sheetBefore;
       if (formRow) inListCell = cellBefore;
+      inListHeader = headerBefore;
     }
   }
 
@@ -4707,6 +4725,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         s.fontWeight = textWeight(n);
         s.color = rgba(n.color);
         s.whiteSpace = "pre-wrap";
+        if (inListHeader && (n.params || {}).autoFont === "1") {
+          Object.assign(s, { fontSize: 17, lineHeight: "22px", fontWeight: 600 });
+          if (n.params.autoColor === "1") s.color = "rgba(120,120,128,0.95)";
+        }
         // Text with nowhere to break (a URL, a path) breaks where the line
         // ends, as SwiftUI's does, rather than running past its container
         // (and widening the page). Text that has such a run may also be
@@ -4745,7 +4767,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             s.direction = "rtl";
             s.textAlign = n.alignH === "center" ? "center" : n.alignH === "trailing" ? "right" : "left";
             const head = (content) => h(tag, props, h("span", { dir: "ltr", style: { unicodeBidi: "isolate" } }, content));
-            if ((n.params || {}).runs) return head(styledRuns(h, n.v, n.params.runs));
+            if ((n.params || {}).runs) return head(styledRuns(h, n.v, n.params.runs, n.size));
             return head(n.v);
           }
         } else if (n.lines) {
@@ -4771,7 +4793,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             return h(tag, props, svg);
           }
         }
-        if ((n.params || {}).runs) return h(tag, props, styledRuns(h, n.v, n.params.runs));
+        if ((n.params || {}).runs) return h(tag, props, styledRuns(h, n.v, n.params.runs, n.size));
         return h(tag, props, n.v);
       }
       case "spacer":

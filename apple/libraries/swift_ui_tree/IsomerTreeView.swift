@@ -456,7 +456,8 @@ struct NodeView: View, Equatable {
     }
 
     /// A concatenated or markdown Text's styled runs ("length:flags[:r,g,b,a]"
-    /// joined by ";", lengths in characters; flags b/i/m/u/s and "w<weight>")
+    /// joined by ";", lengths in characters; flags b/i/m/u/s, "w<weight>"
+    /// and "z<size>")
     /// as SwiftUI's Text concatenation.
     static func styledText(_ string: String, runs: String?, links: String? = nil, lines: String? = nil, symbols: String? = nil) -> Text {
         guard let runs, !runs.isEmpty else { return Text(verbatim: string) }
@@ -512,6 +513,9 @@ struct NodeView: View, Equatable {
                 piece = Text(Image(systemName: symbolNames[runIndex]))
             } else {
                 piece = Text(verbatim: String(string[index..<end]))
+            }
+            if let range = flags.range(of: "z"), let size = Double(flags[range.upperBound...].prefix { $0.isNumber || $0 == "." }) {
+                piece = piece.font(.system(size: size))
             }
             if let range = flags.range(of: "w"), let weight = Int32(flags[range.upperBound...].prefix { $0.isNumber }) {
                 piece = piece.fontWeight(flatFontWeight(weight))
