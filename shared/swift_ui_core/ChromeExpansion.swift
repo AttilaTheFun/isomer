@@ -228,7 +228,7 @@ enum MaterialPalette {
     static func ground(_ name: String) -> Color? {
         switch name {
         case "windowBackground": surface
-        case "groupedBackground", "barBackground": role(0xECEEF4, 0x1D2024)
+        case "groupedBackground", "barBackground", "groupBoxBackground": role(0xECEEF4, 0x1D2024)
         case "secondaryBackground": role(0xFFFFFF, 0x282A2F)
         case "elevatedGroupedBackground": role(0xF2F3FA, 0x191C20)
         case "elevatedSecondaryBackground": role(0xFFFFFF, 0x33353A)

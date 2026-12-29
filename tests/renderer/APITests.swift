@@ -2535,6 +2535,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDrawnSelection(mock)
     checkComponentStyleBinding()
     checkToggleStyles(mock)
+    checkGroupBoxes(mock)
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()
@@ -2566,6 +2567,69 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkNavigationLevelKeys(mock)
     checkPathInFrame(mock)
     checkGesturePriorities(mock)
+}
+
+// MARK: GroupBox
+
+@MainActor
+func checkGroupBoxes(_ mock: MockRenderer) {
+    struct Ruled: GroupBoxStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            VStack { configuration.label; Text("ruled"); configuration.content }
+        }
+    }
+    struct Captioned: GroupBoxStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            VStack { Text("caption"); GroupBox(configuration) }
+        }
+    }
+    struct Screen: View {
+        @State private var agreed = false
+        var body: some View {
+            VStack {
+                GroupBox("Terms") {
+                    Toggle("Agree", isOn: $agreed)
+                    Text(agreed ? "agreed" : "not yet")
+                }
+                GroupBox { Text("no title") }
+                GroupBox { GroupBox("Inner") { Text("deep") } } label: { Label("Outer", systemImage: "star") }
+            }
+        }
+    }
+    func show(_ view: some View) -> HostFrame {
+        Runtime.shared.installRootView { view }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return HostFrame(mock.lastTree!)
+    }
+    func boxes(_ frame: HostFrame) -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "native") == "groupbox" } }
+    func part(_ name: String, _ box: IsoFlat_Node) -> [IsoFlat_Node] { flatNodes(box) { param($0, "part") == name } }
+
+    var frame = show(Screen())
+    let all = boxes(frame)
+    expect(all.count == 4, "four boxes, one inside another: \(all.count)")
+    if all.count == 4 {
+        expect(part("label", all[0]).count == 1 && findText(part("label", all[0])[0], "Terms")
+                   && findText(part("content", all[0])[0], "not yet"), "a box has its label and its content")
+        expect(part("label", all[1]).isEmpty && findText(part("content", all[1])[0], "no title"), "a box without a label has none")
+        expect(findText(part("label", all[2])[0], "Outer") && findText(part("label", all[3])[0], "Inner")
+                   && findText(all[3], "deep"), "a box inside a box keeps its own label")
+    }
+    frame.send(frame.hostViews("toggle").first?.edit, "1")
+    frame = HostFrame(mock.lastTree!)
+    expect(frame.shows("agreed"), "a control in a box works")
+
+    // An app's style makes the box; the style around draws one inside it.
+    frame = show(VStack {
+        GroupBox("One") { Text("first") }.groupBoxStyle(Ruled())
+        GroupBox("Two") { Text("second") }.groupBoxStyle(Captioned())
+        VStack { GroupBox("Three") { Text("third") }.groupBoxStyle(Captioned()) }.groupBoxStyle(Ruled())
+        GroupBox("Four") { Text("fourth") }.groupBoxStyle(.automatic).groupBoxStyle(Ruled())
+    })
+    expect(boxes(frame).count == 2 && countFlatTexts(frame.root, "ruled") == 2 && countFlatTexts(frame.root, "caption") == 2,
+           "styles draw boxes and nest: \(boxes(frame).count)")
+    for text in ["One", "first", "Two", "second", "Three", "third", "Four", "fourth"] {
+        expect(countFlatTexts(frame.root, text) == 1, "\(text) is shown once")
+    }
 }
 
 // MARK: ToggleStyle

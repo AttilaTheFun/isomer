@@ -145,6 +145,9 @@ public struct Color: Hashable, Sendable {
         light: (0.95, 0.95, 0.96, 1), dark: (0.11, 0.11, 0.12, 1)).named("elevatedGroupedBackground")
     static let elevatedSecondaryBackground = Color.dynamic(
         light: (1, 1, 1, 1), dark: (0.17, 0.17, 0.18, 1)).named("elevatedSecondaryBackground")
+    /// A GroupBox's ground.
+    static let groupBoxBackground = Color.dynamic(
+        light: (0.95, 0.95, 0.97, 1), dark: (0.11, 0.11, 0.12, 1)).named("groupBoxBackground")
     /// Navigation / tab bar.
     static let barBackground = Color.dynamic(
         light: (0.97, 0.97, 0.97, 1), dark: (0.12, 0.12, 0.13, 1)).named("barBackground")

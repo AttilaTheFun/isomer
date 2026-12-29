@@ -781,6 +781,8 @@ package final class Runtime {
     var labelStyleStack: [LabelStyleOption] = [] { didSet { reuseContextCache = nil } }
     /// `.toggleStyle` scopes (ToggleStyle.swift).
     var toggleStyleStack: [ToggleStyleOption] = [] { didSet { reuseContextCache = nil } }
+    /// `.groupBoxStyle` scopes (GroupBox.swift).
+    var groupBoxStyleStack: [GroupBoxStyleOption] = [] { didSet { reuseContextCache = nil } }
     /// `.tabViewCustomization` bindings in effect during the build.
     var tabCustomizationStack: [Binding<TabViewCustomization>?] = [] { didSet { reuseContextCache = nil } }
     /// Where `@AppStorage` keeps what names no store of its own: the

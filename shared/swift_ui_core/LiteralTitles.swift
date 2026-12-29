@@ -76,6 +76,12 @@ extension DisclosureGroup where Label == Text {
     }
 }
 
+extension GroupBox where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { Text(titleKey) }
+    }
+}
+
 extension NavigationLink where Label == Text {
     public init<Destination: View>(_ titleKey: LocalizedStringKey, @ViewBuilder destination: @escaping () -> Destination) {
         label = Text(titleKey)
