@@ -246,8 +246,8 @@ struct StorybookHeadlessTests {
         try app.wait(for: "Chose: Pin")
         // A menu whose items are a view of the app's own.
         try app.tap("Sort")
-        let screen = try app.tap("By date")
-        #expect(screen.shows("Chose: By date"))
+        try app.tap("By date")
+        try app.wait(for: "Chose: By date")
     }
 
     /// `.searchable`'s field, by its prompt.
