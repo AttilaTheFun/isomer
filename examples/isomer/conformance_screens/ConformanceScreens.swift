@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The SwiftUI screens of OpenPeach's conformance suite, one at a time, as
-/// their Swift files are (BUILD.bazel). The page's address names the screen,
+/// their Swift files are (openpeach/). The page's address names the screen,
 /// `?screen=05-toggle-stepper`; without a name it is a list of them.
 @main
 struct ConformanceScreensApp: App {

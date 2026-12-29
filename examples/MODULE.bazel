@@ -586,19 +586,3 @@ signing_tool_archive(
     sha256 = "672e682ef356bcd4ba2458f2b1feebda463cef57229110001c64dd58e4ce2997",
     url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/actool-linux-x86_64.tar.zst",
 )
-
-# Other people's SwiftUI screens (//isomer/conformance_screens): their Swift
-# files downloaded one by one at a commit, none of them kept here.
-swift_sources = use_repo_rule("//isomer/conformance_screens:sources.bzl", "swift_sources")
-
-swift_sources(
-    name = "openpeach_conformance",
-    commit = "9f492565fc474778099e7eaa1ef7c1b57982b81e",
-    files = {
-        "LICENSE": "366c74d5eae97e3fe6d1e02f793c46e88eb88a6fc92b2c09de30aeae6f99b8ca",
-        "benchmarks/conformance/swiftui/SwiftUIConformanceApp/Sources/Screens/ControlsScreens.swift": "743f2c57f431b1283035df9fa28d4bc5c154ac4abfd1df7e69920575b75ff02c",
-        "benchmarks/conformance/swiftui/SwiftUIConformanceApp/Sources/Screens/LayoutAndVisualScreens.swift": "17053e02b103135d5ef459a6f161c41da8b305f86b9f07404d084af277c6d724",
-    },
-    repository = "Indosaram/openpeach",
-    strip_prefix = "benchmarks/conformance/swiftui/SwiftUIConformanceApp/Sources/Screens/",
-)
