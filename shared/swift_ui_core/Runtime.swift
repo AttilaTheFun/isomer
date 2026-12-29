@@ -3462,18 +3462,20 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         let multiline = !node.secureEntry && (node.textEditor || node.textAxis == .vertical)
         let focused = Runtime.shared.focusedFieldPath == node.identityPath
         if let container = node.document, node.textEditor, !node.secureEntry,
-           let path = node.identityPath, let get = node.textGet, let set = node.textSet {
+           let path = node.identityPath, let get = node.textGet {
             let editor = Runtime.shared.documents[path] ?? DocumentEditor()
             Runtime.shared.documents[path] = editor
             editor.apply(container.pageControl)
             editor.draw(node: node, text: get(), container: container, host: host, focused: focused)
             if let report = editor.pageReport(container.pageControl) { pass.pageReports.append(report) }
-            pass.textFieldRegions.append(TextFieldRegion(
-                rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
-                secure: false, multiline: true, textEditor: true, document: editor,
-                selectionGet: node.selectionGet, selectionSet: node.selectionSet,
-                monospaced: node.font.design == .monospaced, submit: node.textSubmit
-            ))
+            if let set = node.textSet {
+                pass.textFieldRegions.append(TextFieldRegion(
+                    rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
+                    secure: false, multiline: true, textEditor: true, document: editor,
+                    selectionGet: node.selectionGet, selectionSet: node.selectionSet,
+                    monospaced: node.font.design == .monospaced, submit: node.textSubmit
+                ))
+            }
             return
         }
         host.fillRect(node.frame, cornerRadius: 6, color: Color.secondaryBackground.opacity(node.opacity))

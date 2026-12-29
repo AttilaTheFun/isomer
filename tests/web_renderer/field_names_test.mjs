@@ -1,6 +1,7 @@
 // A `Toggle`'s switch is named by its label. A text field is named by its `.accessibilityLabel`, not by its placeholder,
 // and shows its focus when the keyboard brought it there: a pressed field, or
-// one the app focuses, has its caret alone.
+// one the app focuses, has its caret alone. A disabled one shows its text and
+// can't be typed into.
 
 import { FakeNode, committed, openPage } from "./fake_page.mjs";
 
@@ -30,6 +31,9 @@ for (const [kind, params] of [["TextField", {}], ["SecureField", { secure: "1" }
   check(`${kind}'s name, hint and identifier`,
         [read(field, "aria-label"), read(field, "aria-description"), read(field, "data-testid"), read(field, "placeholder")],
         ["Search symbols", "Finds a type", "search", "Type name"]);
+  check(`${kind} takes typing`, !!read(field, "disabled"), false);
+  const off = await draw({ k: "textField", v: "Its text", placeholder: "Type name", params: { ...params, disabled: "1" } });
+  check(`a disabled ${kind.replace(/^a /, "")} shows its text and takes no typing`, [off.value, read(off, "disabled") !== null && read(off, "disabled") !== false], ["Its text", true]);
   check(`${kind} leaves its focus to the page's style`, [read(field, "className") ?? read(field, "class"), field.style.outline ?? null], ["iso-field", null]);
 }
 {

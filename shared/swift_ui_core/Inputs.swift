@@ -51,7 +51,7 @@ extension TextField: _PrimitiveView {
         node.identityPath = ctx.path
         node.font = ctx.env.font
         node.fontAuto = !ctx.env.fontSet
-        node.opacity = ctx.env.opacity
+        node.opacity = fieldOpacity(ctx.env)
         // SwiftUI text fields expand to the width their container offers
         // (the classic composer `HStack { TextField; Button }` gives the
         // field all remaining space).
@@ -65,9 +65,11 @@ extension TextField: _PrimitiveView {
             node.lineRange = ctx.env.lineRange
                 ?? ctx.env.lineLimit.map { 1 ... max(1, $0) }
         }
+        // Its text shows disabled too (`.disabled(true)`): it can't be edited.
+        let binding = text
+        node.textGet = { binding.wrappedValue }
+        node.buttonDisabled = !ctx.env.isEnabled
         if ctx.env.isEnabled {
-            let binding = text
-            node.textGet = { binding.wrappedValue }
             node.textSet = { binding.wrappedValue = $0 }
             node.textSubmit = ctx.env.onSubmit
             node.keyPress = ctx.env.keyPressHandlers.reversed()
@@ -77,6 +79,15 @@ extension TextField: _PrimitiveView {
         }
         return node
     }
+}
+
+/// A field's opacity: the app's own. A disabled one looks as its platform
+/// draws it (an iPhone's isn't dimmed at all, a Mac's and Material's grey
+/// their text), which the host does; one drawn in Material's style is dimmed
+/// here.
+private func fieldOpacity(_ env: EnvironmentValues) -> Double {
+    if Renderer.current.componentStyle == .jetpackCompose || env.disabledDimming <= 0 { return env.opacity }
+    return env.opacity / env.disabledDimming
 }
 
 /// `SecureField`: a one-line field whose text is masked (a password): the
@@ -152,7 +163,7 @@ extension TextEditor: _PrimitiveView {
         node.identityPath = ctx.path
         node.font = ctx.env.font
         node.fontAuto = !ctx.env.fontSet
-        node.opacity = ctx.env.opacity
+        node.opacity = fieldOpacity(ctx.env)
         node.expandsWidth = true
         node.expandsHeight = true
         node.textFieldStyle = "plain"
@@ -162,10 +173,11 @@ extension TextEditor: _PrimitiveView {
         node.textAxis = .vertical
         node.textEditor = true
         node.document = container
-        node.color = ctx.env.foregroundColor.opacity(ctx.env.opacity)
+        node.color = ctx.env.foregroundColor.opacity(node.opacity)
+        let binding = text
+        node.textGet = { binding.wrappedValue }
+        node.buttonDisabled = !ctx.env.isEnabled
         if ctx.env.isEnabled {
-            let binding = text
-            node.textGet = { binding.wrappedValue }
             node.textSet = { binding.wrappedValue = $0 }
             selection?.connect(text: text, to: node, at: ctx.path)
             node.keyPress = ctx.env.keyPressHandlers.reversed()

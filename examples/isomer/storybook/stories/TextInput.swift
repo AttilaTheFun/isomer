@@ -22,6 +22,10 @@ extension StoryCatalog {
             summary: "Which field has the keyboard, as state: read it, and move it from code."
         ) { FocusStory() },
         Story(
+            "input.disabled", "Disabled fields",
+            summary: "A disabled field shows its text and can't be edited."
+        ) { DisabledFieldsStory() },
+        Story(
             "input.flow", "Text around a shape", resultFirst: true,
             summary: "Edit the letter. In drawn editors, drag the sun to reflow the text and swipe to turn a page. Native editors scroll."
         ) { TextFlowStory() },
@@ -111,6 +115,32 @@ struct FocusStory: View {
             Text("Focused: \(focus.map { "\($0)" } ?? "none")")
                 .font(.footnote)
                 .foregroundColor(.secondary)
+        }
+    }
+}
+// end story
+
+// story: input.disabled
+struct DisabledFieldsStory: View {
+    @State private var editing = false
+    @State private var name = "Ada Lovelace"
+    @State private var password = "secret"
+    @State private var notes = "Notes for the engine."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("Allow editing", isOn: $editing)
+            Group {
+                TextField("Name", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                TextField("Plain style", text: $name)
+                    .textFieldStyle(.plain)
+                SecureField("Password", text: $password)
+                    .textFieldStyle(.roundedBorder)
+                TextEditor(text: $notes)
+                    .frame(height: 64)
+            }
+            .disabled(!editing)
         }
     }
 }

@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# A drag lasts until its finger lifts, whatever the app moves under it
+# (ApksimGestures.swift). container_build.sh runs it on a pull request.
+swift_binary(
+    name = "apksim_gestures",
+    srcs = ["ApksimGestures.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "ApksimGestures",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/android/apksim"],
+)

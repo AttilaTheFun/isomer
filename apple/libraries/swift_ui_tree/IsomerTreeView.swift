@@ -667,7 +667,13 @@ struct NodeView: View, Equatable {
         }
     }
 
+    /// The field, disabled where the guest's is: its text shows, and it
+    /// takes no focus or typing.
     private var textFieldBody: some View {
+        editableFieldBody.disabled(nodeParam("disabled") == "1")
+    }
+
+    private var editableFieldBody: some View {
         let size = node.size.map { CGFloat($0) } ?? 15
         let design: Font.Design = nodeParam("mono") == "1" ? .monospaced : .default
         // The field's text style where it has one (the platform's metrics,
@@ -703,7 +709,9 @@ struct NodeView: View, Equatable {
         // `TextField(_:text:selection:)` in the guest: the selection goes back
         // and forth too (SelectionTextField), where SwiftUI has it.
         let field = EchoedText(value: guestText, send: sendEdit) { text in
-            if #available(iOS 18.0, macOS 15.0, *), let selectionID {
+            if nodeParam("secure") == "1" {
+                SecureField(placeholder, text: text)
+            } else if #available(iOS 18.0, macOS 15.0, *), let selectionID {
                 SelectionTextField(
                     placeholder: placeholder, text: text, vertical: vertical, minLines: minLines, maxLines: maxLines,
                     request: selectionRequest, guestText: guestText, report: { send(selectionID, $0) })
