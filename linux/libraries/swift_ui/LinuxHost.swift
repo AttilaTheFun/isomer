@@ -108,10 +108,12 @@ struct LinuxHostBridge: HostBridge {
 
     func endHostViewSync() { iso_host_sync_end() }
 
+    /// The window has no text field to lay over the drawn one: the runtime
+    /// draws the text being edited, and takes what is typed (below).
+    var showsTextInput: Bool { false }
+
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
-        withUTF8Pointer(text) { ptr, length in
-            iso_begin_text_input(ptr, length)
-        }
+        iso_begin_text_input()
     }
 
     func endTextInput() {
@@ -195,20 +197,14 @@ func linuxFetchComplete(_ id: Int32, _ ok: Int32, _ body: UnsafePointer<CChar>?,
 
 // MARK: - Text input callbacks
 
-func linuxTextChanged(_ utf8: UnsafePointer<CChar>?, _ len: Int32) {
-    let text: String
-    if let utf8, len > 0 {
-        text = utf8.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { p in
-            String(decoding: UnsafeBufferPointer(start: p, count: Int(len)), as: UTF8.self)
-        }
-    } else {
-        text = ""
-    }
-    Runtime.shared.textChanged(text)
+func linuxTextInput(_ utf8: UnsafePointer<CChar>?) {
+    guard let utf8 else { return }
+    Runtime.shared.insertText(String(cString: utf8))
 }
 
-func linuxTextSubmit() {
-    Runtime.shared.textSubmitted(endEditing: true)
+func linuxTextKey(_ name: UnsafePointer<CChar>?, _ shift: Int32, _ control: Int32) {
+    guard let name else { return }
+    Runtime.shared.fieldKey(String(cString: name), shift: shift != 0, control: control != 0)
 }
 
 // MARK: - Native control change callback
@@ -263,8 +259,8 @@ enum LinuxApp {
             MainActor.assumeIsolated { Runtime.shared.resize(width: width, height: height) }
         }
         iso_set_fetch_callback(linuxFetchComplete)
-        iso_set_text_changed_callback(linuxTextChanged)
-        iso_set_text_submit_callback(linuxTextSubmit)
+        iso_set_text_input_callback(linuxTextInput)
+        iso_set_text_key_callback(linuxTextKey)
         iso_set_control_changed_callback(linuxControlChanged)
 
         // The app's `WindowGroup` title (installed before run()), else Isomer.
