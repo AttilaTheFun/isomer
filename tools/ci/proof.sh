@@ -49,8 +49,6 @@
 #   PROOF_ANDROID_ABI   the ABI the build stage builds Android's Storybook for:
 #                       the shooting runner's (default x86_64, GitHub's Ubuntu;
 #                       arm64-v8a for Nimbus' Android runner)
-#   PROOF_IOS_PHONES    how many simulators picture the iPhone's stories at once
-#                       (default 1)
 #   PROOF_PYTHON        the python3 that runs proof.py, with Pillow, which crops
 #                       the desktops' pictures (default: the PATH's python3)
 #   PROOF_VERSION       the version the proof is of (default: the Storybook's

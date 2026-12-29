@@ -15,6 +15,17 @@
 #   hosted_sim_healthy                           the simulator answers
 #   hosted_sim_recover [<out>]                   back up (udid may change); the
 #                                                crash reports kept in <out>
+#   hosted_sim_end                               done with it: shut down and deleted
+#
+# HOSTED_SIM_KEPT=<file>: one simulator for all of a job's steps, its udid in
+# <file>. The first step that starts one makes it, and hosted_sim_end leaves it
+# booted for the next. Nothing of a step's reaches the next one: the apps come
+# off with their data, and the keychain, status bar and appearance go back
+# (hosted_sim_clean), both when a step ends and when the next takes over (a
+# step killed for its time never gets to its end). A simulator that can't be
+# cleaned isn't used again. Kept, because a new one's first minutes are its
+# slowest (iOS sets up its wallpapers, widgets and databases, and answers
+# launches late), and slow whatever runs beside it.
 #
 # <prepare function> is called with the simulator booted, its udid in $udid
 # (its appearance, status bar, apps installed); it returns non-zero if it
@@ -50,13 +61,58 @@ hosted_sim_boot() {
     xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 && hosted_sim_healthy
 }
 
+# The apps put on the simulator, by bundle id.
+hosted_sim_apps() {
+    xcrun simctl listapps "$udid" 2> /dev/null | awk '
+        /^ *ApplicationType = / { user = /User/ }
+        /^ *CFBundleIdentifier = / && user { gsub(/.*= "?|"?;.*/, ""); print; user = 0 }'
+}
+
+# As a new one: none of our apps or their data, nothing in the keychain, the
+# status bar and appearance its own. Non-zero if an app wouldn't come off.
+hosted_sim_clean() {
+    local app
+    for app in $(hosted_sim_apps); do
+        xcrun simctl terminate "$udid" "$app" > /dev/null 2>&1
+        xcrun simctl uninstall "$udid" "$app" > /dev/null 2>&1
+    done
+    xcrun simctl keychain "$udid" reset > /dev/null 2>&1
+    xcrun simctl status_bar "$udid" clear > /dev/null 2>&1
+    xcrun simctl ui "$udid" appearance light > /dev/null 2>&1
+    [ -z "$(hosted_sim_apps)" ]
+}
+
 hosted_sim_create() {
     local runtime
+    if [ -n "${HOSTED_SIM_KEPT:-}" ] && [ -s "$HOSTED_SIM_KEPT" ]; then
+        udid="$(cat "$HOSTED_SIM_KEPT")"
+        rm -f "$HOSTED_SIM_KEPT"   # not again, should it not do
+        if hosted_sim_healthy && hosted_sim_clean && "$hosted_sim_prepare"; then
+            echo "hosted_simulator: the job's simulator, $udid" >&2
+            printf '%s\n' "$udid" > "$HOSTED_SIM_KEPT"
+            return 0
+        fi
+        echo "hosted_simulator: the job's simulator, $udid, is down or can't be cleaned; a new one" >&2
+        xcrun simctl shutdown "$udid" > /dev/null 2>&1
+        xcrun simctl delete "$udid" > /dev/null 2>&1
+        udid=""
+    fi
     runtime="$(hosted_sim_runtime)"
     [ -n "$runtime" ] || { echo "hosted_simulator: no iOS runtime on this Mac" >&2; return 1; }
     udid="$(xcrun simctl create "$hosted_sim_name" "${HOSTED_IOS_DEVICE:-iPhone 17}" "$runtime")" || return 1
-    hosted_sim_boot || return 1
-    "$hosted_sim_prepare"
+    hosted_sim_boot && "$hosted_sim_prepare" || return 1
+    [ -z "${HOSTED_SIM_KEPT:-}" ] || printf '%s\n' "$udid" > "$HOSTED_SIM_KEPT"
+}
+
+# Kept for the job's next step if it is the job's, up and clean.
+hosted_sim_end() {
+    [ -n "$udid" ] || return 0
+    if ! { [ -n "${HOSTED_SIM_KEPT:-}" ] && [ "$(cat "$HOSTED_SIM_KEPT" 2> /dev/null)" = "$udid" ] &&
+           hosted_sim_healthy && hosted_sim_clean; }; then
+        xcrun simctl shutdown "$udid" > /dev/null 2>&1
+        xcrun simctl delete "$udid" > /dev/null 2>&1
+    fi
+    udid=""
 }
 
 hosted_sim_start() {

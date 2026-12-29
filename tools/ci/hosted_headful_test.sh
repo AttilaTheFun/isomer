@@ -32,10 +32,7 @@ shift
 work="$(mktemp -d)"
 udid=""
 cleanup() {
-    if [ -n "$udid" ]; then
-        xcrun simctl shutdown "$udid" > /dev/null 2>&1
-        xcrun simctl delete "$udid" > /dev/null 2>&1
-    fi
+    [ -z "$udid" ] || hosted_sim_end
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -261,11 +258,7 @@ apple)
                 --test_env=ISOMER_SIMULATOR="$udid"
         fi
     fi
-    if [ -n "$udid" ]; then
-        xcrun simctl shutdown "$udid" > /dev/null 2>&1
-        xcrun simctl delete "$udid" > /dev/null 2>&1
-        udid=""
-    fi
+    [ -z "$udid" ] || hosted_sim_end
     if [[ $parts == *" macos "* ]]; then
         # The Mac: this VM's own screen.
         ditto -x -k "$zip" "$work/mac" || exit 1
