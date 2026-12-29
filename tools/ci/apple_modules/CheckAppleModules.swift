@@ -58,7 +58,7 @@ package struct AppleModuleCheck {
         "QuickLook=IsomerQuickLook", "PhotosUI=IsomerPhotosUI",
     ]
     let sdk: Set<String> = [
-        "IsomerSwiftUICore", "IsomerFFI", "IsomerSwiftUI", "IsomerTreeMessages",
+        "IsomerSwiftUICore", "IsomerFFI", "IsomerSwiftUI",
         "IsomerNetworkHost", "IsomerFoundation", "SwiftProtobuf", "IsomerPortable", "IsomerPortableMapKit",
         "IsomerPhotosUI", "IsomerCoreTransferable", "IsomerQuickLook", "HotBridge",
     ]
@@ -140,8 +140,8 @@ package struct AppleModuleCheck {
         if requireDriver { required.insert("IsomerAppleDriver") }
         if let entry {
             required.formUnion(Self.imports.compactMap { $0.split(separator: "=").last.map(String.init) })
-            required.formUnion([entry, "IsomerSwiftUICore", "IsomerSwiftUI", "IsomerTreeMessages",
-                                "IsomerFFI", "SwiftProtobuf", "HotBridge"])
+            required.formUnion([entry, "IsomerSwiftUICore", "IsomerSwiftUI",
+                                "IsomerFFI", "HotBridge"])
             for source in witnesses {
                 guard sourceOwners[source] != nil else { throw CheckFailure("Missing source witness \(source)") }
             }

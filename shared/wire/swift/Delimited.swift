@@ -4,7 +4,7 @@
 
 import Foundation
 import SwiftProtobuf
-// The messages (session.proto, headless.proto): generated into this module
+// The messages (session.proto, headless.proto, layout.proto, tree.proto): generated into this module
 // by swift-protobuf's plugin in a SwiftPM build; a module of their own under
 // Bazel (//shared/wire:wire_messages), re-exported, so `import IsomerWire`
 // gives them either way.

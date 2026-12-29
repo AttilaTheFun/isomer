@@ -934,6 +934,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     // MARK: - Forwarded services
 
     public var caretPositions: HostCaretPositions? { services.caretPositions }
+    public var showsTextInput: Bool { services.showsTextInput }
     public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         services.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }

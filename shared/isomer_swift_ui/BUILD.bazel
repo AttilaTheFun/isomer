@@ -4,7 +4,7 @@ package(default_visibility = ["//visibility:public"])
 
 # IsomerSwiftUI, isomer's Swift package's (Package.swift): what a host reads
 # of the runtime, and the render tree's wire format (shared/wire/tree.proto),
-# generated as it builds (//shared/wire:tree_messages under Bazel).
+# read by hand: no SwiftProtobuf.
 one_configuration(
     name = "isomer_swift_ui",
     actual = "@swiftpkg_isomer//:IsomerSwiftUI",
