@@ -80,5 +80,27 @@ for (const [kind, params] of [["TextEditor", { editor: "1", axis: "v" }], ["a gr
   check("a TextField keeps a line break it can't show", [field.value, sent[0]], ["onetwox", ["edit", "one\ntwox"]]);
 }
 
+{
+  // The code editor, whose Tab key types four spaces.
+  const container = body.appendChild(new FakeNode("div"));
+  const sent = [];
+  const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => sent.push([id, value]) });
+  const draw = async (v) => {
+    renderer.render({ k: "stack", axis: "v", ch: [{ k: "hostView", view: "codeeditor", v, edit: "edit", params: { lang: "swift" } }] });
+    await committed();
+  };
+  await draw("one\r\ntwo\r\n");
+  const field = container.all().find((element) => element instanceof FakeControl);
+  field.setSelectionRange(4, 4);
+  let stays = false;
+  field.dispatchEvent({ type: "keydown", key: "Tab", target: field, currentTarget: field, preventDefault() { stays = true; }, stopPropagation() {} });
+  await committed();
+  check("Tab in the code editor", [stays, sent], [true, [["edit", "one\r\n    two\r\n"]]]);
+  await draw("one\r\n    two\r\n");
+  check("its caret is after the spaces", [field.value, field.selectionStart, field.selectionEnd], ["one\n    two\n", 8, 8]);
+  field.type("x");
+  check("and a key there", sent[1], ["edit", "one\r\n    xtwo\r\n"]);
+}
+
 if (failures) process.exit(1);
 process.exit(0);
