@@ -1,4 +1,7 @@
-# Isomer's Build workflow. Nothing runs on a push to main.
+# Isomer's Build workflow: two jobs, each in one Nimbus container that has
+# all it needs (juicebox for macOS and the iPhone, Wine for Windows, Waydroid
+# and apksim for Android, Chrome for the web). No job leases a machine, and
+# nothing runs on a push to main (the owner, 2026-12-30).
 #
 # - pr: a pull request. Every target built and every test that draws
 #   nothing (tools/ci/container_build.sh pr): the web, Linux and Android,
@@ -8,60 +11,60 @@
 #   runs nothing, as Nimbus refuses forks, and its skipped check counts as
 #   passed: nobody merges one directly; a maintainer reads it and pushes
 #   it to a branch here. One job, one check (`pr`).
-# - main: by hand on main (run: main). Every target built into Nimbus' cache (main's
-#   partition), what a release packages too, and the Storybooks with the
-#   oldest Bazel isomer supports; a failure is said in an issue.
-# - release: by hand (`run:`). verify: every build and test, the devices'
-#   included (Android under Waydroid in the job, the iPhone and the Mac in
-#   juicebox, the image's own macOS); proof: the screenshot proof alone;
-#   sdk-smoke: the SDK smoke test (its own mode while the runner has 8 CPUs);
-#   packages: the published Apple apps built as a release builds them, their
-#   icon put in, signed by nobody (an artifact); icons: the icon drawn again
-#   by Xcode in a leased macOS VM (an artifact to commit:
-#   examples/isomer/storybook/artwork/storybook_icon/README.md);
-#   prerelease: the builds signed and drafted; release: verify, the proof,
-#   then the builds signed and drafted. One build a platform, signed once:
-#   Alpha is what Applications calls a draft's or a pre-release's, Production
-#   a published release's, so publishing changes no file and needs no job
-#   (the owner, 2026-12-25); experiment: the Storybook Lab, unsigned, from any branch
-#   but a release branch. Each mode that drafts (prerelease, release) first
-#   checks that every dependency is pinned to a released version
-#   (tools/released_pins.sh; main says it too, as a warning, since main may
-#   pin a revision between releases).
-#
-# Beside them, one small job, pages: when a release is published (or by
-# hand, `run: pages` with its tag), its site, the draft's
-# isomer-site.tar.gz, is deployed to GitHub Pages
-# (https://attilathefun.github.io/isomer/). A publish starts nothing else.
+# - release: by hand (`run:`), to prepare a release. verify: every build and
+#   test, the devices' included (Android under Waydroid, the iPhone and the
+#   Mac in juicebox), and the Storybooks with the oldest Bazel isomer
+#   supports; proof: the screenshot proof alone; sdk-smoke: the SDK smoke
+#   test (its own mode while the runner has 8 CPUs); packages: the published
+#   Apple apps built as a release builds them, their icon put in, signed by
+#   nobody (an artifact); prerelease: the builds signed and drafted;
+#   release: verify, the proof, then the builds signed and drafted. One build
+#   a platform, signed once: Alpha is what Applications calls a draft's or a
+#   pre-release's, Production a published release's, so publishing changes no
+#   file and signs nothing (the owner, 2026-12-25); experiment: the Storybook
+#   Lab, unsigned, from any branch but a release branch. Each mode that drafts
+#   (prerelease, release) first checks that every dependency is pinned to a
+#   released version (tools/released_pins.sh; main may pin a revision between
+#   releases). On main, verify and release fill main's partition of Nimbus'
+#   cache, which every pull request reads.
+#   pages: the same job, when a release is published (or by hand, with its
+#   tag): its site, the draft's isomer-site.tar.gz, is deployed to GitHub
+#   Pages (https://attilathefun.github.io/isomer/), and nothing else is done.
 #
 # The Android Storybook's stories run on apksim (tools/android/apksim_storybook,
 # CI's image's /opt/apksim): headless, no emulator, its pictures compared
-# with the exact base. Keep main's cache by commit and the successful pr's
-# comparison pictures by tree, outside the release's inputs.
+# with the exact base's. A release run on main keeps its commit's pictures in
+# the cache, a successful pr its tree's as an artifact; where neither is
+# left, the job makes the base's own first, so nothing has to be started by
+# hand for them.
 # What apksim can't run (a web view's page, the headful
 # driver, GL) stays on Waydroid in release, with the wasm page's test.
 #
+# The Storybook's icon as Xcode draws it on a Mac is kept in the repository,
+# not made here: juicebox's emulated GPU draws it a level or two off
+# (examples/isomer/storybook/artwork/storybook_icon/README.md).
+#
 # Windows is built on Linux on Nimbus' runners (its Microsoft archives served
-# by Nimbus' downloader) and its Storybook run under Wine, in pr, main and
+# by Nimbus' downloader) and its Storybook run under Wine, in pr and
 # release. The SDK smoke test's APKs run on Android 13 (Waydroid) and by
 # Android 6's and 9's own runtimes, in the release job too.
 #
 # Signing: Nimbus' secret service (`nimbus job secrets-fetch`, its CI
 # grants naming this workflow, the release job, main and workflow_dispatch),
 # into a tmpfs folder build_tools' `sign --keys` reads, removed however the
-# job ends; the keys reach no other job, no macOS VM and not juicebox.
+# job ends; the keys reach no other job and not juicebox.
 name: Build
 on:
   pull_request:
-  # A published release's site, deployed to Pages by the pages job.
+  # A published release's site, deployed to Pages (the release job's pages mode).
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       run:
-        description: "main (refresh the cache and comparison pictures on main), verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), packages (the published Apple apps, unsigned), icons (the icon drawn again by Xcode), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
+        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), packages (the published Apple apps, unsigned), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
         type: choice
-        options: [main, verify, proof, sdk-smoke, packages, icons, prerelease, release, experiment, pages]
+        options: [verify, proof, sdk-smoke, packages, prerelease, release, experiment, pages]
         default: verify
       tag:
         description: "pages: the release whose isomer-site.tar.gz to deploy (empty: the latest release)"
@@ -153,8 +156,22 @@ jobs:
         run: |
           (cd examples && env -u GH_TOKEN bazel run --script_path="$RUNNER_TEMP/apksim-reference" @isomer//tools/android/apksim_storybook/reference)
           "$RUNNER_TEMP/apksim-reference"
+      # None kept (an old base): the base's own Storybook, pictured by its own check.
+      - name: The base's Android pictures, made here
+        id: made
+        if: ${{ !cancelled() && steps.reference.outputs.kept == 'false' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Not back: a failure, or the check would compare the base with itself.
+          trap 'git checkout --quiet --detach "$GITHUB_SHA" || exit 1' EXIT
+          git checkout --quiet --detach "$BASE"
+          cd examples
+          bazel run @isomer//tools/android/apksim_storybook -- \
+            --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk \
+            --storybook isomer/storybook --out ../.ci/apksim-main --commit "$BASE"
       - name: The Android Storybook on apksim
-        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' && steps.made.outcome != 'failure' }}
         working-directory: examples
         env:
           GOLDENS: ${{ steps.reference.outputs.folder }}
@@ -193,170 +210,42 @@ jobs:
           path: ${{ runner.temp }}/execution-logs
           retention-days: 7
 
-  # --- main ----------------------------------------------------------------
-
-  main:
-    if: github.event_name == 'workflow_dispatch' && inputs.run == 'main' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, ci]
-    timeout-minutes: 345
-    # One at a time, the newest waiting.
-    concurrency:
-      group: isomer-main
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      # Nimbus' cache written (its OIDC check).
-      id-token: write
-      # A failure said in an issue.
-      issues: write
-    steps:
-      - uses: actions/checkout@v5
-      # Main may pin a revision between releases, so here it's a warning;
-      # the release job's drafting modes require it.
-      - name: Every dependency pinned to a released version (a warning on main)
-        continue-on-error: true
-        run: tools/released_pins.sh
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-        with:
-          cache-write: "true"
-      - name: The web, Linux and Android targets, built into the cache
-        env:
-          ISOMER_PLATFORMS: web linux android
-          ISOMER_ANDROID_X86_64: "1"
-          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
-        run: tools/ci/container_build.sh all
-      - name: The published Android app and site, built into the cache
-        if: ${{ !cancelled() }}
-        env:
-          ISOMER_PLATFORMS: android web
-        run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
-      - name: The Apple targets, built into the cache
-        if: ${{ !cancelled() }}
-        env:
-          ISOMER_PLATFORMS: apple
-        run: tools/ci/container_build.sh all
-      - name: The published Apple apps, built into the cache
-        if: ${{ !cancelled() }}
-        env:
-          ISOMER_PLATFORMS: apple
-        run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_APPLE
-      - name: The Windows targets, built into the cache and run under Wine
-        id: windows
-        if: ${{ !cancelled() }}
-        env:
-          ISOMER_PLATFORMS: windows
-        run: tools/ci/container_build.sh all
-      # What the Storybook and Wine wrote, whole, should the Storybook have ended by itself.
-      - uses: actions/upload-artifact@v4
-        if: ${{ failure() && steps.windows.outcome == 'failure' }}
-        with:
-          name: windows-wine
-          path: .ci/windows-wine
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-      # main's Android pictures on apksim, kept by commit for the pull
-      # requests after it and the release of it.
-      - name: The Android Storybook on apksim, main's pictures
-        id: apksim
-        if: ${{ !cancelled() }}
-        working-directory: examples
-        run: >-
-          bazel run @isomer//tools/android/apksim_storybook --
-          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
-          --storybook isomer/storybook
-          --out ../.ci/apksim-main --commit ${{ github.sha }}
-      - uses: actions/cache/save@v4
-        if: ${{ !cancelled() && steps.apksim.outcome == 'success' }}
-        with:
-          path: .ci/apksim-main
-          key: apksim-main-${{ github.sha }}
-      # Last, with Bazel 8.5.0 in an output base of its own: in the same one
-      # as Bazel 9's builds above, its Swift module cache clashes with theirs
-      # ("module '_Builtin_stddef' is defined in both").
-      - name: Bazel 8's own output base
-        if: ${{ !cancelled() }}
-        run: |
-          for rc in .bazelrc.user examples/.bazelrc.user; do
-            echo "startup --output_user_root=$RUNNER_TEMP/bazel8" >> "$rc"
-          done
-      - name: The Storybooks with Bazel 8.5.0
-        if: ${{ !cancelled() }}
-        env:
-          USE_BAZEL_VERSION: 8.5.0
-          ISOMER_PLATFORMS: web linux android
-        run: >-
-          tools/ci/container_build.sh
-          //isomer/web/storybook_web_application:storybook_web_application
-          //isomer/linux/storybook_linux_application:storybook_linux_application
-          //isomer/android/storybook_android_application:storybook_android_application_apk
-      - name: The Apple Storybooks with Bazel 8.5.0
-        if: ${{ !cancelled() }}
-        env:
-          USE_BAZEL_VERSION: 8.5.0
-          ISOMER_PLATFORMS: apple
-        run: >-
-          tools/ci/container_build.sh --ios_multi_cpus=sim_arm64
-          //isomer/apple/storybook_ios_application:storybook_ios_sim_application
-          //isomer/apple/storybook_isomer_ios_application
-          //isomer/apple/storybook_macos_application:storybook_macos_application
-      # A mended main: the issue a broken one opened, closed by this job's
-      # token (the one that opened it), with the passing run named.
-      - name: A mended main, its issue closed
-        if: success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Build failed on main"
-          for open in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number"); do
-            gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "main passed on $GITHUB_SHA: $RUN"
-          done
-      # A broken main, said in one issue (commented on while it stays broken).
-      - name: A broken main, said in an issue
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Build failed on main"
-          body="main failed on $GITHUB_SHA: $RUN"
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\") | .number][0] // empty")
-          if [ -n "$open" ]; then gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: execution-logs
-          path: ${{ runner.temp }}/execution-logs
-          retention-days: 7
-
-  # --- release (by hand) ---------------------------------------------------
+  # --- release (by hand, and a published release's site) -------------------
 
   release:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.run != 'pages' && inputs.run != 'main' &&
-      ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
-      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' &&
+      ((inputs.run != 'prerelease' && inputs.run != 'release' && inputs.run != 'pages') || github.ref == 'refs/heads/main') &&
+      (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-')))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
     # Rosetta for Android's x86_64 tools, and juicebox, the image's own macOS,
     # for the iPhone's and the Mac's tests and pictures and the published
-    # Apple apps. Drawing the icon needs none of that: the plain runner.
-    runs-on: ${{ inputs.run == 'icons' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
+    # Apple apps. The site's deployment needs none of that: the plain runner.
+    runs-on: ${{ (github.event_name == 'release' || inputs.run == 'pages') && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
     # Under Nimbus' runner's life (6 h, its wait and setup included).
-    timeout-minutes: 345
+    timeout-minutes: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 30 || 345 }}
+    # Pages' own environment, whose rule lets main and `v*` tags deploy, in
+    # the pages mode alone; every other mode has none (an empty name).
+    environment: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'github-pages' || '' }}
+    # One deployment of the site at a time: a publish and one by hand wait
+    # for each other. Any other run is a group of its own.
+    concurrency:
+      group: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'pages' || format('release-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       # The draft, its assets, the version counted from the releases.
       contents: write
-      # Nimbus' cache written, and the signing keys (secrets-fetch).
+      # Nimbus' cache written, the signing keys (secrets-fetch), and the
+      # token Pages' deployment proves its run with.
       id-token: write
+      # The site's deployment.
+      pages: write
       # Read the merged PR and its comparison artifact.
       actions: read
       pull-requests: read
     env:
-      RUN: ${{ inputs.run }}
+      RUN: ${{ github.event_name == 'release' && 'pages' || inputs.run }}
       TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
       PROOF: ${{ (inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
       # The SDK smoke test in its own mode, not in verify or release, while
@@ -376,15 +265,63 @@ jobs:
       PREVIOUS_ISOMER: "0.57.1"
       PREVIOUS_SDK: https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.1
     steps:
+      # The pages mode, whole: a published release's site to GitHub Pages. Not
+      # built here, but the isomer-site.tar.gz its draft carries (the splash
+      # page and the web Storybook,
+      # //isomer/web/storybook_web_application:isomer_site), from the
+      # release's public download URL. Pages' source is "GitHub Actions".
+      # No other step runs in it, and it fetches no secret.
+      - name: The release's site
+        if: env.RUN == 'pages'
+        env:
+          # The published release, or the input (none: the latest release).
+          PAGES_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if [ -n "$PAGES_TAG" ]; then path="download/$PAGES_TAG"; else path="latest/download"; fi
+          rm -rf "$RUNNER_TEMP/site" && mkdir "$RUNNER_TEMP/site"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/isomer-site.tar.gz" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/$path/isomer-site.tar.gz"
+          tar -xzf "$RUNNER_TEMP/isomer-site.tar.gz" -C "$RUNNER_TEMP/site"
+          # The Storybook is at app/ since 0.81, at the root in older releases.
+          test -f "$RUNNER_TEMP/site/index.html"
+          test -f "$RUNNER_TEMP/site/app/app_bridge.js" || test -f "$RUNNER_TEMP/site/app_bridge.js"
+          # What upload-pages-artifact makes: the site as one plain tar in
+          # an artifact named github-pages, which deploy-pages takes.
+          tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
+      - uses: actions/upload-artifact@v4
+        if: env.RUN == 'pages'
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+      - name: The site deployed
+        id: deploy
+        if: env.RUN == 'pages'
+        # GitHub may not list the site just uploaded for a second or so,
+        # and deploy-pages asks only once: the steps below try again.
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: A moment, for GitHub to list the uploaded site
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - name: The site deployed, tried again
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      # Every other mode.
       - uses: actions/checkout@v5
+        if: env.RUN != 'pages'
         with:
           # The draft's changes since the previous release; a quick proof's
           # stories. No token kept in .git: the builds and macOS see it.
           fetch-depth: 0
           persist-credentials: false
       - name: The job's tools
+        if: env.RUN != 'pages'
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
+        if: env.RUN != 'pages'
         with:
           cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
       # A draft only for a commit whose every dependency is pinned to a
@@ -458,6 +395,36 @@ jobs:
         env:
           ISOMER_PLATFORMS: web linux
         run: tools/ci/container_build.sh headful
+      # The oldest Bazel isomer supports, in an output base of its own: in the
+      # same one as Bazel 9's builds, its Swift module cache clashes with
+      # theirs ("module '_Builtin_stddef' is defined in both"). Its server and
+      # its files are gone when the step ends, the job's settings back.
+      - name: The Storybooks with Bazel 8.5.0
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          USE_BAZEL_VERSION: 8.5.0
+        run: |
+          own="$RUNNER_TEMP/bazel8"
+          ended() {
+            for module in . examples; do
+              (cd "$module" && bazel shutdown) || true
+              cp "$RUNNER_TEMP/bazel9-$(basename "$PWD/$module").user" "$module/.bazelrc.user"
+            done
+            chmod -R u+w "$own" && rm -rf "$own"
+          }
+          for module in . examples; do cp "$module/.bazelrc.user" "$RUNNER_TEMP/bazel9-$(basename "$PWD/$module").user"; done
+          trap ended EXIT
+          for module in . examples; do echo "startup --output_user_root=$own" >> "$module/.bazelrc.user"; done
+          failed=0
+          ISOMER_PLATFORMS="web linux android" tools/ci/container_build.sh \
+            //isomer/web/storybook_web_application:storybook_web_application \
+            //isomer/linux/storybook_linux_application:storybook_linux_application \
+            //isomer/android/storybook_android_application:storybook_android_application_apk || failed=1
+          ISOMER_PLATFORMS=apple tools/ci/container_build.sh --ios_multi_cpus=sim_arm64 \
+            //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
+            //isomer/apple/storybook_isomer_ios_application \
+            //isomer/apple/storybook_macos_application:storybook_macos_application || failed=1
+          exit $failed
 
       # The SDK smoke test (tests/sdk_consumer; docs/hermetic_toolchains.md,
       # "The SDKs' checks"): each cell built at the previous release, then
@@ -604,7 +571,7 @@ jobs:
       # be left by then, or a job that signs ends here. Looked for by the program it runs (a process can change its name;
       # a zombie runs none), every thread's.
       - name: juicebox ended
-        if: always()
+        if: ${{ always() && env.RUN != 'pages' }}
         run: |
           juicebox-ci down || true
           readlink /proc/1/exe > /dev/null || { echo "::error::can't see other processes' programs (not root?)"; exit 1; }
@@ -624,20 +591,6 @@ jobs:
             .ci/apple-packages
             .ci/simulator
           include-hidden-files: true
-          retention-days: 1
-      # The icon's images, made again (run: icons): the one step on a leased
-      # macOS VM, since juicebox can't draw them exactly.
-      - name: The icon drawn by Xcode, in a macOS VM
-        if: inputs.run == 'icons'
-        uses: ./.github/actions/mac_vm
-        with:
-          run: cd examples && bazel run //tools/ci_tools:icons -- render "$PWD/../${{ env.ICON }}"
-          out: ${{ env.ICON }}/Flattened
-      - uses: actions/upload-artifact@v4
-        if: inputs.run == 'icons'
-        with:
-          name: icon
-          path: ${{ env.ICON }}/Flattened
           retention-days: 1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && env.TESTS == 'true' }}
@@ -664,8 +617,23 @@ jobs:
         run: |
           (cd examples && env -u GH_TOKEN bazel run --script_path="$RUNNER_TEMP/apksim-reference" @isomer//tools/android/apksim_storybook/reference)
           "$RUNNER_TEMP/apksim-reference"
+      # None kept (an old base): the base's own Storybook, pictured by its own check.
+      - name: The base's Android pictures, made here
+        id: made
+        if: ${{ !cancelled() && steps.reference.outputs.kept == 'false' }}
+        env:
+          BASE: ${{ github.sha }}
+        run: |
+          # Not back: a failure, or the check would compare the base with itself.
+          trap 'git checkout --quiet --detach "$GITHUB_SHA" || exit 1' EXIT
+          git checkout --quiet --detach "$BASE"
+          cd examples
+          bazel run @isomer//tools/android/apksim_storybook -- \
+            --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk \
+            --storybook isomer/storybook --out ../.ci/apksim-main --commit "$BASE"
       - name: The Android Storybook on apksim
-        if: ${{ !cancelled() && env.TESTS == 'true' && steps.reference.outcome == 'success' }}
+        id: apksim
+        if: ${{ !cancelled() && env.TESTS == 'true' && steps.reference.outcome == 'success' && steps.made.outcome != 'failure' }}
         working-directory: examples
         env:
           GOLDENS: ${{ steps.reference.outputs.folder }}
@@ -675,7 +643,19 @@ jobs:
           --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
           --storybook isomer/storybook
           --out ../.ci/apksim --goldens "$GOLDENS" --base "$MARKER"
-          --require-goldens
+          --require-goldens --commit ${{ github.sha }}
+      # main's, kept by commit for the pull requests after it.
+      - name: main's Android pictures
+        id: pictures
+        if: ${{ !cancelled() && steps.apksim.outcome == 'success' && steps.cached.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' }}
+        run: |
+          rm -rf .ci/apksim-main && mkdir .ci/apksim-main
+          cp .ci/apksim/android-*.png .ci/apksim/commit.txt .ci/apksim/unsettled.txt .ci/apksim-main/
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.pictures.outcome == 'success' }}
+        with:
+          path: .ci/apksim-main
+          key: apksim-main-${{ github.sha }}
       # The proof (Reviews' format 2: proof.json and its files) from every
       # part that came back (a missing platform's pictures fail it), and its
       # comparison with the release before's (proof-diff.json, build_tools'
@@ -702,7 +682,7 @@ jobs:
         with:
           name: proof
           path: ${{ runner.temp }}/proof
-          retention-days: 90
+          retention-days: 14
 
       # --- Signed and drafted: only when everything above passed. ---------
       - name: The icon's dark appearance
@@ -815,7 +795,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           assets="$RUNNER_TEMP/assets"
-          # The site, which the pages job deploys once the release is published.
+          # The site, which the pages mode deploys once the release is published.
           mv .ci/packages/isomer-site.tar.gz "$assets/"
           # The iPhone app for the simulator (an ipa is a zip: unzip it and
           # `xcrun simctl install booted Payload/<App>.app`).
@@ -849,67 +829,8 @@ jobs:
             "The Storybook as an experiment: the publishing path for experiments, before the whole wasm apps" \
             "$RUNNER_TEMP/assets" "$RUNNER_TEMP/notes.md"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.RUN != 'pages' }}
         with:
           name: execution-logs
           path: ${{ runner.temp }}/execution-logs
           retention-days: 7
-
-  # --- pages (a published release, or by hand) ------------------------------
-
-  # A published release's site to GitHub Pages: not built here, but the
-  # isomer-site.tar.gz its draft carries (the splash page and the web
-  # Storybook, //isomer/web/storybook_web_application:isomer_site), from
-  # the release's public download URL. Pages' source is "GitHub Actions".
-  # The one job a publish starts: it signs nothing and fetches no secret.
-  pages:
-    if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && inputs.run == 'pages' && github.ref == 'refs/heads/main')
-    runs-on: [self-hosted, ci]
-    timeout-minutes: 30
-    # Its rule lets main and `v*` tags deploy.
-    environment: github-pages
-    # One deploy at a time: a publish and a deploy by hand wait for each other.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    permissions:
-      # Pages' deployment, and the token it proves its run with.
-      pages: write
-      id-token: write
-    env:
-      # The published release, or the input (none: the latest release).
-      PAGES_TAG: ${{ github.event.release.tag_name || inputs.tag }}
-    steps:
-      - name: The release's site
-        run: |
-          if [ -n "$PAGES_TAG" ]; then path="download/$PAGES_TAG"; else path="latest/download"; fi
-          rm -rf "$RUNNER_TEMP/site" && mkdir "$RUNNER_TEMP/site"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/isomer-site.tar.gz" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/$path/isomer-site.tar.gz"
-          tar -xzf "$RUNNER_TEMP/isomer-site.tar.gz" -C "$RUNNER_TEMP/site"
-          # The Storybook is at app/ since 0.81, at the root in older releases.
-          test -f "$RUNNER_TEMP/site/index.html"
-          test -f "$RUNNER_TEMP/site/app/app_bridge.js" || test -f "$RUNNER_TEMP/site/app_bridge.js"
-          # What upload-pages-artifact makes: the site as one plain tar in
-          # an artifact named github-pages, which deploy-pages takes.
-          tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: github-pages
-          path: ${{ runner.temp }}/artifact.tar
-          retention-days: 1
-          if-no-files-found: error
-      - name: The site deployed
-        id: deploy
-        # GitHub may not list the site just uploaded for a second or so,
-        # and deploy-pages asks only once: the steps below try again.
-        continue-on-error: true
-        uses: actions/deploy-pages@v4
-      - name: A moment, for GitHub to list the uploaded site
-        if: steps.deploy.outcome == 'failure'
-        run: sleep 30
-      - name: The site deployed, tried again
-        if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
