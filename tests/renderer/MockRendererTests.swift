@@ -2354,6 +2354,78 @@ func countFlatTexts(_ node: IsoFlat_Node, _ value: String) -> Int {
     return count
 }
 
+private struct FilterPage: View {
+    @State private var query = ""
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TextField("Filter", text: $query)
+                Text("Echo " + query)
+                Color.clear.frame(height: 900)
+            }
+        }
+    }
+}
+
+/// The page itself owns the scroll. Test the retained tree, then compare
+/// each edit with a whole build, including the column's navigation content.
+@MainActor
+private func checkDirectHeadingEdits() {
+    for verify in [false, true] {
+        let feature = Runtime(), guest = DrawingMockRenderer()
+        Runtime.run(in: feature) {
+            Renderer.bind(guest)
+            feature.subtreeReuseEnabled = true
+            feature.partialFramesEnabled = true
+            feature.verifyPartialFrames = verify
+            feature.installRootView {
+                NavigationStack {
+                    FilterPage().navigationTitle("Library").toolbar(.visible, for: .navigationBar)
+                }
+            }
+            feature.start(host: StubHost(), width: 320, height: 480)
+            let partials = feature.partialFrameCount, mismatches = feature.partialMismatches
+            let initial = HostFrame(guest.lastTree!), encoder = initial.encoder
+            guard let field = flatNodes(initial.root, where: { $0.kind == .textfield }).first,
+                  let edit = field.edit else { return expect(false, "page has a filter field") }
+            encoder.incrementalEnabled = true
+            encoder.verifyIncremental = true
+            let drawing = HeadingHost(width: 320, height: 480)
+            let root = drawing.apply(encoder.encodePatch(root: guest.lastTree!))
+            expect(drawing.expanded, "the large title starts expanded")
+            var text = "", encodedFromChanges = 0
+            for character in "abcdefghijklmnop" {
+                if text.count == 8 {
+                    guard let row = drawing.centers["Echo " + text] else {
+                        return expect(false, "the echo is visible before scrolling")
+                    }
+                    drawing.wheel(48, at: row, in: root)
+                    expect(drawing.collapsed, "scrolling collapses the large title")
+                }
+                guard encoder.handlers[edit] != nil else { return expect(false, "live filter handler") }
+                text.append(character)
+                feature.installTreeHandlers(encoder.handlers)
+                feature.hostViewEvent(id: edit, value: text)
+                feature.renderFrame()
+                let patch = encoder.encodePatch(root: guest.lastTree!)
+                if encoder.lastPassIncremental { encodedFromChanges += 1 }
+                let updated = drawing.apply(patch, to: root)
+                guard updated === root, let page = firstVerticalScroll(updated) else {
+                    return expect(false, "update the retained page after typing " + text)
+                }
+                expect(countTexts(page, "Echo " + text) == 1, "retained echo after typing " + text)
+                expect(countTexts(page, "Library") == 1, "one retained large title after typing " + text)
+                expect(text.count <= 8 ? drawing.expanded : drawing.collapsed,
+                       "typing preserves the current title blend after " + text)
+            }
+            expect(verify || encodedFromChanges == text.count, "encode each partial frame from changes")
+            expect(encoder.incrementalMismatches == 0, "incremental title patches agree with full encodings")
+            expect(feature.partialFrameCount - partials == text.count, "typing rebuilds only the page")
+            expect(feature.partialMismatches == mismatches, "partial page edits agree with a whole build")
+        }
+    }
+}
+
 /// Only the descendant rebuilds. Its VStack and the enclosing scroll keep
 /// their kind and size while the last navigation registration disappears.
 private struct ConditionalHeadingRows: View {
@@ -3992,6 +4064,7 @@ struct Main {
         checkGestures(mock)
         checkStatefulHeading()
         checkHeadingScrollAfterReaderPatch()
+        checkDirectHeadingEdits()
         checkHeadingMovesAcrossSiblings()
         checkLayoutPriority(mock)
         checkListEditing(mock)

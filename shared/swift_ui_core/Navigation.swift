@@ -18,6 +18,20 @@ private final class ScrollingHeader {
     var setSearch: ((String) -> Void)?
 
     init(_ inputs: Inputs) { self.inputs = inputs }
+
+    var inlineAlpha = 0.0
+
+    func wrap(_ children: [RenderNode], marker: String, on scroll: RenderNode) -> RenderNode {
+        let node = RenderNode(kind: .stack(.vertical))
+        node.identityPath = marker
+        node.stackSpacing = 0
+        node.expandsWidth = true
+        node.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
+        node.children = children
+        owner = scroll
+        wrapper = node
+        return node
+    }
 }
 
 final class NavigationState {
@@ -31,6 +45,27 @@ final class NavigationState {
         guard let titleContent, firstVerticalScroll(old) !== firstVerticalScroll(new) else { return false }
         // A scroll before this site already owns the title. Leave later sites independent.
         return firstVerticalScroll(titleContent, stoppingAt: old) === old
+    }
+
+    // A view returning the same scroll directly can keep its title when
+    // only its content changes. The old wrapper belongs to the old tree.
+    // Share just the static title box, never a search field or its binding.
+    func reattachTitle(from old: RenderNode, to new: RenderNode, bodyPath: String) -> Bool {
+        guard let header = scrollingHeader, header.owner === old,
+              case .scroll(.vertical) = old.kind, case .scroll(.vertical) = new.kind, !new.isList,
+              old.identityPath == bodyPath, new.identityPath == bodyPath,
+              old.buildPath == bodyPath, new.buildPath == bodyPath, new.contentEpoch == 0,
+              header.inputs.title == currentTitle, header.inputs.opacity == 1,
+              header.inputs.prompt == nil, header.inputs.query == nil, header.setSearch == nil,
+              header.inlineAlpha == DrawnNavBar.titleAlpha(offset: Runtime.shared.scrollOffsets[bodyPath] ?? 0),
+              let wrapper = header.wrapper, old.children.count == 1, old.children.first === wrapper,
+              let marker = wrapper.identityPath, wrapper.children.count == 2,
+              let title = wrapper.children.first, title.identityPath == marker + "/title",
+              new.children.count == 1, new.children.first?.identityPath != marker else { return false }
+
+        new.children = [header.wrap([title] + new.children, marker: marker, on: new)]
+        new.contentEpoch &+= 1
+        return true
     }
 
     struct Entry {
@@ -636,19 +671,14 @@ extension NavigationStack: _PrimitiveView {
                 }
                 titleBox.identityPath = marker + "/title"
                 headerChildren.last?.identityPath = headerChildren.count > 1 ? marker + "/search" : marker + "/title"
-                let wrapper = RenderNode(kind: .stack(.vertical))
-                wrapper.identityPath = marker
-                wrapper.stackSpacing = 0
-                wrapper.expandsWidth = true
-                wrapper.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
-                wrapper.children = headerChildren + (oldHeader.map(unwrapped) ?? scroll.children)
-                header.owner = scroll
-                header.wrapper = wrapper
+                let children = headerChildren + (oldHeader.map(unwrapped) ?? scroll.children)
+                let wrapper = header.wrap(children, marker: marker, on: scroll)
                 nav.scrollingHeader = header
                 setScrollContent([wrapper], on: scroll)
             }
             let offset = Runtime.shared.scrollOffsets[scroll.identityPath ?? ""] ?? 0
             inlineAlpha = DrawnNavBar.titleAlpha(offset: offset)
+            nav.scrollingHeader?.inlineAlpha = inlineAlpha
         } else if !barHidden, staticTitleFallback, !inlineTitle, !nav.currentTitle.isEmpty, nav.stack.isEmpty {
             // A framework-owned split column with no scroll to inject into
             // (an informational pane): the large title still leads the
