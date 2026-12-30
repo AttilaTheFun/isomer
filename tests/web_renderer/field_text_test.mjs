@@ -42,7 +42,8 @@ for (let round = 0; round < 2000 && !failures; round += 1) {
   }
 }
 
-// Any mix of line breaks: after an edit the text shows what the control does.
+// Any mix of line breaks: after an edit the text shows what the control does,
+// and has as many lines.
 check("a CR and an LF that meet stay two breaks", editedText("a\rX\nb", true, "a\n\nb"), "a\r\n\nb");
 check("a break put after a CR, and a CR before an LF", [editedText("a\nb\rc", true, "a\nb\n\nc"), editedText("a\rb\nc", true, "a\nbx\n\nc")],
       ["a\nb\r\n\nc", "a\rbx\r\n\nc"]);
@@ -56,6 +57,7 @@ for (let round = 0; round < 4000 && !failures; round += 1) {
     const control = shown.slice(0, at) + words + shown.slice(end);
     text = editedText(text, lines, control);
     check("random mixed edits", shownText(text, lines), control);
+    if (lines) check("random: as many lines", text.split(/\r\n|\r|\n/).length, control.split("\n").length);
   }
 }
 

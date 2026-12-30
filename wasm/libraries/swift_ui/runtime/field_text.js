@@ -46,8 +46,11 @@ export function shownOffset(text, lines, offset) {
   return shownText(text.slice(0, offset), lines).length;
 }
 
-// Two parts put together. A CR that ends one and an LF that begins the other
-// were two line breaks and would become one: the first is then a CRLF.
+// Two parts put together. Where an edit puts an LF right after a lone CR, or
+// deletes what was between them, the two line breaks can't be written down as
+// they are: CR and LF together are one. The CR's is then written as a CRLF, and
+// the LF's stays: "\r" + "\n" is "\r\n\n", two breaks as in the control. It
+// adds a character and changes none, whatever ending the text uses elsewhere.
 function joined(left, right) {
   return left + (left.endsWith("\r") && right.startsWith("\n") ? "\n" : "") + right;
 }
