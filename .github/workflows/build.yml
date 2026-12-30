@@ -1,7 +1,4 @@
-# Isomer's CI: three jobs (the owner, 2026-12-12: "for each repo, one
-# pre-merge job, one post merge job, and one ad-hoc job to prepare a
-# release. all of these can also read and write to the cache"; fewer,
-# bigger jobs), each on one Nimbus runner that does every platform:
+# Isomer's Build workflow. Nothing runs on a push to main.
 #
 # - pr: a pull request. Every target built and every test that draws
 #   nothing (tools/ci/container_build.sh pr): the web, Linux and Android,
@@ -11,7 +8,7 @@
 #   runs nothing, as Nimbus refuses forks, and its skipped check counts as
 #   passed: nobody merges one directly; a maintainer reads it and pushes
 #   it to a branch here. One job, one check (`pr`).
-# - main: each push to main. Every target built into Nimbus' cache (main's
+# - main: by hand on main (run: main). Every target built into Nimbus' cache (main's
 #   partition), what a release packages too, and the Storybooks with the
 #   oldest Bazel isomer supports; a failure is said in an issue.
 # - release: by hand (`run:`). verify: every build and test, the devices'
@@ -39,8 +36,9 @@
 #
 # The Android Storybook's stories run on apksim (tools/android/apksim_storybook,
 # CI's image's /opt/apksim): headless, no emulator, its pictures compared
-# with main's (main's job keeps them in the Actions cache by commit), in pr,
-# main and release. What apksim can't run (a web view's page, the headful
+# with the exact base. Keep main's cache by commit and the successful pr's
+# comparison pictures by tree, outside the release's inputs.
+# What apksim can't run (a web view's page, the headful
 # driver, GL) stays on Waydroid in release, with the wasm page's test.
 #
 # Windows is built on Linux on Nimbus' runners (its Microsoft archives served
@@ -54,8 +52,6 @@
 # job ends; the keys reach no other job, no macOS VM and not juicebox.
 name: Build
 on:
-  push:
-    branches: [main]
   pull_request:
   # A published release's site, deployed to Pages by the pages job.
   release:
@@ -63,9 +59,9 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), packages (the published Apple apps, unsigned), icons (the icon drawn again by Xcode), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
+        description: "main (refresh the cache and comparison pictures on main), verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), packages (the published Apple apps, unsigned), icons (the icon drawn again by Xcode), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
         type: choice
-        options: [verify, proof, sdk-smoke, packages, icons, prerelease, release, experiment, pages]
+        options: [main, verify, proof, sdk-smoke, packages, icons, prerelease, release, experiment, pages]
         default: verify
       tag:
         description: "pages: the release whose isomer-site.tar.gz to deploy (empty: the latest release)"
@@ -105,16 +101,24 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: read
-      # main's pictures of the base commit, looked for (below).
+      # Nimbus grants writes only to the PR partition.
+      id-token: write
+      # Read the merged PR and its comparison artifact.
       actions: read
+      pull-requests: read
     env:
       ISOMER_PLATFORMS: web linux android
       ISOMER_ANDROID_X86_64: "1"
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The tested merge and its parents, to read the base tree and the list.
+          fetch-depth: 2
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: "true"
       - name: Every target built, and the tests that draw nothing
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
@@ -131,41 +135,47 @@ jobs:
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh pr
-      # The Android Storybook on apksim, against the pictures main's job made
-      # of this pull request's base, and no other's. A pull request that means
-      # to change them is labelled android-pictures-change.
-      # One opened as its base lands can get here first: it waits 15 minutes at
-      # most, and only while main's run of the base is going. Without the
-      # pictures the check itself fails, and says what to do.
-      - name: main's pictures of the base, saved
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          for attempt in $(seq 0 15 900); do
-            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$BASE" \
-              --json status --jq '.[0].status // "none"')" || run="unknown"
-            saved="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=apksim-main-$BASE&ref=refs/heads/main" --jq .total_count)" || saved="unknown"
-            echo "main's run of $BASE: $run; its pictures saved: $saved"
-            case "$saved $run" in [1-9]* | *" completed" | *" none") exit 0 ;; esac
-            [ "$attempt" = 900 ] || sleep 15
-          done
+      # Only the exact base, even if the pull request expects changes.
       - uses: actions/cache/restore@v4
+        id: cached
         if: ${{ !cancelled() }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.event.pull_request.base.sha }}
-      - name: The Android Storybook on apksim
+      - name: The exact Android comparison set
+        id: reference
         if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
+        run: python3 -B tools/ci/apksim_reference.py
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
         working-directory: examples
+        env:
+          GOLDENS: ${{ steps.reference.outputs.folder }}
+          MARKER: ${{ steps.reference.outputs.marker }}
         run: >-
           bazel run @isomer//tools/android/apksim_storybook --
           --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
           --storybook isomer/storybook
-          --out ../.ci/apksim --goldens ../.ci/apksim-main
-          --base ${{ github.event.pull_request.base.sha }}
-          ${{ contains(github.event.pull_request.labels.*.name, 'android-pictures-change') && '--allow-changes' || '' }}
+          --out ../.ci/apksim --goldens "$GOLDENS" --base "$MARKER"
+          --expected-changes "$RUNNER_TEMP/expected-changes.txt"
+          --commit ${{ steps.reference.outputs.tree }}
+      # No diff maps, logs, app or proof. A cache on a PR merge ref is
+      # invisible to the next PR, so keep a separate comparison artifact.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: apksim-tree-${{ steps.reference.outputs.tree }}
+          path: |
+            .ci/apksim/android-*.png
+            .ci/apksim/commit.txt
+            .ci/apksim/unsettled.txt
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -183,7 +193,7 @@ jobs:
   # --- main ----------------------------------------------------------------
 
   main:
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && inputs.run == 'main' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, ci]
     timeout-minutes: 345
     # One at a time, the newest waiting.
@@ -324,7 +334,7 @@ jobs:
 
   release:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.run != 'pages' &&
+      github.event_name == 'workflow_dispatch' && inputs.run != 'pages' && inputs.run != 'main' &&
       ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
       (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
@@ -339,8 +349,9 @@ jobs:
       contents: write
       # Nimbus' cache written, and the signing keys (secrets-fetch).
       id-token: write
-      # main's run of the commit, waited for (below).
+      # Read the merged PR and its comparison artifact.
       actions: read
+      pull-requests: read
     env:
       RUN: ${{ inputs.run }}
       TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
@@ -401,17 +412,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/check_version_line.sh "$VERSION"
 
-      # main's run of this commit is waited for further down, once the Apple
-      # step is done. One look now: if it has failed already, so will this.
-      - name: main's run of this commit, not failed
-        if: env.TESTS == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          failed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
-            --json databaseId,status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion != "success") | "\(.databaseId) (\(.conclusion))"')" ||
-            { echo "::warning::main's run of $GITHUB_SHA could not be read; it is waited for below"; exit 0; }
-          [ -z "$failed" ] || { echo "::error::main's run $failed of $GITHUB_SHA didn't pass. Fix main and run the release again."; exit 1; }
       # verify: every build and the tests in this container.
       - name: The web, Linux and Android built and tested
         if: env.TESTS == 'true'
@@ -643,42 +643,33 @@ jobs:
           path: .ci/platform-tests
           retention-days: 14
 
-      # main's run of this commit saves the pictures compared below. A
-      # release dispatched as the commit lands waits for it (at most 30
-      # minutes), and fails, saying which, when it failed or never finished.
-      - name: main's run of this commit, finished
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in $(seq 60); do
-            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
-              --json databaseId,status,conclusion --jq '.[0] | select(.) | "\(.databaseId) \(.status) \(.conclusion)"')"
-            case "$run" in
-              *" completed success") echo "main's run ${run%% *} of $GITHUB_SHA passed"; exit 0 ;;
-              *" completed "*) echo "::error::main's run ${run%% *} of $GITHUB_SHA ended ${run##* }: its apksim pictures may be missing. Fix main and run the release again."; exit 1 ;;
-            esac
-            sleep 30
-          done
-          echo "::error::main's run of $GITHUB_SHA ${run:+(${run%% *}) }didn't finish within 30 minutes (or there is none). Run the release again once it has."; exit 1
-      # The Storybook's stories on apksim, against main's pictures of this
-      # very commit: any difference is the release's (or apksim's). With none
-      # (main's apksim step failed, or the cache entry is gone) the release
-      # fails, and says so: it never passes having compared nothing.
+      # Comparison only. A cache miss can still use the tree's PR artifact.
       - uses: actions/cache/restore@v4
+        id: cached
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.sha }}
-          fail-on-cache-miss: true
-      - name: The Android Storybook on apksim
+      - name: The exact Android comparison set
+        id: reference
         if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.sha }}
+          CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
+        run: python3 -B tools/ci/apksim_reference.py
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && env.TESTS == 'true' && steps.reference.outcome == 'success' }}
         working-directory: examples
+        env:
+          GOLDENS: ${{ steps.reference.outputs.folder }}
+          MARKER: ${{ steps.reference.outputs.marker }}
         run: >-
           bazel run @isomer//tools/android/apksim_storybook --
           --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
           --storybook isomer/storybook
-          --out ../.ci/apksim --goldens ../.ci/apksim-main --require-goldens
+          --out ../.ci/apksim --goldens "$GOLDENS" --base "$MARKER"
+          --require-goldens
       # The proof (Reviews' format 2: proof.json and its files) from every
       # part that came back (a missing platform's pictures fail it), and its
       # comparison with the release before's (proof-diff.json, build_tools'
