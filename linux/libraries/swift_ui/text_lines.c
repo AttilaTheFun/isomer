@@ -42,7 +42,8 @@ static int fitting(TTF_Font *font, char *text, int start, int end, int wrap, int
 IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
   IsoTextLines found = {0};
   int looked = 64;  // how far to look for a line's end: a bit past the last one's
-  for (int start = 0; start <= len;) {
+  // A line break at the very end begins no line, as SDL2_ttf draws it.
+  for (int start = 0; start < len;) {
     char *newline = memchr(text + start, '\n', (size_t)(len - start));
     int end = newline ? (int)(newline - text) : len;
     int next = end + 1;
@@ -68,9 +69,9 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
         addLine(&found, start, end, width);
         break;
       }
-      // Break at the last space that fits, or the one just after; a word
-      // wider than the line, inside it, by a character at least.
-      int space = start + fits;
+      // Break at the last space that fits, as SDL2_ttf does; a word wider
+      // than the line, inside it, by a character at least.
+      int space = start + (fits > 0 ? fits - 1 : 0);
       while (space > start && text[space] != ' ') space--;
       if (space > start) {
         addLine(&found, start, space, width);

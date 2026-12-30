@@ -64,7 +64,11 @@ int main(void) {
 
   const char *words = "The quick brown fox jumps over the lazy dog, then sleeps. ";
   char *some = repeated(words, 12);
-  for (int wrap = 90; wrap <= 610; wrap += 65) sameAsDrawn(font, some, wrap, "words");
+  for (int wrap = 90; wrap <= 610; wrap++) {
+    char what[32];
+    snprintf(what, sizeof what, "words, %d wide", wrap);
+    sameAsDrawn(font, some, wrap, what);
+  }
   sameAsDrawn(font, "one\ntwo\n\nfour", 0, "line breaks");
   sameAsDrawn(font, "one\ntwo\n\nfour", 300, "line breaks, wrapped");
   sameAsDrawn(font, "one\ntwo\n", 0, "a line break at the end");
