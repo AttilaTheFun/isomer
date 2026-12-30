@@ -63,6 +63,22 @@ public enum ImageStatus: Sendable {
 /// Arguments match measureText's text, size, weight, family and design.
 public typealias HostCaretPositions = (String, Double, Int, String?, String?) -> [Double]?
 
+/// A block of lines of a long text, for a renderer to draw by itself: a
+/// text of more lines than fit in one picture is drawn as several.
+public struct HostTextBlock: Hashable, Sendable {
+    /// Its lines, a line break between each two, wherever they were broken.
+    public let text: String
+    /// From the text's top, and its height, in points.
+    public let y: Double
+    public let height: Double
+
+    public init(text: String, y: Double, height: Double) {
+        self.text = text
+        self.y = y
+        self.height = height
+    }
+}
+
 public protocol HostBridge {
     /// Plain window ground in dark appearance. A nil answer keeps the
     /// shared dark grey. Elevated surfaces use their own palette.
@@ -76,6 +92,9 @@ public protocol HostBridge {
     func textLineHeight(fontSize: Double, weight: Int, family: String?, design: String?) -> Double
     /// Measure a single- or multi-line text run, wrapping at `wrapWidth`.
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize
+    /// A long text in blocks to draw one by one. Default: none, for a text
+    /// drawn as one picture.
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock]
     /// The same, set in `family` (`Font.custom`'s name: a host measures
     /// with the app's bundled font by that name, the system's without one).
     /// Default: `family` ignored.
@@ -237,6 +256,7 @@ public protocol HostBridge {
 extension HostBridge {
     public var caretPositions: HostCaretPositions? { nil }
     public var showsTextInput: Bool { true }
+    public func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] { [] }
     public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: nil).width
     }

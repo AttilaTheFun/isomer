@@ -39,7 +39,23 @@ cc_library(
         "-lm",
     ],
     target_compatible_with = ["@platforms//os:linux"],
-    deps = [":webview_gtk"],
+    deps = [
+        ":text_lines",
+        ":webview_gtk",
+    ],
+)
+
+# Finds a text's lines without drawing it (its test: tests/).
+cc_library(
+    name = "text_lines",
+    srcs = ["text_lines.c"],
+    hdrs = ["text_lines.h"],
+    copts = ["-std=c11"],
+    linkopts = [
+        "-lSDL2",
+        "-lSDL2_ttf",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
 )
 
 # Embedded WebView (WebKitGTK in an X11 child window). Isolated in its own

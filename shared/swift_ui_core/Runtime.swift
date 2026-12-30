@@ -348,6 +348,9 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] {
+        base.textBlocks(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
     }
@@ -489,6 +492,9 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
     }
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] {
+        base.textBlocks(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)

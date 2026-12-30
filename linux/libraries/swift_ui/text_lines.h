@@ -1,0 +1,24 @@
+// The lines of a text, found without drawing it.
+#ifndef ISO_TEXT_LINES_H
+#define ISO_TEXT_LINES_H
+
+#include <SDL2/SDL_ttf.h>
+
+typedef struct {
+  int start, end;  // its bytes in the text; the break after it is in neither
+} IsoTextLine;
+
+typedef struct {
+  IsoTextLine *lines;
+  int count, room;
+  int width;  // of the widest line, in the font's pixels
+} IsoTextLines;
+
+// Breaks the NUL-ended `text` of `len` bytes at its line breaks, and between
+// words where a line would be wider than `wrap` pixels (0: at its line breaks
+// only). Each measure sees about a line's length, never the rest of the text,
+// so the time grows with the text's length and not its square. `text` is
+// changed while it runs, and as it was after. Free `lines`.
+IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap);
+
+#endif

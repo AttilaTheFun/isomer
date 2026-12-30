@@ -27,6 +27,7 @@
 
 #include "stb/stb_image.h"  // decode functions only (impl is in stb_impl.c)
 #include "renderer.h"
+#include "text_lines.h"
 #include "webview_linux.h"  // embedded WebKitGTK browser (X11), with fallback
 
 // Internal helpers used before their definitions.
@@ -997,6 +998,30 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
     *out_height = lineSkip / g.scale;
   }
   free(z);
+}
+
+int iso_text_lines(const char *text, int text_len, double font_size, int weight, double wrap_width,
+                   const int **out_lines, double *out_width, double *out_height, double *out_advance) {
+  static IsoTextLines found;
+  free(found.lines);
+  found = (IsoTextLines){0};
+  *out_lines = NULL;
+  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
+  if (!font || text_len <= 0) return 0;
+  int wrap = 0;
+  if (wrap_width >= 0) {
+    wrap = (int)lround(wrap_width * g.scale);
+    if (wrap < 1) wrap = 1;
+  }
+  char *z = dupstr(text, text_len);
+  found = iso_break_lines(font, z, text_len, wrap);
+  free(z);
+  _Static_assert(sizeof(IsoTextLine) == 2 * sizeof(int), "a line is its start and its end");
+  *out_lines = &found.lines[0].start;
+  *out_width = found.width / g.scale;
+  *out_height = TTF_FontHeight(font) / g.scale;
+  *out_advance = TTF_FontLineSkip(font) / g.scale;
+  return found.count;
 }
 
 // ---------------------------------------------------------------------------

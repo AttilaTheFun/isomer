@@ -26,8 +26,81 @@ private func withCText(_ text: String, _ body: (UnsafePointer<CChar>?, Int32) ->
     withUTF8Pointer(text.withoutNULs, body)
 }
 
+/// A long text's lines, found without drawing it. SDL2_ttf measures by
+/// drawing, and one picture can't be taller than the GPU's largest texture
+/// (some 960 lines at 13 points).
+private struct LongText {
+    /// Lines in a block, a picture of about 1,100 pixels at 13 points.
+    static let blockLines = 64
+
+    var size: CGSize
+    var blocks: [HostTextBlock]
+
+    /// nil for a text short enough to be drawn as one picture.
+    init?(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) {
+        var bytes = 0, breaks = 0
+        for byte in text.utf8 {
+            bytes += 1
+            if byte == 10 { breaks += 1 }
+            if bytes > 2048 || breaks > Self.blockLines { break }
+        }
+        guard bytes > 2048 || breaks > Self.blockLines else { return nil }
+        var utf8 = Array(text.withoutNULs.utf8)
+        var lines: UnsafePointer<Int32>?
+        var width = 0.0, height = 0.0, advance = 0.0
+        let count = utf8.withUnsafeMutableBufferPointer { buffer in
+            buffer.withMemoryRebound(to: CChar.self) {
+                Int(iso_text_lines($0.baseAddress, Int32($0.count), fontSize, Int32(weight), wrapWidth ?? -1,
+                                   &lines, &width, &height, &advance))
+            }
+        }
+        guard count > 0, let lines else { return nil }
+        size = CGSize(width: width, height: Double(count - 1) * advance + height)
+        blocks = stride(from: 0, to: count, by: Self.blockLines).map { first in
+            let end = min(count, first + Self.blockLines)
+            var block: [UInt8] = []
+            for line in first..<end {
+                if line > first { block.append(10) }
+                block += utf8[Int(lines[line * 2])..<Int(lines[line * 2 + 1])]
+            }
+            return HostTextBlock(text: String(decoding: block, as: UTF8.self), y: Double(first) * advance,
+                                 height: Double(end - first - 1) * advance + height)
+        }
+    }
+}
+
+/// The long texts measured last: one is measured at a few widths, then its
+/// blocks are asked for in every frame.
+@MainActor
+private enum LongTexts {
+    struct Key: Equatable {
+        var text: String, fontSize: Double, weight: Int, wrapWidth: Double?, scale: Double
+    }
+    static var kept: [(key: Key, found: LongText?)] = []
+
+    static func find(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> LongText? {
+        // Most texts are short: no key to make, nothing to keep.
+        guard text.utf8.count > LongText.blockLines else { return nil }
+        let key = Key(text: text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth, scale: iso_window_scale())
+        if let at = kept.firstIndex(where: { $0.key == key }) { return kept[at].found }
+        guard let found = LongText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth) else { return nil }
+        if kept.count >= 16 { kept.removeFirst() }
+        kept.append((key, found))
+        return found
+    }
+}
+
 struct LinuxHostBridge: HostBridge {
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] {
+        MainActor.assumeIsolated {
+            LongTexts.find(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)?.blocks ?? []
+        }
+    }
+
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        if let long = MainActor.assumeIsolated({
+            LongTexts.find(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+        }) { return long.size }
         var width: Double = 0
         var height: Double = 0
         withCText(text) { ptr, length in

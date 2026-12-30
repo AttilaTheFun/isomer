@@ -1,0 +1,88 @@
+#include "text_lines.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static void addLine(IsoTextLines *found, int start, int end, int width) {
+  if (found->count == found->room) {
+    found->room = found->room ? found->room * 2 : 64;
+    found->lines = realloc(found->lines, (size_t)found->room * sizeof(IsoTextLine));
+    if (!found->lines) abort();
+  }
+  found->lines[found->count++] = (IsoTextLine){start, end};
+  if (width > found->width) found->width = width;
+}
+
+// The start of the character at or before `at`.
+static int characterStart(const char *text, int from, int at) {
+  while (at > from && ((unsigned char)text[at] & 0xC0) == 0x80) at--;
+  return at;
+}
+
+// How many bytes from `start` the first `characters` take, up to `end`.
+static int bytesOf(const char *text, int start, int end, int characters) {
+  int at = start;
+  while (at < end && characters-- > 0) {
+    at++;
+    while (at < end && ((unsigned char)text[at] & 0xC0) == 0x80) at++;
+  }
+  return at - start;
+}
+
+// What fits in `wrap` pixels of text[start..<end]: its bytes, and its width.
+static int fitting(TTF_Font *font, char *text, int start, int end, int wrap, int *width) {
+  int characters = 0;
+  char kept = text[end];
+  text[end] = 0;
+  int failed = TTF_MeasureUTF8(font, text + start, wrap, width, &characters);
+  text[end] = kept;
+  return failed ? end - start : bytesOf(text, start, end, characters);
+}
+
+IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
+  IsoTextLines found = {0};
+  int looked = 64;  // how far to look for a line's end: a bit past the last one's
+  for (int start = 0; start <= len;) {
+    char *newline = memchr(text + start, '\n', (size_t)(len - start));
+    int end = newline ? (int)(newline - text) : len;
+    int next = end + 1;
+    if (end > start && text[end - 1] == '\r') end--;
+    if (end == start) addLine(&found, start, end, 0);
+    while (start < end) {
+      int width = 0;
+      if (wrap <= 0) {
+        char kept = text[end];
+        text[end] = 0;
+        TTF_SizeUTF8(font, text + start, &width, NULL);
+        text[end] = kept;
+        addLine(&found, start, end, width);
+        break;
+      }
+      int until = end - start <= looked ? end : characterStart(text, start, start + looked);
+      int fits = fitting(font, text, start, until, wrap, &width);
+      if (start + fits >= until) {
+        if (until < end) {  // all of it fits: look further
+          looked *= 2;
+          continue;
+        }
+        addLine(&found, start, end, width);
+        break;
+      }
+      // Break at the last space that fits, or the one just after; a word
+      // wider than the line, inside it, by a character at least.
+      int space = start + fits;
+      while (space > start && text[space] != ' ') space--;
+      if (space > start) {
+        addLine(&found, start, space, width);
+        start = space + 1;
+      } else {
+        if (fits == 0) fits = bytesOf(text, start, end, 1);
+        addLine(&found, start, start + fits, width);
+        start += fits;
+      }
+      looked = fits * 2 + 32;
+    }
+    start = next;
+  }
+  return found;
+}
