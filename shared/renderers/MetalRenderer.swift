@@ -544,9 +544,12 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
             let top = rect.minY + max(0, (rect.height - height) / 2)
             pushClip(rect, cornerRadius: 0)
             defer { popClip() }
+            // No clip around the text need end at the window.
+            let visible = (clipStack.last ?? viewport).clipped(to: viewport)
+            guard !visible.isEmpty else { return }
             for block in blocks {
                 let place = CGRect(x: rect.minX, y: top + block.y, width: rect.width, height: block.height)
-                if let clip = clipStack.last, !clip.intersects(transform.bounds(of: place)) { continue }
+                guard visible.intersects(transform.bounds(of: place)) else { continue }
                 _ = drawTextRaster(block.text, in: place, fontSize: fontSize, weight: weight, family: family,
                                    design: design, color: color, colors: colors.isEmpty ? [] : block.colors(colors), background: nil)
             }

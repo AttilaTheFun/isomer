@@ -25,6 +25,11 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap);
 // Free it.
 char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap);
 
+// Whether a text is one to break into blocks: more than 2 KB or 64 lines, or
+// so narrow a wrap that it could be taller than a GPU's texture. Quick, and
+// says yes too early rather than too late.
+int iso_is_long_text(TTF_Font *font, const char *text, int len, int wrap);
+
 // How tall SDL2_ttf draws a text of that many lines.
 int iso_lines_height(TTF_Font *font, int count);
 

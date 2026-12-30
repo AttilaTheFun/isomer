@@ -79,6 +79,15 @@ static void breaksWell(TTF_Font *font, const char *text, int wrap) {
   free(copy);
 }
 
+// What isn't long has a picture any GPU can hold.
+static void isShortEnough(TTF_Font *font, char *text, int wrap) {
+  int len = (int)strlen(text);
+  if (iso_is_long_text(font, text, len, wrap)) return;
+  IsoTextLines found = iso_break_lines(font, text, len, wrap);
+  expect(iso_lines_height(font, found.count) <= 8192, 1, text, wrap, "a text not long is no taller than a texture");
+  free(found.lines);
+}
+
 static char *repeated(const char *piece, int times) {
   size_t each = strlen(piece);
   char *all = malloc(each * (size_t)times + 1);
@@ -134,6 +143,21 @@ int main(void) {
       breaksWell(font, texts[i], 0);
       for (int wrap = size * 2; wrap <= size * 50; wrap += size / 8) breaksWell(font, texts[i], wrap);
     }
+    const char *pieces[] = {"W", "W ", "W i ", "ii\n", "\xE2\x82\xAC", "word and "};
+    for (size_t i = 0; i < sizeof pieces / sizeof *pieces; i++) {
+      for (int times = 8; times <= 2048; times *= 2) {
+        char *text = repeated(pieces[i], times);
+        for (int wrap = 1; wrap <= 1000; wrap += wrap / 4 + 1) isShortEnough(font, text, wrap);
+        free(text);
+      }
+    }
+    // One letter a line: long. A paragraph as usual: not.
+    char *narrow = repeated("W", 1024);
+    expect(iso_is_long_text(font, narrow, 1024, size + 2), 1, narrow, size + 2, "a narrow column is long");
+    free(narrow);
+    char *usual = repeated(words, 10);
+    expect(iso_is_long_text(font, usual, (int)strlen(usual), size * 30), 0, usual, size * 30, "a paragraph is not");
+    free(usual);
     TTF_CloseFont(font);
   }
 

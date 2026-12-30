@@ -38,13 +38,9 @@ private struct LongText {
 
     /// nil for a text short enough to be drawn as one picture.
     init?(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) {
-        var bytes = 0, breaks = 0
-        for byte in text.utf8 {
-            bytes += 1
-            if byte == 10 { breaks += 1 }
-            if bytes > 2048 || breaks > Self.blockLines { break }
-        }
-        guard bytes > 2048 || breaks > Self.blockLines else { return nil }
+        var long = false
+        withUTF8Pointer(text) { long = iso_long_text($0, $1, fontSize, Int32(weight), wrapWidth ?? -1) != 0 }
+        guard long else { return nil }
         var utf8 = Array(text.withoutNULs.utf8)
         var lines: UnsafePointer<Int32>?
         var width = 0.0, height = 0.0, advance = 0.0

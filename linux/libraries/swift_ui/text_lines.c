@@ -122,3 +122,17 @@ int iso_lines_height(TTF_Font *font, int count) {
   int height = TTF_FontHeight(font), skip = TTF_FontLineSkip(font);
   return (count > 1 ? count - 1 : 0) * skip + (height > skip ? height : skip);
 }
+
+int iso_is_long_text(TTF_Font *font, const char *text, int len, int wrap) {
+  if (len > 2048) return 1;
+  int lines = 1;
+  for (int i = 0; i < len; i++) lines += text[i] == '\n';
+  if (lines > 65) return 1;
+  if (wrap <= 0) return 0;
+  // No character is wider than the font is tall for each of its bytes, and two
+  // lines after each other hold more than one line's width, or a character each.
+  int tall = TTF_FontHeight(font);
+  long wrapped = 2L * len * tall / wrap + 1;
+  lines += (int)(wrapped < len ? wrapped : len);
+  return iso_lines_height(font, lines) > 8192;
+}

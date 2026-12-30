@@ -85,6 +85,9 @@ void iso_draw_text(const char* text, int text_len, double x, double y, double w,
 void iso_measure_text(const char* text, int text_len, double font_size, int weight,
                       double wrap_width, double* out_width, double* out_height);
 
+// Whether a text is too long to be one picture (iso_text_lines).
+int iso_long_text(const char* text, int text_len, double font_size, int weight, double wrap_width);
+
 // The lines of a text at a font's size, wrapped as iso_measure_text wraps, but
 // found without drawing it: for texts too long to be one picture. Returns
 // their number and sets `*out_lines` to their bytes (a start and an end each,

@@ -973,11 +973,7 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
     *out_height = font_size * 1.3;
     return;
   }
-  int wrapPx = 0;
-  if (wrap_width >= 0) {
-    wrapPx = (int)lround(wrap_width * g.scale);
-    if (wrapPx < 1) wrapPx = 1;
-  }
+  int wrapPx = wrapPixels(wrap_width);
   char *z = dupstr(text, text_len);
   IsoTextLines found = iso_break_lines(font, z, text_len, wrapPx);
   *out_width = found.width / g.scale;
@@ -985,6 +981,18 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
   *out_height = height / g.scale;
   free(found.lines);
   free(z);
+}
+
+// A wrap width in the font's pixels; 0 for none.
+static int wrapPixels(double wrap_width) {
+  if (wrap_width < 0) return 0;
+  int wrap = (int)lround(wrap_width * g.scale);
+  return wrap < 1 ? 1 : wrap;
+}
+
+int iso_long_text(const char *text, int text_len, double font_size, int weight, double wrap_width) {
+  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
+  return font && text_len > 0 && iso_is_long_text(font, text, text_len, wrapPixels(wrap_width));
 }
 
 int iso_text_lines(const char *text, int text_len, double font_size, int weight, double wrap_width,
@@ -995,13 +1003,8 @@ int iso_text_lines(const char *text, int text_len, double font_size, int weight,
   *out_lines = NULL;
   TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
   if (!font || text_len <= 0) return 0;
-  int wrap = 0;
-  if (wrap_width >= 0) {
-    wrap = (int)lround(wrap_width * g.scale);
-    if (wrap < 1) wrap = 1;
-  }
   char *z = dupstr(text, text_len);
-  found = iso_break_lines(font, z, text_len, wrap);
+  found = iso_break_lines(font, z, text_len, wrapPixels(wrap_width));
   free(z);
   _Static_assert(sizeof(IsoTextLine) == 2 * sizeof(int), "a line is its start and its end");
   *out_lines = &found.lines[0].start;
