@@ -803,3 +803,19 @@ own changes, and this page gathers them.
   they need `import IsomerWire` (`@isomer//shared/wire/swift`). The `IsoFlat_…`
   types stay where they were, without their conversions to and from the
   generated ones (`.wire`, `IsoFlat_Node(_ wire:)`).
+
+## From 0.87 to 0.88
+
+- **`.preferredColorScheme` is the whole window's**, as in SwiftUI. A view
+  outside the modifier reads the app's choice from
+  `@Environment(\.colorScheme)` too; it read the system's before, on every
+  platform. An app that asks for no scheme is unchanged.
+- **A Linux app follows the desktop's light or dark setting**, where it always
+  started light. An app with colours for light alone asks for
+  `.preferredColorScheme(.light)`. `ISO_DARK=0` or `ISO_DARK=1` decides
+  instead of the desktop, for tests and pictures.
+- **A wrapped text on Linux is as wide as its widest line**, not as wide as it
+  was offered, as elsewhere: texts of several lines move a little.
+- **A page that names the web runtime's files itself** serves
+  `runtime/field_text.js` too: `dom_renderer.js` and `boot.js` import it, and
+  without it the page stays blank. `isomer_web_app`'s sites have it.
