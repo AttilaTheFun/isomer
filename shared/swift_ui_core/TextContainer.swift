@@ -78,7 +78,6 @@ package struct TextLayoutManager {
         self.storage = storage
         var position = cursor
         let lineHeight = container.lineHeight
-        guard lineHeight >= 1, lineHeight.isFinite, container.minimumWidth > 0 else { return }
         // Page by consuming whole fragments. An exclusion can cover the
         // entire viewport; advancing to another identical page then cannot
         // make progress. At a wrap the caret belongs to the following page.
@@ -87,6 +86,8 @@ package struct TextLayoutManager {
             first = position
             start = position.offset
             end = start
+            // A collapsed container consumes no text but keeps the page's source offset.
+            guard lineHeight >= 1, lineHeight.isFinite, container.minimumWidth > 0 else { break }
             fragments.removeAll(keepingCapacity: true)
             for column in container.columns where column.height.isFinite && column.height + 0.01 >= lineHeight {
                 var y = column.minY
