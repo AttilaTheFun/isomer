@@ -1,6 +1,7 @@
 // Native font metrics, text and image rasters for the Metal tree host.
 import Foundation
 import CoreText
+import ImageIO
 #if os(macOS)
 import AppKit
 private typealias HostFont = NSFont
@@ -197,11 +198,28 @@ final class GPUTreeServicesHost: HostBridge {
     private var loading: Set<String> = []
     private var failed: Set<String> = []
 
+    // AppKit can also open vector documents that SwiftUI's AsyncImage
+    // rejects. For local URLs, use the first raster frame, like the draw pass.
+    private func localImage(_ source: String) -> HostImage? {
+        guard let url = URL(string: source), url.isFileURL || url.scheme?.lowercased() == "data" else {
+            return HostImage(named: source) ?? HostImage(contentsOfFile: source)
+        }
+        guard let data = try? Data(contentsOf: url),
+              let frames = CGImageSourceCreateWithData(data as CFData, nil),
+              let first = CGImageSourceCreateImageAtIndex(frames, 0, nil)
+        else { return nil }
+        #if os(macOS)
+        return NSImage(cgImage: first, size: .zero)
+        #else
+        return UIImage(cgImage: first)
+        #endif
+    }
+
     func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus {
         if let image = images[source] { return .ready(CGSize(width: Double(image.size.width), height: Double(image.size.height))) }
         if failed.contains(source) { return .failed }
         if !isRemote {
-            guard let image = HostImage(named: source) ?? HostImage(contentsOfFile: source) else {
+            guard let image = localImage(source) else {
                 failed.insert(source)
                 return .failed
             }
