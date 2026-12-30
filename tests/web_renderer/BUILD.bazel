@@ -173,6 +173,14 @@ js_test(
     entry_point = "sheet_bar_test.mjs",
 )
 
+# A desktop sheet is as tall as its content, the tallest column's in a split.
+js_test(
+    name = "sheet_height_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "sheet_height_test.mjs",
+)
+
 # A `Link` is an <a href>, a heading an <h1>…<h6>.
 js_test(
     name = "links_headings_test",

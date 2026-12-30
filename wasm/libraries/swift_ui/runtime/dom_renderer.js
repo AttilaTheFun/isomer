@@ -257,6 +257,64 @@ export function tabInModal(modal, focused, backward) {
   return undefined;
 }
 
+/** How tall a sheet's panel has to be for its content to show whole, or null
+ * when nothing in it scrolls. A split view's columns stand side by side, so
+ * the tallest decides: each scroll's content, and a column that has none. */
+export function sheetContentHeight(panel) {
+  // The panel opens scaled down (its transform), and rects are measured so:
+  // undone here, or it would open that much too short and scroll.
+  const scale = panel.getBoundingClientRect().height / panel.offsetHeight || 1;
+  // What a scroll holds, which its scrollHeight does not say when it is less
+  // than the scroll's own height: the lowest of its children (through
+  // `display: contents` wrappers), plus its bottom padding.
+  const held = (scroller) => {
+    const top = scroller.getBoundingClientRect().top - scroller.scrollTop * scale;
+    let bottom = top;
+    const lowest = (el) => {
+      for (const c of el.children) {
+        if (getComputedStyle(c).display === "contents") lowest(c);
+        else bottom = Math.max(bottom, c.getBoundingClientRect().bottom);
+      }
+    };
+    lowest(scroller);
+    return (bottom - top) / scale + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0)
+      + scroller.offsetHeight - scroller.clientHeight;
+  };
+  // The panel around an element that wants this height: with what stands
+  // above and below it (the bars), and no less than a frame's `minHeight`.
+  const around = (element, height) => {
+    let inner = element;
+    for (let el = element; ; el = el.parentElement) {
+      if (el !== element && getComputedStyle(el).display !== "contents") {
+        height += Math.max(0, el.offsetHeight - inner.offsetHeight);
+        inner = el;
+      }
+      height = Math.max(height, parseFloat(getComputedStyle(el).minHeight) || 0);
+      if (el === panel) return height;
+    }
+  };
+  const vertical = [...panel.querySelectorAll("[data-edge-scroll],[data-iso-scroll]")]
+    .filter((el) => el.offsetHeight && /auto|scroll/.test(getComputedStyle(el).overflowY));
+  if (!vertical.length) return null;
+  let needed = 0;
+  for (const scroller of vertical) {
+    // One inside another is part of what that one holds.
+    if (vertical.some((other) => other !== scroller && other.contains(scroller))) continue;
+    needed = Math.max(needed, around(scroller, held(scroller)));
+  }
+  for (const column of panel.querySelectorAll("[data-iso-column]")) {
+    if (vertical.some((el) => column.contains(el) || el.contains(column))) continue;
+    const { height, alignSelf } = column.style;
+    column.style.height = "max-content";
+    column.style.alignSelf = "flex-start";
+    const own = column.offsetHeight;
+    column.style.height = height;
+    column.style.alignSelf = alignSelf;
+    needed = Math.max(needed, around(column, own));
+  }
+  return needed;
+}
+
 // `guest`: the tree is not the page's own app's but a wasm bundle's the page
 // runs, or an app's on a server, which may be anyone's: the HTML it shows in
 // a web view runs in an origin of its own, not this page's, whose storage and
@@ -2461,6 +2519,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     });
     const column = (k, width, kid, background, extra) => h("div", {
       key: k,
+      "data-iso-column": k,
       ...extra,
       style: {
         width, flex: width == null ? 1 : "none",
@@ -2478,6 +2537,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // a shade apart from the window it sits on, no divider beside it.
       const floating = (k, width, kid) => h("div", {
         key: k,
+        "data-iso-column": k,
         style: {
           width, flex: "none", display: "flex", flexDirection: "column", minHeight: 0, alignSelf: "stretch",
           margin: "8px 0 8px 8px", borderRadius: 14, overflow: "hidden", boxSizing: "border-box",
@@ -4004,26 +4064,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     R.useLayoutEffect(() => {
       if (compact || !greedy) return;
       const panel = panelRef.current;
-      const scroller = panel && panel.querySelector("[data-edge-scroll],[data-iso-scroll]");
-      if (!scroller) return;
+      const needed = panel && sheetContentHeight(panel);
+      if (!needed) return;
       const most = Math.min(window.innerHeight * 0.85, 760);
-      // The panel opens scaled down (its transform), and rects are measured
-      // so: undone below, or it would open that much too short and scroll.
-      // What the scroll holds, which its scrollHeight does not say when it
-      // is less than the scroll's own height: the lowest of its children
-      // (through `display: contents` wrappers), plus its bottom padding.
-      const scale = panel.getBoundingClientRect().height / panel.offsetHeight || 1;
-      const top = scroller.getBoundingClientRect().top - scroller.scrollTop * scale;
-      let bottom = top;
-      const lowest = (el) => {
-        for (const c of el.children) {
-          if (getComputedStyle(c).display === "contents") lowest(c);
-          else bottom = Math.max(bottom, c.getBoundingClientRect().bottom);
-        }
-      };
-      lowest(scroller);
-      const held = (bottom - top) / scale + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
-      const needed = panel.offsetHeight - scroller.clientHeight + held;
       const next = Math.round(Math.max(240, Math.min(needed, most)));
       if (fitted == null || Math.abs(next - fitted) > 1) setFitted(next);
     });
