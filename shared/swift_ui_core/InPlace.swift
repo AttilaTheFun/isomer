@@ -385,7 +385,8 @@ extension Runtime {
             // What it registers for the views above it (a title) must be
             // what it registered before: those views are not built again.
             let reaching = effects.filter { !$0.local }.map(\.same)
-            if !reaching.isEmpty, reaching.contains(where: { $0 == nil }) || reaching != site.reachingEffects {
+            // Losing the last registration also changes what the enclosing view reads.
+            if reaching.contains(where: { $0 == nil }) || reaching != site.reachingEffects {
                 noteBuiltWhole("\(typeName(site.view)) registers for a view above it")
                 return false
             }
@@ -398,12 +399,27 @@ extension Runtime {
                 noteBuiltWhole("\(typeName(site.view)) registers for the frame (a presentation, a stack, the scheme)")
                 return false
             }
+            // Retarget the header only after all checks pass, with no
+            // second site that could still force a whole build.
+            if let nav = ctx.navigation, nav.changesTitleScroll(replacing: old, with: node) {
+                guard sites.count == 1, !hidden, pendingSearch == nil, reaching == site.reachingEffects,
+                      parent.children.contains(where: { $0 === old }),
+                      nav.reattachTitle(from: old, to: node, bodyPath: ctx.descend(typeName(site.view)).path) else {
+                    noteBuiltWhole("\(typeName(site.view)) changed the navigation title's scroll")
+                    return false
+                }
+            }
             // The views around it are as they were: what they did to its node
             // holds for the next time it is built alone.
             if let fresh = node.rebuildSite, fresh.node === node { fresh.mutators = site.mutators }
             _replace(old, with: node, in: parent)
             forgetTrails()
-            for above in trail { above.contentEpoch &+= 1 }
+            for above in trail {
+                // A drawn navigation column also keeps the page directly,
+                // one level above the box holding it among the children.
+                if above.navigationContent === old { above.navigationContent = node }
+                above.contentEpoch &+= 1
+            }
             frameChangesBuilding?.append(_TreeChange(old: old, new: node, trail: trail))
             // The cached views above it hold its subtree now: what it read
             // through bindings, the cached views in it and its registrations
