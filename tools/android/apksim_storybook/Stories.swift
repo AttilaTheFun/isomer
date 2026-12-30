@@ -13,7 +13,7 @@ package func stories(in storybook: String) throws -> [String] {
     for name in try FileManager.default.contentsOfDirectory(atPath: folder) where name.hasSuffix(".swift") {
         let text = try String(contentsOfFile: folder + "/" + name, encoding: .utf8)
         guard let area = text.firstMatch(of: #/static let (\w+) = StoryArea\(/#) else { continue }
-        areas[String(area.1)] = text.matches(of: #/(?m)^\s+"([a-z]+\.[a-z]+)", "[^"]+"/#).map { String($0.1) }
+        areas[String(area.1)] = text.matches(of: #/\bStory\(\s*"([^"]+)", "[^"]+"/#).map { String($0.1) }
     }
     let found = order.flatMap { areas[$0] ?? [] }
     if found.isEmpty { throw StorybookError(description: "no stories found in \(storybook)") }

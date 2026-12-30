@@ -144,6 +144,10 @@ def bazel_output(cwd, target, *flags, suffix=""):
     return os.path.join(root, next(f for f in files if f.endswith(suffix)))
 
 
+# A story where its file makes it: its id, of whatever letters, and its title.
+STORY = re.compile(r'\bStory\(\s*"([^"]+)", "([^"]+)"')
+
+
 def stories(only=None):
     """The Storybook's stories, (id, title), in its sidebar's order: the
     areas as Story.swift lists them, each area's stories as its file does."""
@@ -154,7 +158,7 @@ def stories(only=None):
     for name in os.listdir(os.path.join(root, "stories")):
         text = open(os.path.join(root, "stories", name)).read()
         area = re.search(r"static let (\w+) = StoryArea\(", text).group(1)
-        areas[area] = re.findall(r'^\s+"([a-z]+\.[a-z]+)", "([^"]+)"', text, re.M)
+        areas[area] = STORY.findall(text)
     found = [story for area in order for story in areas[area]]
     return [story for story in found if not only or story[0] in only]
 
@@ -176,7 +180,7 @@ def changed_stories(base):
     for name in names:
         path = os.path.join(ISOMER, name)
         if os.path.exists(path):
-            found.update(re.findall(r'^\s+"([a-z]+\.[a-z]+)", "', open(path).read(), re.M))
+            found.update(story for story, _ in STORY.findall(open(path).read()))
     return found
 
 

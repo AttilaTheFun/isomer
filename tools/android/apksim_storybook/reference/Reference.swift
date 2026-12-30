@@ -119,10 +119,14 @@ let largestText = 65536
 
 /// The files of a kept set, by name: exactly the pictures of `stories`, the
 /// tree they are of and the stories that never settled, each a plain file.
-func pictureFiles(in archive: Archive, tree: String, stories: Set<String>) throws -> [(name: String, contents: [UInt8])] {
+/// `added`: the stories the pull request lists as new, which the set may
+/// lack. The base can have a story and no picture of it: one the check only
+/// now looks for.
+func pictureFiles(in archive: Archive, tree: String, stories: Set<String>, added: Set<String> = []) throws -> [(name: String, contents: [UInt8])] {
     let names = Set(stories.map { "android-\($0).png" }).union(["commit.txt", "unsettled.txt"])
+    let needed = names.subtracting(added.map { "android-\($0).png" })
     let given = archive.entries.map { String(decoding: $0.name, as: UTF8.self) }
-    try require(given.count == names.count && Set(given) == names
+    try require(given.count == Set(given).count && names.isSuperset(of: given) && needed.isSubset(of: given)
         && zip(given, archive.entries).allSatisfy { Array($0.utf8) == $1.name }, "incomplete or extra files")
     return try zip(given, archive.entries).map { name, entry in
         try require(entry.isPlain, "not a plain file: \(name)")
