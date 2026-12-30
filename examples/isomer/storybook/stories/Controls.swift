@@ -42,6 +42,10 @@ extension StoryCatalog {
             "controls.progressstyle", "ProgressViewStyle",
             summary: "How ProgressViews draw: .circular as a ring filled to the value, .linear as a bar, or an app's own ProgressViewStyle made from the fraction and the label."
         ) { ProgressStyleStory() },
+        Story(
+            "controls.groupbox", "GroupBox",
+            summary: "A box around content that belongs together, with a title: the platform's own, a box in a box, or a style of your own."
+        ) { GroupBoxStory() },
     ])
 }
 
@@ -231,6 +235,41 @@ struct ProgressStyleStory: View {
                 .progressViewStyle(.linear)
             ProgressView("Charging", value: 0.75)
                 .progressViewStyle(BatteryProgressStyle())
+        }
+    }
+}
+// end story
+
+// story: controls.groupbox
+struct GroupBoxStory: View {
+    /// A line around the content, the label above it.
+    struct OutlinedStyle: GroupBoxStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            VStack(alignment: .leading, spacing: 6) {
+                configuration.label.font(.caption).foregroundColor(.secondary)
+                configuration.content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.gray, lineWidth: 1))
+            }
+        }
+    }
+
+    @State private var agreed = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            GroupBox("Terms") {
+                Text("The label is the box's title.")
+                Toggle("I agree", isOn: $agreed)
+            }
+            GroupBox {
+                GroupBox("Inside") { Text("A box in a box") }
+            } label: {
+                Label("Account", systemImage: "person.crop.circle")
+            }
+            GroupBox("A style of your own") { Text(agreed ? "Agreed" : "Not agreed yet") }
+                .groupBoxStyle(OutlinedStyle())
         }
     }
 }
