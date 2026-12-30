@@ -420,6 +420,7 @@ _ISO_RUNTIME_JS = [
     Label("//wasm/libraries/swift_ui:runtime/dom_renderer.js"),
     # The DOM core the renderer's components run on (React DOM's part it uses).
     Label("//wasm/libraries/swift_ui:runtime/dom_core.js"),
+    Label("//wasm/libraries/swift_ui:runtime/field_text.js"),
     # The web renderers' shared styling (dom_renderer.js imports it).
     Label("//wasm/libraries/swift_ui:runtime/render_style.js"),
     # `Map` drawn by the page, as images (boot.js and hot_host.js import it).
