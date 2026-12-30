@@ -31,8 +31,9 @@ internal fun textColorFaults(): List<String> {
         fun pixel(x: Int, y: Int) = List(4) { bytes[8 + (y * width + x) * 4 + it].toInt() and 0xFF }
     }
 
-    val text = "let \u00E9\uD83D\uDE00\n\nreturn it // twice"
-    val runs = listOf(0..2 to red, text.indexOf("it")..text.indexOf("//") + 1 to blue)
+    val text = "let \u00E9\uD83D\uDE00\n\nreturn it // twice\n    and more words"
+    val runs = listOf(0..2 to red, text.indexOf("it")..text.indexOf("//") + 1 to blue,
+        text.indexOf("more")..text.length - 1 to red)
     val cell = (Picture("M".repeat(20), 0.0, black).width - Picture("M".repeat(10), 0.0, black).width) / 10.0
     val wrap = cell * 10 / HostServices.density
     val colored = Picture(text, wrap, black, runs)
@@ -42,8 +43,10 @@ internal fun textColorFaults(): List<String> {
     for (picture in whole.values) if (colored.width != picture.width || colored.height != picture.height) {
         return listOf("coloured text is ${colored.width}x${colored.height}, not ${picture.width}x${picture.height}")
     }
-    // Its lines, and the colour of each character.
-    val lines = listOf("let \u00E9" to "rrrkk", "" to "", "return it" to "kkkkkkkbb", "// twice" to "bbkkkkkk")
+    // Its lines, and the colour of each character. A paragraph that is wrapped
+    // loses the spaces it begins with.
+    val lines = listOf("let \u00E9" to "rrrkk", "" to "", "return it" to "kkkkkkkbb", "// twice" to "bbkkkkkk",
+        "and more" to "kkkkrrrr", "words" to "rrrrr")
     val lineHeight = colored.height / lines.size.toDouble()
     lines.forEachIndexed { row, (line, colors) ->
         line.forEachIndexed { column, character ->
