@@ -612,6 +612,8 @@ extension Toggle: _PrimitiveView {
         row.stackSpacing = 10
         row.expandsWidth = true
         let gap = RenderNode(kind: .spacer(nil))
+        // Along the row alone, or a drawn row takes height from a Spacer below.
+        gap.spacerAxis = .horizontal
         row.children = [labelNode, gap, toggle]
         return row
     }

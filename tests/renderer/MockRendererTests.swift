@@ -4461,6 +4461,7 @@ struct Main {
         checkScrollEdgeStyle(mock)
         checkProgressTint(mock)
         checkHeadlessControlRoot(mock)
+        checkDrawnRowHeights(mock)
         checkDecodedControlRoot(mock)
         checkImageRoot(mock)
         checkDecodedImageRoot(mock)
@@ -5727,6 +5728,34 @@ func checkStateLifetime(_ mock: MockRenderer) {
 
 
 // MARK: - Why a frame is built whole
+
+/// A drawn Toggle and a DisclosureGroup are as tall as they are: a Spacer
+/// below them takes the height that is left, as below a Text.
+@MainActor
+func checkDrawnRowHeights(_ previous: MockRenderer) {
+    let headless = HeadlessLikeRenderer()
+    Renderer.bind(headless)
+    defer { Renderer.bind(previous) }
+    func top<V: View>(_ what: String, _ row: @escaping () -> V) {
+        let runtime = Runtime.shared
+        runtime.installRootView {
+            VStack(spacing: 0) {
+                row()
+                Spacer()
+                Text("End").accessibilityIdentifier("end")
+            }
+        }
+        runtime.start(host: StubHost(), width: 390, height: 844)
+        guard let tree = headless.lastTree else { return expect(false, "\(what) laid out") }
+        let views = laidOutViews(tree)
+        let label = views.first { $0.label == "Row" }?.frame ?? .zero
+        let end = views.first { $0.identifier == "end" }?.frame ?? .zero
+        expect(!label.isEmpty && label.maxY < 60, "\(what) is at the top, above the Spacer (\(label))")
+        expect(end.maxY > 780, "and what is below the Spacer at the bottom (\(end))")
+    }
+    top("a Toggle") { Toggle("Row", isOn: .constant(false)) }
+    top("a DisclosureGroup") { DisclosureGroup("Row") { Text("Inside") } }
+}
 
 /// Headless layout reads drawn segments. The driver still sees the Picker.
 @MainActor
