@@ -4164,6 +4164,106 @@ func checkPageCommands(_ mock: MockRenderer) {
     runtime.drawTree(root: currentTree())
     expect(pages.visibleRange == 0..<1, "composed replacement updates the visible range")
 
+    // Follow the caret across empty frames unless a later page request wins.
+    func caret(_ mode: String, patch: Bool, inserting: Bool) {
+        let guest = Runtime()
+        Runtime.run(in: guest) {
+            Renderer.bind(mock)
+            let controller = TextContainerController()
+            let host = StubHost()
+            var covered = false
+            var text = "one\ntwo\nthree\nfour"
+            guest.installRootView {
+                TextEditor(text: inserting ? Binding(get: { text }, set: { text = $0 })
+                                           : .constant(text + "\nfive"))
+                    .textContainer(lineHeight: 24, excluding: covered
+                        ? [.rectangle(CGRect(x: 0, y: 0, width: 120, height: 48))] : [],
+                        controller: controller)
+                    .font(.system(size: 12))
+            }
+            guest.start(host: host, width: 120, height: 48)
+            let encoder = FlatTreeEncoder()
+            let decoder = FlatTreeDecoder { id, value in encoder.handlers[id]?(value) }
+            var tree: RenderNode?
+            @MainActor func draw() {
+                guest.setNeedsRender()
+                guest.renderFrame()
+                let root = mock.lastTree!
+                tree = patch ? decoder.applyPatch(bytes: encoder.encodePatch(root: root), to: tree)
+                             : decoder.decode(bytes: encoder.encode(root: root))
+                guest.drawTree(root: tree!)
+            }
+            @MainActor func drawAfterMove(whileEmpty check: () -> Void) {
+                covered = mode == "covered"
+                if mode == "collapsed" || mode == "turn" { guest.resize(width: 0, height: 48) }
+                draw()
+                guard mode != "visible" else { return }
+                check()
+                covered = false
+                guest.resize(width: 120, height: 48)
+                draw()
+            }
+            let label = mode + (patch ? " (patch)" : " (full tree)")
+            draw()
+            if inserting {
+                controller.goForward()
+                draw()
+                expect(controller.visibleRange == 8..<18 && !controller.canGoForward, "second page " + label)
+                guest.pointerEvent(kind: 0, x: 5, y: 33)
+                guest.pointerEvent(kind: 1, x: 5, y: 33)
+                guest.textSelectionChanged(start: 18, end: 18)
+                draw()
+                expect(controller.visibleRange == 8..<18, "end on second page " + label)
+                let longer = text + "\nfive"
+                guest.textChanged(longer)
+                guest.textSelectionChanged(start: 23, end: 23)
+                expect(text == longer, "text reaches the binding " + label)
+                drawAfterMove {
+                    // Empty frames must keep both the page start and the real Back step.
+                    for _ in 0..<2 {
+                        expect(controller.visibleRange == 8..<8 && !controller.canGoForward && controller.canGoBack,
+                               "second page retained while empty " + label)
+                        draw()
+                    }
+                }
+                expect(controller.visibleRange == 19..<23 && controller.canGoBack && !controller.canGoForward,
+                       "editor follows insertion " + label)
+                for (range, back) in [(8..<19, true), (0..<8, false)] {
+                    controller.goBack()
+                    draw()
+                    expect(controller.visibleRange == range && controller.canGoBack == back,
+                           "real Back to offset \(range.lowerBound) " + label)
+                }
+            } else {
+                guest.pointerEvent(kind: 0, x: 4, y: 12)
+                guest.pointerEvent(kind: 1, x: 4, y: 12)
+                guest.textSelectionChanged(start: 0, end: 0)
+                draw()
+                expect(controller.visibleRange == 0..<8 && controller.canGoForward, "first page " + label)
+                guest.textSelectionChanged(start: 21, end: 21)
+                if mode == "turn" { controller.goForward() }
+                drawAfterMove {
+                    let anchor = mode == "turn" ? 8 : 0
+                    expect(controller.visibleRange == anchor..<anchor && !controller.canGoForward, "no lines " + label)
+                }
+                let page = mode == "turn" ? 8..<19 : 19..<23
+                expect(controller.visibleRange == page && controller.canGoBack, "caret on restored page " + label)
+                draw()
+                expect(controller.visibleRange == page, "stable after restore " + label)
+            }
+        }
+    }
+    for patch in [false, true] {
+        for mode in ["visible", "collapsed", "covered"] {
+            caret(mode, patch: patch, inserting: true)
+        }
+    }
+    for patch in [false, true] {
+        for mode in ["visible", "collapsed", "covered", "turn"] {
+            caret(mode, patch: patch, inserting: false)
+        }
+    }
+
     // Page requests and font changes can arrive in the same guest update.
     // Start each case with its own controller and history.
     func turn(_ action: String, from initial: Font, to updated: Font,

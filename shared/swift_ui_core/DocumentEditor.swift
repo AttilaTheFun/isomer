@@ -233,7 +233,8 @@ final class DocumentEditor {
             if !page.forward { _ = history.popLast() }
             first = requested
         } else if let old = layout, keepStart, target >= old.start,
-                  old.storage !== storage || target == old.start || target < old.end || (target == old.end && !old.hasMore),
+                  old.storage !== storage || old.fragments.isEmpty || target == old.start
+                    || target < old.end || (target == old.end && !old.hasMore),
                   let anchored = old.storage === storage ? old.first : storage.cursor(at: old.start, measure: measure),
                   anchored.offset < storage.length || anchored.needsEmptyLine {
             // A page emptied by deletion at a soft wrap has no caret
@@ -249,8 +250,10 @@ final class DocumentEditor {
                                        containing: target, measure: measure)
         history.append(contentsOf: layout.preceding.map { $0.offset })
         self.layout = layout
+        // No line was available to show the new caret. Retry when space returns.
+        // A page turn still takes precedence over an earlier caret move.
+        if requestedPage != nil || !layout.fragments.isEmpty { followSelection = false }
         requestedPage = nil
-        followSelection = false
         host.pushClip(node.frame, cornerRadius: 0)
         defer { host.popClip() }
         handles = nil
