@@ -149,7 +149,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}
           CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
-        run: python3 -B tools/ci/apksim_reference.py
+        # Built with no token in Bazel's environment, then run with it.
+        run: |
+          (cd examples && env -u GH_TOKEN bazel run --script_path="$RUNNER_TEMP/apksim-reference" @isomer//tools/android/apksim_storybook/reference)
+          "$RUNNER_TEMP/apksim-reference"
       - name: The Android Storybook on apksim
         if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
         working-directory: examples
@@ -657,7 +660,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.sha }}
           CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
-        run: python3 -B tools/ci/apksim_reference.py
+        # Built with no token in Bazel's environment, then run with it.
+        run: |
+          (cd examples && env -u GH_TOKEN bazel run --script_path="$RUNNER_TEMP/apksim-reference" @isomer//tools/android/apksim_storybook/reference)
+          "$RUNNER_TEMP/apksim-reference"
       - name: The Android Storybook on apksim
         if: ${{ !cancelled() && env.TESTS == 'true' && steps.reference.outcome == 'success' }}
         working-directory: examples
