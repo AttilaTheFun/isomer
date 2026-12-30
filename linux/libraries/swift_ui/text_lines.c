@@ -110,6 +110,9 @@ char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap) {
     at += bytes;
     broken[at++] = '\n';
   }
+  // Not after the last one: SDL2_ttf would make the text wider by it. But an
+  // empty last line is there only with its line break.
+  if (at > 1 && broken[at - 2] != '\n') at--;
   broken[at] = 0;
   free(found.lines);
   return broken;

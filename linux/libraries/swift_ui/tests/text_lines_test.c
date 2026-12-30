@@ -24,12 +24,12 @@ static int widthOf(TTF_Font *font, const char *text, int start, int end) {
   return width;
 }
 
-static int drawnHeight(TTF_Font *font, const char *text) {
+static SDL_Rect drawnSize(TTF_Font *font, const char *text) {
   SDL_Color white = {255, 255, 255, 255};
   SDL_Surface *drawn = TTF_RenderUTF8_Blended_Wrapped(font, text, white, 0);
-  int height = drawn->h;
+  SDL_Rect size = {0, 0, drawn->w, drawn->h};
   SDL_FreeSurface(drawn);
-  return height;
+  return size;
 }
 
 static void breaksWell(TTF_Font *font, const char *text, int wrap) {
@@ -62,10 +62,12 @@ static void breaksWell(TTF_Font *font, const char *text, int wrap) {
   expect(found.width, widest, text, wrap, "as wide as the widest line");
   if (wrap > 0) expect(widest <= wrap, 1, text, wrap, "no line is wider than the wrap");
 
-  // Drawn unwrapped it has those lines, and wrapped at its own width, too.
+  // Drawn unwrapped it is as large as those lines, and wrapped at its own
+  // width it has the same ones.
   char *broken = iso_broken_text(font, copy, len, wrap);
-  int one = drawnHeight(font, "A"), skip = drawnHeight(font, "A\nA") - one;
-  expect((drawnHeight(font, broken) - one) / skip + 1, found.count, text, wrap, "lines drawn");
+  SDL_Rect drawn = drawnSize(font, broken);
+  expect(drawn.w, found.width, text, wrap, "the width drawn");
+  expect(drawn.h, (found.count - 1) * TTF_FontLineSkip(font) + TTF_FontHeight(font), text, wrap, "the height drawn");
   char *again = iso_broken_text(font, copy, len, found.width);
   expect(strcmp(again, broken), 0, text, wrap, "the same lines at its own width");
   char *twice = iso_broken_text(font, broken, (int)strlen(broken), found.width);

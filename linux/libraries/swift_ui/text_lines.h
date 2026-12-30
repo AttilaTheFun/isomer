@@ -21,7 +21,7 @@ typedef struct {
 // changed while it runs, and as it was after. Free `lines`.
 IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap);
 
-// The text with a line break after each of those lines, to be drawn unwrapped.
+// The text with a line break between those lines, to be drawn unwrapped.
 // Free it.
 char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap);
 
