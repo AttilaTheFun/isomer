@@ -839,6 +839,46 @@ func checkDisabledButton(_ mock: MockRenderer) {
     expect(!flatNodes(tree) { param($0, "disabled") == "1" }.isEmpty, "a disabled button says so to the host")
 }
 
+/// An app's style that makes its button from a Button of its own, as Apple's
+/// documentation does: that one is drawn by the style around, not by the
+/// same style again, without end.
+@MainActor
+func checkButtonInItsOwnStyle(_ mock: MockRenderer) {
+    struct Framed: PrimitiveButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack {
+                Text("framed")
+                Button { configuration.trigger() } label: { configuration.label }
+            }
+        }
+    }
+    struct Bold: PrimitiveButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { Button(configuration).bold() }
+    }
+    struct Screen: View {
+        @State private var presses = 0
+        var body: some View {
+            VStack {
+                Button("Alone \(presses)") { presses += 1 }.buttonStyle(Framed())
+                Button("Inside") { presses += 1 }.buttonStyle(Framed()).buttonStyle(.bordered)
+                Button("Twice") { presses += 1 }.buttonStyle(Framed()).buttonStyle(Framed())
+                Button("Bold", role: .destructive) { presses += 1 }.buttonStyle(Bold())
+                Button("After") { presses += 1 }.buttonStyle(.bordered)
+            }
+        }
+    }
+    Runtime.shared.installRootView { Screen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func frame() -> HostFrame { HostFrame(mock.lastTree!) }
+    expect(countFlatTexts(frame().root, "framed") == 4, "a style draws each button once, and twice where it is set twice")
+    let bordered = flatNodes(frame().root) { param($0, "button") == "bordered" }
+    expect(bordered.count == 2 && findText(bordered[0], "Inside") && findText(bordered[1], "After"),
+           "the button in a style takes the style around it, and the next button has its own")
+    expect(frame().tap("Inside") && findText(frame().root, "Alone 1"), "the button in a style presses once")
+    expect(frame().tap("Twice") && findText(frame().root, "Alone 2"), "so does one two styles deep")
+    expect(frame().tap("Bold") && findText(frame().root, "Alone 3"), "so does one made from the configuration")
+}
+
 // MARK: Styles made from styles
 
 struct DerivedStyleScreen: View {
@@ -2701,6 +2741,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkRuntimeConnection(mock)
     checkDerivedStyles(mock)
     checkDisabledButton(mock)
+    checkButtonInItsOwnStyle(mock)
     checkHostModifiers(mock)
     checkSecureField(mock)
     checkDisabledFields(mock)
