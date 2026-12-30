@@ -165,6 +165,9 @@ elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
     fi
     if has web; then
         apps+=(//isomer/web/storybook_web_application:storybook_web_application)
+        # Screens written by someone else, compiled as they came: a change of
+        # Isomer that no longer compiles them fails here.
+        apps+=(//isomer/conformance_screens)
         add_probes web
     fi
     if has android; then

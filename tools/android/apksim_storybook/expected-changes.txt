@@ -1,3 +1,4 @@
-# A text joined of two sizes, and a switch tinted orange, are new on these.
-changed text.decoration
-changed controls.togglestyle
+# The Storybook pictures this pull request changes on Android, one
+# "<kind> <story>" a line: changed, new, gone or unsettled (README.md,
+# "Changing pictures on purpose"). It counts only for the pull request that
+# changes this file, so replace what an earlier one left.
