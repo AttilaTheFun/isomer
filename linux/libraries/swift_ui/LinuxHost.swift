@@ -63,6 +63,13 @@ private struct LongText {
 private enum LongTexts {
     struct Key: Equatable {
         var text: String, fontSize: Double, weight: Int, wrapWidth: Double?, scale: Double
+
+        /// The same text byte for byte: equal strings can spell an accent in
+        /// one character or two, and a block's places count them.
+        static func == (one: Key, other: Key) -> Bool {
+            one.fontSize == other.fontSize && one.weight == other.weight && one.wrapWidth == other.wrapWidth
+                && one.scale == other.scale && one.text.utf8.elementsEqual(other.text.utf8)
+        }
     }
     static var kept: [(key: Key, found: LongText?)] = []
 
