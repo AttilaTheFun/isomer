@@ -154,12 +154,18 @@ def stories(only=None):
     root = os.path.join(EXAMPLES, "isomer", "storybook")
     order = re.search(r"areas: \[StoryArea\] = \[(.*?)\]", open(os.path.join(root, "Story.swift")).read(), re.S).group(1)
     order = [name.strip() for name in order.split(",") if name.strip()]
-    areas = {}
+    areas, marked = {}, []
     for name in os.listdir(os.path.join(root, "stories")):
         text = open(os.path.join(root, "stories", name)).read()
         area = re.search(r"static let (\w+) = StoryArea\(", text).group(1)
         areas[area] = STORY.findall(text)
+        # Each story's code is marked by its id for its page: both name the
+        # same stories, or one would be left out unsaid.
+        marked += re.findall(r"^// story: (\S+)$", text, re.M)
     found = [story for area in order for story in areas[area]]
+    if sorted(story for story, _ in found) != sorted(marked):
+        odd = sorted(set(marked) ^ {story for story, _ in found})
+        raise SystemExit(f"proof: {len(found)} stories found, and the code of {len(marked)} marked: {', '.join(odd) or 'one is there twice'}")
     return [story for story in found if not only or story[0] in only]
 
 

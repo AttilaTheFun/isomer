@@ -58,6 +58,22 @@ package struct ExpectedChangesError: Error, Equatable, CustomStringConvertible {
     package let description: String
 }
 
+/// What a run's changes are, held against the pull request's list.
+package enum ListVerdict: Equatable {
+    case asListed
+    /// Not every story has a picture here, or there are none of main's: what
+    /// was found would say too little of what changed.
+    case unchecked
+    case differs(unexpected: Set<PictureChange>, notFound: Set<PictureChange>)
+}
+
+/// `stories`: all that should be pictured; `pictured`: those that were.
+package func verdict(on changes: Set<PictureChange>, listed: Set<PictureChange>, stories: Set<String>, pictured: Set<String>) -> ListVerdict {
+    guard pictured == stories else { return .unchecked }
+    if changes == listed { return .asListed }
+    return .differs(unexpected: changes.subtracting(listed), notFound: listed.subtracting(changes))
+}
+
 /// The list a pull request gives: "<kind> <story>" a line; blank lines and
 /// what follows a # don't count.
 package func expectedChanges(_ text: String) throws -> Set<PictureChange> {

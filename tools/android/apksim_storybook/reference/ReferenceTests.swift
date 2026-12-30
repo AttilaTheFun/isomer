@@ -162,14 +162,11 @@ private func picture(_ seed: UInt8, width: UInt8 = 0x36, count: Int = 30_000) ->
         }
         let without = Array(files.dropFirst())
         #expect(try names(without, added: ["a.one"]) == without.map(\.name))
-        // There all the same, it is read: what is new is told from the set.
-        #expect(try names(files, added: ["a.one"]) == files.map(\.name))
+        #expect(throws: Refusal("a.one is listed as new, and the base has a picture of it")) { try names(files, added: ["a.one"]) }
         let refusal = Refusal("incomplete or extra files")
         #expect(throws: refusal) { try names(without, added: []) }
-        #expect(throws: refusal) { try names(without, added: ["b.spin"]) }
+        #expect(throws: refusal) { try names(without, added: ["c.new"]) }
         #expect(throws: refusal) { try names(Array(without.dropLast()), added: ["a.one"]) }
-        // One the base doesn't have at all is still a file too many.
-        #expect(throws: refusal) { try names(files + [File(name: "android-c.new.png", contents: picture(3))], added: ["c.new"]) }
     }
 
     private func refusal(_ change: (inout [File]) -> Void) -> String? {

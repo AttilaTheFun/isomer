@@ -51,8 +51,8 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   do in `expected-changes.txt` here, one `<kind> <story>` a line
   (`--expected-changes`). The run passes only when it finds exactly that:
   - `changed`: settled, and drawn otherwise than main's;
-  - `new`: main has no picture of it. Only a story listed so may be missing
-    from the base's pictures when the base has that story;
+  - `new`: main has no picture of it. When the base has the story all the
+    same, only this line lets its picture be missing there;
   - `gone`: main has a picture of it, and it isn't a story any more;
   - `unsettled`: it settled in main's run (`unsettled.txt`) and doesn't now.
 

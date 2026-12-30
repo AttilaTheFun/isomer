@@ -247,9 +247,11 @@ func run() throws -> Int32 {
     }
     // Held against the pull request's list once every story was compared: a
     // run that stopped, or a picture that failed, would make it look wrong.
-    let unchecked = expected != nil && (goldens == nil || !problems.isEmpty || missing > 0)
-    let unexpected = unchecked ? [] : expected.map { changes.subtracting($0) } ?? []
-    let notFound = unchecked ? [] : expected.map { $0.subtracting(changes) } ?? []
+    let pictured = Set(results.filter { $0.problem == nil }.map(\.story))
+    let held = expected.map { goldens == nil ? .unchecked : verdict(on: changes, listed: $0, stories: Set(list), pictured: pictured) }
+    let unchecked = held == .unchecked
+    var unexpected: Set<PictureChange> = [], notFound: Set<PictureChange> = []
+    if case .differs(let more, let fewer) = held { (unexpected, notFound) = (more, fewer) }
     var lines = ["# The Android Storybook on apksim", "",
                  "\(results.count) of \(list.count) stories in \(String(format: "%.1f", total)) s (launch \(String(format: "%.1f", launched)) s)."]
     if goldens != nil {
