@@ -38,9 +38,11 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   checks the run, the tree, the archive and the files against the base's
   Storybook. It reads those pictures only for comparison, outside the
   checkout. They never supply the release's pictures, apps or site.
-- **Missing pictures.** The PR waits up to 15 minutes for a running main
-  job. When neither source has the exact set the check fails. Rerun main's
-  job for the commit to build a fresh set, then rerun the check.
+- **Missing pictures.** Nothing runs on merge. When neither source has
+  the exact set, including after artifact expiry, the check fails. Run
+  `gh workflow run build.yml --ref main -f run=main` to build and cache
+  fresh pictures of current main. Then retry the check on that commit.
+  If main has moved, update the PR or start the release on the new main.
   An earlier commit and the run's own new pictures are never substitutes.
   A run comparing no stories fails too. A release takes no list and
   permits no differences.

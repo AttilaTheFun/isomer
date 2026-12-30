@@ -1,7 +1,4 @@
-# Isomer's CI: three jobs (the owner, 2026-12-12: "for each repo, one
-# pre-merge job, one post merge job, and one ad-hoc job to prepare a
-# release. all of these can also read and write to the cache"; fewer,
-# bigger jobs), each on one Nimbus runner that does every platform:
+# Isomer's Build workflow. Nothing runs on a push to main.
 #
 # - pr: a pull request. Every target built and every test that draws
 #   nothing (tools/ci/container_build.sh pr): the web, Linux and Android,
@@ -11,7 +8,7 @@
 #   runs nothing, as Nimbus refuses forks, and its skipped check counts as
 #   passed: nobody merges one directly; a maintainer reads it and pushes
 #   it to a branch here. One job, one check (`pr`).
-# - main: each push to main. Every target built into Nimbus' cache (main's
+# - main: by hand on main (run: main). Every target built into Nimbus' cache (main's
 #   partition), what a release packages too, and the Storybooks with the
 #   oldest Bazel isomer supports; a failure is said in an issue.
 # - release: by hand (`run:`). verify: every build and test, the devices'
@@ -55,8 +52,6 @@
 # job ends; the keys reach no other job, no macOS VM and not juicebox.
 name: Build
 on:
-  push:
-    branches: [main]
   pull_request:
   # A published release's site, deployed to Pages by the pages job.
   release:
@@ -64,9 +59,9 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), packages (the published Apple apps, unsigned), icons (the icon drawn again by Xcode), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
+        description: "main (refresh the cache and comparison pictures on main), verify (every build and test), proof (the screenshot proof), sdk-smoke (the SDK smoke test), packages (the published Apple apps, unsigned), icons (the icon drawn again by Xcode), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), experiment on any but a release branch, pages on main (a release's site deployed again: tag below)"
         type: choice
-        options: [verify, proof, sdk-smoke, packages, icons, prerelease, release, experiment, pages]
+        options: [main, verify, proof, sdk-smoke, packages, icons, prerelease, release, experiment, pages]
         default: verify
       tag:
         description: "pages: the release whose isomer-site.tar.gz to deploy (empty: the latest release)"
@@ -141,20 +136,6 @@ jobs:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh pr
       # Only the exact base, even if the pull request expects changes.
-      - name: main's pictures of the base, saved
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          for attempt in $(seq 0 15 900); do
-            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$BASE" \
-              --json status --jq '.[0].status // "none"')" || run="unknown"
-            saved="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=apksim-main-$BASE&ref=refs/heads/main" --jq .total_count)" || saved="unknown"
-            echo "main's run of $BASE: $run; its pictures saved: $saved"
-            case "$saved $run" in [1-9]* | *" completed" | *" none") exit 0 ;; esac
-            [ "$attempt" = 900 ] || sleep 15
-          done
       - uses: actions/cache/restore@v4
         id: cached
         if: ${{ !cancelled() }}
@@ -212,7 +193,7 @@ jobs:
   # --- main ----------------------------------------------------------------
 
   main:
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && inputs.run == 'main' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, ci]
     timeout-minutes: 345
     # One at a time, the newest waiting.
@@ -353,7 +334,7 @@ jobs:
 
   release:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.run != 'pages' &&
+      github.event_name == 'workflow_dispatch' && inputs.run != 'pages' && inputs.run != 'main' &&
       ((inputs.run != 'prerelease' && inputs.run != 'release') || github.ref == 'refs/heads/main') &&
       (inputs.run != 'experiment' || !startsWith(github.ref, 'refs/heads/release-'))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
@@ -431,17 +412,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/check_version_line.sh "$VERSION"
 
-      # main's run of this commit is waited for further down, once the Apple
-      # step is done. One look now: if it has failed already, so will this.
-      - name: main's run of this commit, not failed
-        if: env.TESTS == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          failed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
-            --json databaseId,status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion != "success") | "\(.databaseId) (\(.conclusion))"')" ||
-            { echo "::warning::main's run of $GITHUB_SHA could not be read; it is waited for below"; exit 0; }
-          [ -z "$failed" ] || { echo "::error::main's run $failed of $GITHUB_SHA didn't pass. Fix main and run the release again."; exit 1; }
       # verify: every build and the tests in this container.
       - name: The web, Linux and Android built and tested
         if: env.TESTS == 'true'
@@ -673,24 +643,6 @@ jobs:
           path: .ci/platform-tests
           retention-days: 14
 
-      # main's run of this commit saves the pictures compared below. A
-      # release dispatched as the commit lands waits for it (at most 30
-      # minutes), and fails, saying which, when it failed or never finished.
-      - name: main's run of this commit, finished
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in $(seq 60); do
-            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" \
-              --json databaseId,status,conclusion --jq '.[0] | select(.) | "\(.databaseId) \(.status) \(.conclusion)"')"
-            case "$run" in
-              *" completed success") echo "main's run ${run%% *} of $GITHUB_SHA passed"; exit 0 ;;
-              *" completed "*) echo "::error::main's run ${run%% *} of $GITHUB_SHA ended ${run##* }: its apksim pictures may be missing. Fix main and run the release again."; exit 1 ;;
-            esac
-            sleep 30
-          done
-          echo "::error::main's run of $GITHUB_SHA ${run:+(${run%% *}) }didn't finish within 30 minutes (or there is none). Run the release again once it has."; exit 1
       # Comparison only. A cache miss can still use the tree's PR artifact.
       - uses: actions/cache/restore@v4
         id: cached
