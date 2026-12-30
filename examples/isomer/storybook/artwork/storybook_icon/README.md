@@ -32,10 +32,5 @@ Mac with that Xcode (never in juicebox), from `examples`:
 
     bazel run //tools/ci_tools:icons -- render isomer/storybook/artwork/storybook_icon/Storybook.icon
 
-Without a Mac, CI leases one: push the branch, then
-
-    gh workflow run build.yml --ref <branch> -f run=icons
-
-and unpack the run's `icon` artifact over the folder
-(`gh run download <run> -n icon -D examples/isomer/storybook/artwork/storybook_icon/Storybook.icon/Flattened`).
+CI can't: it has no Mac, and its job says when the images are out of date.
 Commit the folder with the change that asked for it.

@@ -247,7 +247,7 @@ macOS target in a leased container, failures to Apple Cross; on the Mac
 run with DYLD_FRAMEWORK_PATH and DYLD_LIBRARY_PATH at Xcode's platform
 Developer folders.
 
-## What the apps asked for (Logan's "as few platform conditionals as possible", 2026-11-13)
+## What the apps asked for (the owner's "as few platform conditionals as possible", 2026-11-13)
 
 In 0.52: SecureStore, Commands, menuStyle, imageScale, presentationSizing,
 windowResizability, the Mac's stand-ins. Owed:

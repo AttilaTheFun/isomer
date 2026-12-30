@@ -157,7 +157,7 @@ compare() {
 
 # --stage build: the platforms' apps built for the stage that pictures
 # them. Only ever in a run by hand or a release's (the owner: no proof on
-# a push or a pull request), so main's populate never builds them.
+# a push or a pull request), so no pull request builds them.
 build() {
     local here=() wanted
     for wanted in ${platform//,/ }; do

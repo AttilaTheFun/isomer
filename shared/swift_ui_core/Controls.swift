@@ -48,6 +48,16 @@ public struct Button<Label: View> {
     public var body: Never { fatalError("primitive view") }
 }
 
+extension Button where Label == PrimitiveButtonStyleConfiguration.Label {
+    /// The button a style was given, for the style to change and draw: the
+    /// style around this one draws it.
+    nonisolated public init(_ configuration: PrimitiveButtonStyleConfiguration) {
+        action = configuration.action
+        label = configuration.label
+        role = configuration.role
+    }
+}
+
 extension Button where Label == Text {
     @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, action: @escaping @MainActor () -> Void) {
@@ -119,6 +129,11 @@ extension Button: _PrimitiveView {
             // An app's style makes the button from its label.
             let enabled = ctx.env.isEnabled
             let made = custom(AnyView(label), role, enabled ? action : {})
+            // With the style taken off the stack, so a Button inside it is
+            // drawn by the style around, as a Toggle in a ToggleStyle is.
+            let enclosing = Runtime.shared.buttonStyleStack
+            Runtime.shared.buttonStyleStack.removeLast()
+            defer { Runtime.shared.buttonStyleStack = enclosing }
             let child = buildNode(view: made, ctx: &sub)
             let node = RenderNode.box(child: child)
             if !style.customTriggers {
