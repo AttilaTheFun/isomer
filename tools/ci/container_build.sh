@@ -24,8 +24,8 @@
 #
 #   tools/ci/container_build.sh [<bazel build args>…]   # default: the platforms' Storybooks and checks
 #   tools/ci/container_build.sh all   # everything the checks build, built,
-#                                     # nothing run or copied: main's populate
-#                                     # (the one writer of GitHub's cache)
+#                                     # nothing run or copied: to fill a cache
+#                                     # by hand (no CI job runs it)
 #   tools/ci/container_build.sh pr    # the same build, then every test that
 #                                     # runs without a GUI: the core's, the
 #                                     # web's in headless Chrome, the headless
@@ -368,7 +368,7 @@ if [ "$mode" != headful ]; then
     done
 fi
 results+=($built $picked)
-# all: the tests built, not run (main: builds alone, to fill the cache).
+# all: the tests built, not run.
 # What the examples run is kept, for the check that no test is forgotten.
 example_tests=()
 run_tests() {
@@ -711,7 +711,7 @@ fi
 # The apps tested elsewhere, on the other GitHub machines: the workflow
 # uploads each folder as an artifact. A run clears only the platforms it
 # builds: the release job builds the Apple apps, then the Windows ones, and
-# its macOS VM step tests the Apple apps after both runs.
+# its juicebox step tests the Apple apps after both runs.
 platforms_out="$root/.ci/platforms"
 mkdir -p "$platforms_out/headful"
 if has apple; then
