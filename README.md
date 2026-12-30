@@ -1087,13 +1087,13 @@ swift_proto_library(
 `@swiftpkg_swift_protobuf//:protoc-gen-swift` and `:SwiftProtobuf`, as
 shared/wire/BUILD.bazel's is, for other plugin options). Take
 SwiftProtobuf from that graph rather than as a module of your own: Isomer's
-SwiftUI depends on it, and `--@isomer//:library_evolution` builds it
+remote sessions and driver use it (its SwiftUI doesn't), and `--@isomer//:library_evolution` builds it
 resilient too, for generated modules built with library evolution. An app
 whose own SwiftProtobuf is one module several of its binaries share (a
 framework of its own) points `--@isomer//:swift_protobuf` at it, and Isomer
 links that one in place of the graph's (BUILD.bazel says what it must
 provide). On Apple's platforms, an app that links SwiftProtobuf itself
-beside Isomer's tree views, or beside its driver in a build made to be
+beside a remote head, or beside Isomer's driver in a build made to be
 driven (`--@isomer//drive:headful`), also sets
 `--@isomer//:swift_protobuf_in_app_configuration`, so the two are one build
 (docs/compatibility.md, "Swift packages"). docs/compatibility.md lists every

@@ -144,10 +144,12 @@ still patches each module's `version` to the tag's.)
 
 Swift dependencies are SwiftPM's, through rules_swift_package_manager, never
 Bazel modules of their own. Isomer's package depends on swift-protobuf
-(1.38.1 or later: Isomer's SwiftUI reads the render tree with it) and
-swift-collections. An app that uses SwiftProtobuf itself takes the same one,
+(1.38.1 or later, for remote sessions and the driver) and swift-collections.
+Isomer's SwiftUI itself doesn't link SwiftProtobuf, so an app that uses
+neither has none, or its own alone. An app that uses SwiftProtobuf itself takes the same one,
 `@swiftpkg_swift_protobuf//:SwiftProtobuf` from its graph, rather than a
-module of its own: two would link two SwiftProtobufs into one app. With
+module of its own: with a remote session or the driver, two would link two
+SwiftProtobufs into one app. With
 `--@isomer//:library_evolution` that SwiftProtobuf is built resilient too
 (docs/library_evolution.md), for generated modules built with library
 evolution. An app whose SwiftProtobuf is a module of its own that several of
@@ -163,12 +165,12 @@ both roots depend on (its archive with a `MODULE.bazel` and a
 are), and point `--@isomer//:swift_protobuf` at its library in each root.
 Keep it at 1.38.1 or later, Isomer's floor.
 
-On Apple's platforms, an app that shows Isomer's tree views beside Apple's
-SwiftUI (`WasmView`, a remote head), or that links Isomer's driver
-(`--@isomer//drive:headful`), and that links SwiftProtobuf itself also sets
+On Apple's platforms, an app that shows a remote head, or that links Isomer's
+driver (`--@isomer//drive:headful`), and that links SwiftProtobuf itself also
+sets
 `--@isomer//:swift_protobuf_in_app_configuration`. Isomer's package's
 modules are built there in a configuration of their own
-(`@isomer//shared/isomer_swift_ui:beside_own_swift_ui`), and without the flag
+(`@isomer//shared/wire/swift:beside_own_swift_ui`), and without the flag
 their SwiftProtobuf is built in it too: a second archive beside the app's,
 which a static app links both of (`-ObjC` loads every member with Swift
 classes), so thousands of duplicate symbols. With it, Isomer's SwiftProtobuf

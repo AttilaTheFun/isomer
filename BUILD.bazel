@@ -269,9 +269,9 @@ string_flag(
     ]
 ]
 
-# The SwiftProtobuf Isomer's modules link: the render tree's and the driver's
-# messages (shared/wire), and IsomerSwiftUI, IsomerWire, IsomerServing and the
-# iso CLI, which read and write them. By default the SwiftPM graph's
+# The SwiftProtobuf Isomer's modules link: the wire messages (shared/wire), and
+# IsomerWire, IsomerServing and the iso CLI, which read and write them (a
+# remote session, the driver; not SwiftUI, which links none). By default the SwiftPM graph's
 # (swift-protobuf, a dependency of Isomer's package). An app with a
 # SwiftProtobuf of its own, one module several of its binaries share (a
 # framework of its own, say), points the flag at it, so one copy is linked:
@@ -292,8 +292,8 @@ label_flag(
 
 # The flag's SwiftProtobuf as Isomer's package's modules and messages reach
 # it. On Apple's platforms the package's modules that Apple's SwiftUI links
-# beside its own (tree views: //shared/isomer_swift_ui:beside_own_swift_ui)
-# are built in a configuration of their own, and what they depend on is
+# beside its own (a remote head, the driver:
+# //shared/wire/swift:beside_own_swift_ui) are built in a configuration of their own, and what they depend on is
 # built there too: an app that links SwiftProtobuf itself, statically, would
 # link two builds of it. With
 #

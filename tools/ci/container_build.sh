@@ -532,6 +532,7 @@ if has android; then
         //isomer/tests/android_permissions:declared_permissions_test \
         //isomer/tests/swift6_app:swift6_app_test //isomer/tests/android_libcxx_shared:android_libcxx_shared_test \
         //isomer/tests/prebuilt_swift_library:prebuilt_swift_library_test \
+        //isomer/tests/own_swift_protobuf:own_swift_protobuf_test \
         //isomer/tests/library_evolution:library_evolution_test \
         //isomer/tests/frameworks_module:frameworks_module_test \
         //isomer/tests/implicit_frameworks:implicit_frameworks_test \

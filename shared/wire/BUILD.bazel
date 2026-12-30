@@ -12,8 +12,8 @@ package(default_visibility = ["//visibility:public"])
 # swift-protobuf's build plugin in a SwiftPM build (Package.swift, each
 # target's swift-protobuf-config.json), and here, where
 # rules_swift_package_manager runs no plugin, by swift_proto_library. The
-# package's IsomerSwiftUI and IsomerWire take these modules
-# (MODULE.bazel's configure_package target_deps) and re-export them, so
+# package's IsomerWire takes that module
+# (MODULE.bazel's configure_package target_deps) and re-exports it, so
 # `import IsomerWire` gives Wire_Command either way. The JavaScript and
 # Kotlin readers of the tree are hand-written
 # (wasm/libraries/swift_ui/runtime/flat_tree.js, android/…/FlatTree.kt).
@@ -71,17 +71,9 @@ swift_proto_compiler(
     deps = ["//:package_swift_protobuf"],
 )
 
-# The render tree's messages: IsomerSwiftUI's (it re-exports them).
-swift_proto_library(
-    name = "tree_messages",
-    additional_compiler_deps = ["//:foundation"],
-    compilers = [":swift_proto"],
-    module_name = "IsomerTreeMessages",
-    package_name = "isomer",
-    protos = [":tree_proto"],
-)
-
-# The session's and the driver's messages: IsomerWire's (it re-exports them).
+# The session's, the driver's and the render tree's messages: IsomerWire's
+# (it re-exports them). SwiftUI reads and writes the tree by hand and links
+# none of this (shared/isomer_swift_ui/TreeReader.swift).
 swift_proto_library(
     name = "wire_messages",
     additional_compiler_deps = ["//:foundation"],
@@ -92,5 +84,6 @@ swift_proto_library(
         ":headless_proto",
         ":layout_proto",
         ":session_proto",
+        ":tree_proto",
     ],
 )

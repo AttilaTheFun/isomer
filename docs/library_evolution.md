@@ -69,8 +69,7 @@ Two halves, both in tools/library_evolution/defs.bzl:
 Not resilient under the flag, as no app's code imports them: the hosts'
 wasm plumbing (IsomerWasmHost, IsomerWasmRuntime, IsomerWasmKitRuntime,
 Android's WasmEngine), WasmKit beneath it, and the wire protos' Swift
-(IsomerTreeMessages; IsomerSwiftUI's compile warns at its import of them,
-and of SwiftProtobuf, a warning in Isomer's own build that reaches no app).
+(IsomerWireMessages).
 
 Not the `swift.enable_library_evolution` feature: isomer's REPO.bazel and
 one_configuration keep a consumer's features off Isomer, and the feature would
