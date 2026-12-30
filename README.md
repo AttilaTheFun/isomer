@@ -466,7 +466,7 @@ in portable shared code.
 | `Menu` | ✅ | ✅ | ✅ | ✅ | ✅ | Native pop-up: `Spinner` (Android), `<select>` (Web), a Win32 `COMBOBOX` (**Windows**); **Linux** opens a host-drawn drop-down list |
 | `ProgressView` | ✅ | ✅ | ✅ | ✅ | ✅ | Determinate bar + indeterminate spinner |
 | `GeometryReader` | ✅ | ✅ | ✅ | ✅ | ✅ | Container-relative everywhere: component-system renderers (DOM, Compose, SwiftUI) measure the reader's box and report it back, so `proxy.size` is the CONTAINER's size, not the canvas. Until the first measurement lands the content builds against the canvas size |
-| `WebView`, `WebPage` | ✅ | ✅ | ✅ | ✅ | ✅¹ | `WebView(url:)` and `WebView(_ page:)` with WebKit's `WebPage` (`isLoading`, `title`, `url`, `estimatedProgress`, `backForwardList`, `load`, `reload`, `stopLoading`; what each platform reports: [docs/web_view.md](docs/web_view.md)). `WKWebView` (Apple), `android.webkit.WebView` (Android), `<iframe>` (Web), embedded WebBrowser (Trident) control via OLE (**Windows**); **Linux** embeds a real **WebKitGTK** browser as an X11 child window over the GL surface — ¹**X11 only**: on Wayland (or if `webkit2gtk` isn't installed) it falls back to an inline card that opens the page in the system browser (`xdg-open`) |
+| `WebView`, `WebPage` | ✅ | ✅ | ✅ | ✅ | ✅¹ | `WebView(url:)` and `WebView(_ page:)` with WebKit's `WebPage` (`isLoading`, `title`, `url`, `estimatedProgress`, `backForwardList`, `load`, `reload`, `stopLoading`; what each platform reports: [docs/web_view.md](docs/web_view.md)). `WKWebView` (Apple), `android.webkit.WebView` (Android), `<iframe>` (Web), **Linux** embeds a real **WebKitGTK** browser as an X11 child window over the GL surface — ¹**X11 only**: on Wayland (or if `webkit2gtk` isn't installed), and on **Windows** for now, it is a card that opens the page in the system browser |
 | `PlatformViewRepresentable` (bridge a native widget) | ✅¹ | ✅ | ✅ | ✅ | ✅ | Reimplementation's portable analogue of `UIViewRepresentable`; on **Windows** each built-in kind maps to a native child window (`COMBOBOX`/`SysDateTimePick32`/WebBrowser); on **Linux** the built-in kinds are host-drawn (drop-down / calendar) and `LinuxViewRepresentable` kinds are drawn over the GL surface |
 | `WasmViewRepresentable` / `AndroidViewRepresentable` / `WindowsViewRepresentable` / `LinuxViewRepresentable` | n/a² | ✅ | ✅ | ✅ | ✅ | Conditionally compiled (each its own platform); refine `PlatformViewRepresentable`. `WindowsViewRepresentable` maps to a native Win32 control (`NativeSlider` → `msctls_trackbar32`); `LinuxViewRepresentable` maps to a host-drawn control (`NativeSlider` → a drawn `linux:trackbar` slider) |
 | Presentations: `sheet` / `alert` / `popover` | ✅ | ✅ | ✅ | ✅ | ✅ | Drawn screen overlays; the sheet animates in (eased) |
@@ -2276,11 +2276,10 @@ same `shared/swift_ui_core` SwiftUI reimplementation compiled to a real x64
 `.exe` with the Swift Windows toolchain, hosted in a Win32 window and drawn with
 **Direct2D / DirectWrite / WIC** (see `windows/libraries/swift_ui/renderer.cpp`).
 The renderer is per-monitor-DPI aware, draws true Gaussian shadows via the
-Direct2D shadow effect, and bridges the host-view widgets to real native child
-windows: `Picker`/`Menu` to a `COMBOBOX`, `DatePicker` to `SysDateTimePick32`,
-`WebView` to the in-process WebBrowser control (via OLE), and any
-`WindowsViewRepresentable` to its named control (e.g. `NativeSlider` →
-`msctls_trackbar32`). The nav bar, the `.searchable` field, and the `TabView`
+Direct2D shadow effect, and bridges any `WindowsViewRepresentable` to a real
+native child window, its named control (e.g. `NativeSlider` →
+`msctls_trackbar32`). `Picker`, `Menu` and `DatePicker` are drawn; a `WebView` is
+a card that opens its page in the system's browser. The nav bar, the `.searchable` field, and the `TabView`
 tab bar are drawn into the display list. The example shell is responsive — the
 three-pane split for a wide window, the tab bar for a narrow one — and switches
 live as the window is resized.
@@ -2334,8 +2333,18 @@ undecorated GTK window whose X11 window is reparented (XEmbed-style) as a child
 of the SDL window — the same "native child window" model the Windows host uses
 for its embedded browser (see `webview_linux.c`). The X server composites the
 page over the GL surface; clicks/scrolls over it go straight to WebKit. This is
-**X11 only** — on Wayland (or when `webkit2gtk` isn't installed) `WebView` falls
-back to a card that opens the page in the system browser (`xdg-open`).
+**X11 only** — on Wayland (or when `webkit2gtk` isn't installed) a `WebView` is
+a card that opens the page in the system browser (`xdg-open`). WebKitGTK and
+GTK are opened for the first `WebView` shown, and never by an app without one:
+neither the build nor an app's start needs them. Like the controls below, the
+browser floats over the window: a scroll view or a bar doesn't clip it, and it
+is hidden while a sheet or a menu is open.
+
+The app follows the desktop's light or dark setting, also while it runs: it
+asks the freedesktop settings portal, as GNOME, KDE and others offer
+(`desktop_scheme.c`). It is light where the desktop has no preference, and
+`.preferredColorScheme` wins over the desktop. `ISO_DARK=1` or `ISO_DARK=0`
+decides instead of the desktop, for tests and pictures.
 
 These host-drawn controls float above the GL surface and aren't clipped/rounded
 by the renderer (like the Windows native child windows). Still to wire up: press
@@ -2350,11 +2359,12 @@ packages for these plus a C toolchain are the only host prerequisites:
 ```sh
 # Debian/Ubuntu
 sudo apt install build-essential clang libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev \
-    libcurl4-openssl-dev libwebkit2gtk-4.1-dev   # webkit is optional (embedded WebView)
+    libcurl4-openssl-dev
+sudo apt install libwebkit2gtk-4.1-0   # optional, at run time (embedded WebView)
 
 # Arch / SteamOS
-sudo pacman -S base-devel clang sdl2 sdl2_ttf mesa libglvnd curl \
-    webkit2gtk-4.1   # webkit is optional (embedded WebView; otherwise opens externally)
+sudo pacman -S base-devel clang sdl2 sdl2_ttf mesa libglvnd curl
+sudo pacman -S webkit2gtk-4.1   # optional, at run time (embedded WebView)
 ```
 
 rules_swift's Linux toolchain requires the configured Bazel CC toolchain to be

@@ -339,6 +339,8 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
+    var embedsWebViews: Bool { base.embedsWebViews }
+    func endWebView(id: String) { base.endWebView(id: id) }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -484,6 +486,8 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
+    var embedsWebViews: Bool { base.embedsWebViews }
+    func endWebView(id: String) { base.endWebView(id: id) }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -874,6 +878,8 @@ package final class Runtime {
     /// system); navigation levels pass it to hosts so native chrome (title,
     /// status bar) matches the app's own colors.
     public var preferredColorScheme: ColorScheme?
+    /// The views whose bodies ask for it, by path (InPlace.swift).
+    var schemeChoosers: Set<String> = []
     /// Scene phase reported by the host (`setScenePhase`), exposed to the app
     /// as `@Environment(\.scenePhase)`.
     var scenePhase: ScenePhase = .active
@@ -1251,6 +1257,19 @@ package final class Runtime {
     // Native host-view change handlers, keyed by host-view id.
     var hostViewHandlers: [String: (String) -> Void] = [:]
 
+    /// The web views the host shows itself (`HostBridge.embedsWebViews`) or
+    /// has out of sight, each with the presentation it is in, or none. A page
+    /// goes on as long as its view does: as long as the view's state is kept
+    /// (`dropState`), and its presentation is up.
+    var embeddedWebViews: [String: String?] = [:]
+
+    func endWebViews(where isGone: (_ id: String, _ presentation: String?) -> Bool) {
+        for (id, presentation) in embeddedWebViews where isGone(id, presentation) {
+            embeddedWebViews[id] = nil
+            host?.endWebView(id: id)
+        }
+    }
+
     // Presentations (sheet/alert/popover) registered during the build pass,
     // drawn screen-wide on top after the root.
     var pendingPresentations: [PendingPresentation] = []
@@ -1439,10 +1458,10 @@ package final class Runtime {
             }
         }
         if animatedBoxes.count > moved.count { animatedBoxes = moved }
-        // The scheme the last whole build resolved holds while its views
+        // The app's own choice in the last whole build holds while its views
         // (a `.preferredColorScheme` among them) are not built again.
         var rootEnv = EnvironmentValues()
-        rootEnv.colorScheme = systemColorScheme == lastSystemColorScheme ? colorScheme : systemColorScheme
+        rootEnv.colorScheme = preferredColorScheme ?? systemColorScheme
         rootEnv.scenePhase = scenePhase
         frameLogBegin()
         // Only the views whose state changed, where they stand (InPlace.swift).
@@ -1489,8 +1508,29 @@ package final class Runtime {
     }
 
     /// The whole tree, from the root down (views unchanged reused).
+    ///
+    /// The app's own scheme (`.preferredColorScheme`) is the whole window's,
+    /// as in SwiftUI: the views around the one that asks for it read it in
+    /// their environment too. Only the build finds it, so a build starts from
+    /// the last one's, and one that finds another is made again in it (once:
+    /// a choice made from the scheme itself could go back and forth).
     @MainActor
     private func buildWholeFrameTree(_ makeRootView: () -> any View) -> RenderNode {
+        let transaction = transactionAnimation
+        let scheme = preferredColorScheme ?? systemColorScheme
+        let root = buildWholeFrameTree(makeRootView, in: scheme)
+        let settled = preferredColorScheme ?? systemColorScheme
+        guard settled != scheme else { return root }
+        transactionAnimation = transaction
+        // The hidden navigation levels too.
+        wholeFrameRequested = true
+        frameLogBegin()
+        return buildWholeFrameTree(makeRootView, in: settled)
+    }
+
+    /// One build of the whole tree, its root in `scheme`.
+    @MainActor
+    private func buildWholeFrameTree(_ makeRootView: () -> any View, in scheme: ColorScheme) -> RenderNode {
         navigationLevelsWholeAsked = wholeFrameRequested
         wholeFrameRequested = false
         beginHiddenNavigationLevels(partial: false)
@@ -1502,11 +1542,10 @@ package final class Runtime {
         navigationStates = []
         pendingSearch = nil
         navTransitionActive = false
-        // Base scheme for the frame; `.preferredColorScheme` may override
-        // during the build below.
-        colorScheme = systemColorScheme
+        // `.preferredColorScheme` may choose another during the build below.
+        colorScheme = scheme
         preferredColorScheme = nil
-        lastSystemColorScheme = systemColorScheme
+        schemeChoosers = []
         var rootEnv = EnvironmentValues()
         rootEnv.animation = transactionAnimation
         rootEnv.colorScheme = colorScheme
@@ -1698,9 +1737,8 @@ package final class Runtime {
     var compositePathStack: [String] = []
     /// `setNeedsRender` asked for the next frame to be built whole.
     var wholeFrameRequested = true
-    /// The root environment and system scheme of the last whole build.
+    /// The root environment of the last whole build.
     var lastRootEnv: EnvironmentValues?
-    var lastSystemColorScheme: ColorScheme?
     var lastCompactWidth = false
     var partialSettingsChecked = false
     /// How many sites were kept after the last pruning of those gone.
@@ -1924,10 +1962,11 @@ package final class Runtime {
     @MainActor
     public func drawTree(root source: RenderNode) {
         guard let host else { return }
-        // No app build runs in this mode, so resolve the scheme here: the
-        // drawn chrome and window background must match the scheme the
-        // feature resolved its colors in (`setSystemColorScheme`).
-        colorScheme = systemColorScheme
+        // Resolved here too, since a feature's tree comes with no build of the
+        // app's: the drawn chrome and window background must match the scheme
+        // the feature resolved its colors in (`setSystemColorScheme`). An app
+        // built here may have chosen its own (`.preferredColorScheme`).
+        colorScheme = preferredColorScheme ?? systemColorScheme
         let (root, reports) = layoutTree(root: source)
         defer { withExtendedLifetime(root) { for report in reports { report() } } }
         let layoutCtx = layoutContext()
@@ -1961,6 +2000,8 @@ package final class Runtime {
         // Presentations on top: each fills the screen (scrim + panel),
         // animating in with an eased present progress.
         var livePresentations = Set<String>()
+        // Where each one's host views begin in the pass.
+        var presentedHostViews: [(start: Int, id: String)] = []
         // Index-based: drawn chrome inside a layer (a picker's pop-up list in
         // a sheet) appends its own presentation while this runs, and it must
         // be drawn in the same frame, above the layer that opened it.
@@ -1972,6 +2013,7 @@ package final class Runtime {
             // Only the front presentation receives input. A tap shield
             // alone can't stop drags, wheel input or underlying sliders.
             bgHostViews = pass.hostViews.count
+            presentedHostViews.append((bgHostViews, presentation.id))
             // A native input sits above the GPU surface. End editing
             // under a modal panel, but preserve focus for a popup menu.
             switch presentation.style {
@@ -2047,6 +2089,9 @@ package final class Runtime {
             switch spec.kind {
             case "webview":
                 host.syncWebView(id: spec.id, url: spec.value, frame: frame)
+                if host.embedsWebViews {
+                    embeddedWebViews[spec.id] = .some(presentedHostViews.last { $0.start <= index }?.id)
+                }
             case "picker", "menu", "datepicker":
                 host.syncNativeControl(
                     id: spec.id, kind: spec.kind, value: spec.value,
@@ -2062,6 +2107,7 @@ package final class Runtime {
             }
         }
         host.endHostViewSync()
+        endWebViews { _, presentation in presentation.map { !livePresentations.contains($0) } ?? false }
 
         host.endFrame()
         tapRegions = pass.tapRegions

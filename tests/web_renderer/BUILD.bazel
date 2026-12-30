@@ -7,6 +7,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_test")
 _MODULES = [
     "dom_core.js",
     "dom_renderer.js",
+    "field_text.js",
     "file_system.js",
     "flat_tree.js",
     "fonts.js",
@@ -117,6 +118,18 @@ js_test(
         ":modules",
     ],
     entry_point = "field_names_test.mjs",
+)
+
+# What a key changes in a field whose text its control doesn't hold as it is:
+# a file's CRLF line endings stay.
+js_test(
+    name = "field_text_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "field_text_test.mjs",
 )
 
 # A `Button` by the keyboard.
