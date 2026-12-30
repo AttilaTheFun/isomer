@@ -48,6 +48,8 @@ internal fun textColorFaults(): List<String> {
             var ink = 0
             var off = 0
             var moved = 0
+            var darkest = ""
+            var most = 0
             for (y in (row * lineHeight).toInt() until ((row + 1) * lineHeight).toInt()) {
                 // Not the cell's edges, where a neighbour's ink can be.
                 for (x in (column * cell).toInt() + 2 until ((column + 1) * cell).toInt() - 1) {
@@ -55,6 +57,10 @@ internal fun textColorFaults(): List<String> {
                     if (Math.abs(alpha - plain.channel(x, y, 3)) > 2) moved++
                     if (alpha < 32) continue
                     ink++
+                    if (alpha > most) {
+                        most = alpha
+                        darkest = (0..3).joinToString(",") { colored.channel(x, y, it).toString() }
+                    }
                     for (channel in 0..2) {
                         val wanted = if (channels[column] - '0' == channel) alpha else 0
                         if (Math.abs(colored.channel(x, y, channel) - wanted) > 3) { off++; break }
@@ -62,7 +68,7 @@ internal fun textColorFaults(): List<String> {
                 }
             }
             if (ink == 0 || off > 0 || moved > 0) {
-                wrong += "\"$character\" of \"$line\": $ink pixels, $off in another colour, $moved moved"
+                wrong += "\"$character\" of \"$line\": $ink pixels, $off in another colour ($darkest), $moved moved"
             }
         }
     }
