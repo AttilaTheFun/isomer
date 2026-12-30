@@ -417,7 +417,7 @@ struct NodeView: View, Equatable {
         // A font the app did not choose ("autoFont") is the container's: a
         // Form's or a list's section header, a button's control size.
         var text = Self.styledText(node.v ?? "", runs: nodeParam("runs"), links: nodeParam("runLinks"), lines: nodeParam("runLines"),
-                                   symbols: nodeParam("runSymbols"))
+                                   symbols: nodeParam("runSymbols"), styles: nodeParam("runStyles"))
         if nodeParam("autoFont") != "1" { text = text.font(textFont) }
         if nodeParam("boldTrait") != nil { text = text.bold() }
         if nodeParam("tnum") == "1" { text = text.monospacedDigit() }
@@ -471,7 +471,7 @@ struct NodeView: View, Equatable {
     /// joined by ";", lengths in characters; flags b/i/m/u/s, "w<weight>"
     /// and "z<size>")
     /// as SwiftUI's Text concatenation.
-    static func styledText(_ string: String, runs: String?, links: String? = nil, lines: String? = nil, symbols: String? = nil) -> Text {
+    static func styledText(_ string: String, runs: String?, links: String? = nil, lines: String? = nil, symbols: String? = nil, styles: String? = nil) -> Text {
         guard let runs, !runs.isEmpty else { return Text(verbatim: string) }
         var linkURLs = (links ?? "").split(separator: "\u{1F}", omittingEmptySubsequences: false).map(String.init)[...]
         // Each run's underline and strikethrough colours (`runLines`).
@@ -488,6 +488,8 @@ struct NodeView: View, Equatable {
         // The runs that are SF Symbols (`runSymbols`), drawn as the
         // system's symbol where it has it, as `Text(Image(systemName:))` is.
         let symbolNames = (symbols ?? "").split(separator: ";", omittingEmptySubsequences: false).map(String.init)
+        // The runs whose size is a text style's (`runStyles`).
+        let textStyles = (styles ?? "").split(separator: ";", omittingEmptySubsequences: false).map(String.init)
         var runIndex = 0
         var result = Text(verbatim: "")
         var index = string.startIndex
@@ -526,7 +528,9 @@ struct NodeView: View, Equatable {
             } else {
                 piece = Text(verbatim: String(string[index..<end]))
             }
-            if let range = flags.range(of: "z"), let size = Double(flags[range.upperBound...].prefix { $0.isNumber || $0 == "." }) {
+            if runIndex < textStyles.count, let style = hostTextStyle(textStyles[runIndex]) {
+                piece = piece.font(.system(style))
+            } else if let range = flags.range(of: "z"), let size = Double(flags[range.upperBound...].prefix { $0.isNumber || $0 == "." }) {
                 piece = piece.font(.system(size: size))
             }
             if let range = flags.range(of: "w"), let weight = Int32(flags[range.upperBound...].prefix { $0.isNumber }) {
