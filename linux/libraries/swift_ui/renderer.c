@@ -130,8 +130,7 @@ typedef struct {
   int imageCount, imageCap;
   long frame;
 
-  TTF_Font *fontReg[64];   // indexed by px size
-  TTF_Font *fontBold[64];
+  TTF_Font *fonts[2][2][64];  // by monospaced, bold and px size
 
   // Text input buffer (we own the edited string; runtime renders the field).
   int textActive;
@@ -182,22 +181,41 @@ static char *dupstr(const char *s, int len) {
 // Fonts (DejaVu Sans, the standard Linux UI font)
 // ---------------------------------------------------------------------------
 
-static TTF_Font *fontFor(int px, int bold) {
+// A font's file: DejaVu's, or where a system has only Liberation, that. Without
+// a monospaced one the proportional face stands in, for measuring and drawing
+// alike.
+static TTF_Font *openFont(int px, int bold, int monospaced) {
+  // Distributions keep them in different places: Arch and SteamOS, Debian and
+  // Ubuntu (WSL too), Fedora.
+  static const char *files[2][2][6] = {
+      {{"TTF/DejaVuSans.ttf", "truetype/dejavu/DejaVuSans.ttf", "dejavu-sans-fonts/DejaVuSans.ttf",
+        "liberation/LiberationSans-Regular.ttf", "truetype/liberation/LiberationSans-Regular.ttf",
+        "liberation-sans-fonts/LiberationSans-Regular.ttf"},
+       {"TTF/DejaVuSans-Bold.ttf", "truetype/dejavu/DejaVuSans-Bold.ttf", "dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+        "liberation/LiberationSans-Bold.ttf", "truetype/liberation/LiberationSans-Bold.ttf",
+        "liberation-sans-fonts/LiberationSans-Bold.ttf"}},
+      {{"TTF/DejaVuSansMono.ttf", "truetype/dejavu/DejaVuSansMono.ttf", "dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+        "liberation/LiberationMono-Regular.ttf", "truetype/liberation/LiberationMono-Regular.ttf",
+        "liberation-mono-fonts/LiberationMono-Regular.ttf"},
+       {"TTF/DejaVuSansMono-Bold.ttf", "truetype/dejavu/DejaVuSansMono-Bold.ttf",
+        "dejavu-sans-mono-fonts/DejaVuSansMono-Bold.ttf", "liberation/LiberationMono-Bold.ttf",
+        "truetype/liberation/LiberationMono-Bold.ttf", "liberation-mono-fonts/LiberationMono-Bold.ttf"}},
+  };
+  for (size_t i = 0; i < sizeof files[0][0] / sizeof files[0][0][0]; i++) {
+    char path[128];
+    snprintf(path, sizeof path, "/usr/share/fonts/%s", files[monospaced][bold][i]);
+    TTF_Font *font = TTF_OpenFont(path, px);
+    if (font) return font;
+  }
+  return monospaced ? openFont(px, bold, 0) : NULL;
+}
+
+static TTF_Font *fontFor(int px, int bold, int monospaced) {
   if (px < 1) px = 1;
   if (px > 63) px = 63;
-  TTF_Font **slot = bold ? &g.fontBold[px] : &g.fontReg[px];
+  TTF_Font **slot = &g.fonts[monospaced != 0][bold != 0][px];
   if (*slot) return *slot;
-  // Distro font layouts differ: Arch/SteamOS use fonts/TTF, Debian/Ubuntu
-  // (e.g. WSL) use fonts/truetype/dejavu. Take the first that opens.
-  const char *candidates[] = {
-      bold ? "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
-           : "/usr/share/fonts/TTF/DejaVuSans.ttf",
-      bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-           : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-  };
-  for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]) && !*slot; i++) {
-    *slot = TTF_OpenFont(candidates[i], px);
-  }
+  *slot = openFont(px, bold != 0, monospaced != 0);
   if (*slot) {
     TTF_SetFontHinting(*slot, TTF_HINTING_LIGHT);
 #if SDL_TTF_VERSION_ATLEAST(2, 24, 0)
@@ -898,7 +916,7 @@ static TextEntry *textTexture(const char *text, int len, int px, int bold, int w
       return e;
     }
   }
-  TTF_Font *font = fontFor(px, bold);
+  TTF_Font *font = fontFor(px, bold, 0);
   if (!font) return NULL;
   SDL_Color white = {255, 255, 255, 255};
   char *z = dupstr(text, len);
@@ -964,7 +982,7 @@ static int wrapPixels(double wrap_width) {
   return wrap < 1 ? 1 : wrap;
 }
 
-void iso_measure_text(const char *text, int text_len, double font_size, int weight,
+void iso_measure_text(const char *text, int text_len, double font_size, int weight, int monospaced,
                       double wrap_width, double *out_width, double *out_height) {
   *out_width = 0;
   *out_height = 0;
@@ -974,7 +992,7 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
   }
   int px = (int)lround(font_size * g.scale);
   int bold = weight >= 600;
-  TTF_Font *font = fontFor(px, bold);
+  TTF_Font *font = fontFor(px, bold, monospaced);
   if (!font) {
     *out_width = text_len * font_size * 0.5;
     *out_height = font_size * 1.3;
@@ -990,18 +1008,18 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
   free(z);
 }
 
-int iso_long_text(const char *text, int text_len, double font_size, int weight, double wrap_width) {
-  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
+int iso_long_text(const char *text, int text_len, double font_size, int weight, int monospaced, double wrap_width) {
+  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600, monospaced);
   return font && text_len > 0 && iso_is_long_text(font, text, text_len, wrapPixels(wrap_width));
 }
 
-int iso_text_lines(const char *text, int text_len, double font_size, int weight, double wrap_width,
+int iso_text_lines(const char *text, int text_len, double font_size, int weight, int monospaced, double wrap_width,
                    const int **out_lines, double *out_width, double *out_height, double *out_advance) {
   static IsoTextLines found;
   free(found.lines);
   found = (IsoTextLines){0};
   *out_lines = NULL;
-  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
+  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600, monospaced);
   if (!font || text_len <= 0) return 0;
   char *z = dupstr(text, text_len);
   found = iso_break_lines(font, z, text_len, wrapPixels(wrap_width));
@@ -1860,48 +1878,73 @@ static char *rstr(const char *j, const char *key, const char **afterValue) {
   return out;
 }
 
+// The colours of a text's characters, "colors":[[start,length,r,g,b,a],…].
+static IsoTextColor *textColors(const char *json, int *count) {
+  *count = 0;
+  int room = 0;
+  IsoTextColor *colors = NULL;
+  const char *at = json + strlen("\"colors\":[");
+  while (*at == '[') {
+    double run[6] = {0};
+    at++;
+    for (int i = 0; i < 6; i++) {
+      char *end;
+      run[i] = strtod(at, &end);
+      if (end == at) return colors;
+      at = end + 1;  // the comma, or the last one's bracket
+    }
+    if (*at == ',') at++;
+    if (*count == room) {
+      room = room ? room * 2 : 32;
+      colors = realloc(colors, (size_t)room * sizeof *colors);
+      if (!colors) abort();
+    }
+    colors[(*count)++] = (IsoTextColor){(int)run[0], (int)(run[0] + run[1]), run[2], run[3], run[4], run[5]};
+  }
+  return colors;
+}
+
 static int rasterText(const char *spec, int *outLen) {
   const char *after = spec;
   char *text = rstr(spec, "\"text\":\"", &after);
   if (!text) return 0;
+  // What comes before the text is about it; the same words in it are not.
+  const char *start = strstr(spec, "\"text\":\"");
+  const char *design = strstr(spec, "\"design\":\"monospaced\"");
+  const char *coloured = strstr(spec, "\"colors\":[");
   double size = rnum(after, "\"size\":", 15);
   double weight = rnum(after, "\"weight\":", 400);
   double wrap = rnum(after, "\"wrap\":", -1);
-  double r = rnum(after, "\"r\":", 0), gg = rnum(after, "\"g\":", 0);
-  double b = rnum(after, "\"b\":", 0), a = rnum(after, "\"a\":", 1);
-  int px = (int)lround(size * g.scale);
-  TTF_Font *font = fontFor(px, weight >= 600);
+  IsoTextColor base = {0, 0, rnum(after, "\"r\":", 0), rnum(after, "\"g\":", 0), rnum(after, "\"b\":", 0),
+                       rnum(after, "\"a\":", 1)};
+  TTF_Font *font = fontFor((int)lround(size * g.scale), weight >= 600, design && design < start);
   if (!font || !text[0]) {
     free(text);
     return 0;
   }
-  SDL_Color color = {(Uint8)lround(r * 255), (Uint8)lround(gg * 255),
-                     (Uint8)lround(b * 255), 255};
   // +2 px of slack matches the legacy draw path, so re-wrapping at the
   // measured width never breaks one line earlier than measure did.
   int wrapPx = wrap > 0 ? (int)lround(wrap * g.scale) + 2 : 0;
-  SDL_Surface *surf = wrappedText(font, text, color, wrapPx);
-  free(text);
-  if (!surf) return 0;
-  SDL_Surface *rgba = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_ABGR8888, 0);
+  int len = (int)strlen(text);
+  IsoTextLines lines = iso_break_lines(font, text, len, wrapPx);
+  char *broken = iso_joined_lines(text, len, lines);
+  SDL_Color white = {255, 255, 255, 255};
+  SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, broken, white, 0);
+  free(broken);
+  SDL_Surface *rgba = surf ? SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_ABGR8888, 0) : NULL;
   SDL_FreeSurface(surf);
-  if (!rgba) return 0;
-  unsigned char *dst = rasterAlloc(rgba->w, rgba->h);
-  const unsigned char *src = (const unsigned char *)rgba->pixels;
-  for (int row = 0; row < rgba->h; row++) {
-    const unsigned char *s = src + (size_t)row * rgba->pitch;
-    unsigned char *d = dst + (size_t)row * rgba->w * 4;
-    for (int cpx = 0; cpx < rgba->w; cpx++) {
-      double alpha = (s[cpx * 4 + 3] / 255.0) * a;  // straight -> premultiplied
-      d[cpx * 4 + 0] = (unsigned char)lround(s[cpx * 4 + 0] * alpha);
-      d[cpx * 4 + 1] = (unsigned char)lround(s[cpx * 4 + 1] * alpha);
-      d[cpx * 4 + 2] = (unsigned char)lround(s[cpx * 4 + 2] * alpha);
-      d[cpx * 4 + 3] = (unsigned char)lround(alpha * 255);
-    }
+  if (rgba) {
+    int count = 0;
+    IsoTextColor *colors = coloured && coloured < start ? textColors(coloured, &count) : NULL;
+    iso_color_text(font, text, lines, rgba, base, colors, count, rasterAlloc(rgba->w, rgba->h));
+    free(colors);
+    *outLen = 8 + rgba->w * rgba->h * 4;
   }
-  *outLen = 8 + rgba->w * rgba->h * 4;
+  int made = rgba != NULL;
   SDL_FreeSurface(rgba);
-  return 1;
+  free(lines.lines);
+  free(text);
+  return made;
 }
 
 // Rounded-rect signed distance (pixel space), for gradient/shadow coverage.
