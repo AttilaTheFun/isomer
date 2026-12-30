@@ -96,4 +96,5 @@ genrule(
         [ -z "$$clash" ] || { echo "isomer_site: paths that differ only in capitals: $$clash" >&2; exit 1; }
         tar -czf $@ -C $$site .
     """,
+    visibility = ["//isomer/tests/site:__pkg__"],
 )
