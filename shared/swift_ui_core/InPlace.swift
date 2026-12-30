@@ -383,7 +383,8 @@ extension Runtime {
             // What it registers for the views above it (a title) must be
             // what it registered before: those views are not built again.
             let reaching = effects.filter { !$0.local }.map(\.same)
-            if !reaching.isEmpty, reaching.contains(where: { $0 == nil }) || reaching != site.reachingEffects {
+            // Losing the last registration also changes what the enclosing view reads.
+            if reaching.contains(where: { $0 == nil }) || reaching != site.reachingEffects {
                 noteBuiltWhole("\(typeName(site.view)) registers for a view above it")
                 return false
             }

@@ -2354,6 +2354,94 @@ func countFlatTexts(_ node: IsoFlat_Node, _ value: String) -> Int {
     return count
 }
 
+/// Only the descendant rebuilds. Its VStack and the enclosing scroll keep
+/// their kind and size while the last navigation registration disappears.
+private struct ConditionalHeadingRows: View {
+    @State private var query = ""
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Filter", text: $query)
+            Text("Echo " + query)
+            if query.isEmpty {
+                Text("Row").navigationTitle("Library")
+            } else {
+                Text("Row")
+            }
+            Color.clear.frame(height: 800)
+        }
+    }
+}
+
+@MainActor
+private func checkRemovedHeadingEffect(semantic: Bool) {
+    var reference: [[UInt8]] = []
+    for reuse in [false, true] {
+        let feature = Runtime(), guest = DrawingMockRenderer(), host = MockRenderer()
+        Runtime.run(in: feature) {
+            if semantic { Renderer.bind(host) } else { Renderer.bind(guest) }
+            feature.subtreeReuseEnabled = reuse
+            feature.partialFramesEnabled = reuse
+            // Observe the retained result before verification can substitute a whole build.
+            feature.verifyPartialFrames = false
+            feature.installRootView {
+                NavigationStack {
+                    ScrollView { ConditionalHeadingRows() }
+                        .toolbar(.visible, for: .navigationBar)
+                }
+            }
+            feature.start(host: StubHost(), width: 320, height: 480)
+            var kinds: [String] = [], titles: [Int] = []
+            for (step, query) in ["", "a", "ab", "", "c"].enumerated() {
+                let label = "removed heading semantic=\(semantic) step \(step) reuse=\(reuse)"
+                if step > 0 {
+                    let before = HostFrame((semantic ? host.lastTree : guest.lastTree)!)
+                    guard let field = flatNodes(before.root, where: { $0.kind == .textfield }).first,
+                          let edit = field.edit, before.encoder.handlers[edit] != nil else {
+                        return expect(false, "\(label) has an edit handler")
+                    }
+                    feature.installTreeHandlers(before.encoder.handlers)
+                    feature.hostViewEvent(id: edit, value: query)
+                    feature.renderFrame()
+                    kinds.append(feature.frameStats.kind.rawValue)
+                    let partial = reuse && step == 2
+                    expect(feature.frameStats.kind == (partial ? .partial : .whole),
+                           "\(label) rebuilds the stack only when the title changes")
+                }
+                let tree = (semantic ? host.lastTree : guest.lastTree)!, frame = HostFrame(tree)
+                let bytes = FlatTreeEncoder().encode(root: tree)
+                if reuse {
+                    expect(reference.indices.contains(step) && reference[step] == bytes,
+                           "\(label) equals the uncached build")
+                } else {
+                    reference.append(bytes)
+                }
+                if semantic {
+                    guard let stack = frame.hostViews("navstack").first else {
+                        return expect(false, "\(label) keeps the host stack")
+                    }
+                    let title = stack.v ?? ""
+                    titles.append(title.isEmpty ? 0 : 1)
+                    expect(title == (query.isEmpty ? "Library" : ""), "\(label) refreshes the host title")
+                    if !query.isEmpty { expect(frame.shows("Echo " + query), "\(label) updates host rows") }
+                    continue
+                }
+                guard let bar = frame.root.ch.first, bar.view == "navbar",
+                      let page = flatNodes(frame.root, where: { $0.kind == .scroll }).first else {
+                    return expect(false, "\(label) keeps the bar and page")
+                }
+                let count = countFlatTexts(page, "Library")
+                titles.append(count)
+                expect(count == (query.isEmpty ? 1 : 0), "\(label) removes the stale large title")
+                expect((param(bar, "title") ?? "") == (query.isEmpty ? "Library" : "")
+                       && param(bar, "large") == (query.isEmpty ? "1" : "0"),
+                       "\(label) refreshes the bar")
+                if !query.isEmpty { expect(countFlatTexts(page, "Echo " + query) == 1, "\(label) updates rows") }
+            }
+            print("Removed heading semantic=\(semantic) reuse=\(reuse) titles=\(titles) kinds=\(kinds)")
+        }
+    }
+}
+
 @MainActor
 func checkLargeTitleOnce(_ previous: MockRenderer) {
     let drawing = DrawingMockRenderer()
@@ -3929,6 +4017,8 @@ struct Main {
         checkRegistrationReplay(mock)
         checkToolbarContent(mock)
         checkHiddenToolbarContent(mock)
+        checkRemovedHeadingEffect(semantic: false)
+        checkRemovedHeadingEffect(semantic: true)
         checkLargeTitleOnce(mock)
         checkBindingReadScope(mock)
         checkListInReusedView(mock)
