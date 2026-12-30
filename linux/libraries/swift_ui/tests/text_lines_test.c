@@ -100,12 +100,19 @@ static void isQuick(TTF_Font *font, const char *piece, int times, int wrap, int 
   free(text);
 }
 
+// A font as the renderer opens it.
+static TTF_Font *fontOf(int size) {
+  TTF_Font *font = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size);
+  if (!font) return NULL;
+  TTF_SetFontHinting(font, TTF_HINTING_LIGHT);
+#if SDL_TTF_VERSION_ATLEAST(2, 24, 0)
+  TTF_SetFontLineSkip(font, (size * 13 + 5) / 10);
+#endif
+  return font;
+}
+
 int main(void) {
   if (TTF_Init() != 0) return 2;
-  TTF_Font *font = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 13);
-  if (!font) return 2;
-  TTF_SetFontHinting(font, TTF_HINTING_LIGHT);
-
   const char *words = "The quick brown fox jumps over the lazy dog, then sleeps. ";
   const char *texts[] = {
       words,
@@ -120,11 +127,18 @@ int main(void) {
       "\xC3\xA9t\xC3\xA9 \xE2\x82\xAC na\xC3\xAFve \xC3\xA9t\xC3\xA9 \xE2\x82\xAC na\xC3\xAFve caf\xC3\xA9s",
       "incomprehensibilitiesincomprehensibilities and more",
   };
-  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
-    breaksWell(font, texts[i], 0);
-    for (int wrap = 20; wrap <= 620; wrap++) breaksWell(font, texts[i], wrap);
+  for (int size = 11; size <= 34; size += 23) {
+    TTF_Font *font = fontOf(size);
+    if (!font) return 2;
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+      breaksWell(font, texts[i], 0);
+      for (int wrap = size * 2; wrap <= size * 50; wrap += size / 8) breaksWell(font, texts[i], wrap);
+    }
+    TTF_CloseFont(font);
   }
 
+  TTF_Font *font = fontOf(13);
+  if (!font) return 2;
   isQuick(font, "// Snow\n", 8300, 760, 8300, "a listing");
   isQuick(font, "// Snow\n", 8300, 0, 8300, "a listing, not wrapped");
   isQuick(font, words, 2000, 760, 800, "one long paragraph");
