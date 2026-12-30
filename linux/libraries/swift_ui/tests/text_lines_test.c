@@ -94,8 +94,8 @@ static void colorsItsOwn(TTF_Font *font) {
   // Each character's place: its first code unit, line and column. The third
   // line is wrapped after "over".
   const struct { int unit, units, line, column; } cells[] = {
-      {0, 1, 0, 0}, {1, 1, 0, 1}, {3, 1, 0, 3}, {5, 1, 2, 0}, {7, 1, 2, 2}, {8, 1, 2, 3}, {9, 1, 2, 4},
-      {10, 1, 2, 5}, {12, 1, 3, 0}, {13, 1, 3, 1}, {15, 2, 3, 3}, {17, 1, 3, 4}};
+      {0, 1, 0, 0}, {1, 1, 0, 1}, {3, 1, 0, 3}, {6, 1, 2, 0}, {8, 1, 2, 2}, {9, 1, 2, 3}, {10, 1, 2, 4},
+      {11, 1, 2, 5}, {13, 1, 3, 0}, {14, 1, 3, 1}, {16, 2, 3, 3}, {18, 1, 3, 4}};
   char text[] = "\xC3\xA9g W\n\nM over it \xF0\x9F\x98\x80X";
   int cell = 0;
   TTF_GlyphMetrics(font, 'M', NULL, NULL, NULL, NULL, &cell);
