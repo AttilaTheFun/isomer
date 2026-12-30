@@ -156,6 +156,9 @@ struct NodeView: View, Equatable {
             // The core's DisclosureGroup: the system's, from its parts (in a
             // List, its header and content are rows, its chevron trailing).
             NativeDisclosure(pnode: pnode, send: send)
+        } else if nodeParam("native") == "groupbox" {
+            // The core's GroupBox: the system's, from its parts.
+            NativeGroupBox(pnode: pnode, send: send)
         } else {
             kindContent
         }
@@ -942,8 +945,8 @@ struct NativeDisclosure: View {
     private static func part(_ name: String, in node: PatchedNode) -> PatchedNode? {
         if node.flat.params.contains(where: { $0.key == "part" && $0.value == name }) { return node }
         for child in node.children {
-            // Not into a group inside this one: its parts are its own.
-            if child.flat.params.contains(where: { $0.key == "native" && $0.value == "disclosure" }) { continue }
+            // Not into a group or a box inside this one: its parts are its own.
+            if child.flat.params.contains(where: { $0.key == "native" && ($0.value == "disclosure" || $0.value == "groupbox") }) { continue }
             if let found = part(name, in: child) { return found }
         }
         return nil
@@ -963,6 +966,38 @@ struct NativeDisclosure: View {
             ForEach(keyedNodes(rows)) { row in NodeView(pnode: row.node, send: send) }
         } label: {
             if let label { NodeView(pnode: label, send: send) }
+        }
+    }
+}
+
+/// The core's GroupBox, as the system's: its label and content the core's
+/// nodes.
+struct NativeGroupBox: View {
+    let pnode: PatchedNode
+    let send: (String, String) -> Void
+
+    private static func part(_ name: String, in node: PatchedNode) -> PatchedNode? {
+        if node.flat.params.contains(where: { $0.key == "part" && $0.value == name }) { return node }
+        // Not into the other part: what is inside it may have parts too.
+        if node.flat.params.contains(where: { $0.key == "part" }) { return nil }
+        for child in node.children {
+            if let found = part(name, in: child) { return found }
+        }
+        return nil
+    }
+
+    var body: some View {
+        let content = Self.part("content", in: pnode)
+        if let label = Self.part("label", in: pnode) {
+            GroupBox {
+                if let content { NodeView(pnode: content, send: send) }
+            } label: {
+                NodeView(pnode: label, send: send)
+            }
+        } else {
+            GroupBox {
+                if let content { NodeView(pnode: content, send: send) }
+            }
         }
     }
 }

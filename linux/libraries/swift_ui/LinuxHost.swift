@@ -26,12 +26,89 @@ private func withCText(_ text: String, _ body: (UnsafePointer<CChar>?, Int32) ->
     withUTF8Pointer(text.withoutNULs, body)
 }
 
+/// A long text's lines, found without drawing it. SDL2_ttf measures by
+/// drawing, and one picture can't be taller than the GPU's largest texture
+/// (some 960 lines at 13 points).
+private struct LongText {
+    /// Lines in a block, a picture of about 1,100 pixels at 13 points.
+    static let blockLines = 64
+
+    var size: CGSize
+    var blocks: [HostTextBlock]
+
+    /// nil for a text short enough to be drawn as one picture.
+    init?(_ text: String, fontSize: Double, weight: Int, monospaced: Bool, wrapWidth: Double?) {
+        var long = false
+        withUTF8Pointer(text) { long = iso_long_text($0, $1, fontSize, Int32(weight), monospaced ? 1 : 0, wrapWidth ?? -1) != 0 }
+        guard long else { return nil }
+        var utf8 = Array(text.withoutNULs.utf8)
+        var lines: UnsafePointer<Int32>?
+        var width = 0.0, height = 0.0, advance = 0.0
+        let count = utf8.withUnsafeMutableBufferPointer { buffer in
+            buffer.withMemoryRebound(to: CChar.self) {
+                Int(iso_text_lines($0.baseAddress, Int32($0.count), fontSize, Int32(weight),
+                                   monospaced ? 1 : 0, wrapWidth ?? -1, &lines, &width, &height, &advance))
+            }
+        }
+        guard count > 0, let lines else { return nil }
+        size = CGSize(width: width, height: Double(count - 1) * advance + height)
+        let places = (0..<count).map { Int(lines[$0 * 2])..<Int(lines[$0 * 2 + 1]) }
+        blocks = HostTextBlock.blocks(of: utf8, lines: places, count: Self.blockLines, advance: advance, height: height)
+    }
+}
+
+/// The long texts measured last: one is measured at a few widths, then its
+/// blocks are asked for in every frame.
+@MainActor
+private enum LongTexts {
+    struct Key: Equatable {
+        var text: String, fontSize: Double, weight: Int, monospaced: Bool, wrapWidth: Double?, scale: Double
+
+        /// The same text byte for byte: equal strings can spell an accent in
+        /// one character or two, and a block's places count them.
+        static func == (one: Key, other: Key) -> Bool {
+            one.fontSize == other.fontSize && one.weight == other.weight && one.monospaced == other.monospaced
+                && one.wrapWidth == other.wrapWidth && one.scale == other.scale && one.text.utf8.elementsEqual(other.text.utf8)
+        }
+    }
+    static var kept: [(key: Key, found: LongText?)] = []
+
+    static func find(_ text: String, fontSize: Double, weight: Int, monospaced: Bool, wrapWidth: Double?) -> LongText? {
+        // Most texts are short: no key to make, nothing to keep.
+        guard text.utf8.count > LongText.blockLines else { return nil }
+        let key = Key(text: text, fontSize: fontSize, weight: weight, monospaced: monospaced, wrapWidth: wrapWidth,
+                      scale: iso_window_scale())
+        if let at = kept.firstIndex(where: { $0.key == key }) { return kept[at].found }
+        guard let found = LongText(text, fontSize: fontSize, weight: weight, monospaced: monospaced, wrapWidth: wrapWidth) else { return nil }
+        if kept.count >= 16 { kept.removeFirst() }
+        kept.append((key, found))
+        return found
+    }
+}
+
 struct LinuxHostBridge: HostBridge {
+    // A monospaced text has a face of its own; every family and other design
+    // is drawn in the one sans serif, so it is measured in that, too.
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] {
+        MainActor.assumeIsolated {
+            LongTexts.find(text, fontSize: fontSize, weight: weight, monospaced: design == "monospaced",
+                           wrapWidth: wrapWidth)?.blocks ?? []
+        }
+    }
+
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
+        measureText(text, fontSize: fontSize, weight: weight, family: nil, design: nil, wrapWidth: wrapWidth)
+    }
+
+    func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
+        let monospaced = design == "monospaced"
+        if let long = MainActor.assumeIsolated({
+            LongTexts.find(text, fontSize: fontSize, weight: weight, monospaced: monospaced, wrapWidth: wrapWidth)
+        }) { return long.size }
         var width: Double = 0
         var height: Double = 0
         withCText(text) { ptr, length in
-            iso_measure_text(ptr, length, fontSize, Int32(weight), wrapWidth ?? -1, &width, &height)
+            iso_measure_text(ptr, length, fontSize, Int32(weight), monospaced ? 1 : 0, wrapWidth ?? -1, &width, &height)
         }
         return CGSize(width: width, height: height)
     }

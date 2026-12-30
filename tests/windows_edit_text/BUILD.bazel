@@ -1,0 +1,12 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+# What an edit in Windows' text control does to the field's own text
+# (//windows/libraries/swift_ui:edit_text): plain C++, so it runs on Linux.
+cc_test(
+    name = "edit_text_test",
+    size = "small",
+    srcs = ["edit_text_test.cpp"],
+    copts = ["-std=c++17"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//windows/libraries/swift_ui:edit_text"],
+)

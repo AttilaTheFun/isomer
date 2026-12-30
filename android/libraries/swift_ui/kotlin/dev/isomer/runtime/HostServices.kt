@@ -509,6 +509,43 @@ object HostServices {
         return lines
     }
 
+    /** Where each of [wrapLines]' lines starts in the text: each is a piece of
+     * it, between them only the spaces and line breaks it was broken at. */
+    internal fun lineStarts(text: String, lines: List<String>): IntArray {
+        var at = 0
+        return IntArray(lines.size) { index ->
+            while (at < text.length && !text.startsWith(lines[index], at)) at++
+            at.also { at += lines[index].length }
+        }
+    }
+
+    /** Draws a line with colours of its own as one text, as a TextView does.
+     * [colors] are the whole text's: [start, length, r, g, b, a] each, in
+     * order; the line starts at [start] in it. */
+    private fun drawColoredLine(
+        target: android.graphics.Canvas, line: String, start: Int, baseline: Float,
+        paint: android.graphics.Paint, colors: List<org.json.JSONArray>,
+    ) {
+        val styled = android.text.SpannableString(line)
+        for (run in colors) {
+            val from = maxOf(run.getInt(0) - start, 0)
+            val to = minOf(run.getInt(0) + run.getInt(1) - start, line.length)
+            if (from >= to) continue
+            val color = argbColor(run.getDouble(2), run.getDouble(3), run.getDouble(4), run.getDouble(5))
+            styled.setSpan(android.text.style.ForegroundColorSpan(color), from, to,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        // Wide enough for any line, which wrapLines has broken already.
+        val layout = android.text.StaticLayout.Builder
+            .obtain(styled, 0, line.length, android.text.TextPaint(paint), 1 shl 20)
+            .setTextDirection(android.text.TextDirectionHeuristics.LTR)
+            .build()
+        target.save()
+        target.translate(0f, baseline - layout.getLineBaseline(0))
+        layout.draw(target)
+        target.restore()
+    }
+
     internal fun argbColor(r: Double, g: Double, b: Double, a: Double): Int {
         fun channel(v: Double) = (v.coerceIn(0.0, 1.0) * 255 + 0.5).toInt()
         return (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
@@ -716,12 +753,25 @@ object HostServices {
                     val metrics = paint.fontMetrics
                     (lineHeightPx - metrics.ascent - metrics.descent) / 2
                 }
+                val runs = json.optJSONArray("colors")
+                val colors = List(runs?.length() ?: 0) { runs!!.getJSONArray(it) }
+                val starts = if (colors.isEmpty()) null else lineStarts(text, lines)
                 fun paintLines(target: android.graphics.Canvas) {
                     json.optJSONArray("background")?.let {
                         target.drawColor(argbColor(it.getDouble(0), it.getDouble(1), it.getDouble(2), 1.0))
                     }
+                    var next = 0
                     lines.forEachIndexed { index, line ->
-                        target.drawText(line, 0f, baseline + index * lineHeightPx, paint)
+                        val y = baseline + index * lineHeightPx
+                        val start = starts?.get(index) ?: 0
+                        while (next < colors.size && colors[next].getInt(0) + colors[next].getInt(1) <= start) next++
+                        var end = next
+                        while (end < colors.size && colors[end].getInt(0) < start + line.length) end++
+                        if (starts != null && end > next) {
+                            drawColoredLine(target, line, start, y, paint, colors.subList(next, end))
+                        } else {
+                            target.drawText(line, 0f, y, paint)
+                        }
                     }
                 }
                 if (materialMetrics && android.os.Build.VERSION.SDK_INT >= 28 && maxOf(width, height) <= 4096) {
