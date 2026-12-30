@@ -877,6 +877,38 @@ func checkButtonInItsOwnStyle(_ mock: MockRenderer) {
     expect(frame().tap("Inside") && findText(frame().root, "Alone 1"), "the button in a style presses once")
     expect(frame().tap("Twice") && findText(frame().root, "Alone 2"), "so does one two styles deep")
     expect(frame().tap("Bold") && findText(frame().root, "Alone 3"), "so does one made from the configuration")
+
+    // A view kept from the last frame, whose button takes the style around
+    // its own: a change of that one reaches it.
+    struct Kept: View {
+        var body: some View { Button("Kept") {} }
+    }
+    struct Changing: View {
+        @State private var prominent = false
+        var body: some View {
+            VStack {
+                Button("Change") { prominent.toggle() }
+                if prominent {
+                    Text("changed")
+                }
+                Kept().buttonStyle(Framed()).buttonStyle(Outer(prominent: prominent))
+            }
+        }
+    }
+    struct Outer: PrimitiveButtonStyle {
+        let prominent: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            HStack {
+                Text(prominent ? "outer on" : "outer off")
+                configuration.label
+            }
+        }
+    }
+    Runtime.shared.installRootView { Changing() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    expect(findText(frame().root, "outer off"), "the style around draws the kept view's button")
+    expect(frame().tap("Change") && findText(frame().root, "changed") && findText(frame().root, "outer on"),
+           "a change of the style around reaches a kept view's button")
 }
 
 // MARK: Styles made from styles

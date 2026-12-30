@@ -238,8 +238,9 @@ struct _BuildCacheEntry {
     let context: String
     let navigationLevel: Int
     let navigation: ObjectIdentifier?
-    /// The button style it was built under, an app's compared by its value.
-    let buttonStyle: ButtonStyleOption?
+    /// The button styles it was built under, an app's compared by its value:
+    /// all of them, since a Button in an app's style takes the one around.
+    let buttonStyles: [ButtonStyleOption]
     let node: RenderNode
     var inner: [String]
     /// The per-frame registrations its build made (a navigation title,
@@ -321,7 +322,7 @@ extension Runtime {
         if let reuseContextCache { return reuseContextCache }
         var s = ""
         s += textAlignmentStack.last.map { "\($0)" } ?? "-"; s += "|"
-        // (The button style: compared as a value, `_BuildCacheEntry.buttonStyle`.)
+        // (The button style: compared as a value, `_BuildCacheEntry.buttonStyles`.)
         s += buttonStyleStack.last.map { $0.name } ?? "-"; s += "|"
         s += controlSizeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += buttonBorderShapeStack.last.map { "\($0)" } ?? "-"; s += "|"
@@ -468,7 +469,7 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
           reuseEqual(entry.view, view),
           entry.env._sameForReuse(ctx.env),
           entry.context == runtime.reuseContext(),
-          entry.buttonStyle == runtime.buttonStyleStack.last,
+          entry.buttonStyles == runtime.buttonStyleStack,
           entry.bindingDependencies.isDisjoint(with: runtime.buildDirtyKeys)
     else { return nil }
     // What it read through bindings, for the views around it to depend on.
@@ -492,7 +493,7 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
 struct _CompositeBuild {
     let volatility: Int
     let context: String
-    let buttonStyle: ButtonStyleOption?
+    let buttonStyles: [ButtonStyleOption]
     /// Identified bindings read before the build (a build that reads one's
     /// value is not reusable: only the binding is compared).
     let bindingReads: Int
@@ -510,7 +511,7 @@ func beginCompositeBuild(ctx: BuildContext) -> _CompositeBuild {
     let build = _CompositeBuild(
         volatility: runtime.buildVolatility,
         context: runtime.subtreeReuseEnabled ? runtime.reuseContext() : "",
-        buttonStyle: runtime.buttonStyleStack.last,
+        buttonStyles: runtime.buttonStyleStack,
         bindingReads: _bindingReadKeys.count,
         started: _frameLogStart(),
         stacks: runtime.keepsRebuildSites ? runtime.buildStacks : nil)
@@ -548,7 +549,7 @@ func finishCompositeBuild(_ build: _CompositeBuild, view: any View, ctx: BuildCo
         node.isReusedSubtreeRoot = true
         runtime.buildCache[ctx.path] = _BuildCacheEntry(
             view: view, env: ctx.env, context: build.context, navigationLevel: ctx.navigationLevel,
-            navigation: ctx.navigation.map(ObjectIdentifier.init), buttonStyle: build.buttonStyle, node: node, inner: inner, effects: effects,
+            navigation: ctx.navigation.map(ObjectIdentifier.init), buttonStyles: build.buttonStyles, node: node, inner: inner, effects: effects,
             bindingDependencies: dependencies, owners: owners)
         runtime.buildCacheTouched.insert(ctx.path)
         runtime.noteInnerCacheEntry(ctx.path)
