@@ -79,6 +79,15 @@ private struct WebHolder: View {
     }
 }
 
+private struct WebTabs: View {
+    var body: some View {
+        TabView(selection: Binding(get: { webShown == .page ? 0 : 1 }, set: { _ in })) {
+            WebView(url: URL(string: "https://example.org/")).tabItem { Text("Page") }.tag(0)
+            Text("Other").tabItem { Text("Other") }.tag(1)
+        }
+    }
+}
+
 /// A host's own web view ends when its view is gone, not when it is only out
 /// of sight: behind a sheet, or a screen pushed over it.
 @MainActor
@@ -112,6 +121,13 @@ private func checkWebViewsEnd(_ previous: MockRenderer) {
     expect(show(.page) == ([page], 0), "and shows again")
     expect(show(.otherText) == ([], 1), "a web view that is gone ends")
     expect(show(.page) == ([page], 0), "one put back is new")
+
+    // Another tab, and back.
+    Runtime.shared.installRootView { WebTabs() }
+    Runtime.shared.start(host: host, width: 390, height: 844)
+    expect(show(.page) == ([page], 0), "a tab's page shows")
+    expect(show(.otherText) == ([], 0), "a page in a tab not shown goes on")
+    expect(show(.page) == ([page], 0), "and shows again")
 }
 
 @MainActor
