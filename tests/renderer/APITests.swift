@@ -2587,6 +2587,59 @@ struct ReviewsAPIScreen: View {
     }
 }
 
+/// Someone else's screens as they came (examples/isomer/conformance_screens):
+/// what they showed Isomer drew otherwise than an iPhone.
+struct FillsAndJoinedFontsScreen: View {
+    @State var level = 0.5
+    @State var on = true
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            VStack(alignment: .leading) { Slider(value: $level) }
+                .accessibilityIdentifier("slider")
+            VStack(alignment: .leading) { ProgressView(value: 0.5) }
+                .accessibilityIdentifier("bar")
+            VStack(alignment: .leading) { ProgressView() }
+                .accessibilityIdentifier("spinner")
+            ProgressView("Labelled bar", value: 0.5)
+            ProgressView("Labelled spinner")
+            Image(systemName: "heart.fill").symbolRenderingMode(.multicolor)
+            Image(systemName: "folder").symbolRenderingMode(.hierarchical)
+            Toggle("Tinted", isOn: $on).tint(.orange)
+            Text("Bold ").font(.system(size: 16, weight: .bold))
+                + Text("semibold ").font(.system(size: 16, weight: .semibold))
+                + Text("regular ").font(.system(size: 16, weight: .regular))
+                + Text("larger ").font(.system(size: 32, weight: .light))
+                + Text("around")
+        }
+        .font(.system(size: 12))
+    }
+}
+
+@MainActor
+func checkFillsAndJoinedFonts(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { FillsAndJoinedFontsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let tree = lastFlatTree(mock)
+    func fills(_ id: String) -> Bool? { flatNodes(tree) { param($0, "a11yId") == id }.first?.growW }
+    expect(fills("slider") == true, "a stack holding a slider takes the width it is offered")
+    expect(fills("bar") == true, "a stack holding a progress bar takes the width it is offered")
+    expect(fills("spinner") == false, "a stack holding a spinner is its size")
+    func label(_ words: String) -> String? { flatNodes(tree) { $0.v == words }.first.flatMap { param($0, "colorName") } }
+    expect(label("Labelled bar") == "primary" && label("Labelled spinner") == "secondary",
+           "a bar's label is the text's colour, a spinner's secondary")
+    func symbol(_ name: String) -> [String?] {
+        flatNodes(tree) { param($0, "symbol") == name }.first.map { [param($0, "symbolMode"), param($0, "colorName")] } ?? []
+    }
+    expect(symbol("heart.fill") == ["multicolor", "red"] && symbol("folder") == ["hierarchical", "primary"],
+           "a symbol's rendering mode goes with it, a multicolour one's own colour too")
+    let toggle = flatNodes(tree) { $0.view == "toggle" }.first
+    expect(toggle.flatMap { param($0, "tint") } != nil, "a toggle's switch has its tint")
+    let runs = flatNodes(tree) { ($0.v ?? "").hasPrefix("Bold ") }.first.flatMap { param($0, "runs") } ?? "none"
+    let flags = runs.split(separator: ";").map { String($0.split(separator: ":", omittingEmptySubsequences: false).dropFirst().first ?? "") }
+    expect(flags == ["", "bw600", "w400", "w300z32", "w400z12"], "each part of a joined text keeps its own font (\(runs))")
+}
+
 @MainActor
 func checkReviewsAPIs(_ mock: MockRenderer) {
     Runtime.shared.installRootView { ReviewsAPIScreen() }
@@ -2607,6 +2660,7 @@ func checkReviewsAPIs(_ mock: MockRenderer) {
 @MainActor
 func checkAPIAdditions(_ mock: MockRenderer) {
     checkReviewsAPIs(mock)
+    checkFillsAndJoinedFonts(mock)
     checkNamedRuns(mock)
     checkScrollPhases(mock)
     checkDecodedTransforms(mock)

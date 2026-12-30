@@ -1270,6 +1270,8 @@ package final class FlatTreeEncoder {
                     if run.strong { flags += "S" }
                     if run.emphasized { flags += "E" }
                     if run.tabular { flags += "t" }
+                    // Its size where it is not the text's ("z34").
+                    if let size = run.size { flags += "z\(formatNumber(size))" }
                     var part = "\(run.length):\(flags)"
                     if let color = run.color {
                         let c = flatColor(color)
@@ -2293,6 +2295,12 @@ package final class FlatTreeEncoder {
         case .spacer:
             if node.spacerAxis == .vertical { h = true }
             if node.spacerAxis == .horizontal { w = true }
+        case .slider:
+            w = true
+        case .progress(let value):
+            // A bar fills the width it is offered; a spinner and a ring are
+            // their own size (core layout's rule).
+            if value != nil, node.progressStyle != "circular" { w = true }
         case .shape, .gradient:
             // Shapes fill their proposed space (a fixed frame cancels below).
             w = true

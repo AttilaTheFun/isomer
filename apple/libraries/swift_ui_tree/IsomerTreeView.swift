@@ -406,7 +406,7 @@ struct NodeView: View, Equatable {
             if nodeParam("symbolImage") == "1" {
                 // `.imageScale` in the app: the symbol's size beside its font.
                 let scale: Image.Scale = nodeParam("imageScale") == "small" ? .small : nodeParam("imageScale") == "large" ? .large : .medium
-                let image = Image(systemName: symbol).font(textFont).imageScale(scale)
+                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont).imageScale(scale)
                 if let color { return AnyView(image.foregroundColor(color)) }
                 return AnyView(image)
             }
@@ -468,7 +468,8 @@ struct NodeView: View, Equatable {
     }
 
     /// A concatenated or markdown Text's styled runs ("length:flags[:r,g,b,a]"
-    /// joined by ";", lengths in characters; flags b/i/m/u/s and "w<weight>")
+    /// joined by ";", lengths in characters; flags b/i/m/u/s, "w<weight>"
+    /// and "z<size>")
     /// as SwiftUI's Text concatenation.
     static func styledText(_ string: String, runs: String?, links: String? = nil, lines: String? = nil, symbols: String? = nil) -> Text {
         guard let runs, !runs.isEmpty else { return Text(verbatim: string) }
@@ -525,6 +526,9 @@ struct NodeView: View, Equatable {
             } else {
                 piece = Text(verbatim: String(string[index..<end]))
             }
+            if let range = flags.range(of: "z"), let size = Double(flags[range.upperBound...].prefix { $0.isNumber || $0 == "." }) {
+                piece = piece.font(.system(size: size))
+            }
             if let range = flags.range(of: "w"), let weight = Int32(flags[range.upperBound...].prefix { $0.isNumber }) {
                 piece = piece.fontWeight(flatFontWeight(weight))
             } else if flags.contains("b"), !strong {
@@ -549,6 +553,17 @@ struct NodeView: View, Equatable {
         }
         if index < string.endIndex { result = result + Text(verbatim: String(string[index...])) }
         return result
+    }
+
+    /// `.symbolRenderingMode` in the app; nil, the symbol's own.
+    private var symbolMode: SymbolRenderingMode? {
+        switch nodeParam("symbolMode") {
+        case "monochrome": .monochrome
+        case "multicolor": .multicolor
+        case "hierarchical": .hierarchical
+        case "palette": .palette
+        default: nil
+        }
     }
 
     /// The text's font: its text style where it has one (the platform's

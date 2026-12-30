@@ -103,6 +103,12 @@ MAP = {
     "forward.end": "skip-forward", "backward.end": "skip-back", "chevron.backward": "chevron-left", "chevron.forward": "chevron-right",
     "arrow.down.right.and.arrow.up.left": "minimize-2", "arrow.up.left.and.arrow.down.right": "maximize-2",
     "gauge.with.dots.needle.50percent": "gauge", "macwindow": "app-window",
+    # The weather, and what a settings list and a tab bar have.
+    "cloud.bolt": "cloud-lightning", "cloud.bolt.rain": "cloud-lightning", "cloud.snow": "cloud-snow",
+    "cloud.sun.rain": "cloud-sun-rain", "cloud.drizzle": "cloud-drizzle", "cloud.heavyrain": "cloud-rain-wind",
+    "cloud.fog": "cloud-fog", "cloud.moon": "cloud-moon", "cloud.moon.rain": "cloud-moon-rain",
+    "thermometer.sun": "thermometer-sun", "bell.badge": "bell-dot", "personalhotspot": "link",
+    "dot.radiowaves.left.and.right": "radio", "rectangle.topthird.inset.filled": "panel-top",
 }
 FILLED_OK = {"circle", "square", "star", "heart", "bell", "flame", "drop", "bolt", "trash", "play", "stop", "pause",
              "cloud", "hand.raised", "shippingbox", "checkmark.seal", "xmark.circle", "plus.circle", "checkmark.circle",
@@ -110,6 +116,9 @@ FILLED_OK = {"circle", "square", "star", "heart", "bell", "flame", "drop", "bolt
              "lock", "house", "envelope", "camera", "mic", "square.fill", "circle.fill", "star.fill", "heart.fill",
              "bell.fill", "flame.fill", "drop.fill", "bolt.fill", "trash.fill",
              "folder", "arrow.down.circle", "play.circle", "clock", "hand.thumbsup", "exclamationmark.bubble", "document",
+             "safari", "gearshape", "square.grid.2x2", "map", "location", "bell.badge", "chevron.right.circle",
+             "cloud.rain", "cloud.sun", "cloud.bolt", "cloud.bolt.rain", "cloud.snow", "cloud.sun.rain", "cloud.drizzle",
+             "cloud.heavyrain", "cloud.fog", "cloud.moon", "cloud.moon.rain", "thermometer.sun",
              "pin", "lock.open", "stop.circle", "arrow.left.circle", "arrow.right.circle", "questionmark.bubble", "paperplane"}
 
 # How the parts of an icon make its filled symbol, where one filled outline
@@ -121,6 +130,12 @@ FILLED_PARTS = {
     "bell": ([0, 1], [], []), "camera": ([0], [], [1]), "hand": ([0, 1, 2, 3], [], []), "lock": ([0], [1], []),
     "lock-open": ([0], [1], []), "mic": ([2], [0, 1], []), "pause": ([0, 1], [], []), "pin": ([1], [0], []),
     "send": ([0], [], [1]), "share": ([2], [0, 1], []), "sun": ([0], [1, 2, 3, 4, 5, 6, 7, 8], []),
+    "compass": ([0], [], [1]), "settings": ([0], [], [1]), "layout-grid": ([0, 1, 2, 3], [], []), "map": ([0], [], [1, 2]),
+    "bell-dot": ([0, 1, 2], [], []), "cloud-rain": ([0], [1, 2, 3], []), "cloud-sun": ([5], [0, 1, 2, 3, 4], []),
+    "cloud-lightning": ([0], [1], []), "cloud-snow": ([0], [1, 2, 3, 4, 5, 6], []),
+    "cloud-sun-rain": ([5], [0, 1, 2, 3, 4, 6, 7], []), "cloud-drizzle": ([0], [1, 2, 3, 4, 5, 6], []),
+    "cloud-rain-wind": ([0], [1, 2, 3], []), "cloud-fog": ([0], [1, 2], []), "cloud-moon": ([0, 1], [], []),
+    "cloud-moon-rain": ([1, 2], [0, 3], []), "thermometer-sun": ([3], [0, 1, 2, 4, 5], []),
     "tag": ([0], [], [1]), "trash-2": ([2], [3, 4], [0, 1]), "user": ([0, 1], [], []), "video": ([0, 1], [], []),
 }
 # What Lucide's outline leaves open and a filled symbol needs: the hand
@@ -293,7 +308,10 @@ def main():
             d = table[name]["d"].replace("\\", "\\\\").replace('"', '\\"')
             inner = table[name].get("inner", "").replace("\\", "\\\\").replace('"', '\\"')
             f.write('        "%s" to Symbol("%s", "%s", %s),\n' % (name, d, inner, "true" if table[name]["fill"] else "false"))
-        f.write("    )\n}\n")
+        f.write("    )\n\n"
+                "    /** The symbol of that name; for a `.fill` the table lacks, its outline. */\n"
+                "    fun named(name: String): Symbol? = table[name] ?: table[name.removeSuffix(\".fill\")]\n"
+                "}\n")
     print("wrote", len(table), "symbols")
 
 if __name__ == "__main__":
