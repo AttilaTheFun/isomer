@@ -2,7 +2,7 @@
 // the DOM's controls hold their text with every line break as LF (a textarea)
 // or with none (an input): a file with CRLF line endings keeps them.
 
-import { FakeNode, committed, openPage } from "./fake_page.mjs";
+import { FakeControl, FakeNode, committed, openPage } from "./fake_page.mjs";
 import { editedText, shownOffset, shownText, textOffset } from "./field_text.js";
 
 let failures = 0;
@@ -42,31 +42,8 @@ for (let round = 0; round < 2000 && !failures; round += 1) {
   }
 }
 
-// The renderer, whose textarea and input hold text as a browser's do.
-class Control extends FakeNode {
-  #text = "";
-  selectionStart = 0;
-  selectionEnd = 0;
-  get value() { return this.#text; }
-  set value(text) {
-    const next = this.localName === "textarea" ? text.replace(/\r\n?/g, "\n") : text.replace(/[\r\n]/g, "");
-    if (next !== this.#text) this.selectionStart = this.selectionEnd = next.length;
-    this.#text = next;
-  }
-  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
-  /** Types over the selection, as a key does. */
-  type(words) {
-    const at = this.selectionStart;
-    this.#text = this.#text.slice(0, at) + words + this.#text.slice(this.selectionEnd);
-    this.selectionStart = this.selectionEnd = at + words.length;
-    const event = { type: "input", target: this, currentTarget: this, preventDefault() {}, stopPropagation() {} };
-    for (let node = this; node; node = node.parentNode) node.dispatchEvent(event);
-  }
-}
-
+// The renderer.
 const body = openPage();
-const create = document.createElement;
-document.createElement = (name) => (name === "textarea" || name === "input" ? new Control(name) : create(name));
 const { createDOMTreeRenderer } = await import("./dom_renderer.js");
 
 async function open(v, params, selection) {
@@ -79,7 +56,7 @@ async function open(v, params, selection) {
     await committed();
   };
   await draw(v, selection);
-  return { field: container.all().find((element) => element instanceof Control), sent, draw };
+  return { field: container.all().find((element) => element instanceof FakeControl), sent, draw };
 }
 
 for (const [kind, params] of [["TextEditor", { editor: "1", axis: "v" }], ["a growing field", { axis: "v" }]]) {
