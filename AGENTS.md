@@ -69,8 +69,8 @@ the examples', and the Storybook's apps (the iPhone's build number is always
 container job runs `--check`, which fails a tree whose places differ. A
 release's run builds the committed version (tools/ci/version_from_tags.sh,
 through stamp_apps.sh), and its tag, v0.65.1, is cut at the commit the run
-built, so the tag's MODULE.bazel says the release's own version (Logan,
-2026-12-06). So:
+built, so the tag's MODULE.bazel says the release's own version (the
+owner, 2026-12-06). So:
 - a new line's commit (a minor bumped) sets MAJOR.MINOR.1, the line's first
   release;
 - each later release on the line moves the version on (MAJOR.MINOR.2, …) in
@@ -379,52 +379,24 @@ and every story is held to Apple's SwiftUI's same screen
 and Reviews' parity): they should match, and a difference is Isomer's (it
 found radial and angular gradients drawn linear, Grid's columns unaligned
 and text runs' `.primary` drawn at the Mac's 85% black in the tree view).
-CI makes it, and only CI's counts, on GitHub's own runners
-alone since 2026-11-15 (nothing of Shireworks at run time: no lease, no
-cache, no signing service, so a contributor's fork runs it as it is), in
+CI makes it, and only CI's counts, in the release job's one container and in
 stages (proof.sh --stage build|shoot|compare, proof.py
---build-to/--from/--here): built where each platform builds (`proof`: the
-web, and `proof-android`: Android for x86_64, in Swift's image on GitHub's
-x86_64 Ubuntu; `proof-apple`: the iPhone and the Mac on an `xcode-27` Mac
-with its own Xcode), then pictured: the iPhone (a
-simulator made for the run) and the Mac on `xcode-27` runners, the Android
-Storybook on Android 13 under Waydroid in a container on Ubuntu's own
-kernel (tools/ci/hosted_waydroid.sh, by way of hosted_android_emulator.sh,
-whose emulator under the runner's KVM is the other choice:
-ISOMER_ANDROID_PHONE=emulator; both 1080×2400, 420 dpi, gesture
-navigation) and the web in Ubuntu's Chrome (the `proof-shoot` jobs), then
-written in the container (`proof-compare`). Where each platform builds
-(tools/ci/container_build.sh's ISOMER_PLATFORMS): the web, Linux and
-Android together, in one job and one Bazel output base, on GitHub's x86_64
-Ubuntu, in Swift's image (swift:6.4.2-noble, by digest) with the Linux apps'
-libraries added (tools/ci/job_tools.sh: SDL2, GTK 3, WebKitGTK, GL and EGL,
-as the project's image, ghcr.io/attilathefun/visor-agent, has them; that
-image is arm64 alone, and Google's SDK and NDK tools and the hermetic JDK
-for Linux are x86_64, which GitHub's arm64 runners can't run); the Apple targets on `xcode-27` Macs with their own Xcode (the
-owner, 2026-11-15: Apple's SDKs may not be redistributed, so CI never takes
-the SDK archive rules_applecross builds them with on Linux); Windows on
-GitHub's windows-11-arm, natively, with swift.org's Swift at the pinned
-release and the runner image's own Visual Studio and Windows SDK, built
-only (tier 2; tools/ci/windows_build.ps1, the recipe of tools/proof/proof.py:
-vcvarsall arm64, BAZEL_SH Git's bash, `--output_user_root=C:/b`,
-`--repo_env` for SDKROOT, PATH and MSVC's variables), as Microsoft's sysroot
-may not be redistributed for a build on Linux. Bazel keeps its disk and
-repository caches in GitHub's cache (actions/cache, by group, ubuntu,
-apple or windows, and MODULE.bazel; tools/ci/ci_bazel.sh: written by
-main's builds alone, trimmed to stay within GitHub's 10 GB a repository),
-and, on this repository's own runs, in BuildBuddy's remote cache
-(.bazelrc's `--config=buildbuddy`, its key the BUILDBUDDY_API_KEY secret,
-which the workflow hands ci_bazel.sh's setup alone, in every job on
-GitHub's runners, before a merge and after it: each reads and writes, a
-pull request's and a branch's in an instance of their own (`-unreviewed`)
-so nothing unreviewed reaches the signed builds' cache, and a fork's pull
-request, which GitHub gives no secrets, builds on GitHub's cache alone; the owner, 2026-11-23: the public repositories' CI on
-GitHub's runners with BuildBuddy, the private ones' on Nimbus' runners and
-caches). CI follows the owner's policy for protected repositories
-(AttilaTheFun/reviews' docs/CI_POLICY.md) and the shape the owner set on
-2026-11-08 (build.yml's header): the tests without a GUI before a merge,
-nothing after one (the owner, 2026-12-30), and the GUI tests and the
-screenshot proof by hand, ahead of a release. build.yml has two jobs, each
+--build-to/--from/--here): the web, Android (arm64) and the iPhone's and
+the Mac's apps built on Linux, then pictured there: the web in Chrome, the
+Android Storybook on Android 13 under Waydroid (1080×2400, 420 dpi, gesture
+navigation), the iPhone (a simulator) and the Mac in juicebox, the image's
+own macOS.
+
+**CI (2026-12-30).** It runs on Nimbus' runners (`[self-hosted, ci]`), in CI's
+one image, with Nimbus' build cache; .github/actions/nimbus_bazel writes
+Bazel's settings. The Apple and Windows targets build on Linux too
+(tools/ci/container_build.sh's ISOMER_PLATFORMS), with Xcode's SDK and
+Microsoft's sysroot served by Nimbus to its own runners alone, as neither
+may be redistributed. A fork's pull request runs nothing: a maintainer
+reads it and pushes it to a branch here. A pull request writes to its own
+partition of the cache, never the one a release reads. Tests that need no
+screen run before a merge, nothing runs after one, and the tests that draw
+and the screenshot proof run by hand, ahead of a release. build.yml has two jobs, each
 in one container that has everything it needs, and neither leases a machine
 (the owner, 2026-12-30; its header says more):
 - `pr`, on every pull request, the required check: every platform's targets
@@ -472,22 +444,19 @@ pinned exact; CI's alone, never a dependency of isomer's module), and
 their own before any key is in a step's environment, their paths handed to
 the signing steps (BUILD_TOOLS_SIGN and the rest), which run `sign`
 directly, never `bazel run` (build_tools' README: Bazel's server and build
-events see its client's environment). The keys are the `release`
-environment's secrets (main and v* tags), named only in
-the alpha and release jobs' signing steps (the Apple apps' and Android's
-apart, each with its own keys alone): ANDROID_SIGNING_KEYSTORE and
-_PASSWORD (the Storybook's release key, its certificate pinned in
-build.yml); APPLE_DEVELOPER_ID_P12 and _PASSWORD, APPLE_NOTARY_KEY, _KEY_ID
-and _ISSUER (the Mac app, notarized and stapled); APPLE_DEVELOPMENT_P12 and
-_PASSWORD (the iPhone app); APPLE_PROFILES (a base64 .tar or .tar.gz of
-their profiles). `sign` writes each signed package as
+events see its client's environment). The keys come from Nimbus'
+secret service (`nimbus job secrets-fetch`, granted to this workflow's
+release job on main, started by hand) once juicebox has ended, and are
+removed however the job ends: the Storybook's release key for Android, its
+certificate pinned in build.yml, and the Apple identities, notary key and
+profiles. `sign` writes each signed package as
 <App>-<version>-<platform>.<ext> and its line of builds.json (`--builds`,
 the Mac app's icon beside it); a platform whose keys aren't set is skipped
 (`sign … --skip-missing-keys`), saying
 so in the log and the job's summary, never failing the job. An experiment
 saves its build as built (`sign apple --unsigned`: AdHoc, unsigned). One build a
 platform, signed once (the owner, 2026-12-25): the release job builds the
-Storybook for the iPhone and the Mac in a macOS VM, unsigned, and Android's
+Storybook for the iPhone and the Mac in juicebox, unsigned, and Android's
 and the site on Linux, all with `--config=prod`, signs them as Production
 (the iPhone's with `--ipa-kind ad-hoc,development`; the Mac's with its disk
 image, which alone is sent to Apple, whose approval covers the app in it
@@ -501,7 +470,7 @@ proof.zip, and isomer-site.tar.gz (the splash page,
 //isomer/web/storybook_web_application:isomer_site). Applications calls a
 draft's or a pre-release's builds Alpha and a published release's
 Production, so publishing the draft, which makes its tag, changes no file:
-the only job it starts deploys the site to Pages. The Mac icon's dark appearance is read on Linux
+the only thing it starts deploys the site to Pages. The Mac icon's dark appearance is read on Linux
 (tools/ci/check_mac_icons.sh). The proof's comparison
 (proof-diff.json) is build_tools' `proof-diff` (examples'
 //tools/ci_tools:proof_diff), made in the release job.
