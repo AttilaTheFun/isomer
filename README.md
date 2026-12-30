@@ -446,7 +446,7 @@ in portable shared code.
 | `Slider`, `Stepper` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `TextField` | ✅ | ✅ | ✅ | ✅ | ✅ | Real native text entry: `EditText` + IME (Android), DOM `<input>` overlay (Web), Win32 keyboard capture (**Windows**), SDL2 text-input + IME (**Linux**) |
 | `.searchable` (search field) | ✅ | ✅ | ✅ | ✅ | ✅ | Uses the native text input; the field container is canvas-drawn on Android/Web; on **Windows**/**Linux** it's drawn directly below the large title |
-| `Text` | ✅ | ✅ | ✅ | ✅ | ✅ | `font`/`fontWeight`/`bold`/`foregroundColor`; **Linux** rasterizes with SDL2_ttf (DejaVu Sans) into cached textures |
+| `Text` | ✅ | ✅ | ✅ | ✅ | ✅ | `font`/`fontWeight`/`bold`/`foregroundColor`; **Linux** rasterizes with SDL2_ttf (DejaVu Sans, and DejaVu Sans Mono for `.monospaced`) into cached textures |
 | `.lineLimit` | ✅ | ◐ | ◐ | ◐ | ◐ | Apple truncates with an ellipsis; the reimplementation clips to N lines (no ellipsis) |
 | `Color`, `Font` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | Shapes: `Rectangle` / `RoundedRectangle` / `Circle` / `Capsule` | ✅ | ✅ | ✅ | ✅ | ✅ | `fill` / `stroke` |
@@ -2315,7 +2315,7 @@ running the event/render loop itself (`App.main()` → `LinuxApp.run()`).
 Every UI primitive is GPU-rendered through a single signed-distance-field
 fragment shader — rounded-rect fills, borders, multi-stop linear/radial/angular
 gradients, and soft drop shadows — the same idea the WebGPU/GLES hosts use. Text
-is rasterized with **SDL2_ttf** (DejaVu Sans) into cached textures, images decode
+is rasterized with **SDL2_ttf** (DejaVu Sans, DejaVu Sans Mono, or Liberation where they are missing) into cached textures, images decode
 with a vendored **stb_image** and upload as GL textures (bundled assets resolved
 through the Bazel runfiles tree; remote `AsyncImage` fetched on background
 threads), and `URLSession` (the toolchain's Foundation) runs on **libcurl**. The render loop is on

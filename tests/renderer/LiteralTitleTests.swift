@@ -33,6 +33,8 @@ private struct TextTitles: View {
             Section(v("section")) { Text("three") }
             DisclosureGroup("**lit group**") { Text("four") }
             DisclosureGroup(v("group")) { Text("four") }
+            GroupBox("**lit box**") { Text("eight") }
+            GroupBox(v("box")) { Text("eight") }
         }
         VStack {
             DisclosureGroup("**lit opened**", isExpanded: .constant(true)) { Text("five") }
@@ -54,7 +56,7 @@ private struct TextTitles: View {
         }
     }
 
-    static let names = ["toggle", "button", "role", "symbol", "both", "label", "labeled", "value", "section", "group", "opened",
+    static let names = ["toggle", "button", "role", "symbol", "both", "label", "labeled", "value", "section", "group", "box", "opened",
                         "link", "valued", "address", "progress", "bar", "nothing"]
 }
 

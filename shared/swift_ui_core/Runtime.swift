@@ -348,6 +348,9 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] {
+        base.textBlocks(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
+    }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
     }
@@ -489,6 +492,9 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
     }
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    }
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] {
+        base.textBlocks(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
     }
     func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
         base.measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
@@ -783,6 +789,8 @@ package final class Runtime {
     var labelStyleStack: [LabelStyleOption] = [] { didSet { reuseContextCache = nil } }
     /// `.toggleStyle` scopes (ToggleStyle.swift).
     var toggleStyleStack: [ToggleStyleOption] = [] { didSet { reuseContextCache = nil } }
+    /// `.groupBoxStyle` scopes (GroupBox.swift).
+    var groupBoxStyleStack: [GroupBoxStyleOption] = [] { didSet { reuseContextCache = nil } }
     /// `.tabViewCustomization` bindings in effect during the build.
     var tabCustomizationStack: [Binding<TabViewCustomization>?] = [] { didSet { reuseContextCache = nil } }
     /// Where `@AppStorage` keeps what names no store of its own: the
