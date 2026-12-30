@@ -192,8 +192,24 @@ def icon_paths(svg_text):
         # that follow it relative (`m` implies `l`, `M` implies `L`).
         m2 = re.match(r"m\s*(-?[\d.]+)[\s,]+(-?[\d.]+)(.*)$", d, flags=re.S) if d and d[0] == "m" else None
         if m2: d = "M" + m2.group(1) + " " + m2.group(2) + " l" + m2.group(3)
-        if d: parts.append((m.group(1), d))
+        if d: parts.append((m.group(1), flags_apart(d)))
     return parts
+
+def flags_apart(d):
+    """The path with a space after each arc flag that a digit follows. SVG
+    allows `a5 5 0 012.9-4.5`; Android's PathParser reads the 012.9 as one
+    number, and draws something else."""
+    def arc(m):
+        out, rest, count = "", m.group(2), 0
+        while rest:
+            gap = re.match(r"[\s,]*", rest).group(); rest = rest[len(gap):]; out += gap
+            if not rest: break
+            flag = count % 7 in (3, 4)
+            n = re.match(r"[01]" if flag else NUM, rest).group(); rest = rest[len(n):]
+            out += n + (" " if flag and re.match(r"[\d.]", rest) else "")
+            count += 1
+        return m.group(1) + out
+    return re.sub(r"([aA])([^a-zA-Z]*)", arc, d)
 
 
 
