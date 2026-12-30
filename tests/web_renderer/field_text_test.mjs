@@ -42,6 +42,23 @@ for (let round = 0; round < 2000 && !failures; round += 1) {
   }
 }
 
+// Any mix of line breaks: after an edit the text shows what the control does.
+check("a CR and an LF that meet stay two breaks", editedText("a\rX\nb", true, "a\n\nb"), "a\r\n\nb");
+check("a break put after a CR, and a CR before an LF", [editedText("a\nb\rc", true, "a\nb\n\nc"), editedText("a\rb\nc", true, "a\nbx\n\nc")],
+      ["a\nb\r\n\nc", "a\rbx\r\n\nc"]);
+for (let round = 0; round < 4000 && !failures; round += 1) {
+  const lines = below(2) === 0;
+  const some = (n, from) => Array.from({ length: n }, () => from[below(from.length)]).join("");
+  let text = some(below(12), ["a", "b", "\n", "\r\n", "\r"]);
+  for (let step = 0; step < 6; step += 1) {
+    const shown = shownText(text, lines), at = below(shown.length + 1), end = Math.min(shown.length, at + below(3));
+    const words = some(below(3), lines ? ["c", "d", "\n"] : ["c", "d"]);
+    const control = shown.slice(0, at) + words + shown.slice(end);
+    text = editedText(text, lines, control);
+    check("random mixed edits", shownText(text, lines), control);
+  }
+}
+
 // The renderer.
 const body = openPage();
 const { createDOMTreeRenderer } = await import("./dom_renderer.js");

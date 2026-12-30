@@ -46,6 +46,12 @@ export function shownOffset(text, lines, offset) {
   return shownText(text.slice(0, offset), lines).length;
 }
 
+// Two parts put together. A CR that ends one and an LF that begins the other
+// were two line breaks and would become one: the first is then a CRLF.
+function joined(left, right) {
+  return left + (left.endsWith("\r") && right.startsWith("\n") ? "\n" : "") + right;
+}
+
 /**
  * The text after an edit that left the control with `control`: `text` with
  * only the edited part changed. `newline` is what Return writes, where the
@@ -63,5 +69,5 @@ export function editedText(text, lines, control, newline = "") {
   const removed = shown.length - tail > head;
   const from = place(text, lines, head, removed), to = place(text, lines, shown.length - tail);
   const words = control.slice(head, control.length - tail);
-  return text.slice(0, from) + (wanted === "\n" ? words : words.replaceAll("\n", wanted)) + text.slice(to);
+  return joined(joined(text.slice(0, from), wanted === "\n" ? words : words.replaceAll("\n", wanted)), text.slice(to));
 }
