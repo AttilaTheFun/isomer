@@ -1,0 +1,11 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+# Where the Linux host breaks a text's lines, beside what SDL2_ttf draws.
+cc_test(
+    name = "text_lines_test",
+    size = "small",
+    srcs = ["text_lines_test.c"],
+    copts = ["-std=gnu11"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//linux/libraries/swift_ui:text_lines"],
+)
