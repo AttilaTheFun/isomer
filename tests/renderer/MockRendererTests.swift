@@ -2010,6 +2010,322 @@ final class DrawingMockRenderer: TreeRenderer {
     }
 }
 
+/// The bar is a sibling of the changed content. Replacing the bar would
+/// hide a stale scroll binding in the host's retained drawing tree.
+private func changesOnlyNavigationContent(_ bytes: [UInt8]) -> Bool {
+    guard let ops = try? IsoFlat_Patch(patchBytes: bytes).ops, !ops.isEmpty else { return false }
+    return ops.allSatisfy { $0.path == "n.1" || $0.path?.hasPrefix("n.1.") == true }
+}
+
+/// Draw a guest's patches in a separate runtime so the guest never sees
+/// the wheel. The scrolling title is bold and its inline copy is semibold.
+@MainActor
+private final class HeadingHost {
+    private let runtime = Runtime(), host = StubHost()
+    private var events: [(String, String)] = []
+    private lazy var decoder = FlatTreeDecoder { [weak self] id, value in self?.events.append((id, value)) }
+    private(set) var centers: [String: (Double, Double)] = [:]
+    private(set) var ink: [Int: [Double]] = [:]
+    private(set) var panes: [CGRect] = []
+
+    private var alpha: Double { Runtime.run(in: runtime) { Color.primary.alpha } }
+    var expanded: Bool { ink == [600: [0], 700: [alpha]] }
+    var collapsed: Bool { ink[600] == [alpha] }
+
+    init(width: Double, height: Double) {
+        host.onInk = { [weak self] text, weight, color in
+            if text == "Library" { self?.ink[weight, default: []].append(color.opacity) }
+        }
+        host.onTextCenter = { [weak self] text, x, y in self?.centers[text] = (x, y) }
+        Runtime.run(in: runtime) {
+            Renderer.bind(DrawingMockRenderer())
+            runtime.start(host: host, width: width, height: height)
+        }
+    }
+
+    @discardableResult
+    private func draw(_ tree: RenderNode) -> RenderNode {
+        centers.removeAll()
+        ink.removeAll()
+        runtime.drawTree(root: decoder.prepareForDrawing(tree))
+        panes = laidOutViews(tree).filter { $0.kind == "scroll" }.map(\.frame)
+        return tree
+    }
+
+    func apply(_ patch: [UInt8], to previous: RenderNode? = nil) -> RenderNode {
+        Runtime.run(in: runtime) { draw(decoder.applyPatch(bytes: patch, to: previous)) }
+    }
+
+    func decode(_ full: [UInt8]) -> RenderNode {
+        Runtime.run(in: runtime) { draw(decoder.decode(bytes: full)) }
+    }
+
+    func wheel(_ delta: Double, at point: (Double, Double), in tree: RenderNode) {
+        Runtime.run(in: runtime) {
+            runtime.wheelEvent(x: point.0, y: point.1, deltaX: 0, deltaY: delta)
+            draw(tree)
+        }
+    }
+
+    func tapSwap(in frame: HostFrame) -> Bool {
+        guard let point = centers["Swap"] else { return false }
+        events.removeAll()
+        Runtime.run(in: runtime) {
+            for kind in [0, 1] { runtime.pointerEvent(kind: kind, x: point.0, y: point.1) }
+        }
+        guard events.count == 1, let event = events.first, event.0 == frame.tapTarget("Swap") else { return false }
+        return frame.send(event.0, event.1)
+    }
+}
+
+/// Only this child reads the state. Its enclosing stack supplies the title.
+private struct StatefulHeadingRows: View {
+    let keyed: Bool
+    @State private var alternate = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button("Swap") { alternate.toggle() }
+            ScrollView { Text(alternate ? "Row B" : "Row A").padding(.bottom, 900) }
+                .id(keyed && alternate)
+        }
+    }
+}
+
+@MainActor
+func checkStatefulHeading() {
+    enum Swap { case newID, sameID, laterScroll }
+    for swap in [Swap.newID, .sameID, .laterScroll] {
+        var whole: IsoFlat_Node?
+        for partial in [false, true] {
+            let label = "\(swap), partial updates \(partial)"
+            let feature = Runtime(), guest = DrawingMockRenderer()
+            let drawing = HeadingHost(width: 360, height: 360)
+            Runtime.run(in: feature) {
+                Renderer.bind(guest)
+                feature.partialFramesEnabled = partial
+                feature.verifyPartialFrames = false // Verification would substitute a whole build.
+                feature.installRootView {
+                    NavigationStack {
+                        VStack(spacing: 0) {
+                            if swap == .laterScroll { ScrollView { Text("First") }.frame(height: 110) }
+                            StatefulHeadingRows(keyed: swap != .sameID)
+                        }
+                        .navigationTitle("Library").toolbar(.visible, for: .navigationBar)
+                    }
+                }
+                feature.start(host: StubHost(), width: 360, height: 360)
+                let source = guest.lastTree!, initial = HostFrame(source)
+                let root = drawing.apply(initial.encoder.encodePatch(root: source))
+                let before = flatNodes(initial.root) { $0.kind == .scroll }
+                guard let bar = initial.root.ch.first, bar.view == "navbar", param(bar, "large") == "1",
+                      before.count == (swap == .laterScroll ? 2 : 1), let page = before.last,
+                      let id = param(page, "scrollID"), !id.isEmpty, countFlatTexts(before[0], "Library") == 1,
+                      countFlatTexts(page, "Row A") == 1, let row = drawing.centers["Row A"], drawing.expanded else {
+                    return expect(false, "initial page and heading for \(label)")
+                }
+                if swap == .newID {
+                    drawing.wheel(48, at: row, in: root)
+                    expect(drawing.centers["Row A"].map { abs(row.1 - $0.1 - 48) < 0.001 } == true
+                           && drawing.collapsed, "A collapses for \(label)")
+                }
+
+                let count = feature.partialFrameCount
+                guard drawing.tapSwap(in: initial) else { return expect(false, "one routed tap for \(label)") }
+                let updated = guest.lastTree!, wire = HostFrame(updated).root
+                let after = flatNodes(wire) { $0.kind == .scroll }
+                let patch = initial.encoder.encodePatch(root: updated)
+                guard after.count == before.count, let next = after.last, let newID = param(next, "scrollID"),
+                      !newID.isEmpty, (newID == id) == (swap == .sameID), countFlatTexts(next, "Row B") == 1,
+                      countFlatTexts(next, "Row A") == 0, wire.ch.first == bar,
+                      changesOnlyNavigationContent(patch) else {
+                    return expect(false, "only page content changed for \(label)")
+                }
+                expect(countFlatTexts(after[0], "Library") == 1 && countFlatTexts(wire, "Library") == 1,
+                       "the first scroll owns the only large title for \(label)")
+                if partial {
+                    expect(wire == whole, "guest matches the whole build for \(label)")
+                    if swap == .laterScroll {
+                        expect(feature.partialFrameCount == count + 1 && feature.frameStats.kind == .partial
+                               && updated === source && after[0] == before[0], "owner stays in place for \(label)")
+                    }
+                } else {
+                    expect(feature.partialFrameCount == count, "forced whole build for \(label)")
+                    whole = wire
+                }
+                let retained = drawing.apply(patch, to: root)
+                expect(retained === root && drawing.expanded, "one large title for \(label), saw \(drawing.ink)")
+                expect(drawing.centers["Row B"].map { abs($0.1 - row.1) < 0.001 } == true,
+                       "B starts below the heading for \(label)")
+            }
+        }
+    }
+}
+
+/// The guest chooses the heading scroll before GeometryReader builds.
+/// Its preview appears earlier on the wire but cannot own the heading.
+@MainActor
+func checkHeadingScrollAfterReaderPatch() {
+    let feature = Runtime(), guest = DrawingMockRenderer(), encoder = FlatTreeEncoder()
+    @MainActor func frame(preview: Bool) -> (patch: [UInt8], full: [UInt8]) {
+        Runtime.run(in: feature) {
+            Renderer.bind(guest)
+            feature.installRootView {
+                NavigationStack {
+                    VStack(spacing: 0) {
+                        GeometryReader { _ in
+                            if preview {
+                                ScrollView { Text("Preview").padding(.top, 40).padding(.bottom, 500) }
+                            } else {
+                                Text("Static")
+                            }
+                        }
+                        .frame(height: 140)
+                        ScrollView { Text("Row").padding(.bottom, 900) }
+                    }
+                    .navigationTitle("Library").toolbar(.visible, for: .navigationBar)
+                }
+            }
+            feature.start(host: StubHost(), width: 320, height: 480)
+            let source = guest.lastTree!
+            return (encoder.encodePatch(root: source), FlatTreeEncoder().encode(root: source))
+        }
+    }
+
+    let drawing = HeadingHost(width: 320, height: 480)
+    let first = frame(preview: false)
+    let root = drawing.apply(first.patch)
+    guard let initial = try? IsoFlat_Node(treeBytes: first.full), let bar = initial.ch.first,
+          bar.view == "navbar", param(bar, "large") == "1", countFlatTexts(initial, "Static") == 1 else {
+        return expect(false, "large heading with a static preview")
+    }
+    let before = flatNodes(initial) { $0.kind == .scroll }
+    guard before.count == 1, let id = param(before[0], "scrollID"), !id.isEmpty,
+          countFlatTexts(before[0], "Library") == 1, countFlatTexts(before[0], "Row") == 1,
+          drawing.panes.count == 1, !drawing.panes[0].isEmpty, let row = drawing.centers["Row"] else {
+        return expect(false, "one scroll owns the heading and row")
+    }
+    expect(drawing.expanded, "heading starts expanded")
+    drawing.wheel(48, at: row, in: root)
+    expect(drawing.centers["Row"].map { abs(row.1 - $0.1 - 48) < 0.001 } == true, "page moves 48 points")
+    expect(drawing.collapsed, "page reveals the inline title")
+
+    let second = frame(preview: true)
+    guard let wire = try? IsoFlat_Node(treeBytes: second.full), wire.ch.first == bar,
+          changesOnlyNavigationContent(second.patch) else {
+        return expect(false, "preview patch leaves the bar unchanged")
+    }
+    let after = flatNodes(wire) { $0.kind == .scroll }
+    guard after.count == 2, let other = param(after[0], "scrollID"), !other.isEmpty, other != id,
+          countFlatTexts(after[0], "Preview") == 1, countFlatTexts(after[0], "Library") == 0,
+          param(after[1], "scrollID") == id, countFlatTexts(after[1], "Library") == 1,
+          countFlatTexts(after[1], "Row") == 1 else {
+        return expect(false, "the preview precedes the original heading scroll")
+    }
+    let updated = drawing.apply(second.patch, to: root)
+    expect(updated === root, "the reader patch keeps the navigation column")
+    let panes = drawing.panes
+    guard panes.count == 2, !panes[0].isEmpty, !panes[1].isEmpty, panes[0].maxY <= panes[1].minY + 0.001,
+          let preview = drawing.centers["Preview"], let moved = drawing.centers["Row"],
+          abs(row.1 - moved.1 - 48) < 0.001 else {
+        return expect(false, "the preview appears above the still-scrolled page")
+    }
+    expect(drawing.collapsed, "revealing the preview preserves the inline title, saw \(drawing.ink)")
+    drawing.wheel(24, at: preview, in: updated)
+    expect(drawing.centers["Preview"].map { abs(preview.1 - $0.1 - 24) < 0.001 } == true
+           && drawing.centers["Row"]?.1 == moved.1, "only the preview moves 24 points")
+    expect(drawing.collapsed, "scrolling the preview leaves the title alone, saw \(drawing.ink)")
+    drawing.wheel(-48, at: moved, in: updated)
+    expect(drawing.centers["Row"].map { abs($0.1 - row.1) < 0.001 } == true, "the heading row returns")
+    expect(drawing.expanded, "only the page expands the title, saw \(drawing.ink)")
+
+    // A fresh host can also pick the preview, so measure it independently.
+    let fresh = HeadingHost(width: 320, height: 480)
+    let control = fresh.decode(second.full)
+    guard fresh.panes.count == 2, !fresh.panes[1].isEmpty,
+          let start = fresh.centers["Row"], let marker = fresh.centers["Preview"] else {
+        return expect(false, "fresh decode places both scrolls")
+    }
+    expect(fresh.expanded, "fresh heading starts expanded")
+    fresh.wheel(48, at: start, in: control)
+    expect(fresh.centers["Row"].map { abs(start.1 - $0.1 - 48) < 0.001 } == true
+           && fresh.centers["Preview"]?.1 == marker.1, "only the fresh page moves 48 points")
+    expect(fresh.collapsed, "fresh title follows the heading scroll, saw \(fresh.ink)")
+}
+
+/// The heading can move between a stateful leading pane and an unchanged sibling.
+private struct ChangingLeadPane: View {
+    let initiallyOpen: Bool
+    @State private var swapped = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button("Swap") { swapped.toggle() }
+            if initiallyOpen != swapped {
+                ScrollView { Text("Preview").padding(.bottom, 500) }
+            } else {
+                Text("Static")
+            }
+        }
+    }
+}
+
+private struct CachedHeadingPage: View {
+    var body: some View {
+        // This cached root is distinct from the scroll the stack mutates.
+        VStack(spacing: 0) { ScrollView { Text("Body").padding(.bottom, 900) } }
+    }
+}
+
+@MainActor
+func checkHeadingMovesAcrossSiblings() {
+    for initiallyOpen in [false, true] {
+        var reference: IsoFlat_Node?
+        for reuse in [false, true] {
+            let label = "preview starts open \(initiallyOpen), reuse \(reuse)"
+            let feature = Runtime(), guest = DrawingMockRenderer(), drawing = HeadingHost(width: 320, height: 480)
+            Runtime.run(in: feature) {
+                Renderer.bind(guest)
+                feature.subtreeReuseEnabled = reuse
+                feature.verifyPartialFrames = false
+                feature.installRootView {
+                    NavigationStack {
+                        VStack(spacing: 0) {
+                            ChangingLeadPane(initiallyOpen: initiallyOpen).frame(height: 140)
+                            CachedHeadingPage()
+                        }
+                        .navigationTitle("Library").toolbar(.visible, for: .navigationBar)
+                    }
+                }
+                feature.start(host: StubHost(), width: 320, height: 480)
+                let initial = HostFrame(guest.lastTree!)
+                initial.encoder.verifyIncremental = true
+                let root = drawing.apply(initial.encoder.encodePatch(root: guest.lastTree!))
+                let before = flatNodes(initial.root) { $0.kind == .scroll }
+                guard before.count == (initiallyOpen ? 2 : 1), let page = before.last,
+                      let id = param(page, "scrollID"), !id.isEmpty, countFlatTexts(page, "Body") == 1,
+                      countFlatTexts(before[0], "Library") == 1, drawing.expanded,
+                      drawing.tapSwap(in: initial) else { return expect(false, "initial owner and Swap for \(label)") }
+                let updated = guest.lastTree!, wire = HostFrame(updated).root
+                let patch = initial.encoder.encodePatch(root: updated)
+                let after = flatNodes(wire) { $0.kind == .scroll }
+                guard after.count == (initiallyOpen ? 1 : 2), let body = after.last,
+                      param(body, "scrollID") == id, countFlatTexts(body, "Body") == 1,
+                      countFlatTexts(after[0], initiallyOpen ? "Body" : "Preview") == 1 else {
+                    return expect(false, "only the leading pane changes scroll eligibility for \(label)")
+                }
+                if reuse { expect(wire == reference, "guest matches the uncached guest for \(label)") }
+                else { reference = wire }
+                expect(countFlatTexts(after[0], "Library") == 1 && countFlatTexts(wire, "Library") == 1,
+                       "guest places exactly one title on its new owner for \(label)")
+                expect(initial.encoder.incrementalMismatches == 0, "patch matches the fresh guest encoding for \(label)")
+                let retained = drawing.apply(patch, to: root)
+                expect(retained === root && drawing.expanded, "one drawn title for \(label), saw \(drawing.ink)")
+            }
+        }
+    }
+}
+
 nonisolated(unsafe) var largeTitleTick = 0
 struct TitledList: View {
     var body: some View {
@@ -2036,6 +2352,166 @@ func countFlatTexts(_ node: IsoFlat_Node, _ value: String) -> Int {
     var count = node.kind == .text && node.v == value ? 1 : 0
     for child in node.ch { count += countFlatTexts(child, value) }
     return count
+}
+
+private struct FilterPage: View {
+    @State private var query = ""
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TextField("Filter", text: $query)
+                Text("Echo " + query)
+                Color.clear.frame(height: 900)
+            }
+        }
+    }
+}
+
+/// The page itself owns the scroll. Test the retained tree, then compare
+/// each edit with a whole build, including the column's navigation content.
+@MainActor
+private func checkDirectHeadingEdits() {
+    for verify in [false, true] {
+        let feature = Runtime(), guest = DrawingMockRenderer()
+        Runtime.run(in: feature) {
+            Renderer.bind(guest)
+            feature.subtreeReuseEnabled = true
+            feature.partialFramesEnabled = true
+            feature.verifyPartialFrames = verify
+            feature.installRootView {
+                NavigationStack {
+                    FilterPage().navigationTitle("Library").toolbar(.visible, for: .navigationBar)
+                }
+            }
+            feature.start(host: StubHost(), width: 320, height: 480)
+            let partials = feature.partialFrameCount, mismatches = feature.partialMismatches
+            let initial = HostFrame(guest.lastTree!), encoder = initial.encoder
+            guard let field = flatNodes(initial.root, where: { $0.kind == .textfield }).first,
+                  let edit = field.edit else { return expect(false, "page has a filter field") }
+            encoder.incrementalEnabled = true
+            encoder.verifyIncremental = true
+            let drawing = HeadingHost(width: 320, height: 480)
+            let root = drawing.apply(encoder.encodePatch(root: guest.lastTree!))
+            expect(drawing.expanded, "the large title starts expanded")
+            var text = "", encodedFromChanges = 0
+            for character in "abcdefghijklmnop" {
+                if text.count == 8 {
+                    guard let row = drawing.centers["Echo " + text] else {
+                        return expect(false, "the echo is visible before scrolling")
+                    }
+                    drawing.wheel(48, at: row, in: root)
+                    expect(drawing.collapsed, "scrolling collapses the large title")
+                }
+                guard encoder.handlers[edit] != nil else { return expect(false, "live filter handler") }
+                text.append(character)
+                feature.installTreeHandlers(encoder.handlers)
+                feature.hostViewEvent(id: edit, value: text)
+                feature.renderFrame()
+                let patch = encoder.encodePatch(root: guest.lastTree!)
+                if encoder.lastPassIncremental { encodedFromChanges += 1 }
+                let updated = drawing.apply(patch, to: root)
+                guard updated === root, let page = firstVerticalScroll(updated) else {
+                    return expect(false, "update the retained page after typing " + text)
+                }
+                expect(countTexts(page, "Echo " + text) == 1, "retained echo after typing " + text)
+                expect(countTexts(page, "Library") == 1, "one retained large title after typing " + text)
+                expect(text.count <= 8 ? drawing.expanded : drawing.collapsed,
+                       "typing preserves the current title blend after " + text)
+            }
+            expect(verify || encodedFromChanges == text.count, "encode each partial frame from changes")
+            expect(encoder.incrementalMismatches == 0, "incremental title patches agree with full encodings")
+            expect(feature.partialFrameCount - partials == text.count, "typing rebuilds only the page")
+            expect(feature.partialMismatches == mismatches, "partial page edits agree with a whole build")
+        }
+    }
+}
+
+/// Only the descendant rebuilds. Its VStack and the enclosing scroll keep
+/// their kind and size while the last navigation registration disappears.
+private struct ConditionalHeadingRows: View {
+    @State private var query = ""
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Filter", text: $query)
+            Text("Echo " + query)
+            if query.isEmpty {
+                Text("Row").navigationTitle("Library")
+            } else {
+                Text("Row")
+            }
+            Color.clear.frame(height: 800)
+        }
+    }
+}
+
+@MainActor
+private func checkRemovedHeadingEffect(semantic: Bool) {
+    var reference: [[UInt8]] = []
+    for reuse in [false, true] {
+        let feature = Runtime(), guest = DrawingMockRenderer(), host = MockRenderer()
+        Runtime.run(in: feature) {
+            if semantic { Renderer.bind(host) } else { Renderer.bind(guest) }
+            feature.subtreeReuseEnabled = reuse
+            feature.partialFramesEnabled = reuse
+            // Observe the retained result before verification can substitute a whole build.
+            feature.verifyPartialFrames = false
+            feature.installRootView {
+                NavigationStack {
+                    ScrollView { ConditionalHeadingRows() }
+                        .toolbar(.visible, for: .navigationBar)
+                }
+            }
+            feature.start(host: StubHost(), width: 320, height: 480)
+            var kinds: [String] = [], titles: [Int] = []
+            for (step, query) in ["", "a", "ab", "", "c"].enumerated() {
+                let label = "removed heading semantic=\(semantic) step \(step) reuse=\(reuse)"
+                if step > 0 {
+                    let before = HostFrame((semantic ? host.lastTree : guest.lastTree)!)
+                    guard let field = flatNodes(before.root, where: { $0.kind == .textfield }).first,
+                          let edit = field.edit, before.encoder.handlers[edit] != nil else {
+                        return expect(false, "\(label) has an edit handler")
+                    }
+                    feature.installTreeHandlers(before.encoder.handlers)
+                    feature.hostViewEvent(id: edit, value: query)
+                    feature.renderFrame()
+                    kinds.append(feature.frameStats.kind.rawValue)
+                    let partial = reuse && step == 2
+                    expect(feature.frameStats.kind == (partial ? .partial : .whole),
+                           "\(label) rebuilds the stack only when the title changes")
+                }
+                let tree = (semantic ? host.lastTree : guest.lastTree)!, frame = HostFrame(tree)
+                let bytes = FlatTreeEncoder().encode(root: tree)
+                if reuse {
+                    expect(reference.indices.contains(step) && reference[step] == bytes,
+                           "\(label) equals the uncached build")
+                } else {
+                    reference.append(bytes)
+                }
+                if semantic {
+                    guard let stack = frame.hostViews("navstack").first else {
+                        return expect(false, "\(label) keeps the host stack")
+                    }
+                    let title = stack.v ?? ""
+                    titles.append(title.isEmpty ? 0 : 1)
+                    expect(title == (query.isEmpty ? "Library" : ""), "\(label) refreshes the host title")
+                    if !query.isEmpty { expect(frame.shows("Echo " + query), "\(label) updates host rows") }
+                    continue
+                }
+                guard let bar = frame.root.ch.first, bar.view == "navbar",
+                      let page = flatNodes(frame.root, where: { $0.kind == .scroll }).first else {
+                    return expect(false, "\(label) keeps the bar and page")
+                }
+                let count = countFlatTexts(page, "Library")
+                titles.append(count)
+                expect(count == (query.isEmpty ? 1 : 0), "\(label) removes the stale large title")
+                expect((param(bar, "title") ?? "") == (query.isEmpty ? "Library" : "")
+                       && param(bar, "large") == (query.isEmpty ? "1" : "0"),
+                       "\(label) refreshes the bar")
+                if !query.isEmpty { expect(countFlatTexts(page, "Echo " + query) == 1, "\(label) updates rows") }
+            }
+            print("Removed heading semantic=\(semantic) reuse=\(reuse) titles=\(titles) kinds=\(kinds)")
+        }
+    }
 }
 
 @MainActor
@@ -3586,6 +4062,10 @@ struct Main {
         checkItemAlerts(mock)
         checkProgressViewStyle(mock)
         checkGestures(mock)
+        checkStatefulHeading()
+        checkHeadingScrollAfterReaderPatch()
+        checkDirectHeadingEdits()
+        checkHeadingMovesAcrossSiblings()
         checkLayoutPriority(mock)
         checkListEditing(mock)
         checkEditActions(mock)
@@ -3610,6 +4090,8 @@ struct Main {
         checkRegistrationReplay(mock)
         checkToolbarContent(mock)
         checkHiddenToolbarContent(mock)
+        checkRemovedHeadingEffect(semantic: false)
+        checkRemovedHeadingEffect(semantic: true)
         checkLargeTitleOnce(mock)
         checkBindingReadScope(mock)
         checkListInReusedView(mock)

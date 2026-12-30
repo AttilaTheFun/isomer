@@ -55,7 +55,15 @@ func expandDrawnChrome(_ node: RenderNode) {
        Renderer.current.componentStyle == .swiftUI {
         node.color = .swiftControlAccent.opacity(node.color.systemOpacity)
     }
-    for (index, child) in node.children.enumerated() {
+    for (index, retained) in node.children.enumerated() {
+        var child = retained
+        // The guest can replace the content alone, including switching
+        // a split column between its static and scrolling large title.
+        if let source = retained.semanticNode, case .hostView(let bar) = source.kind,
+           bar.kind == "navbar", bar.params["large"] == "1", bar.params["fixedHeadline"] != "1" {
+            let path = node.children.last.flatMap(firstVerticalScroll).map { $0.identityPath ?? "" }
+            if drawnTitlePath(retained) != path { child = source }
+        }
         if case .hostView(let spec) = child.kind {
             switch spec.kind {
             case "image":
@@ -79,6 +87,16 @@ func expandDrawnChrome(_ node: RenderNode) {
         }
         expandDrawnChrome(child)
     }
+}
+
+// Look only in this bar's own content. Re-expanding a changed bar
+// recreates the title and any platform background from one scroll path.
+private func drawnTitlePath(_ node: RenderNode) -> String? {
+    if let path = node.inlineTitleScrollPath { return path }
+    for child in node.children where child.semanticNode == nil {
+        if let path = drawnTitlePath(child) { return path }
+    }
+    return nil
 }
 
 /// The drawn implementation of a semantic chrome spec, or nil for specs the
