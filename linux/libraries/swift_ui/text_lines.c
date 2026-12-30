@@ -117,3 +117,8 @@ char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap) {
   free(found.lines);
   return broken;
 }
+
+int iso_lines_height(TTF_Font *font, int count) {
+  int height = TTF_FontHeight(font), skip = TTF_FontLineSkip(font);
+  return (count > 1 ? count - 1 : 0) * skip + (height > skip ? height : skip);
+}

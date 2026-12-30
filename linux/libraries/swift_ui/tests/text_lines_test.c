@@ -67,7 +67,7 @@ static void breaksWell(TTF_Font *font, const char *text, int wrap) {
   char *broken = iso_broken_text(font, copy, len, wrap);
   SDL_Rect drawn = drawnSize(font, broken);
   expect(drawn.w, found.width, text, wrap, "the width drawn");
-  expect(drawn.h, (found.count - 1) * TTF_FontLineSkip(font) + TTF_FontHeight(font), text, wrap, "the height drawn");
+  expect(drawn.h, iso_lines_height(font, found.count), text, wrap, "the height drawn");
   char *again = iso_broken_text(font, copy, len, found.width);
   expect(strcmp(again, broken), 0, text, wrap, "the same lines at its own width");
   char *twice = iso_broken_text(font, broken, (int)strlen(broken), found.width);

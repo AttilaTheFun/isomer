@@ -25,4 +25,7 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap);
 // Free it.
 char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap);
 
+// How tall SDL2_ttf draws a text of that many lines.
+int iso_lines_height(TTF_Font *font, int count);
+
 #endif

@@ -981,7 +981,8 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
   char *z = dupstr(text, text_len);
   IsoTextLines found = iso_break_lines(font, z, text_len, wrapPx);
   *out_width = found.width / g.scale;
-  *out_height = ((found.count > 1 ? found.count - 1 : 0) * TTF_FontLineSkip(font) + TTF_FontHeight(font)) / g.scale;
+  int height = wrapPx == 0 && found.count == 1 ? TTF_FontHeight(font) : iso_lines_height(font, found.count);
+  *out_height = height / g.scale;
   free(found.lines);
   free(z);
 }
@@ -1005,7 +1006,7 @@ int iso_text_lines(const char *text, int text_len, double font_size, int weight,
   _Static_assert(sizeof(IsoTextLine) == 2 * sizeof(int), "a line is its start and its end");
   *out_lines = &found.lines[0].start;
   *out_width = found.width / g.scale;
-  *out_height = TTF_FontHeight(font) / g.scale;
+  *out_height = iso_lines_height(font, 1) / g.scale;
   *out_advance = TTF_FontLineSkip(font) / g.scale;
   return found.count;
 }
