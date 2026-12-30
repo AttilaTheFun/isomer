@@ -16,7 +16,7 @@ extension StoryCatalog {
         ) { TextWeightsStory() },
         Story(
             "text.decoration", "Decoration and color",
-            summary: "Underline and strikethrough, colored text, and styled Text interpolated into a string: one run that wraps as one paragraph."
+            summary: "Underline and strikethrough, colored text, styled Text interpolated into a string (one run that wraps as one paragraph), and Texts joined with +, each in its own size and weight."
         ) { TextDecorationStory() },
         Story(
             "text.tracking", "Tracking and kerning",
@@ -105,6 +105,9 @@ struct TextDecorationStory: View {
             Text("Secondary text").foregroundColor(.secondary)
             Text("A \(Text("bold").bold()) word and an \(Text("orange").foregroundColor(.orange)) one, interpolated into one paragraph that wraps as prose does.")
                 .fixedSize(horizontal: false, vertical: true)
+            Text("72").font(.system(size: 36, weight: .light))
+                + Text(" km/h").font(.system(size: 17, weight: .bold))
+                + Text(" on average")
         }
     }
 }
