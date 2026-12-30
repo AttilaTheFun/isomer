@@ -16,7 +16,7 @@ typedef struct {
 
 // Breaks the NUL-ended `text` of `len` bytes at its line breaks, and between
 // words where a line would be wider than `wrap` pixels (0: at its line breaks
-// only). Each measure sees about a line's length, never the rest of the text,
+// only), not counting the spaces after it. Each measure sees about a line's length, never the rest of the text,
 // so the time grows with the text's length and not its square. `text` is
 // changed while it runs, and as it was after. Free `lines`.
 IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap);

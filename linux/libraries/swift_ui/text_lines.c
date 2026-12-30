@@ -39,6 +39,15 @@ static int fitting(TTF_Font *font, char *text, int start, int end, int wrap, int
   return failed ? end - start : bytesOf(text, start, end, characters);
 }
 
+static int widthOf(TTF_Font *font, char *text, int start, int end) {
+  int width = 0;
+  char kept = text[end];
+  text[end] = 0;
+  TTF_SizeUTF8(font, text + start, &width, NULL);
+  text[end] = kept;
+  return width;
+}
+
 IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
   IsoTextLines found = {0};
   int looked = 64;  // how far to look for a line's end: a bit past the last one's
@@ -52,11 +61,7 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
     while (start < end) {
       int width = 0;
       if (wrap <= 0) {
-        char kept = text[end];
-        text[end] = 0;
-        TTF_SizeUTF8(font, text + start, &width, NULL);
-        text[end] = kept;
-        addLine(&found, start, end, width);
+        addLine(&found, start, end, widthOf(font, text, start, end));
         break;
       }
       int until = end - start <= looked ? end : characterStart(text, start, start + looked);
@@ -69,13 +74,19 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
         addLine(&found, start, end, width);
         break;
       }
-      // Break at the last space that fits, as SDL2_ttf does; a word wider
-      // than the line, inside it, by a character at least.
-      int space = start + (fits > 0 ? fits - 1 : 0);
+      // Break after the last word that fits. The spaces after it need no
+      // room and begin no line, so that a text wrapped again at its own width
+      // keeps its lines (SDL2_ttf's own wrapping does not). A word wider than
+      // the line is broken inside, by a character at least.
+      int space = start + fits;
       while (space > start && text[space] != ' ') space--;
       if (space > start) {
-        addLine(&found, start, space, width);
+        int last = space;
+        while (last > start && text[last - 1] == ' ') last--;
+        if (last == start) last = space;
+        addLine(&found, start, last, widthOf(font, text, start, last));
         start = space + 1;
+        while (start < end && text[start] == ' ') start++;
       } else {
         if (fits == 0) fits = bytesOf(text, start, end, 1);
         addLine(&found, start, start + fits, width);

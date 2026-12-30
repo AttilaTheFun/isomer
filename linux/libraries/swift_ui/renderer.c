@@ -875,13 +875,12 @@ void iso_fill_gradient(double x, double y, double w, double h, double cr,
 // Text
 // ---------------------------------------------------------------------------
 
-// Draws a text as SDL2_ttf wraps it, but for one of several lines: a line that
-// fits exactly and has a line break after it, SDL2_ttf breaks at its last
-// space, as if the line break had to fit too. Those we break ourselves.
+// Draws a text with its lines broken by iso_break_lines. SDL2_ttf's own
+// wrapping wants room for the space or line break after a line, so a text
+// drawn at the width measured for it could get a line more; and it makes every
+// text of several lines as wide as the wrap, not as its widest line.
 static SDL_Surface *wrappedText(TTF_Font *font, char *text, SDL_Color color, int wrapPx) {
-  if (wrapPx <= 0 || !strchr(text, '\n')) {
-    return TTF_RenderUTF8_Blended_Wrapped(font, text, color, wrapPx > 0 ? (Uint32)wrapPx : 0);
-  }
+  if (wrapPx <= 0 || !text[0]) return TTF_RenderUTF8_Blended_Wrapped(font, text, color, 0);
   char *broken = iso_broken_text(font, text, (int)strlen(text), wrapPx);
   SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, broken, color, 0);
   free(broken);

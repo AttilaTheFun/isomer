@@ -1,5 +1,6 @@
-// The lines iso_break_lines finds are those SDL2_ttf draws, for texts short
-// enough to draw, and a long text's are found in no time.
+// A text's lines as iso_break_lines finds them: as many words in each as fit,
+// the same ones when wrapped again at the width they have, and a long text's
+// found in no time.
 #include "linux/libraries/swift_ui/text_lines.h"
 
 #include <SDL2/SDL.h>
@@ -9,30 +10,18 @@
 
 static int failures = 0;
 
-static void expect(int ok, const char *what, int got, int wanted) {
-  if (ok) return;
+static void expect(int got, int wanted, const char *text, int wrap, const char *what) {
+  if (got == wanted) return;
   failures++;
-  fprintf(stderr, "FAILED %s: %d, not %d\n", what, got, wanted);
+  fprintf(stderr, "FAILED \"%.40s\" at %d: %s: %d, not %d\n", text, wrap, what, got, wanted);
 }
 
-// Its lines joined by line breaks are drawn as tall as the text itself.
-static void sameAsDrawn(TTF_Font *font, const char *text, int wrap, const char *what) {
-  int len = (int)strlen(text);
-  char *copy = strdup(text);
-  IsoTextLines found = iso_break_lines(font, copy, len, wrap);
-  expect(strcmp(copy, text) == 0, "the text is as it was", 0, 0);
-  SDL_Color white = {255, 255, 255, 255};
-  SDL_Surface *drawn = TTF_RenderUTF8_Blended_Wrapped(font, text, white, (Uint32)wrap);
-  SDL_Surface *one = TTF_RenderUTF8_Blended_Wrapped(font, "A", white, 0);
-  SDL_Surface *two = TTF_RenderUTF8_Blended_Wrapped(font, "A\nA", white, 0);
-  int lines = (drawn->h - one->h) / (two->h - one->h) + 1;
-  expect(found.count == lines, what, found.count, lines);
-  if (wrap > 0) expect(found.width <= wrap, "no line is wider than the wrap", found.width, wrap);
-  SDL_FreeSurface(drawn);
-  SDL_FreeSurface(one);
-  SDL_FreeSurface(two);
-  free(found.lines);
-  free(copy);
+static int widthOf(TTF_Font *font, const char *text, int start, int end) {
+  int width = 0;
+  char *piece = strndup(text + start, (size_t)(end - start));
+  TTF_SizeUTF8(font, piece, &width, NULL);
+  free(piece);
+  return width;
 }
 
 static int drawnHeight(TTF_Font *font, const char *text) {
@@ -43,15 +32,48 @@ static int drawnHeight(TTF_Font *font, const char *text) {
   return height;
 }
 
-// Wrapped at the width it has unwrapped, a text keeps its lines.
-static void fitsItself(TTF_Font *font, const char *text, const char *what) {
+static void breaksWell(TTF_Font *font, const char *text, int wrap) {
   int len = (int)strlen(text);
   char *copy = strdup(text);
-  IsoTextLines unwrapped = iso_break_lines(font, copy, len, 0);
-  char *broken = iso_broken_text(font, copy, len, unwrapped.width);
-  expect(drawnHeight(font, broken) == drawnHeight(font, text), what, drawnHeight(font, broken), drawnHeight(font, text));
+  IsoTextLines found = iso_break_lines(font, copy, len, wrap);
+  expect(strcmp(copy, text), 0, text, wrap, "the text is as it was");
+
+  int widest = 0, at = 0;
+  for (int i = 0; i < found.count; i++) {
+    IsoTextLine line = found.lines[i];
+    // Nothing but spaces and one line break is left out between two lines.
+    int breaks = 0;
+    for (; at < line.start; at++) {
+      expect(text[at] == ' ' || text[at] == '\n', 1, text, wrap, "only spaces are left out");
+      breaks += text[at] == '\n';
+    }
+    expect(breaks <= 1, 1, text, wrap, "one line break between two lines");
+    at = line.end;
+    int width = widthOf(font, text, line.start, line.end);
+    if (width > widest) widest = width;
+    // The next word would not have fitted.
+    int next = i + 1 < found.count ? found.lines[i + 1].start : len;
+    if (next < len && breaks == 0 && !memchr(text + line.end, '\n', (size_t)(next - line.end)) && next > line.end) {
+      int word = next;
+      while (word < len && text[word] != ' ' && text[word] != '\n') word++;
+      expect(widthOf(font, text, line.start, word) > wrap, 1, text, wrap, "the next word does not fit");
+    }
+  }
+  expect(found.width, widest, text, wrap, "as wide as the widest line");
+  if (wrap > 0) expect(widest <= wrap, 1, text, wrap, "no line is wider than the wrap");
+
+  // Drawn unwrapped it has those lines, and wrapped at its own width, too.
+  char *broken = iso_broken_text(font, copy, len, wrap);
+  int one = drawnHeight(font, "A"), skip = drawnHeight(font, "A\nA") - one;
+  expect((drawnHeight(font, broken) - one) / skip + 1, found.count, text, wrap, "lines drawn");
+  char *again = iso_broken_text(font, copy, len, found.width);
+  expect(strcmp(again, broken), 0, text, wrap, "the same lines at its own width");
+  char *twice = iso_broken_text(font, broken, (int)strlen(broken), found.width);
+  expect(strcmp(twice, broken), 0, text, wrap, "the same lines from its lines");
+  free(twice);
+  free(again);
   free(broken);
-  free(unwrapped.lines);
+  free(found.lines);
   free(copy);
 }
 
@@ -70,8 +92,8 @@ static void isQuick(TTF_Font *font, const char *piece, int times, int wrap, int 
   IsoTextLines found = iso_break_lines(font, text, (int)strlen(text), wrap);
   int took = (int)((SDL_GetPerformanceCounter() - began) * 1000 / SDL_GetPerformanceFrequency());
   fprintf(stderr, "%s: %d lines in %d ms\n", what, found.count, took);
-  expect(found.count >= atLeast, what, found.count, atLeast);
-  expect(took < 1000, what, took, 1000);
+  expect(found.count >= atLeast, 1, text, wrap, "enough lines");
+  expect(took < 1000, 1, text, wrap, "within a second");
   free(found.lines);
   free(text);
 }
@@ -83,35 +105,31 @@ int main(void) {
   TTF_SetFontHinting(font, TTF_HINTING_LIGHT);
 
   const char *words = "The quick brown fox jumps over the lazy dog, then sleeps. ";
-  char *some = repeated(words, 12);
-  for (int wrap = 90; wrap <= 610; wrap++) {
-    char what[32];
-    snprintf(what, sizeof what, "words, %d wide", wrap);
-    sameAsDrawn(font, some, wrap, what);
+  const char *texts[] = {
+      words,
+      "The quick brown fox jumps over the lazy dog, then sleeps. The dog does not. It barks, and wakes the fox",
+      "Two lines\nand a paragraph that wraps because it is longer than its box",
+      "// Snow 1\n// Snow 1477\n// Snow 2",
+      "one\ntwo\n\nfour",
+      "one\ntwo\n",
+      "\n\none\n\n",
+      "one two three  four   five",
+      "    indented, and longer than the line it is on",
+      "\xC3\xA9t\xC3\xA9 \xE2\x82\xAC na\xC3\xAFve \xC3\xA9t\xC3\xA9 \xE2\x82\xAC na\xC3\xAFve caf\xC3\xA9s",
+      "incomprehensibilitiesincomprehensibilities and more",
+  };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+    breaksWell(font, texts[i], 0);
+    for (int wrap = 20; wrap <= 620; wrap++) breaksWell(font, texts[i], wrap);
   }
-  sameAsDrawn(font, "one\ntwo\n\nfour", 0, "line breaks");
-  sameAsDrawn(font, "one\ntwo\n\nfour", 300, "line breaks, wrapped");
-  sameAsDrawn(font, "one\ntwo\n", 0, "a line break at the end");
-  sameAsDrawn(font, "one\ntwo\n\n", 300, "two line breaks at the end, wrapped");
-  sameAsDrawn(font, "one two three  four   five", 40, "more than one space");
-  char *accents = repeated("\xC3\xA9t\xC3\xA9 \xE2\x82\xAC na\xC3\xAFve ", 30);
-  sameAsDrawn(font, accents, 240, "characters of more than a byte");
-  char *word = repeated("incomprehensibilities", 12);
-  sameAsDrawn(font, word, 200, "a word wider than the line");
-
-  fitsItself(font, "// Snow 1\n// Snow 1477\n// Snow 2", "the widest line, a line break after it");
-  fitsItself(font, "\n\n// Snow 1477\n\n// Snow 2\n\n", "empty lines at both ends");
 
   isQuick(font, "// Snow\n", 8300, 760, 8300, "a listing");
   isQuick(font, "// Snow\n", 8300, 0, 8300, "a listing, not wrapped");
   isQuick(font, words, 2000, 760, 800, "one long paragraph");
   isQuick(font, "x", 60000, 760, 400, "one long word");
 
-  free(some);
-  free(accents);
-  free(word);
   TTF_CloseFont(font);
   TTF_Quit();
-  if (!failures) fprintf(stderr, "all as drawn\n");
+  if (!failures) fprintf(stderr, "all well\n");
   return failures ? 1 : 0;
 }
