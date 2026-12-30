@@ -66,7 +66,7 @@ public typealias HostCaretPositions = (String, Double, Int, String?, String?) ->
 /// A block of lines of a long text, for a renderer to draw by itself: a
 /// text of more lines than fit in one picture is drawn as several.
 public struct HostTextBlock: Hashable, Sendable {
-    /// Its lines, a line break between each two, wherever they were broken.
+    /// Its lines, each with a line break at its end, wherever it was broken.
     public let text: String
     /// From the text's top, and its height, in points.
     public let y: Double

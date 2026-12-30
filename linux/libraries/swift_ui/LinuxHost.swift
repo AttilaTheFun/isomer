@@ -60,8 +60,8 @@ private struct LongText {
             let end = min(count, first + Self.blockLines)
             var block: [UInt8] = []
             for line in first..<end {
-                if line > first { block.append(10) }
                 block += utf8[Int(lines[line * 2])..<Int(lines[line * 2 + 1])]
+                block.append(10)
             }
             return HostTextBlock(text: String(decoding: block, as: UTF8.self), y: Double(first) * advance,
                                  height: Double(end - first - 1) * advance + height)

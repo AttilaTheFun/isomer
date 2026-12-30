@@ -35,6 +35,26 @@ static void sameAsDrawn(TTF_Font *font, const char *text, int wrap, const char *
   free(copy);
 }
 
+static int drawnHeight(TTF_Font *font, const char *text) {
+  SDL_Color white = {255, 255, 255, 255};
+  SDL_Surface *drawn = TTF_RenderUTF8_Blended_Wrapped(font, text, white, 0);
+  int height = drawn->h;
+  SDL_FreeSurface(drawn);
+  return height;
+}
+
+// Wrapped at the width it has unwrapped, a text keeps its lines.
+static void fitsItself(TTF_Font *font, const char *text, const char *what) {
+  int len = (int)strlen(text);
+  char *copy = strdup(text);
+  IsoTextLines unwrapped = iso_break_lines(font, copy, len, 0);
+  char *broken = iso_broken_text(font, copy, len, unwrapped.width);
+  expect(drawnHeight(font, broken) == drawnHeight(font, text), what, drawnHeight(font, broken), drawnHeight(font, text));
+  free(broken);
+  free(unwrapped.lines);
+  free(copy);
+}
+
 static char *repeated(const char *piece, int times) {
   size_t each = strlen(piece);
   char *all = malloc(each * (size_t)times + 1);
@@ -78,6 +98,9 @@ int main(void) {
   sameAsDrawn(font, accents, 240, "characters of more than a byte");
   char *word = repeated("incomprehensibilities", 12);
   sameAsDrawn(font, word, 200, "a word wider than the line");
+
+  fitsItself(font, "// Snow 1\n// Snow 1477\n// Snow 2", "the widest line, a line break after it");
+  fitsItself(font, "\n\n// Snow 1477\n\n// Snow 2\n\n", "empty lines at both ends");
 
   isQuick(font, "// Snow\n", 8300, 760, 8300, "a listing");
   isQuick(font, "// Snow\n", 8300, 0, 8300, "a listing, not wrapped");

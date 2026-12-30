@@ -87,3 +87,19 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
   }
   return found;
 }
+
+char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap) {
+  IsoTextLines found = iso_break_lines(font, text, len, wrap);
+  char *broken = malloc((size_t)len + (size_t)found.count + 1);
+  if (!broken) abort();
+  size_t at = 0;
+  for (int i = 0; i < found.count; i++) {
+    size_t bytes = (size_t)(found.lines[i].end - found.lines[i].start);
+    memcpy(broken + at, text + found.lines[i].start, bytes);
+    at += bytes;
+    broken[at++] = '\n';
+  }
+  broken[at] = 0;
+  free(found.lines);
+  return broken;
+}
