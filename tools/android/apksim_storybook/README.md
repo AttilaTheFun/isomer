@@ -38,6 +38,7 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   checks the run, the tree, the archive and the files against the base's
   Storybook. It reads those pictures only for comparison, outside the
   checkout. They never supply the release's pictures, apps or site.
+  `reference/` here is that reader, CI's step before this one.
 - **Missing pictures.** Nothing runs on merge. When neither source has
   the exact set, including after artifact expiry, the check fails. Run
   `gh workflow run build.yml --ref main -f run=main` to build and cache
@@ -50,7 +51,8 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   do in `expected-changes.txt` here, one `<kind> <story>` a line
   (`--expected-changes`). The run passes only when it finds exactly that:
   - `changed`: settled, and drawn otherwise than main's;
-  - `new`: main has no picture of it;
+  - `new`: main has no picture of it. When the base has the story all the
+    same, only this line lets its picture be missing there;
   - `gone`: main has a picture of it, and it isn't a story any more;
   - `unsettled`: it settled in main's run (`unsettled.txt`) and doesn't now.
 

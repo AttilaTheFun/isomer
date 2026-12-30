@@ -1,3 +1,4 @@
+import StorybookPictures
 import Testing
 
 @Suite struct PictureChangesTests {
@@ -25,6 +26,26 @@ import Testing
         #expect(pictureChanges(from: main, to: PictureSet(stories: main.stories, unsettled: []), changed: []) == [])
         // Main's set from before it said which never settled.
         #expect(pictureChanges(from: PictureSet(stories: main.stories, unsettled: nil), to: now, changed: []) == [])
+    }
+
+    private func verdict(_ list: String, _ now: PictureSet, changed: Set<String> = [], pictured: Set<String>? = nil) throws -> ListVerdict {
+        StorybookPictures.verdict(on: pictureChanges(from: main, to: now, changed: changed), listed: try expectedChanges(list),
+                                  stories: now.stories, pictured: pictured ?? now.stories)
+    }
+
+    @Test func aRunIsHeldToItsList() throws {
+        let more = PictureSet(stories: main.stories.union(["d.new"]), unsettled: main.unsettled)
+        #expect(try verdict("", main) == .asListed)
+        #expect(try verdict("new d.new\nchanged a.one", more, changed: ["a.one"]) == .asListed)
+        #expect(try verdict("changed b.two", more, changed: ["a.one"])
+            == .differs(unexpected: [.init(.new, "d.new"), .init(.changed, "a.one")], notFound: [.init(.changed, "b.two")]))
+        // Listed as new, and main has a picture of it: changed or not.
+        #expect(try verdict("new a.one", main) == .differs(unexpected: [], notFound: [.init(.new, "a.one")]))
+        #expect(try verdict("new a.one", main, changed: ["a.one"])
+            == .differs(unexpected: [.init(.changed, "a.one")], notFound: [.init(.new, "a.one")]))
+        // Listed as new, and no story here, or one that got no picture.
+        #expect(try verdict("new d.new", main) == .differs(unexpected: [], notFound: [.init(.new, "d.new")]))
+        #expect(try verdict("new d.new", more, pictured: main.stories) == .unchecked)
     }
 
     @Test func theListIsReadLineByLine() throws {

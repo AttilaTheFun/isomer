@@ -15,8 +15,10 @@ struct TextRun: Equatable {
     var weight: Int?
     /// The font set on this part (`Text("6").font(.largeTitle) + Text("pm")`).
     var font: Font?
-    /// Its size where that is not the text's own, set as the text is built.
+    /// Its size where that is not the text's own, set as the text is built,
+    /// and the text style it is of (the Mac's body is 13, the iPhone's 17).
     var size: Double?
+    var textStyle: String?
     /// A markdown link's URL (`[title](url)`, a bare URL in a literal).
     var link: String?
     /// Markdown's strong emphasis / emphasis (`**`, `*`), which a host with
@@ -173,7 +175,10 @@ public struct Text {
             var own = run.font ?? (fontOfOneSide ? surrounding : explicitFont ?? surrounding)
             if let weight = explicitWeight { own = own.weight(weight) } else if boldTrait { own = own.weight(.bold) }
             let setsWeight = run.weight != nil || run.bold
-            if own.size != base.size { run.size = Double(own.size) }
+            if own.size != base.size || own.textStyle != base.textStyle {
+                run.size = Double(own.size)
+                run.textStyle = own.textStyle
+            }
             if !setsWeight, own.weight != base.weight || run.size != nil {
                 run.weight = own.weight.value
                 run.bold = own.weight.value >= Font.Weight.semibold.value

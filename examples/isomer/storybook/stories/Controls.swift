@@ -87,11 +87,13 @@ struct ToggleStyleStory: View {
         }
     }
     @State private var reminders = true
+    @State private var nightLight = true
     @State private var sounds = false
     @State private var bold = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Reminders", isOn: $reminders).toggleStyle(.switch)
+            Toggle("Night light, tinted orange", isOn: $nightLight).tint(.orange)
             Toggle("Sounds", isOn: $sounds).toggleStyle(CheckboxStyle())
             Toggle("Bold", isOn: $bold).toggleStyle(.button)
         }

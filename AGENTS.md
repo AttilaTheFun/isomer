@@ -96,6 +96,21 @@ Before proposing a release, check what changed since the last one against
 that interface; a break means MODULE.bazel and the apps move to the next
 minor (MAJOR.MINOR.1, with bump_version.swift) before the release's commit.
 
+**The order of a release (2026-12-30).** Nothing runs on a merge, so main's
+job is started by hand, once, on the commit to be released, before the
+release run:
+1. merge everything the release carries, its version (above) included, and
+   leave main alone until the draft is there;
+2. `gh workflow run build.yml --ref main -f run=main`, and wait until it is
+   green. It builds main, the Storybooks with Bazel 8.5.0 too (no other run does), fills the build cache, and saves the Android Storybook's
+   pictures of that very commit, which the release compares with;
+3. `gh workflow run build.yml --ref main -f run=release`: the tests, the
+   proof, and the signed builds in a draft.
+
+If a fix has to go in after step 2, begin again at step 2 on the new
+commit: pictures of an earlier commit don't count
+(tools/android/apksim_storybook/README.md).
+
 **Pins by version (2026-10-20).** Pins between the project's repos are
 by version at a release (a commit is fine on a branch, or on main between
 releases). Bazel modules come from bazel_registry, before the BCR: isomer's
@@ -412,40 +427,24 @@ GitHub's runners with BuildBuddy, the private ones' on Nimbus' runners and
 caches). CI follows the owner's policy for protected repositories
 (AttilaTheFun/reviews' docs/CI_POLICY.md) and the shape the owner set on
 2026-11-08 (build.yml's header): the tests without a GUI before a merge,
-every build after one, the GUI tests by hand, and the screenshot proof
-only ad hoc, ahead of a release (the owner, 2026-11-15). A pull request
-gets `container` (the web, Linux and Android targets built, then the
-tests that draw nothing: the core's, the WASI checks, the Android build
-tests, and the Storybook's headless and remote-driving tests; the required
-check) and `container-windows` (not required), and no macOS job: the
-Apple targets build at release verification (`verify-apple`), or on a
-branch by hand (`run: container-apple`, the same build a pull request had
-until 2026-11-26), as the owner set on 2026-11-13 ("i don't want to run
-apple runners on every pr just release verification as they will be the
-bottleneck"). Each commit on main gets `populate` and `populate-windows`
-(the same builds, then the published apps under --config=prod; the
-cache's only writers; never the proof's) and `bazel8`, and each night (and
-by hand, `run: populate-apple`) `populate-apple` and `bazel8-apple`:
-GitHub gives a public repository five macOS runners. A nightly Apple
-build that fails opens an issue, "Nightly Apple build failed on main" (or
-comments on the open one): it is where main breaking for Apple is seen
-first.
-The GUI tests run only by hand: `run: verify` (each
-platform's build, `verify` (the web, Linux and Android), `verify-apple`,
-`verify-windows`; the tests
-that draw in a container, `container-verify`: the web Storybook in headless
-Chrome, and the Storybook's tests run headful on the web and on Linux under
-Xvfb; the Storybook's test stories, the iPhone's simulator and the Mac on
-`xcode-27` (`apple`), Android on Ubuntu's KVM (`android`); no proof),
-`run: proof` (the screenshot proof alone, by hand ahead of a release),
-`run: prerelease` (the builds and a draft marked pre-release), `run: release`
-(verify's jobs and the proof, then the builds and the draft proposed for
-release, tools/ci/draft_release.sh: the one run with both, which
-tools/ci/verified.sh asks for before a release is signed), `run: experiment` (the Storybook Lab, drafted
-unsigned: the signing keys are the `release` environment's, main's and v*
-tags' alone), `run: waydroid-probe` (a probe, nothing depends on it:
-whether Waydroid's Android boots on GitHub's hosted x86_64 Ubuntu, its
-binder and all, tools/ci/waydroid_probe.sh, reported in the run's summary).
+nothing after one (the owner, 2026-12-30), and the GUI tests and the
+screenshot proof by hand, ahead of a release. build.yml has three jobs,
+each on one runner (its header says more):
+- `pr`, on every pull request, the required check: every platform's targets
+  built (Apple's and Windows' on Linux), the tests that need no screen, and the Android
+  Storybook on apksim, its pictures compared with the base commit's;
+- `main`, by hand (`run: main`), never after a merge: the same builds and
+  the published apps, into the cache the other runs read, and the
+  Storybooks with Bazel 8.5.0;
+- `release`, by hand: `run: verify` (every build and every test, the Mac's
+  and the iPhone's in a macOS VM), `run: proof` (the screenshot proof alone),
+  `run: prerelease` (the builds and a draft marked pre-release),
+  `run: release` (verify, the proof, then the signed builds and the draft
+  proposed for release, tools/ci/draft_release.sh: the one run with all of
+  them, which tools/ci/verified.sh asks for before a release is signed),
+  `run: experiment` (the Storybook Lab), and the small ones the workflow's
+  own input lists.
+
 Drafts are CI's; an agent proposes by running the workflow on
 main, never by making a draft or a tag. The proof is the full set by
 default (every story; `quick` the core set: a story from each area). The

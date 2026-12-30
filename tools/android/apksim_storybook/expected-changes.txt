@@ -1,4 +1,4 @@
-# Weather symbols of their own instead of emoji, and a leaf and a bolt that
-# Android misread (their arc flags ran into the next number).
-changed images.symbols
-changed lists.sections
+# The Storybook pictures this pull request changes on Android, one
+# "<kind> <story>" a line: changed, new, gone or unsettled (README.md,
+# "Changing pictures on purpose"). It counts only for the pull request that
+# changes this file, so replace what an earlier one left.

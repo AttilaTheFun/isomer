@@ -28,7 +28,7 @@ func expandedDrawingRoot(_ source: RenderNode) -> RenderNode {
             still.imageTint = source.imageTint
             return carryingAttributes(from: source, to: still)
         }
-        if let view = inlineControl(for: spec) {
+        if let view = inlineControl(for: spec, tint: source.tint) {
             return drawnSubtree(view, spec: spec, replacing: source)
         }
     }
@@ -41,12 +41,12 @@ private func drawnImage(_ spec: HostViewSpec) -> RenderNode.Kind {
 }
 
 @MainActor
-private func inlineControl(for spec: HostViewSpec) -> (any View)? {
+private func inlineControl(for spec: HostViewSpec, tint: Color?) -> (any View)? {
     let value = spec.value
     let onChange = spec.onChange
     switch spec.kind {
     case "toggle":
-        return DrawnToggle(on: value == "1", disabled: spec.params["disabled"] == "1",
+        return DrawnToggle(on: value == "1", disabled: spec.params["disabled"] == "1", tint: tint,
                            onToggle: { onChange?(value == "1" ? "0" : "1") })
     case "picker" where spec.params["style"] == "segmented":
         return DrawnSegmented(options: spec.options, selectedIndex: Int(value) ?? 0,
@@ -112,7 +112,7 @@ private func drawnTitlePath(_ node: RenderNode) -> String? {
 /// host owns natively (maps via `drawHostView`, app-authored representables).
 @MainActor
 private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replacing child: RenderNode) -> (any View)? {
-    if let control = inlineControl(for: spec) { return control }
+    if let control = inlineControl(for: spec, tint: child.tint) { return control }
     let value = spec.value
     let onChange = spec.onChange
     switch spec.kind {
@@ -274,6 +274,8 @@ enum MaterialPalette {
 struct DrawnToggle {
     let on: Bool
     var disabled = false
+    /// `.tint`: the track's colour while it is on.
+    var tint: Color?
     let onToggle: () -> Void
 
     typealias Body = Never
@@ -288,7 +290,7 @@ extension DrawnToggle: _InternalPrimitiveView {
         if #available(iOS 26, *) {
             return currentSwiftUISwitch()
         }
-        let trackColor: Color = on ? .green : Color.dynamic(light: (0, 0, 0, 0.12), dark: (1, 1, 1, 0.20))
+        let trackColor: Color = on ? tint ?? .green : Color.dynamic(light: (0, 0, 0, 0.12), dark: (1, 1, 1, 0.20))
         let knobOffset: CGFloat = on ? 20 : 2
 
         let track = RenderNode(kind: .shape(.capsule, fill: trackColor, stroke: nil))
@@ -320,7 +322,7 @@ extension DrawnToggle: _InternalPrimitiveView {
     // The current SwiftUI switch occupies 61 × 28 pt in layout. Its
     // track extends 2 pt past the trailing end. The 37 × 24 thumb travels 22 pt.
     private func currentSwiftUISwitch() -> RenderNode {
-        let green = MaterialPalette.role(0x34C759, 0x30D158)
+        let green = tint ?? MaterialPalette.role(0x34C759, 0x30D158)
         let off = MaterialPalette.role(0x3C3C43, 0xEBEBF5).opacity(76.0 / 255)
         let track = RenderNode(kind: .shape(.capsule, fill: off, stroke: nil))
         track.fixedWidth = 63
@@ -357,7 +359,7 @@ extension DrawnToggle: _InternalPrimitiveView {
         // Material composites the disabled track over the surface before
         // drawing its border and thumb.
         let off = disabled ? MaterialPalette.high.mix(with: surface, by: 0.88, in: .device) : MaterialPalette.high
-        let fill = on ? (disabled ? surface.mix(with: ink, by: 0.12, in: .device) : MaterialPalette.role(0x0061A4, 0x9ECAFF)) : off
+        let fill = on ? (disabled ? surface.mix(with: ink, by: 0.12, in: .device) : tint ?? MaterialPalette.role(0x0061A4, 0x9ECAFF)) : off
         let thumb = disabled ? (on ? surface : surface.mix(with: ink, by: 0.38, in: .device))
             : (on ? MaterialPalette.role(0xFFFFFF, 0x003258) : outline)
         func layer(_ kind: ShapeKind, _ color: Color, _ w: CGFloat, _ h: CGFloat,

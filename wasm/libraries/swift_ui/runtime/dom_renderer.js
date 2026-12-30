@@ -3715,9 +3715,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
 
   /// A concatenated Text's spans: `length:flags[:r,g,b,a]` per run, ";"
   /// between (flags ⊂ b i m u s t, `w600` its weight, `z34` its size), applied
-  /// over the text's own style, `size` being the text's size.
-  function styledRuns(h, text, encoded, size) {
-    const chars = Array.from(text);
+  /// over the text's own style. A run's size is its text style's (`runStyles`)
+  /// where it has one, relative to the text's.
+  function styledRuns(h, n, encoded) {
+    const chars = Array.from(n.v), size = textSize(n);
+    const styles = String(n.params.runStyles || "").split(";");
     let at = 0;
     return String(encoded).split(";").map((part, i) => {
       const [len, flags = "", color] = part.split(":");
@@ -3729,7 +3731,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       else if (flags.includes("b")) style.fontWeight = 600;
       if (flags.includes("i")) style.fontStyle = "italic";
       if (flags.includes("m")) { style.fontFamily = MONO_FONT; style.fontSize = "0.92em"; }
-      if (own && size > 0) style.fontSize = `${Number(own[1]) / size}em`;
+      if (own && size > 0) style.fontSize = `${textSize({ size: Number(own[1]), params: { textStyle: styles[i] } }) / size}em`;
       if (flags.includes("t")) style.fontVariantNumeric = "tabular-nums";
       const decorations = [flags.includes("u") ? "underline" : "", flags.includes("s") ? "line-through" : ""].filter(Boolean);
       if (decorations.length) style.textDecoration = decorations.join(" ");
@@ -4802,7 +4804,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             s.direction = "rtl";
             s.textAlign = n.alignH === "center" ? "center" : n.alignH === "trailing" ? "right" : "left";
             const head = (content) => h(tag, props, h("span", { dir: "ltr", style: { unicodeBidi: "isolate" } }, content));
-            if ((n.params || {}).runs) return head(styledRuns(h, n.v, n.params.runs, n.size));
+            if ((n.params || {}).runs) return head(styledRuns(h, n, n.params.runs));
             return head(n.v);
           }
         } else if (n.lines) {
@@ -4828,7 +4830,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             return h(tag, props, svg);
           }
         }
-        if ((n.params || {}).runs) return h(tag, props, styledRuns(h, n.v, n.params.runs, n.size));
+        if ((n.params || {}).runs) return h(tag, props, styledRuns(h, n, n.params.runs));
         return h(tag, props, n.v);
       }
       case "spacer":

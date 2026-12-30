@@ -1,4 +1,4 @@
-load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library", "swift_test")
 
 # The Android Storybook's stories on apksim (ApksimStorybook.swift): each
 # opened, settled and pictured headless in one JVM, no emulator, and compared
@@ -6,25 +6,38 @@ load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 # release (Waydroid keeps what apksim can not run: README.md here).
 swift_binary(
     name = "apksim_storybook",
-    srcs = [
-        "ApksimStorybook.swift",
-        "PictureChanges.swift",
-    ],
+    srcs = ["ApksimStorybook.swift"],
     copts = ["-parse-as-library"],
     module_name = "ApksimStorybook",
     package_name = "isomer",
     target_compatible_with = ["@platforms//os:linux"],
     visibility = ["//visibility:public"],
-    deps = ["//tools/android/apksim"],
+    deps = [
+        ":pictures",
+        "//tools/android/apksim",
+    ],
 )
 
-# How two sets of pictures differ, and the pull request's list of it.
+# The Storybook's stories, how two sets of their pictures differ, and the
+# pull request's list of it.
+swift_library(
+    name = "pictures",
+    srcs = [
+        "PictureChanges.swift",
+        "Stories.swift",
+    ],
+    module_name = "StorybookPictures",
+    package_name = "isomer",
+    visibility = ["//tools/android/apksim_storybook:__subpackages__"],
+)
+
 swift_test(
     name = "picture_changes_test",
     size = "small",
     srcs = [
-        "PictureChanges.swift",
         "PictureChangesTests.swift",
+        "StoriesTests.swift",
     ],
     package_name = "isomer",
+    deps = [":pictures"],
 )
