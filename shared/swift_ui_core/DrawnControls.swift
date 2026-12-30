@@ -212,42 +212,45 @@ func drawSwiftSegmentBackground(_ row: RenderNode, selectedIndex: Int, host: Hos
     }
 }
 
-/// A drawn date picker: the formatted date opens a popover of three stepper
-/// rows (year / month / day) editing the ISO `yyyy-MM-dd` value.
+/// A drawn date picker: the date, the time or both, as asked for, each in a
+/// button whose popover steps its parts (year, month and day; hour and
+/// minute).
 struct DrawnDatePicker {
+    /// Empty where the labels are hidden.
     let title: String
-    /// ISO yyyy-MM-dd in/out.
-    let isoValue: String
+    let showsDate: Bool
+    let showsTime: Bool
+    /// yyyy-MM-dd and HH:mm. `onChange` is told one of them as DatePicker's
+    /// hosts tell it: the date as it is, the time as "time:HH:mm".
+    let date: String
+    let time: String
     let onChange: (String) -> Void
-    @_PlainState private var open = false
+    @_PlainState private var dateOpen = false
+    @_PlainState private var timeOpen = false
 
-    private var parts: (year: Int, month: Int, day: Int) {
-        let pieces = isoValue.split(separator: "-").compactMap { Int($0) }
-        guard pieces.count == 3 else { return (2026, 1, 1) }
-        return (pieces[0], pieces[1], pieces[2])
+    init(spec: HostViewSpec) {
+        title = spec.params["labelsHidden"] == "1" ? "" : spec.params["title"] ?? ""
+        let components = (spec.params["components"] ?? "").split(separator: ",")
+        showsTime = components.contains("time")
+        showsDate = components.contains("date") || !showsTime
+        date = spec.value
+        time = spec.params["time"] ?? ""
+        let change = spec.onChange
+        onChange = { change?($0) }
     }
 
-    private func emit(year: Int, month: Int, day: Int) {
-        let clampedMonth = min(max(month, 1), 12)
-        let clampedDay = min(max(day, 1), 31)
-        func pad(_ value: Int) -> String {
-            value < 10 ? "0\(value)" : "\(value)"
-        }
-        onChange("\(year)-\(pad(clampedMonth))-\(pad(clampedDay))")
-    }
-
-    private func stepperRow(_ label: String, _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
+    private func stepperRow(_ label: String, _ value: Substring, _ step: @escaping (Int) -> Void) -> some View {
         HStack(spacing: 10) {
             Text(label).foregroundColor(.secondary).frame(width: 60, alignment: .leading)
-            Button(action: { set(value - 1) }) {
+            Button(action: { step(-1) }) {
                 Text("\u{2212}").font(.system(size: 18)) // −
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(Color(white: 0.5, opacity: 0.15)))
             }
-            Text("\(value)")
+            Text(String(value))
                 .font(.system(size: 16, weight: .semibold))
                 .frame(minWidth: 52)
-            Button(action: { set(value + 1) }) {
+            Button(action: { step(1) }) {
                 Text("+").font(.system(size: 18))
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(Color(white: 0.5, opacity: 0.15)))
@@ -255,30 +258,44 @@ struct DrawnDatePicker {
         }
     }
 
-    var body: some View {
-        let current = parts
-        return Button(action: { open = true }) {
-            HStack(spacing: 6) {
-                if !title.isEmpty {
-                    Text(title).foregroundColor(.primary)
-                }
-                Text(isoValue)
-                    .foregroundColor(.accentColor)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(Color(white: 0.5, opacity: 0.12))
-                    )
+    private func face(_ text: String) -> some View {
+        Text(text)
+            .foregroundColor(.accentColor)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color(white: 0.5, opacity: 0.12))
+            )
+    }
+
+    @MainActor var body: some View {
+        let day = date.split(separator: "-"), clock = time.split(separator: ":")
+        return HStack(spacing: 6) {
+            if !title.isEmpty {
+                Text(title).foregroundColor(.primary)
             }
-        }
-        .popover(isPresented: $open) {
-            VStack(alignment: .leading, spacing: 12) {
-                stepperRow("Year", current.year) { emit(year: $0, month: current.month, day: current.day) }
-                stepperRow("Month", current.month) { emit(year: current.year, month: $0, day: current.day) }
-                stepperRow("Day", current.day) { emit(year: current.year, month: current.month, day: $0) }
+            if showsDate, day.count == 3 {
+                Button(action: { dateOpen = true }) { face(date) }
+                    .popover(isPresented: $dateOpen) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            stepperRow("Year", day[0]) { onChange(DatePickerValue.day(date, stepping: .year, by: $0)) }
+                            stepperRow("Month", day[1]) { onChange(DatePickerValue.day(date, stepping: .month, by: $0)) }
+                            stepperRow("Day", day[2]) { onChange(DatePickerValue.day(date, stepping: .day, by: $0)) }
+                        }
+                        .padding(16)
+                    }
             }
-            .padding(16)
+            if showsTime, clock.count == 2 {
+                Button(action: { timeOpen = true }) { face(time) }
+                    .popover(isPresented: $timeOpen) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            stepperRow("Hour", clock[0]) { onChange("time:" + DatePickerValue.time(time, hours: $0)) }
+                            stepperRow("Minute", clock[1]) { onChange("time:" + DatePickerValue.time(time, minutes: $0)) }
+                        }
+                        .padding(16)
+                    }
+            }
         }
     }
 }

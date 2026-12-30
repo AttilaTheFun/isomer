@@ -4045,6 +4045,58 @@ func checkDatePickerValue(_ mock: MockRenderer) {
     let both = DatePickerValue.date(start, changedBy: "2027-01-02T09:15").map(DatePickerValue.init)
     expect(both?.date == "2027-01-02" && both?.time == "09:15", "both at once")
     expect(DatePickerValue.date(start, changedBy: "nonsense") == nil, "a value of neither form is refused")
+    // Stepped a part at a time, as a drawn picker does.
+    for (day, component, count, expected) in [
+        ("2026-01-31", Calendar.Component.month, 1, "2026-02-28"), ("2028-01-31", .month, 1, "2028-02-29"),
+        ("2028-02-29", .year, 1, "2029-02-28"), ("2026-12-31", .day, 1, "2027-01-01"), ("2026-01-15", .month, -1, "2025-12-15"),
+    ] {
+        let stepped = DatePickerValue.day(day, stepping: component, by: count)
+        expect(stepped == expected, "\(day) and \(count) \(component) is \(expected) (\(stepped))")
+    }
+    expect(DatePickerValue.time("23:59", hours: 1) == "00:59" && DatePickerValue.time("00:00", hours: -1) == "23:00", "hours go round")
+    expect(DatePickerValue.time("07:59", minutes: 1) == "07:00" && DatePickerValue.time("07:00", minutes: -1) == "07:59", "minutes go round alone")
+}
+
+private var pickedDate = Date(timeIntervalSince1970: 0)
+
+/// A drawn DatePicker shows and changes the parts it was asked for.
+@MainActor
+func checkDrawnDatePicker(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
+    // Each a view of its own: no pop-up of the one before stays open.
+    var round = 0
+    func show(_ components: DatePickerComponents, labelsHidden: Bool = false) -> HostFrame? {
+        round += 1
+        pickedDate = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-01-31T07:59")!
+        Runtime.shared.installRootView {
+            let picker = DatePicker("When", selection: Binding(get: { pickedDate }, set: { pickedDate = $0 }), displayedComponents: components)
+            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.id(round)
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        settle()
+        return drawing.lastTree.map(HostFrame.init)
+    }
+    let day = show(.date), time = show(.hourAndMinute), both = show([.date, .hourAndMinute])
+    expect(day?.shows("2026-01-31") == true && day?.shows("07:59") == false && day?.shows("When") == true, "the date alone")
+    expect(time?.shows("07:59") == true && time?.shows("2026-01-31") == false && time?.shows("When") == true, "the time alone")
+    expect(both?.shows("2026-01-31") == true && both?.shows("07:59") == true, "both")
+    expect(show(.date, labelsHidden: true)?.shows("When") == false, "a hidden label isn't drawn")
+
+    // The time's own pop-up: its first + is the hour's; then the date's year.
+    func step(_ face: String) -> DatePickerValue {
+        _ = show([.date, .hourAndMinute])
+        guard let tree = drawing.lastTree, HostFrame(tree).tap(face) else { expect(false, "\(face) opens"); return DatePickerValue(pickedDate) }
+        settle()
+        expect(drawing.layers.last.map { HostFrame($0).tap("+") } == true, "\(face) has its steps")
+        settle()
+        return DatePickerValue(pickedDate)
+    }
+    let hour = step("07:59"), year = step("2026-01-31")
+    expect(hour.time == "08:59" && hour.date == "2026-01-31", "an hour on, the date kept (\(hour.date) \(hour.time))")
+    expect(year.time == "07:59" && year.date == "2027-01-31", "a year on, the time kept (\(year.date) \(year.time))")
 }
 @MainActor
 func checkDocumentLayout() {

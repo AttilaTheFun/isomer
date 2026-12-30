@@ -41,8 +41,83 @@ final class NavigationLog {
     }
 }
 
+/// Where Isomer draws the window, a WebView is the host's own browser if it
+/// has one, else a card that opens the page.
+@MainActor
+private func checkDrawnWebView(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    for embeds in [true, false] {
+        let host = StubHost()
+        host.embedsWebViews = embeds
+        Runtime.shared.installRootView { VStack { WebView(url: URL(string: "https://example.org/")) }.id(embeds) }
+        Runtime.shared.start(host: host, width: 390, height: 844)
+        var count = 0
+        while Runtime.shared.wantsFrame && count < 40 { Runtime.shared.renderFrame(); count += 1 }
+        guard let tree = drawing.lastTree else { return expect(false, "a WebView renders") }
+        expect(HostFrame(tree).shows("Open page") == !embeds, "a card only where the host has no browser")
+        Runtime.shared.drawTree(root: tree)
+        expect(host.webViews == (embeds ? ["https://example.org/ 390x844"] : []), "the host's browser and its place: \(host.webViews)")
+    }
+}
+
+private enum Shown { case page, otherText, sheet, pushed }
+nonisolated(unsafe) private var webShown = Shown.page
+
+private struct WebHolder: View {
+    var body: some View {
+        NavigationStack(path: Binding(get: { webShown == .pushed ? [1] : [] }, set: { _ in })) {
+            VStack {
+                if webShown == .otherText { Text("No page") } else { WebView(url: URL(string: "https://example.org/")) }
+            }
+            .sheet(isPresented: Binding(get: { webShown == .sheet }, set: { _ in })) {
+                WebView(url: URL(string: "https://example.net/"))
+            }
+            .navigationDestination(for: Int.self) { _ in Text("Pushed") }
+        }
+    }
+}
+
+/// A host's own web view ends when its view is gone, not when it is only out
+/// of sight: behind a sheet, or a screen pushed over it.
+@MainActor
+private func checkWebViewsEnd(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer(), host = StubHost()
+    host.embedsWebViews = true
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    func show(_ shown: Shown) -> (synced: Set<String>, ended: Int) {
+        webShown = shown
+        Runtime.shared.setNeedsRender()
+        host.webViews = []
+        host.endedWebViews = []
+        // (The host's clock moves on, for the sheet's and the push's animations.)
+        for _ in 0..<40 {
+            Runtime.shared.renderFrame()
+            host.webViews = []
+            Runtime.shared.drawTree(root: drawing.lastTree!)
+            stubHostNow += 0.05
+        }
+        return (Set(host.webViews.map { String($0.split(separator: " ")[0]) }), host.endedWebViews.count)
+    }
+    webShown = .page
+    Runtime.shared.installRootView { WebHolder() }
+    Runtime.shared.start(host: host, width: 390, height: 844)
+    let page = "https://example.org/", inSheet = "https://example.net/"
+    expect(show(.page) == ([page], 0), "the page shows")
+    expect(show(.sheet) == ([inSheet], 0), "a sheet's page shows alone, the one behind it goes on")
+    expect(show(.page) == ([page], 1), "the sheet closed, its page ends")
+    expect(show(.pushed) == ([], 0), "a page under a pushed screen goes on")
+    expect(show(.page) == ([page], 0), "and shows again")
+    expect(show(.otherText) == ([], 1), "a web view that is gone ends")
+    expect(show(.page) == ([page], 0), "one put back is new")
+}
+
 @MainActor
 func checkWebPage(_ mock: MockRenderer) {
+    checkWebViewsEnd(mock)
+    checkDrawnWebView(mock)
     let settle = { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     let page = WebPage()
     Runtime.shared.installRootView { WebPageScreen(page: page) }
