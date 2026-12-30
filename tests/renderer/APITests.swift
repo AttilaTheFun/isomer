@@ -1353,6 +1353,43 @@ func checkDecodedTextColors(_ mock: MockRenderer) {
            "a listing retains token colours around an uncoloured emoji: \(spans)")
 }
 
+/// A long text drawn in blocks keeps its colours on the same characters,
+/// wherever its lines were broken.
+func checkTextBlockColors() {
+    let text = "let caf\u{E9} = \"\u{1F600} ok\"\n\nreturn caf\u{E9} // twice"
+    let utf8 = Array(text.utf8)
+    // Broken at its line breaks, and at the space before the comment.
+    var lines: [Range<Int>] = []
+    var start = 0
+    for end in utf8.indices where utf8[end] == 10 || (utf8[end] == 32 && utf8[end + 1] == 47) {
+        lines.append(start..<end)
+        start = end + 1
+    }
+    lines.append(start..<utf8.count)
+    func offset(_ index: String.Index) -> Int { text.utf16.distance(from: text.startIndex, to: index) }
+    func run(_ from: String, _ to: String, _ red: Double) -> HostTextColor {
+        HostTextColor(range: offset(text.range(of: from)!.lowerBound)..<offset(text.range(of: to)!.upperBound),
+                      color: HostColor(red: red, green: 0, blue: 0, opacity: 1))
+    }
+    // The second goes on over two line breaks, the third over the wrap.
+    let runs = [run("let", "let", 0.1), run("\"\u{1F600}", "return", 0.2), run("// twice", "twice", 0.3)]
+    for count in 1...5 {
+        let blocks = HostTextBlock.blocks(of: utf8, lines: lines, count: count, advance: 10, height: 12)
+        let colored = blocks.flatMap { block in
+            block.colors(runs).map { run in
+                let units = Array(block.text.utf16)[run.range]
+                return "\(run.color.red):" + String(decoding: units, as: UTF16.self)
+            }
+        }
+        expect(colored == ["0.1:let", "0.2:\"\u{1F600} ok\"", "0.2:return", "0.3:// twice"],
+               "blocks of \(count) lines keep the text's colours: \(colored)")
+        expect(blocks.map(\.text).joined() == "let caf\u{E9} = \"\u{1F600} ok\"\n\nreturn caf\u{E9}\n// twice\n"
+               && blocks.last.map { $0.y + $0.height } == 42,
+               "blocks of \(count) lines are the whole text: \(blocks)")
+        expect(blocks.allSatisfy { $0.colors([]).isEmpty }, "no colours, none in a block")
+    }
+}
+
 /// Each side of a `+` keeps its own colour and gives it to nobody: words with
 /// none beside a red one take the text's, as SwiftUI's do.
 @MainActor
@@ -2581,6 +2618,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkDecodedMaterialStyles()
     checkDecodedTextColors(mock)
     checkJoinedTextColors(mock)
+    checkTextBlockColors()
     checkDecodedLayerGeometry(mock)
     checkDecodedFrameLimits(mock)
     checkDecodedScrollPanes(mock)

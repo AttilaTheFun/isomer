@@ -56,16 +56,8 @@ private struct LongText {
         }
         guard count > 0, let lines else { return nil }
         size = CGSize(width: width, height: Double(count - 1) * advance + height)
-        blocks = stride(from: 0, to: count, by: Self.blockLines).map { first in
-            let end = min(count, first + Self.blockLines)
-            var block: [UInt8] = []
-            for line in first..<end {
-                block += utf8[Int(lines[line * 2])..<Int(lines[line * 2 + 1])]
-                block.append(10)
-            }
-            return HostTextBlock(text: String(decoding: block, as: UTF8.self), y: Double(first) * advance,
-                                 height: Double(end - first - 1) * advance + height)
-        }
+        let places = (0..<count).map { Int(lines[$0 * 2])..<Int(lines[$0 * 2 + 1]) }
+        blocks = HostTextBlock.blocks(of: utf8, lines: places, count: Self.blockLines, advance: advance, height: height)
     }
 }
 
@@ -91,7 +83,10 @@ private enum LongTexts {
 }
 
 struct LinuxHostBridge: HostBridge {
-    func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] {
+    // As in measureText, one face for every family and design: a face of its
+    // own there needs one here too, or a long text is drawn in another than it
+    // was measured in.
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] {
         MainActor.assumeIsolated {
             LongTexts.find(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)?.blocks ?? []
         }

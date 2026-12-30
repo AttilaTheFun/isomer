@@ -68,14 +68,68 @@ public typealias HostCaretPositions = (String, Double, Int, String?, String?) ->
 public struct HostTextBlock: Hashable, Sendable {
     /// Its lines, each with a line break at its end, wherever it was broken.
     public let text: String
+    /// Where each line is in the whole text, in UTF-16 code units.
+    public let lines: [Range<Int>]
     /// From the text's top, and its height, in points.
     public let y: Double
     public let height: Double
 
-    public init(text: String, y: Double, height: Double) {
+    public init(text: String, lines: [Range<Int>], y: Double, height: Double) {
         self.text = text
+        self.lines = lines
         self.y = y
         self.height = height
+    }
+
+    /// The whole text's colours, in order, as they fall on this block's.
+    public func colors(_ runs: [HostTextColor]) -> [HostTextColor] {
+        guard let start = lines.first?.lowerBound else { return [] }
+        var found: [HostTextColor] = []
+        var next = runs.firstIndex { $0.range.upperBound > start } ?? runs.count
+        var at = 0
+        for line in lines {
+            while next < runs.count, runs[next].range.upperBound <= line.lowerBound { next += 1 }
+            for run in runs[next...] {
+                guard run.range.lowerBound < line.upperBound else { break }
+                let part = run.range.clamped(to: line)
+                guard !part.isEmpty else { continue }
+                let from = at + part.lowerBound - line.lowerBound
+                found.append(HostTextColor(range: from..<from + part.count, color: run.color))
+            }
+            at += line.count + 1
+        }
+        return found
+    }
+
+    /// The blocks of a text of these `lines` (its UTF-8 bytes, in order), of
+    /// `count` lines each; `advance` from one line to the next, the last
+    /// `height` tall.
+    public static func blocks(of utf8: [UInt8], lines: [Range<Int>], count: Int, advance: Double,
+                              height: Double) -> [HostTextBlock] {
+        var byte = 0, unit = 0
+        // UTF-16 code units up to a byte: one for each character's first
+        // byte, two for one of four bytes.
+        func units(to end: Int) -> Int {
+            while byte < end {
+                let first = utf8[byte]
+                unit += first & 0xC0 == 0x80 ? 0 : first >= 0xF0 ? 2 : 1
+                byte += 1
+            }
+            return unit
+        }
+        return stride(from: 0, to: lines.count, by: count).map { first in
+            let end = min(lines.count, first + count)
+            var text: [UInt8] = []
+            var places: [Range<Int>] = []
+            for line in lines[first..<end] {
+                text += utf8[line]
+                text.append(10)
+                let start = units(to: line.lowerBound)
+                places.append(start..<units(to: line.upperBound))
+            }
+            return HostTextBlock(text: String(decoding: text, as: UTF8.self), lines: places,
+                                 y: Double(first) * advance, height: Double(end - first - 1) * advance + height)
+        }
     }
 }
 
@@ -94,7 +148,7 @@ public protocol HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize
     /// A long text in blocks to draw one by one. Default: none, for a text
     /// drawn as one picture.
-    func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock]
+    func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock]
     /// The same, set in `family` (`Font.custom`'s name: a host measures
     /// with the app's bundled font by that name, the system's without one).
     /// Default: `family` ignored.
@@ -256,7 +310,7 @@ public protocol HostBridge {
 extension HostBridge {
     public var caretPositions: HostCaretPositions? { nil }
     public var showsTextInput: Bool { true }
-    public func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] { [] }
+    public func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] { [] }
     public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: nil).width
     }

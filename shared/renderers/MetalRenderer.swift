@@ -536,7 +536,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
 
     public func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor, colors: [HostTextColor]) {
         flushRects()
-        let blocks = services.textBlocks(text, fontSize: fontSize, weight: weight, wrapWidth: rect.width)
+        let blocks = services.textBlocks(text, fontSize: fontSize, weight: weight, family: family, design: design,
+                                         wrapWidth: rect.width)
         if let last = blocks.last {
             // Too long for one picture: the blocks in view, each its own.
             let height = last.y + last.height
@@ -547,7 +548,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
                 let place = CGRect(x: rect.minX, y: top + block.y, width: rect.width, height: block.height)
                 if let clip = clipStack.last, !clip.intersects(transform.bounds(of: place)) { continue }
                 _ = drawTextRaster(block.text, in: place, fontSize: fontSize, weight: weight, family: family,
-                                   design: design, color: color, colors: [], background: nil)
+                                   design: design, color: color, colors: colors.isEmpty ? [] : block.colors(colors), background: nil)
             }
             return
         }
@@ -959,8 +960,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     public func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         services.measureText(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
     }
-    public func textBlocks(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double) -> [HostTextBlock] {
-        services.textBlocks(text, fontSize: fontSize, weight: weight, wrapWidth: wrapWidth)
+    public func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] {
+        services.textBlocks(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: wrapWidth)
     }
 
     public func measureText(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double?) -> CGSize {
