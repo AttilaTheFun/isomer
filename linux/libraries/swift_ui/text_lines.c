@@ -1,5 +1,6 @@
 #include "text_lines.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -99,8 +100,7 @@ IsoTextLines iso_break_lines(TTF_Font *font, char *text, int len, int wrap) {
   return found;
 }
 
-char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap) {
-  IsoTextLines found = iso_break_lines(font, text, len, wrap);
+char *iso_joined_lines(const char *text, int len, IsoTextLines found) {
   char *broken = malloc((size_t)len + (size_t)found.count + 1);
   if (!broken) abort();
   size_t at = 0;
@@ -114,6 +114,12 @@ char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap) {
   // empty last line is there only with its line break.
   if (at > 1 && broken[at - 2] != '\n') at--;
   broken[at] = 0;
+  return broken;
+}
+
+char *iso_broken_text(TTF_Font *font, char *text, int len, int wrap) {
+  IsoTextLines found = iso_break_lines(font, text, len, wrap);
+  char *broken = iso_joined_lines(text, len, found);
   free(found.lines);
   return broken;
 }
@@ -135,4 +141,51 @@ int iso_is_long_text(TTF_Font *font, const char *text, int len, int wrap) {
   long wrapped = 2L * len * tall / wrap + 1;
   lines += (int)(wrapped < len ? wrapped : len);
   return iso_lines_height(font, lines) > 8192;
+}
+
+void iso_color_text(TTF_Font *font, char *text, IsoTextLines lines, SDL_Surface *drawn, IsoTextColor base,
+                    const IsoTextColor *colors, int count, unsigned char *pixels) {
+  int skip = TTF_FontLineSkip(font);
+  // Which colour each column of the line has.
+  const IsoTextColor **columns = malloc((size_t)(drawn->w ? drawn->w : 1) * sizeof *columns);
+  if (!columns) abort();
+  int byte = 0, unit = 0, next = 0;
+  for (int i = 0; i < lines.count; i++) {
+    IsoTextLine line = lines.lines[i];
+    for (int x = 0; x < drawn->w; x++) columns[x] = &base;
+    // From the text's start to the line's end: a character of up to three
+    // bytes is one code unit, one of four is two.
+    int from = -1;  // where the colour `next` begins in this line
+    for (; byte <= line.end; byte++) {
+      unsigned char c = (unsigned char)text[byte];
+      if ((c & 0xC0) == 0x80 && byte < line.end) continue;
+      while (next < count) {
+        const IsoTextColor *color = &colors[next];
+        if (from < 0 && byte >= line.start && unit >= color->start && unit < color->end) from = byte;
+        if (from >= 0 && (unit >= color->end || byte == line.end)) {
+          int left = from > line.start ? widthOf(font, text, line.start, from) : 0;
+          int right = byte == line.end ? drawn->w : widthOf(font, text, line.start, byte);
+          for (int x = left; x < right && x < drawn->w; x++) columns[x] = color;
+          from = -1;
+        }
+        if (unit < color->end) break;
+        next++;
+      }
+      if (byte == line.end) break;
+      unit += c >= 0xF0 ? 2 : 1;
+    }
+    int bottom = i + 1 < lines.count ? (i + 1) * skip : drawn->h;
+    for (int y = i * skip; y < bottom && y < drawn->h; y++) {
+      const unsigned char *from_row = (const unsigned char *)drawn->pixels + (size_t)y * drawn->pitch;
+      unsigned char *to_row = pixels + (size_t)y * drawn->w * 4;
+      for (int x = 0; x < drawn->w; x++) {
+        double alpha = from_row[x * 4 + 3] / 255.0 * columns[x]->a;
+        to_row[x * 4 + 0] = (unsigned char)lround(columns[x]->r * 255 * alpha);
+        to_row[x * 4 + 1] = (unsigned char)lround(columns[x]->g * 255 * alpha);
+        to_row[x * 4 + 2] = (unsigned char)lround(columns[x]->b * 255 * alpha);
+        to_row[x * 4 + 3] = (unsigned char)lround(alpha * 255);
+      }
+    }
+  }
+  free(columns);
 }

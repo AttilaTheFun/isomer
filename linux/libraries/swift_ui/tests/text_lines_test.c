@@ -88,6 +88,60 @@ static void isShortEnough(TTF_Font *font, char *text, int wrap) {
   free(found.lines);
 }
 
+// Colours each character of a monospaced text in turn, over line breaks, a wrap
+// and an emoji: its cell has that colour alone, and no other cell has it.
+static void colorsItsOwn(TTF_Font *font) {
+  // Each character's place: its first code unit, line and column. The third
+  // line is wrapped after "over".
+  const struct { int unit, units, line, column; } cells[] = {
+      {0, 1, 0, 0}, {1, 1, 0, 1}, {3, 1, 0, 3}, {5, 1, 2, 0}, {7, 1, 2, 2}, {8, 1, 2, 3}, {9, 1, 2, 4},
+      {10, 1, 2, 5}, {12, 1, 3, 0}, {13, 1, 3, 1}, {15, 2, 3, 3}, {17, 1, 3, 4}};
+  char text[] = "\xC3\xA9g W\n\nM over it \xF0\x9F\x98\x80X";
+  int cell = 0;
+  TTF_GlyphMetrics(font, 'M', NULL, NULL, NULL, NULL, &cell);
+  IsoTextLines lines = iso_break_lines(font, text, (int)strlen(text), cell * 7);
+  expect(lines.count, 4, text, cell * 7, "four lines to colour");
+  char *broken = iso_joined_lines(text, (int)strlen(text), lines);
+  SDL_Color white = {255, 255, 255, 255};
+  SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, broken, white, 0);
+  SDL_Surface *drawn = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_ABGR8888, 0);
+  unsigned char *pixels = malloc((size_t)drawn->w * drawn->h * 4);
+  IsoTextColor blue = {0, 0, 0, 0, 1, 1};
+  int skip = TTF_FontLineSkip(font);
+  for (size_t i = 0; i < sizeof cells / sizeof *cells; i++) {
+    // Two colours, one of them the character's; the other must not hide it.
+    IsoTextColor red[] = {{cells[i].unit, cells[i].unit + cells[i].units, 1, 0, 0, 0.5}, {40, 50, 0, 1, 0, 1}};
+    memset(pixels, 0xAA, (size_t)drawn->w * drawn->h * 4);
+    iso_color_text(font, text, lines, drawn, blue, red, 2, pixels);
+    int inside = 0, outside = 0, missing = 0, wrong = 0;
+    for (int y = 0; y < drawn->h; y++) {
+      for (int x = 0; x < drawn->w; x++) {
+        const unsigned char *pixel = pixels + (y * drawn->w + x) * 4;
+        int ink = ((const unsigned char *)drawn->pixels)[y * drawn->pitch + x * 4 + 3];
+        int own = y / skip == cells[i].line && x >= cells[i].column * cell && x < (cells[i].column + 1) * cell;
+        // A pixel beside a cell can be the neighbour's: edges are not judged.
+        int edge = x % cell == 0 || x % cell == cell - 1;
+        if (ink < 8 || edge) continue;
+        if (pixel[0]) own ? inside++ : outside++;
+        if (own && pixel[2]) missing++;
+        int alpha = pixel[0] ? (ink + 1) / 2 : ink;
+        if (abs(pixel[3] - alpha) > 1 || abs(pixel[0] + pixel[1] + pixel[2] - pixel[3]) > 1) wrong++;
+      }
+    }
+    char what[64];
+    snprintf(what, sizeof what, "character %zu", i);
+    expect(inside > 0, 1, what, 0, "is coloured");
+    expect(outside, 0, what, 0, "colours no other");
+    expect(missing, 0, what, 0, "is coloured whole");
+    expect(wrong, 0, what, 0, "is as opaque as its colour");
+  }
+  free(pixels);
+  free(broken);
+  free(lines.lines);
+  SDL_FreeSurface(surf);
+  SDL_FreeSurface(drawn);
+}
+
 static char *repeated(const char *piece, int times) {
   size_t each = strlen(piece);
   char *all = malloc(each * (size_t)times + 1);
@@ -110,8 +164,10 @@ static void isQuick(TTF_Font *font, const char *piece, int times, int wrap, int 
 }
 
 // A font as the renderer opens it.
-static TTF_Font *fontOf(int size) {
-  TTF_Font *font = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size);
+static TTF_Font *fontOf(const char *file, int size) {
+  char path[96];
+  snprintf(path, sizeof path, "/usr/share/fonts/truetype/dejavu/%s", file);
+  TTF_Font *font = TTF_OpenFont(path, size);
   if (!font) return NULL;
   TTF_SetFontHinting(font, TTF_HINTING_LIGHT);
 #if SDL_TTF_VERSION_ATLEAST(2, 24, 0)
@@ -137,7 +193,7 @@ int main(void) {
       "incomprehensibilitiesincomprehensibilities and more",
   };
   for (int size = 11; size <= 34; size += 23) {
-    TTF_Font *font = fontOf(size);
+    TTF_Font *font = fontOf("DejaVuSans.ttf", size);
     if (!font) return 2;
     for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
       breaksWell(font, texts[i], 0);
@@ -161,7 +217,7 @@ int main(void) {
     TTF_CloseFont(font);
   }
 
-  TTF_Font *font = fontOf(13);
+  TTF_Font *font = fontOf("DejaVuSans.ttf", 13);
   if (!font) return 2;
   isQuick(font, "// Snow\n", 8300, 760, 8300, "a listing");
   isQuick(font, "// Snow\n", 8300, 0, 8300, "a listing, not wrapped");
@@ -169,6 +225,11 @@ int main(void) {
   isQuick(font, "x", 60000, 760, 400, "one long word");
 
   TTF_CloseFont(font);
+
+  TTF_Font *monospaced = fontOf("DejaVuSansMono.ttf", 20);
+  if (!monospaced) return 2;
+  colorsItsOwn(monospaced);
+  TTF_CloseFont(monospaced);
   TTF_Quit();
   if (!failures) fprintf(stderr, "all well\n");
   return failures ? 1 : 0;
