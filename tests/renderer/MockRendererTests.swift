@@ -538,6 +538,119 @@ func checkListRowLinkIsWholeRow(_ mock: MockRenderer) {
     expect(findTextInTree(mock.lastTree!, "Opened 1"), "the link's destination shows")
 }
 
+private struct PaddedLinkContent: View {
+    var body: some View {
+        NavigationLink { Text("Padded destination") } label: { Text("Open padded") }
+    }
+}
+
+/// Padding creates a fresh box around a reusable link. The cell still owns
+/// the whole-row action, including after a change to the list's appearance.
+@MainActor
+private func checkRewrappedRowLink() {
+    let runtime = Runtime(), mock = MockRenderer()
+    Runtime.run(in: runtime) {
+        Renderer.bind(mock)
+        var local = ColorScheme.light
+        runtime.installRootView {
+            NavigationStack {
+                List {
+                    PaddedLinkContent().environment(\.colorScheme, .light)
+                        .padding(.vertical, 4).tag(1)
+                }.environment(\.colorScheme, local)
+            }
+        }
+        runtime.start(host: StubHost(), width: 320, height: 300)
+        expect(HostFrame(mock.lastTree!).tapTarget("Open padded") != nil, "padded link starts enabled")
+        local = .dark
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let frame = HostFrame(mock.lastTree!)
+        guard let cell = flatNodes(frame.root, where: { param($0, "cell") == "row" }).first,
+              findText(cell, "Open padded") else { return expect(false, "missing padded row") }
+        expect(flatNodes(cell, where: { $0.tap != nil }).count == 1, "padded link has one tap")
+        guard frame.send(cell.tap) else { return expect(false, "rebuilt cell lost its whole-row action") }
+        expect(HostFrame(mock.lastTree!).shows("Padded destination"), "padded link opens its destination")
+    }
+}
+
+/// Where Isomer draws the navigation itself, every frame makes the rows'
+/// cells anew, round links that may be kept: the rows still open.
+@MainActor
+private func checkKeptRowLinkDrawn() {
+    let runtime = Runtime(), host = StubHost()
+    Runtime.run(in: runtime) {
+        Renderer.bind(DrawnBenchRenderer())
+        var tick = 0
+        runtime.installRootView {
+            NavigationStack {
+                List {
+                    Text("Tick \(tick)")
+                    PaddedLinkContent()
+                }
+            }
+        }
+        var drawn: [String: (Double, Double)] = [:]
+        host.onTextCenter = { drawn[$0] = ($1, $2) }
+        runtime.start(host: host, width: 320, height: 600)
+        for frame in 1...3 {
+            tick = frame
+            drawn = [:]
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+        }
+        guard drawn["Tick 3"] != nil, let (x, y) = drawn["Open padded"] else {
+            return expect(false, "the drawn list shows its rows, got \(drawn.keys.sorted())")
+        }
+        // Beside the label, which has no tap of its own.
+        runtime.pointerEvent(kind: 0, x: x + 60, y: y)
+        runtime.pointerEvent(kind: 1, x: x + 60, y: y)
+        drawn = [:]
+        runtime.renderFrame()
+        expect(drawn["Padded destination"] != nil, "a drawn row whose link was kept opens, got \(drawn.keys.sorted())")
+    }
+}
+
+private struct ReplaceableLink: View {
+    let value: Int?
+    var body: some View { NavigationLink("Replaceable", value: value) }
+}
+
+/// Keeping the same tagged row is insufficient to recover a tap. A new
+/// link with no value must stay inert, and a later link owns its own route.
+@MainActor
+private func checkReplacedRowLink() {
+    let runtime = Runtime(), mock = MockRenderer()
+    Runtime.run(in: runtime) {
+        Renderer.bind(mock)
+        var path: [Int] = []
+        let binding = Binding(get: { path }, set: { path = $0 })
+        var item: Int? = 1
+        var identity = 1
+        runtime.installRootView {
+            NavigationStack(path: binding) {
+                List {
+                    ReplaceableLink(value: item).id(identity).padding(.vertical, 4).tag(1)
+                }.navigationDestination(for: Int.self) { Text("Replacement \($0)") }
+            }
+        }
+        runtime.start(host: StubHost(), width: 320, height: 300)
+        expect(HostFrame(mock.lastTree!).tapTarget("Replaceable") != nil, "first link is enabled")
+        let steps: [(Int, Int?)] = [(1, nil), (1, 2), (2, nil), (2, 3), (2, 3)]
+        for (id, value) in steps {
+            identity = id
+            item = value
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+            let frame = HostFrame(mock.lastTree!)
+            expect(frame.shows("Replaceable") && (frame.tapTarget("Replaceable") != nil) == (value != nil),
+                   "link \(id), value \(String(describing: value))")
+        }
+        expect(HostFrame(mock.lastTree!).tap("Replaceable") && path == [3], "only the new link handles the tap")
+        expect(HostFrame(mock.lastTree!).shows("Replacement 3"), "the current destination opens")
+    }
+}
+
 /// A List's sections with footers, as Releases' build page has them (the
 /// footer says why an install did not go through).
 struct ListFooterScreen: View {
@@ -4226,6 +4339,9 @@ struct Main {
         checkDisabledBarItems(mock)
         checkInspectorPlacement(mock)
         checkDismissFromSheetToolbar(mock)
+        checkRewrappedRowLink()
+        checkKeptRowLinkDrawn()
+        checkReplacedRowLink()
         checkPickerInFormRow(mock)
         checkDisabledPicker(mock)
         checkValueNavigation(mock)

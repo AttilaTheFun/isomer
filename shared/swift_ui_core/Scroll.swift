@@ -373,7 +373,8 @@ extension List: _PrimitiveView {
             // renderers keep what they derived from (Reuse.swift).
             let selectable = onSelect != nil && row.tag != nil
             let selected = selectable && isSelected?(row.tag!) == true
-            if semantic, let cached = Runtime.shared.listCells[row.path],
+            let link = onSelect == nil && !row.node.isRowPlaceholder ? rowLink(row.node) : nil
+            if semantic, let cached = Runtime.shared.listCells[row.path], cached.link === link,
                cached.placeholder == row.node.isRowPlaceholder,
                cached.placeholder ? cached.cell === row.node || row.node.children.isEmpty : cached.content === row.node,
                cached.selectable == selectable, cached.selected == selected,
@@ -390,7 +391,7 @@ extension List: _PrimitiveView {
                 cell.isReusedSubtreeRoot = true
                 Runtime.shared.listCells[row.path] = _ListCell(
                     content: row.node.isRowPlaceholder ? nil : row.node, placeholder: row.node.isRowPlaceholder,
-                    selectable: selectable, selected: selected, hidesSeparator: row.node.hidesRowSeparator, cell: cell)
+                    selectable: selectable, selected: selected, hidesSeparator: row.node.hidesRowSeparator, cell: cell, link: link)
                 Runtime.shared.listCellsTouched.insert(row.path)
             }
             // `.listRowInsets` / `.listRowBackground` on the row: semantic
@@ -420,8 +421,11 @@ extension List: _PrimitiveView {
             cell.alignment = .leading
             // A row that is a NavigationLink opens from anywhere in the row
             // (its insets too), as SwiftUI's does: its tap is the cell's.
-            if onSelect == nil, let link = rowLink(row.node), let open = link.tapAction {
+            // A link kept from the last frame gave its action to that
+            // frame's cell already, and still has it for this one.
+            if let link, let open = link.tapAction ?? link.rowLinkAction {
                 link.tapAction = nil
+                link.rowLinkAction = open
                 link.pressFeedback = .none
                 cell.tapAction = open
                 cell.pressFeedback = .ripple
@@ -751,7 +755,7 @@ func _rowSpanCell(_ slots: ArraySlice<_RowSlot>) -> (cell: RenderNode, key: Stri
     cell.alignment = .leading
     Runtime.shared.listCells[key] = _ListCell(
         content: nil, placeholder: true, selectable: false, selected: false,
-        hidesSeparator: look.hidesSeparator, cell: cell, spanPaths: paths)
+        hidesSeparator: look.hidesSeparator, cell: cell, link: nil, spanPaths: paths)
     Runtime.shared.listCellsTouched.insert(key)
     return (cell, key)
 }

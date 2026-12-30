@@ -799,6 +799,8 @@ struct _ListCell {
     let selected: Bool
     let hidesSeparator: Bool
     let cell: RenderNode
+    /// The exact NavigationLink whose action belongs to this cell.
+    let link: RenderNode?
     /// A span's rows (its cell's `rowSpan`), by their places.
     var spanPaths: [String]? = nil
 }
