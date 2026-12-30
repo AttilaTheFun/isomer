@@ -2536,16 +2536,36 @@ struct NavSplitNativeBody: View {
 
     private var compactRequest: String { (param("compactTick") ?? "") + "|" + requestedCompact }
 
+    /// The visibility is bound only for an app that binds one: bound to
+    /// `.automatic`, an iPad held upright opens with its sidebar hidden,
+    /// where one that binds nothing opens with it shown.
     @ViewBuilder private var split: some View {
+        let bound = param("visibility") != nil
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *) {
             if param("columns") == "2" {
+                if bound {
+                    NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                } else {
+                    NavigationSplitView(preferredCompactColumn: compactBinding) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                }
+            } else if bound {
                 NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
                     sidebar
+                } content: {
+                    column(1)
                 } detail: {
-                    detail(1)
+                    detail(2)
                 }
             } else {
-                NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
+                NavigationSplitView(preferredCompactColumn: compactBinding) {
                     sidebar
                 } content: {
                     column(1)
@@ -2557,13 +2577,29 @@ struct NavSplitNativeBody: View {
             // iOS 16: no preferred compact column; a phone's split opens the
             // detail when the sidebar's (native) List selection changes.
             if param("columns") == "2" {
+                if bound {
+                    NavigationSplitView(columnVisibility: $visibility) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                } else {
+                    NavigationSplitView {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                }
+            } else if bound {
                 NavigationSplitView(columnVisibility: $visibility) {
                     sidebar
+                } content: {
+                    column(1)
                 } detail: {
-                    detail(1)
+                    detail(2)
                 }
             } else {
-                NavigationSplitView(columnVisibility: $visibility) {
+                NavigationSplitView {
                     sidebar
                 } content: {
                     column(1)
