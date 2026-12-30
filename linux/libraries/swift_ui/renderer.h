@@ -82,18 +82,19 @@ void iso_draw_shadow(double x, double y, double w, double h, double corner_radiu
                      double r, double g, double b, double a);
 void iso_draw_text(const char* text, int text_len, double x, double y, double w, double h,
                    double font_size, int weight, double r, double g, double b, double a);
-void iso_measure_text(const char* text, int text_len, double font_size, int weight,
+void iso_measure_text(const char* text, int text_len, double font_size, int weight, int monospaced,
                       double wrap_width, double* out_width, double* out_height);
 
 // Whether a text is too long to be one picture (iso_text_lines).
-int iso_long_text(const char* text, int text_len, double font_size, int weight, double wrap_width);
+int iso_long_text(const char* text, int text_len, double font_size, int weight, int monospaced, double wrap_width);
 
 // The lines of a text at a font's size, wrapped as iso_measure_text wraps, but
 // found without drawing it: for texts too long to be one picture. Returns
 // their number and sets `*out_lines` to their bytes (a start and an end each,
 // good until the next call), the widest one's width, the height of one line
 // alone, and the distance from one line to the next.
-int iso_text_lines(const char* text, int text_len, double font_size, int weight, double wrap_width,
+int iso_text_lines(const char* text, int text_len, double font_size, int weight, int monospaced,
+                   double wrap_width,
                    const int** out_lines, double* out_width, double* out_height, double* out_advance);
 void iso_push_clip(double x, double y, double w, double h, double corner_radius);
 void iso_pop_clip(void);

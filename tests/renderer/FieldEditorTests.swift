@@ -158,6 +158,22 @@ func checkFieldEditor(_ mock: MockRenderer) {
         }
     }
 
+    // Over a megabyte, letters of two and four bytes over the old limit: one
+    // key at its end changes nothing before it.
+    let file = String(repeating: "a", count: 1019) + "é🌐é\n"
+        + String(repeating: "    let name = \"é 🌐\" // a line of a file\n", count: 25_000)
+    expect(file.utf8.count > 1_048_576, "the file is over a megabyte: \(file.utf8.count)")
+    editorText = file
+    key("escape")
+    _ = draw()
+    press(20, 20)
+    key("end", control: true)
+    runtime.insertText("z")
+    expect(editorText.utf8.elementsEqual((file + "z").utf8), "a file over a megabyte is whole after a key")
+    key("home", control: true)
+    runtime.insertText("y")
+    expect(editorText.utf8.elementsEqual(("y" + file + "z").utf8), "and after one at its start")
+
     // Undone up to where the app put a text of its own, not past it.
     press(20, 20)
     runtime.insertText("mine")
