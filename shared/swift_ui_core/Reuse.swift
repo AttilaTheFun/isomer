@@ -327,7 +327,7 @@ extension Runtime {
         s += buttonBorderShapeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += labelStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += toggleStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += groupBoxStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
+        s += groupBoxStyleStack.last.map { "\($0)\(groupBoxDepth)" } ?? "-"; s += "|"
         s += pickerStyleStack.last ?? "-"; s += "|"
         s += tabViewStyleStack.last ?? "-"; s += "|"
         s += "\(tabCustomizationStack.count)"

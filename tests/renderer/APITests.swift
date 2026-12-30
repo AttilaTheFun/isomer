@@ -2709,10 +2709,28 @@ func checkGroupBoxes(_ mock: MockRenderer) {
         expect(part("label", all[1]).isEmpty && findText(part("content", all[1])[0], "no title"), "a box without a label has none")
         expect(findText(part("label", all[2])[0], "Outer") && findText(part("label", all[3])[0], "Inner")
                    && findText(all[3], "deep"), "a box inside a box keeps its own label")
+        expect(flatNodes(all[1]) { $0.expandW }.isEmpty && !flatNodes(all[3]) { $0.expandW }.isEmpty,
+               "only a box with a label takes the width")
+        expect(param(all[2], "bgName") == "groupBoxBackground" && param(all[3], "bgName") == "groupBoxInner",
+               "a box in a box has a ground of its own: \(param(all[3], "bgName") ?? "none")")
     }
     frame.send(frame.hostViews("toggle").first?.edit, "1")
     frame = HostFrame(mock.lastTree!)
     expect(frame.shows("agreed"), "a control in a box works")
+
+    // The depth is the box's own, whatever style is set on the way, and
+    // stays through a rebuild of the inner box alone.
+    struct Counter: View {
+        @State private var on = false
+        var body: some View { GroupBox("Inner") { Toggle("On", isOn: $on); Text(on ? "yes" : "no") } }
+    }
+    func grounds(_ frame: HostFrame) -> [String] { boxes(frame).map { param($0, "bgName") ?? "none" } }
+    frame = show(GroupBox { GroupBox { Counter() }.groupBoxStyle(.automatic) })
+    let three = ["groupBoxBackground", "groupBoxInner", "groupBoxInnermost"]
+    expect(grounds(frame) == three, "three boxes deep: \(grounds(frame))")
+    frame.send(frame.hostViews("toggle").first?.edit, "1")
+    frame = HostFrame(mock.lastTree!)
+    expect(frame.shows("yes") && grounds(frame) == three, "a rebuilt inner box keeps its ground: \(grounds(frame))")
 
     // An app's style makes the box; the style around draws one inside it.
     frame = show(VStack {

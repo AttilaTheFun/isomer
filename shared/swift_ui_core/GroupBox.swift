@@ -106,8 +106,13 @@ struct GroupBoxStyleOption: Equatable, CustomStringConvertible {
     /// An app's style: the box made from its configuration.
     var custom: (@MainActor (GroupBoxStyleConfiguration) -> AnyView)? = nil
     var customType: ObjectIdentifier? = nil
+    /// Not a style of the app's: pushed round the platform's box's parts, so
+    /// that a box in it knows how deep it is.
+    var inBox = false
 
-    static func == (a: GroupBoxStyleOption, b: GroupBoxStyleOption) -> Bool { a.customType == b.customType }
+    static func == (a: GroupBoxStyleOption, b: GroupBoxStyleOption) -> Bool {
+        a.customType == b.customType && a.inBox == b.inBox
+    }
     var description: String { customType.map { "custom\($0.hashValue)" } ?? "automatic" }
 }
 
@@ -121,13 +126,30 @@ extension View {
     }
 }
 
+extension View {
+    fileprivate func _inGroupBox() -> some View {
+        _StackScopedView(content: self, keyPath: \.groupBoxStyleStack, value: GroupBoxStyleOption(inBox: true))
+    }
+}
+
 // MARK: Building
 
-/// The drawn box's measures, as iOS's.
+/// The drawn box's measures, iOS 27.2's own.
 private enum GroupBoxMetrics {
     static let padding: Double = 16
-    static let spacing: Double = 8
     static let radius: Double = 8
+
+    /// The ground of a box inside `depth` others: it differs from the one
+    /// around it. (Apple's was measured three deep.)
+    static func ground(depth: Int) -> Color {
+        if depth == 0 { return .groupBoxBackground }
+        return depth % 2 == 1 ? .groupBoxInner : .groupBoxInnermost
+    }
+}
+
+extension Runtime {
+    /// How many of the platform's boxes the view being built is in.
+    var groupBoxDepth: Int { groupBoxStyleStack.reduce(0) { $0 + ($1.inBox ? 1 : 0) } }
 }
 
 extension GroupBox: _PrimitiveView {
@@ -151,13 +173,17 @@ extension GroupBox: _PrimitiveView {
             return buildNode(view: made, ctx: &sub)
         }
         var sub = ctx.descend("groupbox")
-        return buildNode(view: VStack(alignment: .leading, spacing: GroupBoxMetrics.spacing) {
-            if Label.self != EmptyView.self { label.font(.headline)._hostPart("label") }
+        // The label takes the width it is offered, so a box with one does; a
+        // box without is as wide as its content. The content is centred.
+        return buildNode(view: VStack {
+            if Label.self != EmptyView.self {
+                label.font(.headline)._hostPart("label").frame(maxWidth: .infinity, alignment: .leading)
+            }
             VStack { content }._hostPart("content")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        ._inGroupBox()
         .padding(GroupBoxMetrics.padding)
-        .background(Color.groupBoxBackground, in: RoundedRectangle(cornerRadius: GroupBoxMetrics.radius, style: .continuous))
+        .background(GroupBoxMetrics.ground(depth: Runtime.shared.groupBoxDepth), in: RoundedRectangle(cornerRadius: GroupBoxMetrics.radius, style: .continuous))
         ._hostRole("groupbox"), ctx: &sub)
     }
 }

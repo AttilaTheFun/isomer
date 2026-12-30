@@ -500,7 +500,8 @@ object MaterialGrounds {
         val parts = spec.split("@")
         val base = when (parts[0]) {
             "groupedBackground", "barBackground", "groupBoxBackground" -> s.surfaceContainer
-            "secondaryBackground" -> if (dark) s.surfaceContainerHigh else s.surfaceContainerLowest
+            "secondaryBackground", "groupBoxInner" -> if (dark) s.surfaceContainerHigh else s.surfaceContainerLowest
+            "groupBoxInnermost" -> if (dark) s.surfaceContainerHighest else s.surfaceContainer
             "elevatedGroupedBackground" -> s.surfaceContainerLow
             "elevatedSecondaryBackground" -> if (dark) s.surfaceContainerHighest else s.surfaceContainerLowest
             else -> return null
