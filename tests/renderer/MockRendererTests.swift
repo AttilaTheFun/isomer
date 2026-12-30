@@ -1764,6 +1764,21 @@ private struct SchemeChooser: View {
     }
 }
 
+/// A light window with a dark sheet.
+private struct SchemeSheet: View {
+    let around: @MainActor (ColorScheme) -> Void
+    let inside: @MainActor (ColorScheme) -> Void
+    let sheet: @MainActor (Binding<Bool>) -> Void
+    @State private var shown = false
+
+    var body: some View {
+        let _ = sheet($shown)
+        SchemeReader(seen: around)
+            .sheet(isPresented: $shown) { SchemeReader(seen: inside).preferredColorScheme(.dark) }
+            .preferredColorScheme(.light)
+    }
+}
+
 /// The views around the one that asks for an appearance read it as well, in
 /// the frame it is asked for, and the system's again once the app lets go.
 @MainActor
@@ -1812,6 +1827,45 @@ func checkPreferredSchemeRead(_ mock: MockRenderer) {
     expect(findTextInTree(mock.lastTree!, "changed"), "a change beside the choice shows")
     expect(runtime.partialFrameCount == partials + 1, "and is built in place")
     reads(.light, "the light, with a change beside it")
+
+    // A window's choice is its own: another window follows the system.
+    let other = Runtime()
+    var otherReads: ColorScheme?, otherAsks: Binding<ColorScheme?>?
+    Runtime.run(in: other) {
+        Renderer.bind(MockRenderer())
+        other.setSystemColorScheme(dark: true)
+        other.start(host: StubHost(), width: 240, height: 200)
+        other.installRootView {
+            SchemeChooser(around: { otherReads = $0 }, inside: { _ in }, choice: { asked, _ in otherAsks = asked })
+        }
+        other.setNeedsRender()
+        other.renderFrame()
+    }
+    expect(otherReads == .dark, "another window follows the system")
+    Runtime.run(in: other) {
+        otherAsks?.wrappedValue = .dark
+        other.renderFrame()
+    }
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    expect(otherReads == .dark && other.colorScheme == .dark, "it keeps the dark it asks for")
+    reads(.light, "the light, with a dark window beside it")
+
+    // A sheet that asks for another: it reads its own, and the window has
+    // its own again once the sheet has gone.
+    var sheetReads: ColorScheme?, shown: Binding<Bool>?
+    runtime.installRootView {
+        SchemeSheet(around: { around = $0 }, inside: { sheetReads = $0 }, sheet: { shown = $0 })
+    }
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    expect(around == .light, "the window's light before its sheet")
+    shown?.wrappedValue = true
+    runtime.renderFrame()
+    expect(sheetReads == .dark, "a sheet reads the dark it asks for")
+    shown?.wrappedValue = false
+    runtime.renderFrame()
+    expect(around == .light && runtime.colorScheme == .light, "the window's light after its sheet")
 }
 
 /// The blue segments in Storybook's background example have fixed
