@@ -1422,8 +1422,6 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }));
   }
 
-  // A segmented control (`.pickerStyle(.segmented)`, inline or in a bar).
-  // In a Form's or a List's row it takes the row's width (`wide`), as iOS's.
   // A tab's `.badge`: its words on red.
   function tabBadge(words, style) {
     return words ? h("span", {
@@ -1436,6 +1434,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }, words) : null;
   }
 
+  // A segmented control (`.pickerStyle(.segmented)`, inline or in a bar).
+  // In a Form's or a List's row it takes the row's width (`wide`), as iOS's.
   function Segmented({ options, badges, selected, dark, onSelect, compact, wide, disabled }) {
     return h("div", {
       role: "tablist",
