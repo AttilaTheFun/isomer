@@ -4168,7 +4168,7 @@ func checkPageCommands(_ mock: MockRenderer) {
     // Start each case with its own controller and history.
     func turn(_ action: String, from initial: Font, to updated: Font,
               after advances: Int, back: Bool = false, edit: ((inout String) -> Void)? = nil,
-              expectRange: Range<Int>, canGoBack: Bool, canGoForward: Bool) {
+              collapse: Bool = false, expectRange: Range<Int>, canGoBack: Bool, canGoForward: Bool) {
         for patch in [false, true] {
             let guest = Runtime()
             Runtime.run(in: guest) {
@@ -4203,12 +4203,20 @@ func checkPageCommands(_ mock: MockRenderer) {
                 if back { controller.goBack() } else { controller.goForward() }
                 font = updated
                 edit?(&text)
-                draw()
                 let label = action + (patch ? " (patch)" : " (full tree)")
+                if collapse {
+                    guest.resize(width: 0, height: 48)
+                    draw()
+                    let start = expectRange.lowerBound
+                    expect(controller.visibleRange == start..<start && controller.canGoBack && !controller.canGoForward,
+                           "Empty range at the requested offset during " + label)
+                    guest.resize(width: 120, height: 48)
+                }
+                draw()
                 expect(controller.visibleRange == expectRange && controller.canGoBack == canGoBack &&
                        controller.canGoForward == canGoForward, label)
-                if back, edit != nil {
-                    // The cancelled request must leave the real Back step available.
+                if collapse || (back && edit != nil) {
+                    // These cases should leave exactly one Back step available.
                     controller.goBack()
                     draw()
                     expect(controller.visibleRange == 0..<8 && !controller.canGoBack && controller.canGoForward,
@@ -4228,6 +4236,11 @@ func checkPageCommands(_ mock: MockRenderer) {
     turn("cancelled Next does not invent history", from: fixed, to: fixed, after: 0, edit: { $0 += "!" },
          expectRange: 0..<8, canGoBack: false, canGoForward: true)
     turn("cancelled Back preserves history", from: fixed, to: fixed, after: 1, back: true, edit: { $0 += "!" },
+         expectRange: 8..<19, canGoBack: true, canGoForward: true)
+    // Both turns land on page two while the editor has no width.
+    turn("Next across a zero-width frame", from: fixed, to: fixed, after: 0, collapse: true,
+         expectRange: 8..<19, canGoBack: true, canGoForward: true)
+    turn("Back across a zero-width frame", from: fixed, to: fixed, after: 2, back: true, collapse: true,
          expectRange: 8..<19, canGoBack: true, canGoForward: true)
     // At 20 pt the page holds one line. After shrinking, the remaining
     // two lines fit together. Start at the next word, not the page number.
