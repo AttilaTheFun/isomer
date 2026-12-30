@@ -198,7 +198,7 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             onSelect: { onChange?(String($0 + 1)) }
         )
     case "datepicker":
-        return DrawnDatePicker(spec: spec)
+        return DrawnDatePicker(spec: spec).disabled(spec.params["disabled"] == "1")
     case "webview" where Runtime.shared.host?.embedsWebViews == true:
         return nil
     case "webview", "video":

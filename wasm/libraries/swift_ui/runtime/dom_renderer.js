@@ -3418,17 +3418,33 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const parts = String((n.params || {}).components || "date").split(",");
         const time = (n.params || {}).time || "";
         const date = n.v || "";
+        // `.labelsHidden()` hides the label from the eye alone.
+        const title = p.title || "";
+        const labelled = title && p.labelsHidden !== "1";
+        const disabled = p.disabled === "1";
+        // Disabled, as the pickers are: its fields faded and inert, its label not.
+        const own = { ...(labelled ? {} : props), ...(title ? { "aria-label": title } : {}), disabled };
+        if (disabled) own.style = { ...own.style, opacity: 0.5 };
         const inputs = [];
         if (parts.includes("date")) {
-          inputs.push(h("input", { ...props, key: "date", type: "date", value: date,
+          inputs.push(h("input", { ...own, key: "date", type: "date", value: date,
             onChange: (e) => e.target.value && sendEvent(n.edit, e.target.value) }));
         }
         if (parts.includes("time")) {
-          inputs.push(h("input", { ...props, key: "time", type: "time", value: time,
+          inputs.push(h("input", { ...own, key: "time", type: "time", value: time,
             onChange: (e) => e.target.value && sendEvent(n.edit, "time:" + e.target.value) }));
         }
-        if (inputs.length === 1) return inputs[0];
-        return h("span", { key: props.key, style: { display: "inline-flex", gap: "6px" } }, inputs);
+        const value = inputs.length === 1 ? inputs[0]
+          : h("span", { key: labelled ? "v" : props.key, style: { display: "inline-flex", gap: "6px" } }, inputs);
+        if (!labelled) return value;
+        // As SwiftUI: a phone's label leads and its value trails, over the
+        // width there is (the core's to say); elsewhere the value follows.
+        return h("div", {
+          ...props,
+          style: { ...props.style, display: "flex", alignItems: "center", gap: 8, fontFamily: SYSTEM_FONT,
+            fontSize: isDesktop() ? (MAC_TEXT_SIZES.body || 13) : 17,
+            ...(n.expandW ? { justifyContent: "space-between", alignSelf: "stretch", flex: "1 1 auto", minWidth: 0 } : {}) },
+        }, h("span", { key: "t", style: { minWidth: 0 } }, title), value);
       }
       case "image":
         props.src = /^(https?:|data:|blob:)/.test(n.v) ? n.v : assetBase + n.v;

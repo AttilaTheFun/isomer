@@ -1483,6 +1483,7 @@ struct HostViewBody: View {
                     if let edit = node.edit { send(edit, value) }
                 })
                 .modifier(LabelsHiddenModifier(hidden: param("labelsHidden") == "1"))
+                .disabled(param("disabled") == "1")
         case "search":
             EchoedText(value: node.v ?? "", send: { value in if let edit = node.edit { send(edit, value) } }) { text in
                 TextField(param("prompt") ?? "Search", text: text)

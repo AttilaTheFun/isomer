@@ -3375,9 +3375,16 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                 .format(java.util.Date((hour * 60L + minute) * 60_000L))
             var openDate by remember { mutableStateOf(false) }
             var openTime by remember { mutableStateOf(false) }
-            Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if ("date" in parts) TextButton(onClick = { openDate = true }) { Text(dateLabel) }
-                if ("time" in parts) TextButton(onClick = { openTime = true }) { Text(timeLabel) }
+            val enabled = params?.str("disabled") != "1"
+            // Its label leads and its value trails, as on the iPhone.
+            val title = if (params?.str("labelsHidden") == "1") "" else params?.str("title") ?: ""
+            Row(if (title.isNotEmpty()) m.fillMaxWidth() else m,
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (title.isNotEmpty()) {
+                    Text(title, Modifier.weight(1f), style = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface))
+                }
+                if ("date" in parts) TextButton(onClick = { openDate = true }, enabled = enabled) { Text(dateLabel) }
+                if ("time" in parts) TextButton(onClick = { openTime = true }, enabled = enabled) { Text(timeLabel) }
             }
             if (openDate) {
                 val state = rememberDatePickerState(initialSelectedDateMillis = dayMillis)

@@ -4219,12 +4219,12 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
     // Each a view of its own: no pop-up of the one before stays open.
     var round = 0
-    func show(_ components: DatePickerComponents, labelsHidden: Bool = false) -> HostFrame? {
+    func show(_ components: DatePickerComponents, labelsHidden: Bool = false, disabled: Bool = false) -> HostFrame? {
         round += 1
         pickedDate = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-01-31T07:59")!
         Runtime.shared.installRootView {
             let picker = DatePicker("When", selection: Binding(get: { pickedDate }, set: { pickedDate = $0 }), displayedComponents: components)
-            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.id(round)
+            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.disabled(disabled).id(round)
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
         settle()
@@ -4235,6 +4235,11 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     expect(time?.shows("07:59") == true && time?.shows("2026-01-31") == false && time?.shows("When") == true, "the time alone")
     expect(both?.shows("2026-01-31") == true && both?.shows("07:59") == true, "both")
     expect(show(.date, labelsHidden: true)?.shows("When") == false, "a hidden label isn't drawn")
+    let off = show(.date, disabled: true)
+    let layers = drawing.layers.count
+    _ = off?.tap("2026-01-31")
+    settle()
+    expect(off?.shows("2026-01-31") == true && drawing.layers.count == layers, "a disabled one shows its date and doesn't open")
 
     // The time's own pop-up: its first + is the hour's; then the date's year.
     func step(_ face: String) -> DatePickerValue {
