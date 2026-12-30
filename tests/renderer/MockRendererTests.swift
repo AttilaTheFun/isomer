@@ -1687,6 +1687,133 @@ func checkWindowGround(_ mock: MockRenderer) {
     expect(fills.first?.red == 1 && !fills.contains(custom), "light appearance does not use the dark override")
 }
 
+/// The app's own appearance is the whole window's, whatever the system's,
+/// until the app lets go of it.
+@MainActor
+func checkPreferredSchemeDrawn(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    let before = runtime.systemColorScheme
+    defer { runtime.setSystemColorScheme(dark: before == .dark) }
+    runtime.start(host: host, width: 240, height: 100)
+    var fills: [HostColor] = []
+    host.onRect = { _, color in fills.append(color) }
+    func ground(asked scheme: ColorScheme?) -> Double? {
+        runtime.installRootView {
+            VStack {
+                Text("Around")
+                Text("Inside").preferredColorScheme(scheme)
+            }
+        }
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        fills.removeAll()
+        runtime.drawTree(root: mock.lastTree!)
+        return fills.first?.red
+    }
+    for dark in [false, true] {
+        runtime.setSystemColorScheme(dark: dark)
+        expect(ground(asked: nil) == (dark ? 0.07 : 1), "the window is as the system is")
+        expect(ground(asked: .light) == 1, "an app that asks for light is light")
+        expect(ground(asked: .dark) == 0.07, "an app that asks for dark is dark")
+        runtime.setSystemColorScheme(dark: !dark)
+        expect(ground(asked: .dark) == 0.07, "and stays dark when the system changes")
+        expect(ground(asked: nil) == (dark ? 1 : 0.07), "it follows the system again")
+    }
+}
+
+/// The scheme a view reads in its environment, handed to `seen`.
+private struct SchemeReader: View {
+    @Environment(\.colorScheme) private var scheme
+    let seen: @MainActor (ColorScheme) -> Void
+
+    var body: some View {
+        let _ = seen(scheme)
+        Text(scheme == .dark ? "dark" : "light")
+    }
+}
+
+/// An app that chooses its appearance in a view of its own, with views
+/// around that one.
+private struct SchemeChooser: View {
+    let around: @MainActor (ColorScheme) -> Void
+    let inside: @MainActor (ColorScheme) -> Void
+    let choice: @MainActor (Binding<ColorScheme?>, Binding<String>) -> Void
+
+    struct Choice: View {
+        let inside: @MainActor (ColorScheme) -> Void
+        let choice: @MainActor (Binding<ColorScheme?>, Binding<String>) -> Void
+        @State private var asked: ColorScheme?
+        @State private var note = ""
+
+        var body: some View {
+            let _ = choice($asked, $note)
+            VStack {
+                Text(note)
+                SchemeReader(seen: inside)
+            }
+            .preferredColorScheme(asked)
+        }
+    }
+
+    var body: some View {
+        VStack {
+            SchemeReader(seen: around)
+            Choice(inside: inside, choice: choice)
+        }
+    }
+}
+
+/// The views around the one that asks for an appearance read it as well, in
+/// the frame it is asked for, and the system's again once the app lets go.
+@MainActor
+func checkPreferredSchemeRead(_ mock: MockRenderer) {
+    let host = StubHost()
+    let runtime = Runtime.shared
+    let before = runtime.systemColorScheme
+    defer { runtime.setSystemColorScheme(dark: before == .dark) }
+    var around: ColorScheme?, inside: ColorScheme?, asked: Binding<ColorScheme?>?, note: Binding<String>?
+    runtime.start(host: host, width: 240, height: 200)
+    runtime.setSystemColorScheme(dark: false)
+    runtime.installRootView {
+        SchemeChooser(around: { around = $0 }, inside: { inside = $0 }, choice: { (asked, note) = ($0, $1) })
+    }
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    func ask(_ scheme: ColorScheme?) {
+        asked?.wrappedValue = scheme
+        runtime.renderFrame()
+    }
+    func reads(_ scheme: ColorScheme, _ what: String) {
+        expect(around == scheme, "around it, \(what)")
+        expect(inside == scheme, "inside it, \(what)")
+        expect(runtime.colorScheme == scheme, "the frame's, \(what)")
+    }
+    reads(.light, "the system's light")
+    ask(.dark)
+    reads(.dark, "the dark the app asks for")
+    runtime.setSystemColorScheme(dark: true)
+    runtime.renderFrame()
+    ask(.light)
+    reads(.light, "the light the app asks for")
+    runtime.setSystemColorScheme(dark: false)
+    runtime.renderFrame()
+    runtime.setSystemColorScheme(dark: true)
+    runtime.renderFrame()
+    reads(.light, "the app's light as the system changes")
+    ask(nil)
+    reads(.dark, "the system's again")
+    ask(.light)
+    reads(.light, "the light asked for again")
+    // The app's frames are still built in place while it holds its choice.
+    let partials = runtime.partialFrameCount
+    note?.wrappedValue = "changed"
+    runtime.renderFrame()
+    expect(findTextInTree(mock.lastTree!, "changed"), "a change beside the choice shows")
+    expect(runtime.partialFrameCount == partials + 1, "and is built in place")
+    reads(.light, "the light, with a change beside it")
+}
+
 /// The blue segments in Storybook's background example have fixed
 /// 12-point corners. Skip the unit-square placeholder, but keep a fitted
 /// segment visible during a continuous resize.
@@ -4084,6 +4211,8 @@ struct Main {
         checkSizedCustomShape(mock)
         checkDecodedCustomShape(mock)
         checkWindowGround(mock)
+        checkPreferredSchemeDrawn(mock)
+        checkPreferredSchemeRead(mock)
         checkSurfaceMargins(mock)
         checkOpenURL(mock)
         checkLink(mock)
