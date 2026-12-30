@@ -39,8 +39,9 @@
 #
 # The Android Storybook's stories run on apksim (tools/android/apksim_storybook,
 # CI's image's /opt/apksim): headless, no emulator, its pictures compared
-# with main's (main's job keeps them in the Actions cache by commit), in pr,
-# main and release. What apksim can't run (a web view's page, the headful
+# with the exact base. Keep main's cache by commit and the successful pr's
+# comparison pictures by tree, outside the release's inputs.
+# What apksim can't run (a web view's page, the headful
 # driver, GL) stays on Waydroid in release, with the wasm page's test.
 #
 # Windows is built on Linux on Nimbus' runners (its Microsoft archives served
@@ -105,16 +106,24 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: read
-      # main's pictures of the base commit, looked for (below).
+      # Nimbus grants writes only to the PR partition.
+      id-token: write
+      # Read the merged PR and its comparison artifact.
       actions: read
+      pull-requests: read
     env:
       ISOMER_PLATFORMS: web linux android
       ISOMER_ANDROID_X86_64: "1"
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The tested merge and its parents, to read the base tree and the list.
+          fetch-depth: 2
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: "true"
       - name: Every target built, and the tests that draw nothing
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
@@ -131,12 +140,7 @@ jobs:
         env:
           ISOMER_PLATFORMS: windows
         run: tools/ci/container_build.sh pr
-      # The Android Storybook on apksim, against the pictures main's job made
-      # of this pull request's base, and no other's. A pull request that means
-      # to change them is labelled android-pictures-change.
-      # One opened as its base lands can get here first: it waits 15 minutes at
-      # most, and only while main's run of the base is going. Without the
-      # pictures the check itself fails, and says what to do.
+      # Only the exact base, even if the pull request expects changes.
       - name: main's pictures of the base, saved
         if: ${{ !cancelled() }}
         env:
@@ -152,20 +156,45 @@ jobs:
             [ "$attempt" = 900 ] || sleep 15
           done
       - uses: actions/cache/restore@v4
+        id: cached
         if: ${{ !cancelled() }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.event.pull_request.base.sha }}
-      - name: The Android Storybook on apksim
+      - name: The exact Android comparison set
+        id: reference
         if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
+        run: python3 -B tools/ci/apksim_reference.py
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
         working-directory: examples
+        env:
+          GOLDENS: ${{ steps.reference.outputs.folder }}
+          MARKER: ${{ steps.reference.outputs.marker }}
         run: >-
           bazel run @isomer//tools/android/apksim_storybook --
           --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
           --storybook isomer/storybook
-          --out ../.ci/apksim --goldens ../.ci/apksim-main
-          --base ${{ github.event.pull_request.base.sha }}
-          ${{ contains(github.event.pull_request.labels.*.name, 'android-pictures-change') && '--allow-changes' || '' }}
+          --out ../.ci/apksim --goldens "$GOLDENS" --base "$MARKER"
+          --expected-changes "$RUNNER_TEMP/expected-changes.txt"
+          --commit ${{ steps.reference.outputs.tree }}
+      # No diff maps, logs, app or proof. A cache on a PR merge ref is
+      # invisible to the next PR, so keep a separate comparison artifact.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: apksim-tree-${{ steps.reference.outputs.tree }}
+          path: |
+            .ci/apksim/android-*.png
+            .ci/apksim/commit.txt
+            .ci/apksim/unsettled.txt
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -339,8 +368,9 @@ jobs:
       contents: write
       # Nimbus' cache written, and the signing keys (secrets-fetch).
       id-token: write
-      # main's run of the commit, waited for (below).
+      # Read the merged PR and its comparison artifact.
       actions: read
+      pull-requests: read
     env:
       RUN: ${{ inputs.run }}
       TESTS: ${{ (inputs.run == 'verify' || inputs.run == 'release') && 'true' || 'false' }}
@@ -661,24 +691,33 @@ jobs:
             sleep 30
           done
           echo "::error::main's run of $GITHUB_SHA ${run:+(${run%% *}) }didn't finish within 30 minutes (or there is none). Run the release again once it has."; exit 1
-      # The Storybook's stories on apksim, against main's pictures of this
-      # very commit: any difference is the release's (or apksim's). With none
-      # (main's apksim step failed, or the cache entry is gone) the release
-      # fails, and says so: it never passes having compared nothing.
+      # Comparison only. A cache miss can still use the tree's PR artifact.
       - uses: actions/cache/restore@v4
+        id: cached
         if: ${{ !cancelled() && env.TESTS == 'true' }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.sha }}
-          fail-on-cache-miss: true
-      - name: The Android Storybook on apksim
+      - name: The exact Android comparison set
+        id: reference
         if: ${{ !cancelled() && env.TESTS == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.sha }}
+          CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
+        run: python3 -B tools/ci/apksim_reference.py
+      - name: The Android Storybook on apksim
+        if: ${{ !cancelled() && env.TESTS == 'true' && steps.reference.outcome == 'success' }}
         working-directory: examples
+        env:
+          GOLDENS: ${{ steps.reference.outputs.folder }}
+          MARKER: ${{ steps.reference.outputs.marker }}
         run: >-
           bazel run @isomer//tools/android/apksim_storybook --
           --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
           --storybook isomer/storybook
-          --out ../.ci/apksim --goldens ../.ci/apksim-main --require-goldens
+          --out ../.ci/apksim --goldens "$GOLDENS" --base "$MARKER"
+          --require-goldens
       # The proof (Reviews' format 2: proof.json and its files) from every
       # part that came back (a missing platform's pictures fail it), and its
       # comparison with the release before's (proof-diff.json, build_tools'
