@@ -29,6 +29,7 @@ enum { GTK_WINDOW_POPUP = 1 };
   F(void, gtk_widget_show_all, GtkWidget *)                               \
   F(void, gtk_widget_show, GtkWidget *)                                   \
   F(void, gtk_widget_hide, GtkWidget *)                                   \
+  F(void, gtk_widget_destroy, GtkWidget *)                                \
   F(void *, gdk_display_get_default, void)                                \
   F(size_t, gdk_x11_display_get_type, void)                               \
   F(int, g_type_check_instance_is_a, void *, size_t)                      \
@@ -44,8 +45,6 @@ enum { GTK_WINDOW_POPUP = 1 };
 WEBKIT(LATE_FUNCTION)
 LATE_LIBRARY(webKit, "libwebkit2gtk-4.1.so.0", WEBKIT)
 
-#define MAX_WV 8
-
 typedef struct {
   char *id;
   char *url;
@@ -57,8 +56,8 @@ typedef struct {
   int mapped;            // currently visible (mapped)?
 } WebView;
 
-static WebView g_wv[MAX_WV];
-static int g_count;
+static WebView *g_wv;
+static int g_count, g_capacity;
 static int g_ready;
 static Window g_parent;     // SDL window's X11 id
 static Display *g_dpy;      // GDK's X11 display connection
@@ -92,7 +91,10 @@ static WebView *find(const char *id) {
 }
 
 static WebView *create(const char *id, const char *url) {
-  if (g_count >= MAX_WV) return NULL;
+  if (g_count == g_capacity) {
+    g_capacity = g_capacity ? 2 * g_capacity : 4;
+    g_wv = realloc(g_wv, g_capacity * sizeof(WebView));
+  }
   WebView *v = &g_wv[g_count++];
   memset(v, 0, sizeof(*v));
   v->id = strdup(id);
@@ -120,7 +122,6 @@ void iso_wv_sync(const char *id, const char *url, int x, int y, int w, int h) {
   if (!g_ready) return;
   WebView *v = find(id);
   if (!v) v = create(id, url);
-  if (!v) return;
   v->shown = 1;
   if (v->url && url && strcmp(v->url, url) != 0) {
     free(v->url);
@@ -143,9 +144,8 @@ void iso_wv_sync(const char *id, const char *url, int x, int y, int w, int h) {
 }
 
 // Hide (unmap) any browser not synced this frame rather than destroying it, so
-// it's reused (and reloads aren't needed) when it reappears; reparented X11
-// windows don't tear down cleanly via gtk_widget_destroy anyway. Returns the
-// number currently visible (so the loop keeps pumping GTK while any are shown).
+// it's reused (and reloads aren't needed) when it reappears. Returns the number
+// currently visible (so the loop keeps pumping GTK while any are shown).
 int iso_wv_end_frame(void) {
   int active = 0;
   for (int i = 0; i < g_count; i++) {
@@ -159,6 +159,18 @@ int iso_wv_end_frame(void) {
   }
   if (g_count) XFlush(g_dpy);
   return active;
+}
+
+void iso_wv_end(const char *id) {
+  WebView *v = find(id);
+  if (!v) return;
+  XUnmapWindow(g_dpy, v->xid);
+  gtk_widget_destroy(v->win);  // its web view and its page with it
+  XFlush(g_dpy);
+  free(v->id);
+  free(v->url);
+  *v = g_wv[--g_count];
+  iso_wv_pump();
 }
 
 void iso_wv_pump(void) {

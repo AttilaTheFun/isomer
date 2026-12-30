@@ -340,6 +340,7 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
     var embedsWebViews: Bool { base.embedsWebViews }
+    func endWebView(id: String) { base.endWebView(id: id) }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -486,6 +487,7 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
     var embedsWebViews: Bool { base.embedsWebViews }
+    func endWebView(id: String) { base.endWebView(id: id) }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -1255,6 +1257,19 @@ package final class Runtime {
     // Native host-view change handlers, keyed by host-view id.
     var hostViewHandlers: [String: (String) -> Void] = [:]
 
+    /// The web views the host shows itself (`HostBridge.embedsWebViews`) or
+    /// has out of sight, each with the presentation it is in, or none. A page
+    /// goes on as long as its view does: as long as the view's state is kept
+    /// (`dropState`), and its presentation is up.
+    var embeddedWebViews: [String: String?] = [:]
+
+    func endWebViews(where isGone: (_ id: String, _ presentation: String?) -> Bool) {
+        for (id, presentation) in embeddedWebViews where isGone(id, presentation) {
+            embeddedWebViews[id] = nil
+            host?.endWebView(id: id)
+        }
+    }
+
     // Presentations (sheet/alert/popover) registered during the build pass,
     // drawn screen-wide on top after the root.
     var pendingPresentations: [PendingPresentation] = []
@@ -1985,6 +2000,8 @@ package final class Runtime {
         // Presentations on top: each fills the screen (scrim + panel),
         // animating in with an eased present progress.
         var livePresentations = Set<String>()
+        // Where each one's host views begin in the pass.
+        var presentedHostViews: [(start: Int, id: String)] = []
         // Index-based: drawn chrome inside a layer (a picker's pop-up list in
         // a sheet) appends its own presentation while this runs, and it must
         // be drawn in the same frame, above the layer that opened it.
@@ -1996,6 +2013,7 @@ package final class Runtime {
             // Only the front presentation receives input. A tap shield
             // alone can't stop drags, wheel input or underlying sliders.
             bgHostViews = pass.hostViews.count
+            presentedHostViews.append((bgHostViews, presentation.id))
             // A native input sits above the GPU surface. End editing
             // under a modal panel, but preserve focus for a popup menu.
             switch presentation.style {
@@ -2071,6 +2089,9 @@ package final class Runtime {
             switch spec.kind {
             case "webview":
                 host.syncWebView(id: spec.id, url: spec.value, frame: frame)
+                if host.embedsWebViews {
+                    embeddedWebViews[spec.id] = .some(presentedHostViews.last { $0.start <= index }?.id)
+                }
             case "picker", "menu", "datepicker":
                 host.syncNativeControl(
                     id: spec.id, kind: spec.kind, value: spec.value,
@@ -2086,6 +2107,7 @@ package final class Runtime {
             }
         }
         host.endHostViewSync()
+        endWebViews { _, presentation in presentation.map { !livePresentations.contains($0) } ?? false }
 
         host.endFrame()
         tapRegions = pass.tapRegions

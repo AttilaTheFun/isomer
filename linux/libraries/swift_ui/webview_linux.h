@@ -28,10 +28,13 @@ int iso_wv_available(void);
 
 // Per-frame reconcile: `begin` marks all browsers stale, one `sync` per WebView
 // present (creating/moving/loading as needed; geometry in device pixels), then
-// `end` destroys any not synced this frame and returns the number still alive.
+// `end_frame` hides any not synced this frame and returns the number shown.
 void iso_wv_begin_frame(void);
 void iso_wv_sync(const char *id, const char *url, int x, int y, int w, int h);
 int iso_wv_end_frame(void);
+
+// Ends the browser of a WebView that is gone, and its page.
+void iso_wv_end(const char *id);
 
 // Iterate the GTK main loop (non-blocking) so the browser loads/animates/reacts.
 void iso_wv_pump(void);

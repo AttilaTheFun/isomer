@@ -32,7 +32,8 @@ final class StubHost: HostBridge {
     var showsTextInput = true
     /// Linux's window embeds WebKitGTK: true there.
     var embedsWebViews = false
-    var webViews: [String] = []
+    var webViews: [String] = [], endedWebViews: [String] = []
+    func endWebView(id: String) { endedWebViews.append(id) }
     func syncWebView(id: String, url: String, frame: CGRect) { webViews.append("\(url) \(Int(frame.width))x\(Int(frame.height))") }
     var textHeight: ((String, Double) -> Double)?
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {

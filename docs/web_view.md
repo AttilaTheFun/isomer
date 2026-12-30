@@ -110,7 +110,10 @@ for it. One `WebView` shows a page at a time, as in WebKit.
    every browser and in Apple's `WKWebView`.
 
 Linux (WebKitGTK, in an X11 window) shows the page's URL as `WebView(url:)`
-does, and reports nothing back. Without WebKitGTK, on Wayland, on Windows, and
+does, and reports nothing back. The page ends with its view; it goes on
+while it is only out of sight, behind a sheet, a pushed screen or another tab.
+Its window floats over the app's own, so a scroll view or a bar doesn't clip
+it, and while a sheet or a menu is open it is hidden. Without WebKitGTK, on Wayland, on Windows, and
 wherever else Isomer's GPU renderer draws the window, a web view is a card
 that opens the page in the system's browser.
 

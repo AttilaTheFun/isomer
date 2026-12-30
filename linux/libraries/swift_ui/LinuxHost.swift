@@ -175,6 +175,10 @@ struct LinuxHostBridge: HostBridge {
         }
     }
 
+    func endWebView(id: String) {
+        withUTF8Pointer(id) { iso_webview_end($0, $1) }
+    }
+
     func syncNativeControl(
         id: String, kind: String, value: String, options: [String], frame: CGRect
     ) {

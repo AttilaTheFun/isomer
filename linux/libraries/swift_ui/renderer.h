@@ -160,6 +160,8 @@ int iso_take_render_request(void);
 int iso_webviews_embedded(void);
 void iso_webview_sync(const char* id, int id_len, const char* url, int url_len,
                       double x, double y, double w, double h);
+// The page of a WebView that is gone from the app ends.
+void iso_webview_end(const char* id, int id_len);
 
 typedef void (*iso_control_changed_callback)(const char* id, int id_len,
                                              const char* value, int value_len);

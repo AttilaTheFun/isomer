@@ -133,6 +133,7 @@ typedef struct {
   // Native controls drawn this frame, kept for hit-testing.
   Control controls[64];
   int controlCount;
+  int browsersShown;
   double mouseX, mouseY;
 
   // An open popup (Picker/Menu dropdown or DatePicker calendar). Persists across
@@ -580,6 +581,7 @@ static void handleEvent(SDL_Event e) {
 // is closed, nonzero to keep running.
 int iso_pump_events(int timeout_ms) {
   SDL_Event e;
+  if (g.browsersShown && timeout_ms > 8) timeout_ms = 8;
   if (timeout_ms > 0) {
     if (SDL_WaitEventTimeout(&e, timeout_ms)) handleEvent(e);
   }
@@ -1305,6 +1307,12 @@ void iso_webview_sync(const char *id, int id_len, const char *url, int url_len,
   free(urlz);
 }
 
+void iso_webview_end(const char *id, int id_len) {
+  char *idz = dupstr(id, id_len);
+  iso_wv_end(idz);
+  free(idz);
+}
+
 int iso_webviews_embedded(void) { return iso_wv_available(); }
 
 void iso_control_sync(const char *id, int id_len, const char *kind, int kind_len,
@@ -1386,9 +1394,9 @@ static void dropdownGeom(float *opx, float *opy, float *opw, float *oph,
 
 // Draw the open popup (if any), on top of everything, at the end of the frame.
 void iso_host_sync_end(void) {
-  // Tear down any embedded browser not synced this frame; while one is alive,
-  // keep requesting frames so its GTK main loop is pumped (iso_wv_pump).
-  if (iso_wv_end_frame() > 0) g.renderRequest = 1;
+  // Hide any embedded browser not synced this frame. One that shows draws its
+  // page itself, as often as its GTK main loop gets a turn (iso_pump_events).
+  g.browsersShown = iso_wv_end_frame();
   if (!g.popupId) return;
   int isCal = strcmp(g.popupKind, "datepicker") == 0;
   float ax = g.popupX, ay = g.popupY, aw = g.popupW, ah = g.popupH;
