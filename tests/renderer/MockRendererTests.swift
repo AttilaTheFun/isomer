@@ -1020,6 +1020,85 @@ struct ObservingRow: View {
 nonisolated(unsafe) var reuseThread: [ThreadScreen.Message] = (0..<30).map { .init(id: "r\($0)", text: "Row \($0)") }
 nonisolated(unsafe) var reuseLarge = false
 
+/// A new concrete type inside an erased input changes the body even when
+/// every field compares equal. The surrounding view keeps its own state.
+@MainActor
+private func checkErasedChildReuse() {
+    struct First: View { var body: some View { Text("First") } }
+    struct Second: View { var body: some View { Text("Second") } }
+    struct FirstLink: View {
+        let id: Int
+        var body: some View { NavigationLink("Open \(id)") { Text("First \(id)") } }
+    }
+    struct SecondLink: View {
+        let id: Int
+        var body: some View { NavigationLink("Open \(id)") { Text("Second \(id)") } }
+    }
+    enum Left { case value(Int) }
+    enum Right { case value(Int) }
+    struct Typed: View {
+        let input: Any
+        var body: some View { Text(input is Left ? "Left" : "Right") }
+    }
+    struct Holder: View {
+        let child: AnyView
+        @State var count = 0
+        var body: some View {
+            VStack {
+                Button("Count \(count)") { count += 1 }
+                NavigationStack { child }
+            }
+        }
+    }
+
+    for reuse in [false, true] {
+        let runtime = Runtime(), mock = MockRenderer()
+        Runtime.run(in: runtime) {
+            defer { runtime.shutdown() }
+            runtime.subtreeReuseEnabled = reuse
+            Renderer.bind(mock)
+            var child = AnyView(First())
+            runtime.installRootView { VStack { Holder(child: child) } }
+            runtime.start(host: StubHost(), width: 320, height: 480)
+            @MainActor func show(_ label: String) {
+                expect(HostFrame(mock.lastTree!).shows(label),
+                       "erased child, reuse \(reuse), expected \(label), got \(fullDescribe(mock.lastTree!))")
+            }
+            @MainActor func replace(_ next: AnyView) {
+                child = next
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+            }
+            @MainActor func visit(_ detail: String) {
+                expect(HostFrame(mock.lastTree!).tap("Open 7"), "open \(detail)")
+                show(detail)
+                expect(runtime.handleBackButton(), "back from \(detail)")
+                runtime.renderFrame()
+                show("Open 7")
+            }
+
+            show("First")
+            let before = runtime.reusedSubtrees
+            replace(AnyView(First()))
+            expect((runtime.reusedSubtrees > before) == reuse, "unchanged erased child, reuse \(reuse)")
+            expect(HostFrame(mock.lastTree!).tap("Count 0"), "increment the holder")
+            show("Count 1")
+            replace(AnyView(Second()))
+            show("Second")
+            replace(AnyView(Typed(input: Left.value(7))))
+            show("Left")
+            replace(AnyView(Typed(input: Right.value(7))))
+            show("Right")
+            // Same label and id. Only the tap reveals a stale destination.
+            replace(AnyView(FirstLink(id: 7)))
+            visit("First 7")
+            replace(AnyView(SecondLink(id: 7)))
+            visit("Second 7")
+            show("Count 1")
+        }
+    }
+}
+
 /// A view whose inputs are unchanged is not rebuilt: an update to one row of
 /// a list rebuilds that row; a row's own state rebuilds only it; rows that
 /// observe an object are reused until it changes, and rebuilt when it does;
@@ -4413,6 +4492,7 @@ struct Main {
         checkDiffAwarePatches(mock)
         checkKeyedList(mock)
         checkSubtreeReuse(mock)
+        checkErasedChildReuse()
         checkSizeClassResize(mock)
         checkLazyRows(mock)
         checkTaskCancellation(mock)
