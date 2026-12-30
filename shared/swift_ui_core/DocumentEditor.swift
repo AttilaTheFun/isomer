@@ -112,7 +112,7 @@ final class DocumentEditor {
     // A previously read page may no longer end at the same word once a
     // shape has moved. Back uses the source offset we left, including word splits.
     private var history: [Int] = []
-    private var requestedPage: Int?
+    private var requestedPage: (offset: Int, forward: Bool)?
 
     private struct Page: Equatable {
         let id: String
@@ -164,10 +164,9 @@ final class DocumentEditor {
     func turnPage(forward: Bool) -> Bool {
         guard let layout, requestedPage == nil, canTurn(forward: forward) else { return false }
         if forward {
-            history.append(layout.start)
-            requestedPage = layout.next.offset
-        } else {
-            requestedPage = history.popLast()
+            requestedPage = (layout.next.offset, true)
+        } else if let start = history.last {
+            requestedPage = (start, false)
         }
         return true
     }
@@ -226,12 +225,16 @@ final class DocumentEditor {
         let box = container.layout(in: node.frame, font: font)
         // Reflow this page in place when only an exclusion moves. A
         // navigation gesture, edit or selection move can choose another page.
-        let target = requestedPage ?? (focused && followSelection ? visibleOffset : layout?.start ?? 0)
+        let target = requestedPage?.offset ?? (focused && followSelection ? visibleOffset : layout?.start ?? 0)
         var first: TextTypesetter.Cursor
-        if let requestedPage, let requested = storage.cursor(at: requestedPage, measure: measure) {
+        if let page = requestedPage, let requested = storage.cursor(at: page.offset, measure: measure) {
+            // Record the turn only after it survived any intervening edit or selection change.
+            if page.forward, let old = layout { history.append(old.start) }
+            if !page.forward { _ = history.popLast() }
             first = requested
         } else if let old = layout, keepStart, target >= old.start,
-                  old.storage !== storage || target == old.start || target < old.end || (target == old.end && !old.hasMore),
+                  old.storage !== storage || old.fragments.isEmpty || target == old.start
+                    || target < old.end || (target == old.end && !old.hasMore),
                   let anchored = old.storage === storage ? old.first : storage.cursor(at: old.start, measure: measure),
                   anchored.offset < storage.length || anchored.needsEmptyLine {
             // A page emptied by deletion at a soft wrap has no caret
@@ -247,8 +250,10 @@ final class DocumentEditor {
                                        containing: target, measure: measure)
         history.append(contentsOf: layout.preceding.map { $0.offset })
         self.layout = layout
+        // No line was available to show the new caret. Retry when space returns.
+        // A page turn still takes precedence over an earlier caret move.
+        if requestedPage != nil || !layout.fragments.isEmpty { followSelection = false }
         requestedPage = nil
-        followSelection = false
         host.pushClip(node.frame, cornerRadius: 0)
         defer { host.popClip() }
         handles = nil
