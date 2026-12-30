@@ -373,7 +373,12 @@ extension List: _PrimitiveView {
             // renderers keep what they derived from (Reuse.swift).
             let selectable = onSelect != nil && row.tag != nil
             let selected = selectable && isSelected?(row.tag!) == true
-            let link = onSelect == nil && !row.node.isRowPlaceholder ? rowLink(row.node) : nil
+            var link = row.node.isRowPlaceholder ? nil : rowLink(row.node)
+            if onSelect != nil {
+                // The list has a selection now: the link is its own again.
+                if let kept = link { giveBackRowLinkTap(of: kept, in: row.node) }
+                link = nil
+            }
             if semantic, let cached = Runtime.shared.listCells[row.path], cached.link === link,
                cached.placeholder == row.node.isRowPlaceholder,
                cached.placeholder ? cached.cell === row.node || row.node.children.isEmpty : cached.content === row.node,
@@ -381,6 +386,7 @@ extension List: _PrimitiveView {
                cached.hidesSeparator == row.node.hidesRowSeparator,
                cached.cell.listRowInsets == row.node.listRowInsets, cached.cell.listRowBackground == row.node.listRowBackground,
                cached.cell.listRowBackgroundNode == nil, row.node.listRowBackgroundNode == nil {
+                if let onSelect, let tag = row.tag { cached.select?.action = { onSelect(tag) } }
                 Runtime.shared.listCellsTouched.insert(row.path)
                 column.children.append(cached.cell)
                 continue
@@ -423,16 +429,15 @@ extension List: _PrimitiveView {
             // (its insets too), as SwiftUI's does: its tap is the cell's.
             // A link kept from the last frame gave its action to that
             // frame's cell already, and still has it for this one.
-            if let link, let open = link.tapAction ?? link.rowLinkAction {
-                link.tapAction = nil
-                link.rowLinkAction = open
-                link.pressFeedback = .none
-                cell.tapAction = open
+            if let link, let tap = takeRowLinkTap(of: link, in: row.node) {
+                cell.tapAction = { tap.action() }
                 cell.pressFeedback = .ripple
             }
             // Selection: tap sets the binding; the current row is highlighted.
             if let onSelect, let tag = row.tag {
-                cell.tapAction = { onSelect(tag) }
+                let tap = _RowTap { onSelect(tag) }
+                cell.tapAction = { tap.action() }
+                if semantic { Runtime.shared.listCells[row.path]?.select = tap }
                 cell.pressFeedback = .ripple
                 if isSelected?(tag) == true {
                     cell.listSelected = true
@@ -929,11 +934,60 @@ extension RenderNode {
 /// The NavigationLink a list row is, under any boxes its modifiers wrapped
 /// it in (`.padding`, `.frame`) that take no tap of their own; nil for a row
 /// that is something else, or holds a link beside other views.
-private func rowLink(_ node: RenderNode) -> RenderNode? {
+func rowLink(_ node: RenderNode) -> RenderNode? {
     var node = node
     while !node.isRowLink {
         guard case .box = node.kind, node.tapAction == nil, node.children.count == 1 else { return nil }
         node = node.children[0]
     }
     return node
+}
+
+/// The link's tap, for the cell of the row it is in: taken from the link,
+/// or from the cell it had before. Nil for a link with none (disabled).
+@MainActor
+private func takeRowLinkTap(of link: RenderNode, in row: RenderNode) -> _RowTap? {
+    if let open = link.tapAction {
+        link.rowLinkTap = _RowTap(open)
+        link.tapAction = nil
+        link.pressFeedback = .none
+        noteRowLinkChanged(link, in: row)
+    }
+    return link.rowLinkTap
+}
+
+@MainActor
+private func giveBackRowLinkTap(of link: RenderNode, in row: RenderNode) {
+    guard let tap = link.rowLinkTap else { return }
+    link.rowLinkTap = nil
+    link.tapAction = tap.action
+    link.pressFeedback = .ripple
+    noteRowLinkChanged(link, in: row)
+}
+
+/// The nodes from the row to its link, changed for an encoder that kept them.
+@MainActor
+private func noteRowLinkChanged(_ link: RenderNode, in row: RenderNode) {
+    var node = row
+    while true {
+        node.contentEpoch &+= 1
+        if node === link { return }
+        node = node.children[0]
+    }
+}
+
+/// A row's link built again in place, its list not (InPlace.swift): the
+/// row's cell opens what the new one does. False when that can't be made
+/// here: the row gained or lost its tap, which its cell shows.
+@MainActor
+func moveRowLinkTap(from old: RenderNode, to new: RenderNode) -> Bool {
+    guard let was = rowLink(old) else { return rowLink(new) == nil }
+    guard let link = rowLink(new) else { return false }
+    guard let tap = was.rowLinkTap else { return (was.tapAction == nil) == (link.tapAction == nil) }
+    guard let open = link.tapAction else { return false }
+    tap.action = open
+    link.rowLinkTap = tap
+    link.tapAction = nil
+    link.pressFeedback = .none
+    return true
 }
