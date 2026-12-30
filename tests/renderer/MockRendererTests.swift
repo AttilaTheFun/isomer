@@ -4240,6 +4240,7 @@ struct Main {
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)
         checkDrawnDatePicker(mock)
+        checkDrawnSwitchTint(mock)
         checkItemDialogs(mock)
         checkItemAlerts(mock)
         checkProgressViewStyle(mock)

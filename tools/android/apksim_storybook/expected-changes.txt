@@ -1,4 +1,3 @@
-# Weather symbols of their own instead of emoji, and a leaf and a bolt that
-# Android misread (their arc flags ran into the next number).
-changed images.symbols
-changed lists.sections
+# A text joined of two sizes, and a switch tinted orange, are new on these.
+changed text.decoration
+changed controls.togglestyle

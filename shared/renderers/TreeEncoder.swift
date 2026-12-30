@@ -1285,6 +1285,12 @@ package final class FlatTreeEncoder {
                     return part
                 }.joined(separator: ";")
                 out.params = (out.params ?? []) + [("runs", encoded)]
+                // The text styles of the runs with a size of their own, in
+                // run order ("" for none): a host with a type ramp of its
+                // own takes the size from it.
+                if node.textRuns.contains(where: { $0.textStyle != nil }) {
+                    out.params = (out.params ?? []) + [("runStyles", node.textRuns.map { $0.textStyle ?? "" }.joined(separator: ";"))]
+                }
                 // Underline and strikethrough colours of their own, in run
                 // order ("<underline>|<strikethrough>" a run, ";" between):
                 // a system colour's name, else its RGBA, else nothing.

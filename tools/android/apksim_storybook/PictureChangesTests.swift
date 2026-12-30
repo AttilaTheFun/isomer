@@ -1,3 +1,4 @@
+import StorybookPictures
 import Testing
 
 @Suite struct PictureChangesTests {

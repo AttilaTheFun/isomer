@@ -37,12 +37,15 @@ swift_test(
 )
 
 # The system's own fields: a SecureField's text hidden, a disabled field's
-# shown and closed to typing. The iPhone's run in the examples' Storybook
+# shown and closed to typing; and a joined text's sizes. The iPhone's run in the examples' Storybook
 # (storybook_hosted_ios_test).
 filegroup(
     name = "field_host_checks",
     testonly = True,
-    srcs = ["FieldHostChecks.swift"],
+    srcs = [
+        "FieldHostChecks.swift",
+        "JoinedTextChecks.swift",
+    ],
     visibility = ["//visibility:public"],
 )
 

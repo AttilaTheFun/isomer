@@ -2611,6 +2611,10 @@ struct FillsAndJoinedFontsScreen: View {
                 + Text("regular ").font(.system(size: 16, weight: .regular))
                 + Text("larger ").font(.system(size: 32, weight: .light))
                 + Text("around")
+            VStack {
+                Text("72").font(.system(size: 36)) + Text(" km/h").font(.system(size: 17)) + Text(" on average")
+            }
+            .font(.body)
         }
         .font(.system(size: 12))
     }
@@ -2638,6 +2642,8 @@ func checkFillsAndJoinedFonts(_ mock: MockRenderer) {
     let runs = flatNodes(tree) { ($0.v ?? "").hasPrefix("Bold ") }.first.flatMap { param($0, "runs") } ?? "none"
     let flags = runs.split(separator: ";").map { String($0.split(separator: ":", omittingEmptySubsequences: false).dropFirst().first ?? "") }
     expect(flags == ["", "bw600", "w400", "w300z32", "w400z12"], "each part of a joined text keeps its own font (\(runs))")
+    let styles = flatNodes(tree) { ($0.v ?? "").hasPrefix("72") }.first.flatMap { param($0, "runStyles") }
+    expect(styles == ";;body", "a part with no font of its own has its surroundings' text style (\(styles ?? "none"))")
 }
 
 @MainActor
@@ -4112,6 +4118,24 @@ func checkDatePickerValue(_ mock: MockRenderer) {
 }
 
 private var pickedDate = Date(timeIntervalSince1970: 0)
+
+/// A drawn switch has its tint while it is on.
+@MainActor
+func checkDrawnSwitchTint(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    /// Whether anything drawn is filled with red, the tint.
+    func tinted(_ on: Bool, disabled: Bool = false) -> Bool {
+        let tint = Color(red: 1, green: 0, blue: 0)
+        Runtime.shared.installRootView { VStack { Toggle("Lamp", isOn: .constant(on)).tint(tint).disabled(disabled) } }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        guard let tree = drawing.lastTree else { return false }
+        return !flatNodes(HostFrame(tree).root) { $0.fill.map { $0.r == 1 && $0.g == 0 && $0.b == 0 } ?? false }.isEmpty
+    }
+    expect(tinted(true) && tinted(true, disabled: true), "a switch that is on has its tint")
+    expect(!tinted(false), "one that is off doesn't")
+}
 
 /// A drawn DatePicker shows and changes the parts it was asked for.
 @MainActor

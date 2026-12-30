@@ -1,0 +1,49 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_interop_hint", "swift_test")
+
+# The pictures a pull request or a release compares with, checked before they
+# count (ApksimReference.swift), for the step before apksim_storybook.
+swift_binary(
+    name = "reference",
+    srcs = [
+        "ApksimReference.swift",
+        "Archive.swift",
+        "Reference.swift",
+    ],
+    copts = ["-parse-as-library"],
+    module_name = "ApksimReference",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":zlib",
+        "//tools/android/apksim_storybook:pictures",
+    ],
+)
+
+# The system's zlib (GTK's development files bring it).
+cc_library(
+    name = "zlib",
+    hdrs = ["zlib_shim.h"],
+    aspect_hints = [":zlib_module"],
+    linkopts = ["-lz"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+swift_interop_hint(
+    name = "zlib_module",
+    module_name = "CZlib",
+)
+
+swift_test(
+    name = "reference_test",
+    size = "small",
+    srcs = [
+        "Archive.swift",
+        "Reference.swift",
+        "ReferenceTests.swift",
+    ],
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":zlib"],
+)
