@@ -2,3 +2,5 @@
 # "<kind> <story>" a line: changed, new, gone or unsettled (README.md,
 # "Changing pictures on purpose"). It counts only for the pull request that
 # changes this file, so replace what an earlier one left.
+new lists.edit-actions
+new navigation.toolbar-menu

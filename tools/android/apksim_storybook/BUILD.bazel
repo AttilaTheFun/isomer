@@ -34,7 +34,10 @@ swift_library(
 swift_test(
     name = "picture_changes_test",
     size = "small",
-    srcs = ["PictureChangesTests.swift"],
+    srcs = [
+        "PictureChangesTests.swift",
+        "StoriesTests.swift",
+    ],
     package_name = "isomer",
     deps = [":pictures"],
 )

@@ -74,12 +74,14 @@ func resolve() throws {
     let checkout = Checkout(root: text(try output(["git", "-C", started, "rev-parse", "--show-toplevel"])))
     func commit(_ name: String) throws -> String { text(try checkout.git("rev-parse", "--verify", name)) }
 
+    var added: Set<String> = []
     if try variable("GITHUB_EVENT_NAME") == "pull_request" {
         try require(try commit(head + "^1") == base, "PR base changed")
         let list = try ownList(base: text(checkout.git("ls-tree", base, "--", listPath)), head: text(checkout.git("ls-tree", head, "--", listPath))) {
             try checkout.git("cat-file", "blob", $0)
         }
         try list.write(to: temporary.appendingPathComponent("expected-changes.txt"))
+        added = Set(try expectedChanges(String(decoding: list, as: UTF8.self)).filter { $0.kind == .new }.map(\.story))
     } else {
         try require(base == head, "release must compare its own commit")
     }
@@ -109,7 +111,7 @@ func resolve() throws {
         try require(archive.count == artifact.size_in_bytes, "wrong download size")
         let checksum = text(try output(["sha256sum", zip.path])).prefix(64)
         try require(artifact.digest == "sha256:" + checksum, "artifact digest mismatch")
-        for file in try pictureFiles(in: Archive(archive), tree: tree, stories: checkout.stories(at: base, in: temporary)) {
+        for file in try pictureFiles(in: Archive(archive), tree: tree, stories: checkout.stories(at: base, in: temporary), added: added) {
             try Data(file.contents).write(to: kept.appendingPathComponent(file.name))
         }
         folder = kept.path

@@ -156,6 +156,19 @@ private func picture(_ seed: UInt8, width: UInt8 = 0x36, count: Int = 30_000) ->
         #expect(try read(settled)["unsettled.txt"] == [])
     }
 
+    @Test func onlyAStoryListedAsNewMayBeMissing() throws {
+        func names(_ files: [File], added: Set<String>) throws -> [String] {
+            try pictureFiles(in: Archive(Data(zipped(files))), tree: tree, stories: stories, added: added).map(\.name)
+        }
+        let without = Array(files.dropFirst())
+        #expect(try names(without, added: ["a.one"]) == without.map(\.name))
+        #expect(throws: Refusal("a.one is listed as new, and the base has a picture of it")) { try names(files, added: ["a.one"]) }
+        let refusal = Refusal("incomplete or extra files")
+        #expect(throws: refusal) { try names(without, added: []) }
+        #expect(throws: refusal) { try names(without, added: ["c.new"]) }
+        #expect(throws: refusal) { try names(Array(without.dropLast()), added: ["a.one"]) }
+    }
+
     private func refusal(_ change: (inout [File]) -> Void) -> String? {
         var changed = files
         change(&changed)
