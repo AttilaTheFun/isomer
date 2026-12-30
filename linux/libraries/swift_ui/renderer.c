@@ -27,6 +27,7 @@
 
 #include "stb/stb_image.h"  // decode functions only (impl is in stb_impl.c)
 #include "renderer.h"
+#include "text_lines.h"
 #include "webview_linux.h"  // embedded WebKitGTK browser (X11), with fallback
 
 // Internal helpers used before their definitions.
@@ -874,6 +875,18 @@ void iso_fill_gradient(double x, double y, double w, double h, double cr,
 // Text
 // ---------------------------------------------------------------------------
 
+// Draws a text with its lines broken by iso_break_lines. SDL2_ttf's own
+// wrapping wants room for the space or line break after a line, so a text
+// drawn at the width measured for it could get a line more; and it makes every
+// text of several lines as wide as the wrap, not as its widest line.
+static SDL_Surface *wrappedText(TTF_Font *font, char *text, SDL_Color color, int wrapPx) {
+  if (wrapPx <= 0 || !text[0]) return TTF_RenderUTF8_Blended_Wrapped(font, text, color, 0);
+  char *broken = iso_broken_text(font, text, (int)strlen(text), wrapPx);
+  SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, broken, color, 0);
+  free(broken);
+  return surf;
+}
+
 // Rasterizes (or reuses) a white text texture for the given run, wrapped to
 // `wrapPx` device pixels (0 = no wrap). Returns the cache entry or NULL.
 static TextEntry *textTexture(const char *text, int len, int px, int bold, int wrapPx) {
@@ -889,7 +902,7 @@ static TextEntry *textTexture(const char *text, int len, int px, int bold, int w
   if (!font) return NULL;
   SDL_Color white = {255, 255, 255, 255};
   char *z = dupstr(text, len);
-  SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, z, white, wrapPx > 0 ? (Uint32)wrapPx : 0);
+  SDL_Surface *surf = wrappedText(font, z, white, wrapPx);
   if (!surf) {
     free(z);
     return NULL;
@@ -944,6 +957,13 @@ void iso_draw_text(const char *text, int text_len, double x, double y, double w,
            r, gg, b, a);
 }
 
+// A wrap width in the font's pixels; 0 for none.
+static int wrapPixels(double wrap_width) {
+  if (wrap_width < 0) return 0;
+  int wrap = (int)lround(wrap_width * g.scale);
+  return wrap < 1 ? 1 : wrap;
+}
+
 void iso_measure_text(const char *text, int text_len, double font_size, int weight,
                       double wrap_width, double *out_width, double *out_height) {
   *out_width = 0;
@@ -960,43 +980,38 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
     *out_height = font_size * 1.3;
     return;
   }
+  int wrapPx = wrapPixels(wrap_width);
   char *z = dupstr(text, text_len);
-  int lineSkip = TTF_FontLineSkip(font);
-  // Unwrapped text with line breaks (a code listing) is as tall as its
-  // lines: TTF_SizeUTF8 measures one line, so render-measure it with a
-  // wrap length of 0, which breaks at the newlines only, as drawing does.
-  if (wrap_width < 0 && memchr(z, '\n', text_len)) {
-    SDL_Color white = {255, 255, 255, 255};
-    SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, z, white, 0);
-    if (surf) {
-      *out_width = surf->w / g.scale;
-      *out_height = surf->h / g.scale;
-      SDL_FreeSurface(surf);
-      free(z);
-      return;
-    }
-  }
-  if (wrap_width < 0) {
-    int tw = 0, th = 0;
-    TTF_SizeUTF8(font, z, &tw, &th);
-    *out_width = tw / g.scale;
-    *out_height = (th > 0 ? th : lineSkip) / g.scale;
-    free(z);
-    return;
-  }
-  // Wrapped: render-measure via SDL2_ttf so wrapping matches draw exactly.
-  SDL_Color white = {255, 255, 255, 255};
-  Uint32 wrapPx = (Uint32)lround(wrap_width * g.scale);
-  if (wrapPx < 1) wrapPx = 1;
-  SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, z, white, wrapPx);
-  if (surf) {
-    *out_width = surf->w / g.scale;
-    *out_height = surf->h / g.scale;
-    SDL_FreeSurface(surf);
-  } else {
-    *out_height = lineSkip / g.scale;
-  }
+  IsoTextLines found = iso_break_lines(font, z, text_len, wrapPx);
+  *out_width = found.width / g.scale;
+  int height = wrapPx == 0 && found.count == 1 ? TTF_FontHeight(font) : iso_lines_height(font, found.count);
+  *out_height = height / g.scale;
+  free(found.lines);
   free(z);
+}
+
+int iso_long_text(const char *text, int text_len, double font_size, int weight, double wrap_width) {
+  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
+  return font && text_len > 0 && iso_is_long_text(font, text, text_len, wrapPixels(wrap_width));
+}
+
+int iso_text_lines(const char *text, int text_len, double font_size, int weight, double wrap_width,
+                   const int **out_lines, double *out_width, double *out_height, double *out_advance) {
+  static IsoTextLines found;
+  free(found.lines);
+  found = (IsoTextLines){0};
+  *out_lines = NULL;
+  TTF_Font *font = fontFor((int)lround(font_size * g.scale), weight >= 600);
+  if (!font || text_len <= 0) return 0;
+  char *z = dupstr(text, text_len);
+  found = iso_break_lines(font, z, text_len, wrapPixels(wrap_width));
+  free(z);
+  _Static_assert(sizeof(IsoTextLine) == 2 * sizeof(int), "a line is its start and its end");
+  *out_lines = &found.lines[0].start;
+  *out_width = found.width / g.scale;
+  *out_height = iso_lines_height(font, 1) / g.scale;
+  *out_advance = TTF_FontLineSkip(font) / g.scale;
+  return found.count;
 }
 
 // ---------------------------------------------------------------------------
@@ -1864,8 +1879,8 @@ static int rasterText(const char *spec, int *outLen) {
                      (Uint8)lround(b * 255), 255};
   // +2 px of slack matches the legacy draw path, so re-wrapping at the
   // measured width never breaks one line earlier than measure did.
-  Uint32 wrapPx = wrap > 0 ? (Uint32)lround(wrap * g.scale) + 2 : 0;
-  SDL_Surface *surf = TTF_RenderUTF8_Blended_Wrapped(font, text, color, wrapPx);
+  int wrapPx = wrap > 0 ? (int)lround(wrap * g.scale) + 2 : 0;
+  SDL_Surface *surf = wrappedText(font, text, color, wrapPx);
   free(text);
   if (!surf) return 0;
   SDL_Surface *rgba = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_ABGR8888, 0);
