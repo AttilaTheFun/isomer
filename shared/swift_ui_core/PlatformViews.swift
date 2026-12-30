@@ -476,12 +476,30 @@ package struct DatePickerValue {
 
     package init(_ value: Date) {
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: value)
-        func pad(_ number: Int?, _ width: Int = 2) -> String {
-            let text = String(number ?? 0)
-            return String(repeating: "0", count: max(0, width - text.count)) + text
-        }
-        date = "\(pad(parts.year, 4))-\(pad(parts.month))-\(pad(parts.day))"
-        time = "\(pad(parts.hour)):\(pad(parts.minute))"
+        date = "\(Self.pad(parts.year, 4))-\(Self.pad(parts.month))-\(Self.pad(parts.day))"
+        time = "\(Self.pad(parts.hour)):\(Self.pad(parts.minute))"
+    }
+
+    private static func pad(_ number: Int?, _ width: Int = 2) -> String {
+        let text = String(number ?? 0)
+        return String(repeating: "0", count: max(0, width - text.count)) + text
+    }
+
+    /// The day (yyyy-MM-dd) that many years, months or days on, as the
+    /// calendar has it: a month after 31 January is February's last day.
+    package static func day(_ day: String, stepping component: Calendar.Component, by count: Int) -> String {
+        // At noon, which every day has.
+        guard let noon = date(Date(timeIntervalSinceReferenceDate: 0), changedBy: day + "T12:00"),
+              let stepped = Calendar.current.date(byAdding: component, value: count, to: noon) else { return day }
+        return DatePickerValue(stepped).date
+    }
+
+    /// The time (HH:mm) with its hour or its minute turned, each round its
+    /// own dial: a minute after 07:59 is 07:00.
+    package static func time(_ time: String, hours: Int = 0, minutes: Int = 0) -> String {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return time }
+        return "\(pad((parts[0] + hours + 24) % 24)):\(pad((parts[1] + minutes + 60) % 60))"
     }
 
     /// `value` with a host's change: "yyyy-MM-dd" (the time kept),

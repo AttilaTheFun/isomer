@@ -69,6 +69,17 @@ func checkFieldEditor(_ mock: MockRenderer) {
     key("backspace")
     key("backspace")
     expect(editorText == "one two\nthree", "Backspace takes the letter before the caret")
+    // A file's own line endings stay (utf8: "\r\n" is one character).
+    let before = editorText
+    editorText = "one\r\ntwo\r\nthree"
+    press(8 + 80, 7 + 13 + 5)
+    runtime.insertText("x")
+    expect(editorText.utf8.elementsEqual("one\r\ntwox\r\nthree".utf8), "typing keeps CRLF line endings: \(editorText.debugDescription)")
+    key("home")
+    key("backspace")
+    expect(editorText.utf8.elementsEqual("onetwox\r\nthree".utf8), "Backspace takes a CRLF whole: \(editorText.debugDescription)")
+    editorText = before
+    press(8 + 30.5, 7 + 5)
     key("down")
     runtime.insertText("!")
     expect(editorText == "one two\nthree!", "Down stops at the end of a shorter line")

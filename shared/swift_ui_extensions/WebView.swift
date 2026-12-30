@@ -31,9 +31,13 @@ public struct WebView: PlatformViewRepresentable {
     /// On Apple a non-persistent WKWebView data store; on Android a WebView
     /// profile of its own, or, where the device's WebView has none, the app's
     /// one store emptied before and after (EphemeralWebStorage.kt). Not
-    /// followed yet on the web, Linux and Windows: a page there keeps what it
+    /// followed yet on the web and Linux: a page there keeps what it
     /// stores, as in any other web view (docs/web_view.md).
     let ephemeral: Bool
+    /// State of its own, which goes when the view does: the runtime ends the
+    /// page of a host's own web view with it (`Runtime.embeddedWebViews`).
+    /// (By hand: this module has no `SwiftUI` for `@State`'s macro to name.)
+    private let _isThere = State(initialValue: true)
 
     public init(url: URL?, ephemeral: Bool = false) {
         self.urlString = url?.absoluteString ?? ""

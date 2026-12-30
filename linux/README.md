@@ -41,10 +41,12 @@ packages plus a C toolchain (clang; rules_swift's Linux toolchain rejects gcc):
 ```sh
 # Debian/Ubuntu
 sudo apt install build-essential clang libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev \
-    libcurl4-openssl-dev libwebkit2gtk-4.1-dev   # webkit is optional (embedded WebView)
+    libcurl4-openssl-dev
+sudo apt install libwebkit2gtk-4.1-0   # optional, at run time (embedded WebView)
 
 # Arch / SteamOS
-sudo pacman -S base-devel clang sdl2 sdl2_ttf mesa libglvnd curl webkit2gtk-4.1
+sudo pacman -S base-devel clang sdl2 sdl2_ttf mesa libglvnd curl
+sudo pacman -S webkit2gtk-4.1   # optional, at run time (embedded WebView)
 ```
 
 The workspace `.bazelrc` sets `CC=clang` on Linux hosts automatically. On

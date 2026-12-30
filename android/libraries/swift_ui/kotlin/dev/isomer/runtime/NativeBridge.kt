@@ -379,7 +379,7 @@ object NativeBridge {
                 })
                 return true
             }
-            val symbol = Symbols.table[name] ?: return false
+            val symbol = Symbols.named(name) ?: return false
             if (symbol.inner.isNotEmpty()) return false
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.WHITE

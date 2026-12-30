@@ -162,6 +162,9 @@ struct LinuxHostBridge: HostBridge {
 
     func beginHostViewSync() { iso_host_sync_begin() }
 
+    /// WebKitGTK's, where it is installed and the window is an X11 one.
+    var embedsWebViews: Bool { iso_webviews_embedded() != 0 }
+
     func syncWebView(id: String, url: String, frame: CGRect) {
         withUTF8Pointer(id) { idPtr, idLen in
             withUTF8Pointer(url) { urlPtr, urlLen in
@@ -170,6 +173,10 @@ struct LinuxHostBridge: HostBridge {
                     frame.minX, frame.minY, frame.width, frame.height)
             }
         }
+    }
+
+    func endWebView(id: String) {
+        withUTF8Pointer(id) { iso_webview_end($0, $1) }
     }
 
     func syncNativeControl(
@@ -365,7 +372,10 @@ enum LinuxApp {
         _ImageIOHost.release = { source in
             DispatchQueue.main.async { withUTF8Pointer(source) { iso_forget_image($0, $1) } }
         }
-        MainActor.assumeIsolated { Runtime.shared.start(host: linuxMakeHost(), width: width, height: height) }
+        MainActor.assumeIsolated {
+            Runtime.shared.setSystemColorScheme(dark: iso_bridge_dark() != 0)
+            Runtime.shared.start(host: linuxMakeHost(), width: width, height: height)
+        }
         _isoDriveAttach("Linux", "OpenGL")
         while true {
             // While a render is pending (animation / fresh input) don't block,
@@ -375,6 +385,7 @@ enum LinuxApp {
             let timeout: Int32 = linuxRenderScheduled ? 0 : 32
             if iso_pump_events(timeout) == 0 { break }
 
+            MainActor.assumeIsolated { Runtime.shared.setSystemColorScheme(dark: iso_bridge_dark() != 0) }
             isoRunMainQueue()
             let fetched = iso_drain_fetches()
             let imaged = iso_drain_images()

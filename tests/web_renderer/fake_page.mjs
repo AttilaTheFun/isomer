@@ -65,6 +65,28 @@ export class FakeNode {
   closest(selector) { return this.localName === "#text" || !this.matches(selector) ? this.parentNode?.closest(selector) ?? null : this; }
 }
 
+/** An input or a textarea, which holds text as a browser's does: a textarea
+ *  with every line break as LF, an input with none. */
+export class FakeControl extends FakeNode {
+  #text = "";
+  selectionStart = 0;
+  selectionEnd = 0;
+  get value() { return this.#text; }
+  set value(value) {
+    const next = this.localName === "textarea" ? String(value).replace(/\r\n?/g, "\n") : String(value).replace(/[\r\n]/g, "");
+    if (next !== this.#text) this.selectionStart = this.selectionEnd = next.length;
+    this.#text = next;
+  }
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+  /** Types over the selection, as a key does. */
+  type(words) {
+    const at = this.selectionStart;
+    this.#text = this.#text.slice(0, at) + words + this.#text.slice(this.selectionEnd);
+    this.selectionStart = this.selectionEnd = at + words.length;
+    this.dispatchEvent({ type: "input", target: this, currentTarget: this, preventDefault() {}, stopPropagation() {} });
+  }
+}
+
 /** Puts a page in place, and answers its body. */
 export function openPage() {
   class Observer { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } }
@@ -73,7 +95,7 @@ export function openPage() {
   const body = new FakeNode("body");
   globalThis.document = Object.assign(page, {
     body, head: new FakeNode("head"), documentElement: new FakeNode("html"), activeElement: null,
-    createElement: (name) => new FakeNode(name),
+    createElement: (name) => (name === "input" || name === "textarea" ? new FakeControl(name) : new FakeNode(name)),
     createElementNS: (_, name) => new FakeNode(name),
     createTextNode: (text) => new FakeNode("#text", text),
     getElementById: () => null,

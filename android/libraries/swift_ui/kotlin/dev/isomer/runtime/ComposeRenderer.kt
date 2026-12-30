@@ -178,6 +178,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
@@ -275,6 +276,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1280,7 +1282,7 @@ private fun Modifier.barItemPadding(top: Float, leading: Float, bottom: Float, t
 private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false,
                        menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, font: String = "",
                        style: BarItemStyle? = null, onClick: () -> Unit) {
-    val entry = if (symbol.isNotEmpty()) Symbols.table[symbol] else null
+    val entry = if (symbol.isNotEmpty()) Symbols.named(symbol) else null
     // A toolbar Menu: the item opens Material's dropdown of its actions,
     // anchored to it; a choice is reported by its index.
     var expanded by remember { mutableStateOf(false) }
@@ -1477,7 +1479,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             // name: drawn from the portable table (Symbols.kt) at the text's
             // size; unknown names keep the guest's fallback glyph.
             val symbol = j.params.str("symbol") ?: ""
-            val entry = if (symbol.isNotEmpty()) Symbols.table[symbol] else null
+            val entry = if (symbol.isNotEmpty()) Symbols.named(symbol) else null
             if (entry != null) {
                 val size = (j.size.orElse(17.0) * 1.15).dp
                 val tint = onSelection(colorOf(j, "color") ?: Color.Black)
@@ -1549,7 +1551,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 if (maxLines == 1 && runs.isEmpty() && (truncation == "head" || truncation == "middle")) {
                     EllipsizedLine(j.vText, m, style, truncation)
                 } else if (runs.isNotEmpty()) {
-                    Text(styledRuns(j.vText, runs), m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
+                    Text(styledRuns(j.vText, runs, j.size.orElse(17.0)), m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
                 } else {
                     Text(j.vText, m, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = shrink)
                 }
@@ -3221,7 +3223,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                         // A tab's SF Symbol (`Tab(_:systemImage:)`, a `.tabItem`'s
                         // Label), drawn from the symbol table in the bar's colours.
                         val symbol = p.str("symbol$i")
-                        val entry = Symbols.table[symbol] ?: Symbols.table[symbol.removeSuffix(".fill")]
+                        val entry = Symbols.named(symbol)
                         val picture = @Composable {
                             if (bitmap != null) {
                                 Icon(
@@ -3258,6 +3260,8 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
             onCheckedChange = { events.send(edit, if (it) "1" else "0") },
             enabled = n.params.str("disabled") != "1",
             modifier = m,
+            // `.tint`: the switch's colour while it is on.
+            colors = hexColorOf(p.str("tint"))?.let { SwitchDefaults.colors(checkedTrackColor = it) } ?: SwitchDefaults.colors(),
         )
         "picker" -> {
             val enabled = p.str("disabled") != "1"
@@ -3675,7 +3679,8 @@ internal fun decodeRowActions(text: String): List<RowAction> =
     }
 
 /** A concatenated Text's spans: `length:flags[:r,g,b,a]` per run, ";" between (flags ⊂ b i m u s t). */
-internal fun styledRuns(text: String, encoded: String): AnnotatedString = buildAnnotatedString {
+/** `size`: the text's own, which a run's (`z34`) is a multiple of. */
+internal fun styledRuns(text: String, encoded: String, size: Double = 17.0): AnnotatedString = buildAnnotatedString {
     var at = 0
     for (part in encoded.split(";")) {
         val fields = part.split(":")
@@ -3689,7 +3694,9 @@ internal fun styledRuns(text: String, encoded: String): AnnotatedString = buildA
         if ('s' in flags) decorations.add(TextDecoration.LineThrough)
         val color = fields.getOrNull(2)?.split(",")?.mapNotNull { it.toFloatOrNull() }
         withStyle(SpanStyle(
-            fontWeight = if ('b' in flags) FontWeight.SemiBold else null,
+            fontSize = numberAfter(flags, 'z')?.let { (it / size).em } ?: TextUnit.Unspecified,
+            fontWeight = numberAfter(flags, 'w')?.let { FontWeight(it.toInt().coerceIn(1, 1000)) }
+                ?: if ('b' in flags) FontWeight.SemiBold else null,
             fontStyle = if ('i' in flags) FontStyle.Italic else null,
             fontFamily = if ('m' in flags) FontFamily.Monospace else null,
             fontFeatureSettings = if ('t' in flags) "tnum" else null,
@@ -3697,6 +3704,13 @@ internal fun styledRuns(text: String, encoded: String): AnnotatedString = buildA
             color = if (color != null && color.size >= 3) Color(color[0], color[1], color[2], color.getOrNull(3) ?: 1f) else Color.Unspecified,
         )) { append(slice) }
     }
+}
+
+/** The number after a run's flag (`w600`, `z34.5`), or null. */
+private fun numberAfter(flags: String, flag: Char): Double? {
+    val at = flags.indexOf(flag)
+    if (at < 0) return null
+    return flags.substring(at + 1).takeWhile { it.isDigit() || it == '.' }.toDoubleOrNull()
 }
 
 /** `.contextMenu`: a long press opens the items as a drop-down at the box. */
@@ -3716,7 +3730,7 @@ private fun IsoContextMenuBox(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             for (item in items) {
                 DropdownMenuItem(
                     text = { Text(item.title, color = if (item.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = Symbols.table[item.symbol]?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
+                    leadingIcon = Symbols.named(item.symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
                     onClick = { open = false; events.send(id, "${item.index}") },
                 )
             }
@@ -3838,7 +3852,7 @@ private fun IsoSwipeRow(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Symbols.table[item.symbol]?.let { Icon(symbolVector(it), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                Symbols.named(item.symbol)?.let { Icon(symbolVector(it), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
                 Text(item.title, color = Color.White, fontSize = 13.sp)
             }
         }
@@ -4726,7 +4740,7 @@ private fun MaterialBottomBar(n: UNode, m: Modifier, bw: Boolean, bh: Boolean): 
             val symbol = findSymbol(buttonNode)
             val label = findLabel(buttonNode)
             val icon: @Composable () -> Unit = {
-                Symbols.table[symbol]?.let { Icon(symbolVector(it), contentDescription = if (label.isEmpty()) null else label, modifier = Modifier.size(24.dp)) }
+                Symbols.named(symbol)?.let { Icon(symbolVector(it), contentDescription = if (label.isEmpty()) null else label, modifier = Modifier.size(24.dp)) }
             }
             val place = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp + safe.bottom)
             if (label.isNotEmpty()) {

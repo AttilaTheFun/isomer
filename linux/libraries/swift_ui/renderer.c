@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "desktop_scheme.h"
 #include "stb/stb_image.h"  // decode functions only (impl is in stb_impl.c)
 #include "renderer.h"
 #include "text_lines.h"
@@ -94,12 +95,6 @@ typedef struct {
 } Control;
 
 typedef struct {
-  char *id;
-  char *url;
-  float x, y, w, h;
-} WebViewEntry;
-
-typedef struct {
   SDL_Window *window;
   SDL_GLContext gl;
   double logicalW, logicalH;  // client size in logical points
@@ -138,8 +133,7 @@ typedef struct {
   // Native controls drawn this frame, kept for hit-testing.
   Control controls[64];
   int controlCount;
-  WebViewEntry webviews[16];
-  int webviewCount;
+  int browsersShown;
   double mouseX, mouseY;
 
   // An open popup (Picker/Menu dropdown or DatePicker calendar). Persists across
@@ -456,14 +450,13 @@ int iso_window_create(double width, double height, const char *title) {
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   fprintf(stderr, "[iso] GL %s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
 
-  // Initialize the embedded WebKitGTK browser, reparenting into our X11 window.
-  // Returns 0 on Wayland / when WebKitGTK is unavailable — then WebViews fall
-  // back to a system-browser card.
+  // The window an embedded WebKitGTK browser goes into, once there is a WebView.
+  // Without a browser (Wayland, no WebKitGTK) the runtime draws cards that open
+  // the page in the system's.
   SDL_SysWMinfo wm;
   SDL_VERSION(&wm.version);
   if (SDL_GetWindowWMInfo(g.window, &wm) && wm.subsystem == SDL_SYSWM_X11) {
-    if (iso_wv_init((unsigned long)wm.info.x11.window))
-      fprintf(stderr, "[iso] embedded WebView: WebKitGTK (X11)\n");
+    iso_wv_init((unsigned long)wm.info.x11.window);
   }
   return 1;
 }
@@ -588,6 +581,7 @@ static void handleEvent(SDL_Event e) {
 // is closed, nonzero to keep running.
 int iso_pump_events(int timeout_ms) {
   SDL_Event e;
+  if (g.browsersShown && timeout_ms > 8) timeout_ms = 8;
   if (timeout_ms > 0) {
     if (SDL_WaitEventTimeout(&e, timeout_ms)) handleEvent(e);
   }
@@ -1296,11 +1290,6 @@ void iso_host_sync_begin(void) {
     free(g.controls[i].options);
   }
   g.controlCount = 0;
-  for (int i = 0; i < g.webviewCount; i++) {
-    free(g.webviews[i].id);
-    free(g.webviews[i].url);
-  }
-  g.webviewCount = 0;
   iso_wv_begin_frame();
 }
 
@@ -1309,37 +1298,22 @@ void iso_webview_sync(const char *id, int id_len, const char *url, int url_len,
   char *idz = dupstr(id, id_len);
   char *urlz = dupstr(url, url_len);
 
-  // If the embedded WebKitGTK browser is available, position a real browser
-  // child window (in device pixels) over this rect and skip the fallback card.
+  // A browser child window (in device pixels) over this rect.
   if (iso_wv_available()) {
     iso_wv_sync(idz, urlz, (int)(x * g.scale), (int)(y * g.scale),
                 (int)(w * g.scale), (int)(h * g.scale));
-    free(idz);
-    free(urlz);
-    return;
   }
   free(idz);
   free(urlz);
-
-  if (g.webviewCount < 16) {
-    WebViewEntry *v = &g.webviews[g.webviewCount++];
-    v->id = dupstr(id, id_len);
-    v->url = dupstr(url, url_len);
-    v->x = x; v->y = y; v->w = w; v->h = h;
-  }
-  // No embedded browser (Wayland / WebKitGTK missing): draw a card that opens
-  // the page in the system browser on tap.
-  drawQuad(MODE_FILL, x, y, w, h, x + w / 2, y + h / 2, w / 2, h / 2, 10,
-           0.96f, 0.96f, 0.98f, 1.0f);
-  iso_stroke_rect(x, y, w, h, 10, 1, 0.0, 0.0, 0.0, 0.10);
-  float cy = y + h / 2;
-  iso_draw_text("Web page", 8, x + 20, cy - 34, w - 40, 26, 19, 700, 0.15, 0.16, 0.2, 1.0);
-  char host[600];
-  snprintf(host, sizeof(host), "%.*s", url_len, url);
-  iso_draw_text(host, (int)strlen(host), x + 20, cy - 6, w - 40, 22, 14, 400, 0.3, 0.45, 0.9, 1.0);
-  iso_draw_text("Tap to open in your browser", 27, x + 20, cy + 22, w - 40, 22, 13, 500,
-                0.45, 0.45, 0.5, 1.0);
 }
+
+void iso_webview_end(const char *id, int id_len) {
+  char *idz = dupstr(id, id_len);
+  iso_wv_end(idz);
+  free(idz);
+}
+
+int iso_webviews_embedded(void) { return iso_wv_available(); }
 
 void iso_control_sync(const char *id, int id_len, const char *kind, int kind_len,
                       const char *value, int value_len,
@@ -1420,9 +1394,9 @@ static void dropdownGeom(float *opx, float *opy, float *opw, float *oph,
 
 // Draw the open popup (if any), on top of everything, at the end of the frame.
 void iso_host_sync_end(void) {
-  // Tear down any embedded browser not synced this frame; while one is alive,
-  // keep requesting frames so its GTK main loop is pumped (iso_wv_pump).
-  if (iso_wv_end_frame() > 0) g.renderRequest = 1;
+  // Hide any embedded browser not synced this frame. One that shows draws its
+  // page itself, as often as its GTK main loop gets a turn (iso_pump_events).
+  g.browsersShown = iso_wv_end_frame();
   if (!g.popupId) return;
   int isCal = strcmp(g.popupKind, "datepicker") == 0;
   float ax = g.popupX, ay = g.popupY, aw = g.popupW, ah = g.popupH;
@@ -1634,12 +1608,6 @@ int iso_host_pointer(int kind, double px, double py) {
       }
       g.renderRequest = 1;
     }
-    return 1;
-  }
-  for (int i = 0; i < g.webviewCount; i++) {
-    WebViewEntry *v = &g.webviews[i];
-    if (!pointIn(px, py, v->x, v->y, v->w, v->h)) continue;
-    if (kind == 1 && v->url) iso_bridge_open_url(v->url, (int)strlen(v->url));
     return 1;
   }
   return 0;
@@ -2188,6 +2156,8 @@ void iso_clipboard_set(const char *text, int len) {
 }
 
 int iso_bridge_reduce_motion(void) { return iso_desktop_reduce_motion(); }
+
+int iso_bridge_dark(void) { return iso_desktop_dark(); }
 
 const char *iso_clipboard_text(int *len) {
   static char *held = NULL;
