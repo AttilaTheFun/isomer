@@ -957,6 +957,13 @@ void iso_draw_text(const char *text, int text_len, double x, double y, double w,
            r, gg, b, a);
 }
 
+// A wrap width in the font's pixels; 0 for none.
+static int wrapPixels(double wrap_width) {
+  if (wrap_width < 0) return 0;
+  int wrap = (int)lround(wrap_width * g.scale);
+  return wrap < 1 ? 1 : wrap;
+}
+
 void iso_measure_text(const char *text, int text_len, double font_size, int weight,
                       double wrap_width, double *out_width, double *out_height) {
   *out_width = 0;
@@ -981,13 +988,6 @@ void iso_measure_text(const char *text, int text_len, double font_size, int weig
   *out_height = height / g.scale;
   free(found.lines);
   free(z);
-}
-
-// A wrap width in the font's pixels; 0 for none.
-static int wrapPixels(double wrap_width) {
-  if (wrap_width < 0) return 0;
-  int wrap = (int)lround(wrap_width * g.scale);
-  return wrap < 1 ? 1 : wrap;
 }
 
 int iso_long_text(const char *text, int text_len, double font_size, int weight, double wrap_width) {
