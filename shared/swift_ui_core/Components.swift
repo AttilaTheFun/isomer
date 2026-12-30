@@ -344,6 +344,7 @@ extension TabView: _PrimitiveView {
                 // themselves (Android's bar draws it from the symbol table).
                 if !entry.systemImage.isEmpty { modernParams["symbol\(i)"] = entry.systemImage }
                 modernParams["section\(i)"] = entry.section
+                if !entry.badge.isEmpty { modernParams["badge\(i)"] = entry.badge }
                 if customization != nil {
                     modernParams["cid\(i)"] = entry.id
                     modernParams["sid\(i)"] = entry.sectionID
@@ -537,11 +538,12 @@ private func filledBar(_ color: Color) -> RenderNode {
     RenderNode(kind: .shape(.rectangle, fill: color, stroke: nil))
 }
 
-/// One tab's drawn-bar info (label + bundled icon asset), collected from each
-/// `.tabItem` for `DrawnTabBar`.
+/// One tab's drawn-bar info (label + bundled icon asset, and its badge),
+/// collected from each `.tabItem` for `DrawnTabBar`.
 struct WindowsTabItem {
     let label: String
     let icon: String
+    var badge = ""
 }
 
 /// Display-list bottom tab bar for the self-drawing renderers. Each tab shows
@@ -570,6 +572,11 @@ struct DrawnTabBar {
                             Text(items[i].label)
                                 .font(.system(size: 11))
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if !items[i].badge.isEmpty {
+                                DrawnTabBadge(words: items[i].badge)
+                            }
+                        }
                         .foregroundColor(i == selected ? Color.accentColor : Color.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -578,6 +585,23 @@ struct DrawnTabBar {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.barBackground)
+    }
+}
+
+/// A tab's `.badge` in the drawn bar: its words on red, at the tab's top
+/// trailing corner.
+struct DrawnTabBadge {
+    let words: String
+
+    var body: some View {
+        Text(words)
+            .font(.system(size: 11))
+            .foregroundColor(.white)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(Capsule().fill(Color.red))
+            .fixedSize()
+            .offset(x: 14, y: -4)
     }
 }
 
@@ -824,6 +848,7 @@ extension GeometryReader: View {}
 extension _TabItemView: View {}
 extension TabView: View {}
 extension DrawnTabBar: View {}
+extension DrawnTabBadge: View {}
 extension Menu: View {}
 extension _SearchableView: View {}
 extension _RegisterSearch: View {}

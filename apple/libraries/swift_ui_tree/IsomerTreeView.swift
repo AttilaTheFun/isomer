@@ -1872,6 +1872,7 @@ struct TabsBody: View {
                 }
                 .modifier(TabBarHiddenModifier(hidden: param("barHidden") == "1"))
                 .tabItem { Text(param("label\(index)") ?? "") }
+                .badge(param("badge\(index)").map { Text($0) })
                 .tag(index)
             }
         }
@@ -2705,6 +2706,7 @@ struct TabBarBody: View {
                 } label: {
                     Text(param("label\(index)") ?? "")
                         .font(.system(size: 12))
+                        .modifier(TabBarBadge(words: param("badge\(index)")))
                         .foregroundColor(index == selected ? .accentColor : .secondary)
                         .frame(maxWidth: .infinity)
                 }
@@ -2722,6 +2724,26 @@ struct TabBarBody: View {
     private func param(_ key: String) -> String? {
         for kv in node.params where kv.key == key { return kv.value }
         return nil
+    }
+}
+
+/// A badge at the corner of a tab's name in the bar drawn here.
+struct TabBarBadge: ViewModifier {
+    let words: String?
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topTrailing) {
+            if let words, !words.isEmpty {
+                Text(words)
+                    .font(.system(size: 11))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 16, minHeight: 16)
+                    .background(Capsule().fill(Color.red))
+                    .fixedSize()
+                    .offset(x: 16, y: -8)
+            }
+        }
     }
 }
 

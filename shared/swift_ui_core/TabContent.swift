@@ -8,7 +8,7 @@
 // Semantics on the wire: the same semantic `tabs` host-view node the classic
 // `.tabItem` path emits, extended with `glyph<i>` (the SF-symbol's mapped
 // text glyph), `section<i>` (the enclosing TabSection's title, "" when
-// ungrouped), and `style` ("sidebarAdaptable"). Hosts that understand the
+// ungrouped), `badge<i>` (`.badge`), and `style` ("sidebarAdaptable"). Hosts that understand the
 // style render a sidebar on wide canvases (sections as groups) and a bottom
 // bar on narrow ones; hosts that don't fall back to the bottom bar.
 
@@ -37,6 +37,8 @@ struct _TabEntry {
     var sectionFixed = false
     /// `Tab(value:)`: what `TabView(selection:)` selects it by.
     var value: AnyHashable? = nil
+    /// `.badge`: the words in the badge at its icon ("" for no badge).
+    var badge = ""
 
     /// Key that groups consecutive entries into one sidebar root item.
     var rootKey: String {
@@ -60,6 +62,7 @@ public struct Tab<Value: Hashable, Content: View>: TabContent, _AnyTabContent {
     var cid = ""
     var pinned = false
     var value: AnyHashable? = nil
+    var badge = ""
 
     /// A tab `TabView(selection:)` selects by `value`.
     @_disfavoredOverload
@@ -95,7 +98,8 @@ public struct Tab<Value: Hashable, Content: View>: TabContent, _AnyTabContent {
         entries.append(_TabEntry(
             title: title, systemImage: systemImage,
             section: section, content: content, id: cid, sectionID: sectionID,
-            fixed: pinned, sectionFixed: _TabCollectionContext.sectionPinned, value: value))
+            fixed: pinned, sectionFixed: _TabCollectionContext.sectionPinned, value: value,
+            badge: badge))
     }
 }
 
@@ -173,7 +177,7 @@ extension TabSection: _CustomizableTab {
     }
 }
 
-/// Tab content with a customization applied.
+/// Tab content with a customization, or a badge, applied.
 struct _CustomizedTab<Base: TabContent>: TabContent, _AnyTabContent {
     typealias TabValue = Base.TabValue
     let content: any TabContent
@@ -199,6 +203,56 @@ extension TabContent {
     ) -> some TabContent<TabValue> {
         let pinned: Bool? = placements.contains(where: { $0 != .tabBar }) ? behavior == .disabled : nil
         return _CustomizedTab<Self>(content: (self as? _CustomizableTab)?._customized(id: nil, pinned: pinned) ?? self)
+    }
+}
+
+/// Tab content that takes a badge: a tab, or one with a modifier applied.
+protocol _BadgedTab {
+    func _badged(_ words: String) -> any TabContent
+}
+
+extension Tab: _BadgedTab {
+    func _badged(_ words: String) -> any TabContent {
+        var copy = self
+        copy.badge = words
+        return copy
+    }
+}
+
+extension _CustomizedTab: _BadgedTab, _CustomizableTab {
+    func _badged(_ words: String) -> any TabContent {
+        _CustomizedTab(content: (content as? _BadgedTab)?._badged(words) ?? content)
+    }
+
+    func _customized(id: String?, pinned: Bool?) -> any TabContent {
+        _CustomizedTab(content: (content as? _CustomizableTab)?._customized(id: id, pinned: pinned) ?? content)
+    }
+}
+
+extension TabContent {
+    /// The number in a badge at the tab's icon; none for 0. (A section's
+    /// badge isn't drawn.)
+    nonisolated public func badge(_ count: Int) -> some TabContent<TabValue> {
+        _tabBadge(count == 0 ? "" : String(count))
+    }
+
+    /// Words in a badge at the tab's icon, without their own styling; no
+    /// badge for nil.
+    nonisolated public func badge(_ label: Text?) -> some TabContent<TabValue> {
+        _tabBadge(label?.content ?? "")
+    }
+
+    nonisolated public func badge(_ key: LocalizedStringKey) -> some TabContent<TabValue> {
+        _tabBadge(Text(key).content)
+    }
+
+    @_disfavoredOverload
+    nonisolated public func badge<S: StringProtocol>(_ label: S) -> some TabContent<TabValue> {
+        _tabBadge(String(label))
+    }
+
+    nonisolated func _tabBadge(_ words: String) -> _CustomizedTab<Self> {
+        _CustomizedTab(content: (self as? _BadgedTab)?._badged(words) ?? self)
     }
 }
 
