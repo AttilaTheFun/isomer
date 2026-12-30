@@ -3004,14 +3004,11 @@ func checkToggleStyles(_ mock: MockRenderer) {
     let styled = flatNodes(frame.root) { param($0, "buttonToggle") != nil }
     expect(styled.count == 1 && findText(styled[0], "Styled") && styled[0].tap != nil,
            "the button-style toggle keeps its label and tap")
-    if let toggle = styled.first {
-        let markers = countFlatTexts(toggle, "style marker")
-        if markers == 0 {
-            print("XFAIL: button-style Toggle drops the outer ButtonStyle marker")
-        } else {
-            expect(false, "unexpected marker count \(markers), replace the known failure with a positive check")
-        }
-    }
+    expect(styled.first.map { countFlatTexts($0, "style marker") } == 1,
+           "the button-style toggle builds its enclosing ButtonStyle once")
+    checkAppStyledToggles(mock)
+    checkNestedPrimitiveToggleStyles(mock)
+    checkKeptToggleStyles(mock)
     // Host evidence must distinguish a button-style toggle from an
     // ordinary button of the same appearance, even after a partial update.
     struct Buttons: View {
@@ -3062,6 +3059,343 @@ func checkToggleStyles(_ mock: MockRenderer) {
         frame.tap("Bold")
     }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
+}
+
+@MainActor
+private func checkNestedPrimitiveToggleStyles(_ mock: MockRenderer) {
+    // Each of the two controls should visit both styles exactly once.
+    // Cap the number of forwards even when a style sees itself again.
+    final class Probe {
+        var entries = [String]()
+        var writes = [Bool]()
+        var actions = [String]()
+        func enter(_ name: String) -> Bool {
+            entries.append(name)
+            return entries.count <= 4
+        }
+    }
+    struct Forward: PrimitiveButtonStyle {
+        let name: String
+        let probe: Probe
+        func makeBody(configuration: Configuration) -> some View {
+            if probe.enter(name) {
+                Button(configuration)
+            } else {
+                Text("Reentered " + name)
+            }
+        }
+    }
+    let probe = Probe()
+    let selected = Binding<Bool>(get: { probe.writes.last ?? false }, set: { probe.writes.append($0) })
+    Runtime.shared.installRootView {
+        VStack {
+            VStack {
+                Toggle("Target", isOn: selected).toggleStyle(.button)
+                Button("Sibling") { probe.actions.append("sibling") }
+            }
+            .buttonStyle(Forward(name: "Inner", probe: probe))
+            .buttonStyle(Forward(name: "Outer", probe: probe))
+            .buttonStyle(.plain)
+            Button("Outside") { probe.actions.append("outside") }
+        }
+        .buttonStyle(.borderless)
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let frame = HostFrame(mock.lastTree!)
+    expect(probe.entries == ["Inner", "Outer", "Inner", "Outer"],
+           "the Toggle consumes both styles once and restores them for its sibling, got \(probe.entries)")
+    let taps = flatNodes(frame.root) { $0.tap != nil }
+    expect(taps.count == 3 && taps.compactMap { param($0, "button") } == ["plain", "plain", "borderless"],
+           "the Toggle delegates to the next style and leaves the outside button unchanged")
+    let keys = ["Target", "Sibling", "Outside"].compactMap { frame.tapTarget($0) }
+    guard keys.count == 3 && Set(keys).count == 3 else {
+        return expect(false, "the Toggle and its siblings need distinct taps")
+    }
+    Runtime.shared.installTreeHandlers(frame.encoder.handlers)
+    Runtime.shared.hostViewEvent(id: keys[0], value: "")
+    expect(probe.writes == [true] && probe.actions.isEmpty, "the Toggle fires its own action once")
+    Runtime.shared.hostViewEvent(id: keys[1], value: "")
+    Runtime.shared.hostViewEvent(id: keys[2], value: "")
+    expect(probe.writes == [true] && probe.actions == ["sibling", "outside"],
+           "the Toggle leaves sibling actions independent")
+}
+
+@MainActor
+private func checkKeptToggleStyles(_ mock: MockRenderer) {
+    struct Forward: ToggleStyle {
+        @MainActor static var calls = 0
+        func makeBody(configuration: Configuration) -> some View {
+            let _ = (Self.calls += 1)
+            Toggle(configuration)
+        }
+    }
+    struct Mark: ToggleStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(marker) }
+        }
+    }
+    // A child can be kept while its Toggle is absent. When the child enters
+    // edit mode in place it uses the style stack saved at its last build.
+    struct Child: View {
+        @MainActor static var edits = [String: Binding<Bool>]()
+        @MainActor static var builds = [String]()
+        let title: String
+        @State var editing = false
+        @State var isOn = true
+        var body: some View {
+            let _ = observe()
+            VStack {
+                if editing { Toggle(title, isOn: $isOn) }
+                else { Text(title) }
+            }
+        }
+        @MainActor func observe() {
+            guard !Runtime.shared.verifyingNavigationLevel else { return }
+            Self.edits[title] = $editing
+            Self.builds.append(title)
+        }
+    }
+    var marker = "First"
+    let runtime = Runtime.shared
+    let reuse = runtime.subtreeReuseEnabled
+    let verify = runtime.verifyPartialFrames
+    defer {
+        Child.edits.removeAll()
+        Child.builds.removeAll()
+        runtime.subtreeReuseEnabled = reuse
+        runtime.verifyPartialFrames = verify
+    }
+    // Observe the actual partial frame, then compare it with a separate fresh build.
+    runtime.verifyPartialFrames = false
+    runtime.subtreeReuseEnabled = true
+    runtime.installRootView {
+        VStack {
+            Child(title: "Nested").toggleStyle(Forward()).toggleStyle(Mark(marker: marker))
+            Child(title: "Direct").toggleStyle(Mark(marker: marker))
+        }
+    }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    for value in ["First", "Second", "Second"] {
+        let equal = marker == value
+        let reused = runtime.reusedSubtrees
+        marker = value
+        Child.builds = []
+        Forward.calls = 0
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        if equal {
+            expect(Child.builds.isEmpty && Forward.calls == 0 && runtime.reusedSubtrees >= reused + 2,
+                   "equal styles keep both children without forwarding again")
+        } else {
+            expect(Child.builds.sorted() == ["Direct", "Nested"], "changing the style refreshes both saved stacks")
+        }
+    }
+    let partial = runtime.partialFrameCount
+    Child.edits["Nested"]?.wrappedValue = true
+    Child.edits["Direct"]?.wrappedValue = true
+    runtime.renderFrame()
+    let kept = HostFrame(mock.lastTree!).root
+    expect(runtime.partialFrameCount == partial + 1 && Forward.calls == 1, "the kept children enter edit mode in place")
+    expect(countFlatTexts(kept, "Second") == 2 && countFlatTexts(kept, "First") == 0,
+           "the changed outer style reaches the newly visible Toggles")
+    runtime.subtreeReuseEnabled = false
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    expect(kept == HostFrame(mock.lastTree!).root, "the kept Toggle wire matches a fresh build")
+
+    // A visible Toggle makes its build volatile. Exercise the same two
+    // styles without reuse once both children have entered edit mode.
+    for value in ["First", "Second", "Second", "First", "First"] {
+        marker = value
+        Forward.calls = 0
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let root = HostFrame(mock.lastTree!).root
+        expect(Forward.calls == 1, "the uncached inner style forwards once")
+        expect(countFlatTexts(root, marker) == 2, "nested and direct styles refresh to \(marker)")
+    }
+
+    // The path itself selects the outer style. A path change can keep
+    // levels even though a change to other surrounding state cannot.
+    struct Levels: View {
+        @State var path: [Int] = []
+        let expose: @MainActor (Binding<[Int]>) -> Void
+        var body: some View {
+            let _ = expose($path)
+            NavigationStack(path: $path) {
+                Child(title: "Level")
+                    .navigationDestination(for: Int.self) { Text("Detail \($0)") }
+            }
+            .toggleStyle(Forward())
+            .toggleStyle(Mark(marker: path.count == 2 ? "Second" : "First"))
+        }
+    }
+    let root = Runtime()
+    Runtime.run(in: root) {
+        defer { root.shutdown() }
+        root.verifyNavigationLevels = true
+        root.verifyPartialFrames = false
+        root.subtreeReuseEnabled = true
+        Renderer.bind(levelsRenderer(keeps: true, SentPatches()))
+        var path: Binding<[Int]>?
+        root.installRootView { Levels { path = $0 } }
+        root.start(host: StubHost(), width: 390, height: 844)
+        settleLevels()
+        guard let path, let initial = _navigationStackLevels(in: root.retainedTree!)?.top else {
+            return expect(false, "expected an editable navigation root")
+        }
+        let reused = root.navigationLevelsReused
+        Child.builds = []
+        path.wrappedValue = [1]
+        settleLevels()
+        let first = _navigationStackLevels(in: root.retainedTree!)?.hidden.first
+        expect(first === initial && Child.builds.isEmpty &&
+               root.navigationLevelsReused > reused, "an equal outer ToggleStyle keeps the hidden root")
+        path.wrappedValue = [1, 2]
+        settleLevels()
+        let changed = _navigationStackLevels(in: root.retainedTree!)?.hidden.first
+        expect(changed !== initial && Child.builds == ["Level"] && changed.map { findTextInTree($0, "Level") } == true,
+               "a changed outer style rebuilds the retained root while hidden")
+        let partial = root.partialFrameCount
+        Child.edits["Level"]?.wrappedValue = true
+        root.renderFrame()
+        let hidden = _navigationStackLevels(in: root.retainedTree!)?.hidden.first
+        expect(root.partialFrameCount == partial + 1, "the hidden child enters edit mode in place")
+        expect(hidden.map { findTextInTree($0, "Level") && findTextInTree($0, "Second") } == true,
+               "the changed outer ToggleStyle reaches the hidden root")
+        path.wrappedValue = []
+        settleLevels()
+        guard let returned = _navigationStackLevels(in: root.retainedTree!) else {
+            return expect(false, "expected a navigation root on return")
+        }
+        let top = HostFrame(returned.top)
+        expect(returned.hidden.isEmpty && top.shows("Level") && top.shows("First") && !top.shows("Second")
+               && root.navigationLevelMismatches == 0, "the root is visible again, still editing under the original style")
+    }
+}
+
+@MainActor
+private func checkAppStyledToggles(_ mock: MockRenderer) {
+    struct Painted: ButtonStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(marker) }
+        }
+    }
+    struct Delegate: PrimitiveButtonStyle {
+        let trigger: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Button(trigger) { configuration.trigger() } }
+        }
+    }
+    struct Inert: PrimitiveButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+    struct Samples: View {
+        @State private var selected = false
+        var body: some View {
+            VStack {
+                VStack {
+                    Toggle("Custom", isOn: $selected).toggleStyle(.button)
+                    Toggle("Inner", isOn: $selected).toggleStyle(.button).buttonStyle(.plain)
+                    Button("Sibling") {}
+                }
+                .buttonStyle(Painted(marker: selected ? "paint on" : "paint off"))
+                Toggle("Primitive", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Delegate(trigger: "Trigger")).buttonStyle(.borderless)
+                Toggle("Inert", isOn: $selected).toggleStyle(.button).buttonStyle(Inert())
+                Toggle("Locked", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Painted(marker: "locked style")).disabled(true)
+                Toggle("Locked primitive", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Delegate(trigger: "Locked trigger")).disabled(true)
+                Toggle("Fixed", isOn: .constant(false)).toggleStyle(.button)
+                    .buttonStyle(Painted(marker: "fixed style"))
+            }
+        }
+    }
+    Runtime.shared.installRootView { Samples() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func frame() -> HostFrame { HostFrame(mock.lastTree!) }
+    func toggles(_ frame: HostFrame) -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "buttonToggle") != nil } }
+    let initial = frame()
+    let items = toggles(initial)
+    expect(items.count == 7 && items.compactMap { param($0, "toggleButtonStyle") } == ["plain"] &&
+           items.compactMap { param($0, "button") } == ["bordered"],
+           "an explicit inner style wins and only the built-in toggle uses native chrome")
+    expect(flatNodes(initial.root) { param($0, "button") == "borderless" && findText($0, "Trigger") }.count == 1,
+           "a primitive's nested Button takes the next enclosing style")
+    expect(initial.tapTarget("Primitive") == nil && initial.tapTarget("Trigger") != nil &&
+           initial.tapTarget("Inert") == nil, "only the primitive's own trigger activates it")
+    expect(items.filter { param($0, "pressable") == "1" }.count == 3 &&
+           items.contains { param($0, "disabled") == "1" && findText($0, "locked style") },
+           "app-styled buttons keep a single tap and disabled state")
+    func checkSelection(_ selected: Bool) {
+        let now = frame()
+        let current = toggles(now)
+        let marker = selected ? "paint on" : "paint off"
+        expect(countFlatTexts(now.root, marker) == 2 && now.tapTarget("Sibling") == initial.tapTarget("Sibling"),
+               "the custom toggle and its ordinary sibling each build the current style")
+        expect(current.map(\.key) == items.map(\.key) && current.map(\.tap) == items.map(\.tap) &&
+               now.tapTarget("Trigger") == initial.tapTarget("Trigger"), "selection preserves keys and tap targets")
+        expect(current.compactMap { param($0, "buttonToggle") } == Array(repeating: selected ? "1" : "0", count: 6) + ["0"],
+               "only writable bindings change selection")
+    }
+    checkSelection(false)
+    for label in ["Locked", "Locked trigger", "Fixed"] {
+        expect(frame().tap(label), "disabled and fixed controls have testable actions")
+        checkSelection(false)
+    }
+    for label in ["Custom", "Trigger"] {
+        let before = frame()
+        guard let tap = before.tapTarget(label) else { return expect(false, "missing custom action") }
+        Runtime.shared.installTreeHandlers(before.encoder.handlers)
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+        Runtime.shared.renderFrame()
+        checkSelection(false)
+        frame().tap(label)
+        checkSelection(true)
+        frame().tap(label)
+        checkSelection(false)
+    }
+
+    struct Inherited: View {
+        @State private var locked = true
+        @State private var selected = false
+        var body: some View {
+            VStack {
+                Button("Change lock") { locked.toggle() }
+                VStack {
+                    Toggle("Inherited", isOn: $selected)
+                        .toggleStyle(.button)
+                        .buttonStyle(Painted(marker: "inherited style"))
+                }
+                .disabled(locked)
+            }
+        }
+    }
+    Runtime.shared.installRootView { Inherited() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func checkInherited(locked: Bool, selected: Bool) {
+        let nodes = toggles(frame())
+        expect(nodes.count == 1 && nodes.contains { node in
+            param(node, "pressable") == "1" && findText(node, "inherited style") &&
+                (param(node, "disabled") == "1") == locked &&
+                param(node, "buttonToggle") == (selected ? "1" : "0")
+        }, "a custom toggle inherits the container's disabled state and keeps its selection")
+    }
+    checkInherited(locked: true, selected: false)
+    expect(frame().tap("Inherited"), "a disabled descendant has a testable action")
+    checkInherited(locked: true, selected: false)
+    frame().tap("Change lock")
+    checkInherited(locked: false, selected: false)
+    frame().tap("Inherited")
+    checkInherited(locked: false, selected: true)
+    frame().tap("Change lock")
+    checkInherited(locked: true, selected: true)
+    frame().tap("Inherited")
+    checkInherited(locked: true, selected: true)
 }
 
 // MARK: accessibility

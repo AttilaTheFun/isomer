@@ -3023,20 +3023,27 @@ struct TapDecorations: ViewModifier, NodeDecorating {
         if !isButton, let tap = node.tap {
             IsomerTreeBenchHook.lastTapID = tap
             let count = Int(paramValue("tapCount") ?? "") ?? 1
+            // With a custom style the guest already built the label. There
+            // is no native button to pass its disabled state down to it.
+            let styled = paramValue("pressable") == "1" && paramValue("buttonToggle") != nil
+            let disabled = styled && paramValue("disabled") == "1"
             if let space = paramValue("tapAt"), #available(iOS 16.0, macOS 13.0, *) {
                 // A tap that is told where it was.
                 view = AnyView(view.contentShape(Rectangle()).gesture(
                     SpatialTapGesture(count: count, coordinateSpace: space == "global" ? CoordinateSpace.global : .local)
                         .onEnded { value in
+                            guard !disabled else { return }
                             IsomerTreeBenchHook.onTapReceived?()
                             send(tap, "\(value.location.x),\(value.location.y)")
                         }))
             } else {
                 view = AnyView(view.contentShape(Rectangle()).onTapGesture(count: count) {
+                    guard !disabled else { return }
                     IsomerTreeBenchHook.onTapReceived?()
                     send(tap, "")
                 })
             }
+            if styled { view = AnyView(view.disabled(disabled)) }
         }
         // Row actions: `.swipeActions` (a list row's) and `.contextMenu`, the
         // system's own; the item's index goes back on the node's id.

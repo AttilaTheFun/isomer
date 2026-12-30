@@ -92,7 +92,7 @@ func _frameLogBuilt(_ view: any View, ctx: BuildContext) {
         else if runtime.hasDirtyState(under: ctx.path) { reason = "state" }
         else if !reuseEqual(entry.view, view) { reason = "inputs" }
         else if !entry.env._sameForReuse(ctx.env) { reason = "environment" + _frameLogEnvironmentDifference(entry.env, ctx.env) }
-        else if entry.context != runtime.reuseContext() { reason = "context" }
+        else if entry.context != runtime.reuseContext() || !entry.styles.matches(runtime) { reason = "context" }
         else { reason = "?" }
     } else {
         reason = log.notKept[ctx.path] ?? "new"

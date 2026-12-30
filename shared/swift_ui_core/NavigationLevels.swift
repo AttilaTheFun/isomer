@@ -57,7 +57,7 @@ final class _KeptNavigationLevel {
     /// What it was built under.
     let env: EnvironmentValues
     let context: String
-    let buttonStyles: [ButtonStyleOption]
+    let styles: _BuildStyleStacks
     let epoch: Int
     /// Its build can be taken again: nothing in it read runtime state or a
     /// binding of unknown state, and it holds no navigation container.
@@ -67,7 +67,7 @@ final class _KeptNavigationLevel {
 
     init(key: String, path: String, node: RenderNode, effects: [_FrameEffect], inner: [String], owners: [String],
          bindingDependencies: Set<String>, stateReads: [String], env: EnvironmentValues, context: String,
-         buttonStyles: [ButtonStyleOption], epoch: Int, retainable: Bool, builtHidden: Bool) {
+         styles: _BuildStyleStacks, epoch: Int, retainable: Bool, builtHidden: Bool) {
         self.key = key
         self.path = path
         self.node = node
@@ -78,7 +78,7 @@ final class _KeptNavigationLevel {
         self.stateReads = stateReads
         self.env = env
         self.context = context
-        self.buttonStyles = buttonStyles
+        self.styles = styles
         self.epoch = epoch
         self.retainable = retainable
         self.builtHidden = builtHidden
@@ -197,7 +197,7 @@ extension NavigationState {
         let runtime = Runtime.shared
         guard level.retainable, !aboveChanged, level.epoch == runtime.navigationLevelsEpoch,
               level.env._sameForReuse(ctx.env), level.context == runtime.reuseContext(),
-              level.buttonStyles == runtime.buttonStyleStack,
+              level.styles.matches(runtime),
               level.bindingDependencies.isDisjoint(with: runtime.buildDirtyKeys) else { return false }
         for key in runtime.buildDirtyKeys {
             // State of a view in it, or read by one.
@@ -240,7 +240,7 @@ extension Runtime {
         let bindingReads = _bindingReadKeys.count
         let readsBefore = stateReadStack.last?.count ?? 0
         let context = reuseContext()
-        let buttonStyles = buttonStyleStack
+        let styles = _BuildStyleStacks(self)
         buildCacheInnerStack.append([])
         stateOwnerStack.append([])
         buildEffectStack.append([])
@@ -275,7 +275,7 @@ extension Runtime {
         return _KeptNavigationLevel(
             key: key, path: path, node: node, effects: effects, inner: inner, owners: owners,
             bindingDependencies: dependencies ?? [], stateReads: reads, env: ctx.env, context: context,
-            buttonStyles: buttonStyles, epoch: navigationLevelsEpoch, retainable: retainable, builtHidden: hidden)
+            styles: styles, epoch: navigationLevelsEpoch, retainable: retainable, builtHidden: hidden)
     }
 
     /// A kept level taken as it was: what its build made, made again (its
