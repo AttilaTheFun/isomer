@@ -27,41 +27,41 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   picture that differs from main's is the change's own. The run fails when:
   - the app ends;
   - a story draws nothing;
-  - a settled story's picture differs from main's.
-- **Where the pictures come from in CI:**
-  - main's job keeps its pictures as `apksim-main-<commit>` in GitHub's
-    Actions cache, with the commit in `commit.txt` (`--commit`);
-  - a pull request compares with its base commit's alone (`--base`). It
-    waits up to 5 minutes for them while main's run of that commit is still
-    going. Without them it fails as "NOT COMPARED", naming the commit: an
-    older commit's pictures would show other changes as the pull request's.
-    Rerun the job once main's run has saved them, or bring main into the
-    branch when that run has ended without them;
-  - the release compares with its own commit's. It fails, and says why,
-    when they're missing: main's apksim step failed or the entry expired
-    (`fail-on-cache-miss`, `--require-goldens`). It also fails when a
-    settled story has no picture of main's to compare with.
-  - whenever main's pictures are at hand, a run that compares nothing
-    (no story settled, or main's set has none of the stories run) fails. A
-    pull request's new stories, which main hasn't pictured yet, are listed
-    as new and not compared.
-- **When a release fails for want of main's pictures:** re-run main's job
-  for the release's commit (the `main` job of its push run, in the
-  Actions tab, or `gh run rerun <run id> --job <job id>`). It saves
-  `apksim-main-<commit>` again, and the release can then be dispatched
-  again. If main's apksim step itself failed there, fix that first: a
-  release of that commit can't pass until main has pictures of it. Expect
-  this after a week without a release of main's latest commit, since
-  GitHub drops unused entries after 7 days, and sooner when isomer's other
-  caches crowd the 10 GB.
-- **Cache size:** one commit's set is about 15 MB (104 pictures of about
-  150 KB each, already compressed). GitHub drops an entry after 7 days
-  unused, and the oldest entries once the repository's caches pass 10 GB,
-  shared with its other caches. So a few hundred of main's commits stay
-  comparable at most, in practice the last week's.
-- **Changing pictures on purpose:** a pull request labelled
-  `android-pictures-change` passes when its pictures differ. Its
-  `diff-<id>.png` maps show what moved.
+  - a settled story's picture differs from main's;
+  - two pictures can't be compared (apksim's diff gives no answer).
+- **Which pictures count.** A pull request compares against its base, a
+  release against its own commit. Both use the exact main cache
+  (`apksim-main-<commit>`) or, on a miss, the pictures of that tree
+  (`apksim-tree-<tree>`, kept for 14 days). A PR cache is not visible
+  to another PR. The tree artifact must come from a successful `pr` job
+  of this repository whose head had the tree that was merged. The reader
+  checks the run, the tree, the archive and the files against the base's
+  Storybook. It reads those pictures only for comparison, outside the
+  checkout. They never supply the release's pictures, apps or site.
+- **Missing pictures.** Nothing runs on merge. When neither source has
+  the exact set, including after artifact expiry, the check fails. Run
+  `gh workflow run build.yml --ref main -f run=main` to build and cache
+  fresh pictures of current main. Then retry the check on that commit.
+  If main has moved, update the PR or start the release on the new main.
+  An earlier commit and the run's own new pictures are never substitutes.
+  A run comparing no stories fails too. A release takes no list and
+  permits no differences.
+- **Changing pictures on purpose:** a pull request lists what its pictures
+  do in `expected-changes.txt` here, one `<kind> <story>` a line
+  (`--expected-changes`). The run passes only when it finds exactly that:
+  - `changed`: settled, and drawn otherwise than main's;
+  - `new`: main has no picture of it;
+  - `gone`: main has a picture of it, and it isn't a story any more;
+  - `unsettled`: it settled in main's run (`unsettled.txt`) and doesn't now.
+
+  Otherwise the summary says what the list would be. Look at each picture
+  before it goes in; the `diff-<id>.png` maps show what moved. A picture
+  that couldn't be compared fails the run, listed or not. The label
+  `android-pictures-change` is a mark for people and changes nothing here.
+- **A list is one pull request's.** It counts only when the file differs from
+  the base's, so the one an earlier pull request left is no list. Replace it
+  whole. If it would come out the same as the one before, say why these
+  pictures change in a comment (`#`), and the file differs.
 - **Spinners:** a story that never settles, such as an indeterminate
   spinner, is pictured but not compared.
 - **Speed:** about 85 s for the 104 stories on a Nimbus runner, with a peak

@@ -156,8 +156,12 @@ void iso_host_sync_end(void);
 // schedules a frame in response.
 int iso_take_render_request(void);
 
+// Whether WebViews are real browsers here; the first call opens WebKitGTK.
+int iso_webviews_embedded(void);
 void iso_webview_sync(const char* id, int id_len, const char* url, int url_len,
                       double x, double y, double w, double h);
+// The page of a WebView that is gone from the app ends.
+void iso_webview_end(const char* id, int id_len);
 
 typedef void (*iso_control_changed_callback)(const char* id, int id_len,
                                              const char* value, int value_len);
@@ -179,6 +183,10 @@ void iso_bridge_open_url(const char* url, int len);
 
 // 1 where the desktop is set to show no animations, else 0.
 int iso_bridge_reduce_motion(void);
+
+// 1 where the desktop is set to dark, else 0 (desktop_scheme.h): asked on
+// each turn of the loop, since it may change while the app runs.
+int iso_bridge_dark(void);
 
 // The system clipboard's text, UTF-8. A read answers null where it holds no
 // text; its bytes last until the next read.

@@ -366,6 +366,16 @@ extension Runtime {
             // not registered), as the level was.
             let hidden = isInHiddenNavigationLevel(site.path)
             if hidden { hiddenNavigationLevelDepth += 1 }
+            // The app's scheme, asked for in here, is asked for again by this
+            // build, or let go.
+            if schemeChoosers.contains(where: { $0 == site.path || _byteAfterPrefix($0, site.path) == UInt8(ascii: "/") }) {
+                if schemeChoosers.count > 1 {
+                    noteBuiltWhole("\(typeName(site.view)) asks for a scheme, as another does")
+                    return false
+                }
+                schemeChoosers = []
+                preferredColorScheme = nil
+            }
             var node = _buildCompositeAlone(site.view, ctx: &ctx, asPart: site.asPart)
             if let built = node {
                 for mutator in site.mutators {

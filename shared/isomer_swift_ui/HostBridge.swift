@@ -222,6 +222,14 @@ public protocol HostBridge {
     /// synced this frame). Frames are in logical points. Default: no-op.
     func beginHostViewSync()
     func syncWebView(id: String, url: String, frame: CGRect)
+    /// Whether the host shows web views itself (`syncWebView`). Default: false,
+    /// and a `WebView` is drawn as a card that opens its page elsewhere. Asked
+    /// only where there is a web view to show.
+    var embedsWebViews: Bool { get }
+    /// The web view of that id is gone from the app, and its page with it. One
+    /// that is only out of sight for now (behind a sheet, a pushed screen or
+    /// another tab) isn't synced, and isn't ended. Default: no-op.
+    func endWebView(id: String)
     /// Structured reconcile of a native form control (Picker/Menu/DatePicker) on
     /// hosts that back them with real native widgets (Windows). `value` is the
     /// selection index (picker/menu) or ISO date (datepicker); `options` are the
@@ -399,6 +407,8 @@ extension HostBridge {
     public func setColorScheme(dark: Bool) {}
     public func beginHostViewSync() {}
     public func syncWebView(id: String, url: String, frame: CGRect) {}
+    public var embedsWebViews: Bool { false }
+    public func endWebView(id: String) {}
     public func syncNativeControl(id: String, kind: String, value: String, options: [String], frame: CGRect) {}
     public func endHostViewSync() {}
     public func pushTransform(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ e: Double, _ f: Double) {}

@@ -15,6 +15,7 @@ assemble_directory(
         "//wasm/libraries/swift_ui:runtime/raster.js": "runtime/raster.js",
         "//wasm/libraries/swift_ui:runtime/dom_renderer.js": "runtime/dom_renderer.js",
         "//wasm/libraries/swift_ui:runtime/dom_core.js": "runtime/dom_core.js",
+        "//wasm/libraries/swift_ui:runtime/field_text.js": "runtime/field_text.js",
         "//wasm/libraries/swift_ui:runtime/render_style.js": "runtime/render_style.js",
         "//wasm/libraries/swift_ui:runtime/remote.js": "runtime/remote.js",
         "//wasm/libraries/swift_ui:runtime/session_messages.js": "runtime/session_messages.js",

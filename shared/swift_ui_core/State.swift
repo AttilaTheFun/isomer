@@ -710,6 +710,13 @@ extension Runtime {
             }
             index += 1
         }
+        // (The web view's own state is at its place, its host view below it.)
+        if !embeddedWebViews.isEmpty {
+            let gone = Set(gone)
+            endWebViews { id, _ in
+                gone.contains { id.hasPrefix($0) && (id.utf8.count == $0.utf8.count || id.dropFirst($0.count).first == "/") }
+            }
+        }
         for owner in gone {
             storage.types[owner] = nil
             storage.unmanaged.remove(owner)

@@ -588,6 +588,8 @@ extension Toggle: _PrimitiveView {
             onChange: { binding.wrappedValue = $0 == "1" })
         let toggle = RenderNode(kind: .hostView(spec))
         toggle.identityPath = ctx.path
+        // `.tint`: the switch's colour while it is on.
+        toggle.tint = ctx.env.tint
         // Label leading, switch trailing (the row fills its width, as in
         // SwiftUI); a spacer between keeps the switch at the trailing edge.
         let row = RenderNode(kind: .stack(.horizontal))

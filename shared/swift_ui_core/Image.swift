@@ -19,6 +19,8 @@ public struct Image {
     let source: String
     let isRemote: Bool
     var isResizable = false
+    /// `.symbolRenderingMode(_:)` on the image itself, before the one around it.
+    var symbolMode: SymbolRenderingMode?
     var contentMode: ContentMode?
     /// `.interpolation(.none)`: no smoothing (pixel art, QR codes).
     var interpolation: Interpolation?
@@ -261,6 +263,13 @@ extension Image: _PrimitiveView {
             node.color = ctx.env.foregroundColor
             node.colorAuto = !ctx.env.foregroundColorSet
             node.opacity = ctx.env.opacity
+            if let mode = symbolMode ?? ctx.env.symbolRenderingMode {
+                node.hostHints.append(("symbolMode", mode.name))
+                if mode.name == "multicolor", let own = SymbolRenderingMode.ownColor(ofSymbol: source) {
+                    node.color = own
+                    node.colorAuto = false
+                }
+            }
             return node
         }
         if let iconSize = ctx.env.tabIconSize {

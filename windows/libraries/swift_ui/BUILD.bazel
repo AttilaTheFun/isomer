@@ -30,6 +30,14 @@ cc_library(
         "dbghelp.lib",
     ],
     target_compatible_with = ["@platforms//os:windows"],
+    deps = [":edit_text"],
+)
+
+# The text a native EDIT control edits, kept whole beside it. Plain C++ with
+# no Windows in it: //tests/windows_edit_text checks it on Linux.
+cc_library(
+    name = "edit_text",
+    hdrs = ["edit_text.h"],
 )
 
 # The bridging header is imported so the Swift host can call the C renderer API.

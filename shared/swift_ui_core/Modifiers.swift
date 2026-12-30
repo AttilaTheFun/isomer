@@ -165,6 +165,8 @@ extension _ModifiedView: _PrimitiveView {
 struct _EnvironmentModifier {
     let child: any View
     let descend: String
+    /// The app's own scheme, asked for by `.preferredColorScheme`.
+    var preferred = false
     let transform: (inout EnvironmentValues) -> Void
 
     typealias Body = Never
@@ -179,8 +181,11 @@ extension _EnvironmentModifier: _InternalPrimitiveView {
         let node = buildNode(view: child, ctx: &sub)
         // `.environment(\.colorScheme, …)` other than its surroundings': the
         // subtree's scheme (host hint "scheme"), for hosts that resolve the
-        // system's colours by name (Apple's, in that scheme).
-        if sub.env.colorScheme != ctx.env.colorScheme, !node.hostHints.contains(where: { $0.0 == "scheme" }) {
+        // system's colours by name (Apple's, in that scheme). The app's own
+        // (`.preferredColorScheme`) is its surroundings' too, so it counts
+        // when it isn't the system's.
+        let around = preferred ? Runtime.shared.systemColorScheme : ctx.env.colorScheme
+        if sub.env.colorScheme != around, !node.hostHints.contains(where: { $0.0 == "scheme" }) {
             node.hostHints.append(("scheme", sub.env.colorScheme == .dark ? "dark" : "light"))
         }
         return node
@@ -846,11 +851,12 @@ extension View {
 
     /// Sets the color scheme for this view and its descendants.
     nonisolated public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View {
-        _EnvironmentModifier(child: self, descend: "scheme") { env in
+        _EnvironmentModifier(child: self, descend: "scheme", preferred: colorScheme != nil) { env in
             if let colorScheme {
                 env.colorScheme = colorScheme
                 Runtime.shared.colorScheme = colorScheme
                 Runtime.shared.preferredColorScheme = colorScheme
+                Runtime.shared.schemeChoosers.insert(Runtime.shared.compositePathStack.last ?? "root")
                 Runtime.shared.markBuildVolatile(registersForFrame: true)
             }
         }
