@@ -5,6 +5,7 @@ swift_test(
     package_name = "isomer",
     srcs = [
         "TreeFontTests.swift",
+        "ImageURLTests.swift",
         "TreeBlurTests.swift",
         "//shared/metal_renderer:offscreen",
     ],
@@ -28,6 +29,7 @@ filegroup(
     testonly = True,
     srcs = [
         "CapsuleTests.swift",
+        "ImageURLTests.swift",
         "//shared/metal_renderer:offscreen",
     ],
     visibility = ["//visibility:public"],
