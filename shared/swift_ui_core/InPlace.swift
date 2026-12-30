@@ -391,6 +391,10 @@ extension Runtime {
                 noteBuiltWhole("\(typeName(site.view)) changed kind or size behaviour")
                 return false
             }
+            if ctx.navigation?.changesTitleScroll(replacing: old, with: node) == true {
+                noteBuiltWhole("\(typeName(site.view)) changed the navigation title's scroll")
+                return false
+            }
             // What only a whole build makes afresh, as it was.
             guard _frameRegistrations == registered else {
                 noteBuiltWhole("\(typeName(site.view)) registers for the frame (a presentation, a stack, the scheme)")

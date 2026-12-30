@@ -13,6 +13,7 @@ private final class ScrollingHeader {
     }
 
     let inputs: Inputs
+    weak var owner: RenderNode?
     weak var wrapper: RenderNode?
     var setSearch: ((String) -> Void)?
 
@@ -21,6 +22,17 @@ private final class ScrollingHeader {
 
 final class NavigationState {
     fileprivate var scrollingHeader: ScrollingHeader?
+
+    // Keep the box around the content, which can itself be replaced in place.
+    fileprivate weak var titleContent: RenderNode?
+
+    func changesTitleScroll(replacing old: RenderNode, with new: RenderNode) -> Bool {
+        // A new scroll at the same path still needs the stack to inject its header.
+        guard let titleContent, firstVerticalScroll(old) !== firstVerticalScroll(new) else { return false }
+        // A scroll before this site already owns the title. Leave later sites independent.
+        return firstVerticalScroll(titleContent, stoppingAt: old) === old
+    }
+
     struct Entry {
         let makeView: () -> any View
         var title: String?
@@ -444,6 +456,7 @@ extension NavigationStack: _PrimitiveView {
         // serialize a semantic `navstack` node — the host owns the bar, the
         // title, the push/pop animation, everything.
         if Renderer.hostRendersNavigation {
+            nav.titleContent = nil
             nav.lastDepth = nav.stack.count
             return makeNativeNode(nav: nav, ctx: &ctx)
         }
@@ -521,7 +534,28 @@ extension NavigationStack: _PrimitiveView {
         let oldHeader = scroll?.children.first.flatMap {
             $0.identityPath == marker && scroll?.children.count == 1 ? $0 : nil
         }
-        let largeScroll = !barHidden && !inlineTitle && !nav.currentTitle.isEmpty ? scroll : nil
+        func unwrapped(_ header: RenderNode) -> [RenderNode] {
+            header.children.filter { !($0.identityPath?.hasPrefix(marker + "/") ?? false) }
+        }
+        // A cached view around the scroll can replay its old encoding.
+        // Only a header edit needs to invalidate the path to the scroll.
+        func setScrollContent(_ children: [RenderNode], on target: RenderNode) {
+            if target !== contentNode {
+                guard let trail = _trail(to: target, in: contentNode) else { return }
+                for ancestor in trail { ancestor.contentEpoch &+= 1 }
+            }
+            target.children = children
+            target.contentEpoch &+= 1
+        }
+        // An earlier scroll can appear while the previous owner is reused.
+        // Remove only this stack's wrapper, leaving its page in place.
+        if let previous = nav.scrollingHeader, let owner = previous.owner, owner !== scroll,
+           let wrapper = previous.wrapper, wrapper.identityPath == marker,
+           owner.children.count == 1, owner.children.first === wrapper {
+            setScrollContent(unwrapped(wrapper), on: owner)
+        }
+        let usesTitleScroll = !barHidden && !inlineTitle && !nav.currentTitle.isEmpty
+        let largeScroll = usesTitleScroll ? scroll : nil
         // Ordinary leading and trailing items share the app bar. Compose
         // puts the fixed headline below it. A principal item or a search
         // field has its own layout and retains the scrolling header.
@@ -534,8 +568,7 @@ extension NavigationStack: _PrimitiveView {
         if materialHeader || largeScroll == nil {
             nav.scrollingHeader = nil
             if let scroll, let oldHeader {
-                scroll.children = oldHeader.children.filter { !($0.identityPath?.hasPrefix(marker + "/") ?? false) }
-                scroll.contentEpoch &+= 1
+                setScrollContent(unwrapped(oldHeader), on: scroll)
             }
         }
         if materialHeader {
@@ -608,12 +641,11 @@ extension NavigationStack: _PrimitiveView {
                 wrapper.stackSpacing = 0
                 wrapper.expandsWidth = true
                 wrapper.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
-                let content = oldHeader?.children.filter { !($0.identityPath?.hasPrefix(marker + "/") ?? false) }
-                wrapper.children = headerChildren + (content ?? scroll.children)
+                wrapper.children = headerChildren + (oldHeader.map(unwrapped) ?? scroll.children)
+                header.owner = scroll
                 header.wrapper = wrapper
                 nav.scrollingHeader = header
-                scroll.children = [wrapper]
-                scroll.contentEpoch &+= 1
+                setScrollContent([wrapper], on: scroll)
             }
             let offset = Runtime.shared.scrollOffsets[scroll.identityPath ?? ""] ?? 0
             inlineAlpha = DrawnNavBar.titleAlpha(offset: offset)
@@ -796,6 +828,7 @@ extension NavigationStack: _PrimitiveView {
         let contentBox = RenderNode.box(child: contentNode)
         contentBox.expandsWidth = true
         contentBox.expandsHeight = true
+        nav.titleContent = usesTitleScroll ? contentBox : nil
         // Slide in from the leading edge for a push, trailing edge for a pop.
         contentBox.offsetX = (1 - transT) * (nav.lastTransitionWasPush ? 40 : -40)
 
@@ -3214,11 +3247,22 @@ func firstTapAction(_ node: RenderNode) -> (() -> Void)? {
 
 /// First vertical scroll node in a subtree (where a large title is injected).
 package func firstVerticalScroll(_ node: RenderNode) -> RenderNode? {
+    firstVerticalScroll(node, stoppingAt: nil)
+}
+
+private func firstVerticalScroll(_ node: RenderNode, stoppingAt site: RenderNode?) -> RenderNode? {
+    if node === site { return node }
+    // A reader builds its content after the column has placed the title.
+    // Neither a previous layout's child nor the child built by TreeEncoder
+    // can own that title. TreeDecoder represents a reader as a reporting box.
+    if case .geometryReader = node.kind { return nil }
+    if case .box = node.kind, node.layoutReport != nil { return nil }
+
     if case .scroll(let axis) = node.kind, axis == .vertical {
         return node
     }
     for child in node.children {
-        if let found = firstVerticalScroll(child) {
+        if let found = firstVerticalScroll(child, stoppingAt: site) {
             return found
         }
     }
