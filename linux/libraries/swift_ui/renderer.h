@@ -180,6 +180,10 @@ void iso_bridge_open_url(const char* url, int len);
 // 1 where the desktop is set to show no animations, else 0.
 int iso_bridge_reduce_motion(void);
 
+// 1 where the desktop is set to dark, else 0 (desktop_scheme.h): asked on
+// each turn of the loop, since it may change while the app runs.
+int iso_bridge_dark(void);
+
 // The system clipboard's text, UTF-8. A read answers null where it holds no
 // text; its bytes last until the next read.
 void iso_clipboard_set(const char* text, int len);

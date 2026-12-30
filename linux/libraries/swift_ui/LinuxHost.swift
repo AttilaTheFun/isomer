@@ -365,7 +365,10 @@ enum LinuxApp {
         _ImageIOHost.release = { source in
             DispatchQueue.main.async { withUTF8Pointer(source) { iso_forget_image($0, $1) } }
         }
-        MainActor.assumeIsolated { Runtime.shared.start(host: linuxMakeHost(), width: width, height: height) }
+        MainActor.assumeIsolated {
+            Runtime.shared.setSystemColorScheme(dark: iso_bridge_dark() != 0)
+            Runtime.shared.start(host: linuxMakeHost(), width: width, height: height)
+        }
         _isoDriveAttach("Linux", "OpenGL")
         while true {
             // While a render is pending (animation / fresh input) don't block,
@@ -375,6 +378,7 @@ enum LinuxApp {
             let timeout: Int32 = linuxRenderScheduled ? 0 : 32
             if iso_pump_events(timeout) == 0 { break }
 
+            MainActor.assumeIsolated { Runtime.shared.setSystemColorScheme(dark: iso_bridge_dark() != 0) }
             isoRunMainQueue()
             let fetched = iso_drain_fetches()
             let imaged = iso_drain_images()

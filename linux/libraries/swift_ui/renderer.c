@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "desktop_scheme.h"
 #include "stb/stb_image.h"  // decode functions only (impl is in stb_impl.c)
 #include "renderer.h"
 #include "text_lines.h"
@@ -2188,6 +2189,8 @@ void iso_clipboard_set(const char *text, int len) {
 }
 
 int iso_bridge_reduce_motion(void) { return iso_desktop_reduce_motion(); }
+
+int iso_bridge_dark(void) { return iso_desktop_dark(); }
 
 const char *iso_clipboard_text(int *len) {
   static char *held = NULL;

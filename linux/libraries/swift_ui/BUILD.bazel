@@ -40,6 +40,7 @@ cc_library(
     ],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        ":desktop_scheme",
         ":text_lines",
         ":webview_gtk",
     ],
@@ -54,6 +55,26 @@ cc_library(
     linkopts = [
         "-lSDL2",
         "-lSDL2_ttf",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# Whether the desktop is set to dark, over D-Bus (its test: tests/).
+cc_library(
+    name = "desktop_scheme",
+    srcs = ["desktop_scheme.c"],
+    hdrs = ["desktop_scheme.h"],
+    copts = [
+        "-std=c11",
+        "-Wno-unused-parameter",
+        # glibconfig.h comes in through C_INCLUDE_PATH, as for webview_gtk.
+        "-isystem",
+        "/usr/include/glib-2.0",
+    ],
+    linkopts = [
+        "-lgio-2.0",
+        "-lgobject-2.0",
+        "-lglib-2.0",
     ],
     target_compatible_with = ["@platforms//os:linux"],
 )

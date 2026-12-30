@@ -2337,6 +2337,12 @@ page over the GL surface; clicks/scrolls over it go straight to WebKit. This is
 **X11 only** — on Wayland (or when `webkit2gtk` isn't installed) `WebView` falls
 back to a card that opens the page in the system browser (`xdg-open`).
 
+The app follows the desktop's light or dark setting, also while it runs: it
+asks the freedesktop settings portal, as GNOME, KDE and others offer
+(`desktop_scheme.c`). It is light where the desktop has no preference, and
+`.preferredColorScheme` wins over the desktop. `ISO_DARK=1` or `ISO_DARK=0`
+decides instead of the desktop, for tests and pictures.
+
 These host-drawn controls float above the GL surface and aren't clipped/rounded
 by the renderer (like the Windows native child windows). Still to wire up: press
 feedback is a flat highlight (no ripple).
