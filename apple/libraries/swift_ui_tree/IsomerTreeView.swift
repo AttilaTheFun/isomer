@@ -312,7 +312,16 @@ struct NodeView: View, Equatable {
                 ForEach(keyedNodes(content)) { child in NodeView(pnode: child.node, send: send) }
             }
             .background(alignment: layerAlignment(backgrounds.first)) {
-                ZStack { ForEach(keyedNodes(backgrounds)) { child in NodeView(pnode: child.node, send: send) } }
+                ZStack {
+                    ForEach(keyedNodes(backgrounds)) { child in
+                        // A material is sent twice, as the box's fill and as
+                        // the layer that draws it. Only that layer inherits
+                        // the fill's edges. Other views carry their own.
+                        let isFill = node.gradient != nil && child.node.flat.gradient == node.gradient
+                        NodeView(pnode: child.node, send: send)
+                            .ignoresSafeArea(edges: isFill ? node.backgroundEdges : [])
+                    }
+                }
             }
             .modifier(GlassEffectModifier(fill: glassLayer.flatMap(Self.glass), shape: glassLayer.map {
                 NodeShape(kind: $0.flat.shape, radius: CGFloat($0.flat.radius ?? 0))
@@ -2911,11 +2920,13 @@ struct OwnDecorations: ViewModifier, NodeDecorating {
             if let gradient = node.gradient, node.kind != .gradient, MaterialFill(json: gradient) == nil,
                let paint = gradientPaint(gradient) {
                 view = AnyView(view.background(
-                    RoundedRectangle(cornerRadius: CGFloat(node.radius ?? 0)).fill(paint)))
+                    RoundedRectangle(cornerRadius: CGFloat(node.radius ?? 0)).fill(paint)
+                        .ignoresSafeArea(edges: node.backgroundEdges)))
             } else if let bg = node.bg {
                 view = AnyView(view.background(
                     RoundedRectangle(cornerRadius: CGFloat(node.radius ?? 0))
-                        .fill(paramValue("bgName").flatMap(hostSystemColor) ?? swiftColor(bg))))
+                        .fill(paramValue("bgName").flatMap(hostSystemColor) ?? swiftColor(bg))
+                        .ignoresSafeArea(edges: node.backgroundEdges)))
             }
             // A radius that is the background's own (param "radiusOf")
             // rounds the fill above and clips nothing, as SwiftUI's
@@ -3061,7 +3072,10 @@ struct OuterDecorations: ViewModifier, NodeDecorating {
         default: break
         }
         if paramValue("safeArea") == "ignore" {
-            view = AnyView(view.ignoresSafeArea())
+            // The wire carries container edges. A keyboard-only request
+            // has no container edges, so it must leave the bars alone.
+            let edges = IsoFlat_Node.edges(paramValue("safeEdges")) ?? .all
+            view = AnyView(view.ignoresSafeArea(edges.isEmpty ? .keyboard : .all, edges: edges.isEmpty ? .all : edges))
         }
         if let popover = paramValue("popover") {
             view = AnyView(view.modifier(AnchoredPopover(id: popover, send: send)))
@@ -3132,6 +3146,20 @@ private struct OffsetIf: ViewModifier {
 /// What the decorations read of their node.
 protocol NodeDecorating {
     var node: IsoFlat_Node { get }
+}
+
+private extension IsoFlat_Node {
+    // Match TreeEncoder's defaults when it leaves out the mask. A
+    // rectangular style reaches all edges. A rounded card stays inset.
+    var backgroundEdges: Edge.Set {
+        let value = params.first { $0.key == "bgEdges" }?.value
+        return Self.edges(value) ?? ((radius ?? 0) > 0 ? [] : .all)
+    }
+
+    static func edges(_ value: String?) -> Edge.Set? {
+        guard let value, let bits = Edge.Set.RawValue(value) else { return nil }
+        return Edge.Set(rawValue: bits).intersection(.all)
+    }
 }
 
 extension NodeDecorating {

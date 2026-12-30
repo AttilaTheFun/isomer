@@ -267,6 +267,7 @@ swift_library(
     name = "storybook_hosted_tests",
     testonly = True,
     srcs = [
+        "HostedBackgroundTests.swift",
         "HostedFieldTests.swift",
         "StorybookHeadlessTests.swift",
         "@isomer//apple/libraries/swift_ui_tree/tests:field_host_checks",
