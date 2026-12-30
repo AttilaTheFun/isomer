@@ -12,7 +12,7 @@
 //                    [--only <id,…>] [--settle-ms <ms>]
 //
 // --commit records the commit the pictures are of (commit.txt beside them:
-// main's job's, the reference later runs read). With --goldens the summary
+// main's, the reference later runs read). With --goldens the summary
 // says which commit's pictures it compared against; with none there it says
 // "no goldens: nothing compared", and fails under --require-goldens (the
 // release, which compares with its own commit's), as it does there for any
@@ -135,7 +135,7 @@ func run() throws -> Int32 {
     let list = options.only.isEmpty ? try stories(in: options.storybook) : options.only
     let apk = options.apk.isEmpty ? try builtAPK(options.apkTarget) : options.apk
     // main's pictures, if any: a folder with android-<id>.png files and the
-    // commit they are of (commit.txt, when main's job recorded it).
+    // commit they are of (commit.txt, when --commit recorded it).
     let found: String? = options.goldens.flatMap { dir in
         let pictures = (try? files.contentsOfDirectory(atPath: dir))?.filter { $0.hasPrefix("android-") && $0.hasSuffix(".png") } ?? []
         return pictures.isEmpty ? nil : dir
@@ -147,7 +147,7 @@ func run() throws -> Int32 {
     let missingBase = options.base.flatMap { found != nil && goldenCommit == $0 ? nil : $0 }
     let goldens = missingBase == nil ? found : nil
     if goldens == nil && options.requireGoldens {
-        throw Failure("no goldens: main's pictures of this commit are missing (\(options.goldens ?? "no --goldens")); main's apksim step failed, or its cache entry expired")
+        throw Failure("no goldens: main's pictures of this commit are missing (\(options.goldens ?? "no --goldens"))")
     }
     if let commit = options.commit {
         try (commit + "\n").write(to: out.appendingPathComponent("commit.txt"), atomically: true, encoding: .utf8)

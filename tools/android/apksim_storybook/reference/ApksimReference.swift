@@ -6,17 +6,20 @@
 //   <file>
 //
 // A pull request compares with its base commit's pictures, a release with its
-// own commit's: those main's job saved in the Actions cache for the commit
+// own commit's: those a release run saved in the Actions cache for the commit
 // (.ci/apksim-main, when CACHE_HIT is true), or else those the pull request
-// merged as that commit kept of the same tree. Anything else is no
-// comparison, and this fails (Reference.swift says what is refused). A pull
+// merged as that commit kept of the same tree (Reference.swift says which
+// count). Neither may be left: then kept is false, and the job's next step
+// makes them in .ci/apksim-main from the commit itself. Pictures that are
+// there and aren't what they are said to be fail this instead. A pull
 // request's files go to a new folder of the runner's, never the checkout.
 //
 // It reads GitHub's own variables, BASE (the commit compared with), CACHE_HIT
 // and GH_TOKEN (for gh). It writes a pull request's own list of changes to
-// $RUNNER_TEMP/expected-changes.txt, empty when it has none, and three
-// outputs: folder (the pictures), marker (what their commit.txt says) and
-// tree (this checkout's, for the pictures the pull request keeps).
+// $RUNNER_TEMP/expected-changes.txt, empty when it has none, and four
+// outputs: folder (the pictures), marker (what their commit.txt says), kept
+// (whether they are there already) and tree (this checkout's, for the
+// pictures the pull request keeps).
 
 import Foundation
 import StorybookPictures
@@ -87,41 +90,45 @@ func resolve() throws {
     }
 
     let tree = try commit(base + "^{tree}")
-    let folder: String, marker: String
+    // The commit's own, from the cache or made by the next step.
+    var folder = checkout.root + "/.ci/apksim-main", marker = base, isKept = true
     if environment["CACHE_HIT"] == "true" {
-        folder = checkout.root + "/.ci/apksim-main"
-        marker = base
         let saved = text(try Data(contentsOf: URL(fileURLWithPath: folder + "/commit.txt")))
         try require(saved == base, "wrong main commit")
         print("main's pictures of \(base)")
     } else {
         let repository = "repos/" + (try variable("GITHUB_REPOSITORY")) + "/"
         guard let id = Int(try variable("GITHUB_REPOSITORY_ID")) else { throw Refusal("GITHUB_REPOSITORY_ID is no number") }
-        let artifact = try GitHub(id: id) { try output(["gh", "api", repository + $0]) }.pictures(of: tree, mergedAs: base)
-        try require((1...largestArchive).contains(artifact.size_in_bytes), "bad artifact size")
-        let kept = temporary.appendingPathComponent("apksim-reference-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: false)
-        let zip = kept.appendingPathExtension("zip")
-        defer { try? FileManager.default.removeItem(at: zip) }
-        try require(FileManager.default.createFile(atPath: zip.path, contents: nil), "no file at \(zip.path)")
-        let handle = try FileHandle(forWritingTo: zip)
-        _ = try output(["gh", "api", repository + "actions/artifacts/\(artifact.id)/zip"], into: handle)
-        try handle.close()
-        let archive = try Data(contentsOf: zip)
-        try require(archive.count == artifact.size_in_bytes, "wrong download size")
-        let checksum = text(try output(["sha256sum", zip.path])).prefix(64)
-        try require(artifact.digest == "sha256:" + checksum, "artifact digest mismatch")
-        for file in try pictureFiles(in: Archive(archive), tree: tree, stories: checkout.stories(at: base, in: temporary), added: added) {
-            try Data(file.contents).write(to: kept.appendingPathComponent(file.name))
+        let gitHub = GitHub(id: id) { try output(["gh", "api", repository + $0]) }
+        if let artifact = try gitHub.pictures(of: tree, mergedAs: base) {
+            try require((1...largestArchive).contains(artifact.size_in_bytes), "bad artifact size")
+            let kept = temporary.appendingPathComponent("apksim-reference-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: false)
+            let zip = kept.appendingPathExtension("zip")
+            defer { try? FileManager.default.removeItem(at: zip) }
+            try require(FileManager.default.createFile(atPath: zip.path, contents: nil), "no file at \(zip.path)")
+            let handle = try FileHandle(forWritingTo: zip)
+            _ = try output(["gh", "api", repository + "actions/artifacts/\(artifact.id)/zip"], into: handle)
+            try handle.close()
+            let archive = try Data(contentsOf: zip)
+            try require(archive.count == artifact.size_in_bytes, "wrong download size")
+            let checksum = text(try output(["sha256sum", zip.path])).prefix(64)
+            try require(artifact.digest == "sha256:" + checksum, "artifact digest mismatch")
+            for file in try pictureFiles(in: Archive(archive), tree: tree, stories: checkout.stories(at: base, in: temporary), added: added) {
+                try Data(file.contents).write(to: kept.appendingPathComponent(file.name))
+            }
+            folder = kept.path
+            marker = tree
+            print("Comparison only, PR run \(artifact.workflow_run?.id ?? 0) tree \(tree)")
+        } else {
+            isKept = false
+            print("No pictures of \(base) are kept: made here, from that commit")
         }
-        folder = kept.path
-        marker = tree
-        print("Comparison only, PR run \(artifact.workflow_run?.id ?? 0) tree \(tree)")
     }
 
     let outputs = try FileHandle(forWritingTo: URL(fileURLWithPath: try variable("GITHUB_OUTPUT")))
     try outputs.seekToEnd()
-    try outputs.write(contentsOf: Data("folder=\(folder)\nmarker=\(marker)\ntree=\(commit(head + "^{tree}"))\n".utf8))
+    try outputs.write(contentsOf: Data("folder=\(folder)\nmarker=\(marker)\nkept=\(isKept)\ntree=\(commit(head + "^{tree}"))\n".utf8))
     try outputs.close()
 }
 
@@ -132,7 +139,7 @@ enum ApksimReference {
             try resolve()
         } catch {
             let base = ProcessInfo.processInfo.environment["BASE"] ?? "the base"
-            print("::error::NOT COMPARED. No verified pictures for \(base). Check the log, rebuild main's pictures for the base commit, then retry.")
+            print("::error::NOT COMPARED. No verified pictures for \(base). The log says which check they failed.")
             FileHandle.standardError.write(Data("\(error)\n".utf8))
             exit(1)
         }

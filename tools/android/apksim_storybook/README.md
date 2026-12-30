@@ -31,22 +31,21 @@ bazel run @isomer//tools/android/apksim_storybook -- \
   - two pictures can't be compared (apksim's diff gives no answer).
 - **Which pictures count.** A pull request compares against its base, a
   release against its own commit. Both use the exact main cache
-  (`apksim-main-<commit>`) or, on a miss, the pictures of that tree
-  (`apksim-tree-<tree>`, kept for 14 days). A PR cache is not visible
-  to another PR. The tree artifact must come from a successful `pr` job
-  of this repository whose head had the tree that was merged. The reader
-  checks the run, the tree, the archive and the files against the base's
-  Storybook. It reads those pictures only for comparison, outside the
-  checkout. They never supply the release's pictures, apps or site.
-  `reference/` here is that reader, CI's step before this one.
-- **Missing pictures.** Nothing runs on merge. When neither source has
-  the exact set, including after artifact expiry, the check fails. Run
-  `gh workflow run build.yml --ref main -f run=main` to build and cache
-  fresh pictures of current main. Then retry the check on that commit.
-  If main has moved, update the PR or start the release on the new main.
-  An earlier commit and the run's own new pictures are never substitutes.
-  A run comparing no stories fails too. A release takes no list and
-  permits no differences.
+  (`apksim-main-<commit>`, which a release run on main saves) or, on a
+  miss, the pictures of that tree (`apksim-tree-<tree>`, kept for 14 days).
+  A PR cache is not visible to another PR. The tree artifact must come from
+  a successful `pr` job of this repository whose head had the tree that was
+  merged. The reader checks the run, the tree, the archive and the files
+  against the base's Storybook. It reads those pictures only for comparison,
+  outside the checkout. They never supply the release's pictures, apps or
+  site. `reference/` here is that reader, CI's step before this one.
+- **No pictures kept.** When neither source has the exact set, as after 14
+  days, the job makes it: it checks out the base commit, runs that commit's
+  own `apksim_storybook`, and goes back to its checkout. Nothing has to be
+  started by hand. In a release the base is the commit itself, so there the
+  comparison then only shows that two runs draw the same. A kept set that
+  isn't what it is said to be fails the check instead. A run comparing no
+  stories fails too. A release takes no list and permits no differences.
 - **Changing pictures on purpose:** a pull request lists what its pictures
   do in `expected-changes.txt` here, one `<kind> <story>` a line
   (`--expected-changes`). The run passes only when it finds exactly that:
