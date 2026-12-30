@@ -26,7 +26,7 @@ private struct Answers {
     ]
     var headTree = tree
 
-    func artifact(earlier: [[String: Any]] = []) throws -> Artifact {
+    func artifact(earlier: [[String: Any]] = []) throws -> Artifact? {
         try GitHub(id: 1) { path in
             let answer: Any
             switch path {
@@ -44,12 +44,12 @@ private struct Answers {
 
 @Suite struct ArtifactTests {
     @Test func theMergedPullRequestsPicturesAreFound() throws {
-        #expect(try Answers().artifact().id == 5)
+        #expect(try Answers().artifact()?.id == 5)
         // An expired one of the same name before it doesn't hide it.
         var old = Answers().artifact
         old["id"] = 4
         old["expired"] = true
-        #expect(try Answers().artifact(earlier: [old]).id == 5)
+        #expect(try Answers().artifact(earlier: [old])?.id == 5)
     }
 
     fileprivate static let refused: [(String, @Sendable (inout Answers) -> Void)] = [
@@ -81,10 +81,10 @@ private struct Answers {
         ("a head of another tree", { $0.headTree = head }),
     ]
 
-    @Test(arguments: refused.map(\.0)) func anythingElseIsRefused(_ name: String) {
+    @Test(arguments: refused.map(\.0)) func nothingElseCounts(_ name: String) throws {
         var answers = Answers()
         Self.refused.first { $0.0 == name }!.1(&answers)
-        #expect(throws: Refusal("no successful merged PR has pictures of tree \(tree)")) { try answers.artifact() }
+        #expect(try answers.artifact() == nil)
     }
 
     @Test func anAnswerThatCannotBeReadIsAnError() {

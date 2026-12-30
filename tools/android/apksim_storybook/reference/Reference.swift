@@ -84,8 +84,9 @@ struct GitHub {
     /// The pictures of `tree` that a pull request kept. Their name only says
     /// where to look: main must have merged that pull request as `base`, its
     /// branch must have had this very tree, and its `pr` job must have run
-    /// and passed, and kept them while it did.
-    func pictures(of tree: String, mergedAs base: String) throws -> Artifact {
+    /// and passed, and kept them while it did. None when there are no such
+    /// pictures: they are kept for 14 days.
+    func pictures(of tree: String, mergedAs base: String) throws -> Artifact? {
         let name = "apksim-tree-" + tree
         let kept: Artifacts = try read("actions/artifacts?name=\(name)&per_page=100")
         let merged: [PullRequest] = try read("commits/\(base)/pulls")
@@ -108,7 +109,7 @@ struct GitHub {
             let commit: Commit = try read("git/commits/\(head)")
             if commit.tree.sha == tree { return artifact }
         }
-        throw Refusal("no successful merged PR has pictures of tree \(tree)")
+        return nil
     }
 }
 

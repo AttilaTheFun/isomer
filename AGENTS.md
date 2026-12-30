@@ -96,20 +96,17 @@ Before proposing a release, check what changed since the last one against
 that interface; a break means MODULE.bazel and the apps move to the next
 minor (MAJOR.MINOR.1, with bump_version.swift) before the release's commit.
 
-**The order of a release (2026-12-30).** Nothing runs on a merge, so main's
-job is started by hand, once, on the commit to be released, before the
-release run:
+**The order of a release (2026-12-30).** Nothing runs on a merge, and
+nothing has to be started before the release run:
 1. merge everything the release carries, its version (above) included, and
    leave main alone until the draft is there;
-2. `gh workflow run build.yml --ref main -f run=main`, and wait until it is
-   green. It builds main, the Storybooks with Bazel 8.5.0 too (no other run does), fills the build cache, and saves the Android Storybook's
-   pictures of that very commit, which the release compares with;
-3. `gh workflow run build.yml --ref main -f run=release`: the tests, the
-   proof, and the signed builds in a draft.
+2. `gh workflow run build.yml --ref main -f run=release`: the tests, the
+   Storybooks with Bazel 8.5.0, the Android Storybook's pictures (compared
+   with those the pull request merged as that commit kept, then kept for the
+   pull requests after it), the proof, and the signed builds in a draft.
 
-If a fix has to go in after step 2, begin again at step 2 on the new
-commit: pictures of an earlier commit don't count
-(tools/android/apksim_storybook/README.md).
+If a fix has to go in, run it again on the new commit: pictures of an
+earlier commit don't count (tools/android/apksim_storybook/README.md).
 
 **Pins by version (2026-10-20).** Pins between the project's repos are
 by version at a release (a commit is fine on a branch, or on main between
@@ -125,10 +122,9 @@ packages are SwiftPM's, through rules_swift_package_manager, never Bazel
 modules. tools/released_pins.sh says whether every pin is a released
 version (the examples' Package.swift by version, no
 git/archive override, a local_path_override only inside this repository);
-CI's `main` job runs it on main's commits as a warning (main may pin a
-revision between releases), and the `release` job's drafting modes
-(prerelease, release) require it, so no draft is made of a commit that
-fails it. A release is added to the registry once tagged.
+the `release` job's drafting modes (prerelease, release) require it, so no
+draft is made of a commit that fails it (main may pin a revision between
+releases). A release is added to the registry once tagged.
 
 Things the fold taught:
 
@@ -428,22 +424,22 @@ caches). CI follows the owner's policy for protected repositories
 (AttilaTheFun/reviews' docs/CI_POLICY.md) and the shape the owner set on
 2026-11-08 (build.yml's header): the tests without a GUI before a merge,
 nothing after one (the owner, 2026-12-30), and the GUI tests and the
-screenshot proof by hand, ahead of a release. build.yml has three jobs,
-each on one runner (its header says more):
+screenshot proof by hand, ahead of a release. build.yml has two jobs, each
+in one container that has everything it needs, and neither leases a machine
+(the owner, 2026-12-30; its header says more):
 - `pr`, on every pull request, the required check: every platform's targets
   built (Apple's and Windows' on Linux), the tests that need no screen, and the Android
   Storybook on apksim, its pictures compared with the base commit's;
-- `main`, by hand (`run: main`), never after a merge: the same builds and
-  the published apps, into the cache the other runs read, and the
-  Storybooks with Bazel 8.5.0;
 - `release`, by hand: `run: verify` (every build and every test, the Mac's
-  and the iPhone's in a macOS VM), `run: proof` (the screenshot proof alone),
+  and the iPhone's in juicebox, and the Storybooks with Bazel 8.5.0; on
+  main it fills the cache the other runs read), `run: proof` (the screenshot proof alone),
   `run: prerelease` (the builds and a draft marked pre-release),
   `run: release` (verify, the proof, then the signed builds and the draft
   proposed for release, tools/ci/draft_release.sh: the one run with all of
-  them, which tools/ci/verified.sh asks for before a release is signed),
-  `run: experiment` (the Storybook Lab), and the small ones the workflow's
-  own input lists.
+  them), `run: experiment` (the Storybook Lab), and the small ones the
+  workflow's own input lists. When a release is published, the same job
+  deploys its site to GitHub Pages and does nothing else (`run: pages`, by
+  hand).
 
 Drafts are CI's; an agent proposes by running the workflow on
 main, never by making a draft or a tag. The proof is the full set by
