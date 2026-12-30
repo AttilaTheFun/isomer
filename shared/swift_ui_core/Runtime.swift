@@ -339,6 +339,7 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
+    var embedsWebViews: Bool { base.embedsWebViews }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }
@@ -484,6 +485,7 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
+    var embedsWebViews: Bool { base.embedsWebViews }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         base.textAdvance(text, fontSize: fontSize, weight: weight, family: family, design: design)
     }

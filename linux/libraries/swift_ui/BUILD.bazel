@@ -59,82 +59,39 @@ cc_library(
     target_compatible_with = ["@platforms//os:linux"],
 )
 
-# Whether the desktop is set to dark, over D-Bus (its test: tests/).
+# Whether the desktop is set to dark, over D-Bus, and its motion (its test:
+# tests/). GIO is opened at run time: late_library.h.
 cc_library(
     name = "desktop_scheme",
-    srcs = ["desktop_scheme.c"],
+    srcs = [
+        "desktop_scheme.c",
+        "late_library.h",
+    ],
     hdrs = ["desktop_scheme.h"],
     copts = [
         "-std=c11",
         "-Wno-unused-parameter",
-        # glibconfig.h comes in through C_INCLUDE_PATH, as for webview_gtk.
-        "-isystem",
-        "/usr/include/glib-2.0",
     ],
-    linkopts = [
-        "-lgio-2.0",
-        "-lgobject-2.0",
-        "-lglib-2.0",
-    ],
+    linkopts = ["-ldl"],
     target_compatible_with = ["@platforms//os:linux"],
 )
 
-# Embedded WebView (WebKitGTK in an X11 child window). Isolated in its own
-# library so only this translation unit pulls in the GTK/WebKit headers. The
-# include dirs are the (broken-on-SteamOS) `pkg-config --cflags webkit2gtk-4.1
-# gtk+-3.0` set, hardcoded; the renderer falls back to a system-browser card at
-# runtime when WebKitGTK is unavailable (Wayland / not installed). Built with the
-# system C toolchain on a Linux host.
+# Embedded WebView (WebKitGTK in an X11 child window). WebKitGTK and GTK are
+# opened at run time, for the first WebView (late_library.h): neither the build
+# nor an app's start needs them, and without them a WebView is a card that
+# opens the system's browser.
 cc_library(
     name = "webview_gtk",
-    srcs = ["webview_linux.c"],
+    srcs = [
+        "late_library.h",
+        "webview_linux.c",
+    ],
     hdrs = ["webview_linux.h"],
     copts = [
         "-std=c11",
-        "-D_REENTRANT",
         "-Wno-unused-parameter",
-        "-Wno-deprecated-declarations",
-        "-isystem",
-        "/usr/include/webkitgtk-4.1",
-        "-isystem",
-        "/usr/include/gtk-3.0",
-        "-isystem",
-        "/usr/include/glib-2.0",
-        "-isystem",
-        "/usr/include/cairo",
-        "-isystem",
-        "/usr/include/pango-1.0",
-        "-isystem",
-        "/usr/include/harfbuzz",
-        "-isystem",
-        "/usr/include/gdk-pixbuf-2.0",
-        "-isystem",
-        "/usr/include/atk-1.0",
-        "-isystem",
-        "/usr/include/freetype2",
-        "-isystem",
-        "/usr/include/libpng16",
-        "-isystem",
-        "/usr/include/fribidi",
-        "-isystem",
-        "/usr/include/libsoup-3.0",
-        "-isystem",
-        "/usr/include/at-spi2-atk/2.0",
-        "-isystem",
-        "/usr/include/at-spi-2.0",
-        # glibconfig.h (/usr/lib/glib-2.0/include) and dbus-arch-deps.h
-        # (/usr/lib/dbus-1.0/include) come in via C_INCLUDE_PATH (see .bazelrc) —
-        # Bazel rejects absolute -I paths outside /usr/include.
     ],
-    linkopts = [
-        "-lwebkit2gtk-4.1",
-        "-lgtk-3",
-        "-lgdk-3",
-        "-lgobject-2.0",
-        "-lglib-2.0",
-        "-lgio-2.0",
-        "-lX11",
-    ],
+    linkopts = ["-ldl"],
     target_compatible_with = ["@platforms//os:linux"],
 )
 

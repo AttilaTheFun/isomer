@@ -41,8 +41,30 @@ final class NavigationLog {
     }
 }
 
+/// Where Isomer draws the window, a WebView is the host's own browser if it
+/// has one, else a card that opens the page.
+@MainActor
+private func checkDrawnWebView(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    for embeds in [true, false] {
+        let host = StubHost()
+        host.embedsWebViews = embeds
+        Runtime.shared.installRootView { VStack { WebView(url: URL(string: "https://example.org/")) }.id(embeds) }
+        Runtime.shared.start(host: host, width: 390, height: 844)
+        var count = 0
+        while Runtime.shared.wantsFrame && count < 40 { Runtime.shared.renderFrame(); count += 1 }
+        guard let tree = drawing.lastTree else { return expect(false, "a WebView renders") }
+        expect(HostFrame(tree).shows("Open page") == !embeds, "a card only where the host has no browser")
+        Runtime.shared.drawTree(root: tree)
+        expect(host.webViews == (embeds ? ["https://example.org/ 390x844"] : []), "the host's browser and its place: \(host.webViews)")
+    }
+}
+
 @MainActor
 func checkWebPage(_ mock: MockRenderer) {
+    checkDrawnWebView(mock)
     let settle = { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     let page = WebPage()
     Runtime.shared.installRootView { WebPageScreen(page: page) }

@@ -190,6 +190,8 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         )
     case "datepicker":
         return DrawnDatePicker(spec: spec)
+    case "webview" where Runtime.shared.host?.embedsWebViews == true:
+        return nil
     case "webview", "video":
         return DrawnMediaPlaceholder(kind: spec.kind, url: value)
     default:

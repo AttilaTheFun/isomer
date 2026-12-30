@@ -18,8 +18,14 @@ cc_test(
     copts = [
         "-std=gnu11",
         "-Wno-unused-parameter",
+        # Its portal is GLib's; glibconfig.h comes in through C_INCLUDE_PATH.
         "-isystem",
         "/usr/include/glib-2.0",
+    ],
+    linkopts = [
+        "-lgio-2.0",
+        "-lgobject-2.0",
+        "-lglib-2.0",
     ],
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["//linux/libraries/swift_ui:desktop_scheme"],

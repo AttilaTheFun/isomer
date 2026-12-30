@@ -156,6 +156,8 @@ void iso_host_sync_end(void);
 // schedules a frame in response.
 int iso_take_render_request(void);
 
+// Whether WebViews are real browsers here; the first call opens WebKitGTK.
+int iso_webviews_embedded(void);
 void iso_webview_sync(const char* id, int id_len, const char* url, int url_len,
                       double x, double y, double w, double h);
 

@@ -162,6 +162,9 @@ struct LinuxHostBridge: HostBridge {
 
     func beginHostViewSync() { iso_host_sync_begin() }
 
+    /// WebKitGTK's, where it is installed and the window is an X11 one.
+    var embedsWebViews: Bool { iso_webviews_embedded() != 0 }
+
     func syncWebView(id: String, url: String, frame: CGRect) {
         withUTF8Pointer(id) { idPtr, idLen in
             withUTF8Pointer(url) { urlPtr, urlLen in
