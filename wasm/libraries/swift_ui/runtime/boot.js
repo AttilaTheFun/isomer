@@ -13,6 +13,7 @@ import { browserLocationHost } from "./location.js";
 import { createRasterHost, registerImageBytes } from "./raster.js";
 import { createDOMTreeRenderer, guestLink, onThisSite } from "./dom_renderer.js";
 import { createMapSurface } from "./map_surface.js";
+import { editedText, lineBreak, shownOffset, shownText, textOffset } from "./field_text.js";
 import { applyPatch, patchStats } from "./flat_tree.js";
 import { loadBundledFonts } from "./fonts.js";
 import { joinParts, moduleParts, silence } from "./split_module.js";
@@ -672,14 +673,17 @@ export async function boot({
     input.addEventListener("compositionend", () => { input.isComposing = false; });
     textOverlay = window.__isoTextOverlay = input;
     colorTextOverlay();
-    input.value = text;
+    input.value = shownText(text, editor);
+    // The text itself, which the control may not hold (field_text.js).
+    input.fieldText = text;
+    let newline = "";
     function reportSelection() {
       if (input !== textOverlay) return;
       const start = input.selectionStart, end = input.selectionEnd;
       if (start == null || (start === input.reportedStart && end === input.reportedEnd)) return;
       input.reportedStart = start;
       input.reportedEnd = end;
-      bridge.isoTextSelectionChanged(start, end);
+      bridge.isoTextSelectionChanged(textOffset(input.fieldText, editor, start), textOffset(input.fieldText, editor, end));
     }
     // Some engines only send selectionchange to the document. Read
     // keyboard and pointer results after the control has handled them.
@@ -688,7 +692,9 @@ export async function boot({
     }
     input.addEventListener("input", () => {
       if (input !== textOverlay) return;
-      bridge.isoTextChanged(input.value);
+      newline = lineBreak(input.fieldText) || newline;
+      input.fieldText = editedText(input.fieldText, editor, input.value, newline);
+      bridge.isoTextChanged(input.fieldText);
       input.reportedStart = input.reportedEnd = undefined;
       reportSelection();
     });
@@ -843,8 +849,11 @@ export async function boot({
     beginTextInput: showTextOverlay,
     setTextSelection(text, start, end) {
       if (!textOverlay || textOverlay.isComposing) return;
-      if (textOverlay.value !== text) textOverlay.value = text;
-      textOverlay.setSelectionRange(start, end);
+      const editor = textOverlay.localName === "textarea";
+      const shown = shownText(text, editor);
+      if (textOverlay.value !== shown) textOverlay.value = shown;
+      textOverlay.fieldText = text;
+      textOverlay.setSelectionRange(shownOffset(text, editor, start), shownOffset(text, editor, end));
       // If the next key returns to the last reported range, it is still
       // a change from this programmatic move. Some browsers only give us keyup.
       textOverlay.reportedStart = textOverlay.selectionStart;
