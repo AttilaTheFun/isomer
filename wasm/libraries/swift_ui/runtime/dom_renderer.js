@@ -341,6 +341,22 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       "@keyframes iso-slide{from{left:-34%}to{left:100%}}" +
       ".iso-indeterminate{position:absolute;top:0;bottom:0;width:34%;border-radius:2px;" +
       "background:var(--iso-tint);animation:iso-slide 1.2s ease-in-out infinite}" +
+      // A slider as SwiftUI draws it, still the browser's own to use: the
+      // track in the tint up to the thumb's middle, then a faint grey (left
+      // to `accent-color`, Chrome makes the rest nearly black beside a
+      // light tint). Its thumb runs between the track's ends.
+      ".iso-range{-webkit-appearance:none;appearance:none;background:none;margin:0;padding:0;height:31px;" +
+      "--thumb-w:37px;--thumb-h:24px;--thumb-shadow:0 1px 9px rgba(0,0,0,0.13);" +
+      "--fill:calc(var(--thumb-w)/2 + (100% - var(--thumb-w))*var(--iso-at,0));" +
+      "--track:linear-gradient(to right,var(--iso-tint) var(--fill),rgba(120,120,120,0.19) var(--fill))}" +
+      ".iso-range-mac{height:16px;--thumb-w:20px;--thumb-h:16px;--thumb-shadow:0 0.5px 3px rgba(0,0,0,0.2)}" +
+      ".iso-range:disabled{opacity:0.5}" +
+      ".iso-range::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--track)}" +
+      ".iso-range::-moz-range-track{height:6px;border-radius:3px;background:var(--track)}" +
+      ".iso-range::-webkit-slider-thumb{-webkit-appearance:none;width:var(--thumb-w);height:var(--thumb-h);" +
+      "margin-top:calc((6px - var(--thumb-h))/2);border:none;border-radius:99px;background:#fff;box-shadow:var(--thumb-shadow)}" +
+      ".iso-range::-moz-range-thumb{width:var(--thumb-w);height:var(--thumb-h);" +
+      "border:none;border-radius:99px;background:#fff;box-shadow:var(--thumb-shadow)}" +
       // The spinner in the text's own colour, as iOS draws it in the
       // secondary label's: a faint track and a stronger head, so it reads on
       // a dark page and turns white on a selected row (a fixed mid-grey was
@@ -5007,6 +5023,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         props.step = steps ? 1 : "any";
         props.value = (n.v || 0) * length;
         props.disabled = !n.edit;
+        props.className = [props.className, "iso-range", isDesktop() && "iso-range-mac"].filter(Boolean).join(" ");
+        s["--iso-at"] = Math.min(1, Math.max(0, Number(n.v) || 0));
         s.alignSelf = "stretch";
         return h(SliderInput, { key: n.id || key, n, length, props });
       }
