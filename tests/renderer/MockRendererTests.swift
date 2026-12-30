@@ -651,6 +651,108 @@ private func checkReplacedRowLink() {
     }
 }
 
+/// The same tagged subtree can survive a list entering and leaving selection.
+/// The selection must use today's binding and tag, then give the tap back.
+@MainActor
+private func checkSwitchingRowLink() {
+    let runtime = Runtime(), mock = MockRenderer()
+    Runtime.run(in: runtime) {
+        Renderer.bind(mock)
+        var first: Int?, second: Int?
+        var selection: Binding<Int?>?
+        var tag = 1
+        runtime.installRootView {
+            NavigationStack {
+                List(selection: selection) { PaddedLinkContent().tag(tag) }
+            }
+        }
+        runtime.start(host: StubHost(), width: 320, height: 300)
+        expect(HostFrame(mock.lastTree!).tapTarget("Open padded") != nil, "starts navigable")
+        selection = Binding(get: { first }, set: { first = $0 })
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let selected = HostFrame(mock.lastTree!)
+        expect(flatNodes(selected.root, where: { $0.tap != nil && findText($0, "Open padded") }).count == 2,
+               "the row selects, and the link in it is its own again")
+        selection = Binding(get: { second }, set: { second = $0 })
+        tag = 2
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let selecting = HostFrame(mock.lastTree!)
+        guard let row = flatNodes(selecting.root, where: { param($0, "cell") == "row" }).first,
+              selecting.send(row.tap) else { return expect(false, "missing selection action") }
+        expect(second == 2 && first == nil && HostFrame(mock.lastTree!).shows("Open padded"),
+               "the new binding and tag alone receive the cell tap")
+        selection = nil
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let navigating = HostFrame(mock.lastTree!)
+        guard let cell = flatNodes(navigating.root, where: { param($0, "cell") == "row" }).first,
+              flatNodes(cell, where: { $0.tap != nil }).count == 1,
+              navigating.send(cell.tap) else { return expect(false, "selection lost the link") }
+        expect(HostFrame(mock.lastTree!).shows("Padded destination"), "the link navigates again")
+    }
+}
+
+private struct ChangingRowLink: View {
+    let capture: @MainActor (Binding<Int>) -> Void
+    @State private var route = 1
+
+    var body: some View {
+        let _ = capture($route)
+        let value = route
+        NavigationLink { Text("Route \(value)") } label: { Text("Row \(value)") }
+            .disabled(value == 0)
+    }
+}
+
+/// Change the actual child below the padding. A retained cell cannot keep
+/// opening route 1 once that child disables itself or changes destination.
+@MainActor
+private func checkChangingRowLink() {
+    for partial in [false, true] {
+        let runtime = Runtime(), mock = MockRenderer()
+        Runtime.run(in: runtime) {
+            Renderer.bind(mock)
+            runtime.partialFramesEnabled = partial
+            runtime.verifyPartialFrames = false
+            var route: Binding<Int>?
+            runtime.installRootView {
+                NavigationStack {
+                    List { ChangingRowLink(capture: { route = $0 }).padding(.vertical, 4).tag(1) }
+                }
+            }
+            runtime.start(host: StubHost(), width: 320, height: 300)
+            guard let route, HostFrame(mock.lastTree!).tapTarget("Row 1") != nil else {
+                return expect(false, "missing initial stateful link")
+            }
+            route.wrappedValue = 0
+            runtime.renderFrame()
+            let disabled = HostFrame(mock.lastTree!)
+            expect(disabled.shows("Row 0") && disabled.tapTarget("Row 0") == nil,
+                   "disabled row has no old tap, partial enabled \(partial)")
+            route.wrappedValue = 2
+            runtime.renderFrame()
+            let ready = HostFrame(mock.lastTree!)
+            guard let cell = flatNodes(ready.root, where: { param($0, "cell") == "row" }).first,
+                  findText(cell, "Row 2") else { return expect(false, "missing updated link") }
+            expect(flatNodes(cell, where: { $0.tap != nil }).count == 1, "one action, partial enabled \(partial)")
+            // Another destination alone: built in place where that is on.
+            let before = runtime.partialFrameCount
+            route.wrappedValue = 3
+            runtime.renderFrame()
+            expect(runtime.partialFrameCount == before + (partial ? 1 : 0), "the link alone is built again")
+            let moved = HostFrame(mock.lastTree!)
+            guard let row = flatNodes(moved.root, where: { param($0, "cell") == "row" }).first, findText(row, "Row 3") else {
+                return expect(false, "missing the link's new label")
+            }
+            expect(flatNodes(row, where: { $0.tap != nil }).count == 1, "still one action, partial enabled \(partial)")
+            expect(moved.send(row.tap) && HostFrame(mock.lastTree!).shows("Route 3"),
+                   "the whole row opens its current destination, partial enabled \(partial)")
+        }
+    }
+}
+
 /// A List's sections with footers, as Releases' build page has them (the
 /// footer says why an install did not go through).
 struct ListFooterScreen: View {
@@ -5060,6 +5162,8 @@ struct Main {
         checkRewrappedRowLink()
         checkKeptRowLinkDrawn()
         checkReplacedRowLink()
+        checkSwitchingRowLink()
+        checkChangingRowLink()
         checkPickerInFormRow(mock)
         checkDisabledPicker(mock)
         checkValueNavigation(mock)
