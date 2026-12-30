@@ -8,4 +8,7 @@ extension StorybookHeadlessTests {
         @Test(arguments: FieldHostCheck.all)
         func field(_ check: FieldHostCheck) async throws { try await check.run() }
     }
+
+    /// A joined text's sizes on the iPhone (JoinedTextChecks.swift).
+    @Test @MainActor func joinedTextSizes() throws { try checkJoinedTextSizes() }
 }
