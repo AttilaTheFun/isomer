@@ -80,6 +80,11 @@ final class ImageURLTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalGIFAtRoot() throws {
+        try checkDrawing(framed: false)
+    }
+
+    @MainActor
     func testLocalGIFInFrame() throws {
         try checkDrawing(framed: true)
     }

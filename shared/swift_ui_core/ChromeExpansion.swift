@@ -15,15 +15,29 @@
 
 /// A whole feature can be a control without a parent slot. The drawing
 /// root may change, but the driver and guest patches keep the original root.
-/// Only inline controls are handled here. Menus register presentations
+/// Inline controls and still images need no presentation. Menus register one
 /// during a build, and a retained tree can be laid out more than once.
 @MainActor
 func expandedDrawingRoot(_ source: RenderNode) -> RenderNode {
-    if case .hostView(let spec) = source.kind, let view = inlineControl(for: spec) {
-        return drawnSubtree(view, spec: spec, replacing: source)
+    if case .hostView(let spec) = source.kind {
+        if spec.kind == "image" {
+            // Keep the source as the wire root for subsequent guest patches.
+            let still = RenderNode(kind: drawnImage(spec))
+            still.imageCornerRadius = source.imageCornerRadius
+            still.imageInterpolation = source.imageInterpolation
+            still.imageTint = source.imageTint
+            return carryingAttributes(from: source, to: still)
+        }
+        if let view = inlineControl(for: spec) {
+            return drawnSubtree(view, spec: spec, replacing: source)
+        }
     }
     expandDrawnChrome(source)
     return source
+}
+
+private func drawnImage(_ spec: HostViewSpec) -> RenderNode.Kind {
+    .image(source: spec.value, isRemote: spec.value.hasPrefix("http"), resizable: true, fit: true)
 }
 
 @MainActor
@@ -69,12 +83,7 @@ func expandDrawnChrome(_ node: RenderNode) {
             case "image":
                 // Straight kind swap: the draw pass decodes SVG/GIF stills at
                 // the GPU layer; no native <img> element exists here.
-                child.kind = .image(
-                    source: spec.value,
-                    isRemote: spec.value.hasPrefix("http"),
-                    resizable: true,
-                    fit: true
-                )
+                child.kind = drawnImage(spec)
                 continue
             default:
                 if let view = drawnChromeView(for: spec, parent: node, replacing: child) {
@@ -213,6 +222,11 @@ private func drawnSubtree(
     var ctx = BuildContext(
         path: spec.id + "#drawn", env: env, storage: Runtime.shared.storage)
     let subtree = buildNode(view: AnyView(view), ctx: &ctx)
+    return carryingAttributes(from: node, to: subtree)
+}
+
+@MainActor
+private func carryingAttributes(from node: RenderNode, to subtree: RenderNode) -> RenderNode {
     if let width = node.fixedWidth { subtree.fixedWidth = width }
     if let height = node.fixedHeight { subtree.fixedHeight = height }
     if node.expandsWidth { subtree.expandsWidth = true }

@@ -1342,6 +1342,90 @@ func checkDecodedControlRoot(_ mock: MockRenderer) {
     expect(edits == ["picker 11", "toggle 1", "picker 11"], "each replacement routes its own edit once")
 }
 
+/// A bare SVG or GIF needs a still on the drawing path. StubHost supplies
+/// a ready square for every source, with no network or platform decoder.
+@MainActor
+func checkImageRoot(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    let host = StubHost()
+    var images: [String] = []
+    var widths: [Double] = []
+    host.onImage = { images.append($0) }
+    host.onImageClip = { widths.append(Double($0.width)) }
+    let source = "https://example.invalid/sun.SVG?size=2"
+    runtime.installRootView {
+        AsyncImage(url: URL(string: source)).disabled(true)
+            .accessibilityIdentifier("sky").accessibilityLabel("Sun")
+    }
+    runtime.start(host: host, width: 390, height: 844)
+    guard let original = mock.lastTree else { return expect(false, "built the SVG") }
+    for width in [390.0, 414.0, 390.0] {
+        runtime.resize(width: width, height: 844)
+        let (drawn, _) = runtime.layoutTree(root: original)
+        let image = HostFrame(drawn).root
+        expect(image.kind == .image && image.src == source && image.remote == true &&
+               image.resizable == true && image.fit == true && image.opacity == 0.45,
+               "bare SVG has the image child's fit and keeps disabled opacity")
+        let view = laidOutViews(drawn).first
+        expect(view?.kind == "image" && view?.depth == 0 && view?.identifier == "sky" &&
+               view?.label == "Sun", "image root keeps its accessibility metadata")
+        runtime.drawTree(root: original)
+        let wire = HostFrame(original).root
+        expect(runtime.retainedTree === original && drawn.semanticNode === original && wire.kind == .hostview &&
+               wire.view == "image" && wire.v == source, "the retained SVG stays semantic")
+    }
+    expect(images == [source, source, source] && widths == [390, 414, 390],
+           "draw one SVG in the current bounds on every resize")
+}
+
+/// A full image at n, followed by two attribute edits of the same leaf.
+/// Each retained frame is drawn twice before the next patch arrives.
+@MainActor
+func checkDecodedImageRoot(_ mock: MockRenderer) {
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    let drawing = Runtime()
+    let host = StubHost()
+    var images: [String] = []
+    host.onImage = { images.append($0) }
+    Runtime.run(in: drawing) {
+        Renderer.bind(MockRenderer())
+        drawing.start(host: host, width: 390, height: 844)
+    }
+    var retained: RenderNode?
+    let sources = ["https://example.invalid/sun.svg", "file:///mock/moon.GIF#still",
+                   "https://example.invalid/stars.gif?size=2"]
+    for (index, source) in sources.enumerated() {
+        Runtime.shared.installRootView { AsyncImage(url: URL(string: source)) }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        guard let original = mock.lastTree else { return expect(false, "built " + source) }
+        let bytes = encoder.encodePatch(root: original)
+        guard let patch = try? IsoFlat_Patch(patchBytes: bytes), patch.ops.count == 1 else {
+            return expect(false, "one image patch for " + source)
+        }
+        let op = patch.ops[0]
+        expect(op.path == "n" && op.node?.view == "image" && op.node?.v == source &&
+               op.attrsOnly == (index > 0), "replace the root image at n")
+        let tree = decoder.applyPatch(bytes: bytes, to: retained)
+        retained = tree
+        Runtime.run(in: drawing) {
+            for _ in 0..<2 {
+                let root = decoder.prepareForDrawing(tree)
+                let (drawn, _) = drawing.layoutTree(root: root)
+                let image = HostFrame(drawn).root
+                expect(image.kind == .image && image.remote == (index != 1) && image.src == source,
+                       "use the current image and remote flag for " + source)
+                images.removeAll()
+                drawing.drawTree(root: root)
+                expect(images == [source], "draw the current still exactly once for " + source)
+                let wire = HostFrame(tree).root
+                expect(root === tree && drawn.semanticNode === tree && wire.kind == .hostview &&
+                       wire.view == "image" && wire.v == source && wire.ch.count == 0, "preserve the wire image at n")
+            }
+        }
+    }
+}
+
 /// Patch the original label after the drawn renderer has replaced the menu
 /// with its button. The button style also adds a sibling for the indicator.
 @MainActor
@@ -4079,6 +4163,8 @@ struct Main {
         checkProgressTint(mock)
         checkHeadlessControlRoot(mock)
         checkDecodedControlRoot(mock)
+        checkImageRoot(mock)
+        checkDecodedImageRoot(mock)
         checkDecodedMenuLabel(mock)
         checkCustomShape(mock)
         checkSizedCustomShape(mock)
