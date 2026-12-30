@@ -133,6 +133,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -3219,19 +3221,24 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                         // Label), drawn from the symbol table in the bar's colours.
                         val symbol = p.str("symbol$i")
                         val entry = Symbols.table[symbol] ?: Symbols.table[symbol.removeSuffix(".fill")]
-                        if (bitmap != null) {
-                            Icon(
-                                bitmap.asImageBitmap(),
-                                contentDescription = p.str("label$i"),
-                                modifier = Modifier.size(24.dp),
-                                tint = Color.Unspecified,
-                            )
-                        } else if (entry != null) {
-                            val vector = remember(symbol) { symbolVector(entry) }
-                            Icon(vector, contentDescription = p.str("label$i"), modifier = Modifier.size(24.dp))
-                        } else {
-                            Spacer(Modifier.size(24.dp))
+                        val picture = @Composable {
+                            if (bitmap != null) {
+                                Icon(
+                                    bitmap.asImageBitmap(),
+                                    contentDescription = p.str("label$i"),
+                                    modifier = Modifier.size(24.dp),
+                                    tint = Color.Unspecified,
+                                )
+                            } else if (entry != null) {
+                                val vector = remember(symbol) { symbolVector(entry) }
+                                Icon(vector, contentDescription = p.str("label$i"), modifier = Modifier.size(24.dp))
+                            } else {
+                                Spacer(Modifier.size(24.dp))
+                            }
                         }
+                        // The tab's `.badge`: Material's, at the icon's corner.
+                        val badge = p.str("badge$i")
+                        if (badge.isEmpty()) picture() else BadgedBox(badge = { Badge { Text(badge) } }) { picture() }
                     },
                     label = { Text(p.str("label$i")) },
                 )
