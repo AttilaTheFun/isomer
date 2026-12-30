@@ -1,0 +1,4 @@
+# Weather symbols of their own instead of emoji, and a leaf and a bolt that
+# Android misread (their arc flags ran into the next number).
+changed images.symbols
+changed lists.sections

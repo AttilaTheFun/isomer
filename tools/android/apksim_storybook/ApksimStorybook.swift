@@ -7,17 +7,24 @@
 //   apksim-storybook (--apk <Storybook .apk> | --apk-target <label>)
 //                    --storybook <examples/isomer/storybook> --out <dir>
 //                    [--goldens <dir> [--require-goldens] [--base <commit>]]
-//                    [--commit <commit>] [--allow-changes] [--apksim <launcher>]
+//                    [--commit <commit>] [--apksim <launcher>]
+//                    [--expected-changes <file>]
 //                    [--only <id,…>] [--settle-ms <ms>]
 //
 // --commit records the commit the pictures are of (commit.txt beside them:
 // main's job's, the reference later runs read). With --goldens the summary
 // says which commit's pictures it compared against; with none there it says
 // "no goldens: nothing compared", and fails under --require-goldens (the
-// release, which compares with its own commit's). Under --base, a pull
+// release, which compares with its own commit's), as it does there for any
+// difference at all. Under --base, a pull
 // request's base commit, it compares with that commit's pictures alone: another
 // commit's may differ by a change that isn't the pull request's. Without them
 // it still pictures every story, then fails as not compared.
+//
+// --expected-changes is the list of what the pull request means to change, one
+// "<kind> <story>" a line (PictureChanges.swift: changed, new, gone,
+// unsettled). The run then fails unless that is exactly what it found, and
+// says what the list should be.
 //
 // --apk-target builds the label with Bazel and takes its signed .apk (run by
 // `bazel run` in the examples, as CI does). Relative paths are the caller's
@@ -26,15 +33,16 @@
 //
 // apksim draws the same pictures run after run, so any difference from
 // main's is the change's. It fails (exit 1) when the app ends, a story draws
-// nothing, the control channel fails, or (unless --allow-changes) a settled
-// story's picture differs from main's. A story that never settles (an
+// nothing, the control channel fails, two pictures can't be compared, or a
+// settled story's picture differs from main's and isn't expected to. A story that never settles (an
 // indeterminate spinner) is pictured but not compared: its frame is the
 // clock's. What apksim can't run (a web view's page, a GL surface, work that
 // wakes the main thread from another: README.md here) stays on
 // Waydroid; those stories are still pictured here, as apksim draws them.
 //
 // Writes android-<id>.png for each story, diff-<id>.png for each that
-// changed, summary.md and apksim.log in --out.
+// changed, unsettled.txt (the stories that never settled), summary.md and
+// apksim.log in --out.
 
 import Apksim
 import Foundation
@@ -49,7 +57,7 @@ struct Options {
     var requireGoldens = false
     var commit: String?
     var base: String?
-    var allowChanges = false
+    var expectedChanges: String?
     var apksim = defaultLauncher
     var only: [String] = []
     var settleMilliseconds = 15_000
@@ -67,7 +75,7 @@ struct Options {
             case "--storybook": storybook = try value()
             case "--out": out = try value()
             case "--goldens": goldens = try value()
-            case "--allow-changes": allowChanges = true
+            case "--expected-changes": expectedChanges = try value()
             case "--require-goldens": requireGoldens = true
             case "--commit": commit = try value()
             case "--base": base = try value()
@@ -78,7 +86,7 @@ struct Options {
             }
         }
         if (apk.isEmpty && apkTarget.isEmpty) || out.isEmpty || (storybook.isEmpty && only.isEmpty) {
-            throw Failure("usage: apksim-storybook (--apk <apk> | --apk-target <label>) --storybook <dir> --out <dir> [--goldens <dir> [--require-goldens] [--base <commit>]] [--commit <commit>] [--allow-changes] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
+            throw Failure("usage: apksim-storybook (--apk <apk> | --apk-target <label>) --storybook <dir> --out <dir> [--goldens <dir> [--require-goldens] [--base <commit>]] [--commit <commit>] [--expected-changes <file>] [--apksim <launcher>] [--only <id,…>] [--settle-ms <ms>]")
         }
         // The caller's paths, as `bazel run` leaves its working directory.
         let base = ProcessInfo.processInfo.environment["BUILD_WORKING_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
@@ -89,7 +97,16 @@ struct Options {
         storybook = resolved(storybook)
         out = resolved(out)
         goldens = goldens.map(resolved)
+        expectedChanges = expectedChanges.map(resolved)
     }
+}
+
+/// The stories a folder has pictures of, and those that never settled there.
+func pictureSet(in folder: String) -> PictureSet {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+    let stories = names.filter { $0.hasPrefix("android-") && $0.hasSuffix(".png") }.map { String($0.dropFirst(8).dropLast(4)) }
+    let unsettled = try? String(contentsOfFile: folder + "/unsettled.txt", encoding: .utf8)
+    return PictureSet(stories: Set(stories), unsettled: unsettled.map { Set($0.split(whereSeparator: \.isNewline).map(String.init)) })
 }
 
 /// The Storybook's stories in its sidebar's order: the areas as Story.swift
@@ -127,6 +144,11 @@ struct Result {
 func run() throws -> Int32 {
     let options = try Options(Array(CommandLine.arguments.dropFirst()))
     let files = FileManager.default
+    // Read first: a list that can't be read fails before the pictures.
+    let expected = try options.expectedChanges.map { path in
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { throw Failure("no list of expected changes at \(path)") }
+        return try expectedChanges(text)
+    }
     let out = URL(fileURLWithPath: options.out).standardizedFileURL
     try files.createDirectory(at: out, withIntermediateDirectories: true)
     let list = options.only.isEmpty ? try stories(in: options.storybook) : options.only
@@ -194,7 +216,11 @@ func run() throws -> Int32 {
                 if !files.contentsEqual(atPath: golden, andPath: picture) {
                     let map = out.appendingPathComponent("diff-\(story).png").path
                     let answer = (try? control.send("diff \(golden) \(picture) \(map) 0")) ?? ""
-                    result.changedPixels = answer.firstMatch(of: #/pixels=(\d+)/#).flatMap { Int($0.1) } ?? -1
+                    guard let pixels = differingPixels(answer) else {
+                        result.problem = "not compared: apksim's diff with main's picture gave no answer (\(answer.prefix(200)))"
+                        continue
+                    }
+                    result.changedPixels = pixels
                 }
             } else {
                 result.noGolden = true
@@ -213,6 +239,9 @@ func run() throws -> Int32 {
         : "after quit, \(status(of: process)). apksim.log ends:\n\(logTail(logPath))"
     let total = Date().timeIntervalSince(start)
 
+    try results.filter { $0.problem == nil && !$0.settled }.map { $0.story + "\n" }.joined()
+        .write(to: out.appendingPathComponent("unsettled.txt"), atomically: true, encoding: .utf8)
+
     // The summary: problems first, then changes.
     let problems = results.filter { $0.problem != nil }
     let changed = results.filter { $0.problem == nil && $0.settled && ($0.changedPixels ?? 0) != 0 }
@@ -227,6 +256,19 @@ func run() throws -> Int32 {
     // hasn't pictured yet.
     let comparedNothing = goldens != nil && compared == 0
     let uncompared = options.requireGoldens ? noGolden : []
+    // Every difference between main's set and this run's, compared or not.
+    var changes: Set<PictureChange> = []
+    if let goldens {
+        var main = pictureSet(in: goldens)
+        if !options.only.isEmpty { main.stories.formIntersection(list) }
+        changes = pictureChanges(from: main, to: PictureSet(stories: Set(list), unsettled: Set(unsettled.map(\.story))),
+                                 changed: Set(changed.map(\.story)))
+    }
+    // Held against the pull request's list once every story was compared: a
+    // run that stopped, or a picture that failed, would make it look wrong.
+    let unchecked = expected != nil && (goldens == nil || !problems.isEmpty || missing > 0)
+    let unexpected = unchecked ? [] : expected.map { changes.subtracting($0) } ?? []
+    let notFound = unchecked ? [] : expected.map { $0.subtracting(changes) } ?? []
     var lines = ["# The Android Storybook on apksim", "",
                  "\(results.count) of \(list.count) stories in \(String(format: "%.1f", total)) s (launch \(String(format: "%.1f", launched)) s)."]
     if goldens != nil {
@@ -248,8 +290,19 @@ func run() throws -> Int32 {
     if !options.requireGoldens {
         for result in noGolden { lines.append("- new \(result.story): main's pictures have none of it yet, not compared") }
     }
+    for change in changes.sorted() where change.kind == .gone { lines.append("- gone \(change.story): in main's pictures, not a story now") }
+    for change in changes.sorted() where change.kind == .unsettled {
+        lines.append("- stopped settling \(change.story): compared until now, not any more")
+    }
     for result in changed { lines.append("- changed \(result.story): \(result.changedPixels!) pixels (diff-\(result.story).png)") }
     for result in unsettled { lines.append("- unsettled \(result.story): pictured, not compared") }
+    for change in unexpected.sorted() { lines.append("- FAIL \(change): not in the pull request's list") }
+    for change in notFound.sorted() { lines.append("- FAIL \(change): in the pull request's list, but not so") }
+    if unchecked { lines.append("- FAIL: the pull request's list of changes wasn't checked, for want of all the pictures.") }
+    if !(unexpected.isEmpty && notFound.isEmpty) {
+        lines += ["", "What the list would be for these pictures, once each is looked at:", "", "```"]
+            + changes.sorted().map(\.description) + ["```"]
+    }
     let summary = lines.joined(separator: "\n") + "\n"
     try summary.write(to: out.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
     print(summary, terminator: "")
@@ -259,8 +312,11 @@ func run() throws -> Int32 {
     }
 
     if !problems.isEmpty || missing > 0 || missingBase != nil || comparedNothing || !uncompared.isEmpty || badEnding != nil { return 1 }
-    if !changed.isEmpty && !options.allowChanges {
-        print("apksim-storybook: pictures changed from main's; a pull request that means to change them is labelled android-pictures-change")
+    // Without a list any changed picture fails; a release's must be the same
+    // stories, settled as they were, too.
+    if unchecked || !unexpected.isEmpty || !notFound.isEmpty { return 1 }
+    if expected == nil && changes.contains(where: { options.requireGoldens || $0.kind == .changed }) {
+        print("apksim-storybook: not main's pictures; a pull request that means to change them lists them (README.md, \"Changing pictures on purpose\")")
         return 1
     }
     return 0

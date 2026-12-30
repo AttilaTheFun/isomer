@@ -63,15 +63,15 @@ profiles has one store for the app, emptied before and after such a view.
 On those platforms a view whose `ephemeral` changes gets a new web view, and
 loads its page again.
 
-**The web, Linux and Windows don't follow `ephemeral` yet**, so don't rely on
+**The web and Linux don't follow `ephemeral` yet**, so don't rely on
 it for privacy there. On the web the page is in an `<iframe>`, and the browser
 keeps its cookies, local storage and databases as it does for any embedded
 page. It may keep them apart for each site that embeds the page, but they are
 there the next time. (An app on a cross-origin isolated page is the exception
 in Chrome and Edge, `ephemeral` or not: its frames are `credentialless`,
 docs/web_threads.md, so the page finds nothing stored before, and what it
-stores goes when the app's own page closes.) Linux's WebKitGTK view and
-Windows' web browser control use their ordinary stores.
+stores goes when the app's own page closes.) Linux's WebKitGTK view uses
+its ordinary store.
 
 A page loads once its `WebView` is on screen: a `load` made before then waits
 for it. One `WebView` shows a page at a time, as in WebKit.
@@ -83,7 +83,8 @@ for it. One `WebView` shows a page at a time, as in WebKit.
 | Apple (`WKWebView`) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Android (`android.webkit.WebView`) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Web (`<iframe>`)⁴ | ✅¹ | ✅¹ | same origin only² | 0, then 1 | no³ |
-| Linux, Windows | the first load only | no | no | no | no |
+| Linux | the first load only | no | no | no | no |
+| Windows | no: a card that opens the page | | | | |
 
 1. The iframe sees a page's loads (its `load` event) but, for a page of
    another origin, not where the person went inside it. The history is the
@@ -108,8 +109,13 @@ for it. One `WebView` shows a page at a time, as in WebKit.
    `import(new URL("./x.js", document.baseURI).href)`. Both are right in
    every browser and in Apple's `WKWebView`.
 
-Linux (WebKitGTK) and Windows (the WebBrowser control) show the page's URL
-as `WebView(url:)` does, and report nothing back.
+Linux (WebKitGTK, in an X11 window) shows the page's URL as `WebView(url:)`
+does, and reports nothing back. The page ends with its view; it goes on
+while it is only out of sight, behind a sheet, a pushed screen or another tab.
+Its window floats over the app's own, so a scroll view or a bar doesn't clip
+it, and while a sheet or a menu is open it is hidden. Without WebKitGTK, on Wayland, on Windows, and
+wherever else Isomer's GPU renderer draws the window, a web view is a card
+that opens the page in the system's browser.
 
 ## How it works
 

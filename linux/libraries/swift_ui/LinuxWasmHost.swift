@@ -112,6 +112,16 @@ package enum LinuxWasmLoop {
         // No native app is installed; `start`'s `renderFrame` is a clean no-op.
         MainActor.assumeIsolated { Runtime.shared.start(host: linuxMakeHost(), width: width, height: height) }
 
+        // The desktop's light or dark, for each reactor, and the guest's own
+        // (`.preferredColorScheme`): what the host draws around the guest's
+        // views is in the scheme they are in.
+        var dark = iso_bridge_dark() != 0
+        var guestDark: Bool?
+        @MainActor func applyScheme() {
+            Runtime.shared.setSystemColorScheme(dark: guestDark ?? dark)
+        }
+        MainActor.assumeIsolated { applyScheme() }
+
         // A reactor from bytes (the initial load and every hot-reload swap):
         // WasmKit under the shared core, whose frames come back here.
         func makeCore(_ bytes: [UInt8], width: Double, height: Double) -> WasmFeatureRuntime {
@@ -134,7 +144,13 @@ package enum LinuxWasmLoop {
                 #endif
                 // The guest's platform channel: the clipboard and links, as
                 // the compiled app's.
-                core.onPlatformCommand = { key, value in Runtime.shared.host?.platformCommand(key, value) }
+                core.onPlatformCommand = { key, value in
+                    if key == "preferredColorScheme" {
+                        guestDark = value.isEmpty ? nil : value == "dark"
+                        MainActor.assumeIsolated { applyScheme() }
+                    }
+                    Runtime.shared.host?.platformCommand(key, value)
+                }
                 core.hostValue = { key in Runtime.shared.host?.hostValue(key) }
                 core.onTree = { bytes in
                     if wasmTrace { print("[wasm-trace] tree \(bytes.count) bytes") }
@@ -148,6 +164,7 @@ package enum LinuxWasmLoop {
                 }
                 core.onStatus = { status in print("[wasm] \(status)") }
                 core.resize(width: width, height: height)
+                core.setColorScheme(dark: dark)
                 core.load(bundle: WasmServiceBundle(label: "reactor", wasm: bytes))
                 return core
             }
@@ -162,6 +179,14 @@ package enum LinuxWasmLoop {
         while true {
             let timeout: Int32 = linuxRenderScheduled ? 0 : 32
             if iso_pump_events(timeout) == 0 { break }
+
+            if dark != (iso_bridge_dark() != 0) {
+                dark.toggle()
+                MainActor.assumeIsolated {
+                    applyScheme()
+                    cell.core?.setColorScheme(dark: dark)
+                }
+            }
 
             // A fetch or an image come in redraws the tree (its images are
             // ready now): this loop draws only when something asks.
@@ -186,6 +211,8 @@ package enum LinuxWasmLoop {
                         // retained tree so its first patch (a full tree at "n")
                         // rebuilds from scratch.
                         cell.latestTree = nil
+                        guestDark = nil
+                        MainActor.assumeIsolated { applyScheme() }
                         cell.core = makeCore(fresh, width: Runtime.shared.width, height: Runtime.shared.height)
                         linuxRenderScheduled = true
                     }

@@ -61,6 +61,7 @@
 #include <condition_variable>
 #include <fstream>
 
+#include "windows/libraries/swift_ui/edit_text.h"
 #include "windows/libraries/swift_ui/renderer.h"
 
 // This toolchain's header configuration declares CoCreateInstance but doesn't
@@ -204,6 +205,15 @@ bool g_textEditBrushDark = false;
 bool g_textEditMultiline = false;
 bool g_textEditMono = false;
 bool g_textEditSyncing = false;  // suppress EN_CHANGE from programmatic sets
+// The field's own text beside the control's (never destroyed, as `g` isn't).
+isomer::EditText<wchar_t>& g_textEditText = *(new isomer::EditText<wchar_t>());
+
+std::wstring TextEditContents() {
+  int len = GetWindowTextLengthW(g_textEdit);
+  std::wstring text(static_cast<size_t>(len) + 1, L'\0');
+  text.resize(GetWindowTextW(g_textEdit, &text[0], len + 1));
+  return text;
+}
 
 // Subclass: Enter submits (a single-line EDIT otherwise just beeps).
 LRESULT CALLBACK TextEditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -217,20 +227,7 @@ LRESULT CALLBACK TextEditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 void NotifyTextEditChanged() {
   if (!g.textChangedCb || !g_textEdit || g_textEditSyncing) return;
-  int len = GetWindowTextLengthW(g_textEdit);
-  std::wstring text(static_cast<size_t>(len) + 1, L'\0');
-  GetWindowTextW(g_textEdit, &text[0], len + 1);
-  text.resize(len);
-  if (g_textEditMultiline) {
-    // Win32 EDIT uses CRLF internally. Swift text bindings use LF.
-    size_t out = 0;
-    for (size_t i = 0; i < text.size(); ++i) {
-      if (text[i] == L'\r' && i + 1 < text.size() && text[i + 1] == L'\n') continue;
-      text[out++] = text[i];
-    }
-    text.resize(out);
-  }
-  std::string utf8 = Narrow(text);
+  std::string utf8 = Narrow(g_textEditText.changed(TextEditContents()));
   g.textChangedCb(utf8.c_str(), static_cast<int>(utf8.size()));
 }
 
@@ -1348,7 +1345,7 @@ void iso_begin_text_input(const char* text, int text_len,
                                  0, 0, 10, 10, g.hwnd, nullptr,
                                  GetModuleHandleW(nullptr), nullptr);
     if (!g_textEdit) return;
-    if (g_textEditMultiline) SendMessageW(g_textEdit, EM_SETLIMITTEXT, 0, 0);
+    SendMessageW(g_textEdit, EM_SETLIMITTEXT, 0, 0);  // else typing stops at 30,000 characters
     g_textEditBaseProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
         g_textEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TextEditProc)));
     SendMessageW(g_textEdit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
@@ -1376,21 +1373,14 @@ void iso_begin_text_input(const char* text, int text_len,
   int ph = static_cast<int>(lineH * g.dpiScale + 0.5);
 
   g_textEditSyncing = true;
-  std::wstring wide = Widen(text, text_len);
-  if (g_textEditMultiline) {
-    std::wstring lines;
-    for (wchar_t c : wide) {
-      if (c == L'\n' && (lines.empty() || lines.back() != L'\r')) lines += L'\r';
-      lines += c;
-    }
-    wide.swap(lines);
-  }
-  SetWindowTextW(g_textEdit, wide.c_str());
+  g_textEditText.begin(Widen(text, text_len), g_textEditMultiline);
+  SetWindowTextW(g_textEdit, g_textEditText.shown().c_str());
+  g_textEditText.holds(TextEditContents());
   g_textEditSyncing = false;
   SetWindowPos(g_textEdit, HWND_TOP, px, py, pw, ph, SWP_SHOWWINDOW);
   SetFocus(g_textEdit);
   // Caret to the end (SetWindowText leaves it at the start).
-  int end = static_cast<int>(wide.size());
+  int end = static_cast<int>(g_textEditText.shown().size());
   SendMessageW(g_textEdit, EM_SETSEL, end, end);
 }
 
@@ -1399,6 +1389,7 @@ void iso_end_text_input(void) {
   if (GetFocus() == g_textEdit) SetFocus(g.hwnd);
   DestroyWindow(g_textEdit);
   g_textEdit = nullptr;
+  g_textEditText.end();
 }
 
 void iso_set_color_scheme(int dark) { g.darkScheme = dark != 0; }

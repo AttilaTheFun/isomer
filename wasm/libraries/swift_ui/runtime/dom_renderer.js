@@ -17,6 +17,7 @@ import { React as R, ReactDOM as RD } from "./dom_core.js";
 import { resolveImageSource } from "./raster.js";
 import { SYMBOLS } from "./symbols.js";
 import { storeFiles } from "./imported_files.js";
+import { editedText, lineBreak, shownOffset, shownText, textOffset } from "./field_text.js";
 import {
   BAR_BACKGROUND,
   CELL_BACKGROUND,
@@ -966,6 +967,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const pending = R.useRef([]);
     const lastSerialized = R.useRef(n.v || "");
     const areaRef = R.useRef(null);
+    // The text itself, which the control may not hold (field_text.js), as of
+    // the last key: the state is a render behind.
+    const held = R.useRef("");
+    held.current = value;
+    const newline = R.useRef("");
     R.useEffect(() => {
       const v = n.v || "";
       if (v === lastSerialized.current) return;
@@ -992,6 +998,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const multiline = p.axis === "v";
     // `TextEditor`: fills its container and scrolls inside — no line cap.
     const editor = p.editor === "1";
+    const textarea = multiline || editor;
     const lineHeight = (textSize(n) || 15) * 1.35;
     const fit = () => {
       const el = areaRef.current;
@@ -1059,9 +1066,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const reportedSelection = R.useRef("");
     const shownRequest = R.useRef(0);
     const waiting = R.useRef(null);
+    const selectionIn = (el) => [el.selectionStart, el.selectionEnd]
+      .map((offset) => textOffset(held.current, textarea, offset)).join(",");
     const reportSelection = (el) => {
       if (!p.selId || !el) return;
-      const selection = `${el.selectionStart},${el.selectionEnd}`;
+      const selection = selectionIn(el);
       if (selection === reportedSelection.current) return;
       reportedSelection.current = selection;
       sendEvent(p.selId, selection);
@@ -1081,23 +1090,26 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         shownRequest.current = wanted.request;
         return;
       }
-      if (el.value !== wanted.text) return;
+      if (held.current !== wanted.text || el.value !== shownText(wanted.text, textarea)) return;
       waiting.current = null;
       shownRequest.current = wanted.request;
-      el.setSelectionRange(Math.min(wanted.start, el.value.length), Math.min(wanted.end, el.value.length));
-      reportedSelection.current = `${el.selectionStart},${el.selectionEnd}`;
+      el.setSelectionRange(shownOffset(wanted.text, textarea, wanted.start), shownOffset(wanted.text, textarea, wanted.end));
+      reportedSelection.current = selectionIn(el);
     });
     const selectionHandlers = p.selId ? { onSelect: (e) => reportSelection(e.target) } : {};
     const shared = {
       ...named, className: "iso-field", ...keyboardHints, ...autocap, ...autocorrect, ...focusHandlers, ...keyUp, ...selectionHandlers,
       ref: focusRef,
-      value,
+      value: shownText(value, textarea),
       placeholder: n.placeholder,
       disabled: p.disabled === "1",
       onChange: (e) => {
-        setValue(e.target.value);
-        pending.current.push(e.target.value);
-        if (n.edit) sendEvent(n.edit, e.target.value);
+        newline.current = lineBreak(held.current) || newline.current;
+        const next = editedText(held.current, textarea, e.target.value, newline.current);
+        held.current = next;
+        setValue(next);
+        pending.current.push(next);
+        if (n.edit) sendEvent(n.edit, next);
         // The caret typing moved, after the text it is in.
         reportSelection(e.target);
       },
@@ -1380,6 +1392,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const pending = R.useRef([]);
     const lastSerialized = R.useRef(n.v || "");
     const preRef = R.useRef(null);
+    // The text itself beside the textarea's, as in TextInput.
+    const held = R.useRef("");
+    held.current = value;
+    const newline = R.useRef("");
+    const shown = shownText(value, true);
     R.useEffect(() => {
       const v = n.v || "";
       if (v === lastSerialized.current) return;
@@ -1398,29 +1415,29 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // is edited, which puts the sheet's Save off the screen.
     const touch = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
     const metrics = { fontFamily: MONO_FONT, fontSize: touch ? 16 : 13, lineHeight: touch ? "22px" : "19px", tabSize: 4, whiteSpace: "pre", padding: "12px 14px", margin: 0, boxSizing: "border-box" };
-    const onChange = (e) => {
-      const next = e.target.value;
+    const change = (control) => {
+      newline.current = lineBreak(held.current) || newline.current;
+      const next = editedText(held.current, true, control, newline.current);
+      held.current = next;
       pending.current.push(next);
       setValue(next);
       sendEvent(n.edit, next);
     };
+    const onChange = (e) => change(e.target.value);
     // Tab inserts spaces instead of leaving the field.
     const onKeyDown = (e) => {
       if (e.key !== "Tab") return;
       e.preventDefault();
       const el = e.target, start = el.selectionStart, end = el.selectionEnd;
-      const next = value.slice(0, start) + "    " + value.slice(end);
-      pending.current.push(next);
-      setValue(next);
-      sendEvent(n.edit, next);
+      change(el.value.slice(0, start) + "    " + el.value.slice(end));
       requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 4; });
     };
     const onScroll = (e) => { if (preRef.current) { preRef.current.scrollTop = e.target.scrollTop; preRef.current.scrollLeft = e.target.scrollLeft; } };
     return h("div", { style: { position: "relative", flex: "1 1 0", minHeight: 0, alignSelf: "stretch", width: "100%", height: "100%", overflow: "hidden", background: dark ? "#1f1f22" : "#fbfbfc" } },
       h("pre", { ref: preRef, "aria-hidden": true, style: { ...metrics, position: "absolute", inset: 0, overflow: "hidden", color: dark ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.9)", pointerEvents: "none" } },
-        lang === "swift" ? highlightSwift(value, dark) : value + "\n"),
+        lang === "swift" ? highlightSwift(shown, dark) : shown + "\n"),
       h("textarea", {
-        value, onChange, onKeyDown, onScroll, spellCheck: false, autoCapitalize: "off", autoCorrect: "off", autoComplete: "off",
+        value: shown, onChange, onKeyDown, onScroll, spellCheck: false, autoCapitalize: "off", autoCorrect: "off", autoComplete: "off",
         className: "iso-field", "aria-label": (n.params || {}).a11yLabel || "Code",
         style: { ...metrics, position: "absolute", inset: 0, width: "100%", height: "100%", border: "none", resize: "none",
           background: "transparent", color: "transparent", caretColor: dark ? "#fff" : "#000", overflow: "auto" },

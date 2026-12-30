@@ -1448,7 +1448,7 @@ private func _modifiedParts(_ view: any View) -> [(String, any View)]? {
         return parts.map { ($0.0, _ModifiedView(child: $0.1, descend: modified.descend, pure: modified.pure, configure: modified.configure)) }
     }
     if kind.contains(.environment), let environment = view as? _EnvironmentModifier, let parts = _modifiedParts(environment.child) {
-        return parts.map { ($0.0, _EnvironmentModifier(child: $0.1, descend: environment.descend, transform: environment.transform)) }
+        return parts.map { ($0.0, _EnvironmentModifier(child: $0.1, descend: environment.descend, preferred: environment.preferred, transform: environment.transform)) }
     }
     return nil
 }

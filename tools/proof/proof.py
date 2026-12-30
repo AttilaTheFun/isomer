@@ -915,15 +915,27 @@ def macos_here(review, story_list, builds):
         return sh(["osascript", "-l", "JavaScript", script, str(pid)], check=False).stdout.strip() if pid else ""
 
     def shoot(path, app="storybook"):
-        # A flat capture is taken again, as on a slot.
-        for attempt in range(3):
+        # A flat capture is taken again, as on a slot. So is a refused one ("could not create image from window"), for 20 s:
+        # a boot's first window can be listed seconds before the window server has it on the screen. The window is looked
+        # up anew each time.
+        flats, deadline = 0, time.time() + 20
+        while True:
             number = window()
-            if not number:
-                raise RuntimeError(f"no window of {APPS[app]['name']} on the screen")
-            sh(["screencapture", "-x", "-o", "-l", number, path])
-            if not flat(path):
-                break
-            log(f"macos {os.path.basename(path)}: a flat capture (try {attempt + 1} of 3)")
+            command = ["screencapture", "-x", "-o", "-l", number, path]
+            result = sh(command, check=False) if number else None
+            if result and result.returncode == 0:
+                if not flat(path):
+                    break
+                flats += 1
+                log(f"macos {os.path.basename(path)}: a flat capture (try {flats} of 3)")
+                if flats == 3:
+                    break
+            elif time.time() > deadline:
+                if not number:
+                    raise RuntimeError(f"no window of {APPS[app]['name']} on the screen")
+                raise failed(command, result)
+            else:
+                log(f"macos {os.path.basename(path)}: no picture yet ({result.stderr.strip() if result else 'no window'}), taken again")
             time.sleep(2)
         cut_corners(path)
 
