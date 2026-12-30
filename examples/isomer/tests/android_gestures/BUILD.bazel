@@ -1,11 +1,13 @@
 load("@rules_android//rules:rules.bzl", "android_binary")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
 
-# Touches on the renderer's own Compose nodes: see MainActivity.kt.
+# Touches on the renderer's own Compose nodes (MainActivity.kt), and the
+# colours in the GPU renderer's texts (TextColors.kt).
 kt_android_library(
     name = "host",
     srcs = [
         "MainActivity.kt",
+        "TextColors.kt",
         "@isomer//android/libraries/swift_ui:interpreter_kotlin",
         "@isomer//android/libraries/wasm_view:engine_kotlin",
         "@isomer//android/libraries/wasm_view:runtime_kotlin",
