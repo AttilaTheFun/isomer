@@ -4167,7 +4167,7 @@ func checkPageCommands(_ mock: MockRenderer) {
     // Page requests and font changes can arrive in the same guest update.
     // Start each case with its own controller and history.
     func turn(_ action: String, from initial: Font, to updated: Font,
-              after advances: Int, back: Bool = false, edit: Bool = false,
+              after advances: Int, back: Bool = false, edit: ((inout String) -> Void)? = nil,
               expectRange: Range<Int>, canGoBack: Bool, canGoForward: Bool) {
         for patch in [false, true] {
             let guest = Runtime()
@@ -4202,10 +4202,18 @@ func checkPageCommands(_ mock: MockRenderer) {
                 expect(back ? controller.canGoBack : controller.canGoForward, "can request " + action)
                 if back { controller.goBack() } else { controller.goForward() }
                 font = updated
-                if edit { text = "zero\n" + text }
+                edit?(&text)
                 draw()
+                let label = action + (patch ? " (patch)" : " (full tree)")
                 expect(controller.visibleRange == expectRange && controller.canGoBack == canGoBack &&
-                       controller.canGoForward == canGoForward, action + (patch ? " (patch)" : " (full tree)"))
+                       controller.canGoForward == canGoForward, label)
+                if back, edit != nil {
+                    // The cancelled request must leave the real Back step available.
+                    controller.goBack()
+                    draw()
+                    expect(controller.visibleRange == 0..<8 && !controller.canGoBack && controller.canGoForward,
+                           "Back returns to page one after " + label)
+                }
             }
         }
     }
@@ -4214,8 +4222,13 @@ func checkPageCommands(_ mock: MockRenderer) {
          expectRange: 8..<19, canGoBack: true, canGoForward: true)
     turn("Back with a fixed size", from: .caption, to: fixed, after: 1, back: true,
          expectRange: 0..<8, canGoBack: false, canGoForward: true)
-    turn("editing the prefix cancels Next", from: fixed, to: .caption, after: 1, edit: true,
+    turn("editing the prefix cancels Next", from: fixed, to: .caption, after: 1, edit: { $0 = "zero\n" + $0 },
          expectRange: 0..<9, canGoBack: false, canGoForward: true)
+    // A suffix edit cancels the request but preserves all prior page starts.
+    turn("cancelled Next does not invent history", from: fixed, to: fixed, after: 0, edit: { $0 += "!" },
+         expectRange: 0..<8, canGoBack: false, canGoForward: true)
+    turn("cancelled Back preserves history", from: fixed, to: fixed, after: 1, back: true, edit: { $0 += "!" },
+         expectRange: 8..<19, canGoBack: true, canGoForward: true)
     // At 20 pt the page holds one line. After shrinking, the remaining
     // two lines fit together. Start at the next word, not the page number.
     turn("Next when five pages become three", from: .system(size: 20), to: fixed, after: 2,
