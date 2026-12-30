@@ -94,6 +94,11 @@ class MainActivity : ComponentActivity() {
                 case("slider, tapped", slider("editing" to "1"), edit) { down(); up() }
                 case("slider, taken away", slider("editing" to "1"), edit) { down(); move(30f, 0f); move(60f, 0f); cancel() }
                 case("slider, an app that doesn't ask", slider(), listOf("slider=number")) { down(); move(30f, 0f); up() }
+                // Not a gesture, but this app is where CI runs the renderers'
+                // Kotlin by itself (TextColors.kt).
+                val textColors = textColorFaults()
+                say("coloured text: ${textColors.ifEmpty { "as it should be" }}")
+                wrong += textColors
                 if (wrong.isEmpty()) say("PASS") else wrong.forEach { say("FAIL $it") }
                 say("DONE")
             }
