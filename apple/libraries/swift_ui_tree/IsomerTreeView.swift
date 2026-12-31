@@ -127,6 +127,15 @@ struct NodeView: View, Equatable {
             .modifier(Decorations(node: node, layer: pnode.layer, send: send))
     }
 
+    /// Whether a Toggle and its label are the system's one control: on the
+    /// iPhone and iPad, whose Toggle spreads over the width as the core's
+    /// row does (the Mac's is a checkbox before its label).
+    #if os(iOS)
+    private static let drawsToggles = true
+    #else
+    private static let drawsToggles = false
+    #endif
+
     @ViewBuilder private var content: some View {
         if nodeParam("native") == "stepper" {
             // The core's stepper (a label and two buttons): the system's.
@@ -137,6 +146,11 @@ struct NodeView: View, Equatable {
             // A ProgressView with a label: the system's, the label in its
             // own font and colour (a text's string as the app gave it).
             NativeLabelledProgress(bar: bar, label: label, send: send)
+        } else if Self.drawsToggles, nodeParam("native") == "toggle",
+                  let label = pnode.children.first, let control = pnode.children.last,
+                  control.flat.kind == .hostview, control.flat.view == "toggle" {
+            // A Toggle with its label: the system's.
+            NativeToggle(control: control, label: label, send: send)
         } else if nodeParam("native") == "lazyvgrid" {
             // A LazyVGrid: the system's, its columns in its own width.
             NativeLazyVGrid(pnode: pnode, send: send)
@@ -1065,6 +1079,27 @@ struct NativeProgressStyle: ViewModifier {
         case "linear": content.progressViewStyle(.linear)
         default: content
         }
+    }
+}
+
+/// The core's Toggle with its label, as the system's one control: in a List,
+/// where the switch takes no height from its row, and to VoiceOver.
+struct NativeToggle: View {
+    let control: PatchedNode
+    let label: PatchedNode
+    let send: (String, String) -> Void
+
+    var body: some View {
+        let node = control.flat
+        Toggle(isOn: Binding(
+            get: { node.v == "1" },
+            set: { on in
+                if let edit = node.edit { send(edit, on ? "1" : "0") }
+            })) {
+            NodeView(pnode: label, send: send)
+        }
+        .tint(NativeLabelledProgress.tint(of: node))
+        .disabled(node.params.contains { $0.key == "disabled" && $0.value == "1" })
     }
 }
 

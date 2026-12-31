@@ -4208,6 +4208,18 @@ func checkDrawnSwitchTint(_ previous: MockRenderer) {
     }
     expect(tinted(true) && tinted(true, disabled: true), "a switch that is on has its tint")
     expect(!tinted(false), "one that is off doesn't")
+
+    /// Whether its label is drawn, and whether anything fills the width.
+    func shown(labelsHidden: Bool) -> [Bool]? {
+        Runtime.shared.installRootView {
+            let toggle = Toggle("Lamp", isOn: .constant(true))
+            return VStack { if labelsHidden { toggle.labelsHidden() } else { toggle } }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return drawing.lastTree.map(HostFrame.init).map { [$0.shows("Lamp"), !flatNodes($0.root) { $0.expandW }.isEmpty] }
+    }
+    expect(shown(labelsHidden: false) == [true, true], "a Toggle is a row with its label")
+    expect(shown(labelsHidden: true) == [false, false], "with .labelsHidden() it is the switch alone")
 }
 
 /// A drawn DatePicker shows and changes the parts it was asked for.
