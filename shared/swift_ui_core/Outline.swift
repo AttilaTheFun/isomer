@@ -77,7 +77,9 @@ extension DisclosureGroup: _PrimitiveView {
         let header = RenderNode(kind: .stack(.horizontal))
         header.stackSpacing = 4
         header.stackAlignment = .center
-        header.children = [chevronBox, labelNode, RenderNode(kind: .spacer(nil))]
+        let gap = RenderNode(kind: .spacer(nil))
+        gap.spacerAxis = .horizontal
+        header.children = [chevronBox, labelNode, gap]
         // The row's width, so its spacer puts the label at the leading edge
         // (the box would otherwise center a content-wide stack).
         header.expandsWidth = true

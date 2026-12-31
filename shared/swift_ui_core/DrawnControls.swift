@@ -274,6 +274,7 @@ struct DrawnDatePicker {
         return HStack(spacing: 6) {
             if !title.isEmpty {
                 Text(title).foregroundColor(.primary)
+                if Runtime.shared.compactWidth { Spacer(minLength: 0) }
             }
             if showsDate, day.count == 3 {
                 Button(action: { dateOpen = true }) { face(date) }

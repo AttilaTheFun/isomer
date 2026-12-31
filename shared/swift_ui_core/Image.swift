@@ -256,7 +256,7 @@ extension Image: _PrimitiveView {
             switch ctx.env.imageScale {
             case .small: node.hostHints.append(("imageScale", "small"))
             case .large: node.hostHints.append(("imageScale", "large"))
-            case .medium: break
+            case .medium: if ctx.env[_ImageScaleChosenKey.self] { node.hostHints.append(("imageScale", "medium")) }
             }
             node.symbolSecondary = ctx.env.foregroundSecondary
             node.font = ctx.env.font
