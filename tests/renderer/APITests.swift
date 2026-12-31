@@ -3326,7 +3326,6 @@ private func checkStyledTogglePress(_ mock: MockRenderer) {
     verify(false, [true])
 }
 
-
 /// `configuration.isPressed`: read by a style or by a view it makes, true
 /// from the host's "1" to its "0", in that button alone; and by the renderers
 /// that draw themselves, as the pointer goes off the button and back.
