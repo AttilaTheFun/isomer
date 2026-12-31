@@ -1,7 +1,8 @@
 // How tall a desktop sheet is: as its content, the tallest column's in a
-// split view, and never less than a frame's `minHeight`.
+// split view, and never less than a frame's `minHeight`; and how wide a
+// frame asks it to be.
 
-import { sheetContentHeight } from "./dom_renderer.js";
+import { sheetContentHeight, sheetContentWidth } from "./dom_renderer.js";
 
 let failures = 0;
 function check(name, found, expected) {
@@ -57,6 +58,16 @@ const framed = (height) => panel(height, [
   new Box(Math.max(height, 440), { style: { minHeight: "440px" } }, [scroll(Math.max(height, 440), 90)])]);
 check("a frame's minHeight", sheetContentHeight(framed(740)), 440);
 check("the same in a panel too short for it", sheetContentHeight(framed(240)), 440);
+
+const wide = (style, children = [new Box(90), new Box(90)]) => new Box(440, { style }, children);
+check("no frame, no width asked", sheetContentWidth(panel(740, [barred(740, 300)])), 0);
+check("a frame's minWidth", sheetContentWidth(panel(440, [new Box(440, {}, [wide({ minWidth: "600px" })])])), 600);
+check("a frame's width", sheetContentWidth(panel(440, [wide({ width: "800px" })])), 800);
+check("a width that isn't points", sheetContentWidth(panel(440, [wide({ width: "100%" })])), 0);
+check("one around what scrolls, under a bar",
+  sheetContentWidth(panel(440, [wide({}, [new Box(52), wide({ minWidth: "700px" }, [scroll(380, 90)])])])), 700);
+check("one beside something else is not the sheet's",
+  sheetContentWidth(panel(440, [wide({}, [new Box(52), wide({ width: "900px" })])])), 0);
 
 scale = 0.97;
 check("while the sheet opens, scaled down",

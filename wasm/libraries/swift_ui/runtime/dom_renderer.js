@@ -315,6 +315,19 @@ export function sheetContentHeight(panel) {
   return needed;
 }
 
+/** The widest frame a sheet's content asks for (`.frame(minWidth:)`,
+ * `.frame(width:)`), 0 when it asks for none: one around all of it, or one
+ * around what scrolls in it. */
+export function sheetContentWidth(panel) {
+  let widest = 0;
+  const asks = (el) => { widest = Math.max(widest, parseFloat(el.style.minWidth) || 0, /px$/.test(el.style.width) ? parseFloat(el.style.width) : 0); };
+  for (let el = panel; el.children.length === 1;) asks(el = el.children[0]);
+  for (const scroller of panel.querySelectorAll("[data-edge-scroll],[data-iso-scroll]")) {
+    for (let el = scroller; el && el !== panel; el = el.parentElement) asks(el);
+  }
+  return widest;
+}
+
 // `guest`: the tree is not the page's own app's but a wasm bundle's the page
 // runs, or an app's on a server, which may be anyone's: the HTML it shows in
 // a web view runs in an origin of its own, not this page's, whose storage and
@@ -4173,9 +4186,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // may be, then fitted to what its scroll holds.
     const panelRef = R.useRef(null);
     const [fitted, setFitted] = R.useState(null);
+    const [asked, setAsked] = R.useState(0);
     R.useLayoutEffect(() => {
-      if (compact || !greedy) return;
       const panel = panelRef.current;
+      if (!compact && panel) setAsked(Math.ceil(sheetContentWidth(panel)) + (greedy ? 0 : 32));
+      if (compact || !greedy) return;
       const needed = panel && sheetContentHeight(panel);
       if (!needed) return;
       const most = Math.min(window.innerHeight * 0.85, 760);
@@ -4229,8 +4244,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }
       : {
           background: panelBg, borderRadius: 14, boxSizing: "border-box",
-          width: greedy ? "min(560px, calc(100% - 64px))" : "auto",
-          minWidth: 280, maxWidth: "min(640px, calc(100% - 64px))",
+          width: greedy ? `min(${Math.max(560, asked)}px, calc(100% - 64px))` : "auto",
+          minWidth: 280, maxWidth: `min(${Math.max(640, asked)}px, calc(100% - 64px))`,
           // The Mac's: as tall as its content (a Form's rows too), up to most
           // of the window, then it scrolls inside; centred on the window.
           height: greedy ? (fitted != null ? fitted : "min(85%, 760px)") : "auto", maxHeight: "min(85%, 760px)",
