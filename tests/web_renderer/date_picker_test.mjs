@@ -33,5 +33,34 @@ for (const [components, types] of [["date", ["date"]], ["time", ["time"]], ["dat
   }
 }
 
+// A range's limits are the browser's to show. Past them (typed: half a year, at
+// first) a date waits until the field is left, and the core brings it back.
+{
+  const sent = [];
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => sent.push(value) });
+  renderer.render({ k: "stack", axis: "v", ch: [{
+    k: "hostView", view: "datepicker", v: "2026-03-10", edit: "date",
+    params: { title: "Due", components: "date,time", time: "12:00", minDate: "2026-03-10", minTime: "09:15", maxDate: "2027-03-20" },
+  }] });
+  await committed();
+  const [date, time] = container.all().filter((element) => element.localName === "input");
+  const limit = (element, name) => element[name] ?? element.attributes[name] ?? null;
+  check("the limits", [limit(date, "min"), limit(date, "max"), limit(time, "min"), limit(time, "max")], ["2026-03-10", "2027-03-20", "09:15", null]);
+  const type = async (element, value) => { element.value = value; element.dispatchEvent({ type: "input", target: element }); await committed(); };
+  const leave = async (element) => { element.dispatchEvent({ type: "focusout", target: element }); await committed(); };
+  await type(date, "0002-03-10");
+  check("half a year stays in the field", [sent.splice(0), date.value], [[], "0002-03-10"]);
+  await type(date, "2027-03-01");
+  check("a date in it is sent at once", sent.splice(0), ["2027-03-01"]);
+  await type(date, "2031-03-01");
+  check("past it, not yet", sent.splice(0), []);
+  await leave(date);
+  check("but as the field is left", [sent.splice(0), date.value], [["2031-03-01"], "2026-03-10"]);
+  await type(time, "08:00");
+  await leave(time);
+  check("a time too", [sent.splice(0), time.value], [["time:08:00"], "12:00"]);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

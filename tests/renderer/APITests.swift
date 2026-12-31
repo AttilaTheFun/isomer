@@ -4726,6 +4726,86 @@ func checkDatePickerValue(_ mock: MockRenderer) {
 
 private var pickedDate = Date(timeIntervalSince1970: 0)
 
+/// A DatePicker's range: what is shown and picked is never outside it, and the
+/// hosts are told its limits.
+@MainActor
+func checkDatePickerRange(_ mock: MockRenderer) {
+    func date(_ text: String) -> Date { DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: text)! }
+    let binding = Binding(get: { pickedDate }, set: { pickedDate = $0 })
+    /// What the host is told, and what it does with a pick.
+    func built<Label: View>(_ picker: DatePicker<Label>) -> (told: IsoFlat_Node?, pick: (String) -> Void) {
+        Runtime.shared.installRootView { VStack { picker } }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let encoder = FlatTreeEncoder()
+        let node = flatNodes(lastFlatTree(mock, encoder)) { $0.view == "datepicker" }.first
+        return (node, { value in
+            Runtime.shared.installTreeHandlers(encoder.handlers)
+            if let edit = node?.edit { Runtime.shared.hostViewEvent(id: edit, value: value) }
+        })
+    }
+    func shown(_ picker: (told: IsoFlat_Node?, pick: (String) -> Void)) -> [String] {
+        guard let node = picker.told else { return [] }
+        return [node.v ?? ""] + ["time", "minDate", "minTime", "maxDate", "maxTime"].map { param(node, $0) ?? "" }
+    }
+    let first = date("2026-03-10T09:15"), last = date("2026-03-20T17:45")
+    pickedDate = date("2026-03-12T12:00")
+    let both = built(DatePicker("Due", selection: binding, in: first...last))
+    expect(shown(both) == ["2026-03-12", "12:00", "2026-03-10", "", "2026-03-20", ""], "a day between them has every time: \(shown(both))")
+    // A picked day keeps the time, unless that is before the range on that day.
+    both.pick("2026-03-10")
+    expect(pickedDate == date("2026-03-10T12:00"), "the first day is in it")
+    let onFirst = built(DatePicker("Due", selection: binding, in: first...last))
+    expect(shown(onFirst) == ["2026-03-10", "12:00", "2026-03-10", "09:15", "2026-03-20", ""], "whose times start at its own: \(shown(onFirst))")
+    onFirst.pick("time:08:00")
+    expect(pickedDate == first, "an earlier one is the first there is")
+    onFirst.pick("2026-04-01")
+    expect(pickedDate == last, "and a later day the last")
+    // A date outside it is shown inside it, and the app's left alone until one is picked.
+    pickedDate = date("2020-01-01T00:00")
+    var after = built(DatePicker("Due", selection: binding, in: first...))
+    expect(shown(after) == ["2026-03-10", "09:15", "2026-03-10", "09:15", "", ""], "from a date on: \(shown(after))")
+    expect(pickedDate == date("2020-01-01T00:00"), "showing it writes nothing")
+    after.pick("2030-01-01")
+    expect(pickedDate == date("2030-01-01T09:15"), "a pick starts from the date shown: \(pickedDate)")
+    after = built(DatePicker("Due", selection: binding, in: ...last))
+    expect(shown(after) == ["2026-03-20", "17:45", "", "", "2026-03-20", "17:45"], "up to a date: \(shown(after))")
+    expect(shown(built(DatePicker("Due", selection: binding))) == ["2030-01-01", "09:15", "", "", "", ""], "and without a range, any")
+}
+
+/// Where a control's label is more than words it is the app's own, beside the
+/// control, which has its words for a screen reader alone.
+@MainActor
+func checkControlLabels(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    let day = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-03-12T12:00")!
+    struct Seen: Equatable { var words: Int, symbol: Bool, expands: Bool }
+    func seen<V: View>(_ words: String, @ViewBuilder _ view: @escaping () -> V) -> Seen? {
+        Runtime.shared.installRootView(view)
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return drawing.lastTree.map(HostFrame.init).map { frame in
+            let nodes = flatNodes(frame.root) { _ in true }
+            return Seen(words: nodes.filter { $0.v == words }.count,
+                        symbol: nodes.contains { param($0, "symbol") == "calendar" },
+                        expands: nodes.contains { $0.expandW || $0.kind == .spacer })
+        }
+    }
+    func picker<L: View>(@ViewBuilder _ label: () -> L) -> DatePicker<L> {
+        DatePicker(selection: .constant(day), in: day..., displayedComponents: .date, label: label)
+    }
+    expect(seen("When") { VStack { picker { Label("When", systemImage: "calendar") } } } == Seen(words: 1, symbol: true, expands: true),
+           "a date's label with a symbol: \(String(describing: seen("When") { VStack { picker { Label("When", systemImage: "calendar") } } }))")
+    expect(seen("When") { VStack { picker { Text("When") } } } == Seen(words: 1, symbol: false, expands: true), "one of words")
+    expect(seen("When") { VStack { picker { Label("When", systemImage: "calendar") }.labelsHidden() } }
+           == Seen(words: 0, symbol: false, expands: false), "hidden, neither")
+    let choice = Picker("Sky", systemImage: "calendar", selection: .constant(0)) { Text("Clear").tag(0); Text("Rain").tag(1) }
+    expect(seen("Sky") { Form { choice } } == Seen(words: 1, symbol: true, expands: true), "a picker's, in a Form's row")
+    expect(seen("Sky") { Form { Picker("Sky", selection: .constant(0)) { Text("Clear").tag(0) } } }
+           == Seen(words: 1, symbol: false, expands: true), "and one of words there")
+    expect(seen("Sky") { VStack { choice } }?.words == 0, "elsewhere a picker shows its value alone")
+}
+
 /// A drawn switch has its tint while it is on.
 @MainActor
 func checkDrawnSwitchTint(_ previous: MockRenderer) {
@@ -4765,11 +4845,15 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
     // Each a view of its own: no pop-up of the one before stays open.
     var round = 0
+    var days: ClosedRange<Date>?
     func show(_ components: DatePickerComponents, labelsHidden: Bool = false, disabled: Bool = false) -> HostFrame? {
         round += 1
+        let days = days
         pickedDate = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-01-31T07:59")!
         Runtime.shared.installRootView {
-            let picker = DatePicker("When", selection: Binding(get: { pickedDate }, set: { pickedDate = $0 }), displayedComponents: components)
+            let binding = Binding(get: { pickedDate }, set: { pickedDate = $0 })
+            let picker = days.map { DatePicker("When", selection: binding, in: $0, displayedComponents: components) }
+                ?? DatePicker("When", selection: binding, displayedComponents: components)
             return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.disabled(disabled).id(round)
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
@@ -4799,6 +4883,19 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     let hour = step("07:59"), year = step("2026-01-31")
     expect(hour.time == "08:59" && hour.date == "2026-01-31", "an hour on, the date kept (\(hour.date) \(hour.time))")
     expect(year.time == "07:59" && year.date == "2027-01-31", "a year on, the time kept (\(year.date) \(year.time))")
+
+    // In a range the steps stop at its ends.
+    let start = pickedDate
+    func at(_ text: String) -> Date { DatePickerValue.date(start, changedBy: text)! }
+    days = at("2026-01-10")...at("2026-06-30")
+    let within = step("2026-01-31")
+    expect(within.date == "2026-06-30", "a year on, the last day there is (\(within.date))")
+    days = at("2026-01-31T07:00")...at("2026-01-31T08:20")
+    let late = step("07:59")
+    expect(late.time == "08:20", "an hour on, the last time there is (\(late.time))")
+    days = at("2026-01-31T07:00")...at("2026-01-31T07:59")
+    let stays = step("07:59")
+    expect(stays.time == "07:59", "at the end already, nowhere (\(stays.time))")
 }
 @MainActor
 func checkDocumentLayout() {

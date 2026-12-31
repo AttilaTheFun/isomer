@@ -280,10 +280,9 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   colour with an ordinary list (shared/swift_ui_core/Inspector.swift). Where
   it opens, closes and becomes a sheet is the same.
 
-- **A `Picker`'s label is words outside a menu.** One with a symbol
-  (`Picker("Theme", systemImage: "paintbrush", selection: …)`, a `Label` as
-  its label) shows its title alone beside the hosts' own pickers
-  (shared/swift_ui_core/PlatformViews.swift); in a menu it has both.
+- **An inline `Picker`'s label is shown nowhere.** In a `Form` iOS 27.2 gives
+  the picker a section of its own, its label (with its symbol) the header.
+  Isomer's rows stand in the section the picker is in, without it.
 
 - **An app's own view that may be several, behind a modifier in a stack, is
   one view** (0.89; `_severalViews`, shared/swift_ui_core/AroundViews.swift).

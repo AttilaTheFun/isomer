@@ -541,9 +541,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-mac-form-footer *{font-size:12px!important;line-height:16px!important}" +
       // A grouped cell's fill, for a list outside a grouped container too
       // (the fallback used to be white, which flashed in dark mode).
-      ":root{--iso-cell-bg:#fff;--iso-separator:rgba(60,60,67,0.29);--iso-ig-sep:rgba(60,60,67,0.12);--iso-mac-selection:#0064e1}" +
+      ":root{--iso-cell-bg:#fff;--iso-secondary:rgba(60,60,67,0.6);--iso-separator:rgba(60,60,67,0.29);--iso-ig-sep:rgba(60,60,67,0.12);--iso-mac-selection:#0064e1}" +
       "@media (min-width: 700px){:root{--iso-ig-sep:rgba(60,60,67,0.18)}}" +
-      inDark((page) => `${page}{--iso-cell-bg:#1c1c1e;--iso-separator:rgba(84,84,88,0.65);--iso-ig-sep:rgba(84,84,88,0.6);--iso-mac-selection:#0058d0}`) +
+      inDark((page) => `${page}{--iso-cell-bg:#1c1c1e;--iso-secondary:rgba(235,235,245,0.6);--iso-separator:rgba(84,84,88,0.65);--iso-ig-sep:rgba(84,84,88,0.6);--iso-mac-selection:#0058d0}`) +
       inDark((page) => `${page}{--iso-cell-bg:#2e2e30;--iso-ig-sep:rgba(255,255,255,0.1)}`, "(min-width: 700px)") +
       ".iso-plain-row{position:relative}" +
       ".iso-plain-row::after{content:'';position:absolute;left:calc(16px + var(--iso-indent,0px));right:0;bottom:0;height:1px;background:rgba(120,120,128,0.3)}" +
@@ -1143,6 +1143,41 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         begin(keyDown.current ? "key" : "change");
         send(String(Number(e.target.value) / length));
         if (alone) end("change");
+      },
+    });
+  }
+
+  // A browser's own date or time field. A date typed is half of one at first
+  // ("0002" of "2027") or none, so it stays the field's while it is typed: sent
+  // at once within the range, and past it only as the field is left, for the
+  // core to bring back. (Written into it, the core's value would end the typing.)
+  function DateField({ own, type, value, min, max, send }) {
+    const [text, setText] = R.useState(value);
+    const taken = R.useRef(value);
+    const sent = R.useRef([]);
+    R.useLayoutEffect(() => {
+      if (value === taken.current) return;
+      taken.current = value;
+      const echo = sent.current.indexOf(value);
+      sent.current.splice(0, echo < 0 ? sent.current.length : echo + 1);
+      if (echo < 0) setText(value);
+    }, [value]);
+    const outside = (typed) => (min && typed < min) || (max && typed > max) || (type === "date" && typed < "1000");
+    return h("input", {
+      ...own, type, value: text, ...(min ? { min } : {}), ...(max ? { max } : {}),
+      onChange: (e) => {
+        const typed = e.target.value;
+        setText(typed);
+        if (!typed || outside(typed)) return;
+        sent.current.push(typed);
+        send(typed);
+      },
+      onBlur: (e) => {
+        const typed = e.target.value;
+        // What it shows is the app's again, whatever became of what was sent.
+        sent.current = [];
+        setText(value);
+        if (typed && outside(typed)) send(typed);
       },
     });
   }
@@ -3583,7 +3618,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             }));
         const openIt = (e) => { e.stopPropagation(); showPopMenu(e.currentTarget, items, (i) => sendEvent(n.edit, String(items[i].index)), !e.detail, p.layout); };
         // A menu picker in a row: its title leading and its value trailing,
-        // in the tint with up-and-down chevrons (iOS), or the pop-up button
+        // in grey with up-and-down chevrons (iOS), or the pop-up button
         // there (the Mac, two columns wide). `.labelsHidden()`: the value
         // alone, where the row starts.
         if (inRow && (!p.style || p.style === "menu")) {
@@ -3595,7 +3630,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 h("span", { key: "l" }, label), h("span", { key: "c", style: { fontSize: 10, opacity: 0.7 } }, "⌃⌄"))
             : h("button", { key: "v", type: "button", "aria-haspopup": "menu", disabled, onClick: openIt,
                 style: { display: "inline-flex", alignItems: "center", gap: 5, padding: 0, border: "none", background: "none",
-                  color: "var(--iso-tint)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
+                  color: "var(--iso-secondary)", font: "inherit", cursor: "pointer", minWidth: 0, ...faded } },
                 h("span", { key: "l", style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label),
                 symbolSVG(h, "chevron.up.chevron.down", 13, "currentColor", 600));
           return h("div", {
@@ -3643,12 +3678,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (disabled) own.style = { ...own.style, opacity: 0.5 };
         const inputs = [];
         if (parts.includes("date")) {
-          inputs.push(h("input", { ...own, key: "date", type: "date", value: date,
-            onChange: (e) => e.target.value && sendEvent(n.edit, e.target.value) }));
+          inputs.push(h(DateField, { own, key: "date", type: "date", value: date, min: p.minDate, max: p.maxDate,
+            send: (value) => sendEvent(n.edit, value) }));
         }
         if (parts.includes("time")) {
-          inputs.push(h("input", { ...own, key: "time", type: "time", value: time,
-            onChange: (e) => e.target.value && sendEvent(n.edit, "time:" + e.target.value) }));
+          inputs.push(h(DateField, { own, key: "time", type: "time", value: time, min: p.minTime, max: p.maxTime,
+            send: (value) => sendEvent(n.edit, "time:" + value) }));
         }
         const value = inputs.length === 1 ? inputs[0]
           : h("span", { key: labelled ? "v" : props.key, style: { display: "inline-flex", gap: "6px" } }, inputs);

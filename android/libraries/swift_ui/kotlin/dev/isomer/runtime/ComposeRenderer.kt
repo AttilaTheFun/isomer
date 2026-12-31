@@ -139,11 +139,13 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.HorizontalDivider
@@ -3576,7 +3578,21 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                 if ("time" in parts) TextButton(onClick = { openTime = true }, enabled = enabled) { Text(timeLabel) }
             }
             if (openDate) {
-                val state = rememberDatePickerState(initialSelectedDateMillis = dayMillis)
+                // A range's days alone can be picked, and its years are the
+                // ones listed.
+                val first = params?.str("minDate")?.let { day -> utcDay.runCatching { parse(day)?.time }.getOrNull() }
+                val last = params?.str("maxDate")?.let { day -> utcDay.runCatching { parse(day)?.time }.getOrNull() }
+                fun yearOf(day: Long) = java.util.Calendar.getInstance(utc).apply { timeInMillis = day }.get(java.util.Calendar.YEAR)
+                val years = (first?.let(::yearOf) ?: DatePickerDefaults.YearRange.first)..(last?.let(::yearOf) ?: DatePickerDefaults.YearRange.last)
+                val state = rememberDatePickerState(
+                    initialSelectedDateMillis = dayMillis,
+                    yearRange = years,
+                    selectableDates = object : SelectableDates {
+                        override fun isSelectableDate(utcTimeMillis: Long) =
+                            (first == null || utcTimeMillis >= first) && (last == null || utcTimeMillis <= last)
+                        override fun isSelectableYear(year: Int) = year in years
+                    },
+                )
                 DatePickerDialog(
                     onDismissRequest = { openDate = false },
                     confirmButton = {

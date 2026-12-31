@@ -5177,6 +5177,8 @@ struct Main {
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)
+        checkDatePickerRange(mock)
+        checkControlLabels(mock)
         checkDrawnDatePicker(mock)
         checkDrawnSwitchTint(mock)
         checkItemDialogs(mock)

@@ -32,7 +32,7 @@ extension StoryCatalog {
         ) { InlinePickerStory() },
         Story(
             "controls.date", "DatePicker",
-            summary: "A date, a time, or both, in the platform's own picker."
+            summary: "A date, a time, or both, in the platform's own picker; from a range of dates, with any label."
         ) { DatePickerStory() },
         Story(
             "controls.progress", "ProgressView",
@@ -195,11 +195,16 @@ struct InlinePickerStory: View {
 struct DatePickerStory: View {
     // A fixed day, so the page looks the same each time it is opened.
     @State private var date = Date(timeIntervalSince1970: 1_793_534_400)
+    private let first = Date(timeIntervalSince1970: 1_793_534_400)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             DatePicker("Day", selection: $date, displayedComponents: .date)
             DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute)
+            // From that day on, its label any view.
+            DatePicker(selection: $date, in: first..., displayedComponents: .date) {
+                Label("Due", systemImage: "calendar")
+            }
         }
     }
 }

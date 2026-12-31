@@ -5,9 +5,9 @@
 import Foundation
 internal import IsomerSwiftUI
 
-// Menu already built its custom label. Use that subtree, including
-// symbols, instead of rebuilding a label from its first text run.
-private struct DrawnMenuLabel: View, _InternalPrimitiveView {
+/// A node built already, among views: a menu's own label with its symbols, a
+/// control beside its label.
+struct BuiltNode: View, _InternalPrimitiveView {
     let node: RenderNode
     typealias Body = Never
     var body: Never { fatalError("primitive view") }
@@ -42,7 +42,7 @@ struct DrawnPopUpList {
 
     @MainActor @ViewBuilder private var content: some View {
         if let menuLabel {
-            DrawnMenuLabel(node: menuLabel)
+            BuiltNode(node: menuLabel)
         } else {
             Text(label).foregroundColor(menuStyle == nil ? .primary : .accentColor)
         }
@@ -354,6 +354,9 @@ struct DrawnDatePicker {
     /// hosts tell it: the date as it is, the time as "time:HH:mm".
     let date: String
     let time: String
+    /// The first and last of each that can be picked, where there is one.
+    let days: (first: String?, last: String?)
+    let times: (first: String?, last: String?)
     let onChange: (String) -> Void
     @_PlainState private var dateOpen = false
     @_PlainState private var timeOpen = false
@@ -365,26 +368,49 @@ struct DrawnDatePicker {
         showsDate = components.contains("date") || !showsTime
         date = spec.value
         time = spec.params["time"] ?? ""
+        days = (spec.params["minDate"], spec.params["maxDate"])
+        times = (spec.params["minTime"], spec.params["maxTime"])
         let change = spec.onChange
         onChange = { change?($0) }
     }
 
-    private func stepperRow(_ label: String, _ value: Substring, _ step: @escaping (Int) -> Void) -> some View {
+    /// What a step comes to, not past the first or the last (yyyy-MM-dd and
+    /// HH:mm are in order as text), and whether it changes anything.
+    private func stepped(_ value: String, from old: String, within limits: (first: String?, last: String?)) -> String? {
+        var value = value
+        if let first = limits.first, value < first { value = first }
+        if let last = limits.last, value > last { value = last }
+        return value == old ? nil : value
+    }
+
+    private func day(_ part: Calendar.Component) -> (Int) -> (() -> Void)? {
+        { by in stepped(DatePickerValue.day(date, stepping: part, by: by), from: date, within: days).map { day in { onChange(day) } } }
+    }
+
+    private func clock(hours: Int = 0, minutes: Int = 0) -> (Int) -> (() -> Void)? {
+        { by in
+            stepped(DatePickerValue.time(time, hours: hours * by, minutes: minutes * by), from: time, within: times).map { time in { onChange("time:" + time) } }
+        }
+    }
+
+    private func stepButton(_ sign: String, _ step: (() -> Void)?) -> some View {
+        Button(action: { step?() }) {
+            Text(sign).font(.system(size: 18))
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color(white: 0.5, opacity: 0.15)))
+        }
+        .disabled(step == nil)
+    }
+
+    /// `step` is what stepping by one or minus one does, nil for nothing.
+    private func stepperRow(_ label: String, _ value: Substring, _ step: (Int) -> (() -> Void)?) -> some View {
         HStack(spacing: 10) {
             Text(label).foregroundColor(.secondary).frame(width: 60, alignment: .leading)
-            Button(action: { step(-1) }) {
-                Text("\u{2212}").font(.system(size: 18)) // −
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color(white: 0.5, opacity: 0.15)))
-            }
+            stepButton("\u{2212}", step(-1)) // −
             Text(String(value))
                 .font(.system(size: 16, weight: .semibold))
                 .frame(minWidth: 52)
-            Button(action: { step(1) }) {
-                Text("+").font(.system(size: 18))
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color(white: 0.5, opacity: 0.15)))
-            }
+            stepButton("+", step(1))
         }
     }
 
@@ -410,9 +436,9 @@ struct DrawnDatePicker {
                 Button(action: { dateOpen = true }) { face(date) }
                     .popover(isPresented: $dateOpen) {
                         VStack(alignment: .leading, spacing: 12) {
-                            stepperRow("Year", day[0]) { onChange(DatePickerValue.day(date, stepping: .year, by: $0)) }
-                            stepperRow("Month", day[1]) { onChange(DatePickerValue.day(date, stepping: .month, by: $0)) }
-                            stepperRow("Day", day[2]) { onChange(DatePickerValue.day(date, stepping: .day, by: $0)) }
+                            stepperRow("Year", day[0], self.day(.year))
+                            stepperRow("Month", day[1], self.day(.month))
+                            stepperRow("Day", day[2], self.day(.day))
                         }
                         .padding(16)
                     }
@@ -421,8 +447,8 @@ struct DrawnDatePicker {
                 Button(action: { timeOpen = true }) { face(time) }
                     .popover(isPresented: $timeOpen) {
                         VStack(alignment: .leading, spacing: 12) {
-                            stepperRow("Hour", clock[0]) { onChange("time:" + DatePickerValue.time(time, hours: $0)) }
-                            stepperRow("Minute", clock[1]) { onChange("time:" + DatePickerValue.time(time, minutes: $0)) }
+                            stepperRow("Hour", clock[0], self.clock(hours: 1))
+                            stepperRow("Minute", clock[1], self.clock(minutes: 1))
                         }
                         .padding(16)
                     }

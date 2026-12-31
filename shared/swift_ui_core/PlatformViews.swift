@@ -197,8 +197,11 @@ extension Picker: _PrimitiveView {
         var tags: [PickerOption<SelectionValue>] = []
         collectPickerOptions(content, ctx: &ctx, into: &tags)
 
-        // The hosts' own pickers have words for a label.
+        // The hosts' own pickers have words for a label, which they show in a
+        // row alone; anything else stands beside the picker there.
         let title = (label as? Text)?.content ?? optionWords(label, ctx: &ctx).title
+        let style = Runtime.shared.pickerStyleStack.last ?? ""
+        let ownLabel = isMoreThanWords(label) && ctx.env.formRow && !ctx.env.labelsHidden && ["", "menu"].contains(style)
 
         let selectedKey = "\(selection.wrappedValue)"
         let selectedIndex = tags.firstIndex { $0.key == selectedKey } ?? 0
@@ -210,8 +213,8 @@ extension Picker: _PrimitiveView {
         var spec = HostViewSpec(
             id: ctx.path,
             kind: "picker",
-            params: ["title": title, "style": Runtime.shared.pickerStyleStack.last ?? "",
-                     "labelsHidden": ctx.env.labelsHidden ? "1" : "", "formRow": ctx.env.formRow ? "1" : ""],
+            params: ["title": title, "style": style,
+                     "labelsHidden": ctx.env.labelsHidden || ownLabel ? "1" : "", "formRow": ctx.env.formRow ? "1" : ""],
             value: String(selectedIndex),
             options: tags.map { $0.label },
             onChange: { newValue in
@@ -226,7 +229,7 @@ extension Picker: _PrimitiveView {
         }
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
-        return node
+        return ownLabel ? labelledControl(label, node, spread: true, ctx: &ctx) : node
     }
 }
 
@@ -455,30 +458,99 @@ extension View {
 
 // MARK: - DatePicker
 
+/// The host shows its own date and time inputs (`<input type=date>` and
+/// `type=time` on the web, Material's pickers on Android), for the components
+/// asked for. With a range, a date before or after it is shown as its nearest
+/// end and can't be picked; the binding itself is left until one is.
 public struct DatePicker<Label: View> {
-    let titleKey: String
+    let label: Label
     let selection: Binding<Date>
-    var components: DatePickerComponents = [.hourAndMinute, .date]
+    let range: DatePickerRange
+    let components: DatePickerComponents
+
+    init(selection: Binding<Date>, range: DatePickerRange, components: DatePickerComponents, label: Label) {
+        self.label = label
+        self.selection = selection
+        self.range = range
+        self.components = components
+    }
 
     public typealias Body = Never
     public var body: Never { fatalError("primitive view") }
 }
 
-extension DatePicker where Label == Text {
-    /// The host shows its own date and time inputs (`<input type=date>`
-    /// and `type=time` on the web, Material's pickers on Android), for the
-    /// components asked for.
-    @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
-        self.titleKey = String(title)
-        self.selection = selection
-        self.components = displayedComponents
+/// The dates a picker offers: from one, through one, both or any.
+struct DatePickerRange {
+    var from: Date?
+    var through: Date?
+
+    func nearest(to date: Date) -> Date {
+        // (An app's range has its ends in order; a ClosedRange can't be made otherwise.)
+        if let from, date < from { return from }
+        if let through, date > through { return through }
+        return date
     }
 }
 
 extension DatePicker {
     public typealias Components = DatePickerComponents
+
+    public init(selection: Binding<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) {
+        self.init(selection: selection, range: DatePickerRange(), components: displayedComponents, label: label())
+    }
+
+    public init(selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) {
+        self.init(selection: selection, range: DatePickerRange(from: range.lowerBound, through: range.upperBound), components: displayedComponents, label: label())
+    }
+
+    public init(selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) {
+        self.init(selection: selection, range: DatePickerRange(from: range.lowerBound), components: displayedComponents, label: label())
+    }
+
+    public init(selection: Binding<Date>, in range: PartialRangeThrough<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) {
+        self.init(selection: selection, range: DatePickerRange(through: range.upperBound), components: displayedComponents, label: label())
+    }
 }
+
+extension DatePicker where Label == Text {
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, displayedComponents: displayedComponents) { Text(title) }
+    }
+
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(title) }
+    }
+
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(title) }
+    }
+
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, in range: PartialRangeThrough<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(title) }
+    }
+}
+
+/// A control the host draws, beside a label of the app's own views: the hosts'
+/// controls have words for a label. The control has the words too, hidden, for
+/// a screen reader. The label leads and the value trails, over the width there
+/// is, where `spread`; otherwise the value follows it.
+@MainActor
+private func labelledControl(_ label: any View, _ control: RenderNode, spread: Bool, ctx: inout BuildContext) -> RenderNode {
+    var sub = ctx.descend("labelled")
+    let row = HStack(spacing: 8) {
+        AnyView(label)
+        if spread { Spacer(minLength: 0) }
+        BuiltNode(node: control)
+    }
+    return buildNode(view: row, ctx: &sub)
+}
+
+/// Whether a control's label is more than the words its host has for one.
+private func isMoreThanWords(_ label: any View) -> Bool { !(label is Text || label is EmptyView) }
 
 /// What a date picker shows: the date, the time.
 public struct DatePickerComponents: OptionSet, Sendable {
@@ -503,7 +575,14 @@ extension DatePicker: _PrimitiveView {
         // its time (HH:mm) and the components shown as params. A host sends
         // back a date (its time kept), "time:HH:mm" (its date kept), or both
         // ("yyyy-MM-ddTHH:mm"); it formats them for its locale itself.
-        let local = DatePickerValue(binding.wrappedValue)
+        // Of a range, the nearest date in it; the limits are those of what is
+        // shown: the first and last day, and the first and last time of the
+        // day shown, where it is that first or last day.
+        let range = range
+        let local = DatePickerValue(range.nearest(to: binding.wrappedValue))
+        let words = (label as? Text)?.content ?? optionWords(label, ctx: &ctx).title
+        // Words the host shows; anything else stands beside it.
+        let ownLabel = isMoreThanWords(label) && !ctx.env.labelsHidden
         var shown: [String] = []
         if components.contains(.date) { shown.append("date") }
         if components.contains(.hourAndMinute) { shown.append("time") }
@@ -511,17 +590,25 @@ extension DatePicker: _PrimitiveView {
             id: ctx.path,
             kind: "datepicker",
             params: [
-                "title": titleKey, "labelsHidden": ctx.env.labelsHidden ? "1" : "",
+                "title": words, "labelsHidden": ctx.env.labelsHidden || ownLabel ? "1" : "",
                 "components": shown.joined(separator: ","), "time": local.time,
             ],
             value: local.date,
             options: [],
             onChange: { value in
-                if let date = DatePickerValue.date(binding.wrappedValue, changedBy: value) {
-                    binding.wrappedValue = date
+                if let date = DatePickerValue.date(range.nearest(to: binding.wrappedValue), changedBy: value) {
+                    binding.wrappedValue = range.nearest(to: date)
                 }
             }
         )
+        if let first = range.from.map(DatePickerValue.init) {
+            spec.params["minDate"] = first.date
+            if first.date == local.date { spec.params["minTime"] = first.time }
+        }
+        if let last = range.through.map(DatePickerValue.init) {
+            spec.params["maxDate"] = last.date
+            if last.date == local.date { spec.params["maxTime"] = last.time }
+        }
         if !ctx.env.isEnabled {
             spec.params["disabled"] = "1"
             spec.onChange = nil
@@ -529,8 +616,9 @@ extension DatePicker: _PrimitiveView {
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
         // A phone's label leads and its value trails, over the width there is.
-        node.expandsWidth = Runtime.shared.compactWidth && !ctx.env.labelsHidden && !titleKey.isEmpty
-        return node
+        node.expandsWidth = Runtime.shared.compactWidth && !ctx.env.labelsHidden && !ownLabel && !words.isEmpty
+        // As SwiftUI's: over the width on a phone, together elsewhere.
+        return ownLabel ? labelledControl(label, node, spread: Runtime.shared.compactWidth, ctx: &ctx) : node
     }
 }
 
