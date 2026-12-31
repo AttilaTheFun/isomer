@@ -179,7 +179,7 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             ? spec.options[selected] : (spec.params["title"] ?? "")
         return DrawnPopUpList(
             label: label,
-            rows: spec.options,
+            rows: spec.options.map { DrawnPopUpList.Row(title: $0) },
             selectedIndex: selected,
             onSelect: { onChange?(String($0)) }
         ).disabled(spec.params["disabled"] == "1")
@@ -193,9 +193,8 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             menuStyle: spec.params["menuStyle"] ?? "automatic",
             menuLabel: child.children.first,
             hideIndicator: spec.params["indicator"] == "hidden",
-            rows: Array(spec.options.dropFirst()),
-            disabledRows: Set((spec.params["disabledItems"] ?? "").split(separator: "\n", omittingEmptySubsequences: false)
-                .enumerated().filter { $0.element == "1" }.map(\.offset)),
+            rows: menuRows(spec),
+            layout: spec.params["layout"].map(MenuContents.decoded),
             selectedIndex: nil,
             onSelect: { onChange?(String($0 + 1)) }
         )
@@ -207,6 +206,23 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         return DrawnMediaPlaceholder(kind: spec.kind, url: value)
     default:
         return nil
+    }
+}
+
+/// A menu's buttons, from what its node says of them on the wire: a feature's
+/// tree has nothing else.
+@MainActor private func menuRows(_ spec: HostViewSpec) -> [DrawnPopUpList.Row] {
+    func list(_ key: String) -> [Substring] {
+        (spec.params[key] ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+    }
+    let symbols = list("symbols"), subtitles = list("subtitles"), tints = list("tints")
+    let roles = list("roles"), disabled = list("disabledItems")
+    func at(_ list: [Substring], _ index: Int) -> String { index < list.count ? String(list[index]) : "" }
+    return spec.options.dropFirst().enumerated().map { index, title in
+        DrawnPopUpList.Row(
+            title: title, subtitle: at(subtitles, index), symbol: at(symbols, index),
+            tint: wireColor(at(tints, index)),
+            destructive: at(roles, index) == "destructive", disabled: at(disabled, index) == "1")
     }
 }
 

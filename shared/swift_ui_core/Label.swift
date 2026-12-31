@@ -183,3 +183,4 @@ extension View {
 // The view conformances, in extensions: declared on the type itself they
 // would make the whole type main-actor isolated (see `View`).
 extension Label: View {}
+extension Label: _AnyLabel {}

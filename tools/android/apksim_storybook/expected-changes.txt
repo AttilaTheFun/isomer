@@ -3,5 +3,6 @@
 # "Changing pictures on purpose"). It counts only for the pull request that
 # changes this file, so replace what an earlier one left.
 
-# A DatePicker shows its label, and the value trails across the width.
-changed controls.date
+# A Core Graphics ellipse is drawn as an ellipse, where it was a polygon of
+# many short lines: its edge alone.
+changed shapes.arcs

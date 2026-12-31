@@ -761,7 +761,13 @@ async function createAppFiles(key) {
      *  now (null: there is no file), nothing written; `read(path)` then gives
      *  the same as is stored. Rejects when nothing could be stored, this
      *  page's copy as it was. Only writers that all ask this way are kept
-     *  from replacing each other's: a guest's own writes don't. */
+     *  from replacing each other's: a guest's own writes don't.
+     *
+     *  The bytes are compared on the page's own thread, inside the
+     *  transaction. Measured in Chromium on a fast Mac, a whole file
+     *  replaced, how long it took and how long the page stood still:
+     *  1 MB 20 and 9 ms, 5 MB 51 and 37, 20 MB 170 and 138, 50 MB 402 and
+     *  321. A page stalls noticeably from about 20 MB. */
     async replace(path, change) {
       const entry = replacement(path, change);
       const { replaced, current } = await inTurn(() => replaceStored([entry]));

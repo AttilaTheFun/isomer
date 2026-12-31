@@ -25,6 +25,25 @@ package struct Picture {
     }
 }
 
+extension Picture {
+    /// One flat colour between the status bar and the Home indicator: an app
+    /// that hasn't drawn yet, or never does. No story looks like that; one
+    /// that should would need a list of its own.
+    package var showsNothing: Bool {
+        let rows = height / 10..<height - height / 10
+        return rgba.withUnsafeBufferPointer { rgba in
+            (0..<3).allSatisfy { channel in
+                var least: UInt8 = 255, most: UInt8 = 0
+                for at in stride(from: rows.lowerBound * width * 4 + channel, to: rows.upperBound * width * 4, by: 4) {
+                    least = min(least, rgba[at])
+                    most = max(most, rgba[at])
+                }
+                return Int(most) - Int(least) <= 40
+            }
+        }
+    }
+}
+
 /// How far two pictures of one size are apart.
 package struct Difference: Equatable, CustomStringConvertible {
     /// Pixels with a channel off by more than `Difference.tolerance`.

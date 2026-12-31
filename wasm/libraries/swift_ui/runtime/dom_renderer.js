@@ -1654,6 +1654,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       : { ...button, width: 44, height: 44, minWidth: 44, padding: 0, borderRadius: 22, display: "inline-flex", alignItems: "center", justifyContent: "center" };
     const itemContent = (title, symbol) => (symbol && symbolEntry(symbol)) ? symbolSVG(h, symbol, desktop ? 17 : 21, "currentColor", 600, { verticalAlign: "0" }) : title;
     const itemStyle = (symbol) => (symbol && symbolEntry(symbol)) ? circle : button;
+    // A `Menu` in the bar opens at its item (each item's rows, and their
+    // layout after U+001D).
+    const barPress = (side, i, event) => {
+      const [rows, layout] = (split(`${side}MenuItems`)[i] || "").split("\u001d");
+      if (!rows) return { onClick: () => sendEvent(n.edit, event) };
+      const items = decodeRowActions(rows);
+      return { "aria-haspopup": "menu", onClick: (e) => { e.stopPropagation(); showPopMenu(e.currentTarget, items, (at) => sendEvent(n.edit, `${side}Menu:${i}:${items[at].index}`), !e.detail, layout); } };
+    };
     // Each item's place and colour (the stack's "leadingOffsets" "x,y",
     // "leadingPaddings" "top,leading,bottom,trailing", "leadingColors"
     // "r,g,b,a", and the trailing ones): its content's `.offset` moves it
@@ -1683,7 +1691,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           "aria-label": trailingLabels[i] || undefined,
           disabled: trailingDisabled[i] === "1",
           style: { ...itemStyle(trailingSymbols[i]), ...trailingPlace(i), ...(prominent[i] === "1" ? { fontWeight: 600 } : {}), ...(trailingDisabled[i] === "1" ? disabledItem : {}), ...(extra || {}) },
-          onClick: () => sendEvent(n.edit, `trailingItem:${i}`),
+          ...barPress("trailing", i, `trailingItem:${i}`),
         }, itemContent(trailing[i] || "", trailingSymbols[i]));
     // Symmetric side clusters keep the title centered.
     const side = { display: "flex", alignItems: "center", minWidth: 64 };
@@ -1713,7 +1721,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           key: `l${i}`, className: "iso-bar-item", "aria-label": leadingLabels[i] || undefined,
           disabled: leadingDisabled[i] === "1",
           style: { ...itemStyle(leadingSymbols[i]), ...leadingPlace(i), ...(leadingDisabled[i] === "1" ? disabledItem : {}) },
-          onClick: () => sendEvent(n.edit, `leading:${i}`),
+          ...barPress("leading", i, `leading:${i}`),
         }, itemContent(title, leadingSymbols[i]))),
         leadingTitle
           ? h("div", {
@@ -2010,6 +2018,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           prominent: p.prominent,
           leadingDisabled: p.leadingDisabled,
           trailingDisabled: p.trailingDisabled,
+          leadingMenuItems: p.leadingMenuItems,
+          trailingMenuItems: p.trailingMenuItems,
           leadingOffsets: p.leadingOffsets,
           trailingOffsets: p.trailingOffsets,
           leadingPaddings: p.leadingPaddings,
@@ -2704,7 +2714,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // an empty anchor where the layer would be follows the page as it lays
   // out, resizes or scrolls. Its own box takes no pointer events; the view
   // takes them (above the bars, as a context menu does), below a sheet.
-  function FloatingLayer({ alignItems, justifyContent, growW, growH, children }) {
+  function FloatingLayer({ zIndex, alignItems, justifyContent, growW, growH, children }) {
     const anchor = R.useRef(null);
     const [rect, setRect] = R.useState(null);
     R.useLayoutEffect(() => {
@@ -2732,7 +2742,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return h(R.Fragment, null,
       h("div", { ref: anchor, style: { position: "absolute", inset: 0, pointerEvents: "none", visibility: "hidden" } }),
       rect ? RD.createPortal(h("div", {
-        style: { position: "fixed", left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: 10,
+        style: { position: "fixed", left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex,
                  display: "flex", alignItems, justifyContent, pointerEvents: "none" },
       }, h("div", {
         style: { pointerEvents: HITS, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0,
@@ -2858,6 +2868,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // them and behind the keyboard), and the screen's chrome is fixed over it.
   // Presentations (sheets) keep scrolling inside themselves.
   let presentationDepth = 0;
+  // The page is 0, what is presented over it 1, over that 2: each above all
+  // of the one below, whatever `.zIndex` a view there has (`renderPage`).
+  let presentationLevel = 0;
+  const presentedZ = (above = 0) => presentationLevel ? 1000000 + presentationLevel * 100 + above : null;
   // Whether the innermost of them is a sheet, not a cover, which is a screen.
   let inSheet = false;
   const inSheetBar = () => inSheet && !isDesktop();
@@ -3383,9 +3397,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           ? options.map((title, i) => ({ title, checked: i === selected, index: i }))
           : options.slice(1).map((title, i) => ({
               title, index: i + 1, symbol: ofItem("symbols", i), destructive: ofItem("roles", i) === "destructive",
-              disabled: ofItem("disabledItems", i) === "1",
+              disabled: ofItem("disabledItems", i) === "1", tint: ofItem("tints", i) || undefined, subtitle: ofItem("subtitles", i),
             }));
-        const openIt = (e) => { e.stopPropagation(); showPopMenu(e.currentTarget, items, (i) => sendEvent(n.edit, String(items[i].index)), !e.detail); };
+        const openIt = (e) => { e.stopPropagation(); showPopMenu(e.currentTarget, items, (i) => sendEvent(n.edit, String(items[i].index)), !e.detail, p.layout); };
         // A menu picker in a row: its title leading and its value trailing,
         // in the tint with up-and-down chevrons (iOS), or the pop-up button
         // there (the Mac, two columns wide). `.labelsHidden()`: the value
@@ -3554,7 +3568,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // --- Pop-up menus -------------------------------------------------------
   // One floating panel at a time, appended to the document (so it escapes
   // any clipping ancestor), dismissed by a tap outside or Escape. Items:
-  // { title, symbol, destructive, checked }.
+  // { title, subtitle, symbol, tint, destructive, disabled, checked }.
   const MENU_FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
   let openMenu = null, menuOpener = null;
   function closePopMenu() {
@@ -3571,10 +3585,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // The arrows go through a menu, Enter and Space choose, Escape and Tab leave.
   function onMenuKey(e) {
     if (!openMenu) { closePopMenu(); return; } // closed before it had begun to listen
-    const rows = [...openMenu.childNodes].filter((row) => row.getAttribute("aria-disabled") !== "true"), at = rows.indexOf(document.activeElement);
+    const rows = [...openMenu.childNodes].filter((row) => row.isoChoose && row.getAttribute("aria-disabled") !== "true"), at = rows.indexOf(document.activeElement);
     if (e.key === "Tab") { closePopMenu(); return; }
     const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
-    if (e.key === "Escape") closePopMenu();
+    if (e.key === "ArrowRight" && rows[at]?.getAttribute("aria-haspopup")) rows[at].click();
+    else if (e.key === "ArrowLeft" && openMenu.isoBack) openMenu.isoBack();
+    else if (e.key === "Escape") closePopMenu();
     else if (to !== undefined) rows.at(to === rows.length ? 0 : to)?.focus();
     else if ((e.key === "Enter" || e.key === " ") && at >= 0) {
       if (!e.repeat) rows[at].click();
@@ -3603,49 +3619,104 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     for (const type of ["keydown", "keyup"]) document.addEventListener(type, onKey, true);
   }
   /** `byKeyboard`: opened with a key, it has the focus from the start. */
-  function showPopMenu(anchor, items, onPick, byKeyboard = false) {
+  /// A menu's rows between two lines, under a heading if they have one (the
+  /// guest's `MenuContents`); without a layout, its items in a plain list.
+  function menuGroups(items, layout) {
+    if (!layout) return [{ rows: items.map((item, at) => ({ item, at })) }];
+    const parts = layout.split("\u001f").map((part) => part.split("\u001e"));
+    let at = 0;
+    const groups = () => {
+      const out = [{ rows: [] }];
+      while (at < parts.length) {
+        const [kind, a, b] = parts[at++];
+        const last = out[out.length - 1];
+        if (kind === "i" && items[Number(a)]) last.rows.push({ item: b === undefined ? items[Number(a)] : { ...items[Number(a)], checked: b === "1", toggles: true }, at: Number(a) });
+        else if (kind === "l") out.push({ rows: [] });
+        else if (kind === "h") last.heading = a;
+        else if (kind === "m") last.rows.push({ item: { title: a, symbol: b }, inner: groups() });
+        else if (kind === "e") return out;
+      }
+      return out;
+    };
+    return groups();
+  }
+  // As the system's: symbols before the titles, a column for checkmarks where
+  // a row can have one, a line only between two groups. A menu inside this
+  // one takes its place, with a row on top that goes back.
+  function fillPopMenu(panel, groups, onPick, back) {
+    const dark = pageDark(), rows = groups.flatMap((group) => group.rows);
+    const checks = rows.some(({ item }) => item.checked !== undefined);
+    const element = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text !== undefined) e.textContent = text; return e; };
+    const line = () => { const e = element("div", `height:0.5px;margin:6px 18px;background:${dark ? "rgba(255,255,255,0.17)" : "rgba(0,0,0,0.15)"};`); e.setAttribute("role", "separator"); return e; };
+    const addRow = (item, choose, more) => {
+      const row = element("div", "display:flex;align-items:center;gap:12px;padding:9px 18px;cursor:pointer;user-select:none;"
+        + (item.destructive && !item.disabled ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : ""));
+      row.className = "iso-menu-row";
+      row.tabIndex = -1;
+      row.setAttribute("role", item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio");
+      if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
+      if (more) row.setAttribute("aria-haspopup", "menu");
+      if (item.disabled) row.setAttribute("aria-disabled", "true");
+      if (checks) row.appendChild(element("span", "width:12px;margin-right:-4px;flex:none;font-weight:600;", item.checked ? "✓" : ""));
+      const icon = item.symbol ? symbolElement(item.symbol, 20, item.disabled ? undefined : item.tint) : null;
+      if (icon) row.appendChild(icon);
+      const title = element("span", "flex:1;" + (more === "back" ? "font-weight:600;" : ""), item.title);
+      if (item.subtitle) title.appendChild(element("div", "font-size:13px;opacity:0.55;", item.subtitle));
+      row.appendChild(title);
+      if (more) { const chevron = symbolElement(more === "back" ? "chevron.down" : "chevron.right", 14); if (chevron) row.appendChild(chevron); }
+      row.isoChoose = true;
+      row.onclick = (e) => { e.stopPropagation(); if (!item.disabled) choose(row); };
+      panel.appendChild(row);
+      return row;
+    };
+    panel.replaceChildren();
+    panel.isoBack = back?.go;
+    if (back) { addRow({ title: back.title }, back.go, "back"); panel.appendChild(line()); }
+    groups.filter((group) => group.rows.length).forEach((group, i) => {
+      if (i > 0) panel.appendChild(line());
+      if (group.heading) panel.appendChild(element("div", `padding:6px 18px 4px ${checks ? 38 : 18}px;font-size:13px;font-weight:600;opacity:0.45;`, group.heading));
+      for (const { item, at, inner } of group.rows) {
+        const go = (row) => {
+          fillPopMenu(panel, inner, onPick, { title: item.title, go: () => { fillPopMenu(panel, groups, onPick, back); keepOnScreen(panel); focusRow(panel, item.title); } });
+          keepOnScreen(panel);
+          focusRow(panel);
+        };
+        addRow(item, inner ? go : () => { closePopMenu(); onPick(at); }, inner ? "menu" : undefined);
+      }
+    });
+  }
+  /// The chosen row, or the one named, or the first that can be chosen.
+  function focusRow(panel, title) {
+    const rows = [...panel.childNodes].filter((row) => row.isoChoose && row.getAttribute("aria-disabled") !== "true");
+    const wanted = title === undefined ? rows.find((row) => row.getAttribute("aria-checked") === "true") : rows.find((row) => row.textContent.replace("✓", "") === title);
+    (wanted || rows[panel.isoBack && rows.length > 1 && title === undefined ? 1 : 0])?.focus();
+  }
+  // Below the anchor (or at the pointer), kept on screen.
+  function keepOnScreen(panel) {
+    const anchor = menuOpener;
+    const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
+    const w = panel.offsetWidth, hgt = panel.offsetHeight;
+    const x = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    let y = r.bottom + 6;
+    if (y + hgt > window.innerHeight - 8) y = Math.max(8, r.top - hgt - 6);
+    panel.style.left = x + "px"; panel.style.top = y + "px";
+  }
+  function showPopMenu(anchor, items, onPick, byKeyboard = false, layout = "") {
     closePopMenu();
     const dark = pageDark();
     const panel = document.createElement("div");
     panel.setAttribute("role", "menu");
-    panel.style.cssText = "position:fixed;z-index:60;min-width:200px;max-width:320px;padding:6px 0;border-radius:13px;"
-      + "font-family:" + MENU_FONT + ";font-size:15px;overflow:hidden;"
+    panel.style.cssText = "position:fixed;z-index:60;min-width:200px;max-width:320px;max-height:calc(100vh - 16px);padding:8px 0;border-radius:20px;"
+      + "font-family:" + MENU_FONT + ";font-size:15px;overflow:hidden auto;box-sizing:border-box;"
       + (dark ? "background:rgba(44,44,46,0.92);color:#fff;" : "background:rgba(250,250,250,0.92);color:#000;")
       + "backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);"
       + "box-shadow:0 8px 40px rgba(0,0,0,0.28),0 0 0 0.5px rgba(0,0,0,0.12);";
-    items.forEach((item, i) => {
-      const row = document.createElement("div");
-      row.className = "iso-menu-row";
-      row.tabIndex = -1;
-      row.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
-      if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
-      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;user-select:none;"
-        + (item.destructive ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : "")
-        + (i > 0 ? (dark ? "border-top:0.5px solid rgba(255,255,255,0.12);" : "border-top:0.5px solid rgba(0,0,0,0.1);") : "");
-      const title = document.createElement("span");
-      title.style.cssText = "flex:1;";
-      title.textContent = item.title;
-      row.appendChild(title);
-      if (item.checked) { const check = document.createElement("span"); check.textContent = "✓"; check.style.cssText = "font-weight:600;"; row.appendChild(check); }
-      else if (item.symbol) { const icon = symbolElement(item.symbol, 18); if (icon) { icon.style.opacity = "0.8"; row.appendChild(icon); } }
-      if (item.disabled) row.setAttribute("aria-disabled", "true");
-      row.onclick = (e) => { e.stopPropagation(); if (item.disabled) return; closePopMenu(); onPick(i); };
-      panel.appendChild(row);
-    });
+    fillPopMenu(panel, menuGroups(items, layout), onPick);
     document.body.appendChild(panel);
-    // Below the anchor (or at the pointer), kept on screen.
-    const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
-    const w = panel.offsetWidth, hgt = panel.offsetHeight;
-    let x = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
-    let y = r.bottom + 6;
-    if (y + hgt > window.innerHeight - 8) y = Math.max(8, r.top - hgt - 6);
-    panel.style.left = x + "px"; panel.style.top = y + "px";
     openMenu = panel;
     menuOpener = anchor;
-    if (byKeyboard) {
-      const chosen = items.findIndex((item) => item.checked);
-      panel.childNodes[chosen >= 0 ? chosen : items.findIndex((item) => !item.disabled)]?.focus();
-    }
+    keepOnScreen(panel);
+    if (byKeyboard) focusRow(panel);
     setTimeout(() => {
       document.addEventListener("pointerdown", onOutsidePointer, true);
       document.addEventListener("keydown", onMenuKey, true);
@@ -3669,17 +3740,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (entry.inner) { const inner = document.createElementNS(ns, "path"); inner.setAttribute("d", entry.inner); inner.setAttribute("fill", "none"); inner.setAttribute("stroke", "#fff"); inner.setAttribute("stroke-width", "2.2"); svg.appendChild(inner); }
     return svg;
   }
-  /// Row actions as encoded by the guest: index␞title␞symbol␞d?␞tint␞1? (disabled) per item, ␟ between.
+  /// Row actions as encoded by the guest: index␞title␞symbol␞d?␞tint␞1? (disabled)␞subtitle? per item, ␟ between.
   function decodeRowActions(text) {
     return String(text || "").split("\u001f").filter(Boolean).map((part) => {
-      const [index, title, symbol, flag, , off] = part.split("\u001e");
-      return { index: Number(index), title, symbol, destructive: flag === "d", disabled: off === "1" };
+      const [index, title, symbol, flag, tint, off, subtitle] = part.split("\u001e");
+      return { index: Number(index), title, symbol, destructive: flag === "d", tint: tint || undefined, disabled: off === "1", subtitle };
     });
   }
   /// Long press (450 ms, still) or a secondary click opens the row's menu.
   function attachContextMenu(props, n) {
     const items = decodeRowActions(n.params.ctxitems);
-    const open = (x, y) => showPopMenu({ x, y }, items, (i) => sendEvent(n.params.ctxmenu, String(items[i].index)));
+    const open = (x, y) => showPopMenu({ x, y }, items, (i) => sendEvent(n.params.ctxmenu, String(items[i].index)), false, n.params.ctxlayout);
     const prevDown = props.onPointerDown, prevUp = props.onPointerUp, prevClick = props.onClick;
     let timer = null, fired = false, startX = 0, startY = 0;
     props.onContextMenu = (e) => { e.preventDefault(); e.stopPropagation(); open(e.clientX, e.clientY); };
@@ -4012,11 +4083,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // where it is presented from, it may be in an upper ZStack layer, which
     // lets them through, or under a view that takes none.
     if (cover) {
-      return h(Modal, { kids, style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } });
+      return h(Modal, { kids, style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: presentedZ() ?? 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } });
     }
     if (isAlert) {
       return h("div", {
-        style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
+        style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: presentedZ() ?? 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
         onClick: () => sendEvent(n.dismiss, ""),
       }, h(Modal, {
         role: "alertdialog", "aria-label": n.title || undefined, kids,
@@ -4025,7 +4096,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         style: { background: panelBg, borderRadius: 14, minWidth: 280, maxWidth: 420, padding: 20, boxShadow: "0 12px 40px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column", alignItems: "center" },
       }));
     }
-    const sheet = h(Sheet, { key: n.dismiss, n, kids, compact, greedy, panelBg, detents, grabber, canDismiss });
+    const sheet = h(Sheet, { key: n.dismiss, n, kids, zIndex: presentedZ() ?? 20, compact, greedy, panelBg, detents, grabber, canDismiss });
     // At regular width the sheet belongs to the window, as the Mac's does:
     // centred on it, everything behind dimmed — drawn at the root, not in
     // the column that presented it (whose own containing block, a column
@@ -4034,7 +4105,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   /// The sheet panel with its entrance animation, detents and drag-to-dismiss.
-  function Sheet({ n, kids, compact, greedy, panelBg, detents, grabber, canDismiss }) {
+  function Sheet({ n, kids, zIndex, compact, greedy, panelBg, detents, grabber, canDismiss }) {
     const [shown, setShown] = R.useState(false);
     // Regular width, a growing content (a Form, a List): the Mac's sheet is
     // as tall as its rows, up to most of the window. Laid out at the most it
@@ -4129,7 +4200,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // The dynamic viewport: on a phone browser the layout viewport runs
         // under the collapsed toolbar, and a sheet sized to it would keep
         // its last rows there.
-        position: "fixed", inset: 0, height: "100dvh", ...PRESENTED_HITS, display: "flex", zIndex: 20,
+        position: "fixed", inset: 0, height: "100dvh", ...PRESENTED_HITS, display: "flex", zIndex,
         alignItems: compact ? "flex-end" : "center", justifyContent: "center",
         // The Mac dims its window a quarter behind a sheet; a phone more.
         background: shown ? (compact ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.25)") : "rgba(0,0,0,0)", transition: "background 0.22s",
@@ -5284,6 +5355,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             if ((((n.ch || [])[i] || {}).params || {}).float === "1") {
               return h(FloatingLayer, {
                 key: `layer${i}`,
+                zIndex: presentedZ(50) ?? 10,
                 alignItems: av === "start" ? "flex-start" : av === "end" ? "flex-end" : "center",
                 justifyContent: ah === "start" ? "flex-start" : ah === "end" ? "flex-end" : "center",
                 growW: !!((n.ch || [])[i] || {}).growW || layerCappedW((n.ch || [])[i]),
@@ -5448,6 +5520,30 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
   }
 
+  // The app's view and what is presented over it: on the wire the view is
+  // in a stack with its sheets while it has any. The view is drawn in the
+  // same place with and without them, or a web page or a map in it would
+  // start again each time a sheet opens or closes.
+  function renderPage(tree) {
+    const [view, ...presented] = tree?.k === "stack" && tree.axis === "z" ? tree.ch || [] : [];
+    const over = presented.length > 0 && presented.every((node) => node.k === "presentation") ? presented : [];
+    // (What a page has around the app stays above it, as menus do.)
+    if (container.style) container.style.isolation = over.length ? "isolate" : "";
+    if (!over.length) return [render(tree, "root", "v")];
+    const elements = [render(view, "root", "v")];
+    renderDepth += 1;
+    try {
+      over.forEach((node, index) => {
+        presentationLevel = index + 1;
+        elements.push(render(node, node.key || `presented${index}`, "z"));
+      });
+    } finally {
+      renderDepth -= 1;
+      presentationLevel = 0;
+    }
+    return elements;
+  }
+
   let lastTree = null;
   return {
     unmount() { root.unmount(); },
@@ -5465,7 +5561,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       lastTree = tree;
       pageKey = page;
       commitPending = true;
-      const element = h(Committed, null, render(tree, "root", "v"));
+      const element = h(Committed, null, renderPage(tree));
       if (now) RD.flushSync(() => root.render(element));
       else root.render(element);
     },
