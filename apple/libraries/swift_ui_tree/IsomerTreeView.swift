@@ -1857,10 +1857,10 @@ struct ListBody: View {
         let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
         guard let target = parts.first, !target.isEmpty else { return }
         let key = scrollKey(target) ?? target
-        let request = ([key] + parts.dropFirst()).joined(separator: "|")
-        hostScrollTo(request, proxy: proxy)
+        let named = ([key] + parts.dropFirst()).joined(separator: "|")
+        hostScrollTo(named, proxy: proxy)
         // (An outline's rows have their own kind of name.)
-        hostScrollTo(request, proxy: proxy) { OutlineItem.ID(key: $0) }
+        hostScrollTo(named, proxy: proxy) { OutlineItem.ID(key: $0) }
     }
 
     @ViewBuilder private func rows(_ indices: [Int], cells: [PatchedNode]) -> some View {
