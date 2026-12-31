@@ -207,6 +207,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -634,6 +636,8 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
         }
         // A disclosure group's own row says whether it is open.
         if (p.has("outline")) m = m.semantics { stateDescription = if (p.str("outline") == "1") "Expanded" else "Collapsed" }
+        // A Toggle in the button style: a button that is on or off.
+        if (p.has("buttonToggle")) m = m.semantics { toggleableState = ToggleableState(p.str("buttonToggle") == "1") }
         // `.isHeader`, `.accessibilityHeading`: a heading TalkBack can move
         // between (Compose's have no levels).
         if (p.has("a11yHeading") && p.str("a11yHidden") != "1") m = m.semantics { heading() }

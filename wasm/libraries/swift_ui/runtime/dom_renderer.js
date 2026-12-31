@@ -962,6 +962,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const press = n.params || {};
       if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
         props.role = props.role || "button";
+        // A Toggle in the button style: a button that says whether it is in.
+        if (press.buttonToggle !== undefined) props["aria-pressed"] = press.buttonToggle === "1" ? "true" : "false";
         if (press.role === "cancel") props["data-iso-cancel"] = "";
         if (press.press) props.className += " iso-own-press";
         if (press.disabled === "1") props["aria-disabled"] = "true";

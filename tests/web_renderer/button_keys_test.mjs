@@ -51,6 +51,12 @@ for (const [name, node] of [
   check(`${name}: Enter and Space press it`, [key(button, "Enter").defaultPrevented, key(button, " ").defaultPrevented, events],
         [true, true, [["press", ""], ["press", ""]]]);
 }
+// A Toggle in the button style is a button that is in or not; another button
+// says nothing of it.
+for (const [toggle, expected] of [["1", "true"], ["0", "false"], [undefined, null]]) {
+  const button = await draw(box({ feedback: 1, params: { button: "bordered", ...(toggle && { buttonToggle: toggle }) } }));
+  check(`a button-style toggle's ${toggle}`, [read(button, "role"), read(button, "aria-pressed")], ["button", expected]);
+}
 {
   const button = await draw(box({ feedback: 1, params: { button: "plain" } }));
   check("a held key presses once", [key(button, "Enter", { repeat: true }).defaultPrevented, events], [true, []]);
