@@ -197,6 +197,86 @@ struct SnapshotRunner {
         }
     }
 
+    /// A menu Isomer draws itself: sections, submenus and checkmarks.
+    @MainActor
+    static func checkMenuParts() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            var on = true
+            var pick = 2
+            var chosen: [String] = []
+            let host = RecordingHost()
+            var drawn: [(text: String, frame: CGRect)] = []
+            host.onText = { drawn.append(($0, $1)) }
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                VStack {
+                    Text("Above")
+                    Menu("Open") {
+                        Button("First") { chosen.append("First") }
+                        Section("Titled") { Button("In titled") {} }
+                        Toggle("On", isOn: Binding(get: { on }, set: { on = $0 }))
+                        Picker("Pick", selection: Binding(get: { pick }, set: { pick = $0 })) {
+                            Text("One").tag(1)
+                            Text("Two").tag(2)
+                        }
+                        Menu("Inner") {
+                            Button("x") { chosen.append("x") }
+                            Menu("Deeper") { Button("y") { chosen.append("y") } }
+                        }
+                    }
+                }
+            }
+            runtime.start(host: host, width: 400, height: 800)
+
+            // The last frame's words, once it has settled.
+            @MainActor func words() -> String {
+                for _ in 0 ..< 60 {
+                    host.time += 0.05
+                    drawn = []
+                    runtime.setNeedsRender()
+                    runtime.renderFrame()
+                }
+                return drawn.map(\.text).filter { $0 != "Above" && $0 != "Open" }.joined(separator: " ")
+            }
+            @MainActor func tap(_ text: String) {
+                guard let frame = drawn.last(where: { $0.text == text })?.frame else {
+                    failures += 1
+                    print("FAIL menu parts: no \(text) to tap")
+                    return
+                }
+                runtime.pointerEvent(kind: 0, x: frame.midX, y: frame.midY)
+                host.time += 0.05
+                runtime.pointerEvent(kind: 1, x: frame.midX, y: frame.midY)
+            }
+
+            let closed = words()
+            tap("Open")
+            check("a drawn menu's parts", words(),
+                  "First Titled In titled On \u{2713} One Two \u{2713} Inner \u{203A}")
+            tap("On")
+            check("a drawn menu closes on a choice", words(), closed)
+            check("a drawn menu's toggle", String(on), "false")
+            tap("Open")
+            check("a drawn menu's toggle, off", words(),
+                  "First Titled In titled On One Two \u{2713} Inner \u{203A}")
+            tap("One")
+            _ = words()
+            check("a drawn menu's picker", String(pick), "1")
+            tap("Open")
+            _ = words()
+            tap("Inner")
+            check("a drawn submenu", words(), "Inner \u{2039} x Deeper \u{203A}")
+            tap("Deeper")
+            check("a submenu's submenu", words(), "Deeper \u{2039} y")
+            tap("Deeper")
+            check("back out of a submenu", words(), "Inner \u{2039} x Deeper \u{203A}")
+            tap("x")
+            _ = words()
+            check("a drawn submenu's button", chosen.joined(separator: " "), "x")
+        }
+    }
+
     @MainActor
     static func checkPresentedTitle() {
         @MainActor func title(inSplit: Bool) -> String {
@@ -741,6 +821,7 @@ struct SnapshotRunner {
         checkCoveredDetail()
         checkSheetDrag()
         checkSheetTaps()
+        checkMenuParts()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")

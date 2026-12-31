@@ -281,6 +281,8 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   lines and heading (its footer is not shown), dividers, submenus, toggles and
   a picker's choices with a checkmark, `Text` alone dimmed, a second `Text`
   under the first (shared/swift_ui_core/RowActions.swift, `MenuContents`).
+  A menu that is a whole window (no stack around it) is not drawn by the
+  self-drawing renderers (Linux, Windows).
 
 ## Applications
 
