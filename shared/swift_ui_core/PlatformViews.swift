@@ -377,6 +377,21 @@ private func collectPickerOptions<SelectionValue: Hashable>(
         }
         return
     }
+    // A ForEach's choices without a tag are chosen by their elements' ids.
+    if let indexed = view as? _IndexedRows {
+        let rows = indexed.indexedRows()
+        for index in 0 ..< rows.count {
+            var sub = ctx.descend("fe-" + _pathSegment(rows.id(index)))
+            let choice = rows.view(index)
+            if let tag = rows.tag?(index), let value = tag as? SelectionValue, !_holdsTags(choice) {
+                let words = optionWords(choice, ctx: &sub)
+                tags.append(PickerOption(key: "\(tag)", label: words.title, symbol: words.symbol, value: value))
+            } else {
+                collectPickerOptions(choice, ctx: &sub, into: &tags)
+            }
+        }
+        return
+    }
     if let multi = view as? _MultiView {
         for entry in multi.childViews() {
             var sub = ctx.descend(entry.suffix)
@@ -390,6 +405,11 @@ private func collectPickerOptions<SelectionValue: Hashable>(
     if let value = words.title as? SelectionValue {
         tags.append(PickerOption(key: words.title, label: words.title, symbol: words.symbol, value: value))
     }
+}
+
+/// Whether a choice in a ForEach has tags of its own (or is several).
+private func _holdsTags(_ view: any View) -> Bool {
+    view is _AnyTaggedView || view is _MultiView
 }
 
 /// An option's words (a `Label`'s title, not its symbol's glyph) and its

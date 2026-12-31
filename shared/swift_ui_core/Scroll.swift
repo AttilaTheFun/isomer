@@ -137,6 +137,9 @@ public struct List<Content: View> {
     /// current one.
     var onSelect: ((AnyHashable) -> Void)?
     var isSelected: ((AnyHashable) -> Bool)?
+    /// Whether a tag is of the selection's type: one of another chooses
+    /// nothing.
+    var acceptsTag: ((AnyHashable) -> Bool)?
     /// The current selection (for a split view column to notice selection
     /// changes; see Runtime.splitSelection).
     var currentSelection: (() -> AnyHashable?)?
@@ -172,6 +175,7 @@ extension List {
             selection.wrappedValue = value
         }
         self.isSelected = { tag in (tag as? SelectionValue) == selection.wrappedValue }
+        self.acceptsTag = { $0.base is SelectionValue }
         self.currentSelection = { selection.wrappedValue.map { AnyHashable($0) } }
         self.clearSelection = { selection.wrappedValue = nil }
     }
@@ -187,14 +191,14 @@ extension List {
     }
 
     /// `List(items, selection: $selected) { row }`: rows select by their id
-    /// (each row is the tagged view the list's row collector recognizes).
+    /// (a ForEach's are its rows' tags: `collectRowSlots`).
     public init<Data: RandomAccessCollection, RowContent: View, SelectionValue: Hashable>(
         _ data: Data,
         selection: Binding<SelectionValue?>?,
         @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
     ) where Data.Element: Identifiable, Content == ForEach<Data, Data.Element.ID, RowContent> {
         self.init(selection: selection) {
-            ForEach(taggingRowsOf: data, content: rowContent)
+            ForEach(data, content: rowContent)
         }
     }
 
@@ -244,7 +248,7 @@ extension List {
         @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
     ) where Content == OutlineGroup<Data, ID, RowContent> {
         self.init(selection: selection) {
-            OutlineGroup(element: data, idKey: id, childrenKey: children, leaf: rowContent, tagsRows: true)
+            OutlineGroup(data, id: id, children: children, content: rowContent)
         }
     }
 
@@ -257,7 +261,7 @@ extension List {
         @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
     ) where Content == ForEach<Data, ID, RowContent> {
         self.init(selection: selection) {
-            ForEach(taggingRowsOf: data, id: id, content: rowContent)
+            ForEach(data, id: id, content: rowContent)
         }
     }
 
@@ -318,9 +322,11 @@ extension List: _PrimitiveView {
         var sub = ctx.descend("list")
         sub.env.formRow = true
         sub.env.outlineLevel = 0
-        let listAround = Runtime.shared.listBuilding
+        let around = (Runtime.shared.listBuilding, Runtime.shared.listAcceptsTag, Runtime.shared.rowTagAround)
         Runtime.shared.listBuilding = ctx.path
-        defer { Runtime.shared.listBuilding = listAround }
+        Runtime.shared.listAcceptsTag = acceptsTag
+        Runtime.shared.rowTagAround = nil
+        defer { (Runtime.shared.listBuilding, Runtime.shared.listAcceptsTag, Runtime.shared.rowTagAround) = around }
         var slots: [_RowSlot] = []
         collectRowSlots(of: content, ctx: &sub, into: &slots)
         let window = semantic ? Runtime.shared.listBuildWindow(list: ctx.path, rowPaths: slots.map(\.ctx.path)) : nil
@@ -430,13 +436,20 @@ extension List: _PrimitiveView {
             // place in the list's content, the same built or not). On a
             // semantic host an unchanged row keeps last frame's cell, which
             // renderers keep what they derived from (Reuse.swift).
-            let selectable = onSelect != nil && row.tag != nil
-            let selected = selectable && isSelected?(row.tag!) == true
-            var link = row.node.isRowPlaceholder ? nil : rowLink(row.node)
-            if onSelect != nil {
-                // The list has a selection now: the link is its own again.
-                if let kept = link { giveBackRowLinkTap(of: kept, in: row.node) }
-                link = nil
+            let link = row.node.isRowPlaceholder ? nil : rowLink(row.node)
+            // What a tap chooses: the value of the link the row is, where it
+            // is of the selection's type (it is chosen then, not opened),
+            // else the row's tag. A tag of another type chooses nothing.
+            // (Measured on iOS 27.2, as is a row whose tag is chosen and
+            // whose link's value isn't: its tap does both.)
+            let linkValue = link?.rowLinkValue.flatMap { acceptsTag?($0) == true ? $0 : nil }
+            let tag = linkValue ?? row.tag.flatMap { acceptsTag?($0) == true ? $0 : nil }
+            let selectable = tag != nil
+            let selected = tag.map { isSelected?($0) == true } ?? false
+            let choose: (() -> Void)? = tag.flatMap { tag in
+                guard let onSelect else { return nil }
+                guard linkValue == nil, let link else { return { onSelect(tag) } }
+                return { onSelect(tag); link.rowLinkTap?.action() }
             }
             if semantic, let cached = Runtime.shared.listCells[row.path], cached.link === link,
                cached.placeholder == row.node.isRowPlaceholder,
@@ -446,7 +459,7 @@ extension List: _PrimitiveView {
                cached.cell.outlineLevel == row.node.outlineLevel, cached.cell.outlineExpanded == row.node.outlineExpanded,
                cached.cell.listRowInsets == row.node.listRowInsets, cached.cell.listRowBackground == row.node.listRowBackground,
                cached.cell.listRowBackgroundNode == nil, row.node.listRowBackgroundNode == nil {
-                if let onSelect, let tag = row.tag { cached.select?.action = { onSelect(tag) } }
+                if let choose { cached.select?.action = choose }
                 Runtime.shared.listCellsTouched.insert(row.path)
                 column.children.append(cached.cell)
                 continue
@@ -503,12 +516,12 @@ extension List: _PrimitiveView {
                 cell.pressFeedback = .ripple
             }
             // Selection: tap sets the binding; the current row is highlighted.
-            if let onSelect, let tag = row.tag {
-                let tap = _RowTap { onSelect(tag) }
+            if let choose {
+                let tap = _RowTap(choose)
                 cell.tapAction = { tap.action() }
                 if semantic { Runtime.shared.listCells[row.path]?.select = tap }
                 cell.pressFeedback = .ripple
-                if isSelected?(tag) == true {
+                if selected {
                     cell.listSelected = true
                     // (A row with a view behind it draws its own selection.)
                     if sidebar, row.node.listRowBackgroundNode == nil {
@@ -636,6 +649,9 @@ struct _RowSlot {
     }
     let kind: Kind
     let ctx: BuildContext
+    /// The id of the ForEach's element it is a row of, where the list can
+    /// choose by it: its tag, if it has none of its own.
+    var elementTag: AnyHashable? = nil
 
     /// A section's header or footer: always built (not a row of the
     /// window), and where a group of rows ends.
@@ -671,9 +687,25 @@ struct _RowSlot {
     }
 
     /// Builds the row (several, for an app view whose body turns out to be
-    /// several rows).
+    /// several rows). Those without a tag have their element's id, but the
+    /// ones in a disclosure group in the row.
     @MainActor
     func build(into rows: inout [(node: RenderNode, tag: AnyHashable?, isHeader: Bool, path: String)],
+               sidebarSelection: ((AnyHashable) -> Bool)? = nil) {
+        guard let elementTag else { return buildRows(into: &rows, sidebarSelection: sidebarSelection) }
+        let around = Runtime.shared.rowTagAround
+        Runtime.shared.rowTagAround = elementTag
+        defer { Runtime.shared.rowTagAround = around }
+        let before = rows.count
+        buildRows(into: &rows, sidebarSelection: sidebarSelection)
+        for index in before ..< rows.count
+        where rows[index].tag == nil && !rows[index].isHeader && rows[index].node.outlineLevel == ctx.env.outlineLevel {
+            rows[index].tag = elementTag
+        }
+    }
+
+    @MainActor
+    private func buildRows(into rows: inout [(node: RenderNode, tag: AnyHashable?, isHeader: Bool, path: String)],
                sidebarSelection: ((AnyHashable) -> Bool)? = nil) {
         var ctx = self.ctx
         // Supply a contrasting default through the environment. Explicit
@@ -682,8 +714,9 @@ struct _RowSlot {
             let tag: AnyHashable?
             switch kind {
             case .tagged(let tagged): tag = tagged.tagValue
-            case .row(_, let value), .leaf(_, let value), .disclosure(_, _, _, let value): tag = value
-            default: tag = nil
+            case .row(_, let value), .leaf(_, let value), .disclosure(_, _, _, let value): tag = value ?? Runtime.shared.rowTagAround
+            case .deferred: tag = nil
+            default: tag = Runtime.shared.rowTagAround
             }
             if let tag, sidebarSelection(tag) { ctx.env.foregroundColor = .white }
         }
@@ -897,11 +930,20 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
         for index in 0..<rows.count {
             sub.path = base + _pathSegment(rows.id(index))
             // A row that holds a disclosure group is several of the list's.
+            let tag = _acceptedRowTag(rows.tag, index)
             if !outlines.isEmpty, outlines.contains(sub.path) {
+                let around = Runtime.shared.rowTagAround
+                if let tag { Runtime.shared.rowTagAround = tag }
+                let before = slots.count
                 collectRowSlots(of: rows.view(index), ctx: &sub, into: &slots)
+                Runtime.shared.rowTagAround = around
+                for at in before ..< slots.count
+                where slots[at].elementTag == nil && slots[at].ctx.env.outlineLevel == sub.env.outlineLevel {
+                    slots[at].elementTag = tag
+                }
                 continue
             }
-            slots.append(_RowSlot(kind: .deferred(rows.view, index), ctx: sub))
+            slots.append(_RowSlot(kind: .deferred(rows.view, index), ctx: sub, elementTag: tag))
         }
         return
     }
@@ -966,11 +1008,23 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
     slots.append(_RowSlot(kind: .row(view, tag: nil), ctx: ctx))
 }
 
+/// The id of a ForEach's element at `index`, where the list being built can
+/// choose a row by it.
+@MainActor
+private func _acceptedRowTag(_ tag: ((Int) -> AnyHashable)?, _ index: Int) -> AnyHashable? {
+    guard let accepts = Runtime.shared.listAcceptsTag, let tag = tag?(index), accepts(tag) else { return nil }
+    return tag
+}
+
 @MainActor
 private func collectDisclosure(_ group: any _DisclosureRows, tag: AnyHashable?, ctx: BuildContext, into slots: inout [_RowSlot]) {
     let expansion = group._expansion(at: ctx.path)
     Runtime.shared.outlineGroupsMet += 1
     let label = group._rowLabel
+    let tag = tag ?? Runtime.shared.rowTagAround
+    let around = Runtime.shared.rowTagAround
+    Runtime.shared.rowTagAround = nil
+    defer { Runtime.shared.rowTagAround = around }
     slots.append(_RowSlot(kind: .disclosure({ label }, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: ctx))
     guard expansion.isExpanded else { return }
     var sub = ctx.descend("dgcontent")
@@ -986,13 +1040,14 @@ private func collectOutline(_ outline: any _OutlineRows, ctx: BuildContext, into
     outline._eachRow { row in
         var sub = ctx
         sub.path = base + _pathSegment(row.id)
+        let tag = Runtime.shared.listAcceptsTag?(row.tag) == true ? row.tag : nil
         guard let children = row.children else {
-            slots.append(_RowSlot(kind: .leaf(row.view, tag: row.tag), ctx: sub))
+            slots.append(_RowSlot(kind: .leaf(row.view, tag: tag), ctx: sub))
             return
         }
         let expansion = _disclosureExpansion(nil, at: sub.path)
         Runtime.shared.outlineGroupsMet += 1
-        slots.append(_RowSlot(kind: .disclosure(row.view, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: row.tag), ctx: sub))
+        slots.append(_RowSlot(kind: .disclosure(row.view, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: sub))
         guard expansion.isExpanded else { return }
         sub.env.outlineLevel += 1
         collectOutline(children, ctx: sub, into: &slots)
@@ -1110,15 +1165,6 @@ private func takeRowLinkTap(of link: RenderNode, in row: RenderNode) -> _RowTap?
     return link.rowLinkTap
 }
 
-@MainActor
-private func giveBackRowLinkTap(of link: RenderNode, in row: RenderNode) {
-    guard let tap = link.rowLinkTap else { return }
-    link.rowLinkTap = nil
-    link.tapAction = tap.action
-    link.pressFeedback = .ripple
-    noteRowLinkChanged(link, in: row)
-}
-
 /// The nodes from the row to its link, changed for an encoder that kept them.
 @MainActor
 private func noteRowLinkChanged(_ link: RenderNode, in row: RenderNode) {
@@ -1136,7 +1182,7 @@ private func noteRowLinkChanged(_ link: RenderNode, in row: RenderNode) {
 @MainActor
 func moveRowLinkTap(from old: RenderNode, to new: RenderNode) -> Bool {
     guard let was = rowLink(old) else { return rowLink(new) == nil }
-    guard let link = rowLink(new) else { return false }
+    guard let link = rowLink(new), link.rowLinkValue == was.rowLinkValue else { return false }
     guard let tap = was.rowLinkTap else { return (was.tapAction == nil) == (link.tapAction == nil) }
     guard let open = link.tapAction else { return false }
     tap.action = open

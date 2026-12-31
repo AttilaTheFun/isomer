@@ -2824,6 +2824,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkGroupBoxes(mock)
     checkControlGroups(mock)
     checkOutlineRows(mock)
+    checkRowsChosenByID(mock)
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()

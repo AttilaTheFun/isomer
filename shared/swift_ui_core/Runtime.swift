@@ -1772,6 +1772,11 @@ package final class Runtime {
     /// tells by it whether it held one), and the list being built.
     var outlineGroupsMet = 0
     var listBuilding: String?
+    /// Which tags the list being built can choose a row by: those of its
+    /// selection's type (nil: it has no selection). And, while a row of a
+    /// `ForEach` is found or built, that element's id if it is one.
+    var listAcceptsTag: ((AnyHashable) -> Bool)?
+    var rowTagAround: AnyHashable?
     var listCells: [String: _ListCell] = [:]
     /// Per list, the row that last held each `.id` (for scroll requests).
     var listRowTargets: [String: [String: String]] = [:]

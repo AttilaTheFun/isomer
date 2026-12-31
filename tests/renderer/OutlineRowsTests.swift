@@ -139,3 +139,95 @@ func checkOutlineRows(_ mock: MockRenderer) {
     frame = press(frame, "Advanced", "form")
     expect(rows(frame, "form") == ["First", "+Advanced"], "and closes: \(rows(frame, "form"))")
 }
+
+private struct Person: Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
+/// What a list's selection chooses a row by without a `.tag`: its element's
+/// id in a ForEach, the value of the link it is. (Measured on iOS 27.2.)
+@MainActor
+func checkRowsChosenByID(_ mock: MockRenderer) {
+    struct PersonRow: View {
+        let person: Person
+        var body: some View { Text(person.name) }
+    }
+    @MainActor final class Chosen: ObservableObject {
+        @Published var id: Int?
+        @Published var word: String?
+        @Published var person: Person?
+        @Published var path: [Person] = []
+    }
+    struct Owner<Content: View>: View {
+        @ObservedObject var chosen: Chosen
+        @ViewBuilder let content: (ObservedObject<Chosen>.Wrapper) -> Content
+        var body: some View { content($chosen) }
+    }
+    let people = [Person(id: 1, name: "Ann"), Person(id: 2, name: "Bob"), Person(id: 3, name: "Cat")]
+    var round = 0
+    var chosen = Chosen()
+    /// A tap on the row that says `name`, in a list of its own; the names of
+    /// the rows drawn selected after it.
+    func tapping(_ name: String, _ content: @escaping (ObservedObject<Chosen>.Wrapper) -> some View) -> [String] {
+        round += 1
+        chosen = Chosen()
+        let model = chosen
+        Runtime.shared.installRootView { Owner(chosen: model, content: content).id("ids \(round)") }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let frame = HostFrame(mock.lastTree!)
+        func cells(_ frame: HostFrame) -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "cell") == "row" } }
+        expect(cells(frame).allSatisfy { param($0, "selected") == nil }, "nothing is selected before a tap on \(name)")
+        guard let row = cells(frame).first(where: { findText($0, name) }) else { expect(false, "a row \(name)"); return [] }
+        if let tap = row.tap { frame.send(tap) }
+        var n = 0
+        while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 }
+        return cells(HostFrame(mock.lastTree!)).filter { param($0, "selected") == "1" }
+            .map { cell in people.map(\.name).first { findText(cell, $0) } ?? "?" }
+    }
+
+    var marked = tapping("Bob") { model in List(selection: model.id) { Section { ForEach(people) { PersonRow(person: $0) } }; Text("Loose") } }
+    expect(chosen.id == 2 && marked == ["Bob"], "a ForEach's row is chosen by its id: \(chosen.id ?? 0), \(marked)")
+    marked = tapping("Loose") { model in List(selection: model.id) { ForEach(people) { PersonRow(person: $0) }; Text("Loose") } }
+    expect(chosen.id == nil && marked.isEmpty, "a row without an id isn't")
+    marked = tapping("Bob") { model in List(selection: model.word) { ForEach(people) { Text($0.name) } } }
+    expect(chosen.word == nil && marked.isEmpty, "nor one whose id is of another type")
+    _ = tapping("Bob") { model in List(selection: model.word) { ForEach(people) { Text($0.name).tag($0.name) } } }
+    expect(chosen.word == "Bob", "a tag of the type is taken")
+    _ = tapping("Bob") { model in List(selection: model.id) { ForEach(people) { Text($0.name).tag($0.id * 10) } } }
+    expect(chosen.id == 20, "and before the id: \(chosen.id ?? 0)")
+    _ = tapping("Row 1") { model in List(selection: model.id) { ForEach(0 ..< 3) { Text("Row \($0)") } } }
+    expect(chosen.id == 1, "a range's row is chosen by its number")
+    _ = tapping("Cat") { model in List(selection: model.id) { ForEach(people) { Text($0.name) }.onDelete { _ in }.onMove { _, _ in } } }
+    expect(chosen.id == 3, "rows that can be deleted and moved, too")
+    _ = tapping("Bob") { model in List(selection: model.id) { ForEach(people) { person in DisclosureGroup(person.name) { Text("in \(person.name)") } } } }
+    expect(chosen.id == 2 && !findTextInTree(mock.lastTree!, "in Bob"), "a group in a ForEach is chosen by its id, not opened")
+    _ = tapping("Docs") { model in List(selection: model.word) { OutlineGroup([Leaf(id: "Docs", under: [Leaf(id: "Guide")])], children: \.under) { Text($0.id) } } }
+    expect(chosen.word == "Docs" && !findTextInTree(mock.lastTree!, "Guide"), "an outline's row by its element's")
+
+    // Links: the value chosen where it is of the selection's type; else the
+    // row's id chosen and the link opened.
+    func links(_ model: ObservedObject<Chosen>.Wrapper, _ list: some View) -> some View {
+        NavigationStack(path: model.path) { list.navigationDestination(for: Person.self) { Text("Detail \($0.name)") } }
+    }
+    _ = tapping("Bob") { model in links(model, List(selection: model.person) { ForEach(people) { NavigationLink($0.name, value: $0) } }) }
+    expect(chosen.person?.name == "Bob" && chosen.path.isEmpty, "a link's value is chosen, and the link not opened: \(chosen.person?.name ?? "-"), \(chosen.path.count)")
+    _ = tapping("Cat") { model in links(model, List(people, selection: model.person) { NavigationLink($0.name, value: $0) }) }
+    expect(chosen.person?.name == "Cat" && chosen.path.isEmpty, "in a list of the elements, too")
+    _ = tapping("Bob") { model in links(model, List(selection: model.id) { ForEach(people) { NavigationLink($0.name, value: $0) } }) }
+    expect(chosen.id == 2 && chosen.path.map(\.name) == ["Bob"], "a link whose value is of another type opens, its row chosen by its id")
+
+    // A Picker's choices.
+    round += 1
+    Runtime.shared.installRootView {
+        VStack {
+            Picker("Who", selection: .constant(2)) { ForEach(people) { Text($0.name) } }
+            Picker("Whom", selection: .constant(Optional(people[2]))) { Text("None").tag(Person?.none); ForEach(people) { Text($0.name).tag(Optional($0)) } }
+        }.id("ids \(round)")
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let pickers = flatNodes(HostFrame(mock.lastTree!).root) { $0.view == "picker" }
+    let choices = pickers.map { picker in (0 ..< picker.options.count).compactMap { picker.options[$0] } }
+    expect(choices == [["Ann", "Bob", "Cat"], ["None", "Ann", "Bob", "Cat"]] && pickers.map { $0.v ?? "" } == ["1", "3"],
+           "a picker's choices in a ForEach are chosen by their ids: \(choices), \(pickers.map { $0.v ?? "-" })")
+}

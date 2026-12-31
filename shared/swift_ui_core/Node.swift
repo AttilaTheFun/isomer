@@ -267,6 +267,9 @@ package final class RenderNode {
     /// The tap the list's cell took from this link (its `tapAction` is gone
     /// then): the next cell made round the same link takes it too.
     var rowLinkTap: _RowTap?
+    /// What the link presents, for `NavigationLink(value:)`: a list whose
+    /// selection is of its type chooses it instead.
+    var rowLinkValue: AnyHashable?
     /// `.controlSize` on a progress view ("small"/"large"/"mini"), regular when nil.
     var controlSize: String?
     /// `.contextMenu`: the items a long press (or secondary click) offers.

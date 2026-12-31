@@ -257,7 +257,7 @@ protocol _OutlineRows {
 
 struct _OutlineElement {
     let id: String
-    let tag: AnyHashable?
+    let tag: AnyHashable
     let view: () -> any View
     /// The rows under it (none in it yet, too: it opens to nothing); nil for
     /// a row that doesn't open.
@@ -269,9 +269,9 @@ extension OutlineGroup: _OutlineRows {
         for element in data {
             let id = element[keyPath: idKey]
             body(_OutlineElement(
-                id: "\(id)", tag: tagsRows ? AnyHashable(id) : nil, view: { leaf(element) },
+                id: "\(id)", tag: AnyHashable(id), view: { leaf(element) },
                 children: element[keyPath: childrenKey].map {
-                    OutlineGroup(element: $0, idKey: idKey, childrenKey: childrenKey, leaf: leaf, tagsRows: tagsRows)
+                    OutlineGroup(element: $0, idKey: idKey, childrenKey: childrenKey, leaf: leaf)
                 }))
         }
     }
@@ -282,8 +282,6 @@ public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Leaf: Vie
     let idKey: KeyPath<Data.Element, ID>
     let childrenKey: KeyPath<Data.Element, Data?>
     let leaf: (Data.Element) -> Leaf
-    /// Its rows are chosen by their ids (`List(_:children:selection:)`).
-    var tagsRows = false
 
     public init(
         _ data: Data,
@@ -344,12 +342,11 @@ struct _OutlineRow<Data: RandomAccessCollection, ID: Hashable, Leaf: View> {
 
 extension OutlineGroup {
     /// Internal recursion helper mirroring the public initializer.
-    init(element data: Data, idKey: KeyPath<Data.Element, ID>, childrenKey: KeyPath<Data.Element, Data?>, leaf: @escaping (Data.Element) -> Leaf, tagsRows: Bool = false) {
+    init(element data: Data, idKey: KeyPath<Data.Element, ID>, childrenKey: KeyPath<Data.Element, Data?>, leaf: @escaping (Data.Element) -> Leaf) {
         self.data = data
         self.idKey = idKey
         self.childrenKey = childrenKey
         self.leaf = leaf
-        self.tagsRows = tagsRows
     }
 }
 

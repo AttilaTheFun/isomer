@@ -2043,6 +2043,7 @@ extension NavigationLink: _PrimitiveView {
 
         let box = RenderNode.box(child: content)
         box.isRowLink = ctx.env.formRow
+        if ctx.env.formRow, ctx.env.isEnabled { box.rowLinkValue = value ?? nil }
         if ctx.env.isEnabled, let nav = ctx.navigation {
             switch value {
             case .some(.some(let value)):
