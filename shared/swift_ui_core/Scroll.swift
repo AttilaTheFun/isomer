@@ -652,6 +652,10 @@ struct _RowSlot {
     /// The id of the ForEach's element it is a row of, where the list can
     /// choose by it: its tag, if it has none of its own.
     var elementTag: AnyHashable? = nil
+    /// On a disclosure group's own row: the modifiers around the group,
+    /// innermost first, which the whole row takes, its chevron included.
+    /// (Any other row's are around its view.)
+    var around: [_Around] = []
 
     /// A section's header or footer: always built (not a row of the
     /// window), and where a group of rows ends.
@@ -752,9 +756,10 @@ struct _RowSlot {
             for slot in inner { slot.build(into: &rows, sidebarSelection: sidebarSelection) }
             if Runtime.shared.outlineGroupsMet != met { Runtime.shared.outlineRowPaths.insert(ctx.path) }
         case .disclosure(let label, let expanded, let toggle, let tag):
-            var lsub = ctx.descend("dglabel")
-            let labelNode = buildNode(view: label(), ctx: &lsub)
-            let node = disclosureHeader(labelNode, expanded: expanded, toggle: toggle, ownTap: tag != nil, ctx: ctx)
+            let row = around.apply(to: _DisclosureRow(label: label, expanded: expanded, toggle: toggle, ownTap: tag != nil))
+            let node = buildNode(view: row, ctx: &ctx)
+            // (What opens it, for the list: on the row, whatever is around.)
+            if ctx.env.isEnabled { node.outlineToggle = toggle }
             node.takeRowEnvironment(ctx)
             node.outlineExpanded = expanded
             rows.append((node, tag, false, ctx.path))
@@ -797,6 +802,26 @@ struct _RowSlot {
                 rows.append((node, nil, false, ctx.path))
             }
         }
+    }
+}
+
+/// A disclosure group's own row in a list: its label and its chevron.
+private struct _DisclosureRow {
+    let label: () -> any View
+    let expanded: Bool
+    let toggle: () -> Void
+    let ownTap: Bool
+
+    typealias Body = Never
+    var body: Never { fatalError("primitive view") }
+}
+
+extension _DisclosureRow: _InternalPrimitiveView, _ReusableBuild {
+    @MainActor
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        var sub = ctx.descend("dglabel")
+        let node = buildNode(view: label(), ctx: &sub)
+        return disclosureHeader(node, expanded: expanded, toggle: toggle, ownTap: ownTap, ctx: ctx)
     }
 }
 
@@ -898,30 +923,62 @@ func _rowSpanCell(_ slots: ArraySlice<_RowSlot>) -> (cell: RenderNode, key: Stri
 }
 
 /// Finds a List's rows in its content without building them, pulling each
-/// row's `.tag(_:)` value (for selection).
+/// row's `.tag(_:)` value (for selection). `around`: the modifiers around the
+/// content, innermost first, each of them every row's: a modifier over a
+/// ForEach, a Group, a Section or a disclosure group modifies the rows, not
+/// one view of them all (measured on iOS 27.2: `.padding`, `.frame`,
+/// `.background`, `.opacity`, `.overlay`; a section's header and footer and a
+/// group's own row, its chevron included, are among them).
 @MainActor
-private func collectRowSlots(of view: any View, ctx: inout BuildContext, into slots: inout [_RowSlot]) {
+private func collectRowSlots(
+    of view: any View, around: [_Around] = [], ctx: inout BuildContext, into slots: inout [_RowSlot]
+) {
     // A row of the app's own cannot be one of the views below
     // (FieldRecords.swift), and asking scans every conformance.
     let ours = _mayConformInternally(type(of: view))
+    // A modifier over several rows (AroundViews.swift). One that sets the
+    // environment is the row's too, for the list to read.
+    if ours, _viewKind(view).contains(.around), let modifier = view as? _AroundViews,
+       view is _EnvironmentModifier || view is _ListRowTrait || coversRows(view) {
+        let content = modifier._oneView
+        if var sub = modifier._within(ctx) {
+            collectRowSlots(of: content, around: around, ctx: &sub, into: &slots)
+            return
+        }
+        // (A tag on a disclosure group is its own row's, below.)
+        if !(modifier is _AnyTaggedView && content is _DisclosureRows) {
+            var sub = ctx.descend("around")
+            if modifier._rule == .once {
+                let before = slots.count
+                collectRowSlots(of: content, around: around, ctx: &sub, into: &slots)
+                if let alone = modifier._alone(shown: slots.count > before) {
+                    _ = buildNode(view: around.styles.apply(to: alone), ctx: &ctx)
+                }
+            } else {
+                collectRowSlots(of: content, around: [_Around(modifier: modifier, all: ctx.path)] + around, ctx: &sub, into: &slots)
+            }
+            return
+        }
+    }
     if ours, let section = view as? _SectionView {
         if let header = section._sectionHeader {
-            slots.append(_RowSlot(kind: .header(header), ctx: ctx))
+            slots.append(_RowSlot(kind: .header(around.ofHeaders.apply(to: header)), ctx: ctx))
         } else if !slots.isEmpty {
             // A header-less section after another still starts its own
             // group: an empty header cell is the gap between them.
             slots.append(_RowSlot(kind: .emptyHeader, ctx: ctx))
         }
         var csub = ctx.descend("sectioncontent")
-        collectRowSlots(of: section._sectionContent, ctx: &csub, into: &slots)
+        collectRowSlots(of: section._sectionContent, around: around, ctx: &csub, into: &slots)
         if let footer = section._sectionFooter {
-            slots.append(_RowSlot(kind: .footer(footer), ctx: ctx.descend(_sectionFooterComponent)))
+            slots.append(_RowSlot(kind: .footer(around.ofHeaders.apply(to: footer)), ctx: ctx.descend(_sectionFooterComponent)))
         }
         return
     }
     // A ForEach: its rows by id, their views made only for the rows built.
     if ours, let indexed = view as? _IndexedRows {
         let rows = indexed.indexedRows()
+        let view = around.isEmpty ? rows.view : { around.apply(to: rows.view($0)) }
         slots.reserveCapacity(slots.count + rows.count)
         // (The places' start made once.)
         let base = ctx.path + "/fe-"
@@ -932,81 +989,104 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
             // A row that holds a disclosure group is several of the list's.
             let tag = _acceptedRowTag(rows.tag, index)
             if !outlines.isEmpty, outlines.contains(sub.path) {
-                let around = Runtime.shared.rowTagAround
+                let tagAround = Runtime.shared.rowTagAround
                 if let tag { Runtime.shared.rowTagAround = tag }
                 let before = slots.count
-                collectRowSlots(of: rows.view(index), ctx: &sub, into: &slots)
-                Runtime.shared.rowTagAround = around
+                collectRowSlots(of: view(index), ctx: &sub, into: &slots)
+                Runtime.shared.rowTagAround = tagAround
                 for at in before ..< slots.count
                 where slots[at].elementTag == nil && slots[at].ctx.env.outlineLevel == sub.env.outlineLevel {
                     slots[at].elementTag = tag
                 }
                 continue
             }
-            slots.append(_RowSlot(kind: .deferred(rows.view, index), ctx: sub, elementTag: tag))
+            slots.append(_RowSlot(kind: .deferred(view, index), ctx: sub, elementTag: tag))
         }
         return
     }
     if ours, let multi = view as? _MultiView {
         for entry in multi.childViews() {
             var sub = ctx.descend(entry.suffix)
-            collectRowSlots(of: entry.view, ctx: &sub, into: &slots)
+            collectRowSlots(of: entry.view, around: around, ctx: &sub, into: &slots)
         }
-        return
-    }
-    // `.listRowSeparator(.hidden)` and the like on a Group of rows: each
-    // row takes the environment and stays its own row.
-    if ours, let trait = view as? _ListRowTrait {
-        var sub = ctx.descend(trait.descend)
-        trait.transform(&sub.env)
-        collectRowSlots(of: trait.child, ctx: &sub, into: &slots)
-        return
-    }
-    if ours, let environment = view as? _EnvironmentModifier {
-        var sub = ctx.descend(environment.descend)
-        environment.transform(&sub.env)
-        collectRowSlots(of: environment.child, ctx: &sub, into: &slots)
         return
     }
     // A disclosure group: its own row, then while it is open its content's
     // rows, a level further in. A tag on the group is its own row's.
     if ours, let group = view as? _DisclosureRows {
-        collectDisclosure(group, tag: nil, ctx: ctx, into: &slots)
+        collectDisclosure(group, tag: nil, around: around, ctx: ctx, into: &slots)
         return
     }
     if ours, let outline = view as? _OutlineRows {
-        collectOutline(outline, ctx: ctx, into: &slots)
+        collectOutline(outline, around: around, ctx: ctx, into: &slots)
         return
     }
     if ours, let tagged = view as? _AnyTaggedView {
         if let group = tagged.content as? _DisclosureRows {
-            collectDisclosure(group, tag: tagged.tagValue, ctx: ctx, into: &slots)
+            collectDisclosure(group, tag: tagged.tagValue, around: around, ctx: ctx, into: &slots)
             return
         }
-        slots.append(_RowSlot(kind: .tagged(tagged), ctx: ctx))
+        let row = around.apply(to: view)
+        slots.append(_RowSlot(kind: around.isEmpty ? .tagged(tagged) : .row(row, tag: rowTag(of: row)), ctx: ctx))
         return
     }
     // A tagged row behind modifiers (a context menu, swipe actions, padding).
-    if let tag = rowTag(of: view) {
-        slots.append(_RowSlot(kind: .row(view, tag: tag), ctx: ctx))
+    let row = around.apply(to: view)
+    if let tag = rowTag(of: row) {
+        slots.append(_RowSlot(kind: .row(row, tag: tag), ctx: ctx))
         return
     }
     // A composite view (an app's own `struct: View`) whose body is a
     // Section, a ForEach or several rows contributes those rows, the way
     // SwiftUI evaluates it: its body is what the list sees. One seen to do
     // so is looked into now; any other is taken to be one row until built.
-    if _viewKind(view).isComposite, !_viewKind(view).contains(.modified) {
-        if Runtime.shared.multiRowViewPaths.contains(ctx.path) {
+    if _viewKind(view).isComposite {
+        if Runtime.shared.multiRowViewPaths.contains(ctx.path) || !around.isEmpty && coversRows(view) {
             let body = _trackingObservation(at: ctx.path) { _connectedBody(of: view, ctx: ctx) }
             var sub = ctx.descend(typeName(view))
-            collectRowSlots(of: body, ctx: &sub, into: &slots)
+            collectRowSlots(of: body, around: around, ctx: &sub, into: &slots)
             return
         }
-        slots.append(_RowSlot(kind: .composite(view), ctx: ctx))
+        slots.append(_RowSlot(kind: around.isEmpty ? .composite(view) : .row(row, tag: nil), ctx: ctx))
         return
     }
-    slots.append(_RowSlot(kind: .row(view, tag: nil), ctx: ctx))
+    slots.append(_RowSlot(kind: .row(row, tag: nil), ctx: ctx))
 }
+
+/// Whether a modifier's content is (or may be) several rows of a list, each
+/// of which takes the modifier.
+@MainActor
+private func coversRows(_ view: any View) -> Bool {
+    guard _mayConformInternally(type(of: view)) else { return _bodyMayBeRows(type(of: view)) }
+    if view is _SectionView || view is _MultiView || view is _DisclosureRows || view is _OutlineRows { return true }
+    if _viewKind(view).contains(.around), let modifier = view as? _AroundViews {
+        return modifier._rule != .one && coversRows(modifier._oneView)
+    }
+    // An app's own modifier around several: its body says.
+    if let modified = view as? _AnyModifiedContent { return coversRows(modified._contentView) }
+    return false
+}
+
+/// Whether a view of the app's own may be several rows, by what its body is:
+/// a ForEach, a Section, an `if`, several views, or another such view.
+/// (Known by its type, once: a row's body isn't made to find out.)
+@MainActor
+private func _bodyMayBeRows(_ type: any View.Type) -> Bool {
+    func ask<V: View>(_ type: V.Type) -> Bool {
+        let body: Any.Type = V.Body.self
+        if body == Never.self { return false }
+        if body is any (_MultiView & View).Type || body is any (_SectionView & View).Type || body is any (_DisclosureRows & View).Type
+            || body is any (_OutlineRows & View).Type { return true }
+        return _bodyMayBeRows(V.Body.self)
+    }
+    let id = ObjectIdentifier(type)
+    if let known = _bodiesOfRows[id] { return known }
+    let several = ask(type)
+    _bodiesOfRows[id] = several
+    return several
+}
+
+@MainActor private var _bodiesOfRows: [ObjectIdentifier: Bool] = [:]
 
 /// The id of a ForEach's element at `index`, where the list being built can
 /// choose a row by it.
@@ -1017,40 +1097,44 @@ private func _acceptedRowTag(_ tag: ((Int) -> AnyHashable)?, _ index: Int) -> An
 }
 
 @MainActor
-private func collectDisclosure(_ group: any _DisclosureRows, tag: AnyHashable?, ctx: BuildContext, into slots: inout [_RowSlot]) {
+private func collectDisclosure(
+    _ group: any _DisclosureRows, tag: AnyHashable?, around: [_Around], ctx: BuildContext, into slots: inout [_RowSlot]
+) {
     let expansion = group._expansion(at: ctx.path)
     Runtime.shared.outlineGroupsMet += 1
     let label = group._rowLabel
     let tag = tag ?? Runtime.shared.rowTagAround
-    let around = Runtime.shared.rowTagAround
+    let tagAround = Runtime.shared.rowTagAround
     Runtime.shared.rowTagAround = nil
-    defer { Runtime.shared.rowTagAround = around }
-    slots.append(_RowSlot(kind: .disclosure({ label }, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: ctx))
+    defer { Runtime.shared.rowTagAround = tagAround }
+    slots.append(_RowSlot(kind: .disclosure({ label }, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: ctx, around: around))
     guard expansion.isExpanded else { return }
     var sub = ctx.descend("dgcontent")
     sub.env.outlineLevel += 1
-    collectRowSlots(of: group._rowContent, ctx: &sub, into: &slots)
+    collectRowSlots(of: group._rowContent, around: around, ctx: &sub, into: &slots)
 }
 
 /// An outline's rows, each at its element's id (as a `ForEach`'s are: a
 /// scroll finds it by that), their views made only for the rows built.
 @MainActor
-private func collectOutline(_ outline: any _OutlineRows, ctx: BuildContext, into slots: inout [_RowSlot]) {
+private func collectOutline(
+    _ outline: any _OutlineRows, around: [_Around], ctx: BuildContext, into slots: inout [_RowSlot]
+) {
     let base = ctx.path + "/fe-"
     outline._eachRow { row in
         var sub = ctx
         sub.path = base + _pathSegment(row.id)
         let tag = Runtime.shared.listAcceptsTag?(row.tag) == true ? row.tag : nil
         guard let children = row.children else {
-            slots.append(_RowSlot(kind: .leaf(row.view, tag: tag), ctx: sub))
+            slots.append(_RowSlot(kind: .leaf({ around.apply(to: row.view()) }, tag: tag), ctx: sub))
             return
         }
         let expansion = _disclosureExpansion(nil, at: sub.path)
         Runtime.shared.outlineGroupsMet += 1
-        slots.append(_RowSlot(kind: .disclosure(row.view, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: sub))
+        slots.append(_RowSlot(kind: .disclosure(row.view, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: sub, around: around))
         guard expansion.isExpanded else { return }
         sub.env.outlineLevel += 1
-        collectOutline(children, ctx: sub, into: &slots)
+        collectOutline(children, around: around, ctx: sub, into: &slots)
     }
 }
 
@@ -1091,10 +1175,12 @@ private func filledSelection(_ color: Color) -> RenderNode {
 
 /// Whether a view's body is (or may be) several list rows or carries a row's
 /// tag, so the list looks inside it rather than building it as one row.
+@MainActor
 private func contributesRows(_ view: any View) -> Bool {
     if view is _SectionView || view is _MultiView || view is _EnvironmentModifier || view is _ListRowTrait || view is _AnyTaggedView
         || view is _DisclosureRows || view is _OutlineRows { return true }
     if rowTag(of: view) != nil { return true }
+    if _viewKind(view).contains(.around), coversRows(view) { return true }
     // An app's own view: its body decides.
     return _viewKind(view).isComposite
 }
@@ -1106,6 +1192,7 @@ extension ScrollView: View {}
 extension LazyVStack: View {}
 extension LazyHStack: View {}
 extension List: View {}
+extension _DisclosureRow: View {}
 
 extension RenderNode {
     /// A list row's chrome from the environment it was built in: its

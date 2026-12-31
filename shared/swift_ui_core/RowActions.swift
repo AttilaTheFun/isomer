@@ -471,11 +471,10 @@ func rowTag(of view: any View) -> AnyHashable? {
     // (An app's own view is neither: FieldRecords.swift.)
     guard _mayConformInternally(type(of: view)) else { return nil }
     if let tagged = view as? _AnyTaggedView { return tagged.tagValue }
-    if let modified = view as? _ModifiedView { return rowTag(of: modified.child) }
+    if _viewKind(view).contains(.around), let modifier = view as? _AroundViews { return rowTag(of: modifier._oneView) }
     // A tag under an app's own modifier (`.tag(x).modifier(Row())`) or in
     // an AnyView is the row's too, as SwiftUI's traits rise.
     if let modified = view as? _AnyModifiedContent { return rowTag(of: modified._contentView) }
-    if let any = view as? AnyView { return rowTag(of: any.wrapped) }
     // A row deletable or movable while editing is the row it wraps.
     if let editing = view as? _EditingRow { return rowTag(of: editing.content) }
     return nil
