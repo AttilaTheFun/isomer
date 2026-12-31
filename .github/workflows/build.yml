@@ -270,7 +270,8 @@ jobs:
       # page and the web Storybook,
       # //isomer/web/storybook_web_application:isomer_site), from the
       # release's public download URL. Pages' source is "GitHub Actions".
-      # No other step runs in it, and it fetches no secret.
+      # After it, every file at the site's address is compared with the
+      # release's. No other step runs in it, and it fetches no secret.
       - name: The release's site
         if: env.RUN == 'pages'
         env:
@@ -308,6 +309,17 @@ jobs:
       - name: The site deployed, tried again
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
+      # Every file at the site's address is the release's.
+      - uses: actions/checkout@v5
+        if: env.RUN == 'pages'
+        with:
+          sparse-checkout: tools/ci/published_site_check.swift
+          sparse-checkout-cone-mode: false
+      - name: The published site is the release's
+        if: env.RUN == 'pages'
+        run: |
+          command -v swift || { echo "::error::no swift on this runner: the published site wasn't compared"; exit 1; }
+          swift tools/ci/published_site_check.swift "$RUNNER_TEMP/site" https://attilathefun.github.io/isomer/
 
       # Every other mode.
       - uses: actions/checkout@v5
