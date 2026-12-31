@@ -768,6 +768,8 @@ extension NavigationStack: _PrimitiveView {
                 // Menus in the bar, per item: their actions' titles (above).
                 "leadingMenus": _menusParam(leadingItems),
                 "trailingMenus": _menusParam(trailingItems),
+                "leadingMenuItems": _menuItemsParam(leadingItems),
+                "trailingMenuItems": _menuItemsParam(trailingItems),
                 // Items' Font.custom typefaces, per item (above).
                 "leadingFonts": _fontsParam(leadingItems),
                 "trailingFonts": _fontsParam(trailingItems),
@@ -978,6 +980,8 @@ extension NavigationStack {
             "segments": _segmentsParam(nav.trailingItems),
             "leadingMenus": _menusParam(nav.leadingItems),
             "trailingMenus": _menusParam(nav.trailingItems),
+            "leadingMenuItems": _menuItemsParam(nav.leadingItems),
+            "trailingMenuItems": _menuItemsParam(nav.trailingItems),
             "leadingFonts": _fontsParam(nav.leadingItems),
             "trailingFonts": _fontsParam(nav.trailingItems),
             "segmentSelected": nav.trailingItems.map { String($0.selected) }.joined(separator: "\n"),
@@ -2944,6 +2948,8 @@ struct _BarItem {
     /// show the item as a button, whose `action` shows the actions as a
     /// confirmation dialog.
     var menuItems: [String]? = nil
+    /// The same with their symbols, roles and layout.
+    var menu: MenuContents? = nil
     /// The label's typeface, when its words are in a `Font.custom` one (an
     /// icon font's glyph, a brand's face): hosts that draw the item's title
     /// draw it in that family at that size.
@@ -2989,6 +2995,18 @@ func _fontsParam(_ items: [_BarItem]) -> String {
 /// (empty for an item that isn't a menu).
 func _menusParam(_ items: [_BarItem]) -> String {
     items.map { ($0.menuItems ?? []).joined(separator: "\u{1F}") }.joined(separator: "\n")
+}
+
+/// The menus' rows whole, newline-joined across items ("" when no item is a
+/// menu): each as a context menu's items are encoded, then, after a group
+/// separator, their layout if they have one.
+func _menuItemsParam(_ items: [_BarItem]) -> String {
+    guard items.contains(where: { $0.menu != nil }) else { return "" }
+    return items.map { item in
+        guard let menu = item.menu else { return "" }
+        let rows = encodeRowActions(menu.items) + (menu.layout.map { "\u{1D}" + MenuContents.encoded($0) } ?? "")
+        return rows.split(separator: "\n", omittingEmptySubsequences: false).joined(separator: " ")
+    }.joined(separator: "\n")
 }
 
 /// The nodes from a bar item's content down to what its label draws (its
@@ -3117,6 +3135,7 @@ func _menuBarItem(_ menu: HostViewSpec, in node: RenderNode, path: String) -> _B
         symbolName: words == nil ? symbol : nil,
         onSelect: { menu.onChange?(String($0 + 1)) },
         menuItems: actions,
+        menu: menu.menu,
         font: firstText(node) != nil ? firstTextFont(node) : nil)
 }
 

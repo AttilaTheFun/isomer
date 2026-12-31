@@ -53,6 +53,8 @@ struct HostViewSpec {
     /// Option labels for list-style widgets (Picker).
     var options: [String]
     var onChange: ((String) -> Void)?
+    /// A `Menu`'s, for a bar, which has only its label and its rows.
+    var menu: MenuContents? = nil
 }
 
 package final class RenderNode {
@@ -269,6 +271,8 @@ package final class RenderNode {
     var controlSize: String?
     /// `.contextMenu`: the items a long press (or secondary click) offers.
     var contextMenuItems: [RowActionItem] = []
+    /// Its lines, headings, submenus and checkmarks, if it has any.
+    var contextMenuLayout: [MenuContents.Part]?
     /// `.swipeActions`: the buttons a horizontal swipe reveals on this row.
     var swipeItems: [(edge: HorizontalEdge, fullSwipe: Bool, item: RowActionItem)] = []
     /// `.ignoresSafeArea()`: under component-system renderers the host owns
