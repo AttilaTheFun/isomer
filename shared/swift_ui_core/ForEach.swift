@@ -59,7 +59,7 @@ extension ForEach {
         currentData = { data }
         rows = {
             let element = { (offset: Int) in data[data.index(data.startIndex, offsetBy: offset)] }
-            return _ForEachRows(count: data.count, id: { "\(element($0)[keyPath: id])" }, 
+            return _ForEachRows(count: data.count, id: { "\(element($0)[keyPath: id])" },
                                 tag: { AnyHashable(element($0)[keyPath: id]) }, view: { content(element($0)) })
         }
     }
