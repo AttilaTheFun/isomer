@@ -2,6 +2,11 @@
 // person could tap on the first screen.
 
 enum TapTargets {
+    /// A row of the Storybook's list whose tap draws: the second. The first
+    /// story is open already on a page this wide, and a tap on the row that
+    /// is selected changes nothing.
+    static func unselectedRow(_ bytes: [UInt8]) -> String? { ids(bytes).dropFirst().first }
+
     /// Every distinct tap target id in a frame, in order: an ASCII run of
     /// digits, dots and lower-case letters ending in ".tap".
     static func ids(_ bytes: [UInt8]) -> [String] {
