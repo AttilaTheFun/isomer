@@ -334,13 +334,15 @@ struct _PressedButtonBody<Style: ButtonStyle>: View {
     let label: AnyView
     let role: ButtonRole?
     let press: _ButtonPress
-    @State private var isPressed = false
+    // (Not `@State`: the macro writes `SwiftUI.State`, and as a Swift package
+    // this module has another name.)
+    private let isPressed = State(initialValue: false)
 
     var body: some View {
-        let pressed = $isPressed
+        let pressed = isPressed.projectedValue
         let _ = (press.change = { pressed.wrappedValue = $0 })
         held.style.makeBody(configuration: ButtonStyleConfiguration(
-            label: .init(content: label), pressed: isPressed, press: press, role: role))
+            label: .init(content: label), pressed: isPressed.wrappedValue, press: press, role: role))
     }
 }
 
