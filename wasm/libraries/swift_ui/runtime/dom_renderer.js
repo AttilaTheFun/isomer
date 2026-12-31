@@ -546,7 +546,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       inDark((page) => `${page}{--iso-cell-bg:#1c1c1e;--iso-separator:rgba(84,84,88,0.65);--iso-ig-sep:rgba(84,84,88,0.6);--iso-mac-selection:#0058d0}`) +
       inDark((page) => `${page}{--iso-cell-bg:#2e2e30;--iso-ig-sep:rgba(255,255,255,0.1)}`, "(min-width: 700px)") +
       ".iso-plain-row{position:relative}" +
-      ".iso-plain-row::after{content:'';position:absolute;left:16px;right:0;bottom:0;height:1px;background:rgba(120,120,128,0.3)}" +
+      ".iso-plain-row::after{content:'';position:absolute;left:calc(16px + var(--iso-indent,0px));right:0;bottom:0;height:1px;background:rgba(120,120,128,0.3)}" +
       ".iso-plain-row:last-child::after{display:none}" +
       // An iPhone's plain list stops its lines short of the trailing edge.
       "@media (max-width: 699px){.iso-plain-row::after{right:16px}}" +
@@ -557,6 +557,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // iPhone's black (MAC_DARK_PAGE).
       "@media (min-width: 700px) and (prefers-color-scheme: dark){body{background:#232325}}" +
       ".iso-sb-row{transition:background-color 0.1s}" +
+      // A disclosure group's chevron: the Mac's stands before the row, in
+      // its inset. Where a tap on the row chooses it, the chevron's own is
+      // as tall as the row.
+      ".iso-chevron{flex:none;position:relative}" +
+      ".iso-chevron[data-tap]::before{content:'';position:absolute;inset:-13px -16px -13px -4px}" +
+      ".iso-sb-row{position:relative}" +
+      ".iso-sb-row .iso-chevron{position:absolute;left:calc(var(--iso-indent,0px) + 1px);top:0;bottom:0;padding:0!important;font-size:9px;transform:scale(0.7)}" +
+      ".iso-sb-row .iso-chevron[data-tap]::before{inset:0 -4px 0 -10px}" +
       ".iso-sb-row:hover:not(.iso-sb-selected){background:rgba(120,120,128,0.12)}" +
       ".iso-sb-selected,.iso-sb-selected *{color:#fff !important}" +
       ".iso-sb-selected svg{color:#fff !important}" +
@@ -5570,6 +5578,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // Semantic list rows carry a `cell` role instead of baked-in
         // chrome — this host's row idiom: comfortable padding, a minimum
         // touch height, and a hairline separator.
+        const { outline, part } = n.params || {};
+        if (outline != null && n.tap) props["aria-expanded"] = outline === "1" ? "true" : "false";
+        if (part === "chevron") {
+          props.className = ((props.className || "") + " iso-chevron").trim();
+          // (The row says what it is, and whether it is open.)
+          if (!n.tap) props["aria-hidden"] = "true";
+          else props["aria-label"] = "Expand or collapse";
+        }
         if ((n.params || {}).cell) {
           props["data-iso-cell"] = "1";
           if (n.key) props["data-iso-key"] = n.key;
@@ -5578,6 +5594,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           const selected = (n.params || {}).selected === "1";
           // `.listRowSeparator(.hidden)` on this row, or the list's.
           const separators = currentListSeparators && (n.params || {}).noSeparator !== "1";
+          // In an outline: a level further in for each group around it.
+          const indent = 20 * Number((n.params || {}).level || 0);
+          if (indent) s["--iso-indent"] = `${indent}px`;
           // Rows off screen skip layout and paint (sized as last laid out),
           // the way a collection view only lays out what is visible.
           s.contentVisibility = "auto";
@@ -5593,7 +5612,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           } else if (currentListStyle === "sidebar") {
             // macOS sidebar rows: compact, no separators, a rounded accent
             // selection with a white label.
-            s.padding = "5px 10px"; s.minHeight = 28; s.margin = "1px 10px"; s.borderRadius = 6; s.width = "calc(100% - 20px)"; s.alignSelf = "flex-start";
+            s.padding = `5px 10px 5px ${10 + indent}px`; s.minHeight = 28; s.margin = "1px 10px"; s.borderRadius = 6; s.width = "calc(100% - 20px)"; s.alignSelf = "flex-start";
             s.boxSizing = "border-box"; s.justifyContent = "center"; s.fontSize = 13;
             props.className = ((props.className || "") + " iso-sb-row" + (selected ? " iso-sb-selected" : "")).trim();
             // The Mac's selected row in a focused sidebar (its selected
@@ -5604,6 +5623,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             // `.listRowInsets` on the row ("top,leading,bottom,trailing"),
             // `\.defaultMinListRowHeight` on the list.
             const rowInsets = rowInsetValues(n.params, currentListStyle === "insetGrouped" ? [13, 16, 13, 16] : [11, 16, 11, 16]);
+            rowInsets[1] += indent;
             s.padding = `${rowInsets[0]}px ${rowInsets[3]}px ${rowInsets[2]}px ${rowInsets[1]}px`;
             // The separator runs under the content, from its leading inset
             // to its trailing one, as iOS draws it.

@@ -418,6 +418,17 @@ package final class RenderNode {
     /// it (params "rowInsets", "rowBg" on its cell).
     var listRowInsets: EdgeInsets?
     var listRowBackground: Color?
+    /// On a list row (or a Form's): how deep it is in an outline, in the
+    /// disclosure groups around it (param "level"): the host starts the row,
+    /// and the line under it, `outlineIndent` further in for each.
+    var outlineLevel = 0
+    /// On a disclosure group's own row: whether it is open (param "outline").
+    var outlineExpanded: Bool?
+    /// On a disclosure group's own row: what opens and closes it, for its
+    /// cell's tap where that chooses nothing.
+    var outlineToggle: (() -> Void)?
+    /// On a disclosure group in a row: its parts, for a Form's section.
+    var disclosure: _DisclosureParts?
     /// On a list row: `.listRowBackground` with a view (a ZStack of the
     /// cell's fill and a highlight), built: drawn behind the cell's content
     /// in place of the host's own fill and selection (param "rowOwnBg").
@@ -705,6 +716,7 @@ final class _EnvironmentStorage {
     var textFieldStyle: String?
     var listStyle: String?
     var listRowSeparators: Bool = true
+    var outlineLevel: Int = 0
     var labelsHidden: Bool = false
     var listRowInsets: EdgeInsets?
     var listRowBackground: Color?
@@ -763,6 +775,7 @@ final class _EnvironmentStorage {
         textFieldStyle = other.textFieldStyle
         listStyle = other.listStyle
         listRowSeparators = other.listRowSeparators
+        outlineLevel = other.outlineLevel
         labelsHidden = other.labelsHidden
         listRowInsets = other.listRowInsets
         listRowBackground = other.listRowBackground
@@ -887,6 +900,11 @@ public struct EnvironmentValues {
         set { _makeUnique(); _storage.listStyle = newValue }
     }
     /// `.listRowSeparator`: false hides the lines between a list's rows.
+    /// How many disclosure groups a list's row being built is in.
+    var outlineLevel: Int {
+        get { _storage.outlineLevel }
+        set { _makeUnique(); _storage.outlineLevel = newValue }
+    }
     var listRowSeparators: Bool {
         get { _storage.listRowSeparators }
         set { _makeUnique(); _storage.listRowSeparators = newValue }

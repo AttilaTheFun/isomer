@@ -88,7 +88,7 @@ extension Section: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var sub = ctx.descend("section")
         sub.env.formRow = true
-        let rows = buildChildren(of: content, ctx: &sub)
+        let rows = outlinedRows(buildChildren(of: content, ctx: &sub))
 
         // Rounded white card of rows separated by inset dividers.
         let group = RenderNode(kind: .stack(.vertical))
@@ -97,7 +97,15 @@ extension Section: _PrimitiveView {
         group.expandsWidth = true
         for (index, row) in rows.enumerated() {
             let cell = RenderNode.box(child: row)
-            cell.padding = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+            let indent = CGFloat(row.outlineLevel) * outlineIndent
+            cell.padding = EdgeInsets(top: 11, leading: 16 + indent, bottom: 11, trailing: 16)
+            cell.outlineLevel = row.outlineLevel
+            cell.outlineExpanded = row.outlineExpanded
+            // A disclosure group's row opens it from anywhere in the row.
+            if let toggle = row.outlineToggle {
+                cell.tapAction = toggle
+                cell.pressFeedback = .ripple
+            }
             cell.minHeight = 44
             cell.expandsWidth = true
             cell.alignment = .leading
@@ -108,7 +116,7 @@ extension Section: _PrimitiveView {
                 separator.color = Color.separator
                 // Inset from both edges, as iOS 26's and the Mac's are.
                 let inset = RenderNode.box(child: separator)
-                inset.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+                inset.padding = EdgeInsets(top: 0, leading: 16 + indent, bottom: 0, trailing: 16)
                 inset.expandsWidth = true
                 inset.formRole = "separator"
                 group.children.append(inset)

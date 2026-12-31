@@ -206,6 +206,48 @@ extension List {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
 
+    /// `List(tree, children: \.children) { row }`: an outline, its elements
+    /// with children opening to show them (`OutlineGroup`).
+    public init<Data: RandomAccessCollection, RowContent: View>(
+        _ data: Data,
+        children: KeyPath<Data.Element, Data?>,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Data.Element: Identifiable, Content == OutlineGroup<Data, Data.Element.ID, RowContent> {
+        self.init { OutlineGroup(data, children: children, content: rowContent) }
+    }
+
+    public init<Data: RandomAccessCollection, ID: Hashable, RowContent: View>(
+        _ data: Data,
+        id: KeyPath<Data.Element, ID>,
+        children: KeyPath<Data.Element, Data?>,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == OutlineGroup<Data, ID, RowContent> {
+        self.init { OutlineGroup(data, id: id, children: children, content: rowContent) }
+    }
+
+    /// The same with a selection: a tap chooses a row by its id, and the
+    /// chevron opens one with children.
+    public init<Data: RandomAccessCollection, RowContent: View, SelectionValue: Hashable>(
+        _ data: Data,
+        children: KeyPath<Data.Element, Data?>,
+        selection: Binding<SelectionValue?>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Data.Element: Identifiable, Content == OutlineGroup<Data, Data.Element.ID, RowContent> {
+        self.init(data, id: \.id, children: children, selection: selection, rowContent: rowContent)
+    }
+
+    public init<Data: RandomAccessCollection, ID: Hashable, RowContent: View, SelectionValue: Hashable>(
+        _ data: Data,
+        id: KeyPath<Data.Element, ID>,
+        children: KeyPath<Data.Element, Data?>,
+        selection: Binding<SelectionValue?>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == OutlineGroup<Data, ID, RowContent> {
+        self.init(selection: selection) {
+            OutlineGroup(element: data, idKey: id, childrenKey: children, leaf: rowContent, tagsRows: true)
+        }
+    }
+
     /// `List($items) { $item in … }`: each row with a binding to its element.
     public init<C: MutableCollection & RandomAccessCollection, RowContent: View>(
         _ data: Binding<C>,
@@ -262,6 +304,10 @@ extension List: _PrimitiveView {
                 && Runtime.shared.splitColumnBuilding == "sidebar" && !Runtime.shared.compactWidth))
         var sub = ctx.descend("list")
         sub.env.formRow = true
+        sub.env.outlineLevel = 0
+        let listAround = Runtime.shared.listBuilding
+        Runtime.shared.listBuilding = ctx.path
+        defer { Runtime.shared.listBuilding = listAround }
         var slots: [_RowSlot] = []
         collectRowSlots(of: content, ctx: &sub, into: &slots)
         let window = semantic ? Runtime.shared.listBuildWindow(list: ctx.path, rowPaths: slots.map(\.ctx.path)) : nil
@@ -274,7 +320,8 @@ extension List: _PrimitiveView {
         // to make), else a new placeholder.
         func placeholder(_ slot: _RowSlot) {
             if !slot.isHeader, let cached = Runtime.shared.listCells[slot.ctx.path], cached.placeholder,
-               cached.hidesSeparator == !slot.ctx.env.listRowSeparators {
+               cached.hidesSeparator == !slot.ctx.env.listRowSeparators,
+               cached.cell.outlineLevel == slot.ctx.env.outlineLevel, cached.cell.outlineExpanded == slot.outlineExpanded {
                 rows.append((cached.cell, nil, false, slot.ctx.path))
             } else {
                 rows.append((slot.placeholder(), nil, slot.isHeader, slot.ctx.path))
@@ -378,6 +425,7 @@ extension List: _PrimitiveView {
                cached.placeholder ? cached.cell === row.node || row.node.children.isEmpty : cached.content === row.node,
                cached.selectable == selectable, cached.selected == selected,
                cached.hidesSeparator == row.node.hidesRowSeparator,
+               cached.cell.outlineLevel == row.node.outlineLevel, cached.cell.outlineExpanded == row.node.outlineExpanded,
                cached.cell.listRowInsets == row.node.listRowInsets, cached.cell.listRowBackground == row.node.listRowBackground,
                cached.cell.listRowBackgroundNode == nil, row.node.listRowBackgroundNode == nil {
                 Runtime.shared.listCellsTouched.insert(row.path)
@@ -397,6 +445,8 @@ extension List: _PrimitiveView {
             // hosts apply them to their cell; here they are the cell's.
             cell.listRowInsets = row.node.listRowInsets
             cell.listRowBackground = row.node.listRowBackground
+            cell.outlineLevel = row.node.outlineLevel
+            cell.outlineExpanded = row.node.outlineExpanded
             // A view behind the row (`.listRowBackground(view)`): the cell's
             // background layer, on every host, in place of its own fill
             // and selection.
@@ -411,6 +461,7 @@ extension List: _PrimitiveView {
                 let inset: CGFloat = sidebar ? 32 : grouped ? 20 : 16
                 let standard = EdgeInsets(top: 11, leading: inset, bottom: 11, trailing: inset)
                 cell.padding = row.node.listRowInsets?.resolvingListDefaults(standard) ?? standard
+                cell.padding.leading += CGFloat(row.node.outlineLevel) * outlineIndent
                 // An explicitly supplied 44 is indistinguishable from the
                 // default, so both use the taller sidebar minimum.
                 cell.minHeight = (sidebar || grouped) && ctx.env.defaultMinListRowHeight == 44 ? 52 : ctx.env.defaultMinListRowHeight
@@ -427,6 +478,12 @@ extension List: _PrimitiveView {
                 link.rowLinkAction = open
                 link.pressFeedback = .none
                 cell.tapAction = open
+                cell.pressFeedback = .ripple
+            }
+            // A disclosure group's own row opens and closes it from anywhere
+            // in the row, unless a tap chooses the row (its chevron does then).
+            if let toggle = row.node.outlineToggle, !selectable {
+                cell.tapAction = toggle
                 cell.pressFeedback = .ripple
             }
             // Selection: tap sets the binding; the current row is highlighted.
@@ -478,7 +535,7 @@ extension List: _PrimitiveView {
                     inset = RenderNode.box(child: separator)
                 }
                 let margin: CGFloat = grouped ? 20 : 16
-                inset.padding = EdgeInsets(top: 0, leading: margin, bottom: 0, trailing: margin)
+                inset.padding = EdgeInsets(top: 0, leading: margin + CGFloat(row.node.outlineLevel) * outlineIndent, bottom: 0, trailing: margin)
                 inset.expandsWidth = true
                 inset.buildPath = row.path + "~separator"
                 if grouped {
@@ -552,6 +609,12 @@ struct _RowSlot {
         /// ForEach's view for its index (no closure made a row: a list
         /// collects every row of its ForEach each build).
         case deferred((Int) -> any View, Int)
+        /// A disclosure group's own row: what it says, whether it is open,
+        /// what opens and closes it, and the tag it is chosen by.
+        case disclosure(() -> any View, expanded: Bool, toggle: () -> Void, tag: AnyHashable?)
+        /// A row of an outline without rows under it: its view made only if
+        /// the row is built, and the tag it is chosen by.
+        case leaf(() -> any View, tag: AnyHashable?)
     }
     let kind: Kind
     let ctx: BuildContext
@@ -569,7 +632,13 @@ struct _RowSlot {
     /// a section's header or footer) with no view behind it, whose place
     /// can be written in a span's list of places.
     var spannable: Bool {
-        !isHeader && ctx.env.listRowBackgroundView == nil && !ctx.path.utf8.contains(_rowSpanSeparator)
+        !isHeader && outlineExpanded == nil && ctx.env.listRowBackgroundView == nil && !ctx.path.utf8.contains(_rowSpanSeparator)
+    }
+
+    /// Whether the disclosure group this is the row of is open.
+    var outlineExpanded: Bool? {
+        if case .disclosure(_, let expanded, _, _) = kind { return expanded }
+        return nil
     }
 
     /// What stands in for the row while it is off screen: an empty cell
@@ -579,6 +648,7 @@ struct _RowSlot {
         let node = RenderNode(kind: .box)
         node.isRowPlaceholder = true
         node.takeRowEnvironment(ctx)
+        node.outlineExpanded = outlineExpanded
         return node
     }
 
@@ -594,7 +664,7 @@ struct _RowSlot {
             let tag: AnyHashable?
             switch kind {
             case .tagged(let tagged): tag = tagged.tagValue
-            case .row(_, let value): tag = value
+            case .row(_, let value), .leaf(_, let value), .disclosure(_, _, _, let value): tag = value
             default: tag = nil
             }
             if let tag, sidebarSelection(tag) { ctx.env.foregroundColor = .white }
@@ -626,8 +696,21 @@ struct _RowSlot {
         case .deferred(let make, let index):
             // The row's view, made now: found and built like any content.
             var inner: [_RowSlot] = []
+            let met = Runtime.shared.outlineGroupsMet
             collectRowSlots(of: make(index), ctx: &ctx, into: &inner)
             for slot in inner { slot.build(into: &rows, sidebarSelection: sidebarSelection) }
+            if Runtime.shared.outlineGroupsMet != met { Runtime.shared.outlineRowPaths.insert(ctx.path) }
+        case .disclosure(let label, let expanded, let toggle, let tag):
+            var lsub = ctx.descend("dglabel")
+            let labelNode = buildNode(view: label(), ctx: &lsub)
+            let node = disclosureHeader(labelNode, expanded: expanded, toggle: toggle, ownTap: tag != nil, ctx: ctx)
+            node.takeRowEnvironment(ctx)
+            node.outlineExpanded = expanded
+            rows.append((node, tag, false, ctx.path))
+        case .leaf(let make, let tag):
+            let node = buildNode(view: make(), ctx: &ctx)
+            node.takeRowEnvironment(ctx)
+            rows.append((node, tag, false, ctx.path))
         case .composite(let view):
             // A view whose body is one row is that row, built (and reused
             // while its inputs are unchanged) like any view.
@@ -680,11 +763,13 @@ private struct _RowSpanLook: Equatable {
     let hidesSeparator: Bool
     let insets: EdgeInsets?
     let background: Color?
+    let level: Int
 
     init(_ env: EnvironmentValues) {
         hidesSeparator = !env.listRowSeparators
         insets = env.listRowInsets
         background = env.listRowBackground
+        level = env.outlineLevel
     }
 }
 
@@ -737,7 +822,8 @@ func _rowSpanCell(_ slots: ArraySlice<_RowSlot>) -> (cell: RenderNode, key: Stri
     let key = paths[0] + "~span"
     let look = _RowSpanLook(slots[slots.startIndex].ctx.env)
     if let cached = Runtime.shared.listCells[key], cached.spanPaths == paths, cached.hidesSeparator == look.hidesSeparator,
-       cached.cell.listRowInsets == look.insets, cached.cell.listRowBackground == look.background {
+       cached.cell.listRowInsets == look.insets, cached.cell.listRowBackground == look.background,
+       cached.cell.outlineLevel == look.level {
         Runtime.shared.listCellsTouched.insert(key)
         return (cached.cell, key)
     }
@@ -750,6 +836,7 @@ func _rowSpanCell(_ slots: ArraySlice<_RowSlot>) -> (cell: RenderNode, key: Stri
     cell.hidesRowSeparator = look.hidesSeparator
     cell.listRowInsets = look.insets
     cell.listRowBackground = look.background
+    cell.outlineLevel = look.level
     cell.expandsWidth = true
     cell.alignment = .leading
     Runtime.shared.listCells[key] = _ListCell(
@@ -788,8 +875,14 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
         // (The places' start made once.)
         let base = ctx.path + "/fe-"
         var sub = ctx
+        let outlines = Runtime.shared.outlineRowPaths
         for index in 0..<rows.count {
             sub.path = base + _pathSegment(rows.id(index))
+            // A row that holds a disclosure group is several of the list's.
+            if !outlines.isEmpty, outlines.contains(sub.path) {
+                collectRowSlots(of: rows.view(index), ctx: &sub, into: &slots)
+                continue
+            }
             slots.append(_RowSlot(kind: .deferred(rows.view, index), ctx: sub))
         }
         return
@@ -815,7 +908,21 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
         collectRowSlots(of: environment.child, ctx: &sub, into: &slots)
         return
     }
+    // A disclosure group: its own row, then while it is open its content's
+    // rows, a level further in. A tag on the group is its own row's.
+    if ours, let group = view as? _DisclosureRows {
+        collectDisclosure(group, tag: nil, ctx: ctx, into: &slots)
+        return
+    }
+    if ours, let outline = view as? _OutlineRows {
+        collectOutline(outline, ctx: ctx, into: &slots)
+        return
+    }
     if ours, let tagged = view as? _AnyTaggedView {
+        if let group = tagged.content as? _DisclosureRows {
+            collectDisclosure(group, tag: tagged.tagValue, ctx: ctx, into: &slots)
+            return
+        }
         slots.append(_RowSlot(kind: .tagged(tagged), ctx: ctx))
         return
     }
@@ -839,6 +946,39 @@ private func collectRowSlots(of view: any View, ctx: inout BuildContext, into sl
         return
     }
     slots.append(_RowSlot(kind: .row(view, tag: nil), ctx: ctx))
+}
+
+@MainActor
+private func collectDisclosure(_ group: any _DisclosureRows, tag: AnyHashable?, ctx: BuildContext, into slots: inout [_RowSlot]) {
+    let expansion = group._expansion(at: ctx.path)
+    Runtime.shared.outlineGroupsMet += 1
+    let label = group._rowLabel
+    slots.append(_RowSlot(kind: .disclosure({ label }, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: tag), ctx: ctx))
+    guard expansion.isExpanded else { return }
+    var sub = ctx.descend("dgcontent")
+    sub.env.outlineLevel += 1
+    collectRowSlots(of: group._rowContent, ctx: &sub, into: &slots)
+}
+
+/// An outline's rows, each at its element's id (as a `ForEach`'s are: a
+/// scroll finds it by that), their views made only for the rows built.
+@MainActor
+private func collectOutline(_ outline: any _OutlineRows, ctx: BuildContext, into slots: inout [_RowSlot]) {
+    let base = ctx.path + "/fe-"
+    outline._eachRow { row in
+        var sub = ctx
+        sub.path = base + _pathSegment(row.id)
+        guard let children = row.children else {
+            slots.append(_RowSlot(kind: .leaf(row.view, tag: row.tag), ctx: sub))
+            return
+        }
+        let expansion = _disclosureExpansion(nil, at: sub.path)
+        Runtime.shared.outlineGroupsMet += 1
+        slots.append(_RowSlot(kind: .disclosure(row.view, expanded: expansion.isExpanded, toggle: expansion.toggle, tag: row.tag), ctx: sub))
+        guard expansion.isExpanded else { return }
+        sub.env.outlineLevel += 1
+        collectOutline(children, ctx: sub, into: &slots)
+    }
 }
 
 /// The `.listRowInsets` / `.listRowBackground` / `.listRowSeparator` applied
@@ -879,7 +1019,8 @@ private func filledSelection(_ color: Color) -> RenderNode {
 /// Whether a view's body is (or may be) several list rows or carries a row's
 /// tag, so the list looks inside it rather than building it as one row.
 private func contributesRows(_ view: any View) -> Bool {
-    if view is _SectionView || view is _MultiView || view is _EnvironmentModifier || view is _ListRowTrait || view is _AnyTaggedView { return true }
+    if view is _SectionView || view is _MultiView || view is _EnvironmentModifier || view is _ListRowTrait || view is _AnyTaggedView
+        || view is _DisclosureRows || view is _OutlineRows { return true }
     if rowTag(of: view) != nil { return true }
     // An app's own view: its body decides.
     return _viewKind(view).isComposite
@@ -901,6 +1042,7 @@ extension RenderNode {
     func takeRowEnvironment(_ ctx: BuildContext) {
         let env = ctx.env
         pinRebuildSite()
+        outlineLevel = env.outlineLevel
         // Traits set in the row's own content come first (they were made on
         // top of the environment around it).
         let traits = _rowTraits(of: self)

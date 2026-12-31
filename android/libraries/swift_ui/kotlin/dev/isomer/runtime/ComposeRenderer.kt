@@ -630,6 +630,8 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
                     value?.let { stateDescription = it }
                 }
         }
+        // A disclosure group's own row says whether it is open.
+        if (p.has("outline")) m = m.semantics { stateDescription = if (p.str("outline") == "1") "Expanded" else "Collapsed" }
         // `.isHeader`, `.accessibilityHeading`: a heading TalkBack can move
         // between (Compose's have no levels).
         if (p.has("a11yHeading") && p.str("a11yHidden") != "1") m = m.semantics { heading() }
@@ -4520,7 +4522,9 @@ private fun textFontFamily(params: Params?, weight: Int = 400): FontFamily? {
 private fun rowInsetsPadding(params: Params, vertical: Float, horizontal: Float): PaddingValues {
     val parts = params.str("rowInsets").split(",")
     fun side(i: Int, standard: Float) = if (parts.size == 4) parts[i].toFloatOrNull() ?: standard else standard
-    return PaddingValues(start = side(1, horizontal).dp, top = side(0, vertical).dp, end = side(3, horizontal).dp, bottom = side(2, vertical).dp)
+    // In an outline: a level further in for each group around it.
+    val indent = 20f * (params.str("level").toFloatOrNull() ?: 0f)
+    return PaddingValues(start = (side(1, horizontal) + indent).dp, top = side(0, vertical).dp, end = side(3, horizontal).dp, bottom = side(2, vertical).dp)
 }
 
 /** Where a grouped list's row sits in its group: its corners. */

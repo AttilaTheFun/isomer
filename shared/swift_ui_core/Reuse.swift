@@ -431,6 +431,7 @@ extension Runtime {
         listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
+        outlineRowPaths = []
         listCells = [:]
         listCellsTouched = []
         listRowTargets = [:]
@@ -733,7 +734,7 @@ extension EnvironmentValues {
               (onSubmit == nil) == (other.onSubmit == nil),
               (refresh == nil) == (other.refresh == nil),
               textFieldStyle == other.textFieldStyle, listStyle == other.listStyle,
-              listRowSeparators == other.listRowSeparators,
+              listRowSeparators == other.listRowSeparators, outlineLevel == other.outlineLevel,
               listRowInsets == other.listRowInsets, listRowBackground == other.listRowBackground,
               // A view can't be compared: an environment holding one is
               // never taken to be the same.

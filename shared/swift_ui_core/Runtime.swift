@@ -1763,6 +1763,15 @@ package final class Runtime {
     var listVisibleAnchor: [String: String] = [:]
     public internal(set) var listEpochs: [String: Int] = [:]
     var multiRowViewPaths: Set<String> = []
+    /// The rows of a List's `ForEach` that turned out to hold a disclosure
+    /// group, by their places: looked into as the rows are collected, so the
+    /// group's rows are counted among the list's (how many it has, and which
+    /// of them the host shows).
+    var outlineRowPaths: Set<String> = []
+    /// How many disclosure groups the lists have met (a row being built
+    /// tells by it whether it held one), and the list being built.
+    var outlineGroupsMet = 0
+    var listBuilding: String?
     var listCells: [String: _ListCell] = [:]
     /// Per list, the row that last held each `.id` (for scroll requests).
     var listRowTargets: [String: [String: String]] = [:]

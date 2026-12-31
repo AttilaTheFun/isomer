@@ -13,6 +13,7 @@ swift_binary(
         "DragBench.swift",
         "FieldEditorTests.swift",
         "ListRowSpanTests.swift",
+        "OutlineRowsTests.swift",
         "LiteralTitleTests.swift",
         "MockHost.swift",
         "MockRendererTests.swift",
