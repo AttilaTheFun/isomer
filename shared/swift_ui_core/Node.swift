@@ -264,9 +264,9 @@ package final class RenderNode {
     /// A NavigationLink that is a List's row: the list moves its tap onto
     /// the row's cell, so the whole row opens it, as in SwiftUI.
     var isRowLink = false
-    /// The action the list's cell took from this link (its `tapAction` is
-    /// gone then): the next cell made round the same link takes it too.
-    var rowLinkAction: (() -> Void)?
+    /// The tap the list's cell took from this link (its `tapAction` is gone
+    /// then): the next cell made round the same link takes it too.
+    var rowLinkTap: _RowTap?
     /// `.controlSize` on a progress view ("small"/"large"/"mini"), regular when nil.
     var controlSize: String?
     /// `.contextMenu`: the items a long press (or secondary click) offers.
