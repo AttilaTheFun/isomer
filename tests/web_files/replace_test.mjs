@@ -1,5 +1,5 @@
 // `files.replace` (file_system.js): a file replaced only if what is stored is
-// still what the caller began from, and `files.refresh`, which reads what is
+// still what the caller began from, `files.replaceAll`, several or none, and `files.refresh`, which reads what is
 // stored and writes nothing, with several tabs of one app open. Each
 // tab is a fresh import of file_system.js; IndexedDB and localStorage are
 // theirs together, as an origin's are. The IndexedDB here, in memory, runs
@@ -240,6 +240,40 @@ fake.fail = 1;
 check("a deletion that fails is an error", await c.replace("the last word", null).catch((error) => error.message), "QuotaExceededError");
 check("with the file as it was", [c.read(), await stored()], ["the last word", "the last word"]);
 check("data left out is an error, not a deletion", await c.files.replace(PATH, { expected: encode("the last word") }).catch((error) => error.name), "TypeError");
+
+// Several files, all or none.
+await settled();
+const at = (name) => `/home/app/Documents/${name}`;
+const all = async (tab, entries) => {
+  const { replaced, current } = await tab.files.replaceAll(entries.map(([name, expected, data]) => ({ path: at(name), expected: encode(expected), data: encode(data) })));
+  return replaced ? "replaced" : current.map(decode);
+};
+const names = ["projects.json", "App.swift", "chat.json"];
+const show = (tab) => names.map((name) => decode(tab.files.read(at(name))));
+const p = await open(), q = await open();
+check("three at once, one of them not there and staying so", await all(p, [["projects.json", null, "list 1"], ["App.swift", null, "app 1"], ["chat.json", null, null]]), "replaced");
+check("are stored", [show(p), show(await open())], [["list 1", "app 1", null], ["list 1", "app 1", null]]);
+check("a tab with old copies is told all of them, in order", await all(q, [["App.swift", null, "no"], ["chat.json", null, "no"], ["projects.json", null, "no"]]), ["app 1", null, "list 1"]);
+check("and has them", show(q), ["list 1", "app 1", null]);
+check("one file changed elsewhere", [await p.files.replace(at("chat.json"), { expected: null, data: encode("chat 1") }), await all(q, [["projects.json", "list 1", "list 2"], ["App.swift", "app 1", null], ["chat.json", null, "chat 2"]])], [{ replaced: true }, ["list 1", "app 1", "chat 1"]]);
+check("and none is written", show(await open()), ["list 1", "app 1", "chat 1"]);
+check("replaced, deleted and left alone together", [await all(q, [["projects.json", "list 1", "list 2"], ["App.swift", "app 1", null], ["chat.json", "chat 1", "chat 1"]]), show(q), show(await open())], ["replaced", ["list 2", null, "chat 1"], ["list 2", null, "chat 1"]]);
+await Promise.all(names.map((name) => p.files.refresh(at(name))));
+const race = await Promise.all([p, q].map((tab, i) => all(tab, [["projects.json", "list 2", `list of ${i}`], ["App.swift", null, `app of ${i}`], ["chat.json", "chat 1", `chat of ${i}`]])));
+const first = race.indexOf("replaced");
+check("two at once: one has all, the other none", [race.filter((answer) => answer === "replaced").length, race[1 - first], show(await open())], [1, show(p), [`list of ${first}`, `app of ${first}`, `chat of ${first}`]]);
+await settled();
+const kept3 = show(p);
+fake.fail = 1;
+check("a failure is an error", await all(p, names.map((name, i) => [name, kept3[i], "lost"])).catch((error) => error.message), "QuotaExceededError");
+check("with every file as it was", [show(p), show(await open())], [kept3, kept3]);
+localStorage.setItem(`isomer-files:${KEY}`, JSON.stringify({ "Documents/App.swift": { type: "file", size: 7, mtime: 4, blocks: { 0: btoa("left it") } }, "Documents/chat.json": null, "Documents/Other.txt": null }));
+check("closed pages' journals count", await all(p, names.map((name, i) => [name, kept3[i], "no"])), [kept3[0], "left it", null]);
+check("and are done with", [await all(p, [["projects.json", kept3[0], "list"], ["App.swift", "left it", "app"], ["chat.json", null, "chat"]]), show(await open()), JSON.parse(localStorage.getItem(`isomer-files:${KEY}`))], ["replaced", ["list", "app", "chat"], { "Documents/Other.txt": null }]);
+check("a path twice, no entries, or one without its data", await Promise.all([[["chat.json", "a", "b"], ["chat.json", "a", "b"]], []].map((entries) => all(p, entries).catch((error) => error.name))
+  .concat([p.files.replaceAll([{ path: at("chat.json"), expected: null }]).catch((error) => error.name), p.files.replaceAll([null]).catch((error) => error.name)])), ["TypeError", "TypeError", "TypeError", "TypeError"]);
+check("write nothing", show(await open()), ["list", "app", "chat"]);
+localStorage.setItem(`isomer-files:${KEY}`, '{"Documents/Other.txt":null}');
 
 // What can't be stored.
 await settled();
