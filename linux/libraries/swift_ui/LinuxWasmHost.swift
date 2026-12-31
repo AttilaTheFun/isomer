@@ -175,6 +175,7 @@ package enum LinuxWasmLoop {
         cell.core = makeCore(wasmBytes, width: width, height: height)
 
         var lastPollMs = iso_bridge_epoch_millis()
+        isoWatchMainQueue()
 
         while true {
             let timeout: Int32 = linuxRenderScheduled ? 0 : 32
@@ -238,7 +239,7 @@ package enum LinuxWasmLoop {
                 if let tree = cell.latestTree {
                     MainActor.assumeIsolated { Renderer.current.render(tree: tree) }
                     DesktopBench.shared?.framePresented()
-                    iso_frame_wait()  // cap continuous frames to ~60 fps
+                    isoFrameWait()  // cap continuous frames to ~60 fps
                 }
             }
         }

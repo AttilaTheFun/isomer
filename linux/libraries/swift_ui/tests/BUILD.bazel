@@ -10,6 +10,16 @@ cc_test(
     deps = ["//linux/libraries/swift_ui:text_lines"],
 )
 
+# The main queue's work ends the wait for a window's event.
+cc_test(
+    name = "main_work_test",
+    size = "small",
+    srcs = ["main_work_test.c"],
+    copts = ["-std=gnu11"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//linux/libraries/swift_ui:main_work"],
+)
+
 # The desktop's light or dark setting, asked of a portal of the test's own.
 cc_test(
     name = "desktop_scheme_test",

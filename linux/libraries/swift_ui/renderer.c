@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include "desktop_scheme.h"
+#include "main_work.h"
 #include "stb/stb_image.h"  // decode functions only (impl is in stb_impl.c)
 #include "renderer.h"
 #include "text_lines.h"
@@ -575,30 +576,40 @@ static void handleEvent(SDL_Event e) {
     }
 }
 
+void iso_watch_main_queue(int fd) { iso_main_work_watch(fd); }
+
+int iso_main_queue_waits(void) { return iso_main_work_waits(0); }
+
 // Process input/window events. Blocks up to `timeout_ms` for the first event
-// (0 = don't block) so the render loop can idle without spinning when nothing
-// is animating, then drains the rest of the queue. Returns 0 once the window
+// or the main queue's work (0 = don't block) so the render loop can idle
+// without spinning when nothing is animating, then drains the rest of the queue. Returns 0 once the window
 // is closed, nonzero to keep running.
 int iso_pump_events(int timeout_ms) {
   SDL_Event e;
   if (g.browsersShown && timeout_ms > 8) timeout_ms = 8;
   if (timeout_ms > 0) {
-    if (SDL_WaitEventTimeout(&e, timeout_ms)) handleEvent(e);
+    if (iso_main_work_wait_event(&e, timeout_ms)) handleEvent(e);
   }
   while (SDL_PollEvent(&e)) handleEvent(e);
   iso_wv_pump();  // service the embedded browser's GTK main loop
   return g_quit ? 0 : 1;
 }
 
-void iso_frame_wait(void) {
+int iso_frame_wait(void) {
   // Cap the loop to ~60 fps. SDL_GL_SetSwapInterval(1) requests vsync, but many
   // Linux compositors (e.g. KWin) redirect the window and ignore the swap
   // interval, so without this floor the render loop would spin at ~100% CPU.
   static Uint64 last = 0;
   const Uint64 target = 16;  // ms per frame (~60 fps)
   Uint64 now = SDL_GetTicks64();
-  if (last != 0 && now - last < target) SDL_Delay((Uint32)(target - (now - last)));
+  if (last != 0 && now - last < target) {
+    int left = (int)(target - (now - last));
+    if (iso_main_work_waits(0) || iso_main_work_waits(left)) return 1;
+    now = SDL_GetTicks64();
+    if (now - last < target) SDL_Delay((Uint32)(target - (now - last)));
+  }
   last = SDL_GetTicks64();
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1682,6 +1693,7 @@ static void *netThread(void *arg) {
     }
   }
   pthread_mutex_unlock(&g.netMutex);
+  iso_main_work_wake();
   free(buf.data);
   free(t->url);
   free(t);

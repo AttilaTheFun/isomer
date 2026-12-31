@@ -109,6 +109,9 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - **Windows' hosts draw every frame** (the compiled app's loop and the
   wasm cell's, paced by Present; Linux's draw on demand), so an idle
   window costs about a core under a VM's software D3D (WARP).
+  Work for the main queue has one turn a frame there, so each hop off the
+  main actor and back takes a frame; Linux's loop wakes for it (0.89,
+  linux/libraries/swift_ui/main_work.h).
 - **WasmKit's WASI opens no directory on Windows**, so a guest there has
   no file system at all (no /tmp, no home); on Linux it has /tmp.
 - **Linux and Windows still use the toolchain's Foundation**
