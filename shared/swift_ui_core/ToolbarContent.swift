@@ -155,7 +155,7 @@ extension View {
     nonisolated public func toolbar<Content: ToolbarContent>(
         @ToolbarContentBuilder content: () -> Content
     ) -> some View {
-        _ToolbarView(child: self, content: _ToolbarItems(content: content()))
+        _ToolbarView(child: self, content: _ToolbarItems(content: content()), itemsPlaceThemselves: true)
     }
 }
 
