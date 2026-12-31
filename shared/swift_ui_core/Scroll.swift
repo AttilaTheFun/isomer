@@ -206,6 +206,19 @@ extension List {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
 
+    /// `List(names, id: \.self, selection: $selected) { row }`: rows select
+    /// by the id the key path gives.
+    public init<Data: RandomAccessCollection, ID: Hashable, RowContent: View, SelectionValue: Hashable>(
+        _ data: Data,
+        id: KeyPath<Data.Element, ID>,
+        selection: Binding<SelectionValue?>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, ID, RowContent> {
+        self.init(selection: selection) {
+            ForEach(taggingRowsOf: data, id: id, content: rowContent)
+        }
+    }
+
     /// `List($items) { $item in … }`: each row with a binding to its element.
     public init<C: MutableCollection & RandomAccessCollection, RowContent: View>(
         _ data: Binding<C>,
