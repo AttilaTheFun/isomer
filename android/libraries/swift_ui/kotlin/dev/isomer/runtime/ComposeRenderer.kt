@@ -2320,11 +2320,30 @@ private fun IsoMenu(n: UNode, m: Modifier) {
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val symbols = j.params.str("symbols").split("\n")
+            val roles = j.params.str("roles").split("\n")
+            val disabled = j.params.str("disabledItems").split("\n")
             items.forEachIndexed { index, title ->
-                DropdownMenuItem(text = { Text(title) }, onClick = { open = false; events.send(edit, "${index + 1}") })
+                IsoMenuItem(title, symbols.getOrNull(index) ?: "", roles.getOrNull(index) == "destructive",
+                    disabled.getOrNull(index) != "1") {
+                    open = false
+                    events.send(edit, "${index + 1}")
+                }
             }
         }
     }
+}
+
+/** One row of a menu: its title, its symbol when it has one, red when
+ *  destructive, dimmed and dead when disabled. */
+@Composable
+private fun IsoMenuItem(title: String, symbol: String, destructive: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(title, color = if (destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified) },
+        leadingIcon = Symbols.named(symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 /** Semantic navigation, Material idiom: a top app bar when it has content
@@ -3676,13 +3695,15 @@ internal fun symbolVector(symbol: Symbol, glyph: Color = Color.White, badge: Col
 }
 
 
-/** One row action as the guest encodes it: index␞title␞symbol␞d? per item, ␟ between. */
-internal data class RowAction(val index: Int, val title: String, val symbol: String, val destructive: Boolean)
+/** One row action as the guest encodes it: index␞title␞symbol␞d?␞tint␞1? (disabled) per item, ␟ between. */
+internal data class RowAction(
+    val index: Int, val title: String, val symbol: String, val destructive: Boolean, val disabled: Boolean = false,
+)
 
 internal fun decodeRowActions(text: String): List<RowAction> =
     text.split("\u001f").filter { it.isNotEmpty() }.map { part ->
         val f = part.split("\u001e")
-        RowAction(f.getOrNull(0)?.toIntOrNull() ?: 0, f.getOrNull(1) ?: "", f.getOrNull(2) ?: "", f.getOrNull(3) == "d")
+        RowAction(f.getOrNull(0)?.toIntOrNull() ?: 0, f.getOrNull(1) ?: "", f.getOrNull(2) ?: "", f.getOrNull(3) == "d", f.getOrNull(5) == "1")
     }
 
 /** A concatenated Text's spans: `length:flags[:r,g,b,a]` per run, ";" between (flags ⊂ b i m u s t). */
@@ -3735,11 +3756,10 @@ private fun IsoContextMenuBox(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (item in items) {
-                DropdownMenuItem(
-                    text = { Text(item.title, color = if (item.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = Symbols.named(item.symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
-                    onClick = { open = false; events.send(id, "${item.index}") },
-                )
+                IsoMenuItem(item.title, item.symbol, item.destructive, !item.disabled) {
+                    open = false
+                    events.send(id, "${item.index}")
+                }
             }
         }
     }

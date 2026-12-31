@@ -3376,11 +3376,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // its choices with the current one checked.
         const isPicker = n.view === "picker";
         const options = n.options || [];
+        const ofItem = (key, i) => (p[key] || "").split("\n")[i] || "";
         const selected = isPicker ? Number(n.v) || 0 : -1;
         const label = isPicker ? (options[selected] || "") : (options[0] || "Menu");
         const items = isPicker
           ? options.map((title, i) => ({ title, checked: i === selected, index: i }))
-          : options.slice(1).map((title, i) => ({ title, index: i + 1 }));
+          : options.slice(1).map((title, i) => ({
+              title, index: i + 1, symbol: ofItem("symbols", i), destructive: ofItem("roles", i) === "destructive",
+              disabled: ofItem("disabledItems", i) === "1",
+            }));
         const openIt = (e) => { e.stopPropagation(); showPopMenu(e.currentTarget, items, (i) => sendEvent(n.edit, String(items[i].index)), !e.detail); };
         // A menu picker in a row: its title leading and its value trailing,
         // in the tint with up-and-down chevrons (iOS), or the pop-up button
@@ -3567,7 +3571,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // The arrows go through a menu, Enter and Space choose, Escape and Tab leave.
   function onMenuKey(e) {
     if (!openMenu) { closePopMenu(); return; } // closed before it had begun to listen
-    const rows = [...openMenu.childNodes], at = rows.indexOf(document.activeElement);
+    const rows = [...openMenu.childNodes].filter((row) => row.getAttribute("aria-disabled") !== "true"), at = rows.indexOf(document.activeElement);
     if (e.key === "Tab") { closePopMenu(); return; }
     const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
     if (e.key === "Escape") closePopMenu();
@@ -3616,7 +3620,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       row.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
       if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
       row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;user-select:none;"
-        + (item.destructive ? "color:#ff383c;" : "")
+        + (item.destructive ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : "")
         + (i > 0 ? (dark ? "border-top:0.5px solid rgba(255,255,255,0.12);" : "border-top:0.5px solid rgba(0,0,0,0.1);") : "");
       const title = document.createElement("span");
       title.style.cssText = "flex:1;";
@@ -3624,7 +3628,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       row.appendChild(title);
       if (item.checked) { const check = document.createElement("span"); check.textContent = "✓"; check.style.cssText = "font-weight:600;"; row.appendChild(check); }
       else if (item.symbol) { const icon = symbolElement(item.symbol, 18); if (icon) { icon.style.opacity = "0.8"; row.appendChild(icon); } }
-      row.onclick = (e) => { e.stopPropagation(); closePopMenu(); onPick(i); };
+      if (item.disabled) row.setAttribute("aria-disabled", "true");
+      row.onclick = (e) => { e.stopPropagation(); if (item.disabled) return; closePopMenu(); onPick(i); };
       panel.appendChild(row);
     });
     document.body.appendChild(panel);
@@ -3637,7 +3642,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     panel.style.left = x + "px"; panel.style.top = y + "px";
     openMenu = panel;
     menuOpener = anchor;
-    if (byKeyboard) (panel.childNodes[Math.max(0, items.findIndex((item) => item.checked))])?.focus();
+    if (byKeyboard) {
+      const chosen = items.findIndex((item) => item.checked);
+      panel.childNodes[chosen >= 0 ? chosen : items.findIndex((item) => !item.disabled)]?.focus();
+    }
     setTimeout(() => {
       document.addEventListener("pointerdown", onOutsidePointer, true);
       document.addEventListener("keydown", onMenuKey, true);
@@ -3661,11 +3669,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (entry.inner) { const inner = document.createElementNS(ns, "path"); inner.setAttribute("d", entry.inner); inner.setAttribute("fill", "none"); inner.setAttribute("stroke", "#fff"); inner.setAttribute("stroke-width", "2.2"); svg.appendChild(inner); }
     return svg;
   }
-  /// Row actions as encoded by the guest: index␞title␞symbol␞d? per item, ␟ between.
+  /// Row actions as encoded by the guest: index␞title␞symbol␞d?␞tint␞1? (disabled) per item, ␟ between.
   function decodeRowActions(text) {
     return String(text || "").split("\u001f").filter(Boolean).map((part) => {
-      const [index, title, symbol, flag] = part.split("\u001e");
-      return { index: Number(index), title, symbol, destructive: flag === "d" };
+      const [index, title, symbol, flag, , off] = part.split("\u001e");
+      return { index: Number(index), title, symbol, destructive: flag === "d", disabled: off === "1" };
     });
   }
   /// Long press (450 ms, still) or a secondary click opens the row's menu.

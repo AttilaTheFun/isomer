@@ -1449,6 +1449,7 @@ struct MenuItems: View {
         let rows = node.options.compactMap { $0 }
         let symbols = list("symbols")
         let roles = list("roles")
+        let disabled = list("disabledItems")
         ForEach(1..<max(rows.count, 1), id: \.self) { index in
             let symbol = index - 1 < symbols.count ? symbols[index - 1] : ""
             let role: ButtonRole? = switch index - 1 < roles.count ? roles[index - 1] : "" {
@@ -1456,13 +1457,16 @@ struct MenuItems: View {
             case "cancel": .cancel
             default: nil
             }
-            if symbol.isEmpty {
-                Button(rows[index], role: role) { if let edit = node.edit { send(edit, String(index)) } }
-            } else {
-                Button(role: role) { if let edit = node.edit { send(edit, String(index)) } } label: {
-                    Label(rows[index], systemImage: symbol)
+            Group {
+                if symbol.isEmpty {
+                    Button(rows[index], role: role) { if let edit = node.edit { send(edit, String(index)) } }
+                } else {
+                    Button(role: role) { if let edit = node.edit { send(edit, String(index)) } } label: {
+                        Label(rows[index], systemImage: symbol)
+                    }
                 }
             }
+            .disabled(index - 1 < disabled.count && disabled[index - 1] == "1")
         }
     }
 
@@ -3581,13 +3585,15 @@ private func hostAutocapitalization(_ name: String) -> TextInputAutocapitalizati
 // MARK: - Row actions
 
 /// One row action on the wire: index, title, symbol, "d" when destructive,
-/// tint ("#rrggbbaa"); fields record-separated, items unit-separated.
+/// tint ("#rrggbbaa"), "1" when disabled; fields record-separated, items
+/// unit-separated.
 struct RowAction: Identifiable {
     let index: String
     let title: String
     let symbol: String
     let destructive: Bool
     let tint: Color?
+    let disabled: Bool
     var id: String { index }
 
     static func parse(_ value: String?) -> [RowAction] {
@@ -3596,7 +3602,7 @@ struct RowAction: Identifiable {
             let fields = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
             func field(_ i: Int) -> String { i < fields.count ? fields[i] : "" }
             return RowAction(index: field(0), title: field(1), symbol: field(2), destructive: field(3) == "d",
-                             tint: colorFromHex(field(4)))
+                             tint: colorFromHex(field(4)), disabled: field(5) == "1")
         }
     }
 
@@ -3610,9 +3616,9 @@ struct RowAction: Identifiable {
             }
         }
         if let tint {
-            button.tint(tint)
+            button.tint(tint).disabled(disabled)
         } else {
-            button
+            button.disabled(disabled)
         }
     }
 }
