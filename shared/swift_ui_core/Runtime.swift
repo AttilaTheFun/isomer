@@ -158,6 +158,8 @@ struct TextFieldRegion {
     let selectionSet: ((Int, Int) -> Void)?
     let monospaced: Bool
     let submit: (() -> Void)?
+    /// `.onKeyPress` handlers around it, innermost first.
+    var keyPress: [KeyPressHandler] = []
 }
 
 struct SurfaceMargins {
@@ -2964,14 +2966,15 @@ package final class Runtime {
                 }
                 return
             }
-            if focusedFieldPath != nil {
-                blurTextInput()
-            }
             // A finger may drift inside a button, but crossing onto the
             // panel must not trigger the scrim underneath it.
             guard let pressed = pressedTap,
                   let tap = tapRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
-                  tap.id == pressed.id else { return }
+                  tap.id == pressed.id else {
+                blurTextInput()
+                return
+            }
+            // A button leaves the field being edited focused, as Apple's do.
             if let at = tap.actionAt { at(point) } else { tap.action() }
             // A tap may mutate plain (non-@State) runtime state such as the
             // TabView selection, so always schedule a frame after handling it.
@@ -3591,7 +3594,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                     rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
                     secure: false, multiline: true, textEditor: true, document: editor,
                     selectionGet: node.selectionGet, selectionSet: node.selectionSet,
-                    monospaced: node.font.design == .monospaced, submit: node.textSubmit
+                    monospaced: node.font.design == .monospaced, submit: node.textSubmit, keyPress: node.keyPress
                 ))
             }
             return
@@ -3649,7 +3652,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor, document: nil,
                 selectionGet: node.selectionGet, selectionSet: node.selectionSet,
                 monospaced: node.font.design == .monospaced,
-                submit: node.textSubmit
+                submit: node.textSubmit, keyPress: node.keyPress
             ))
         }
 

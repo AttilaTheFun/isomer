@@ -106,6 +106,7 @@ typedef struct {
   iso_resize_callback resizeCb;
   iso_text_input_callback textInputCb;
   iso_text_key_callback textKeyCb;
+  iso_key_press_callback keyPressCb;
   iso_fetch_callback fetchCb;
   iso_control_changed_callback controlChangedCb;
 
@@ -391,6 +392,7 @@ void iso_set_wheel_callback(iso_wheel_callback cb) { g.wheelCb = cb; }
 void iso_set_resize_callback(iso_resize_callback cb) { g.resizeCb = cb; }
 void iso_set_text_input_callback(iso_text_input_callback cb) { g.textInputCb = cb; }
 void iso_set_text_key_callback(iso_text_key_callback cb) { g.textKeyCb = cb; }
+void iso_set_key_press_callback(iso_key_press_callback cb) { g.keyPressCb = cb; }
 void iso_set_fetch_callback(iso_fetch_callback cb) { g.fetchCb = cb; }
 void iso_set_control_changed_callback(iso_control_changed_callback cb) { g.controlChangedCb = cb; }
 
@@ -506,6 +508,70 @@ static const char *editingKey(SDL_Keycode key, int control) {
   }
 }
 
+// What a key that types nothing is called in a `KeyPress` (AppKit's
+// private-use characters), or NULL.
+static const char *keyCharacter(SDL_Keycode key) {
+  switch (key) {
+    case SDLK_RETURN: case SDLK_KP_ENTER: return "\r";
+    case SDLK_BACKSPACE: return "\x7f";
+    case SDLK_DELETE: return "\xEF\x9C\xA8";    // U+F728
+    case SDLK_ESCAPE: return "\x1b";
+    case SDLK_TAB: return "\t";
+    case SDLK_UP: return "\xEF\x9C\x80";        // U+F700
+    case SDLK_DOWN: return "\xEF\x9C\x81";      // U+F701
+    case SDLK_LEFT: return "\xEF\x9C\x82";      // U+F702
+    case SDLK_RIGHT: return "\xEF\x9C\x83";     // U+F703
+    case SDLK_HOME: return "\xEF\x9C\xA9";      // U+F729
+    case SDLK_END: return "\xEF\x9C\xAB";       // U+F72B
+    case SDLK_PAGEUP: return "\xEF\x9C\xAC";    // U+F72C
+    case SDLK_PAGEDOWN: return "\xEF\x9C\xAD";  // U+F72D
+    case SDLK_CLEAR: return "\xEF\x9C\xB9";     // U+F739
+    default: return NULL;
+  }
+}
+
+// Asks the app about a key; nonzero when it took it. What the key types comes
+// as the event after it (SDL sends the two together), and goes with it.
+static int keyPressTaken(const SDL_KeyboardEvent *e) {
+  static char typed[SDL_NUM_SCANCODES][8];  // for the key's release
+  if (!g.textActive || !g.keyPressCb) return 0;
+  SDL_Keycode sym = e->keysym.sym;
+  int scan = e->keysym.scancode, mod = e->keysym.mod;
+  if (scan < 0 || scan >= SDL_NUM_SCANCODES) return 0;
+  SDL_Event next;
+  int types = e->type == SDL_KEYDOWN &&
+      SDL_PeepEvents(&next, 1, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) == 1 && next.type == SDL_TEXTINPUT;
+  const char *key = keyCharacter(sym), *characters = key;
+  char own[2] = {0, 0}, control[2] = {0, 0};
+  if (!key) {
+    if (e->type == SDL_KEYDOWN) {
+      typed[scan][0] = 0;
+      if (types && strlen(next.text.text) < sizeof typed[scan]) strcpy(typed[scan], next.text.text);
+    }
+    if (typed[scan][0]) {
+      key = characters = typed[scan];
+    } else if (sym >= ' ' && sym < 0x7f) {
+      own[0] = (char)sym;
+      key = characters = own;
+      // Control letters type their control character, as AppKit reports them.
+      if ((mod & KMOD_CTRL) && sym >= '@') {
+        control[0] = (char)(sym & 0x1f);
+        characters = control;
+      }
+    } else {
+      return 0;  // a modifier alone, or a key that has no character
+    }
+  }
+  char report[64];
+  snprintf(report, sizeof report, "%s%s%s%s%s%s\x1f%s\x1f%s",
+           e->type == SDL_KEYUP ? "u" : e->repeat ? "r" : "d",
+           mod & KMOD_SHIFT ? "s" : "", mod & KMOD_CTRL ? "c" : "", mod & KMOD_ALT ? "o" : "",
+           mod & KMOD_GUI ? "m" : "", mod & KMOD_CAPS ? "l" : "", key, characters);
+  if (!g.keyPressCb(report)) return 0;
+  if (types) SDL_PeepEvents(&next, 1, SDL_GETEVENT, SDL_TEXTINPUT, SDL_TEXTINPUT);
+  return 1;
+}
+
 static void handleEvent(SDL_Event e) {
     switch (e.type) {
       case SDL_QUIT:
@@ -566,7 +632,11 @@ static void handleEvent(SDL_Event e) {
       case SDL_TEXTINPUT:
         if (g.textActive && g.textInputCb) g.textInputCb(e.text.text);
         break;
+      case SDL_KEYUP:
+        keyPressTaken(&e.key);
+        break;
       case SDL_KEYDOWN:
+        if (keyPressTaken(&e.key)) break;
         if (g.textActive && g.textKeyCb) {
           int control = (e.key.keysym.mod & KMOD_CTRL) != 0;
           const char *name = editingKey(e.key.keysym.sym, control);
