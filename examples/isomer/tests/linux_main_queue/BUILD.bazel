@@ -1,0 +1,21 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# A window's loop on Linux takes the main queue's work as it comes
+# (linux/libraries/swift_ui/main_work.h): the app is the test, its window
+# SDL's offscreen one, and it ends itself with what it measured.
+swift_test(
+    name = "linux_main_queue_test",
+    size = "small",
+    srcs = ["MainQueueApp.swift"],
+    copts = ["-parse-as-library"],
+    discover_tests = False,
+    env = {
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "SDL_VIDEODRIVER": "offscreen",
+    },
+    module_name = "MainQueueApp",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "@isomer//linux/libraries/swift_ui",
+    ],
+)

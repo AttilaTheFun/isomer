@@ -230,6 +230,43 @@ struct _FrameEffect {
 /// A registration's `same`: its parts, compared together.
 func _sameEffect(_ parts: AnyHashable?...) -> AnyHashable { AnyHashable(parts) }
 
+/// A style can delegate to the next one out. Even a view that only shows
+/// text today can reveal a control on a later edit, using its saved scope.
+/// Subtrees and hidden navigation levels must agree on that entire scope.
+struct _BuildStyleStacks {
+    private let buttons: [ButtonStyleOption]
+    private let toggles: [ToggleStyleOption]
+    private let labels: [LabelStyleOption]
+    private let groupBoxes: [GroupBoxStyleOption]
+    private let controlGroups: [ControlGroupStyleOption]
+
+    init(_ runtime: Runtime) {
+        buttons = runtime.buttonStyleStack
+        toggles = runtime.toggleStyleStack
+        labels = runtime.labelStyleStack
+        groupBoxes = runtime.groupBoxStyleStack
+        controlGroups = runtime.controlGroupStyleStack
+    }
+
+    func matches(_ runtime: Runtime) -> Bool {
+        buttons == runtime.buttonStyleStack
+            && toggles == runtime.toggleStyleStack
+            && labels == runtime.labelStyleStack
+            && groupBoxes == runtime.groupBoxStyleStack
+            && controlGroups == runtime.controlGroupStyleStack
+    }
+}
+
+/// Whether two of an app's styles make the same: the same type, and equal
+/// inputs (a tint it was given). Nil is a style of Isomer's own.
+func _sameAppStyle(_ a: Any?, _ b: Any?) -> Bool {
+    switch (a, b) {
+    case (nil, nil): return true
+    case let (a?, b?): return type(of: a) == type(of: b) && reuseEqual(a, b)
+    default: return false
+    }
+}
+
 /// One reusable subtree: the view and what it was built under, the node it
 /// built, and the reusable views built inside it (kept alive while it is).
 struct _BuildCacheEntry {
@@ -238,9 +275,7 @@ struct _BuildCacheEntry {
     let context: String
     let navigationLevel: Int
     let navigation: ObjectIdentifier?
-    /// The button styles it was built under, an app's compared by its value:
-    /// all of them, since a Button in an app's style takes the one around.
-    let buttonStyles: [ButtonStyleOption]
+    let styles: _BuildStyleStacks
     let node: RenderNode
     var inner: [String]
     /// The per-frame registrations its build made (a navigation title,
@@ -322,14 +357,9 @@ extension Runtime {
         if let reuseContextCache { return reuseContextCache }
         var s = ""
         s += textAlignmentStack.last.map { "\($0)" } ?? "-"; s += "|"
-        // (The button style: compared as a value, `_BuildCacheEntry.buttonStyles`.)
-        s += buttonStyleStack.last.map { $0.name } ?? "-"; s += "|"
+        // (Styles an app can write are compared by value, _BuildStyleStacks.)
         s += controlSizeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += buttonBorderShapeStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += labelStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += toggleStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += groupBoxStyleStack.last.map { "\($0)\(groupBoxDepth)" } ?? "-"; s += "|"
-        s += controlGroupStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += pickerStyleStack.last ?? "-"; s += "|"
         s += tabViewStyleStack.last ?? "-"; s += "|"
         s += "\(tabCustomizationStack.count)"
@@ -471,7 +501,7 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
           reuseEqual(entry.view, view),
           entry.env._sameForReuse(ctx.env),
           entry.context == runtime.reuseContext(),
-          entry.buttonStyles == runtime.buttonStyleStack,
+          entry.styles.matches(runtime),
           entry.bindingDependencies.isDisjoint(with: runtime.buildDirtyKeys)
     else { return nil }
     // What it read through bindings, for the views around it to depend on.
@@ -495,7 +525,7 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
 struct _CompositeBuild {
     let volatility: Int
     let context: String
-    let buttonStyles: [ButtonStyleOption]
+    let styles: _BuildStyleStacks
     /// Identified bindings read before the build (a build that reads one's
     /// value is not reusable: only the binding is compared).
     let bindingReads: Int
@@ -513,7 +543,7 @@ func beginCompositeBuild(ctx: BuildContext) -> _CompositeBuild {
     let build = _CompositeBuild(
         volatility: runtime.buildVolatility,
         context: runtime.subtreeReuseEnabled ? runtime.reuseContext() : "",
-        buttonStyles: runtime.buttonStyleStack,
+        styles: _BuildStyleStacks(runtime),
         bindingReads: _bindingReadKeys.count,
         started: _frameLogStart(),
         stacks: runtime.keepsRebuildSites ? runtime.buildStacks : nil)
@@ -551,7 +581,7 @@ func finishCompositeBuild(_ build: _CompositeBuild, view: any View, ctx: BuildCo
         node.isReusedSubtreeRoot = true
         runtime.buildCache[ctx.path] = _BuildCacheEntry(
             view: view, env: ctx.env, context: build.context, navigationLevel: ctx.navigationLevel,
-            navigation: ctx.navigation.map(ObjectIdentifier.init), buttonStyles: build.buttonStyles, node: node, inner: inner, effects: effects,
+            navigation: ctx.navigation.map(ObjectIdentifier.init), styles: build.styles, node: node, inner: inner, effects: effects,
             bindingDependencies: dependencies, owners: owners)
         runtime.buildCacheTouched.insert(ctx.path)
         runtime.noteInnerCacheEntry(ctx.path)

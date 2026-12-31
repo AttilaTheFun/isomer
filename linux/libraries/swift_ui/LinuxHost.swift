@@ -377,11 +377,12 @@ enum LinuxApp {
             Runtime.shared.start(host: linuxMakeHost(), width: width, height: height)
         }
         _isoDriveAttach("Linux", "OpenGL")
+        isoWatchMainQueue()
         while true {
             // While a render is pending (animation / fresh input) don't block,
             // so animations run at the full frame rate; otherwise sleep until an
-            // event or a short timeout (to pick up async network completions),
-            // so an idle window costs ~no CPU.
+            // event, the main queue's work or a short timeout (a `Timer`'s
+            // time), so an idle window costs ~no CPU.
             let timeout: Int32 = linuxRenderScheduled ? 0 : 32
             if iso_pump_events(timeout) == 0 { break }
 
@@ -398,7 +399,7 @@ enum LinuxApp {
                 linuxRenderScheduled = false
                 MainActor.assumeIsolated { Runtime.shared.renderFrame() }
                 DesktopBench.shared?.framePresented()
-                iso_frame_wait()  // cap continuous (animating) frames to ~60 fps
+                isoFrameWait()  // cap continuous (animating) frames to ~60 fps
             }
         }
     }
@@ -407,10 +408,29 @@ enum LinuxApp {
 /// Runs the main queue's pending work — main-actor jobs (a `.task`, an
 /// `await` coming back from the network) are dispatched there, and this
 /// host's loop is the main thread: without a turn of the run loop here they
-/// never ran, and an app's async work stayed where it started.
-@inline(__always)
+/// never ran, and an app's async work stayed where it started. A turn takes
+/// what was queued when it began; what that work queues in its turn (an actor
+/// left and come back to) has more turns, until the window's events and next
+/// frame are due.
 package func isoRunMainQueue() {
-    _ = RunLoop.main.run(mode: .default, before: Date())
+    let start = DispatchTime.now().uptimeNanoseconds
+    repeat {
+        _ = RunLoop.main.run(mode: .default, before: Date())
+    } while iso_main_queue_waits() != 0 && DispatchTime.now().uptimeNanoseconds - start < 8_000_000
+}
+
+/// The main queue's descriptor, as CoreFoundation's run loop waits on it.
+@_silgen_name("_dispatch_get_main_queue_handle_4CF")
+private func mainQueueDescriptor() -> Int32
+
+/// From here the queue's work ends the loop's waits (main_work.h).
+package func isoWatchMainQueue() {
+    iso_watch_main_queue(mainQueueDescriptor())
+}
+
+/// Waits for the next frame's time, the main queue's work done meanwhile.
+package func isoFrameWait() {
+    while iso_frame_wait() != 0 { isoRunMainQueue() }
 }
 
 /// The Linux host's process (shared/swift_ui_core/App.swift): its SDL window and render loop, until the window closes.

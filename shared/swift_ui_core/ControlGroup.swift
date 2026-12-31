@@ -197,16 +197,16 @@ extension ControlGroupStyle where Self == PaletteControlGroupStyle {
 
 /// The control group style in effect: one of the platform's, by name, or an
 /// app's.
-struct ControlGroupStyleOption: Equatable, CustomStringConvertible {
+struct ControlGroupStyleOption: Equatable {
     var name = "automatic"
     /// An app's style: the group made from its configuration.
     var custom: (@MainActor (ControlGroupStyleConfiguration) -> AnyView)? = nil
-    var customType: ObjectIdentifier? = nil
+    /// The app's style itself, for its inputs (`_sameAppStyle`).
+    var customValue: Any? = nil
 
     static func == (a: ControlGroupStyleOption, b: ControlGroupStyleOption) -> Bool {
-        a.name == b.name && a.customType == b.customType
+        a.name == b.name && _sameAppStyle(a.customValue, b.customValue)
     }
-    var description: String { customType.map { "custom\($0.hashValue)" } ?? name }
 }
 
 extension View {
@@ -220,8 +220,8 @@ extension View {
         case is PaletteControlGroupStyle: ControlGroupStyleOption(name: "palette")
         default: ControlGroupStyleOption(
             name: "custom",
-            custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
-            customType: ObjectIdentifier(S.self))
+            custom: { configuration in _styled(by: style) { $0.makeBody(configuration: configuration) } },
+            customValue: style)
         }
         return _controlGroupStyle(option)
     }

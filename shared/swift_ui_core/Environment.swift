@@ -20,7 +20,13 @@ public struct Environment<Value>: _DynamicProperty {
     /// What it reads from the environment: a value by its key path, or a
     /// model by its type (`@Environment(Model.self)`, ObservationSupport).
     let read: (EnvironmentValues) -> Value
+    /// Where a view found by Mirror gets its value: its copy's, shared with
+    /// the view as given.
     let box = Box()
+    /// The value in the copy that was connected. Its own, as the box is not:
+    /// a style is one value for all the controls under it, and an action
+    /// made for one of them may read this after the next is built.
+    private var connected: Value?
 
     public init(_ keyPath: KeyPath<EnvironmentValues, Value>) {
         read = { $0[keyPath: keyPath] }
@@ -31,11 +37,13 @@ public struct Environment<Value>: _DynamicProperty {
     }
 
     public var wrappedValue: Value {
-        box.value ?? read(EnvironmentValues())
+        connected ?? box.value ?? read(EnvironmentValues())
     }
 
-    func _connect(storage: StateStorage, key: String, env: EnvironmentValues) {
-        box.value = read(env)
+    mutating func _connect(storage: StateStorage, key: String, env: EnvironmentValues) {
+        let value = read(env)
+        connected = value
+        box.value = value
     }
 }
 

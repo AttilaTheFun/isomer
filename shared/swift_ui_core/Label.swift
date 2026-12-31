@@ -46,19 +46,21 @@ extension Label where Title == Text, Icon == Image {
 
 /// `.labelStyle`: which parts of the enclosed Labels render (an app's own
 /// `LabelStyle` makes the whole label).
-struct LabelStyleOption: Equatable, CustomStringConvertible {
+struct LabelStyleOption: Equatable {
     enum Kind: Equatable { case automatic, iconOnly, titleOnly, titleAndIcon, custom }
     let kind: Kind
     var custom: (@MainActor (AnyView, AnyView) -> AnyView)? = nil
-    var customType: ObjectIdentifier? = nil
+    /// The app's style itself, for its inputs (`_sameAppStyle`).
+    var customValue: Any? = nil
 
     static let automatic = LabelStyleOption(kind: .automatic)
     static let iconOnly = LabelStyleOption(kind: .iconOnly)
     static let titleOnly = LabelStyleOption(kind: .titleOnly)
     static let titleAndIcon = LabelStyleOption(kind: .titleAndIcon)
 
-    static func == (a: LabelStyleOption, b: LabelStyleOption) -> Bool { a.kind == b.kind && a.customType == b.customType }
-    var description: String { customType.map { "custom\($0.hashValue)" } ?? "\(kind)" }
+    static func == (a: LabelStyleOption, b: LabelStyleOption) -> Bool {
+        a.kind == b.kind && _sameAppStyle(a.customValue, b.customValue)
+    }
 }
 
 /// How a label is drawn: Apple's protocol. Isomer's own four styles pick
@@ -172,9 +174,9 @@ extension View {
         let option = (style as? _BuiltInLabelStyle)?._option ?? LabelStyleOption(
             kind: .custom,
             custom: { title, icon in
-                AnyView(style.makeBody(configuration: LabelStyleConfiguration(titleView: title, iconView: icon)))
+                _styled(by: style) { $0.makeBody(configuration: LabelStyleConfiguration(titleView: title, iconView: icon)) }
             },
-            customType: ObjectIdentifier(S.self))
+            customValue: style)
         return _StackScopedView(content: self, keyPath: \.labelStyleStack, value: option)
     }
 }

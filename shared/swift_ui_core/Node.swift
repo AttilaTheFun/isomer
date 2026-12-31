@@ -902,12 +902,12 @@ public struct EnvironmentValues {
         get { _storage.listStyle }
         set { _makeUnique(); _storage.listStyle = newValue }
     }
-    /// `.listRowSeparator`: false hides the lines between a list's rows.
     /// How many disclosure groups a list's row being built is in.
     var outlineLevel: Int {
         get { _storage.outlineLevel }
         set { _makeUnique(); _storage.outlineLevel = newValue }
     }
+    /// `.listRowSeparator`: false hides the lines between a list's rows.
     var listRowSeparators: Bool {
         get { _storage.listRowSeparators }
         set { _makeUnique(); _storage.listRowSeparators = newValue }

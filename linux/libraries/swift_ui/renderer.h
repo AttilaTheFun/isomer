@@ -41,14 +41,20 @@ void iso_window_size(double* out_width, double* out_height);
 void iso_window_size_px(double* out_width, double* out_height);
 double iso_window_scale(void);
 
+// The main queue's descriptor, readable while work waits there: such work ends
+// the two waits below. And whether some waits now.
+void iso_watch_main_queue(int fd);
+int iso_main_queue_waits(void);
+
 // Process pending SDL events, blocking up to `timeout_ms` for the first one
 // (0 = poll without blocking) so the render loop can idle without spinning.
 // Returns 0 once the window is closed, nonzero to keep running.
 int iso_pump_events(int timeout_ms);
 
 // Block briefly to pace the render loop without pegging the CPU (vsync also
-// throttles, but this caps the loop if vsync is unavailable).
-void iso_frame_wait(void);
+// throttles, but this caps the loop if vsync is unavailable). Returns 1 before
+// the time is over when the main queue has work: do it and call again.
+int iso_frame_wait(void);
 
 // --- Frame lifecycle ----------------------------------------------------
 // The runtime draws through MetalRenderer (Metal over OpenGL ES 3.1, its frame
