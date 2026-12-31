@@ -794,6 +794,13 @@ struct _ListBuildWindow {
     }
 }
 
+/// What a list cell's tap does: looked up when tapped, so a cell kept from an
+/// earlier frame does what its row does now.
+final class _RowTap {
+    var action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+}
+
 /// A List row's cell as built last frame, and what it was built from.
 struct _ListCell {
     let content: RenderNode?
@@ -804,6 +811,8 @@ struct _ListCell {
     let cell: RenderNode
     /// The exact NavigationLink whose action belongs to this cell.
     let link: RenderNode?
+    /// What a tap on it selects, set to the list's selection of today.
+    var select: _RowTap? = nil
     /// A span's rows (its cell's `rowSpan`), by their places.
     var spanPaths: [String]? = nil
 }
