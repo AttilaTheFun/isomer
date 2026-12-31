@@ -4,6 +4,8 @@
 // its own, so it is covered here and drawn as a texture). Plain Swift with
 // no math library (wasm's Foundation has none): square roots only.
 
+package import IsomerSwiftUI
+
 package enum PathRaster {
     /// Rows of samples a pixel (horizontal coverage is exact).
     static let rowsPerPixel = 4
@@ -90,5 +92,39 @@ package enum PathRaster {
             }
         }
         return coverage
+    }
+}
+
+extension SymbolOutline {
+    /// Its picture in one colour, `side` pixels wide and high: premultiplied
+    /// red, green, blue and alpha.
+    package func raster(side: Int, bold: Bool, color: HostColor) -> [UInt8] {
+        let unit = Double(side) / Self.side
+        func coverage(_ lines: [Line], filled: Bool, width: Double) -> [Float] {
+            let xs = lines.map { $0.points.map { $0.x * unit } }, ys = lines.map { $0.points.map { $0.y * unit } }
+            var covered = PathRaster.stroke(xs: xs, ys: ys, closed: lines.map(\.closed),
+                                            halfWidth: width * unit / 2, width: side, height: side)
+            if filled {
+                let inside = PathRaster.fill(xs: xs, ys: ys, width: side, height: side)
+                for i in covered.indices { covered[i] = max(covered[i], inside[i]) }
+            }
+            return covered
+        }
+        var covered = coverage(lines, filled: filled, width: strokeWidth(bold: bold))
+        for open in [true, false] {
+            let part = cut.filter { $0.closed != open }
+            guard !part.isEmpty else { continue }
+            let out = coverage(part, filled: !open, width: 2.2)
+            for i in covered.indices { covered[i] *= 1 - out[i] }
+        }
+        var rgba = [UInt8](repeating: 0, count: side * side * 4)
+        for i in covered.indices where covered[i] > 0 {
+            let alpha = color.opacity * Double(covered[i])
+            rgba[i * 4] = UInt8(min(255, max(0, (color.red * alpha * 255).rounded())))
+            rgba[i * 4 + 1] = UInt8(min(255, max(0, (color.green * alpha * 255).rounded())))
+            rgba[i * 4 + 2] = UInt8(min(255, max(0, (color.blue * alpha * 255).rounded())))
+            rgba[i * 4 + 3] = UInt8(min(255, max(0, (alpha * 255).rounded())))
+        }
+        return rgba
     }
 }

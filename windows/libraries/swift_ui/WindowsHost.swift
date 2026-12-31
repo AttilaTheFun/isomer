@@ -9,6 +9,7 @@
 import Foundation
 import ImageIO
 package import IsomerSwiftUI
+import IsomerSymbolOutlines
 internal import IsomerSwiftUICore
 
 package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, Int32) -> Void) {
@@ -20,7 +21,9 @@ package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, I
     }
 }
 
-struct WindowsHostBridge: HostBridge {
+struct WindowsHostBridge: HostBridge, SymbolOutlining {
+    func symbolOutline(_ name: String) -> SymbolOutline? { SymbolOutlines.named(name) }
+
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         var width: Double = 0
         var height: Double = 0
