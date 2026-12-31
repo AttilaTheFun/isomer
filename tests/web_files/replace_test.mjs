@@ -1,5 +1,6 @@
 // `files.replace` (file_system.js): a file replaced only if what is stored is
-// still what the caller began from, with several tabs of one app open. Each
+// still what the caller began from, and `files.refresh`, which reads what is
+// stored and writes nothing, with several tabs of one app open. Each
 // tab is a fresh import of file_system.js; IndexedDB and localStorage are
 // theirs together, as an origin's are. The IndexedDB here, in memory, runs
 // its transactions one after another as the browser's readwrite ones do:
@@ -20,7 +21,7 @@ globalThis.IDBKeyRange = {
   bound: (lower, upper) => ({ includes: (k) => compare(lower, k) <= 0 && compare(k, upper) <= 0 }),
 };
 const turn = () => new Promise((resolve) => setTimeout(resolve));
-function transaction() {
+function transaction(store, mode) {
   const requests = [];
   let working;
   let aborted = false;
@@ -30,8 +31,9 @@ function transaction() {
   };
   const ask = (run) => { const r = { run }; requests.push(r); return r; };
   const within = (range) => [...working.values()].filter(({ key }) => range.includes(key)).sort((a, b) => compare(a.key, b.key));
-  const put = (value, key) => { const kept = structuredClone(value); ask(() => void working.set(JSON.stringify(key), { key, value: kept })); };
-  const remove = (keyOrRange) => ask(() => {
+  const writes = () => { if (mode !== "readwrite") throw new Error("ReadOnlyError"); };
+  const put = (value, key) => { writes(); const kept = structuredClone(value); ask(() => void working.set(JSON.stringify(key), { key, value: kept })); };
+  const remove = (keyOrRange) => writes() ?? ask(() => {
     for (const [text, { key }] of working) {
       if (keyOrRange.includes(key) && !Array.isArray(keyOrRange) || Array.isArray(keyOrRange) && compare(key, keyOrRange) === 0) working.delete(text);
     }
@@ -113,6 +115,7 @@ async function open() {
       const { replaced, current } = await files.replace(PATH, { expected: encode(expected), data: encode(data) });
       return replaced ? "replaced" : { current: decode(current) };
     },
+    refresh: async () => decode(await files.refresh(PATH)),
   };
   return tab;
 }
@@ -182,16 +185,47 @@ check("after a replacement", await c.replace("left it", "the last word"), "repla
 check("the journal says nothing of the file any more", JSON.parse(localStorage.getItem(`isomer-files:${KEY}`)), { "Documents/Other.txt": null });
 check("so the next page has the replacement", await stored(), "the last word");
 
+// The tabs opened above write on the journal they found first.
+const settled = async () => { for (let i = 0; i < 5; i++) { await turn(); await fake.queue; } };
+
+// Read again, nothing written.
+await settled();
+const before = JSON.stringify([...fake.records]), kept = JSON.stringify([...storage]);
+check("what another tab stored is read", [b.read() === "the last word", await b.refresh()], [false, "the last word"]);
+check("and is this tab's copy, on an open descriptor too", [b.read(), b.readFrom(reader)], ["the last word", "the last word"]);
+check("as is what is stored already", await b.refresh(), "the last word");
+check("nothing was written", [JSON.stringify([...fake.records]) === before, JSON.stringify([...storage]) === kept], [true, true]);
+await a.refresh();
+a.remove();
+await a.files.flush();
+check("a file deleted elsewhere is null", [await b.refresh(), b.read()], [null, null]);
+check("a file made elsewhere is found", [await a.replace(null, "made in A"), await b.refresh()], ["replaced", "made in A"]);
+b.write("typed in B");
+check("a tab's own writes are stored before it reads", [await b.refresh(), await stored()], ["typed in B", "typed in B"]);
+const both = [b.replace("typed in B", "edited"), b.refresh()];
+check("after a replacement asked for first", await Promise.all(both), ["replaced", "edited"]);
+const reading = b.refresh();
+await turn();
+b.write("typed meanwhile");
+await reading;
+check("a write made meanwhile stays", b.read(), "typed meanwhile");
+await b.files.flush();
+journal({ type: "file", size: 7, mtime: 3, blocks: { 0: btoa("left it") } });
+check("a closed page's journal counts", await b.refresh(), "left it");
+localStorage.removeItem(`isomer-files:${KEY}`);
+check("put as it was", await c.replace("typed meanwhile", "the last word"), "replaced");
+
 // What can't be stored.
-// (The tabs opened above write on the journal they found first.)
-for (let i = 0; i < 5; i++) { await turn(); await fake.queue; }
+await settled();
 fake.fail = 1;
 check("a write that fails is an error", await c.replace("the last word", "lost").catch((error) => error.message), "QuotaExceededError");
 check("with both copies as they were", [c.read(), await stored()], ["the last word", "the last word"]);
 check("and the next one works", await c.replace("the last word", "kept"), "replaced");
 for (const path of ["/tmp/a", "/home/app/", "/home/app/../a", "Documents/a"]) {
+  check(`nor to read: ${path}`, await c.files.refresh(path).catch((error) => error.name), "TypeError");
   check(`not a path of the app's: ${path}`, await c.files.replace(path, { expected: null, data: encode("") }).catch((error) => error.name), "TypeError");
 }
+check("a directory read is an error", await c.files.refresh("/home/app/Documents").catch((error) => error.message), "/home/app/Documents is a directory");
 check("a directory is an error", await c.files.replace("/home/app/Documents", { expected: null, data: encode("") }).catch((error) => error.message), "/home/app/Documents is a directory");
 
 process.exit(failures ? 1 : 0);
