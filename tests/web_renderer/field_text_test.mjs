@@ -142,9 +142,12 @@ for (const [kind, field] of [
   const seen = control.value;
   control.setSelectionRange(0, control.value.length);
   control.type("typed");
+  // (Chrome says a text of several lines put in at once in an event for each
+  // line and break, the field holding all of it from the first.)
+  for (let event = 0; event < 3; event += 1) control.type("");
   const typed = control.value;
   await committed();
-  check(`${kind}: typed as a frame shows`, [seen, typed, control.value, sent], ["the app's", "typed", "typed", ["typed"]]);
+  check(`${kind}: typed as a frame shows`, [seen, typed, control.value, [...new Set(sent)]], ["the app's", "typed", "typed", ["typed"]]);
 }
 
 if (failures) process.exit(1);
