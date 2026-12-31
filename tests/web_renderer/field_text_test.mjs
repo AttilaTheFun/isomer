@@ -121,5 +121,31 @@ for (const [kind, params] of [["TextEditor", { editor: "1", axis: "v" }], ["a gr
   check("and a key there", sent[1], ["edit", "one\r\n    xtwo\r\n"]);
 }
 
+// Typed as soon as a frame shows: into the text of that frame, which the
+// field holds as the rest of the frame does.
+for (const [kind, field] of [
+  ["the code editor", { k: "hostView", view: "codeeditor", params: { lang: "swift" } }],
+  ["a TextEditor", { k: "textField", placeholder: "", params: { editor: "1", axis: "v" } }],
+  ["a TextField", { k: "textField", placeholder: "", params: {} }],
+]) {
+  const container = body.appendChild(new FakeNode("div"));
+  const sent = [];
+  const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => { sent.push(value); frame(value, "edited"); } });
+  // (An app that keeps what is typed, and shows it a frame later.)
+  const frame = (v, status) => renderer.render({ k: "stack", axis: "v", ch: [{ k: "text", v: status }, { ...field, v, edit: "edit" }] });
+  frame("old", "ready");
+  await committed();
+  const control = container.all().find((element) => element instanceof FakeControl);
+  const shows = (status) => container.all().some((element) => element.textContent === status);
+  frame("the app's", "running");
+  for (let turn = 0; turn < 50 && !shows("running"); turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  const seen = control.value;
+  control.setSelectionRange(0, control.value.length);
+  control.type("typed");
+  const typed = control.value;
+  await committed();
+  check(`${kind}: typed as a frame shows`, [seen, typed, control.value, sent], ["the app's", "typed", "typed", ["typed"]]);
+}
+
 if (failures) process.exit(1);
 process.exit(0);

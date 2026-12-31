@@ -1148,7 +1148,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     const held = R.useRef("");
     held.current = value;
     const newline = R.useRef("");
-    R.useEffect(() => {
+    // (With the frame that brings it: what is typed as the frame shows is an
+    // edit of this text, not of the one before.)
+    R.useLayoutEffect(() => {
       const v = n.v || "";
       if (v === lastSerialized.current) return;
       lastSerialized.current = v;
@@ -1573,7 +1575,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     held.current = value;
     const newline = R.useRef("");
     const shown = shownText(value, true);
-    R.useEffect(() => {
+    R.useLayoutEffect(() => {
       const v = n.v || "";
       if (v === lastSerialized.current) return;
       lastSerialized.current = v;
