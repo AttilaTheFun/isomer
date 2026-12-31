@@ -19,9 +19,9 @@
 // runtime module again with only the side module changed, natively.
 
 import Foundation
-import IsomerMixedRuntime
+@_spi(Testing) import IsomerMixedRuntime
 import IsomerWasmHost
-import IsomerWasmKitRuntime
+@_spi(Testing) import IsomerWasmKitRuntime
 import IsomerWasmRuntime
 import SwiftFFIWasmHost
 import XCTest
@@ -126,6 +126,9 @@ final class MixedRenderTests: XCTestCase {
     /// app as a side module, driven: its taps and its render stream.
     func launchAndDrive(_ mixed: MixedWasmKitRuntime) throws -> (taps: Int, stream: [UInt8]) {
         var stream: [UInt8] = []
+        // The frames the test's calls make are compared, not what a page
+        // draws in its own time.
+        mixed.runsGuestTasks = false
         try mixed.launch(wasm: try artifact("tests/side_modules/storybook_runtime.wasm"), hostImports: imports { stream += $0 })
         try mixed.loadSideModule(wasm: try artifact("tests/side_modules/storybook_side.wasm"))
         let taps = try drive(mixed, stream: { stream }, settle: { settle(mixed) })
@@ -135,6 +138,7 @@ final class MixedRenderTests: XCTestCase {
     func testMixedRendersAsTheReactor() throws {
         var reactorStream: [UInt8] = []
         let reactor = WasmKitRuntime()
+        reactor.runsGuestTasks = false
         try reactor.launch(wasm: try artifact("wasm/example_full_feature/example_full.wasm"), hostImports: imports { reactorStream += $0 })
         let reactorTaps = try drive(reactor, stream: { reactorStream }, settle: {})
 
@@ -208,6 +212,38 @@ final class MixedRenderTests: XCTestCase {
         XCTAssertTrue(firstStream.starts(with: thirdStream), "the third runtime's first frame differs from the first's")
     }
 
+    /// A page's task draws in its own time; and let go of while the task
+    /// sleeps, the runtime takes the task with it (its timer comes due with
+    /// nothing left to call).
+    func testRuntimeLetGoWhileATaskSleeps() throws {
+        func run(for seconds: Double) {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while Date() < end { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005)) }
+        }
+        for releases in [true, false] {
+            var stream: [UInt8] = []
+            var mixed: MixedWasmKitRuntime? = MixedWasmKitRuntime(native: try nativePart())
+            weak let gone = mixed
+            try mixed?.launch(wasm: try artifact("tests/side_modules/storybook_runtime.wasm"), hostImports: imports { stream += $0 })
+            try mixed?.loadSideModule(wasm: try artifact("tests/side_modules/corpus_side.wasm"))
+            _ = try mixed?.call("iso_hot_start", [.f64(390), .f64(844)])
+            _ = try mixed?.call("iso_hot_render", [])
+            if let mixed { settle(mixed) }
+            // The corpus page's own task taps its parts every 100 ms.
+            let first = stream.count
+            let deadline = Date(timeIntervalSinceNow: 30)
+            while stream.count == first && Date() < deadline { run(for: 0.02) }
+            XCTAssertGreaterThan(stream.count, first, "the page's task drew nothing")
+            if releases { mixed?.release() }
+            mixed = nil
+            run(for: 0.1)
+            XCTAssertNil(gone, "a sleeping task keeps the runtime")
+            let last = stream.count
+            run(for: 0.5)
+            XCTAssertEqual(stream.count, last, "the page drew after its runtime went")
+        }
+    }
+
     /// WasmFeatureRuntime's reload with a mixed runtime: the old runtime is
     /// released before the new one is made, so the new one gets the native
     /// part (rather than failing, and a host falling back to the
@@ -277,6 +313,7 @@ final class MixedRenderTests: XCTestCase {
     func testFeatureOverRuntimeModuleRendersAsTheReactor() throws {
         var reactorStream: [UInt8] = []
         let reactor = WasmKitRuntime()
+        reactor.runsGuestTasks = false
         try reactor.launch(wasm: try artifact("wasm/example_full_feature/example_full.wasm"), hostImports: imports { reactorStream += $0 })
         let reactorTaps = try drive(reactor, stream: { reactorStream }, settle: {})
 
@@ -289,6 +326,7 @@ final class MixedRenderTests: XCTestCase {
         feature.load(bundle: sideModule("storybook", .bytes(try artifact("tests/side_modules/storybook_side.wasm"))))
         XCTAssertEqual(feature.status, "Loaded storybook")
         let mixed = try XCTUnwrap(feature.engineRuntime as? MixedWasmKitRuntime)
+        mixed.runsGuestTasks = false
         XCTAssertEqual(mixed.isNative, expectsNative)
         let taps = try tapThrough(mixed, stream: { stream }, settle: { settle(mixed) })
 

@@ -341,6 +341,22 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       "@keyframes iso-slide{from{left:-34%}to{left:100%}}" +
       ".iso-indeterminate{position:absolute;top:0;bottom:0;width:34%;border-radius:2px;" +
       "background:var(--iso-tint);animation:iso-slide 1.2s ease-in-out infinite}" +
+      // A slider as SwiftUI draws it, still the browser's own to use: the
+      // track in the tint up to the thumb's middle, then a faint grey (left
+      // to `accent-color`, Chrome makes the rest nearly black beside a
+      // light tint). Its thumb runs between the track's ends.
+      ".iso-range{-webkit-appearance:none;appearance:none;background:none;margin:0;padding:0;height:31px;" +
+      "--thumb-w:37px;--thumb-h:24px;--thumb-shadow:0 1px 9px rgba(0,0,0,0.13);" +
+      "--fill:calc(var(--thumb-w)/2 + (100% - var(--thumb-w))*var(--iso-at,0));" +
+      "--track:linear-gradient(to right,var(--iso-tint) var(--fill),rgba(120,120,120,0.19) var(--fill))}" +
+      ".iso-range-mac{height:16px;--thumb-w:20px;--thumb-h:16px;--thumb-shadow:0 0.5px 3px rgba(0,0,0,0.2)}" +
+      ".iso-range:disabled{opacity:0.5}" +
+      ".iso-range::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--track)}" +
+      ".iso-range::-moz-range-track{height:6px;border-radius:3px;background:var(--track)}" +
+      ".iso-range::-webkit-slider-thumb{-webkit-appearance:none;width:var(--thumb-w);height:var(--thumb-h);" +
+      "margin-top:calc((6px - var(--thumb-h))/2);border:none;border-radius:99px;background:#fff;box-shadow:var(--thumb-shadow)}" +
+      ".iso-range::-moz-range-thumb{width:var(--thumb-w);height:var(--thumb-h);" +
+      "border:none;border-radius:99px;background:#fff;box-shadow:var(--thumb-shadow)}" +
       // The spinner in the text's own colour, as iOS draws it in the
       // secondary label's: a faint track and a stronger head, so it reads on
       // a dark page and turns white on a selected row (a fixed mid-grey was
@@ -3418,17 +3434,33 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const parts = String((n.params || {}).components || "date").split(",");
         const time = (n.params || {}).time || "";
         const date = n.v || "";
+        // `.labelsHidden()` hides the label from the eye alone.
+        const title = p.title || "";
+        const labelled = title && p.labelsHidden !== "1";
+        const disabled = p.disabled === "1";
+        // Disabled, as the pickers are: its fields faded and inert, its label not.
+        const own = { ...(labelled ? {} : props), ...(title ? { "aria-label": title } : {}), disabled };
+        if (disabled) own.style = { ...own.style, opacity: 0.5 };
         const inputs = [];
         if (parts.includes("date")) {
-          inputs.push(h("input", { ...props, key: "date", type: "date", value: date,
+          inputs.push(h("input", { ...own, key: "date", type: "date", value: date,
             onChange: (e) => e.target.value && sendEvent(n.edit, e.target.value) }));
         }
         if (parts.includes("time")) {
-          inputs.push(h("input", { ...props, key: "time", type: "time", value: time,
+          inputs.push(h("input", { ...own, key: "time", type: "time", value: time,
             onChange: (e) => e.target.value && sendEvent(n.edit, "time:" + e.target.value) }));
         }
-        if (inputs.length === 1) return inputs[0];
-        return h("span", { key: props.key, style: { display: "inline-flex", gap: "6px" } }, inputs);
+        const value = inputs.length === 1 ? inputs[0]
+          : h("span", { key: labelled ? "v" : props.key, style: { display: "inline-flex", gap: "6px" } }, inputs);
+        if (!labelled) return value;
+        // As SwiftUI: a phone's label leads and its value trails, over the
+        // width there is (the core's to say); elsewhere the value follows.
+        return h("div", {
+          ...props,
+          style: { ...props.style, display: "flex", alignItems: "center", gap: 8, fontFamily: SYSTEM_FONT,
+            fontSize: isDesktop() ? (MAC_TEXT_SIZES.body || 13) : 17,
+            ...(n.expandW ? { justifyContent: "space-between", alignSelf: "stretch", flex: "1 1 auto", minWidth: 0 } : {}) },
+        }, h("span", { key: "t", style: { minWidth: 0 } }, title), value);
       }
       case "image":
         props.src = /^(https?:|data:|blob:)/.test(n.v) ? n.v : assetBase + n.v;
@@ -4991,6 +5023,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         props.step = steps ? 1 : "any";
         props.value = (n.v || 0) * length;
         props.disabled = !n.edit;
+        props.className = [props.className, "iso-range", isDesktop() && "iso-range-mac"].filter(Boolean).join(" ");
+        s["--iso-at"] = Math.min(1, Math.max(0, Number(n.v) || 0));
         s.alignSelf = "stretch";
         return h(SliderInput, { key: n.id || key, n, length, props });
       }
