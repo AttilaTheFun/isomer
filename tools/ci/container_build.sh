@@ -623,7 +623,8 @@ if has linux; then
     # in headful mode; the Linux one runs here, under Xvfb.
     bazel build //isomer/tests/platforms:all
     results+=($?)
-    run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test //isomer/tests/notices:linux_notices_test
+    run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test //isomer/tests/notices:linux_notices_test \
+        //isomer/tests/linux_main_queue:linux_main_queue_test
     results+=($?)
     # The headless tests: the Storybook built for the headless host and
     # driven through its runtime (//isomer/headless in the examples), nothing
