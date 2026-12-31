@@ -16,6 +16,16 @@ public struct _ViewModifier_Content<Modifier: ViewModifier> {
     public var body: some View { view }
 }
 
+/// What an app's modifier modifies, whatever the modifier: a list finds the
+/// rows in it.
+protocol _AnyModifierContent {
+    var _modified: any View { get }
+}
+
+extension _ViewModifier_Content: _AnyModifierContent {
+    var _modified: any View { view.wrapped }
+}
+
 /// A view with a modifier applied.
 public struct ModifiedContent<Content: View, Modifier: ViewModifier> {
     public let content: Content

@@ -131,6 +131,46 @@ func checkOutlineRows(_ mock: MockRenderer) {
     frame = show(List { DisclosureGroup("Off") { Text("Hidden") }.disabled(true) })
     expect(cells(frame).first?.tap == nil, "a disabled group takes no tap")
 
+    // A modifier around several rows is each row's, a group's own row, its
+    // chevron and a section's header and footer among them (iOS 27.2).
+    struct Pair: View { var body: some View { Text("One"); Text("Two") } }
+    struct Inset: ViewModifier { func body(content: Content) -> some View { content.padding(.leading, 40) } }
+    struct Beside: ViewModifier { func body(content: Content) -> some View { HStack { content; Text("Star") } } }
+    /// A row a line, with an asterisk for each box 40 points in, in it.
+    func inset(_ frame: HostFrame) -> [String] {
+        cells(frame).map { cell in
+            (param(cell, "outline") != nil ? "-" : "") + words(cell)
+                + String(repeating: "*", count: flatNodes(cell) { $0.padding.count == 4 && $0.padding[1] == 40 }.count)
+        }
+    }
+    let each = ForEach(["One", "Two"], id: \.self) { Text($0) }
+    for (name, view) in [
+        ("a ForEach", AnyView(List { Text("Top"); each.padding(.leading, 40) })),
+        ("a Group", AnyView(List { Text("Top"); Group { Text("One"); Text("Two") }.padding(.leading, 40) })),
+        ("a view of several", AnyView(List { Text("Top"); Pair().padding(.leading, 40) })),
+        ("a modifier of the app's", AnyView(List { Text("Top"); each.modifier(Inset()) })),
+        ("rows of one font", AnyView(List { Text("Top"); each.font(.title).padding(.leading, 40) })),
+    ] {
+        frame = show(view)
+        expect(inset(frame) == ["Top", "One*", "Two*"], "each row of \(name) takes the modifier: \(inset(frame))")
+    }
+    frame = show(List { each.padding(.leading, 40).background(Color.red).padding(.leading, 40) })
+    expect(inset(frame) == ["One**", "Two**"], "several modifiers, too: \(inset(frame))")
+    frame = show(List { Text("Top"); each.modifier(Beside()) })
+    expect(inset(frame) == ["Top", "One Two Star"], "a modifier that puts them in a stack makes one row: \(inset(frame))")
+    frame = show(List { DisclosureGroup("Group", isExpanded: .constant(true)) { Text("One"); Text("Two") }.padding(.leading, 40) })
+    expect(inset(frame) == ["-Group*", "One*", "Two*"], "a group's own row and its content's: \(inset(frame))")
+    let padded = flatNodes(cells(frame)[0]) { $0.padding.count == 4 && $0.padding[1] == 40 }.first
+    expect(padded.map { !flatNodes($0) { param($0, "part") == "chevron" }.isEmpty } == true, "the chevron is in the modifier")
+    expect(cells(frame)[0].tap != nil, "and the row still opens and closes")
+    frame = show(List { Section { Text("One") } header: { Text("Head") } footer: { Text("Foot") }.padding(.leading, 40) })
+    let parts = ["header", "row", "footer"].map { role in
+        flatNodes(frame.root) { param($0, "cell") == role }.map { flatNodes($0) { $0.padding.count == 4 && $0.padding[1] == 40 }.count }
+    }
+    expect(parts == [[1], [1], [1]], "a section's header, rows and footer: \(parts)")
+    frame = show(List { DisclosureGroup("Group", isExpanded: .constant(true)) { Text("One") }.contextMenu { Button("Act") {} } })
+    expect(cells(frame).map { flatNodes($0) { param($0, "ctxmenu") != nil }.count } == [1, 1], "a context menu")
+
     // In a Form's section, the same rows.
     frame = show(Form { Section { Text("First"); DisclosureGroup("Advanced") { Text("Fast"); DisclosureGroup("More") { Text("Last") } } } })
     expect(rows(frame, "form") == ["First", "+Advanced"], "a group in a form: \(rows(frame, "form"))")
