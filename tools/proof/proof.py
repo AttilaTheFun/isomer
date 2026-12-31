@@ -752,7 +752,9 @@ def ios(review, story_list, builds):
             # Drawn first: an agent-sim phone can take longer than `wait`
             # to draw a fresh launch, and its black screen is as steady as
             # any (nine of a proof's stories were pictured black).
-            wait_until(lambda: (simulator.screenshot(path), drawn_below_status_bar(path))[1], 40)
+            # One that never draws fails here, by its story's name.
+            if not wait_until(lambda: (simulator.screenshot(path), drawn_below_status_bar(path))[1], 40):
+                raise RuntimeError(f"{app}, {os.path.basename(path)}: nothing but one colour under the status bar after 40 seconds")
             steady_shot(simulator.screenshot, path)
 
         # On agent-sim's phones (Linux), a story opened in place can lose its

@@ -52,10 +52,7 @@ func compare(_ story: String) -> Compared {
     guard stories.contains(story) else { return .not("no picture on Isomer's frameworks") }
     guard references.contains(story) else { return .not("no picture on Apple's SwiftUI") }
     guard let isomer = picture(story), let apple = picture(story + ".reference") else { return .not("a picture can't be read") }
-    guard let difference = Difference(apple, isomer) else {
-        return .not("\(isomer.width) by \(isomer.height) pixels, Apple's \(apple.width) by \(apple.height)")
-    }
-    return .differs(difference)
+    return IPhoneParity.compared(isomer: isomer, apple: apple)
 }
 
 let compared = await withTaskGroup(of: (String, Compared).self) { group in

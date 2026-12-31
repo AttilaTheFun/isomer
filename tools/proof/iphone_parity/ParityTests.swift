@@ -18,6 +18,27 @@ func picture(_ other: [(x: Int, y: Int, red: UInt8)] = [], width: Int = 4) -> Pi
     #expect(Difference(picture(), picture(width: 5)) == nil)
 }
 
+@Test func anAppThatDrewNothingFailsByName() throws {
+    /// White, a status bar with a clock, and something in the middle or not.
+    func page(_ middle: UInt8?) -> Picture {
+        var rgba = [UInt8](repeating: 255, count: 10 * 20 * 4)
+        rgba[(1 * 10 + 2) * 4] = 0
+        if let middle { for channel in 0..<3 { rgba[(9 * 10 + 5) * 4 + channel] = middle } }
+        return Picture(width: 10, height: 20, rgba: rgba)
+    }
+    #expect(page(nil).showsNothing && page(230).showsNothing && !page(0).showsNothing)
+    let list = [Known(story: "listed", pixels: 1000, why: "why")]
+    let verdict = Verdict([
+        "both": compared(isomer: page(nil), apple: page(nil)),
+        "listed": compared(isomer: page(nil), apple: page(0)),
+        "drawn": compared(isomer: page(0), apple: page(0)),
+    ], list: list)
+    #expect(verdict.faults == [
+        "both: not compared: Apple's app shows nothing but one colour",
+        "listed: not compared: Isomer's app shows nothing but one colour",
+    ])
+}
+
 @Test func aPNGIsRead() throws {
     // 2 by 1: red, then half-clear blue.
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8Dwn4HhfwMAD3oDfgvLLrEAAAAASUVORK5CYII="

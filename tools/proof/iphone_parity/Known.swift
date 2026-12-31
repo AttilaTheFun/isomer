@@ -39,6 +39,17 @@ package enum Compared: Equatable {
     case not(String)
 }
 
+/// A story's picture on Isomer's frameworks held to Apple's. Two that show
+/// nothing are alike, so that is asked first.
+package func compared(isomer: Picture, apple: Picture) -> Compared {
+    if apple.showsNothing { return .not("Apple's app shows nothing but one colour") }
+    if isomer.showsNothing { return .not("Isomer's app shows nothing but one colour") }
+    guard let difference = Difference(apple, isomer) else {
+        return .not("\(isomer.width) by \(isomer.height) pixels, Apple's \(apple.width) by \(apple.height)")
+    }
+    return .differs(difference)
+}
+
 /// A proof's stories held to the list.
 package struct Verdict: Equatable {
     /// What fails the proof, a line each.
