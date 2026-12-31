@@ -82,6 +82,18 @@ extension GroupBox where Label == Text {
     }
 }
 
+extension ControlGroup {
+    nonisolated public init<C: View>(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Text> {
+        self.init(content: content) { Text(titleKey) }
+    }
+
+    nonisolated public init<C: View>(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Label<Text, Image>> {
+        self.init(content: content) { Label(titleKey, systemImage: systemImage) }
+    }
+}
+
 extension NavigationLink where Label == Text {
     public init<Destination: View>(_ titleKey: LocalizedStringKey, @ViewBuilder destination: @escaping () -> Destination) {
         label = Text(titleKey)

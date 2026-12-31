@@ -78,6 +78,10 @@ struct MenuContents {
         case item(Int, on: Bool?)
         case line
         case heading(String)
+        /// The next `count` buttons are a `ControlGroup`'s: the first three
+        /// stand side by side, each its symbol over its title, and the others
+        /// in rows of their own; or all of them do, symbols alone.
+        case together(Int, symbolsAlone: Bool)
         /// A submenu, up to its `close`.
         case open(title: String, symbol: String?)
         case close
@@ -103,6 +107,23 @@ struct MenuContents {
         if let heading, !heading.isEmpty { parts.append(.heading(heading)) }
         fill(&self)
         parts.append(.line)
+    }
+
+    /// A `ControlGroup`'s controls, between two lines (a palette stands with
+    /// what is around it) and under its label. Only buttons go side by side:
+    /// a group with a menu in it is rows.
+    mutating func addControlGroup(_ style: ControlGroupStyleOption, heading: String?, _ fill: (inout MenuContents) -> Void) {
+        let heading = heading ?? ""
+        let apart = style.name != "palette" || !heading.isEmpty
+        if apart { parts.append(.line) }
+        if !heading.isEmpty { parts.append(.heading(heading)) }
+        let start = parts.count
+        fill(&self)
+        let count = parts.count - start
+        if count > 0, parts[start...].allSatisfy({ if case .item = $0 { true } else { false } }) {
+            parts.insert(.together(count, symbolsAlone: style.symbolsAlone), at: start)
+        }
+        if apart { parts.append(.line) }
     }
 
     mutating func addSubmenu(_ words: MenuWords, _ fill: (inout MenuContents) -> Void) {
@@ -132,7 +153,7 @@ struct MenuContents {
             case .close:
                 if last > 0 { menus.removeLast() }
                 out.append(.close)
-            case .item, .open:
+            case .item, .open, .together:
                 if menus[last].line, menus[last].hasRow { out.append(.line) }
                 if let heading = menus[last].heading { out.append(.heading(heading)) }
                 menus[last] = (true, false, nil)
@@ -160,6 +181,41 @@ struct MenuContents {
         return out
     }
 
+    /// The parts of the submenu that opens at `menu`.
+    static func inside(_ layout: [Part], at menu: Int) -> [Part] {
+        var depth = 0, at = menu + 1
+        while at < layout.count {
+            if case .open = layout[at] { depth += 1 }
+            if case .close = layout[at] {
+                if depth == 0 { break }
+                depth -= 1
+            }
+            at += 1
+        }
+        return Array(layout[(menu + 1)..<max(menu + 1, at)])
+    }
+
+    /// The controls of a `ControlGroup` on a page.
+    enum Segment {
+        /// A button, by its index in `items`; on or off, or neither.
+        case button(Int, on: Bool?)
+        case menu(title: String, symbol: String?, [Part])
+
+        var isButton: Bool { if case .button = self { true } else { false } }
+        var isOn: Bool? { if case .button(_, let on) = self { on } else { nil } }
+    }
+
+    var segments: [Segment] {
+        let layout = layout ?? parts
+        return Self.parts(of: layout).compactMap { at, part in
+            switch part {
+            case .item(let index, let on): .button(index, on: on)
+            case .open(let title, let symbol): .menu(title: title, symbol: symbol, Self.inside(layout, at: at))
+            case .line, .heading, .together, .close: nil
+            }
+        }
+    }
+
     /// The layout on the wire (param "layout" of a menu, "ctxlayout" of a
     /// context menu): parts between unit separators, a part's fields between
     /// record separators.
@@ -169,6 +225,7 @@ struct MenuContents {
             case .item(let index, let on): ["i", String(index)] + (on.map { [$0 ? "1" : "0"] } ?? [])
             case .line: ["l"]
             case .heading(let title): ["h", title]
+            case .together(let count, let symbolsAlone): ["t", String(count)] + (symbolsAlone ? ["1"] : [])
             case .open(let title, let symbol): ["m", title, symbol ?? ""]
             case .close: ["e"]
             }
@@ -182,6 +239,7 @@ struct MenuContents {
             case ("i", 2...): return Int(fields[1]).map { .item($0, on: fields.count > 2 ? fields[2] == "1" : nil) }
             case ("l", _): return .line
             case ("h", 2...): return .heading(fields[1])
+            case ("t", 2...): return Int(fields[1]).map { .together($0, symbolsAlone: fields.count > 2) }
             case ("m", 3...): return .open(title: fields[1], symbol: fields[2].isEmpty ? nil : fields[2])
             case ("e", _): return .close
             default: return nil
@@ -290,6 +348,32 @@ func collectRowActions(_ view: any View, ctx: inout BuildContext, into menu: ino
             var sub = ctx
             menu.addGroup(heading: heading) { menu in
                 collectRowActions(section._sectionContent, ctx: &sub, into: &menu)
+            }
+            return
+        }
+        if let styled = view as? _AnyControlGroupStyleView {
+            Runtime.shared.controlGroupStyleStack.append(styled._controlGroupStyleOption)
+            defer { Runtime.shared.controlGroupStyleStack.removeLast() }
+            collectRowActions(styled._styledContent, ctx: &ctx, into: &menu)
+            return
+        }
+        if let group = view as? _AnyControlGroup {
+            let style = Runtime.shared.controlGroupStyleStack.last ?? ControlGroupStyleOption()
+            var sub = ctx.descend("controlgroup")
+            if let custom = style.custom {
+                let enclosing = Runtime.shared.controlGroupStyleStack
+                Runtime.shared.controlGroupStyleStack.removeLast()
+                defer { Runtime.shared.controlGroupStyleStack = enclosing }
+                collectRowActions(group._styled(by: custom), ctx: &sub, into: &menu)
+                return
+            }
+            let (controls, label) = group._controls()
+            let heading = label.map { menuWords($0, ctx: &ctx).title }
+            // (A row's swipe buttons have no layout.)
+            if menu.buttonsOnly {
+                collectRowActions(controls, ctx: &sub, into: &menu)
+            } else {
+                menu.addControlGroup(style, heading: heading) { menu in collectRowActions(controls, ctx: &sub, into: &menu) }
             }
             return
         }

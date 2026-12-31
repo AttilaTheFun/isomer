@@ -129,6 +129,7 @@ struct _BuildStacks {
     let labelStyle: [LabelStyleOption]
     let toggleStyle: [ToggleStyleOption]
     let groupBoxStyle: [GroupBoxStyleOption]
+    let controlGroupStyle: [ControlGroupStyleOption]
     let tabCustomization: [Binding<TabViewCustomization>?]
     let splitColumn: String?
     let compactSplitBack: (() -> Void)?
@@ -149,7 +150,7 @@ extension Runtime {
                 tabViewStyle: tabViewStyleStack, pickerStyle: pickerStyleStack, buttonStyle: buttonStyleStack,
                 controlSize: controlSizeStack, buttonBorderShape: buttonBorderShapeStack,
                 textAlignment: textAlignmentStack, labelStyle: labelStyleStack,
-                toggleStyle: toggleStyleStack, groupBoxStyle: groupBoxStyleStack, tabCustomization: tabCustomizationStack, splitColumn: splitColumnBuilding,
+                toggleStyle: toggleStyleStack, groupBoxStyle: groupBoxStyleStack, controlGroupStyle: controlGroupStyleStack, tabCustomization: tabCustomizationStack, splitColumn: splitColumnBuilding,
                 compactSplitBack: compactSplitBack)
         }
         set {
@@ -162,6 +163,7 @@ extension Runtime {
             labelStyleStack = newValue.labelStyle
             toggleStyleStack = newValue.toggleStyle
             groupBoxStyleStack = newValue.groupBoxStyle
+            controlGroupStyleStack = newValue.controlGroupStyle
             tabCustomizationStack = newValue.tabCustomization
             splitColumnBuilding = newValue.splitColumn
             compactSplitBack = newValue.compactSplitBack

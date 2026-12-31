@@ -2822,6 +2822,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkComponentStyleBinding()
     checkToggleStyles(mock)
     checkGroupBoxes(mock)
+    checkControlGroups(mock)
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()

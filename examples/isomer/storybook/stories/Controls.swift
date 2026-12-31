@@ -46,6 +46,10 @@ extension StoryCatalog {
             "controls.groupbox", "GroupBox",
             summary: "A box around content that belongs together, with a title: the platform's own, a box in a box, or a style of your own."
         ) { GroupBoxStory() },
+        Story(
+            "controls.controlgroup", "ControlGroup",
+            summary: "Buttons that belong together: one segmented control on a page, side by side in a menu, their symbols alone in a palette."
+        ) { ControlGroupStory() },
     ])
 }
 
@@ -272,6 +276,41 @@ struct GroupBoxStory: View {
             }
             GroupBox("A style of your own") { Text(agreed ? "Agreed" : "Not agreed yet") }
                 .groupBoxStyle(OutlinedStyle())
+        }
+    }
+}
+// end story
+
+// story: controls.controlgroup
+struct ControlGroupStory: View {
+    @State private var last = "nothing yet"
+    @State private var bold = true
+
+    @ViewBuilder private var edit: some View {
+        Button("Cut", systemImage: "scissors") { last = "Cut" }
+        Button("Copy", systemImage: "doc.on.doc") { last = "Copy" }
+        Button("Delete", systemImage: "trash", role: .destructive) { last = "Delete" }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ControlGroup { edit }
+            ControlGroup {
+                Button("Earlier") { last = "Earlier" }
+                Button("Later") { last = "Later" }
+            }
+            ControlGroup { edit }.disabled(true)
+            Menu("In a menu") {
+                ControlGroup { edit }
+                Button("Rename") { last = "Rename" }
+                ControlGroup {
+                    Toggle("Bold", systemImage: "bold", isOn: $bold)
+                    Button("Star", systemImage: "star") { last = "Star" }
+                }
+                .controlGroupStyle(.palette)
+            }
+            ControlGroup("As a menu") { edit }.controlGroupStyle(.menu)
+            Text("Last: \(last)").font(.footnote).foregroundColor(.secondary)
         }
     }
 }

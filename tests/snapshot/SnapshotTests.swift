@@ -283,6 +283,60 @@ struct SnapshotRunner {
         }
     }
 
+    /// A `ControlGroup` in a menu Isomer draws: its first three buttons on one
+    /// line, the others under them.
+    @MainActor
+    static func checkControlGroupInMenu() {
+        let runtime = Runtime()
+        Runtime.run(in: runtime) {
+            var chosen: [String] = []
+            let host = RecordingHost()
+            var drawn: [(text: String, frame: CGRect)] = []
+            host.onText = { drawn.append(($0, $1)) }
+            Renderer.bind(SheetRenderer())
+            runtime.installRootView {
+                VStack {
+                    Text("Above")
+                    Menu("Open") {
+                        ControlGroup {
+                            ForEach(["One", "Two", "Three", "Four"], id: \.self) { name in Button(name) { chosen.append(name) } }
+                        }
+                        Button("After") {}
+                    }
+                }
+            }
+            runtime.start(host: host, width: 400, height: 800)
+            @MainActor func settle() {
+                for _ in 0 ..< 60 {
+                    host.time += 0.05
+                    drawn = []
+                    runtime.setNeedsRender()
+                    runtime.renderFrame()
+                }
+            }
+            @MainActor func place(_ text: String) -> CGRect { drawn.last { $0.text == text }?.frame ?? .null }
+            @MainActor func tap(_ text: String) {
+                let frame = place(text)
+                runtime.pointerEvent(kind: 0, x: frame.midX, y: frame.midY)
+                host.time += 0.05
+                runtime.pointerEvent(kind: 1, x: frame.midX, y: frame.midY)
+                settle()
+            }
+            settle()
+            tap("Open")
+            let across = ["One", "Two", "Three"].map(place)
+            guard !across.contains(.null) else { return check("a control group in a drawn menu", drawn.map(\.text).joined(separator: " "), "One Two Three Four After") }
+            check("three buttons on a line", String(Set(across.map { Int($0.midY.rounded()) }).count), "1")
+            check("equally far apart", String(abs((across[1].midX - across[0].midX) - (across[2].midX - across[1].midX)) < 1), "true")
+            check("the fourth under them, then the next row",
+                  String(place("Four").midY > across[0].maxY && place("After").midY > place("Four").maxY), "true")
+            tap("Two")
+            tap("Open")
+            tap("Four")
+            check("each chooses", chosen.joined(separator: " "), "Two Four")
+        }
+    }
+
     @MainActor
     static func checkPresentedTitle() {
         @MainActor func title(inSplit: Bool) -> String {
@@ -828,6 +882,7 @@ struct SnapshotRunner {
         checkSheetDrag()
         checkSheetTaps()
         checkMenuParts()
+        checkControlGroupInMenu()
 
         if failures > 0 {
             print("FAILED: \(failures) snapshot check(s)")

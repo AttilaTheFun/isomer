@@ -485,6 +485,8 @@ package final class RenderNode {
     /// `_withBottomBar`), for hosts that have a bottom toolbar of their own
     /// (param "bottomBar").
     var bottomBarItems: String?
+    /// A `ControlGroup` in a toolbar: each of its buttons is a bar item.
+    var isBarGroup = false
     /// `Grid`: the column count, on the column of lines it builds (param
     /// "grid"). Its `GridRow`s are row stacks (`isGridRow`, param
     /// "gridRow"); every line carries its index (param "gridLine") so hosts

@@ -3708,14 +3708,18 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     document.removeEventListener("keydown", onMenuKey, true);
   }
   function onOutsidePointer(e) { if (openMenu && !openMenu.contains(e.target)) closePopMenu(); }
+  /// What can be chosen in a menu, in order.
+  const menuRows = (panel) => [...panel.querySelectorAll(".iso-menu-row")].filter((row) => row.getAttribute("aria-disabled") !== "true");
   // The arrows go through a menu, Enter and Space choose, Escape and Tab leave.
   function onMenuKey(e) {
     if (!openMenu) { closePopMenu(); return; } // closed before it had begun to listen
-    const rows = [...openMenu.childNodes].filter((row) => row.isoChoose && row.getAttribute("aria-disabled") !== "true"), at = rows.indexOf(document.activeElement);
+    const rows = menuRows(openMenu), at = rows.indexOf(document.activeElement);
     if (e.key === "Tab") { closePopMenu(); return; }
-    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+    // (Buttons side by side are gone through with the arrows of their line.)
+    const beside = (step) => (rows[at] && rows[at + step]?.parentNode === rows[at].parentNode && rows[at].parentNode !== openMenu ? at + step : undefined);
+    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1, ArrowRight: beside(1), ArrowLeft: beside(-1) }[e.key];
     if (e.key === "ArrowRight" && rows[at]?.getAttribute("aria-haspopup")) rows[at].click();
-    else if (e.key === "ArrowLeft" && openMenu.isoBack) openMenu.isoBack();
+    else if (e.key === "ArrowLeft" && to === undefined && openMenu.isoBack) openMenu.isoBack();
     else if (e.key === "Escape") closePopMenu();
     else if (to !== undefined) rows.at(to === rows.length ? 0 : to)?.focus();
     else if ((e.key === "Enter" || e.key === " ") && at >= 0) {
@@ -3756,7 +3760,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       while (at < parts.length) {
         const [kind, a, b] = parts[at++];
         const last = out[out.length - 1];
-        if (kind === "i" && items[Number(a)]) last.rows.push({ item: b === undefined ? items[Number(a)] : { ...items[Number(a)], checked: b === "1", toggles: true }, at: Number(a) });
+        if (kind === "i" && items[Number(a)]) {
+          const row = { item: b === undefined ? items[Number(a)] : { ...items[Number(a)], checked: b === "1", toggles: true }, at: Number(a) };
+          const group = last.rows[last.rows.length - 1];
+          if (group?.left > 0) { group.left -= 1; group.together.push(row); } else last.rows.push(row);
+        }
+        // A `ControlGroup`'s buttons, side by side: three of them, the rest in
+        // rows of their own, or all, symbols alone.
+        else if (kind === "t") last.rows.push({ together: [], left: b ? Number(a) : Math.min(Number(a), 3), alone: !!b });
         else if (kind === "l") out.push({ rows: [] });
         else if (kind === "h") last.heading = a;
         else if (kind === "m") last.rows.push({ item: { title: a, symbol: b }, inner: groups() });
@@ -3771,18 +3782,38 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // one takes its place, with a row on top that goes back.
   function fillPopMenu(panel, groups, onPick, back) {
     const dark = pageDark(), rows = groups.flatMap((group) => group.rows);
-    const checks = rows.some(({ item }) => item.checked !== undefined);
+    const checks = rows.some(({ item }) => item && item.checked !== undefined);
     const element = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text !== undefined) e.textContent = text; return e; };
     const line = () => { const e = element("div", `height:0.5px;margin:6px 18px;background:${dark ? "rgba(255,255,255,0.17)" : "rgba(0,0,0,0.15)"};`); e.setAttribute("role", "separator"); return e; };
-    const addRow = (item, choose, more) => {
-      const row = element("div", "display:flex;align-items:center;gap:12px;padding:9px 18px;cursor:pointer;user-select:none;"
-        + (item.destructive && !item.disabled ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : ""));
+    const choice = (row, item, choose) => {
       row.className = "iso-menu-row";
       row.tabIndex = -1;
       row.setAttribute("role", item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio");
       if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
-      if (more) row.setAttribute("aria-haspopup", "menu");
       if (item.disabled) row.setAttribute("aria-disabled", "true");
+      row.isoChoose = true;
+      row.onclick = (e) => { e.stopPropagation(); if (!item.disabled) choose(row); };
+    };
+    const addTogether = ({ together, alone }) => {
+      const line = element("div", "display:flex;padding:0 8px;");
+      line.setAttribute("role", "group");
+      for (const { item, at } of together) {
+        const cell = element("div", "flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;box-sizing:border-box;padding:12px 4px;border-radius:14px;font-size:12px;font-weight:500;cursor:pointer;user-select:none;"
+          + (item.checked ? "background:rgba(120,120,128,0.28);" : "") + (item.destructive && !item.disabled ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : ""));
+        choice(cell, item, () => { closePopMenu(); onPick(at); });
+        const icon = item.symbol ? symbolElement(item.symbol, 22, item.disabled ? undefined : item.tint) : null;
+        if (icon) cell.appendChild(icon);
+        if (icon && alone) cell.setAttribute("aria-label", item.title);
+        else cell.appendChild(element("span", "max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", item.title));
+        line.appendChild(cell);
+      }
+      panel.appendChild(line);
+    };
+    const addRow = (item, choose, more) => {
+      const row = element("div", "display:flex;align-items:center;gap:12px;padding:9px 18px;cursor:pointer;user-select:none;"
+        + (item.destructive && !item.disabled ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : ""));
+      choice(row, item, choose);
+      if (more) row.setAttribute("aria-haspopup", "menu");
       if (checks) row.appendChild(element("span", "width:12px;margin-right:-4px;flex:none;font-weight:600;", item.checked ? "✓" : ""));
       const icon = item.symbol ? symbolElement(item.symbol, 20, item.disabled ? undefined : item.tint) : null;
       if (icon) row.appendChild(icon);
@@ -3790,8 +3821,6 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (item.subtitle) title.appendChild(element("div", "font-size:13px;opacity:0.55;", item.subtitle));
       row.appendChild(title);
       if (more) { const chevron = symbolElement(more === "back" ? "chevron.down" : "chevron.right", 14); if (chevron) row.appendChild(chevron); }
-      row.isoChoose = true;
-      row.onclick = (e) => { e.stopPropagation(); if (!item.disabled) choose(row); };
       panel.appendChild(row);
       return row;
     };
@@ -3801,7 +3830,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     groups.filter((group) => group.rows.length).forEach((group, i) => {
       if (i > 0) panel.appendChild(line());
       if (group.heading) panel.appendChild(element("div", `padding:6px 18px 4px ${checks ? 38 : 18}px;font-size:13px;font-weight:600;opacity:0.45;`, group.heading));
-      for (const { item, at, inner } of group.rows) {
+      for (const row of group.rows) {
+        if (row.together) { if (row.together.length) addTogether(row); continue; }
+        const { item, at, inner } = row;
         const go = (row) => {
           fillPopMenu(panel, inner, onPick, { title: item.title, go: () => { fillPopMenu(panel, groups, onPick, back); keepOnScreen(panel); focusRow(panel, item.title); } });
           keepOnScreen(panel);
@@ -3813,7 +3844,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   /// The chosen row, or the one named, or the first that can be chosen.
   function focusRow(panel, title) {
-    const rows = [...panel.childNodes].filter((row) => row.isoChoose && row.getAttribute("aria-disabled") !== "true");
+    const rows = menuRows(panel);
     const wanted = title === undefined ? rows.find((row) => row.getAttribute("aria-checked") === "true") : rows.find((row) => row.textContent.replace("✓", "") === title);
     (wanted || rows[panel.isoBack && rows.length > 1 && title === undefined ? 1 : 0])?.focus();
   }

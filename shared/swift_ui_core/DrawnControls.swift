@@ -79,9 +79,11 @@ struct DrawnPopUpList {
                         row(Row(title: title), mark: "\u{2039}") { inside.removeLast() } // ‹
                         Divider()
                     }
-                    ForEach(MenuContents.parts(of: layout, in: menu), id: \.at) { at, part in
-                        switch part {
+                    ForEach(lines(of: layout, in: menu), id: \.at) { line in
+                        let at = line.at
+                        switch line.part {
                         case .item(let index, let on): item(index, on: on ?? false)
+                        case .together(_, let symbolsAlone): together(line.together, symbolsAlone: symbolsAlone)
                         case .line: Divider()
                         case .heading(let title):
                             Text(title).font(.footnote).foregroundColor(.secondary)
@@ -102,6 +104,57 @@ struct DrawnPopUpList {
             }
             .frame(width: 240)
         }
+    }
+
+    /// A part of the menu shown, and the buttons that stand side by side
+    /// where it is a `ControlGroup`'s row.
+    private struct Line {
+        let at: Int
+        let part: MenuContents.Part
+        var together: [(index: Int, on: Bool)] = []
+    }
+
+    private func lines(of layout: [MenuContents.Part], in menu: Int?) -> [Line] {
+        var out: [Line] = [], left = 0
+        for (at, part) in MenuContents.parts(of: layout, in: menu) {
+            if left > 0, case .item(let index, let on) = part, rows.indices.contains(index) {
+                left -= 1
+                out[out.count - 1].together.append((index, on ?? false))
+                continue
+            }
+            left = 0
+            if case .together(let count, let symbolsAlone) = part { left = symbolsAlone ? count : min(count, 3) }
+            out.append(Line(at: at, part: part))
+        }
+        return out
+    }
+
+    /// Buttons of equal width beside each other, a symbol over a small title
+    /// (iOS 27.2's sizes), the one that is on over a grey ground.
+    @MainActor private func together(_ buttons: [(index: Int, on: Bool)], symbolsAlone: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(buttons, id: \.index) { index, on in
+                let row = rows[index], ink = row.destructive ? Color.red : .primary
+                Button(action: { open = false; onSelect(index) }) {
+                    VStack(spacing: 6) {
+                        if !row.symbol.isEmpty {
+                            Image(systemName: row.symbol).foregroundColor(row.destructive ? .red : row.tint ?? .primary)
+                        }
+                        if !symbolsAlone || row.symbol.isEmpty {
+                            Text(row.title).font(.system(size: 12, weight: .medium)).lineLimit(1).foregroundColor(ink)
+                        }
+                    }
+                    .opacity(row.disabled ? 0.4 : 1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.5, opacity: on ? 0.25 : 0)))
+                }
+                .disabled(row.disabled)
+                .accessibilityLabel(row.title)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
     }
 
     /// The submenu shown, unless the menu changed under it.
