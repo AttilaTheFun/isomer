@@ -16,11 +16,20 @@ struct _ImageScaleKey: EnvironmentKey {
     static let defaultValue: Image.Scale = .medium
 }
 
+/// Whether the app chose a scale: left to itself, a host's own container
+/// chooses (the system's List draws a Label's symbol large).
+struct _ImageScaleChosenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// The scale of the symbols inside (`.imageScale(_:)`).
     public var imageScale: Image.Scale {
         get { self[_ImageScaleKey.self] }
-        set { self[_ImageScaleKey.self] = newValue }
+        set {
+            self[_ImageScaleKey.self] = newValue
+            self[_ImageScaleChosenKey.self] = true
+        }
     }
 }
 

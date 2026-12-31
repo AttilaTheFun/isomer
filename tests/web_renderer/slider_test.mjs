@@ -29,12 +29,14 @@ async function draw(node) {
   };
   const send = (target, type, more = {}) => target.dispatchEvent({ type, target, currentTarget: target, button: 0, preventDefault() {}, stopPropagation() {}, ...more });
   const said = (act) => { events.length = 0; act({ send, input, set: (value) => { input.value = value; send(input, "input"); } }); return events.map(([, value]) => value); };
-  return { said, of: ["min", "max", "step", "value"].map((name) => read(input, name)), off: input.disabled === true || "disabled" in input.attributes, move };
+  return { said, of: ["min", "max", "step", "value"].map((name) => read(input, name)), off: input.disabled === true || "disabled" in input.attributes, move,
+           at: String(input.style["--iso-at"] ?? input.style.getPropertyValue?.("--iso-at")) };
 }
 
 {
-  const { of, off, move } = await draw({});
+  const { of, off, move, at } = await draw({});
   check("with no step, any value", [of, off], [["0", "1", "any", "0.5"], false]);
+  check("its track is filled to its value", at, "0.5");
   check("as it is", move("0.0625"), ["edit", "0.0625"]);
 }
 {
