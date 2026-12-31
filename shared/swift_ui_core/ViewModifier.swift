@@ -13,23 +13,12 @@ public protocol ViewModifier {
 public struct _ViewModifier_Content<Modifier: ViewModifier> {
     let view: AnyView
 
-    public typealias Body = Never
+    /// A view with a body, not one of the primitives: what a composite's
+    /// body came to is kept for the next frame, so what an app's modifier
+    /// modifies is built again only when it changed. (A container still
+    /// looks through it for several views: `_ViewKind.around`.)
+    public var body: some View { view }
 }
-
-extension _ViewModifier_Content: _PrimitiveView {
-    /// Built as a primitive, statically, as `AnyView` is.
-    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
-        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
-    }
-
-    @MainActor
-    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        var sub = ctx.descend("content")
-        return buildNode(view: view.wrapped, ctx: &sub)
-    }
-}
-
-extension _ViewModifier_Content: _ReusableBuild {}
 
 /// A view with a modifier applied.
 public struct ModifiedContent<Content: View, Modifier: ViewModifier> {

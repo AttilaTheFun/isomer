@@ -13,6 +13,7 @@ swift_binary(
         "ControlGroupTests.swift",
         "DragBench.swift",
         "FieldEditorTests.swift",
+        "FrameWorkTests.swift",
         "ListRowSpanTests.swift",
         "OutlineRowsTests.swift",
         "LiteralTitleTests.swift",
