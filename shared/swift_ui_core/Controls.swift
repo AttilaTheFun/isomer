@@ -261,12 +261,7 @@ struct ButtonStyleOption: Equatable {
     var glassy: Bool { name == "glass" || name == "glassProminent" }
 
     static func == (a: ButtonStyleOption, b: ButtonStyleOption) -> Bool {
-        guard a.name == b.name, a.customType == b.customType else { return false }
-        switch (a.customValue, b.customValue) {
-        case (nil, nil): return true
-        case let (x?, y?): return reuseEqual(x, y)
-        default: return false
-        }
+        a.name == b.name && a.customType == b.customType && _sameAppStyle(a.customValue, b.customValue)
     }
 }
 

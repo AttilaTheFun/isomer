@@ -3036,6 +3036,8 @@ func checkToggleStyles(_ mock: MockRenderer) {
             expect(false, "unexpected marker count \(markers), replace the known failure with a positive check")
         }
     }
+    checkKeptToggleStyles(mock)
+    checkKeptControlStyles(mock)
     // Host evidence must distinguish a button-style toggle from an
     // ordinary button of the same appearance, even after a partial update.
     struct Buttons: View {
@@ -3086,6 +3088,253 @@ func checkToggleStyles(_ mock: MockRenderer) {
         frame.tap("Bold")
     }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
+}
+
+/// An app's label, group box and progress view styles, given another value: a
+/// control on screen, one behind a style that passes it on, and one that a
+/// kept view shows only later.
+@MainActor
+private func checkKeptControlStyles(_ mock: MockRenderer) {
+    struct MarkLabel: LabelStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { HStack { Text(marker); configuration.title } }
+    }
+    struct MarkBox: GroupBoxStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { VStack { Text(marker); configuration.content } }
+    }
+    struct ForwardBox: GroupBoxStyle {
+        func makeBody(configuration: Configuration) -> some View { GroupBox { configuration.content } }
+    }
+    struct MarkProgress: ProgressViewStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { Text(marker) }
+    }
+    enum Kind: String, CaseIterable { case label, box, progress }
+    struct Child: View {
+        @MainActor static var shown = [String: Binding<Bool>]()
+        @MainActor static var builds = 0
+        let name: String
+        let kind: Kind
+        @State var shows: Bool
+        var body: some View {
+            let _ = (Self.shown[name] = $shows, Self.builds += 1)
+            VStack {
+                if shows {
+                    switch kind {
+                    case .label: Label("Title", systemImage: "star")
+                    case .box: GroupBox { Text("Inside") }
+                    case .progress: ProgressView(value: 0.5)
+                    }
+                } else {
+                    Text("nothing yet")
+                }
+            }
+        }
+    }
+    struct Styled: View {
+        let marker: String
+        let shows: Bool
+        var body: some View {
+            VStack {
+                Child(name: "label", kind: .label, shows: shows).labelStyle(MarkLabel(marker: "L" + marker))
+                Child(name: "box", kind: .box, shows: shows).groupBoxStyle(MarkBox(marker: "B" + marker))
+                Child(name: "behind", kind: .box, shows: shows)
+                    .groupBoxStyle(ForwardBox()).groupBoxStyle(MarkBox(marker: "F" + marker))
+                Child(name: "progress", kind: .progress, shows: shows)
+                    .progressViewStyle(MarkProgress(marker: "P" + marker))
+            }
+        }
+    }
+    var marker = "1"
+    let runtime = Runtime.shared
+    let reuse = runtime.subtreeReuseEnabled
+    let verify = runtime.verifyPartialFrames
+    defer {
+        Child.shown.removeAll()
+        runtime.subtreeReuseEnabled = reuse
+        runtime.verifyPartialFrames = verify
+    }
+    // The frames as they are drawn: the check builds a changed one afresh.
+    runtime.verifyPartialFrames = false
+    runtime.subtreeReuseEnabled = true
+    for shows in [true, false] {
+        marker = "1"
+        runtime.installRootView { Styled(marker: marker, shows: shows).id(shows) }
+        runtime.start(host: StubHost(), width: 390, height: 844)
+        for value in ["1", "2", "2"] {
+            let equal = marker == value
+            marker = value
+            Child.builds = 0
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+            if equal { expect(shows || Child.builds == 0, "equal styles keep the views under them (\(Child.builds) built)") }
+        }
+        if !shows {
+            for name in ["label", "box", "behind", "progress"] { Child.shown[name]?.wrappedValue = true }
+            runtime.renderFrame()
+        }
+        let root = HostFrame(mock.lastTree!).root
+        for letter in ["L", "B", "F", "P"] {
+            expect(findText(root, letter + "2") && !findText(root, letter + "1"),
+                   "\(letter): the style's new value is drawn (\(shows ? "on screen" : "shown later"))")
+        }
+    }
+}
+
+@MainActor
+private func checkKeptToggleStyles(_ mock: MockRenderer) {
+    struct Forward: ToggleStyle {
+        @MainActor static var calls = 0
+        func makeBody(configuration: Configuration) -> some View {
+            let _ = (Self.calls += 1)
+            Toggle(configuration)
+        }
+    }
+    struct Mark: ToggleStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(marker) }
+        }
+    }
+    // A child can be kept while its Toggle is absent. When the child enters
+    // edit mode in place it uses the style stack saved at its last build.
+    struct Child: View {
+        @MainActor static var edits = [String: Binding<Bool>]()
+        @MainActor static var builds = [String]()
+        let title: String
+        @State var editing = false
+        @State var isOn = true
+        var body: some View {
+            let _ = observe()
+            VStack {
+                if editing { Toggle(title, isOn: $isOn) }
+                else { Text(title) }
+            }
+        }
+        @MainActor func observe() {
+            guard !Runtime.shared.verifyingNavigationLevel else { return }
+            Self.edits[title] = $editing
+            Self.builds.append(title)
+        }
+    }
+    var marker = "First"
+    let runtime = Runtime.shared
+    let reuse = runtime.subtreeReuseEnabled
+    let verify = runtime.verifyPartialFrames
+    defer {
+        Child.edits.removeAll()
+        Child.builds.removeAll()
+        runtime.subtreeReuseEnabled = reuse
+        runtime.verifyPartialFrames = verify
+    }
+    // Observe the actual partial frame, then compare it with a separate fresh build.
+    runtime.verifyPartialFrames = false
+    runtime.subtreeReuseEnabled = true
+    runtime.installRootView {
+        VStack {
+            Child(title: "Nested").toggleStyle(Forward()).toggleStyle(Mark(marker: marker))
+            Child(title: "Direct").toggleStyle(Mark(marker: marker))
+        }
+    }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    for value in ["First", "Second", "Second"] {
+        let equal = marker == value
+        let reused = runtime.reusedSubtrees
+        marker = value
+        Child.builds = []
+        Forward.calls = 0
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        if equal {
+            expect(Child.builds.isEmpty && Forward.calls == 0 && runtime.reusedSubtrees >= reused + 2,
+                   "equal styles keep both children without forwarding again")
+        } else {
+            expect(Child.builds.sorted() == ["Direct", "Nested"], "changing the style refreshes both saved stacks")
+        }
+    }
+    let partial = runtime.partialFrameCount
+    Child.edits["Nested"]?.wrappedValue = true
+    Child.edits["Direct"]?.wrappedValue = true
+    runtime.renderFrame()
+    let kept = HostFrame(mock.lastTree!).root
+    expect(runtime.partialFrameCount == partial + 1 && Forward.calls == 1, "the kept children enter edit mode in place")
+    expect(countFlatTexts(kept, "Second") == 2 && countFlatTexts(kept, "First") == 0,
+           "the changed outer style reaches the newly visible Toggles")
+    runtime.subtreeReuseEnabled = false
+    runtime.setNeedsRender()
+    runtime.renderFrame()
+    expect(kept == HostFrame(mock.lastTree!).root, "the kept Toggle wire matches a fresh build")
+
+    // A visible Toggle makes its build volatile. Exercise the same two
+    // styles without reuse once both children have entered edit mode.
+    for value in ["First", "Second", "Second", "First", "First"] {
+        marker = value
+        Forward.calls = 0
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let root = HostFrame(mock.lastTree!).root
+        expect(Forward.calls == 1, "the uncached inner style forwards once")
+        expect(countFlatTexts(root, marker) == 2, "nested and direct styles refresh to \(marker)")
+    }
+
+    // The path itself selects the outer style. A path change can keep
+    // levels even though a change to other surrounding state cannot.
+    struct Levels: View {
+        @State var path: [Int] = []
+        let expose: @MainActor (Binding<[Int]>) -> Void
+        var body: some View {
+            let _ = expose($path)
+            NavigationStack(path: $path) {
+                Child(title: "Level")
+                    .navigationDestination(for: Int.self) { Text("Detail \($0)") }
+            }
+            .toggleStyle(Forward())
+            .toggleStyle(Mark(marker: path.count == 2 ? "Second" : "First"))
+        }
+    }
+    let root = Runtime()
+    Runtime.run(in: root) {
+        defer { root.shutdown() }
+        root.verifyNavigationLevels = true
+        root.verifyPartialFrames = false
+        root.subtreeReuseEnabled = true
+        Renderer.bind(levelsRenderer(keeps: true, SentPatches()))
+        var path: Binding<[Int]>?
+        root.installRootView { Levels { path = $0 } }
+        root.start(host: StubHost(), width: 390, height: 844)
+        settleLevels()
+        guard let path, let initial = _navigationStackLevels(in: root.retainedTree!)?.top else {
+            return expect(false, "expected an editable navigation root")
+        }
+        let reused = root.navigationLevelsReused
+        Child.builds = []
+        path.wrappedValue = [1]
+        settleLevels()
+        let first = _navigationStackLevels(in: root.retainedTree!)?.hidden.first
+        expect(first === initial && Child.builds.isEmpty &&
+               root.navigationLevelsReused > reused, "an equal outer ToggleStyle keeps the hidden root")
+        path.wrappedValue = [1, 2]
+        settleLevels()
+        let changed = _navigationStackLevels(in: root.retainedTree!)?.hidden.first
+        expect(changed !== initial && Child.builds == ["Level"] && changed.map { findTextInTree($0, "Level") } == true,
+               "a changed outer style rebuilds the retained root while hidden")
+        let partial = root.partialFrameCount
+        Child.edits["Level"]?.wrappedValue = true
+        root.renderFrame()
+        let hidden = _navigationStackLevels(in: root.retainedTree!)?.hidden.first
+        expect(root.partialFrameCount == partial + 1, "the hidden child enters edit mode in place")
+        expect(hidden.map { findTextInTree($0, "Level") && findTextInTree($0, "Second") } == true,
+               "the changed outer ToggleStyle reaches the hidden root")
+        path.wrappedValue = []
+        settleLevels()
+        guard let returned = _navigationStackLevels(in: root.retainedTree!) else {
+            return expect(false, "expected a navigation root on return")
+        }
+        let top = HostFrame(returned.top)
+        expect(returned.hidden.isEmpty && top.shows("Level") && top.shows("First") && !top.shows("Second")
+               && root.navigationLevelMismatches == 0, "the root is visible again, still editing under the original style")
+    }
 }
 
 // MARK: accessibility

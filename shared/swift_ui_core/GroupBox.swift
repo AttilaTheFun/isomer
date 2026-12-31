@@ -102,18 +102,18 @@ extension GroupBoxStyle where Self == DefaultGroupBoxStyle {
 }
 
 /// The group box style in effect: the platform's box, or an app's style.
-struct GroupBoxStyleOption: Equatable, CustomStringConvertible {
+struct GroupBoxStyleOption: Equatable {
     /// An app's style: the box made from its configuration.
     var custom: (@MainActor (GroupBoxStyleConfiguration) -> AnyView)? = nil
-    var customType: ObjectIdentifier? = nil
+    /// The app's style itself, for its inputs (`_sameAppStyle`).
+    var customValue: Any? = nil
     /// Not a style of the app's: pushed round the platform's box's parts, so
     /// that a box in it knows how deep it is.
     var inBox = false
 
     static func == (a: GroupBoxStyleOption, b: GroupBoxStyleOption) -> Bool {
-        a.customType == b.customType && a.inBox == b.inBox
+        a.inBox == b.inBox && _sameAppStyle(a.customValue, b.customValue)
     }
-    var description: String { customType.map { "custom\($0.hashValue)" } ?? "automatic" }
 }
 
 extension View {
@@ -121,7 +121,7 @@ extension View {
     nonisolated public func groupBoxStyle<S: GroupBoxStyle>(_ style: S) -> some View {
         let option = style is DefaultGroupBoxStyle ? GroupBoxStyleOption() : GroupBoxStyleOption(
             custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
-            customType: ObjectIdentifier(S.self))
+            customValue: style)
         return _StackScopedView(content: self, keyPath: \.groupBoxStyleStack, value: option)
     }
 }
