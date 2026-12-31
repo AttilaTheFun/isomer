@@ -258,7 +258,8 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
 
 def drawn_below_status_bar(path):
     """Whether a phone's picture shows anything under its status bar: not
-    the black of an app that hasn't drawn yet (Pillow; True without it)."""
+    the one colour, black or white, of an app that hasn't drawn yet (Pillow;
+    True without it)."""
     try:
         from PIL import Image
     except ImportError:
@@ -266,7 +267,7 @@ def drawn_below_status_bar(path):
     with Image.open(path) as image:
         width, height = image.size
         darkest, brightest = image.convert("L").crop((0, height // 10, width, height - height // 10)).getextrema()
-    return brightest > 40
+    return brightest - darkest > 40
 
 
 def wait_until(check, seconds):
