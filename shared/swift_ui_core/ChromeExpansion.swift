@@ -194,6 +194,8 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             menuLabel: child.children.first,
             hideIndicator: spec.params["indicator"] == "hidden",
             rows: Array(spec.options.dropFirst()),
+            disabledRows: Set((spec.params["disabledItems"] ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+                .enumerated().filter { $0.element == "1" }.map(\.offset)),
             selectedIndex: nil,
             onSelect: { onChange?(String($0 + 1)) }
         )

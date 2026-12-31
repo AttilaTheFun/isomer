@@ -2555,7 +2555,8 @@ func wireHexColor(_ value: Color) -> String {
 /// fields record-separated and the items unit-separated.
 func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil) -> String {
     zip(indices ?? Array(items.indices), items).map { index, item in
-        [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "", item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}")
+        [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "",
+         item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}") + (item.disabled ? "\u{1E}1" : "")
     }.joined(separator: "\u{1F}")
 }
 

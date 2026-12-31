@@ -649,12 +649,12 @@ extension Menu: _PrimitiveView {
 
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        var items: [(title: String, symbol: String?, role: ButtonRole?, action: () -> Void)] = []
+        var items: [RowActionItem] = []
         // A toolbar's Labels are icons alone, but a menu's rows have their
         // titles wherever the menu is.
         let styles = Runtime.shared.labelStyleStack
         if styles.last?.kind == .iconOnly { Runtime.shared.labelStyleStack = [] }
-        collectMenuButtons(content, ctx: &ctx, into: &items)
+        collectRowActions(content, ctx: &ctx, into: &items)
         if styles.last?.kind == .iconOnly { Runtime.shared.labelStyleStack = styles }
 
         // The label, built once: its words name the menu; a label that is
@@ -679,6 +679,10 @@ extension Menu: _PrimitiveView {
         // Their roles ("destructive" drawn red, as SwiftUI's), "" for none.
         if items.contains(where: { $0.role != nil }) {
             params["roles"] = items.map { $0.role?.wireName ?? "" }.joined(separator: "\n")
+        }
+        // Which are disabled ("1"), "" for the others: drawn dimmed.
+        if items.contains(where: \.disabled) {
+            params["disabledItems"] = items.map { $0.disabled ? "1" : "" }.joined(separator: "\n")
         }
         // `.menuIndicator(.hidden)`: no chevron beside the label.
         if ctx.env.menuIndicatorHidden { params["indicator"] = "hidden" }
@@ -713,40 +717,12 @@ extension Menu: _PrimitiveView {
     }
 }
 
-/// Exposes a Button's action and label for collection inside a Menu.
+/// Exposes a Button's action and label for collection inside a menu
+/// (`collectRowActions`).
 protocol _AnyButton {
     var _action: () -> Void { get }
     var _labelView: any View { get }
     var _role: ButtonRole? { get }
-}
-
-@MainActor
-private func collectMenuButtons(
-    _ view: any View,
-    ctx: inout BuildContext,
-    into items: inout [(title: String, symbol: String?, role: ButtonRole?, action: () -> Void)]
-) {
-    if let button = view as? _AnyButton {
-        var sub = ctx.descend("lbl")
-        let node = buildNode(view: button._labelView, ctx: &sub)
-        items.append((title: firstTextIn(node) ?? "", symbol: firstSymbolName(node), role: button._role, action: button._action))
-        return
-    }
-    if let multi = view as? _MultiView {
-        for entry in multi.childViews() {
-            var sub = ctx.descend(entry.suffix)
-            collectMenuButtons(entry.view, ctx: &sub, into: &items)
-        }
-        return
-    }
-    // A view of the app's own (`Menu { StatusMenu(issue:) }`): its body's
-    // buttons, its properties (`@Environment`, `@State`) connected first as
-    // a build connects them.
-    if _viewKind(view).isComposite {
-        let body = _connectedBody(of: view, ctx: ctx)
-        var sub = ctx.descend(typeName(view))
-        collectMenuButtons(body, ctx: &sub, into: &items)
-    }
 }
 
 /// Builds a view and returns the first text run it contains (for labels).
