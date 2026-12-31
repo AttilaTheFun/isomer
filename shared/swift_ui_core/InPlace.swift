@@ -657,6 +657,7 @@ func _sameLayout(_ a: RenderNode, _ b: RenderNode) -> Bool {
         && a.spacerAxis == b.spacerAxis && a.scrollTarget == b.scrollTarget
         && a.ownsNavigation == b.ownsNavigation && a.hidesRowSeparator == b.hidesRowSeparator
         && a.isRowPlaceholder == b.isRowPlaceholder && a.isList == b.isList
+        && a.formRole == b.formRole
 }
 
 // MARK: - Verifying partial frames

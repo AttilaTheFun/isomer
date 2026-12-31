@@ -178,6 +178,33 @@ func checkOutlineRows(_ mock: MockRenderer) {
     expect(rows(frame, "form") == ["First", "-Advanced", ">Fast", ">-More", ">>Last"], "opens to rows of its section: \(rows(frame, "form"))")
     frame = press(frame, "Advanced", "form")
     expect(rows(frame, "form") == ["First", "+Advanced"], "and closes: \(rows(frame, "form"))")
+
+    // Rows outside any section are in one of their own.
+    struct Changing: View {
+        @ObservedObject var model: Chosen
+        var body: some View {
+            if model.open { VStack { Text("Loose"); Text("Too") } } else { Section { Text("In one") } }
+        }
+    }
+    let model = Chosen()
+    /// The rows of each section, and what is outside any.
+    func sections(_ frame: HostFrame) -> [String] {
+        flatNodes(frame.root) { param($0, "form") == "section" }.map { section in
+            flatNodes(section) { param($0, "form") == "row" }.map(words).joined(separator: ", ")
+        }
+    }
+    frame = show(Form {
+        Text("First")
+        DisclosureGroup("Group", isExpanded: .constant(true)) { Text("Under") }
+        Section { Text("Second") } header: { Text("Head") }
+        Section { Text("Third") }.padding(1)
+        Text("Last")
+        Changing(model: model)
+    })
+    expect(sections(frame) == ["First, Group, Under", "Second", "Third", "Last, Loose Too"], "rows without a section: \(sections(frame))")
+    model.open = false
+    frame = settled()
+    expect(sections(frame) == ["First, Group, Under", "Second", "Third", "Last", "In one"], "a view that becomes a section: \(sections(frame))")
 }
 
 private struct Person: Identifiable, Hashable {

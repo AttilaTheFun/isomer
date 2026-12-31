@@ -291,8 +291,6 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   `Rows().padding()` in an `HStack` is two views in SwiftUI, and in Isomer one
   with both in it. In a `List` they are two rows, and a `Group` or a
   `@ViewBuilder` property behind a modifier is several in both.
-- **A `DisclosureGroup` in a `Form` outside any `Section`** is one row, its
-  content in it.
 - **A `ControlGroup` on a page does more than SwiftUI's** (0.89;
   shared/swift_ui_core/ControlGroup.swift). iOS 27.2 draws it as a segmented
   control of its buttons, and a toggle or a menu in it as a segment that is
