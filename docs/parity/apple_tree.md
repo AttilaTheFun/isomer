@@ -55,4 +55,5 @@ After #183's verify (19 stories), what the pictures showed and part 4's answers:
 | A stroke's cap, join, dashes and `.trim` dropped | shapes.stroke | sent (`strokeStyle`) and applied |
 | NavigationLink outside a row drawn as a tappable text, not a system button (glyph spacing) | navigation.links | open |
 | The dark badge's border in the light scheme's secondary | state.environment | open: the `scheme` hint doesn't reach it (cause not found) |
-| A CGPath ellipse replayed as curves; a rotated rounded rect as a path (antialiasing at a few pixels) | shapes.arcs, shapes.rotation | open |
+| A CGPath ellipse replayed as curves; a rotated rounded rect as a path (antialiasing at a few pixels) | shapes.arcs, shapes.rotation | a path's ellipse stays one, and a shape's parts are added in its frame, not scaled there afterwards |
+| Text on a material without its vibrancy | shapes.materials | the content is told the material behind it, as `.background(_:)` tells it |
