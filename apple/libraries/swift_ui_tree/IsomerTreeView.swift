@@ -334,6 +334,7 @@ struct NodeView: View, Equatable {
             ZStack(alignment: alignment) {
                 ForEach(keyedNodes(content)) { child in NodeView(pnode: child.node, send: send) }
             }
+            .modifier(OverMaterial(material: overMaterial(backgrounds)))
             .background(alignment: layerAlignment(backgrounds.first)) {
                 ZStack {
                     ForEach(keyedNodes(backgrounds)) { child in
@@ -391,6 +392,15 @@ struct NodeView: View, Equatable {
         } else {
             ZStack(alignment: alignment) { childViews }
         }
+    }
+
+    /// The material of this box's own `.background(.regularMaterial)`: the
+    /// one sent as its fill too. A view with a material in it, behind the
+    /// content (`.background { Rectangle().fill(.regularMaterial) }`), isn't.
+    private func overMaterial(_ backgrounds: [PatchedNode]) -> Material? {
+        guard let json = node.gradient, backgrounds.contains(where: { $0.flat.gradient == json }),
+              let fill = MaterialFill(json: json), fill.glass == nil else { return nil }
+        return fill.swiftMaterialFill
     }
 
     /// A background layer that is Liquid Glass (`.glassEffect`), as its fill.
@@ -1182,7 +1192,7 @@ struct NodeShape: Shape {
     func path(in rect: CGRect) -> Path {
         if pathFor == "" { return Path() }
         let toRect = CGAffineTransform(a: rect.width, b: 0, c: 0, d: rect.height, tx: rect.minX, ty: rect.minY)
-        if let exact, let unit = Self.exactPath(exact) { return unit.applying(toRect) }
+        if let exact, let path = Self.exactPath(exact, in: toRect) { return path }
         if let outline, let unit = Self.outlinePath(outline) { return unit.applying(toRect) }
         switch kind {
         case .circle: return Circle().path(in: rect)
@@ -1194,8 +1204,11 @@ struct NodeShape: Shape {
         }
     }
 
-    /// The `pathExact` param (Shapes.swift's `exactSerialized`).
-    static func exactPath(_ text: String) -> Path? {
+    /// The `pathExact` param (Shapes.swift's `exactSerialized`), from the
+    /// unit square to where `toFrame` puts it. Each part is added there at
+    /// once: a turned rounded rect added in the unit square and scaled up
+    /// after it has its corners smoothed otherwise than the system's own.
+    static func exactPath(_ text: String, in toFrame: CGAffineTransform) -> Path? {
         let tokens = text.split(separator: " ")
         var i = 0
         func n() -> CGFloat? {
@@ -1203,14 +1216,15 @@ struct NodeShape: Shape {
             i += 1
             return CGFloat(v)
         }
-        func point() -> CGPoint? { guard let x = n(), let y = n() else { return nil }; return CGPoint(x: x, y: y) }
+        func unitPoint() -> CGPoint? { guard let x = n(), let y = n() else { return nil }; return CGPoint(x: x, y: y) }
+        func point() -> CGPoint? { unitPoint()?.applying(toFrame) }
         func rect() -> CGRect? {
             guard let x = n(), let y = n(), let w = n(), let h = n() else { return nil }
             return CGRect(x: x, y: y, width: w, height: h)
         }
         func transform() -> CGAffineTransform? {
             guard let a = n(), let b = n(), let c = n(), let d = n(), let tx = n(), let ty = n() else { return nil }
-            return CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
+            return CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty).concatenating(toFrame)
         }
         var path = Path()
         while i < tokens.count {
@@ -1228,11 +1242,11 @@ struct NodeShape: Shape {
                 path.addRoundedRect(in: r, cornerSize: CGSize(width: w, height: h), style: continuous == 1 ? .continuous : .circular, transform: t)
             case "E": guard let r = rect(), let t = transform() else { return nil }; path.addEllipse(in: r, transform: t)
             case "A":
-                guard let c = point(), let radius = n(), let start = n(), let end = n(), let clockwise = n(), let t = transform() else { return nil }
+                guard let c = unitPoint(), let radius = n(), let start = n(), let end = n(), let clockwise = n(), let t = transform() else { return nil }
                 path.addArc(center: c, radius: radius, startAngle: .radians(Double(start)), endAngle: .radians(Double(end)),
                             clockwise: clockwise == 1, transform: t)
             case "N":
-                guard let p1 = point(), let p2 = point(), let radius = n(), let t = transform() else { return nil }
+                guard let p1 = unitPoint(), let p2 = unitPoint(), let radius = n(), let t = transform() else { return nil }
                 path.addArc(tangent1End: p1, tangent2End: p2, radius: radius, transform: t)
             default: return nil
             }
@@ -4056,6 +4070,17 @@ struct MaterialFill {
         case "bar": return .bar
         default: return .regularMaterial
         }
+    }
+}
+
+/// Content over a material: its text takes the material's vibrancy, as
+/// under SwiftUI's own `.background(_:)`. Without one the environment stays
+/// as it is, which another material further out may have set.
+struct OverMaterial: ViewModifier {
+    let material: Material?
+
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\.backgroundMaterial) { if let material { $0 = material } }
     }
 }
 
