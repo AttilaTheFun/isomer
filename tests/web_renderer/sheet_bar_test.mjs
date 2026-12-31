@@ -56,5 +56,24 @@ const desktop = draw(1280);
 desktop.renderer.render(page([]), true);
 check("the desktop's", bar(desktop.container, "Page"), SCREEN);
 
+// On the wire a page is in a stack with its sheets while it has any: a web
+// page or a map in it must not be made anew when one opens or closes.
+const over = (...presented) => ({ k: "stack", axis: "z", growW: true, growH: true, ch: [screen("Page"), ...presented] });
+const title = (container) => container.all().filter((element) => element.textContent === "Page").pop();
+for (const [name, width] of [["phone", 390], ["desktop", 1280]]) {
+  const { container, renderer } = draw(width);
+  renderer.render(screen("Page"), true);
+  const first = title(container);
+  renderer.render(over(sheet({})), true);
+  check(`${name}: the page stays under a sheet`, [!!first, title(container) === first], [true, true]);
+  const layers = container.all().filter((element) => element.style.position === "fixed" && element.style.zIndex).length;
+  renderer.render(over(sheet({}), { ...sheet({ cover: "1" }), dismiss: "second" }), true);
+  const heights = container.all().filter((element) => element.style.position === "fixed" && element.style.zIndex).map((element) => Number(element.style.zIndex));
+  check(`${name}: a second is above it, both above any .zIndex of the page's`,
+        [layers, heights.length, Math.max(...heights) > Math.min(...heights), Math.min(...heights) >= 1000000], [1, 2, true, true]);
+  renderer.render(screen("Page"), true);
+  check(`${name}: and when they close`, title(container) === first, true);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
