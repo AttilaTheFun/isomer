@@ -173,6 +173,21 @@ js_test(
     entry_point = "sheet_bar_test.mjs",
 )
 
+# How often a web page is loaded while an inspector beside it and sheets over
+# it come and go, in the frames the Swift side makes of them.
+js_test(
+    name = "page_loads_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+        "//tests/renderer:mock_renderer_check",
+        "//tests/renderer:run_renderer_test.sh",
+    ],
+    entry_point = "page_loads_test.mjs",
+    no_copy_to_bin = ["//tests/renderer:run_renderer_test.sh"],
+)
+
 # A `Link` is an <a href>, a heading an <h1>…<h6>.
 js_test(
     name = "links_headings_test",

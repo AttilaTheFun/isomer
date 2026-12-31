@@ -2714,7 +2714,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // an empty anchor where the layer would be follows the page as it lays
   // out, resizes or scrolls. Its own box takes no pointer events; the view
   // takes them (above the bars, as a context menu does), below a sheet.
-  function FloatingLayer({ alignItems, justifyContent, growW, growH, children }) {
+  function FloatingLayer({ zIndex, alignItems, justifyContent, growW, growH, children }) {
     const anchor = R.useRef(null);
     const [rect, setRect] = R.useState(null);
     R.useLayoutEffect(() => {
@@ -2742,7 +2742,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return h(R.Fragment, null,
       h("div", { ref: anchor, style: { position: "absolute", inset: 0, pointerEvents: "none", visibility: "hidden" } }),
       rect ? RD.createPortal(h("div", {
-        style: { position: "fixed", left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: 10,
+        style: { position: "fixed", left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex,
                  display: "flex", alignItems, justifyContent, pointerEvents: "none" },
       }, h("div", {
         style: { pointerEvents: HITS, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0,
@@ -2868,6 +2868,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // them and behind the keyboard), and the screen's chrome is fixed over it.
   // Presentations (sheets) keep scrolling inside themselves.
   let presentationDepth = 0;
+  // The page is 0, what is presented over it 1, over that 2: each above all
+  // of the one below, whatever `.zIndex` a view there has (`renderPage`).
+  let presentationLevel = 0;
+  const presentedZ = (above = 0) => presentationLevel ? 1000000 + presentationLevel * 100 + above : null;
   // Whether the innermost of them is a sheet, not a cover, which is a screen.
   let inSheet = false;
   const inSheetBar = () => inSheet && !isDesktop();
@@ -4079,11 +4083,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // where it is presented from, it may be in an upper ZStack layer, which
     // lets them through, or under a view that takes none.
     if (cover) {
-      return h(Modal, { kids, style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } });
+      return h(Modal, { kids, style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: presentedZ() ?? 20, background: panelBg, flexDirection: "column", alignItems: "stretch" } });
     }
     if (isAlert) {
       return h("div", {
-        style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
+        style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: presentedZ() ?? 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
         onClick: () => sendEvent(n.dismiss, ""),
       }, h(Modal, {
         role: "alertdialog", "aria-label": n.title || undefined, kids,
@@ -4092,7 +4096,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         style: { background: panelBg, borderRadius: 14, minWidth: 280, maxWidth: 420, padding: 20, boxShadow: "0 12px 40px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column", alignItems: "center" },
       }));
     }
-    const sheet = h(Sheet, { key: n.dismiss, n, kids, compact, greedy, panelBg, detents, grabber, canDismiss });
+    const sheet = h(Sheet, { key: n.dismiss, n, kids, zIndex: presentedZ() ?? 20, compact, greedy, panelBg, detents, grabber, canDismiss });
     // At regular width the sheet belongs to the window, as the Mac's does:
     // centred on it, everything behind dimmed — drawn at the root, not in
     // the column that presented it (whose own containing block, a column
@@ -4101,7 +4105,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
 
   /// The sheet panel with its entrance animation, detents and drag-to-dismiss.
-  function Sheet({ n, kids, compact, greedy, panelBg, detents, grabber, canDismiss }) {
+  function Sheet({ n, kids, zIndex, compact, greedy, panelBg, detents, grabber, canDismiss }) {
     const [shown, setShown] = R.useState(false);
     // Regular width, a growing content (a Form, a List): the Mac's sheet is
     // as tall as its rows, up to most of the window. Laid out at the most it
@@ -4196,7 +4200,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // The dynamic viewport: on a phone browser the layout viewport runs
         // under the collapsed toolbar, and a sheet sized to it would keep
         // its last rows there.
-        position: "fixed", inset: 0, height: "100dvh", ...PRESENTED_HITS, display: "flex", zIndex: 20,
+        position: "fixed", inset: 0, height: "100dvh", ...PRESENTED_HITS, display: "flex", zIndex,
         alignItems: compact ? "flex-end" : "center", justifyContent: "center",
         // The Mac dims its window a quarter behind a sheet; a phone more.
         background: shown ? (compact ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.25)") : "rgba(0,0,0,0)", transition: "background 0.22s",
@@ -5351,6 +5355,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             if ((((n.ch || [])[i] || {}).params || {}).float === "1") {
               return h(FloatingLayer, {
                 key: `layer${i}`,
+                zIndex: presentedZ(50) ?? 10,
                 alignItems: av === "start" ? "flex-start" : av === "end" ? "flex-end" : "center",
                 justifyContent: ah === "start" ? "flex-start" : ah === "end" ? "flex-end" : "center",
                 growW: !!((n.ch || [])[i] || {}).growW || layerCappedW((n.ch || [])[i]),
@@ -5515,6 +5520,30 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
   }
 
+  // The app's view and what is presented over it: on the wire the view is
+  // in a stack with its sheets while it has any. The view is drawn in the
+  // same place with and without them, or a web page or a map in it would
+  // start again each time a sheet opens or closes.
+  function renderPage(tree) {
+    const [view, ...presented] = tree?.k === "stack" && tree.axis === "z" ? tree.ch || [] : [];
+    const over = presented.length > 0 && presented.every((node) => node.k === "presentation") ? presented : [];
+    // (What a page has around the app stays above it, as menus do.)
+    if (container.style) container.style.isolation = over.length ? "isolate" : "";
+    if (!over.length) return [render(tree, "root", "v")];
+    const elements = [render(view, "root", "v")];
+    renderDepth += 1;
+    try {
+      over.forEach((node, index) => {
+        presentationLevel = index + 1;
+        elements.push(render(node, node.key || `presented${index}`, "z"));
+      });
+    } finally {
+      renderDepth -= 1;
+      presentationLevel = 0;
+    }
+    return elements;
+  }
+
   let lastTree = null;
   return {
     unmount() { root.unmount(); },
@@ -5532,7 +5561,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       lastTree = tree;
       pageKey = page;
       commitPending = true;
-      const element = h(Committed, null, render(tree, "root", "v"));
+      const element = h(Committed, null, renderPage(tree));
       if (now) RD.flushSync(() => root.render(element));
       else root.render(element);
     },

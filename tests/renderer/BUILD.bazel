@@ -34,6 +34,7 @@ swift_binary(
     # IsomerCore here, so the name is aliased to it, as in the core itself.
     copts = ["-parse-as-library", "-DISOMER_SWIFTUI", "-module-alias", "SwiftUI=IsomerCore"],
     testonly = True,
+    visibility = ["//tests/web_renderer:__pkg__"],
     deps = [
         # tree.proto's generated messages, which the reader and the encoder
         # are checked against.
@@ -41,6 +42,11 @@ swift_binary(
         "//shared/wire/swift:swift_protobuf_beside_own_swift_ui",
         "//tests/snapshot:core_host",
     ],
+)
+
+exports_files(
+    ["run_renderer_test.sh"],
+    visibility = ["//tests/web_renderer:__pkg__"],
 )
 
 sh_test(

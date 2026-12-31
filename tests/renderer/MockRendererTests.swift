@@ -830,6 +830,108 @@ func checkInspectorPlacement(_ mock: MockRenderer) {
     expect(presented(width: 390, height: 760), "and in portrait")
 }
 
+@MainActor private var inspectedMade = 0
+
+/// Names itself once: a view built again has another name.
+struct InspectedPage: View {
+    @State private var name = { inspectedMade += 1; return "Page \(inspectedMade)" }()
+    var body: some View { Text(name) }
+}
+
+struct InspectorOpens: View {
+    let open: Binding<Bool>
+    var body: some View {
+        NavigationStack { InspectedPage() }.inspector(isPresented: open) { Text("Details") }
+    }
+}
+
+/// The view beside an inspector is the same one, in the same place, while
+/// the inspector opens, closes and becomes a sheet.
+@MainActor
+func checkInspectedViewStays(_ mock: MockRenderer) {
+    inspectedMade = 0
+    var open = false
+    Runtime.shared.installRootView { InspectorOpens(open: Binding(get: { open }, set: { open = $0 })) }
+    Runtime.shared.start(host: StubHost(), width: 1024, height: 768)
+    /// The kinds and places from the root to the page's text.
+    func place() -> String {
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return "no tree" }
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: tree))
+        let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+        func find(_ node: IsoFlat_Node, _ path: String) -> String? {
+            if let words = node.v, words.hasPrefix("Page") { return "\(path) \(words)" }
+            for (index, child) in node.ch.enumerated() {
+                if let found = find(child, path + "/\(child.kind) \(index) \(child.key ?? "") \(child.view ?? "")") { return found }
+            }
+            return nil
+        }
+        return find(root, "") ?? "no page"
+    }
+    let closed = place()
+    expect(closed.hasSuffix("Page 1"), "the inspected page shows: \(closed)")
+    open = true
+    let column = place()
+    expect(column == closed, "an open inspector leaves the page where it was: \(column), not \(closed)")
+    Runtime.shared.resize(width: 390, height: 844)
+    let sheet = place()
+    // (A sheet is beside the whole page, the two in a box of their own.)
+    expect(sheet.hasSuffix(closed), "and one that became a sheet: \(sheet), not \(closed)")
+    open = false
+    let small = place()
+    expect(small == closed, "and a closed one on a phone: \(small), not \(closed)")
+}
+
+/// A web page in a screen, an inspector beside it and two sheets over it.
+struct PageScreen: View {
+    let shown: Set<String>
+    var body: some View {
+        func asked(_ name: String) -> Binding<Bool> { .constant(shown.contains(name)) }
+        return NavigationStack {
+            WebView(url: URL(string: "https://example.org/")).navigationTitle("Page")
+        }
+        .sheet(isPresented: asked("sheet")) { Text("Sheet").sheet(isPresented: asked("second")) { Text("Second") } }
+        .inspector(isPresented: asked("inspector")) { Text("Details") }
+    }
+}
+
+/// `--page-frames`: the frames of PageScreen a web host is sent while its
+/// inspector and its sheets come and go, a line each, "<name> <window's
+/// width> <the bytes in hex>": tests/web_renderer/page_loads_test.mjs draws
+/// them and counts how often the page is loaded.
+@MainActor
+func printPageFrames(_ mock: MockRenderer) {
+    let host = StubHost(), wide = (1280, 832), narrow = (390, 844)
+    let steps: [(name: String, shown: Set<String>, window: (width: Int, height: Int))] = [
+        ("closed", [], wide),
+        ("inspector", ["inspector"], wide),
+        ("inspector-closed", [], wide),
+        ("inspector-again", ["inspector"], wide),
+        ("inspector-as-sheet", ["inspector"], narrow),
+        ("inspector-wide-again", ["inspector"], wide),
+        ("sheet-beside-inspector", ["inspector", "sheet"], wide),
+        ("second-sheet", ["inspector", "sheet", "second"], wide),
+        ("one-sheet-again", ["inspector", "sheet"], wide),
+        ("all-closed", [], wide),
+        ("closed-narrow", [], narrow),
+        ("sheet-narrow", ["sheet"], narrow),
+        ("closed-narrow-again", [], narrow),
+    ]
+    var shown: Set<String> = []
+    Runtime.shared.installRootView { PageScreen(shown: shown) }
+    Runtime.shared.start(host: host, width: 1280, height: 832)
+    for step in steps {
+        shown = step.shown
+        Runtime.shared.resize(width: Double(step.window.width), height: Double(step.window.height))
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return expect(false, "a page renders") }
+        let hex = FlatTreeEncoder().encode(root: tree).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+        print(step.name, step.window.width, hex)
+    }
+}
+
 /// A sheet whose stack's toolbar puts it away with `dismiss`, as Visor's
 /// question sheet does with Skip and Send.
 struct DismissSheetScreen: View {
@@ -4880,6 +4982,7 @@ struct Main {
         // What kind of view each type is, read from its `Body`, checked
         // against the casts it replaced.
         _verifyViewKinds = true
+        if CommandLine.arguments.contains("--page-frames") { return printPageFrames(mock) }
         Runtime.shared.installRootView { ToggleScreen() }
         Runtime.shared.start(host: StubHost(), width: 320, height: 480)
 
@@ -4927,6 +5030,7 @@ struct Main {
         checkButtonRoles(mock)
         checkDisabledBarItems(mock)
         checkInspectorPlacement(mock)
+        checkInspectedViewStays(mock)
         checkDismissFromSheetToolbar(mock)
         checkRewrappedRowLink()
         checkKeptRowLinkDrawn()
