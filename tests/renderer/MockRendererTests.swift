@@ -3058,6 +3058,87 @@ struct SplitPathSubpage: View {
     }
 }
 
+/// A split whose detail asks for the sidebar itself, by its preferred column
+/// alone: the selection stays.
+struct SplitRevealScreen: View {
+    @Bindable var model: SplitPathModel
+    var body: some View {
+        NavigationSplitView(preferredCompactColumn: $model.column) {
+            List(selection: $model.selection) { Text("Session").tag("Session") }
+                .navigationTitle("Sessions")
+        } detail: {
+            Button("Reveal") { model.column = .sidebar }.navigationTitle("Chat")
+        }
+    }
+}
+
+/// On a phone the app moves its split by writing `preferredCompactColumn`,
+/// after a row was chosen as before; and the binding follows a row's move.
+@MainActor
+func checkCompactSplitColumnWrites(_ mock: MockRenderer) {
+    let phone = SplitPathModel()
+    phone.column = .sidebar
+    phone.selection = nil
+    Runtime.shared.installRootView { SplitRevealScreen(model: phone) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    // What a host acts on: the column asked for, and the tick that asks.
+    func request() -> (column: String?, tick: String?) {
+        guard let split = HostFrame(mock.lastTree!).hostViews("navsplit").first else { return (nil, nil) }
+        return (flatParam(split, "compact"), flatParam(split, "compactTick"))
+    }
+    for round in 1...2 {
+        var before = request()
+        expect(HostFrame(mock.lastTree!).tap("Session"), "round \(round): the row is a tap target")
+        var after = request()
+        expect(after.column == "detail" && after.tick != before.tick, "round \(round): a row asks for the detail (\(before) then \(after))")
+        expect(phone.column == .detail, "round \(round): the app's column follows the row (\(columnName(phone.column)))")
+        before = after
+        expect(HostFrame(mock.lastTree!).tap("Reveal"), "round \(round): Reveal is a tap target")
+        after = request()
+        expect(after.column == "sidebar" && after.tick != before.tick, "round \(round): the app's write asks for the sidebar (\(before) then \(after))")
+        expect(phone.selection == "Session", "round \(round): and leaves the selection")
+    }
+    // The host's own moves are reported, not asked for again.
+    let before = request()
+    let frame = HostFrame(mock.lastTree!)
+    expect(frame.send(frame.hostViews("navsplit").first?.edit, "compact:detail"), "the split takes the host's move")
+    expect(phone.column == .detail && request().tick == before.tick, "the host's own move is not asked for again (\(before) then \(request()))")
+
+    // An app that never lets go of its column: Back still goes back.
+    Runtime.shared.installRootView {
+        NavigationSplitView(preferredCompactColumn: .constant(.detail)) { Text("Side") } detail: { Text("Main") }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let constant = request()
+    let fixed = HostFrame(mock.lastTree!)
+    expect(fixed.send(fixed.hostViews("navsplit").first?.edit, "compact:sidebar:back"), "the split takes the host's Back")
+    expect(request().tick == constant.tick, "a constant column does not undo the host's Back (\(constant) then \(request()))")
+
+    // At regular width a row moves nothing, and the column keeps its value.
+    let wide = SplitPathModel()
+    wide.column = .sidebar
+    wide.selection = nil
+    Runtime.shared.installRootView { SplitRevealScreen(model: wide) }
+    Runtime.shared.start(host: StubHost(), width: 1200, height: 800)
+    expect(HostFrame(mock.lastTree!).tap("Session"), "wide: the row is a tap target")
+    expect(wide.column == .sidebar, "wide: the preferred compact column keeps its value")
+
+    let drawing = DrawingMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(mock) }
+    let drawn = SplitPathModel()
+    drawn.column = .sidebar
+    drawn.selection = nil
+    Runtime.shared.installRootView { SplitRevealScreen(model: drawn) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    for round in 1...2 {
+        expect(HostFrame(drawing.lastTree!).tap("Session"), "drawn, round \(round): the sidebar's row is shown")
+        expect(HostFrame(drawing.lastTree!).shows("Reveal"), "drawn, round \(round): a row opens the detail")
+        HostFrame(drawing.lastTree!).tap("Reveal")
+        expect(HostFrame(drawing.lastTree!).shows("Session"), "drawn, round \(round): the app's write shows the sidebar")
+    }
+}
+
 /// A frame as a host sees it: the flat tree, and the handlers its taps and
 /// edits go to.
 @MainActor
@@ -3234,7 +3315,7 @@ func checkSplitDetailPath(_ mock: MockRenderer) {
          "the system's Back at the chat is the host's split's"),
         (.split("compact:sidebar:back"), "depth 0 Chat: Chat body | sidebar | compact sidebar / sidebar nil", [],
          "the split's Back goes to the sidebar and clears its selection"),
-        (.tap("Session"), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [], "a row opens the detail"),
+        (.tap("Session"), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [], "a row opens the detail"),
         (.split("compact:detail"), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [], "the host shows it"),
         (.tap("Fork"), "depth 1 Fork 1: Fork 1 body | sidebar | compact detail / detail Session", [.fork(1)], "pushed again"),
         (.systemBack(true), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [],
@@ -4506,6 +4587,7 @@ struct Main {
         checkAPIAdditions(mock)
         checkCompactSplitBack(mock)
         checkCompactSplitSheet(mock)
+        checkCompactSplitColumnWrites(mock)
         checkSplitDetailPath(mock)
         checkDrawnSplitDetailPath(mock)
         checkFieldOnPathScreen(mock)

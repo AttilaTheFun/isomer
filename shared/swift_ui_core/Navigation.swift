@@ -1535,6 +1535,28 @@ extension NavigationSplitView: _PrimitiveView {
         _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
     }
 
+    /// The column the app has written to `preferredCompactColumn` since the
+    /// last build, where a compact split moves to; nil when it still says
+    /// what it did, or what the split's own last move left in it.
+    @MainActor
+    private func appWrittenColumn(_ splitID: String) -> String? {
+        guard let name = preferredCompactColumn?.wrappedValue.wireName else { return nil }
+        let known = Runtime.shared.splitPreferredColumns.updateValue(name, forKey: splitID)
+        return known == nil || known == name ? nil : name
+    }
+
+    /// The split moved: the app's preferred column follows. What the binding
+    /// says afterwards is noted (a constant one keeps its value), so that it
+    /// isn't taken for the app's own wish.
+    @MainActor
+    private static func follow(
+        _ column: String, _ binding: Binding<NavigationSplitViewColumn>?, _ splitID: String
+    ) {
+        guard let binding else { return }
+        if binding.wrappedValue.wireName != column { binding.wrappedValue = .named(column) }
+        Runtime.shared.splitPreferredColumns[splitID] = binding.wrappedValue.wireName
+    }
+
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let style = ctx.env[SplitStyleKey.self]
@@ -1637,6 +1659,15 @@ extension NavigationSplitView: _PrimitiveView {
             if let preferred = preferredCompactColumn {
                 params["compact"] = preferred.wrappedValue.wireName
             }
+            // The app's own write to that column moves a phone's split, and
+            // goes before a selection that changed with it. A selection's
+            // move is the split's: the app's column follows after the frame.
+            let preferredBinding = preferredCompactColumn
+            if let written = appWrittenColumn(splitID) {
+                advanceTo = written
+            } else if let advanceTo, preferredBinding != nil, Runtime.shared.compactWidth {
+                Runtime.shared.deferredActions.append { Self.follow(advanceTo, preferredBinding, splitID) }
+            }
             // A selection change asks the compact presentation to advance
             // (the tick makes each request distinct).
             if let advanceTo {
@@ -1650,7 +1681,6 @@ extension NavigationSplitView: _PrimitiveView {
                 params["compactTick"] = String(tick)
                 params["compact"] = target
             }
-            let preferredBinding = preferredCompactColumn
             let visibilityBinding = columnVisibility
             let sidebarClear = clearers["sidebar"]
             let contentClear = clearers["content"]
@@ -1668,12 +1698,12 @@ extension NavigationSplitView: _PrimitiveView {
                     let back = value.hasSuffix(":back")
                     switch back ? String(value.dropLast(5)) : value {
                     case "compact:sidebar":
-                        preferredBinding?.wrappedValue = .sidebar
+                        Self.follow("sidebar", preferredBinding, splitID)
                         if back { contentClear?(); sidebarClear?() }
                     case "compact:content":
-                        preferredBinding?.wrappedValue = .content
+                        Self.follow("content", preferredBinding, splitID)
                         if back { contentClear?() }
-                    case "compact:detail": preferredBinding?.wrappedValue = .detail
+                    case "compact:detail": Self.follow("detail", preferredBinding, splitID)
                     // The host's own sidebar toggle (the Mac's, the desktop
                     // web's) at regular width: the app's binding follows it.
                     case "visibility:all": visibilityBinding?.wrappedValue = .all
@@ -1753,7 +1783,7 @@ extension NavigationSplitView: _PrimitiveView {
                 {
                     Runtime.shared.drawnSplitColumn[splitID] = previous
                     Runtime.shared.drawnSplitClearing[splitID] = previous
-                    preferredBinding?.wrappedValue = .named(previous)
+                    Self.follow(previous, preferredBinding, splitID)
                     Runtime.shared.setNeedsRender()
                 }
             }
@@ -1795,6 +1825,9 @@ extension NavigationSplitView: _PrimitiveView {
         // selection advances to the content/detail, whose bar goes back.
         if Runtime.shared.compactWidth {
             let initial = preferredCompactColumn?.wrappedValue.wireName ?? "sidebar"
+            // The app's own write to that column moves the split.
+            let written = appWrittenColumn(splitID)
+            if let written { Runtime.shared.drawnSplitColumn[splitID] = written }
             var shown = Runtime.shared.drawnSplitColumn[splitID] ?? initial
             if columnCount == 2, shown == "content" { shown = "detail" }
             @MainActor
@@ -1822,10 +1855,10 @@ extension NavigationSplitView: _PrimitiveView {
             // A selection change in the shown column advances IN THIS build
             // (the column just built is discarded for the next one); the
             // app's preferred column follows after the frame.
-            if let advanceTo, advanceTo != shown {
+            if let advanceTo, advanceTo != shown, written == nil {
                 Runtime.shared.drawnSplitColumn[splitID] = advanceTo
-                if let preferredBinding {
-                    Runtime.shared.deferredActions.append { preferredBinding.wrappedValue = .named(advanceTo) }
+                if preferredBinding != nil {
+                    Runtime.shared.deferredActions.append { Self.follow(advanceTo, preferredBinding, splitID) }
                 }
                 shown = advanceTo
                 box = build(shown)

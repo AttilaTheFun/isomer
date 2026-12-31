@@ -825,6 +825,10 @@ package final class Runtime {
     var splitReselectRequested = false
     var splitAdvanceTicks: [String: Int] = [:]
     var splitAdvanceTargets: [String: String] = [:]
+    /// Per split view: its `preferredCompactColumn` as last built, or as a
+    /// move of the split left it. Another value is the app's own, and moves
+    /// a compact split.
+    var splitPreferredColumns: [String: String] = [:]
     // Unbound regular-width splits remember visibility per split, separately
     // from the compact column selected by navigation.
     var hiddenSidebars: Set<String> = []
