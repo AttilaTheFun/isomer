@@ -257,6 +257,77 @@ export function tabInModal(modal, focused, backward) {
   return undefined;
 }
 
+/** How tall a sheet's panel has to be for its content to show whole, or null
+ * when nothing in it scrolls. A split view's columns stand side by side, so
+ * the tallest decides: each scroll's content, and a column that has none. */
+export function sheetContentHeight(panel) {
+  // The panel opens scaled down (its transform), and rects are measured so:
+  // undone here, or it would open that much too short and scroll.
+  const scale = panel.getBoundingClientRect().height / panel.offsetHeight || 1;
+  // What a scroll holds, which its scrollHeight does not say when it is less
+  // than the scroll's own height: the lowest of its children (through
+  // `display: contents` wrappers), plus its bottom padding.
+  const held = (scroller) => {
+    const top = scroller.getBoundingClientRect().top - scroller.scrollTop * scale;
+    let bottom = top;
+    const lowest = (el) => {
+      for (const c of el.children) {
+        if (getComputedStyle(c).display === "contents") lowest(c);
+        else bottom = Math.max(bottom, c.getBoundingClientRect().bottom);
+      }
+    };
+    lowest(scroller);
+    return (bottom - top) / scale + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0)
+      + scroller.offsetHeight - scroller.clientHeight;
+  };
+  // The panel around an element that wants this height: with what stands
+  // above and below it (the bars), and no less than a frame's `minHeight`.
+  const around = (element, height) => {
+    let inner = element;
+    for (let el = element; ; el = el.parentElement) {
+      if (el !== element && getComputedStyle(el).display !== "contents") {
+        height += Math.max(0, el.offsetHeight - inner.offsetHeight);
+        inner = el;
+      }
+      height = Math.max(height, parseFloat(getComputedStyle(el).minHeight) || 0);
+      if (el === panel) return height;
+    }
+  };
+  const vertical = [...panel.querySelectorAll("[data-edge-scroll],[data-iso-scroll]")]
+    .filter((el) => el.offsetHeight && /auto|scroll/.test(getComputedStyle(el).overflowY));
+  if (!vertical.length) return null;
+  let needed = 0;
+  for (const scroller of vertical) {
+    // One inside another is part of what that one holds.
+    if (vertical.some((other) => other !== scroller && other.contains(scroller))) continue;
+    needed = Math.max(needed, around(scroller, held(scroller)));
+  }
+  for (const column of panel.querySelectorAll("[data-iso-column]")) {
+    if (vertical.some((el) => column.contains(el) || el.contains(column))) continue;
+    const { height, alignSelf } = column.style;
+    column.style.height = "max-content";
+    column.style.alignSelf = "flex-start";
+    const own = column.offsetHeight;
+    column.style.height = height;
+    column.style.alignSelf = alignSelf;
+    needed = Math.max(needed, around(column, own));
+  }
+  return needed;
+}
+
+/** The widest frame a sheet's content asks for (`.frame(minWidth:)`,
+ * `.frame(width:)`), 0 when it asks for none: one around all of it, or one
+ * around what scrolls in it. */
+export function sheetContentWidth(panel) {
+  let widest = 0;
+  const asks = (el) => { widest = Math.max(widest, parseFloat(el.style.minWidth) || 0, /px$/.test(el.style.width) ? parseFloat(el.style.width) : 0); };
+  for (let el = panel; el.children.length === 1;) asks(el = el.children[0]);
+  for (const scroller of panel.querySelectorAll("[data-edge-scroll],[data-iso-scroll]")) {
+    for (let el = scroller; el && el !== panel; el = el.parentElement) asks(el);
+  }
+  return widest;
+}
+
 // `guest`: the tree is not the page's own app's but a wasm bundle's the page
 // runs, or an app's on a server, which may be anyone's: the HTML it shows in
 // a web view runs in an origin of its own, not this page's, whose storage and
@@ -922,9 +993,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // until its release, a run of keys until the key comes up, and any other
   // change (a screen reader's) on its own. Only a guest that asks is told
   // (param "editing"): another reads "begin" as a value.
+  //
+  // A finger's is read here, not by the browser, whose slider jumps to where
+  // it lands even when it goes on to scroll the page (and does both when it
+  // moves askew). As on the iPhone, one put down on the thumb or just beside
+  // it moves the thumb from where it was, and never the page; anywhere else
+  // on the track it is the page's.
+  // How far beside it, in points (measured in iOS 27.2's simulator).
+  const BESIDE_THUMB = 16;
   function SliderInput({ n, length, props }) {
     const node = R.useRef(n), edit = R.useRef(null), keyDown = R.useRef(false);
+    const input = R.useRef(null), touch = R.useRef(null), steps = R.useRef(0);
     node.current = n;
+    steps.current = Number((n.params || {}).steps) || 0;
     const send = (value) => { if (node.current.edit) sendEvent(node.current.edit, value); };
     const begin = (by) => {
       if (edit.current || (node.current.params || {}).editing !== "1") return;
@@ -938,22 +1019,63 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (current.stop) current.stop();
       send("end");
     };
-    R.useEffect(() => () => { if (edit.current && edit.current.stop) edit.current.stop(); }, []);
+    R.useEffect(() => {
+      const el = input.current;
+      const track = () => {
+        const box = el.getBoundingClientRect();
+        const thumb = parseFloat(getComputedStyle(el).getPropertyValue("--thumb-w")) || 0;
+        return { box, thumb: thumb * (box.width / el.offsetWidth || 1) };
+      };
+      const start = (e) => {
+        const at = Math.min(1, Math.max(0, Number(node.current.v) || 0));
+        // A second finger leaves the first one's drag as it is.
+        if (!node.current.edit || touch.current?.id != null) return;
+        const { identifier: id, clientX: x } = e.changedTouches[0];
+        const { box, thumb } = track();
+        const grabbed = Math.abs(x - (box.left + thumb / 2 + (box.width - thumb) * at)) <= thumb / 2 + BESIDE_THUMB;
+        touch.current = { id, x, at, sent: at, grabbed };
+        end();
+      };
+      const move = (e) => {
+        const { current } = touch, finger = current && [...e.changedTouches].find((t) => t.identifier === current.id);
+        if (!finger || !current.grabbed) return;
+        // The page's scroll, which hasn't begun, doesn't.
+        if (e.cancelable) e.preventDefault();
+        begin("press");
+        const { box, thumb } = track();
+        let to = Math.min(1, Math.max(0, current.at + (finger.clientX - current.x) / Math.max(1, box.width - thumb)));
+        if (steps.current) to = Math.min(Math.round(to * steps.current), Math.floor(steps.current + 1e-6)) / steps.current;
+        if (to === current.sent) return;
+        current.sent = to;
+        send(String(to));
+      };
+      const stop = (e) => {
+        const { current } = touch;
+        if (!current || ![...e.changedTouches].some((t) => t.identifier === current.id)) return;
+        end("press");
+        // The browser's own slider says it changed just after.
+        current.id = null;
+        setTimeout(() => { if (touch.current === current) touch.current = null; }, 0);
+      };
+      el.addEventListener("touchstart", start, { passive: true });
+      el.addEventListener("touchmove", move, { passive: false });
+      for (const type of ["touchend", "touchcancel"]) el.addEventListener(type, stop);
+      return () => { if (edit.current && edit.current.stop) edit.current.stop(); };
+    }, []);
     const also = (name, handler) => {
       const before = props[name];
       return (e) => { handler(e); if (before) before(e); };
     };
     return h("input", {
       ...props,
+      ref: input,
       onPointerDown: also("onPointerDown", (e) => {
-        if (!n.edit || e.button > 0) return;
+        if (!n.edit || e.button > 0 || e.pointerType === "touch") return;
         end();
         begin("press");
         if (!edit.current) return;
-        // The release may be anywhere on the page. A touch ends with its
-        // touch: its pointer is cancelled where the browser moves the
-        // slider itself.
-        const ends = e.pointerType === "touch" ? ["touchend", "touchcancel"] : ["pointerup", "pointercancel"];
+        // The release may be anywhere on the page.
+        const ends = ["pointerup", "pointercancel"];
         const release = () => end("press");
         for (const type of ends) window.addEventListener(type, release);
         edit.current.stop = () => { for (const type of ends) window.removeEventListener(type, release); };
@@ -962,6 +1084,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       onKeyUp: also("onKeyUp", () => { keyDown.current = false; end("key"); }),
       onBlur: also("onBlur", () => { keyDown.current = false; end(); }),
       onChange: (e) => {
+        if (touch.current) return;
         const alone = !edit.current && !keyDown.current;
         begin(keyDown.current ? "key" : "change");
         send(String(Number(e.target.value) / length));
@@ -2487,6 +2610,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     });
     const column = (k, width, kid, background, extra) => h("div", {
       key: k,
+      "data-iso-column": k,
       ...extra,
       style: {
         width, flex: width == null ? 1 : "none",
@@ -2504,6 +2628,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // a shade apart from the window it sits on, no divider beside it.
       const floating = (k, width, kid) => h("div", {
         key: k,
+        "data-iso-column": k,
         style: {
           width, flex: "none", display: "flex", flexDirection: "column", minHeight: 0, alignSelf: "stretch",
           margin: "8px 0 8px 8px", borderRadius: 14, overflow: "hidden", boxSizing: "border-box",
@@ -4113,29 +4238,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // may be, then fitted to what its scroll holds.
     const panelRef = R.useRef(null);
     const [fitted, setFitted] = R.useState(null);
+    const [asked, setAsked] = R.useState(0);
     R.useLayoutEffect(() => {
-      if (compact || !greedy) return;
       const panel = panelRef.current;
-      const scroller = panel && panel.querySelector("[data-edge-scroll],[data-iso-scroll]");
-      if (!scroller) return;
+      if (!compact && panel) setAsked(Math.ceil(sheetContentWidth(panel)) + (greedy ? 0 : 32));
+      if (compact || !greedy) return;
+      const needed = panel && sheetContentHeight(panel);
+      if (!needed) return;
       const most = Math.min(window.innerHeight * 0.85, 760);
-      // The panel opens scaled down (its transform), and rects are measured
-      // so: undone below, or it would open that much too short and scroll.
-      // What the scroll holds, which its scrollHeight does not say when it
-      // is less than the scroll's own height: the lowest of its children
-      // (through `display: contents` wrappers), plus its bottom padding.
-      const scale = panel.getBoundingClientRect().height / panel.offsetHeight || 1;
-      const top = scroller.getBoundingClientRect().top - scroller.scrollTop * scale;
-      let bottom = top;
-      const lowest = (el) => {
-        for (const c of el.children) {
-          if (getComputedStyle(c).display === "contents") lowest(c);
-          else bottom = Math.max(bottom, c.getBoundingClientRect().bottom);
-        }
-      };
-      lowest(scroller);
-      const held = (bottom - top) / scale + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
-      const needed = panel.offsetHeight - scroller.clientHeight + held;
       const next = Math.round(Math.max(240, Math.min(needed, most)));
       if (fitted == null || Math.abs(next - fitted) > 1) setFitted(next);
     });
@@ -4186,8 +4296,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }
       : {
           background: panelBg, borderRadius: 14, boxSizing: "border-box",
-          width: greedy ? "min(560px, calc(100% - 64px))" : "auto",
-          minWidth: 280, maxWidth: "min(640px, calc(100% - 64px))",
+          width: greedy ? `min(${Math.max(560, asked)}px, calc(100% - 64px))` : "auto",
+          minWidth: 280, maxWidth: `min(${Math.max(640, asked)}px, calc(100% - 64px))`,
           // The Mac's: as tall as its content (a Form's rows too), up to most
           // of the window, then it scrolls inside; centred on the window.
           height: greedy ? (fitted != null ? fitted : "min(85%, 760px)") : "auto", maxHeight: "min(85%, 760px)",
