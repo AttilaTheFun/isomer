@@ -1627,10 +1627,21 @@ package final class FlatTreeEncoder {
             // A pending scroll request, and a lazy list's epoch and row
             // count, are read live: the subtree is cached while they hold.
             let lazyList = node.lazyRows ? node.identityPath : nil
+            // A scroll is handed a request only for a target inside it (the
+            // host acts on the scroll holding it): an `.id` within, however
+            // deep in a row; or a lazy list's row, built or not.
+            let holdsTarget: (String) -> Bool = { target in
+                if let lazyList {
+                    let runtime = Runtime.shared
+                    if runtime.listHoldsScrollTarget(lazyList) { return true }
+                    if runtime.isInHiddenNavigationLevel(lazyList) { return false }
+                }
+                return scrollTargets.contains(target)
+            }
             let readScroll: () -> String = {
                 let runtime = Runtime.shared
                 var value = ""
-                if let pending = runtime.pendingScroll, lazyList.map(runtime.listHoldsScrollTarget) ?? scrollTargets.contains(pending.target) {
+                if let pending = runtime.pendingScroll, holdsTarget(pending.target) {
                     value = "\(pending.target)|\(pending.tick)|\(pending.anchor)|\(pending.animated)"
                 }
                 if let list = lazyList {
@@ -1644,11 +1655,7 @@ package final class FlatTreeEncoder {
             // The existing handler identity follows keyed views across moves,
             // unlike a child index, and stays stable across attribute patches.
             var scrollParams: [(String, String)] = [("scrollID", handle())]
-            // A scroll is handed a request only for a target inside it (the
-            // host acts on the scroll holding it): a lazy list, for a row it
-            // has (built or not); another scroll, for an `.id` within.
-            if let pending = Runtime.shared.pendingScroll,
-               lazyList.map(Runtime.shared.listHoldsScrollTarget) ?? scrollTargets.contains(pending.target) {
+            if let pending = Runtime.shared.pendingScroll, holdsTarget(pending.target) {
                 scrollParams.append(("scrollTo", "\(pending.target)|\(pending.tick)|\(pending.anchor)" + (pending.animated ? "|a" : "")))
             }
             // `.defaultScrollAnchor(.bottom)`: hosts start the scroll at the

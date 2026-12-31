@@ -590,6 +590,9 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
 /// and tuples field by field. Closures, class instances and anything else
 /// that cannot be compared are never the same (the view rebuilds).
 func reuseEqual(_ a: Any, _ b: Any, depth: Int = 0) -> Bool {
+    // Different views in an erased input can have identical fields and
+    // still build different content.
+    guard type(of: a) == type(of: b) else { return false }
     // A struct, by its type's plan (ReusePlan.swift): no reflection.
     if let planned = _plannedReuseEqual(a, b, depth: depth) { return planned }
     switch _generalComparison(of: type(of: a)) {

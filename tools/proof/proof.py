@@ -8,8 +8,9 @@ on the web, OpenGL on Linux, DirectX on Windows).
     does, and the code running.
   * On the iPhone, the Storybook compiled against Isomer's frameworks too
     (examples/isomer/apple/storybook_isomer_ios_application, a test, not released):
-    each story beside its Apple-SwiftUI shot, with a diff, which should be
-    empty (review-ios-storybook-isomer). A difference is Isomer's.
+    each story beside its Apple-SwiftUI shot (review-ios-storybook-isomer),
+    which should be the same. A difference is Isomer's: iphone_parity/ here
+    finds it and fails the proof, unless it is known.
   (Shaker, pictured here too until 0.47, is AttilaTheFun/shaker's,
   with a proof of its own.)
 
@@ -440,37 +441,13 @@ class Review:
 
     def compared_cell(self, name, app, device, orientation, shots):
         """`shots`: (item name, capture file, reference file) in the cell's
-        folder: each item the capture against its reference, with a diff
-        image and the count of pixels that differ (`same` when none do)."""
+        folder: each item a capture beside its reference, the other app's
+        same screen, both masked alike. They are compared where the proof is
+        written (tools/proof/iphone_parity)."""
         out = self.dir(name)
-        items, missing = [], []
-        for item, capture, reference in shots:
-            if not os.path.exists(os.path.join(out, capture)):
-                missing.append(item)
-                continue
-            # Both sides of the parity masked alike.
-            for picture in (capture, reference):
-                masked(name, out, picture)
-            entry = {"name": item, "status": "new", "capture": capture}
-            if os.path.exists(os.path.join(out, reference)):
-                entry["reference"] = reference
-                # Parity: held to the other app's same screen, which Reviews
-                # shows whatever ran before on this target.
-                entry["parity"] = reference
-                entry["parity_with"] = f"Storybook (SwiftUI) {self.version}"
-                changed = diff_images(os.path.join(out, reference), os.path.join(out, capture),
-                                      os.path.join(out, capture.replace(".png", ".diff.png")))
-                if changed is not None:
-                    entry.update(status="same" if changed == 0 else "changed", changed_px=changed)
-                    if changed:
-                        entry["diff"] = capture.replace(".png", ".diff.png")
-            items.append(entry)
-        with lock:
-            failures.extend(f"{name}: {item}" for item in missing)
-        json.dump(self.manifest(name, app, device, orientation, items), open(os.path.join(out, "manifest.json"), "w"), indent=1)
-        changed = [i["name"] for i in items if i.get("status") == "changed"]
-        log(f"{name}: {len(items)} screens, {len(changed)} differ from their reference"
-            + (f", MISSING {missing}" if missing else ""))
+        for _, _, reference in shots:
+            masked(name, out, reference)
+        self.cell(name, app, device, orientation, [(item, capture) for item, capture, _ in shots])
 
     def cell(self, name, app, device, orientation, shots):
         """`shots`: (item name, capture file) pairs; a missing capture is a failure."""
@@ -484,26 +461,6 @@ class Review:
             failures.extend(f"{name}: {item}" for item in missing)
         json.dump(self.manifest(name, app, device, orientation, items), open(os.path.join(out, "manifest.json"), "w"), indent=1)
         log(f"{name}: {len(items)} screens" + (f", MISSING {missing}" if missing else ""))
-
-
-def diff_images(reference, capture, out):
-    """Pixels that differ between two screenshots (a channel off by more than
-    24), with the difference drawn in red over a faded capture at `out`;
-    None when they can't be compared (Pillow missing, sizes differ)."""
-    try:
-        from PIL import Image, ImageChops
-    except ImportError:
-        return None
-    a, b = Image.open(reference).convert("RGB"), Image.open(capture).convert("RGB")
-    if a.size != b.size:
-        return None
-    mask = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 24 else 0)
-    changed = sum(1 for v in mask.getdata() if v)
-    if changed:
-        faded = Image.blend(b, Image.new("RGB", b.size, "white"), 0.6)
-        faded.paste(Image.new("RGB", b.size, (255, 0, 0)), mask=mask)
-        faded.save(out)
-    return changed
 
 
 def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook"):
@@ -534,15 +491,45 @@ def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook")
     return shots
 
 
-def shoot_apps(review, platform, device, orientation, launcher, story_list, waits, switcher=None):
+def shoot_apps(review, platform, device, orientation, launcher, story_list, waits, switcher=None, more=None):
     """The Storybook on one platform. `launcher(app, environment, wait, path)`
     launches the app afresh with `environment`, waits, and shoots `path`.
     `waits`: seconds after a launch: open (the app's opening screen),
-    story. `switcher`: the Storybook's stories in one launch (Switcher)."""
+    story. `switcher`: the Storybook's stories in one launch (Switcher).
+    `more(out)`: pictures taken after them."""
     if "storybook" in CHOSEN:
         out = review.dir(f"{platform}-storybook")
         shots = storybook_shots(out, story_list, launcher, waits, switcher)
+        if more:
+            shots += more(out)
         review.cell(f"{platform}-storybook", "storybook", device, orientation, shots)
+
+
+# Taken in dark too, on the iPhone, in both apps: the system's colours, a
+# view with a scheme of its own, and materials. (Every story in dark would
+# take as long as the light ones do, and showed nothing they don't.)
+DARK_STORIES = ["shapes.colors", "shapes.materials", "state.environment"]
+
+
+def dark_shots(out, story_list, switcher, launcher, simulator, app):
+    """The app's DARK_STORIES, into `out` as <story>.dark.png, the system
+    dark while they are taken: (title, capture) pairs."""
+    shots = []
+    simulator.appearance("dark")
+    try:
+        for story, title in story_list:
+            if story not in DARK_STORIES:
+                continue
+            capture = f"{story}.dark.png"
+            try:
+                if not (switcher and switcher.show(story, os.path.join(out, capture))):
+                    launcher(app, {"ISO_STORYBOOK_STORY": story}, 4, os.path.join(out, capture))
+            except Exception as error:
+                log(f"{app} {story} in dark: {error}")
+            shots.append((f"{title} (dark)", capture))
+    finally:
+        simulator.appearance("light")
+    return shots
 
 
 # --- iOS (a simulator lease: since Shireworks put its `ios` leases in
@@ -597,7 +584,10 @@ class LeasedSimulator:
     def prepare(self):
         # Light, as every platform's shots are. (The status bar: Shireworks
         # holds every ios lease's at 9:41 from the start.)
-        self.simctl("ui", "booted", "appearance", "light", check=False)
+        self.appearance("light")
+
+    def appearance(self, name):
+        self.simctl("ui", "booted", "appearance", name, check=False)
 
     def terminate(self, bundle):
         self.simctl("terminate", "booted", bundle, retrying=f"terminate {bundle}")   # not running: fine
@@ -651,7 +641,10 @@ class LocalSimulator:
         sh(["xcrun", "simctl", "status_bar", self.udid, "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
             "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--operatorName", "",
             "--batteryState", "charged", "--batteryLevel", "100"], check=False)
-        sh(["xcrun", "simctl", "ui", self.udid, "appearance", "light"], check=False)
+        self.appearance("light")
+
+    def appearance(self, name):
+        sh(["xcrun", "simctl", "ui", self.udid, "appearance", name], check=False)
 
     def terminate(self, bundle):
         sh_retrying(["xcrun", "simctl", "terminate", self.udid, bundle], f"terminate {bundle}")   # not running: fine
@@ -780,15 +773,19 @@ def ios(review, story_list, builds):
                             request=request, shown=shown, shoot=simulator.screenshot)
 
         waits = {"open": 5, "story": 4}
-        shoot_apps(review, "ios", "iPhone (simulator)", "portrait", launcher, story_list, waits, switcher("storybook"))
+        in_apple = switcher("storybook")
+        shoot_apps(review, "ios", "iPhone (simulator)", "portrait", launcher, story_list, waits, in_apple,
+                   more=lambda out: dark_shots(out, story_list, in_apple, launcher, simulator, "storybook"))
         # The Storybook compiled against Isomer's frameworks, each story
         # beside the one just shot with Apple's SwiftUI.
         if "storybook" in CHOSEN:
             native = review.dir("ios-storybook")
             out = review.dir("ios-storybook-isomer")
             shots = []
-            for title, capture in storybook_shots(out, story_list, launcher, waits, switcher("storybook-isomer"),
-                                                  app="storybook-isomer"):
+            in_isomers = switcher("storybook-isomer")
+            taken = storybook_shots(out, story_list, launcher, waits, in_isomers, app="storybook-isomer")
+            taken += dark_shots(out, story_list, in_isomers, launcher, simulator, "storybook-isomer")
+            for title, capture in taken:
                 reference = capture.replace(".png", ".reference.png")
                 if os.path.exists(os.path.join(native, capture)):
                     shutil.copyfile(os.path.join(native, capture), os.path.join(out, reference))

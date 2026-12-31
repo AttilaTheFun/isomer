@@ -1,0 +1,39 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library", "swift_test")
+
+# The proof's iPhone pictures, the Storybook on Isomer's frameworks beside
+# the one on Apple's SwiftUI: a story that differs and isn't in
+# differences.txt fails the proof (tools/ci/proof.sh, its compare stage).
+swift_binary(
+    name = "iphone_parity",
+    srcs = ["main.swift"],
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = [":parity"],
+)
+
+swift_library(
+    name = "parity",
+    srcs = [
+        "Known.swift",
+        "Pixels.swift",
+    ],
+    copts = [
+        "-enable-experimental-feature",
+        "Extern",  # sm_decode_rgba, stb_decode's
+    ],
+    module_name = "IPhoneParity",
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//swift_map/shared/stb_decode"],
+)
+
+swift_test(
+    name = "parity_test",
+    size = "small",
+    srcs = ["ParityTests.swift"],
+    data = ["differences.txt"],
+    package_name = "isomer",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":parity"],
+)
