@@ -109,6 +109,9 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - **Windows' hosts draw every frame** (the compiled app's loop and the
   wasm cell's, paced by Present; Linux's draw on demand), so an idle
   window costs about a core under a VM's software D3D (WARP).
+  Work for the main queue has one turn a frame there, so each hop off the
+  main actor and back takes a frame; Linux's loop wakes for it (0.89,
+  linux/libraries/swift_ui/main_work.h).
 - **WasmKit's WASI opens no directory on Windows**, so a guest there has
   no file system at all (no /tmp, no home); on Linux it has /tmp.
 - **Linux and Windows still use the toolchain's Foundation**
@@ -135,12 +138,11 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 
 ## WasmView on Apple (T1)
 
-- **`Map` in a reactor under WasmView is its placeholder**, with either
-  renderer: the guest draws the real map only when its host says it draws
-  `map` host views (`iso_hot_configure` `maps` = `drawn`, 0.38), and
-  neither Apple renderer does yet. The SwiftUI tree renderer would show
-  SwiftMap's Apple view for the node; the GPU one (GPUTreeServicesHost)
-  would draw its tiles, as the Linux and Windows loaders do. In a web page
+- **`Map` in a reactor under WasmView is its placeholder with the GPU
+  renderer** (`renderer: .gpu`): GPUTreeServicesHost would draw its tiles,
+  as the Linux and Windows loaders do. The SwiftUI tree renderer shows
+  SwiftMap's Apple view, in an app that links a map engine
+  (`--@isomer//shared:map_engine_apple`). In a web page
   the DOM renderer's maps are the page's (map_surface.js, 0.76); a project
   drawn on WebGPU (project_renderer.js) still has the placeholder.
 - **The SwiftUI tree view differs from Apple's SwiftUI** in the Storybook
@@ -151,8 +153,6 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
     width (5 fixed columns where Apple fits 4);
   - `Stepper`'s buttons are tinted, not Apple's grey ones;
   - `ProgressView` centres its label;
-  - `OutlineGroup`'s rows put the disclosure chevron first, without
-    Apple's trailing one;
   - `ContentUnavailableView`'s description is smaller than Apple's.
 
 ## Android (T2)
@@ -273,6 +273,43 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   Windows and Linux; wasm to native Metal on Apple platforms; SwiftUI's
   shader effects; Metal 4; a MapKit subset for `Map`; `URLSession` and
   `FileManager` over the web's own APIs; a separate `IsomerServer`; SwiftPM.
+
+- **An iPad's inspector looks plainer than SwiftUI's.** On iPadOS 27.2 its
+  column is 280 points wide and glass, tinted by what is behind it, and a
+  `List` in it has translucent rows. Isomer's is 300 points of the bar's
+  colour with an ordinary list (shared/swift_ui_core/Inspector.swift). Where
+  it opens, closes and becomes a sheet is the same.
+
+- **An inline `Picker`'s label is shown nowhere.** In a `Form` iOS 27.2 gives
+  the picker a section of its own, its label (with its symbol) the header.
+  Isomer's rows stand in the section the picker is in, without it.
+
+- **An app's own view that may be several, behind a modifier in a stack, is
+  one view** (0.89; `_severalViews`, shared/swift_ui_core/AroundViews.swift).
+  Where its body's type says it is several (`Text("A"); Text("B")`) each takes
+  the modifier, as in SwiftUI. With a body of an `if` around several, or of
+  several with a modifier of their own, it is one with them in it. In a `List`
+  they are rows in every case.
+- **A `ControlGroup` on a page does more than SwiftUI's** (0.89;
+  shared/swift_ui_core/ControlGroup.swift). iOS 27.2 draws it as a segmented
+  control of its buttons, and a toggle or a menu in it as a segment that is
+  off; Isomer's turns the toggle and opens the menu (Apple's own host shows
+  SwiftUI's when there is no menu in it). With `.fixedSize()` SwiftUI's
+  segments are as wide as the widest, Isomer's each as wide as its content.
+
+- **What a menu still lacks** (0.89; `Menu`, `.contextMenu`, a toolbar's):
+  SwiftUI disables a toggle whose style is `.switch` in a menu; Isomer's stays
+  on. On iOS 27.2 the rest is the same: a section's lines and heading (its
+  footer is not shown), dividers, submenus, toggles and a picker's choices with
+  a checkmark, `Text` alone dimmed, a second `Text` under the first, and a
+  `ControlGroup`'s buttons side by side (shared/swift_ui_core/RowActions.swift,
+  `MenuContents`). A palette of more than six goes on in a second line where
+  SwiftUI's scrolls.
+  A menu that is a whole window (no stack around it) is not drawn by the
+  self-drawing renderers (Linux, Windows).
+  A context menu's symbol with a `.tint(.green)` of its own is up to 8 of 255
+  levels off SwiftUI's on iOS 27.2 (711 pixels; found by hand, no story of the
+  proof's comparison shows a menu open).
 
 ## Applications
 

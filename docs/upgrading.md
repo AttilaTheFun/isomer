@@ -803,3 +803,46 @@ own changes, and this page gathers them.
   they need `import IsomerWire` (`@isomer//shared/wire/swift`). The `IsoFlat_…`
   types stay where they were, without their conversions to and from the
   generated ones (`.wire`, `IsoFlat_Node(_ wire:)`).
+
+## From 0.87 to 0.88
+
+- **`.preferredColorScheme` is the whole window's**, as in SwiftUI. A view
+  outside the modifier reads the app's choice from
+  `@Environment(\.colorScheme)` too; it read the system's before, on every
+  platform. An app that asks for no scheme is unchanged.
+- **A Linux app follows the desktop's light or dark setting**, where it always
+  started light. An app with colours for light alone asks for
+  `.preferredColorScheme(.light)`. `ISO_DARK=0` or `ISO_DARK=1` decides
+  instead of the desktop, for tests and pictures.
+- **A wrapped text on Linux is as wide as its widest line**, not as wide as it
+  was offered, as elsewhere: texts of several lines move a little.
+- **A page that names the web runtime's files itself** serves
+  `runtime/field_text.js` too: `dom_renderer.js` and `boot.js` import it, and
+  without it the page stays blank. `isomer_web_app`'s sites have it.
+
+## From 0.88 to 0.89
+
+- **A row that is selected when the app opens shows its detail at once on a
+  phone**, as in SwiftUI's `NavigationSplitView`. An app that restores a
+  selection and should still open on its list starts with the selection `nil`
+  on a phone.
+- **`preferredCompactColumn` counts only while no row is selected**, as in
+  SwiftUI: choosing a row no longer writes it, and writing `.sidebar` while a
+  row is selected does nothing. Setting the selection to `nil` goes back to the
+  list.
+- **What is in a `DisclosureGroup` or an `OutlineGroup` in a `List` is rows of
+  the list**, as in SwiftUI, each with its own height, line and insets; it was
+  one tall row. A `Form`'s section shows them the same way. In a
+  `List(selection:)` a tap on a group with a tag chooses it, and its chevron
+  opens it.
+- **A row in a `ForEach` is chosen by its element's id**, as in SwiftUI, in a
+  `List(selection:)` or a `Picker` whose selection is of the id's type; it
+  needed a `.tag`. A row that is a `NavigationLink(value:)` is chosen by its
+  value where the selection is of that type, and isn't opened then: the detail
+  follows the selection. A tag of another type chooses nothing.
+- **A modifier around several views acts as SwiftUI's does.** `.onAppear`,
+  `.onDisappear` and `.task` on a `Group` or a `ForEach` in a stack or a list
+  run once for all its views, as the first appears and the last goes; in a
+  stack the first two ran once a view. With no view in the group they don't
+  run: put one on the stack or list itself if it is to load what the group
+  shows.

@@ -325,12 +325,13 @@ public func _stateNil<T>(of _: () -> T) -> T? { nil }
 
 /// A state's value read: by the view whose build is running (InPlace.swift's
 /// readers), or, in a GeometryReader's content built while the tree is
-/// encoded, by no view the core can name (its owner rebuilds instead).
+/// encoded, or a row of a List with no view around it, by no view the core
+/// can name (its owner rebuilds instead).
 func _noteStateRead(_ key: String) {
     let runtime = Runtime.shared
     if !runtime.stateReadStack.isEmpty {
         runtime.stateReadStack[runtime.stateReadStack.count - 1].append(key)
-    } else if runtime.geometryBuildDepth > 0 {
+    } else if runtime.geometryBuildDepth > 0 || runtime.listBuilding != nil {
         runtime.keysReadOutsideBuild.insert(key)
     }
 }
@@ -523,6 +524,8 @@ private func connectDynamicProperties(
             property._connect(storage: storage, key: prefix + label, env: env)
         } else if child.value is any ViewModifier {
             connectDynamicProperties(ofValue: child.value, prefix: prefix + label + ".", storage: storage, env: env, owner: owner)
+        } else if let held = child.value as? _HeldAppStyle {
+            connectDynamicProperties(ofValue: held._style, prefix: prefix + label + ".", storage: storage, env: env, owner: owner)
         }
         index += 1
     }
@@ -727,6 +730,7 @@ extension Runtime {
             }
             storage.children[owner] = nil
             storage.keptBy[owner] = nil
+            onChangeStore[owner] = nil
             buildCache[owner] = nil
             noteStateReads(path: owner, [])
             volatileOwners.remove(owner)

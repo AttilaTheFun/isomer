@@ -122,6 +122,10 @@ def _static_site_impl(ctx):
             name = notice.basename,
         ))
 
+    # Bazel's outputs are read-only, and so are their copies: what follows
+    # writes into the pages and app.wasm, which only root could without this.
+    commands.append("chmod -R u+w {out}".format(out = out.path))
+
     # Verify every relative ES-module import in the served JS resolves to a
     # file in the site. A broken module graph evaluates NOTHING at runtime —
     # the page renders as a silent blank — so turn the miss into a build

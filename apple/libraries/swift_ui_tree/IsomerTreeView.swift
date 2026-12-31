@@ -11,6 +11,7 @@
 // Native `.sheet`/NavigationStack mapping is future work — presentations
 // and bars render as styled layers driven purely by the tree.
 
+import IsomerMapKit
 import os
 import SwiftUI
 public import IsomerSwiftUI
@@ -26,6 +27,11 @@ public struct IsomerTreeView: View {
         self.root = root
         self.send = send
     }
+
+    /// Whether a feature's `map` nodes are drawn: only in an app with a map
+    /// engine linked (//shared:map_engine_apple). The feature has to know
+    /// before it starts (WasmView).
+    package static var showsMaps: Bool { HostMap.isDrawn }
 
     public var body: some View {
         IsomerTreeBenchHook.bodyTick?()
@@ -127,6 +133,15 @@ struct NodeView: View, Equatable {
             .modifier(Decorations(node: node, layer: pnode.layer, send: send))
     }
 
+    /// Whether a Toggle and its label are the system's one control: on the
+    /// iPhone and iPad, whose Toggle spreads over the width as the core's
+    /// row does (the Mac's is a checkbox before its label).
+    #if os(iOS)
+    private static let drawsToggles = true
+    #else
+    private static let drawsToggles = false
+    #endif
+
     @ViewBuilder private var content: some View {
         if nodeParam("native") == "stepper" {
             // The core's stepper (a label and two buttons): the system's.
@@ -137,6 +152,11 @@ struct NodeView: View, Equatable {
             // A ProgressView with a label: the system's, the label in its
             // own font and colour (a text's string as the app gave it).
             NativeLabelledProgress(bar: bar, label: label, send: send)
+        } else if Self.drawsToggles, nodeParam("native") == "toggle",
+                  let label = pnode.children.first, let control = pnode.children.last,
+                  control.flat.kind == .hostview, control.flat.view == "toggle" {
+            // A Toggle with its label: the system's.
+            NativeToggle(control: control, label: label, send: send)
         } else if nodeParam("native") == "lazyvgrid" {
             // A LazyVGrid: the system's, its columns in its own width.
             NativeLazyVGrid(pnode: pnode, send: send)
@@ -159,6 +179,9 @@ struct NodeView: View, Equatable {
         } else if nodeParam("native") == "groupbox" {
             // The core's GroupBox: the system's, from its parts.
             NativeGroupBox(pnode: pnode, send: send)
+        } else if nodeParam("native") == "controlgroup" {
+            // The core's ControlGroup: the system's, from its buttons.
+            NativeControlGroup(pnode: pnode, send: send)
         } else {
             kindContent
         }
@@ -314,6 +337,7 @@ struct NodeView: View, Equatable {
             ZStack(alignment: alignment) {
                 ForEach(keyedNodes(content)) { child in NodeView(pnode: child.node, send: send) }
             }
+            .modifier(OverMaterial(material: overMaterial(backgrounds)))
             .background(alignment: layerAlignment(backgrounds.first)) {
                 ZStack {
                     ForEach(keyedNodes(backgrounds)) { child in
@@ -373,6 +397,15 @@ struct NodeView: View, Equatable {
         }
     }
 
+    /// The material of this box's own `.background(.regularMaterial)`: the
+    /// one sent as its fill too. A view with a material in it, behind the
+    /// content (`.background { Rectangle().fill(.regularMaterial) }`), isn't.
+    private func overMaterial(_ backgrounds: [PatchedNode]) -> Material? {
+        guard let json = node.gradient, backgrounds.contains(where: { $0.flat.gradient == json }),
+              let fill = MaterialFill(json: json), fill.glass == nil else { return nil }
+        return fill.swiftMaterialFill
+    }
+
     /// A background layer that is Liquid Glass (`.glassEffect`), as its fill.
     static func glass(of layer: PatchedNode) -> MaterialFill? {
         guard let json = layer.flat.gradient, let fill = MaterialFill(json: json), fill.glass != nil else { return nil }
@@ -404,9 +437,11 @@ struct NodeView: View, Equatable {
             // row's separator starts at its text, not at the symbol); a
             // `Text(Image(…))` on its own is text.
             if nodeParam("symbolImage") == "1" {
-                // `.imageScale` in the app: the symbol's size beside its font.
-                let scale: Image.Scale = nodeParam("imageScale") == "small" ? .small : nodeParam("imageScale") == "large" ? .large : .medium
-                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont).imageScale(scale)
+                // `.imageScale` in the app: the symbol's size beside its
+                // font. Without one the container's: a List draws a Label's
+                // symbol large.
+                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont)
+                    .modifier(HostImageScale(name: nodeParam("imageScale")))
                 if let color { return AnyView(image.foregroundColor(color)) }
                 return AnyView(image)
             }
@@ -1021,6 +1056,42 @@ struct NativeGroupBox: View {
     }
 }
 
+/// The core's ControlGroup, as the system's: what its buttons say is on its
+/// node ("cgItems", as a menu's; "cgOn", which toggles are on), what each
+/// does is the tap of the segment drawn in its place.
+struct NativeControlGroup: View {
+    let pnode: PatchedNode
+    let send: (String, String) -> Void
+
+    private static func taps(in node: PatchedNode) -> [String?] {
+        if node.flat.params.contains(where: { $0.key == "part" && $0.value == "segment" }) { return [tap(in: node)] }
+        return node.children.flatMap { taps(in: $0) }
+    }
+
+    private static func tap(in node: PatchedNode) -> String? {
+        node.flat.tap ?? node.children.lazy.compactMap { tap(in: $0) }.first
+    }
+
+    private func param(_ key: String) -> String? { pnode.flat.params.first { $0.key == key }?.value }
+
+    var body: some View {
+        let items = RowAction.parse(param("cgItems"))
+        let on = (param("cgOn") ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        let taps = Self.taps(in: pnode)
+        ControlGroup {
+            ForEach(items.indices, id: \.self) { at in
+                let press: () -> Void = { if at < taps.count, let tap = taps[at] { send(tap, "") } }
+                if at < on.count, !on[at].isEmpty {
+                    items[at].tinted(Toggle(isOn: Binding(get: { on[at] == "1" }, set: { _ in press() })) { items[at].label })
+                } else {
+                    items[at].button(press)
+                }
+            }
+        }
+        .disabled(param("cgOff") == "1")
+    }
+}
+
 /// The core's ProgressView with a label, as the system's.
 struct NativeLabelledProgress: View {
     let bar: PatchedNode
@@ -1065,6 +1136,41 @@ struct NativeProgressStyle: ViewModifier {
         case "linear": content.progressViewStyle(.linear)
         default: content
         }
+    }
+}
+
+/// A symbol's `.imageScale` from the guest (absent: the container's).
+struct HostImageScale: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        switch name {
+        case "small": content.imageScale(.small)
+        case "medium": content.imageScale(.medium)
+        case "large": content.imageScale(.large)
+        default: content
+        }
+    }
+}
+
+/// The core's Toggle with its label, as the system's one control: in a List,
+/// where the switch takes no height from its row, and to VoiceOver.
+struct NativeToggle: View {
+    let control: PatchedNode
+    let label: PatchedNode
+    let send: (String, String) -> Void
+
+    var body: some View {
+        let node = control.flat
+        Toggle(isOn: Binding(
+            get: { node.v == "1" },
+            set: { on in
+                if let edit = node.edit { send(edit, on ? "1" : "0") }
+            })) {
+            NodeView(pnode: label, send: send)
+        }
+        .tint(NativeLabelledProgress.tint(of: node))
+        .disabled(node.params.contains { $0.key == "disabled" && $0.value == "1" })
     }
 }
 
@@ -1125,7 +1231,7 @@ struct NodeShape: Shape {
     func path(in rect: CGRect) -> Path {
         if pathFor == "" { return Path() }
         let toRect = CGAffineTransform(a: rect.width, b: 0, c: 0, d: rect.height, tx: rect.minX, ty: rect.minY)
-        if let exact, let unit = Self.exactPath(exact) { return unit.applying(toRect) }
+        if let exact, let path = Self.exactPath(exact, in: toRect) { return path }
         if let outline, let unit = Self.outlinePath(outline) { return unit.applying(toRect) }
         switch kind {
         case .circle: return Circle().path(in: rect)
@@ -1137,8 +1243,11 @@ struct NodeShape: Shape {
         }
     }
 
-    /// The `pathExact` param (Shapes.swift's `exactSerialized`).
-    static func exactPath(_ text: String) -> Path? {
+    /// The `pathExact` param (Shapes.swift's `exactSerialized`), from the
+    /// unit square to where `toFrame` puts it. Each part is added there at
+    /// once: a turned rounded rect added in the unit square and scaled up
+    /// after it has its corners smoothed otherwise than the system's own.
+    static func exactPath(_ text: String, in toFrame: CGAffineTransform) -> Path? {
         let tokens = text.split(separator: " ")
         var i = 0
         func n() -> CGFloat? {
@@ -1146,14 +1255,15 @@ struct NodeShape: Shape {
             i += 1
             return CGFloat(v)
         }
-        func point() -> CGPoint? { guard let x = n(), let y = n() else { return nil }; return CGPoint(x: x, y: y) }
+        func unitPoint() -> CGPoint? { guard let x = n(), let y = n() else { return nil }; return CGPoint(x: x, y: y) }
+        func point() -> CGPoint? { unitPoint()?.applying(toFrame) }
         func rect() -> CGRect? {
             guard let x = n(), let y = n(), let w = n(), let h = n() else { return nil }
             return CGRect(x: x, y: y, width: w, height: h)
         }
         func transform() -> CGAffineTransform? {
             guard let a = n(), let b = n(), let c = n(), let d = n(), let tx = n(), let ty = n() else { return nil }
-            return CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
+            return CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty).concatenating(toFrame)
         }
         var path = Path()
         while i < tokens.count {
@@ -1171,11 +1281,11 @@ struct NodeShape: Shape {
                 path.addRoundedRect(in: r, cornerSize: CGSize(width: w, height: h), style: continuous == 1 ? .continuous : .circular, transform: t)
             case "E": guard let r = rect(), let t = transform() else { return nil }; path.addEllipse(in: r, transform: t)
             case "A":
-                guard let c = point(), let radius = n(), let start = n(), let end = n(), let clockwise = n(), let t = transform() else { return nil }
+                guard let c = unitPoint(), let radius = n(), let start = n(), let end = n(), let clockwise = n(), let t = transform() else { return nil }
                 path.addArc(center: c, radius: radius, startAngle: .radians(Double(start)), endAngle: .radians(Double(end)),
                             clockwise: clockwise == 1, transform: t)
             case "N":
-                guard let p1 = point(), let p2 = point(), let radius = n(), let t = transform() else { return nil }
+                guard let p1 = unitPoint(), let p2 = unitPoint(), let radius = n(), let t = transform() else { return nil }
                 path.addArc(tangent1End: p1, tangent2End: p2, radius: radius, transform: t)
             default: return nil
             }
@@ -1382,35 +1492,168 @@ func gradientPaint(_ json: String) -> AnyShapeStyle? {
 
 // MARK: - Host views (semantic chrome)
 
-/// A menu's actions: index 0 of the options is the label, 1... the
-/// actions, each with its icon when it has one.
+/// A menu's rows: index 0 of the options is its label, 1... its buttons,
+/// each with its symbol, role and tint, laid out as the guest laid them out.
 struct MenuItems: View {
     let node: IsoFlat_Node
     let send: (String, String) -> Void
 
     var body: some View {
-        let rows = node.options.compactMap { $0 }
-        let symbols = list("symbols")
-        let roles = list("roles")
-        ForEach(1..<max(rows.count, 1), id: \.self) { index in
-            let symbol = index - 1 < symbols.count ? symbols[index - 1] : ""
-            let role: ButtonRole? = switch index - 1 < roles.count ? roles[index - 1] : "" {
-            case "destructive": .destructive
-            case "cancel": .cancel
-            default: nil
-            }
-            if symbol.isEmpty {
-                Button(rows[index], role: role) { if let edit = node.edit { send(edit, String(index)) } }
-            } else {
-                Button(role: role) { if let edit = node.edit { send(edit, String(index)) } } label: {
-                    Label(rows[index], systemImage: symbol)
+        MenuRows(items: items, layout: value("layout")) { index in
+            if let edit = node.edit { send(edit, String(index + 1)) }
+        }
+    }
+
+    private var items: [RowAction] {
+        let symbols = list("symbols"), roles = list("roles"), tints = list("tints"), disabled = list("disabledItems")
+        let subtitles = list("subtitles")
+        func at(_ list: [String], _ index: Int) -> String { index < list.count ? list[index] : "" }
+        return node.options.compactMap { $0 }.dropFirst().enumerated().map { index, title in
+            RowAction(index: String(index + 1), title: title, subtitle: at(subtitles, index), symbol: at(symbols, index),
+                      role: at(roles, index) == "destructive" ? .destructive : at(roles, index) == "cancel" ? .cancel : nil,
+                      tint: colorFromHex(at(tints, index)), disabled: at(disabled, index) == "1")
+        }
+    }
+
+    private func value(_ key: String) -> String? { node.params.first { $0.key == key }?.value }
+
+    private func list(_ key: String) -> [String] {
+        (value(key) ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+}
+
+/// The rows of a menu or a context menu as the system's own controls: buttons
+/// in sections, toggles, and menus of their own. Without a layout (a guest
+/// from before it), the buttons one after another.
+struct MenuRows: View {
+    let items: [RowAction]
+    let groups: [MenuGroup]
+    let choose: (Int) -> Void
+
+    init(items: [RowAction], layout: String?, choose: @escaping (Int) -> Void) {
+        self.items = items
+        self.groups = layout.map(MenuGroup.parse) ?? [MenuGroup(rows: items.indices.map { .item($0, on: nil) })]
+        self.choose = choose
+    }
+
+    private init(items: [RowAction], groups: [MenuGroup], choose: @escaping (Int) -> Void) {
+        self.items = items
+        self.groups = groups
+        self.choose = choose
+    }
+
+    var body: some View {
+        if groups.count == 1, groups[0].heading.isEmpty {
+            rows(groups[0].rows)
+        } else {
+            ForEach(groups.indices, id: \.self) { index in
+                if groups[index].heading.isEmpty {
+                    Section { rows(groups[index].rows) }
+                } else {
+                    Section { rows(groups[index].rows) } header: { Text(groups[index].heading) }
                 }
             }
         }
     }
 
-    private func list(_ key: String) -> [String] {
-        (node.params.first { $0.key == key }?.value ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    @ViewBuilder private func item(_ index: Int, on: Bool?) -> some View {
+        if items.indices.contains(index) {
+            if let on {
+                items[index].tinted(Toggle(isOn: Binding(get: { on }, set: { _ in choose(index) })) { items[index].label })
+            } else {
+                items[index].button { choose(index) }
+            }
+        }
+    }
+
+    private func rows(_ rows: [MenuGroup.Row]) -> some View {
+        ForEach(rows.indices, id: \.self) { at in
+            switch rows[at] {
+            case .item(let index, let on):
+                item(index, on: on)
+            case .together(let together, let how):
+                let group = ControlGroup { AnyView(self.rows(together)) }
+                if how == "2", #available(iOS 17.0, macOS 14.0, tvOS 17.0, *) {
+                    AnyView(group.controlGroupStyle(.palette))
+                } else if how != "0", #available(iOS 16.4, macOS 13.3, tvOS 17.0, *) {
+                    AnyView(group.controlGroupStyle(.compactMenu))
+                } else {
+                    AnyView(group)
+                }
+            case .menu(let title, let symbol, let inner):
+                AnyView(Menu { MenuRows(items: items, groups: inner, choose: choose) } label: { MenuGroup.label(title, symbol) })
+            }
+        }
+    }
+}
+
+/// The rows between two lines of a menu, under a heading if they have one
+/// (the guest's `MenuContents`).
+struct MenuGroup {
+    enum Row {
+        /// A button, by its index among the menu's; on or off, or neither.
+        case item(Int, on: Bool?)
+        case menu(title: String, symbol: String, [MenuGroup])
+        /// A `ControlGroup`'s buttons and menus: with their titles ("0"),
+        /// symbols alone ("1"), or as a palette ("2").
+        case together([Row], how: String)
+    }
+
+    var heading = ""
+    var rows: [Row] = []
+
+    static func parse(_ layout: String) -> [MenuGroup] {
+        let parts = layout.split(separator: "\u{1F}", omittingEmptySubsequences: false)
+            .map { $0.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init) }
+        var at = 0
+        return groups(parts, &at)
+    }
+
+    private static func groups(_ parts: [[String]], _ at: inout Int) -> [MenuGroup] {
+        var out = [MenuGroup()]
+        // How many of the next rows are a control group's.
+        var left = 0
+        func add(_ row: Row) {
+            let group = out.count - 1
+            if left > 0, case .together(let rows, let how)? = out[group].rows.last {
+                left -= 1
+                out[group].rows[out[group].rows.count - 1] = .together(rows + [row], how: how)
+            } else {
+                out[group].rows.append(row)
+            }
+        }
+        while at < parts.count {
+            let part = parts[at]
+            func field(_ index: Int) -> String { index < part.count ? part[index] : "" }
+            at += 1
+            switch field(0) {
+            case "i":
+                if let index = Int(field(1)) { add(.item(index, on: part.count > 2 ? field(2) == "1" : nil)) }
+            case "t":
+                left = Int(field(1)) ?? 0
+                out[out.count - 1].rows.append(.together([], how: field(2)))
+            case "l":
+                out.append(MenuGroup())
+            case "h":
+                out[out.count - 1].heading = field(1)
+            case "m":
+                add(.menu(title: field(1), symbol: field(2), groups(parts, &at)))
+            case "e":
+                return out
+            default:
+                break
+            }
+        }
+        return out
+    }
+
+    /// A row's words, with its symbol if there is one here.
+    @ViewBuilder static func label(_ title: String, _ symbol: String) -> some View {
+        if symbol.isEmpty || !symbolExists(symbol) {
+            Text(title)
+        } else {
+            Label(title, systemImage: symbol)
+        }
     }
 }
 
@@ -1442,6 +1685,11 @@ struct HostViewBody: View {
         case "video":
             // `VideoPlayer(url:)`: AVKit's, as the Isomer module's on Apple.
             TreeVideoPlayer(url: node.v.flatMap { URL(string: $0) })
+        case "map" where IsomerTreeView.showsMaps:
+            // IsomerMapKit's `Map`, as an app on Apple's SwiftUI has it.
+            HostMap(value: node.v ?? "", parameters: param) { command in
+                if let edit = node.edit { send(edit, command) }
+            }
         case "toggle":
             Toggle("", isOn: Binding(
                 get: { node.v == "1" },
@@ -1479,10 +1727,13 @@ struct HostViewBody: View {
                 date: node.v ?? "",
                 time: param("time") ?? "",
                 components: param("components") ?? "date",
+                first: param("minDate").map { ($0, param("minTime")) },
+                last: param("maxDate").map { ($0, param("maxTime")) },
                 onChange: { value in
                     if let edit = node.edit { send(edit, value) }
                 })
                 .modifier(LabelsHiddenModifier(hidden: param("labelsHidden") == "1"))
+                .disabled(param("disabled") == "1")
         case "search":
             EchoedText(value: node.v ?? "", send: { value in if let edit = node.edit { send(edit, value) } }) { text in
                 TextField(param("prompt") ?? "Search", text: text)
@@ -1601,32 +1852,55 @@ struct ListBody: View {
 
     /// The guest's `scrollTo` ("<id>|<tick>|<anchor>[|a]") in the native
     /// list, to the row it names by its key — among the rows as they are
-    /// now (a closure kept from an earlier body holds earlier rows). A
-    /// request for a row of another scroll is not this list's.
+    /// now (a closure kept from an earlier body holds earlier rows); a view
+    /// deep in a row is named by its own `.id`.
     private func listScrollTo(_ request: String?, proxy: ScrollViewProxy) {
         guard let request else { return }
         let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard let target = parts.first, !target.isEmpty, let key = scrollKey(target) else { return }
-        hostScrollTo(([key] + parts.dropFirst()).joined(separator: "|"), proxy: proxy)
+        guard let target = parts.first, !target.isEmpty else { return }
+        let key = scrollKey(target) ?? target
+        let named = ([key] + parts.dropFirst()).joined(separator: "|")
+        hostScrollTo(named, proxy: proxy)
+        // (An outline's rows have their own kind of name.)
+        hostScrollTo(named, proxy: proxy) { OutlineItem.ID(key: $0) }
     }
 
     @ViewBuilder private func rows(_ indices: [Int], cells: [PatchedNode]) -> some View {
         let hideAll = param("separators") == "0"
-        // Each row by its own identity — its ForEach id where it has one
-        // (which `scrollTo` names), else its place in the content — not by
-        // its index: rows put in above are an insert, and the rows on
-        // screen stay on screen.
-        ForEach(indices.map { RowRef(index: $0, id: rowKey(cells[$0])) }) { ref in
-            let index = ref.index
-            let cell = cells[index]
-            row(cell)
-                .tag(Self.identity(cell))
-                .modifier(RowSeparatorModifier(hidden: hideAll || Self.param(cell, "noSeparator") == "1"))
-                .modifier(RowChromeModifier(insets: Self.param(cell, "rowInsets"), background: Self.param(cell, "rowBg"),
-                                            backgroundView: rowBackground(cell)))
-                .onAppear { rowShown(index, true, count: cells.count) }
-                .onDisappear { rowShown(index, false, count: cells.count) }
+        // An outline's rows, in the system's disclosure groups again: they
+        // draw the chevrons, the indents and the motion.
+        if indices.contains(where: { Self.param(cells[$0], "outline") != nil }) {
+            OutlineRows(items: OutlineItem.nested(indices.map { ($0, cells[$0]) }), send: send) { item in
+                dressed(rowContent(item.cell), item.index, cells: cells, hideAll: hideAll)
+            } label: { item in
+                dressed(OutlineLabel(item: item, send: send), item.index, cells: cells, hideAll: hideAll)
+            }
+        } else {
+            // Each row by its own identity — its ForEach id where it has one
+            // (which `scrollTo` names), else its place in the content — not
+            // by its index: rows put in above are an insert, and the rows on
+            // screen stay on screen.
+            ForEach(indices.map { RowRef(index: $0, id: rowKey(cells[$0])) }) { ref in
+                dressed(rowContent(cells[ref.index]), ref.index, cells: cells, hideAll: hideAll)
+            }
         }
+    }
+
+    /// A row's selection tag, for the native list.
+    private func rowContent(_ cell: PatchedNode) -> some View {
+        row(cell).tag(Self.identity(cell))
+    }
+
+    /// A row as the app dressed it (its line, insets and background), and
+    /// told when it is on screen.
+    private func dressed(_ content: some View, _ index: Int, cells: [PatchedNode], hideAll: Bool) -> some View {
+        let cell = cells[index]
+        return content
+            .modifier(RowSeparatorModifier(hidden: hideAll || Self.param(cell, "noSeparator") == "1"))
+            .modifier(RowChromeModifier(insets: Self.param(cell, "rowInsets"), background: Self.param(cell, "rowBg"),
+                                        backgroundView: rowBackground(cell)))
+            .onAppear { rowShown(index, true, count: cells.count) }
+            .onDisappear { rowShown(index, false, count: cells.count) }
     }
 
     /// A cell's content, without the cell box: the native row is the cell
@@ -1781,6 +2055,93 @@ struct ListBody: View {
             return isDividerBox(node.children[0])
         }
         return false
+    }
+}
+
+/// A row of an outline with the rows under it, made again from the guest's
+/// flat rows by how deep each is ("level").
+struct OutlineItem: Identifiable {
+    /// A type of its own, not the row's key: a ForEach's id is its rows'
+    /// selection tag where they have none, and a group that chooses nothing
+    /// is to open when it is tapped, not to be chosen.
+    struct ID: Hashable { let key: String }
+
+    let id: ID
+    let index: Int
+    let cell: PatchedNode
+    var children: [OutlineItem] = []
+
+    static func param(_ node: PatchedNode, _ key: String) -> String? {
+        node.flat.params.first { $0.key == key }?.value
+    }
+
+    /// Whether it is open; nil for a row that is no group's.
+    var expanded: Bool? { Self.param(cell, "outline").map { $0 == "1" } }
+
+    func part(_ name: String) -> PatchedNode? {
+        cell.children.first { Self.param($0, "layer") == nil }?.children.first { Self.param($0, "part") == name }
+    }
+
+    /// A tap on the row chooses it: its chevron has the tap that opens it.
+    var picks: Bool { part("chevron")?.flat.tap != nil }
+    var toggle: String? { part("chevron")?.flat.tap ?? cell.flat.tap }
+
+    static func nested(_ rows: [(index: Int, cell: PatchedNode)]) -> [OutlineItem] {
+        func level(_ row: (index: Int, cell: PatchedNode)) -> Int { param(row.cell, "level").flatMap { Int($0) } ?? 0 }
+        var out: [OutlineItem] = []
+        var at = 0
+        while at < rows.count {
+            let own = level(rows[at])
+            var end = at + 1
+            while end < rows.count, level(rows[end]) > own { end += 1 }
+            var item = OutlineItem(id: ID(key: rows[at].cell.key ?? String(rows[at].index)), index: rows[at].index, cell: rows[at].cell)
+            item.children = nested(Array(rows[(at + 1)..<end]))
+            out.append(item)
+            at = end
+        }
+        return out
+    }
+}
+
+/// An outline's rows as the system's disclosure groups.
+struct OutlineRows<Row: View, Label: View>: View {
+    let items: [OutlineItem]
+    let send: (String, String) -> Void
+    @ViewBuilder let row: (OutlineItem) -> Row
+    @ViewBuilder let label: (OutlineItem) -> Label
+
+    var body: some View {
+        ForEach(items) { item in
+            if let expanded = item.expanded {
+                let group = DisclosureGroup(isExpanded: Binding(
+                    get: { expanded },
+                    set: { wanted in
+                        if wanted != expanded, let toggle = item.toggle { send(toggle, "") }
+                    })) {
+                    OutlineRows(items: item.children, send: send, row: row, label: label)
+                } label: {
+                    label(item)
+                }
+                if item.picks { group.tag(item.id.key) } else { group }
+            } else {
+                row(item)
+            }
+        }
+    }
+}
+
+/// What a disclosure group's own row says, without the guest's chevron.
+struct OutlineLabel: View {
+    let item: OutlineItem
+    let send: (String, String) -> Void
+
+    var body: some View {
+        if let label = item.part("label") {
+            NodeView(pnode: label, send: send)
+        } else {
+            // (Off screen, not built: its place alone.)
+            Color.clear.frame(height: 22)
+        }
     }
 }
 
@@ -2105,8 +2466,8 @@ struct NavStackBody: View {
         let trailingSymbols = labels("trailingSymbols", count: trailing.count)
         let leadingDisabled = labels("leadingDisabled", count: leading.count)
         let trailingDisabled = labels("trailingDisabled", count: trailing.count)
-        let leadingMenus = menus("leadingMenus", count: leading.count)
-        let trailingMenus = menus("trailingMenus", count: trailing.count)
+        let leadingMenus = menus("leading", count: leading.count)
+        let trailingMenus = menus("trailing", count: trailing.count)
         let leadingFonts = labels("leadingFonts", count: leading.count)
         let trailingFonts = labels("trailingFonts", count: trailing.count)
         content
@@ -2173,8 +2534,8 @@ struct NavStackBody: View {
     /// disabled as the guest's button is (the system greys it).
     @ViewBuilder
     private func barButton(_ title: String, symbol: String, label: String, disabled: Bool, event: String,
-                           menu: [String] = [], menuEvent: String = "", font: String = "") -> some View {
-        if menu.isEmpty {
+                           menu: BarMenu? = nil, menuEvent: String = "", font: String = "") -> some View {
+        if menu == nil {
             Button {
                 if let edit = node.edit { send(edit, event) }
             } label: {
@@ -2186,8 +2547,8 @@ struct NavStackBody: View {
             // A toolbar Menu: the system's, its actions reported by index
             // ("<side>Menu:<item>:<index>").
             Menu {
-                ForEach(menu.indices, id: \.self) { j in
-                    Button(menu[j]) { if let edit = node.edit { send(edit, "\(menuEvent):\(j)") } }
+                MenuRows(items: menu?.items ?? [], layout: menu?.layout) { index in
+                    if let edit = node.edit { send(edit, "\(menuEvent):\(index)") }
                 }
             } label: {
                 BarItemContent(title: title, symbol: symbol, font: font)
@@ -2197,10 +2558,28 @@ struct NavStackBody: View {
         }
     }
 
-    /// Each item's menu actions (the "leadingMenus" / "trailingMenus" param:
-    /// U+001F-joined per item), empty for an item that isn't a menu.
-    private func menus(_ key: String, count: Int) -> [[String]] {
-        labels(key, count: count).map { $0.isEmpty ? [] : $0.components(separatedBy: "\u{1F}") }
+    private struct BarMenu {
+        var items: [RowAction]
+        var layout: String?
+    }
+
+    /// Each item's menu, nil for an item that isn't one: the "leadingMenuItems"
+    /// / "trailingMenuItems" param (its rows, and their layout after U+001D),
+    /// or, from a guest before it, the rows' titles ("leadingMenus").
+    private func menus(_ side: String, count: Int) -> [BarMenu?] {
+        if let whole = param(side + "MenuItems"), !whole.isEmpty {
+            return labels(side + "MenuItems", count: count).map { menu in
+                guard !menu.isEmpty else { return nil }
+                let parts = menu.components(separatedBy: "\u{1D}")
+                return BarMenu(items: RowAction.parse(parts[0]), layout: parts.count > 1 ? parts[1] : nil)
+            }
+        }
+        return labels(side + "Menus", count: count).map { menu in
+            guard !menu.isEmpty else { return nil }
+            return BarMenu(items: menu.components(separatedBy: "\u{1F}").enumerated().map { index, title in
+                RowAction(index: String(index), title: title, subtitle: "", symbol: "", role: nil, tint: nil, disabled: false)
+            })
+        }
     }
 
     /// Each item's placement name ("" when the guest sent none).
@@ -2535,16 +2914,36 @@ struct NavSplitNativeBody: View {
 
     private var compactRequest: String { (param("compactTick") ?? "") + "|" + requestedCompact }
 
+    /// The visibility is bound only for an app that binds one: bound to
+    /// `.automatic`, an iPad held upright opens with its sidebar hidden,
+    /// where one that binds nothing opens with it shown.
     @ViewBuilder private var split: some View {
+        let bound = param("visibility") != nil
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *) {
             if param("columns") == "2" {
+                if bound {
+                    NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                } else {
+                    NavigationSplitView(preferredCompactColumn: compactBinding) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                }
+            } else if bound {
                 NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
                     sidebar
+                } content: {
+                    column(1)
                 } detail: {
-                    detail(1)
+                    detail(2)
                 }
             } else {
-                NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
+                NavigationSplitView(preferredCompactColumn: compactBinding) {
                     sidebar
                 } content: {
                     column(1)
@@ -2556,13 +2955,29 @@ struct NavSplitNativeBody: View {
             // iOS 16: no preferred compact column; a phone's split opens the
             // detail when the sidebar's (native) List selection changes.
             if param("columns") == "2" {
+                if bound {
+                    NavigationSplitView(columnVisibility: $visibility) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                } else {
+                    NavigationSplitView {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                }
+            } else if bound {
                 NavigationSplitView(columnVisibility: $visibility) {
                     sidebar
+                } content: {
+                    column(1)
                 } detail: {
-                    detail(1)
+                    detail(2)
                 }
             } else {
-                NavigationSplitView(columnVisibility: $visibility) {
+                NavigationSplitView {
                     sidebar
                 } content: {
                     column(1)
@@ -2774,16 +3189,31 @@ struct NativeDatePicker: View {
     let date: String
     let time: String
     let components: String
+    /// A range's ends: a day, and its time where that day is the one shown.
+    let first: (day: String, time: String?)?
+    let last: (day: String, time: String?)?
     let onChange: (String) -> Void
 
     private static let wallClock = TimeZone(identifier: "UTC")!
 
     var body: some View {
-        DatePicker(
-            title,
-            selection: Binding(get: { parse() }, set: { onChange(format($0)) }),
-            displayedComponents: shown)
-            .environment(\.timeZone, Self.wallClock)
+        picker.environment(\.timeZone, Self.wallClock)
+    }
+
+    @ViewBuilder private var picker: some View {
+        let selection = Binding(get: { parse() }, set: { onChange(format($0)) })
+        let from = first.flatMap { formatter().date(from: "\($0.day)T\($0.time ?? "00:00")") }
+        let through = last.flatMap { formatter().date(from: "\($0.day)T\($0.time ?? "23:59")") }
+        // (A feature's ends may be in the wrong order, which no range is.)
+        if let from, let through {
+            DatePicker(title, selection: selection, in: from...max(from, through), displayedComponents: shown)
+        } else if let from {
+            DatePicker(title, selection: selection, in: from..., displayedComponents: shown)
+        } else if let through {
+            DatePicker(title, selection: selection, in: ...through, displayedComponents: shown)
+        } else {
+            DatePicker(title, selection: selection, displayedComponents: shown)
+        }
     }
 
     private var shown: DatePickerComponents {
@@ -3023,27 +3453,32 @@ struct TapDecorations: ViewModifier, NodeDecorating {
         if !isButton, let tap = node.tap {
             IsomerTreeBenchHook.lastTapID = tap
             let count = Int(paramValue("tapCount") ?? "") ?? 1
-            // With a custom style the guest already built the label. There
-            // is no native button to pass its disabled state down to it.
-            let styled = paramValue("pressable") == "1" && paramValue("buttonToggle") != nil
-            let disabled = styled && paramValue("disabled") == "1"
             if let space = paramValue("tapAt"), #available(iOS 16.0, macOS 13.0, *) {
                 // A tap that is told where it was.
                 view = AnyView(view.contentShape(Rectangle()).gesture(
                     SpatialTapGesture(count: count, coordinateSpace: space == "global" ? CoordinateSpace.global : .local)
                         .onEnded { value in
-                            guard !disabled else { return }
                             IsomerTreeBenchHook.onTapReceived?()
                             send(tap, "\(value.location.x),\(value.location.y)")
                         }))
+            } else if paramValue("pressable") == "1", count == 1 {
+                // A button in an app's style: a real one, which a long press
+                // presses too, and which is let go off it.
+                let press = paramValue("press"), shown = view
+                view = AnyView(Button {
+                    IsomerTreeBenchHook.onTapReceived?()
+                    send(tap, "")
+                } label: {
+                    shown
+                }.buttonStyle(ReportedPressStyle { down in
+                    if let press { send(press, down ? "1" : "0") }
+                }).disabled(paramValue("disabled") == "1"))
             } else {
                 view = AnyView(view.contentShape(Rectangle()).onTapGesture(count: count) {
-                    guard !disabled else { return }
                     IsomerTreeBenchHook.onTapReceived?()
                     send(tap, "")
                 })
             }
-            if styled { view = AnyView(view.disabled(disabled)) }
         }
         // Row actions: `.swipeActions` (a list row's) and `.contextMenu`, the
         // system's own; the item's index goes back on the node's id.
@@ -3056,12 +3491,21 @@ struct TapDecorations: ViewModifier, NodeDecorating {
         if let menu = paramValue("ctxmenu") {
             let items = RowAction.parse(paramValue("ctxitems"))
             view = AnyView(view.contextMenu {
-                ForEach(items) { item in
-                    item.button { send(menu, item.index) }
-                }
+                MenuRows(items: items, layout: paramValue("ctxlayout")) { send(menu, items[$0].index) }
             })
         }
         return view
+    }
+}
+
+/// The style of a button whose look the guest makes, press included: nothing
+/// of its own, and the guest told of the press.
+private struct ReportedPressStyle: ButtonStyle {
+    let report: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(Rectangle())
+            .onChange(of: configuration.isPressed) { down in report(down) }
     }
 }
 
@@ -3438,9 +3882,14 @@ struct RemoteImageView: View {
 // MARK: - Text-input and scroll helpers
 
 private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy) {
+    hostScrollTo(request, proxy: proxy) { $0 }
+}
+
+private func hostScrollTo<ID: Hashable>(_ request: String?, proxy: ScrollViewProxy, named id: (String) -> ID) {
     guard let request else { return }
     let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     guard let target = parts.first, !target.isEmpty else { return }
+    let row = id(target)
     let anchor: UnitPoint?
     switch parts.count > 2 ? parts[2] : "auto" {
     case "top": anchor = .top
@@ -3450,9 +3899,9 @@ private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy) {
     }
     // Eased only when the app scrolled inside `withAnimation` ("a").
     if parts.count > 3, parts[3] == "a" {
-        withAnimation { proxy.scrollTo(target, anchor: anchor) }
+        withAnimation { proxy.scrollTo(row, anchor: anchor) }
     } else {
-        proxy.scrollTo(target, anchor: anchor)
+        proxy.scrollTo(row, anchor: anchor)
     }
 }
 
@@ -3488,38 +3937,43 @@ private func hostAutocapitalization(_ name: String) -> TextInputAutocapitalizati
 // MARK: - Row actions
 
 /// One row action on the wire: index, title, symbol, "d" when destructive,
-/// tint ("#rrggbbaa"); fields record-separated, items unit-separated.
+/// tint ("#rrggbbaa"), "1" when disabled, the line under its title; fields record-separated, items
+/// unit-separated.
 struct RowAction: Identifiable {
     let index: String
     let title: String
+    let subtitle: String
     let symbol: String
-    let destructive: Bool
+    let role: ButtonRole?
     let tint: Color?
+    let disabled: Bool
     var id: String { index }
+    @ViewBuilder var label: some View {
+        MenuGroup.label(title, symbol)
+        if !subtitle.isEmpty { Text(subtitle) }
+    }
 
     static func parse(_ value: String?) -> [RowAction] {
         guard let value, !value.isEmpty else { return [] }
         return value.split(separator: "\u{1F}", omittingEmptySubsequences: false).map { item in
             let fields = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
             func field(_ i: Int) -> String { i < fields.count ? fields[i] : "" }
-            return RowAction(index: field(0), title: field(1), symbol: field(2), destructive: field(3) == "d",
-                             tint: colorFromHex(field(4)))
+            return RowAction(index: field(0), title: field(1), subtitle: field(6), symbol: field(2), role: field(3) == "d" ? .destructive : nil,
+                             tint: colorFromHex(field(4)), disabled: field(5) == "1")
         }
     }
 
     /// The action as the system's button: a `Label` when it has a symbol.
-    @ViewBuilder func button(_ action: @escaping () -> Void) -> some View {
-        let button = Button(role: destructive ? .destructive : nil, action: action) {
-            if symbol.isEmpty || !symbolExists(symbol) {
-                Text(title)
-            } else {
-                Label(title, systemImage: symbol)
-            }
-        }
+    func button(_ action: @escaping () -> Void) -> some View {
+        tinted(Button(role: role, action: action) { label })
+    }
+
+    /// The control with the action's tint, if it has one, and disabled if it is.
+    @ViewBuilder func tinted(_ control: some View) -> some View {
         if let tint {
-            button.tint(tint)
+            control.tint(tint).disabled(disabled)
         } else {
-            button
+            control.disabled(disabled)
         }
     }
 }
@@ -3960,6 +4414,17 @@ struct MaterialFill {
     }
 }
 
+/// Content over a material: its text takes the material's vibrancy, as
+/// under SwiftUI's own `.background(_:)`. Without one the environment stays
+/// as it is, which another material further out may have set.
+struct OverMaterial: ViewModifier {
+    let material: Material?
+
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\.backgroundMaterial) { if let material { $0 = material } }
+    }
+}
+
 /// `.glassEffect(_:in:)` on a view: on iOS 26 the system's glass, its
 /// content in it; before, the material behind it.
 struct GlassEffectModifier: ViewModifier {
@@ -4075,7 +4540,8 @@ struct FormBody: View {
     struct Part: Identifiable {
         let id: Int
         let header: PatchedNode?
-        let rows: [PatchedNode]
+        /// Its rows: the cells, each around a row's content.
+        let cells: [PatchedNode]
         let footer: PatchedNode?
     }
 
@@ -4119,7 +4585,7 @@ struct FormBody: View {
         var out: [Part] = []
         var loose: [PatchedNode] = []
         func flushLoose() {
-            if !loose.isEmpty { out.append(Part(id: out.count, header: nil, rows: loose, footer: nil)) }
+            if !loose.isEmpty { out.append(Part(id: out.count, header: nil, cells: loose, footer: nil)) }
             loose = []
         }
         for wrapped in column.children {
@@ -4133,17 +4599,17 @@ struct FormBody: View {
             flushLoose()
             var header: PatchedNode?
             var footer: PatchedNode?
-            var rows: [PatchedNode] = []
+            var cells: [PatchedNode] = []
             for piece in child.children {
                 switch role(piece) {
                 case "header": header = piece.children.first.flatMap { isEmpty($0) ? nil : $0 }
                 case "footer": footer = piece.children.first.flatMap { isEmpty($0) ? nil : $0 }
                 case "card":
-                    rows = (piece.children.first?.children ?? []).filter { role($0) == "row" }.compactMap(\.children.first)
+                    cells = (piece.children.first?.children ?? []).filter { role($0) == "row" && !$0.children.isEmpty }
                 default: break
                 }
             }
-            out.append(Part(id: out.count, header: header, rows: rows, footer: footer))
+            out.append(Part(id: out.count, header: header, cells: cells, footer: footer))
         }
         flushLoose()
         return out
@@ -4155,9 +4621,22 @@ struct FormSectionView: View {
     let send: (String, String) -> Void
 
     @ViewBuilder private var rows: some View {
-        ForEach(0..<part.rows.count, id: \.self) { index in
-            NodeView(pnode: part.rows[index], send: send)
+        if part.cells.contains(where: { OutlineItem.param($0, "outline") != nil }) {
+            OutlineRows(items: OutlineItem.nested(part.cells.enumerated().map { ($0.offset, $0.element) }), send: send) { item in
+                content(item.cell)
+            } label: { item in
+                OutlineLabel(item: item, send: send)
+            }
+        } else {
+            ForEach(0..<part.cells.count, id: \.self) { index in
+                content(part.cells[index])
+            }
         }
+    }
+
+    /// A row's content (a row outside any section is its own).
+    private func content(_ cell: PatchedNode) -> some View {
+        NodeView(pnode: FormBody.role(cell) == "row" ? cell.children[0] : cell, send: send)
     }
 
     var body: some View {

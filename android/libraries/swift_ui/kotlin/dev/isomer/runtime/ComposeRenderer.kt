@@ -128,6 +128,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
@@ -138,11 +139,13 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.HorizontalDivider
@@ -210,6 +213,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.contentDescription
@@ -628,6 +632,8 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
                     value?.let { stateDescription = it }
                 }
         }
+        // A disclosure group's own row says whether it is open.
+        if (p.has("outline")) m = m.semantics { stateDescription = if (p.str("outline") == "1") "Expanded" else "Collapsed" }
         // `.isHeader`, `.accessibilityHeading`: a heading TalkBack can move
         // between (Compose's have no levels).
         if (p.has("a11yHeading") && p.str("a11yHidden") != "1") m = m.semantics { heading() }
@@ -731,7 +737,11 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             m.placedTap(id, events, inWindow = n.params.str("tapAt") == "global")
         } else if (n.params.str("contentShape").isNotEmpty()) {
             // `.contentShape`: the press shows, and lands, only inside it.
-            m.shapedPress(id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain")
+            m.shapedPress(
+                id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain", press = n.params.str("press"))
+        } else if (n.params.str("press").isNotEmpty()) {
+            // An app's style that shows its press itself: told, no ripple.
+            m.reportedPress(id, n.params.str("press"), events)
         } else if (n.params.str("button") == "plain") {
             // `.buttonStyle(.plain)`: no ripple, the label dimmed while
             // pressed, as Apple's plain button highlights.
@@ -1280,13 +1290,13 @@ private fun Modifier.barItemPadding(top: Float, leading: Float, bottom: Float, t
  *  tints it with its label's colour (the bar's when it has none). */
 @Composable
 private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false,
-                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, font: String = "",
+                       menu: BarMenu? = null, onMenu: (Int) -> Unit = {}, font: String = "",
                        style: BarItemStyle? = null, onClick: () -> Unit) {
     val entry = if (symbol.isNotEmpty()) Symbols.named(symbol) else null
     // A toolbar Menu: the item opens Material's dropdown of its actions,
     // anchored to it; a choice is reported by its index.
     var expanded by remember { mutableStateOf(false) }
-    val press = if (menu.isEmpty()) onClick else ({ expanded = true })
+    val press = if (menu == null) onClick else ({ expanded = true })
     var place: Modifier = Modifier
     style?.padding?.takeIf { it.size == 4 && it.any { v -> v != 0f } }?.let { (top, leading, bottom, trailing) ->
         place = place.barItemPadding(top, leading, bottom, trailing)
@@ -1326,20 +1336,24 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
                 tinted { Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium) }
             }
         }
-        if (menu.isNotEmpty()) {
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                menu.forEachIndexed { j, action ->
-                    DropdownMenuItem(text = { Text(action) }, onClick = { expanded = false; onMenu(j) })
-                }
-            }
-        }
+        if (menu != null) IsoDropdown(expanded, menu.items, menu.layout, { expanded = false }) { onMenu(it.index) }
     }
 }
 
-/** The bar's menus param ("leadingMenus" / "trailingMenus"): per item, its
- *  actions' titles (U+001F-joined); empty for an item that isn't a menu. */
-private fun barMenus(p: Params, key: String): List<List<String>> =
-    p.str(key).split("\n").map { if (it.isEmpty()) emptyList() else it.split("\u001f") }
+private class BarMenu(val items: List<RowAction>, val layout: String)
+
+/** Each bar item's menu, null for an item that isn't one ("leadingMenuItems"
+ *  / "trailingMenuItems": its rows, and their layout after U+001D); from a
+ *  guest before that param, the rows' titles ("leadingMenus"). */
+private fun barMenus(p: Params, side: String): List<BarMenu?> {
+    val whole = p.str(side + "MenuItems")
+    if (whole.isNotEmpty()) return whole.split("\n").map { menu ->
+        if (menu.isEmpty()) null else BarMenu(decodeRowActions(menu.substringBefore("\u001d")), menu.substringAfter("\u001d", ""))
+    }
+    return p.str(side + "Menus").split("\n").map { menu ->
+        if (menu.isEmpty()) null else BarMenu(menu.split("\u001f").mapIndexed { i, title -> RowAction(i, title, "", false) }, "")
+    }
+}
 
 private fun alignV(n: NodeAttrs): Alignment.Vertical = when (n.alignV) {
     "top" -> Alignment.Top
@@ -2319,12 +2333,186 @@ private fun IsoMenu(n: UNode, m: Modifier) {
                 }
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            items.forEachIndexed { index, title ->
-                DropdownMenuItem(text = { Text(title) }, onClick = { open = false; events.send(edit, "${index + 1}") })
+        val symbols = j.params.str("symbols").split("\n")
+        val roles = j.params.str("roles").split("\n")
+        val tints = j.params.str("tints").split("\n")
+        val disabled = j.params.str("disabledItems").split("\n")
+        val subtitles = j.params.str("subtitles").split("\n")
+        val rows = items.mapIndexed { index, title ->
+            RowAction(index + 1, title, symbols.getOrNull(index) ?: "", roles.getOrNull(index) == "destructive",
+                disabled.getOrNull(index) == "1", tints.getOrNull(index) ?: "", subtitles.getOrNull(index) ?: "")
+        }
+        IsoDropdown(open, rows, j.params.str("layout"), { open = false }) { events.send(edit, "${it.index}") }
+    }
+}
+
+/** A menu's rows between two lines, under a heading if they have one (the
+ *  guest's `MenuContents`): buttons, by their index among the menu's, on or
+ *  off or neither, and menus of their own. */
+internal class MenuGroup(var heading: String = "", val rows: MutableList<MenuRow> = mutableListOf())
+internal sealed class MenuRow {
+    class Item(val index: Int, val on: Boolean?) : MenuRow()
+    /** A `ControlGroup`'s buttons and menus side by side: over their titles
+     *  (`how` "0"), symbols alone ("1"), or those with as much room at the
+     *  ends as between them ("2"). `left` is how many of the next are among
+     *  them. */
+    class Together(val how: String, var left: Int, val cells: MutableList<MenuRow> = mutableListOf()) : MenuRow()
+    class Menu(val title: String, val symbol: String, val groups: List<MenuGroup>) : MenuRow()
+}
+
+/** The layout as the guest encodes it; without one, `count` buttons in a
+ *  plain list. */
+internal fun parseMenuLayout(layout: String, count: Int): List<MenuGroup> {
+    if (layout.isEmpty()) return listOf(MenuGroup(rows = MutableList(count) { MenuRow.Item(it, null) }))
+    val parts = layout.split("\u001f").map { it.split("\u001e") }
+    var at = 0
+    fun groups(): List<MenuGroup> {
+        val out = mutableListOf(MenuGroup())
+        fun add(row: MenuRow) {
+            val group = out.last().rows.lastOrNull() as? MenuRow.Together
+            if (group != null && group.left > 0) {
+                group.left -= 1
+                group.cells.add(row)
+            } else {
+                out.last().rows.add(row)
+            }
+        }
+        while (at < parts.size) {
+            val part = parts[at]
+            at += 1
+            when (part[0]) {
+                "i" -> part.getOrNull(1)?.toIntOrNull()?.let { add(MenuRow.Item(it, part.getOrNull(2)?.let { on -> on == "1" })) }
+                // Three with their titles, the rest in rows of their own.
+                "t" -> part.getOrNull(1)?.toIntOrNull()?.let { all ->
+                    val how = part.getOrNull(2) ?: "0"
+                    out.last().rows.add(MenuRow.Together(how, if (how == "0") all.coerceAtMost(3) else all))
+                }
+                "l" -> out.add(MenuGroup())
+                "h" -> out.last().heading = part.getOrNull(1) ?: ""
+                "m" -> add(MenuRow.Menu(part.getOrNull(1) ?: "", part.getOrNull(2) ?: "", groups()))
+                "e" -> return out
+            }
+        }
+        return out
+    }
+    return groups()
+}
+
+/** The drop-down of a menu or a context menu. A menu inside it takes its
+ *  place, with a row on top that goes back. */
+@Composable
+private fun IsoDropdown(open: Boolean, items: List<RowAction>, layout: String, close: () -> Unit, choose: (RowAction) -> Unit) {
+    val groups = remember(layout, items.size) { parseMenuLayout(layout, items.size) }
+    // The menus gone into since it opened, by their place: their group's,
+    // their row's, and theirs among those side by side in it.
+    var path by remember(open) { mutableStateOf(emptyList<Triple<Int, Int, Int>>()) }
+    DropdownMenu(expanded = open, onDismissRequest = close) {
+        var shown = groups
+        var title: String? = null
+        for ((group, row, cell) in path) {
+            val place = shown.getOrNull(group)?.rows?.getOrNull(row)
+            val inner = (if (place is MenuRow.Together) place.cells.getOrNull(cell) else place) as? MenuRow.Menu ?: break
+            shown = inner.groups
+            title = inner.title
+        }
+        if (title != null) {
+            DropdownMenuItem(
+                text = { Text(title, fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                onClick = { path = path.dropLast(1) },
+            )
+            HorizontalDivider()
+        }
+        shown.forEachIndexed { g, group ->
+            if (g > 0) HorizontalDivider()
+            if (group.heading.isNotEmpty()) {
+                Text(group.heading, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
+            group.rows.forEachIndexed { r, row ->
+                when (row) {
+                    is MenuRow.Item -> items.getOrNull(row.index)?.let { item ->
+                        IsoMenuItem(item, row.on) { close(); choose(item) }
+                    }
+                    is MenuRow.Together -> IsoMenuGroup(row, items, { path = path + Triple(g, r, it) }) { close(); choose(it) }
+                    is MenuRow.Menu -> DropdownMenuItem(
+                        text = { Text(row.title) },
+                        leadingIcon = Symbols.named(row.symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
+                        trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                        onClick = { path = path + Triple(g, r, 0) },
+                    )
+                }
             }
         }
     }
+}
+
+/** A `ControlGroup`'s buttons in a menu, of equal width beside each other:
+ *  the symbol over a small title, on a ground of its own while on. */
+@Composable
+private fun IsoMenuGroup(group: MenuRow.Together, items: List<RowAction>, enter: (Int) -> Unit, choose: (RowAction) -> Unit) {
+    val cells = group.cells.withIndex().toList()
+    // (SwiftUI's palette scrolls when it has more than six.)
+    for (line in cells.chunked(6)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        if (group.how == "2") Spacer(Modifier.weight(0.5f))
+        for ((at, part) in line) {
+            val item = when (part) {
+                is MenuRow.Item -> items.getOrNull(part.index) ?: continue
+                is MenuRow.Menu -> RowAction(0, part.title, part.symbol, false)
+                is MenuRow.Together -> continue
+            }
+            val on = (part as? MenuRow.Item)?.on
+            val enabled = !item.disabled
+            val symbol = Symbols.named(item.symbol)
+            val ink = when {
+                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                item.destructive -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .background(if (on == true) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .clickable(enabled = enabled, role = Role.Button) { if (part is MenuRow.Menu) enter(at) else choose(item) }
+                    .semantics(mergeDescendants = true) {
+                        if (on != null) selected = on
+                        if (symbol != null && group.how != "0") contentDescription = item.title
+                    }
+                    .padding(horizontal = 4.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (symbol != null) Icon(symbolVector(symbol), contentDescription = null, tint = (if (enabled) hexColorOf(item.tint) else null) ?: ink)
+                if (symbol == null || group.how == "0") {
+                    Text(item.title, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (group.how == "2") Spacer(Modifier.weight(0.5f))
+    }
+}
+
+/** One row of a menu: its title, its symbol when it has one (in its tint),
+ *  red when destructive, dimmed and dead when disabled, a checkmark when it
+ *  is a toggle that is on or a picker's choice. */
+@Composable
+private fun IsoMenuItem(item: RowAction, on: Boolean?, onClick: () -> Unit) {
+    val enabled = !item.disabled
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(item.title, color = if (item.destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified)
+                if (item.subtitle.isNotEmpty()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        leadingIcon = Symbols.named(item.symbol)?.let { sym -> {
+            val tint = if (enabled) hexColorOf(item.tint) else null
+            if (tint == null) Icon(symbolVector(sym), contentDescription = null) else Icon(symbolVector(sym), contentDescription = null, tint = tint)
+        } },
+        trailingIcon = if (on == true) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null,
+        enabled = enabled,
+        modifier = if (on == null) Modifier else Modifier.semantics { selected = on },
+        onClick = onClick,
+    )
 }
 
 /** Semantic navigation, Material idiom: a top app bar when it has content
@@ -2901,6 +3089,22 @@ private fun stackDepth(pane: UNode?): Int {
     return 0
 }
 
+/** Each column's root as movable content: a window that gets narrow or wide
+ *  moves the ones it still shows from one layout to the other, the same
+ *  composition (a web page in the detail isn't loaded again). A root that
+ *  isn't greedy stands in the column's middle, as SwiftUI places it. */
+private class SplitRoots {
+    private val roots = HashMap<Int, @Composable (UNode, Boolean, Boolean) -> Unit>()
+
+    fun root(column: Int) = roots.getOrPut(column) {
+        movableContentOf { node: UNode, bw: Boolean, bh: Boolean ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                IsoNode(node, if (node.attrs.expandH || node.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
+            }
+        }
+    }
+}
+
 /** Semantic split view: sidebar | content | detail columns with hairline
  *  dividers on a wide canvas (240/340dp columns like the shared examples
  *  were designed against); a COMPACT canvas collapses to a single-pane
@@ -2909,6 +3113,7 @@ private fun stackDepth(pane: UNode?): Int {
 @Composable
 private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val events = LocalIsoEvents.current
+    val roots = remember { SplitRoots() }
     BoxWithConstraints(m.fillMaxSize()) {
         if (maxWidth < 700.dp) {
             // The compact split: one column at a time. The guest decides
@@ -2970,16 +3175,11 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                             .fillMaxWidth()
                             .background(ground)
                     ) {
-                        // The pane's own bar shows the way back; a content-sized
-                        // root sits in the middle, as SwiftUI places it.
+                        // The pane's own bar shows the way back.
                         CompositionLocalProvider(
                             LocalSplitBack provides (if (index > 0) ({ go(index - 1) }) else null),
                             LocalGround provides ground,
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                IsoNode(child, if (child.attrs.expandH || child.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
-                            }
-                        }
+                        ) { roots.root(index)(child, bw, bh) }
                     }
                 }
             }
@@ -3059,31 +3259,22 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                     Modifier.width(sidebarWidth).fillMaxHeight()
                         .background(groupedGround())) {
                     node.children.getOrNull(0)?.let {
-                        CompositionLocalProvider(LocalGround provides groupedGround()) {
-                            IsoNode(it, Modifier.fillMaxSize(), bw, bh)
-                        }
+                        CompositionLocalProvider(LocalGround provides groupedGround()) { roots.root(0)(it, bw, bh) }
                     }
                 }
                 divider()
-                // A content-sized column root sits in the middle (SwiftUI centres
-                // a detail view that is not greedy); greedy roots fill.
-                val columnRoot: @Composable (UNode) -> Unit = { c ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        IsoNode(c, if (c.attrs.expandH || c.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
-                    }
-                }
                 if (node.children.size == 2) {
                     // Two-column split (sidebar + detail): the detail takes the rest.
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        node.children.getOrNull(1)?.let { columnRoot(it) }
+                        node.children.getOrNull(1)?.let { roots.root(1)(it, bw, bh) }
                     }
                 } else {
                     Box(Modifier.width(contentWidth).fillMaxHeight()) {
-                        node.children.getOrNull(1)?.let { columnRoot(it) }
+                        node.children.getOrNull(1)?.let { roots.root(1)(it, bw, bh) }
                     }
                     divider()
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        node.children.getOrNull(2)?.let { columnRoot(it) }
+                        node.children.getOrNull(2)?.let { roots.root(2)(it, bw, bh) }
                     }
                 }
             }
@@ -3151,12 +3342,12 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                         val symbols = p.str("leadingSymbols").split("\n")
                         val labels = p.str("leadingLabels").split("\n")
                         val disabled = p.str("leadingDisabled").split("\n")
-                        val menus = barMenus(p, "leadingMenus")
+                        val menus = barMenus(p, "leading")
                         val fonts = p.str("leadingFonts").split("\n")
                         val styles = barItemStyles(p, "leading")
                         leading.split("\n").forEachIndexed { i, title ->
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1",
-                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
+                                menu = menus.getOrNull(i), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
                                 font = fonts.getOrNull(i) ?: "", style = styles.getOrNull(i)) { events.send(edit, "leading:$i") }
                         }
                     }
@@ -3173,7 +3364,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                     val prominent = p.str("prominent").split("\n")
                     val disabled = p.str("trailingDisabled").split("\n")
                     val principal = p.str("principal").toIntOrNull() ?: -1
-                    val menus = barMenus(p, "trailingMenus")
+                    val menus = barMenus(p, "trailing")
                     val fonts = p.str("trailingFonts").split("\n")
                     val styles = barItemStyles(p, "trailing")
                     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3181,7 +3372,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                             // The principal item sits in the title slot (its own view, or its words).
                             if (i == principal) return@forEachIndexed
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", prominent.getOrNull(i) == "1", disabled.getOrNull(i) == "1",
-                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") },
+                                menu = menus.getOrNull(i), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") },
                                 font = fonts.getOrNull(i) ?: "", style = styles.getOrNull(i)) { events.send(edit, "trailingItem:$i") }
                         }
                     }
@@ -3375,12 +3566,33 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                 .format(java.util.Date((hour * 60L + minute) * 60_000L))
             var openDate by remember { mutableStateOf(false) }
             var openTime by remember { mutableStateOf(false) }
-            Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if ("date" in parts) TextButton(onClick = { openDate = true }) { Text(dateLabel) }
-                if ("time" in parts) TextButton(onClick = { openTime = true }) { Text(timeLabel) }
+            val enabled = params?.str("disabled") != "1"
+            // Its label leads and its value trails, as on the iPhone.
+            val title = if (params?.str("labelsHidden") == "1") "" else params?.str("title") ?: ""
+            Row(if (title.isNotEmpty()) m.fillMaxWidth() else m,
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (title.isNotEmpty()) {
+                    Text(title, Modifier.weight(1f), style = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface))
+                }
+                if ("date" in parts) TextButton(onClick = { openDate = true }, enabled = enabled) { Text(dateLabel) }
+                if ("time" in parts) TextButton(onClick = { openTime = true }, enabled = enabled) { Text(timeLabel) }
             }
             if (openDate) {
-                val state = rememberDatePickerState(initialSelectedDateMillis = dayMillis)
+                // A range's days alone can be picked, and its years are the
+                // ones listed.
+                val first = params?.str("minDate")?.let { day -> utcDay.runCatching { parse(day)?.time }.getOrNull() }
+                val last = params?.str("maxDate")?.let { day -> utcDay.runCatching { parse(day)?.time }.getOrNull() }
+                fun yearOf(day: Long) = java.util.Calendar.getInstance(utc).apply { timeInMillis = day }.get(java.util.Calendar.YEAR)
+                val years = (first?.let(::yearOf) ?: DatePickerDefaults.YearRange.first)..(last?.let(::yearOf) ?: DatePickerDefaults.YearRange.last)
+                val state = rememberDatePickerState(
+                    initialSelectedDateMillis = dayMillis,
+                    yearRange = years,
+                    selectableDates = object : SelectableDates {
+                        override fun isSelectableDate(utcTimeMillis: Long) =
+                            (first == null || utcTimeMillis >= first) && (last == null || utcTimeMillis <= last)
+                        override fun isSelectableYear(year: Int) = year in years
+                    },
+                )
                 DatePickerDialog(
                     onDismissRequest = { openDate = false },
                     confirmButton = {
@@ -3669,13 +3881,17 @@ internal fun symbolVector(symbol: Symbol, glyph: Color = Color.White, badge: Col
 }
 
 
-/** One row action as the guest encodes it: index␞title␞symbol␞d? per item, ␟ between. */
-internal data class RowAction(val index: Int, val title: String, val symbol: String, val destructive: Boolean)
+/** One row action as the guest encodes it: index␞title␞symbol␞d?␞tint␞1? (disabled)␞subtitle? per item, ␟ between. */
+internal data class RowAction(
+    val index: Int, val title: String, val symbol: String, val destructive: Boolean, val disabled: Boolean = false,
+    val tint: String = "", val subtitle: String = "",
+)
 
 internal fun decodeRowActions(text: String): List<RowAction> =
     text.split("\u001f").filter { it.isNotEmpty() }.map { part ->
         val f = part.split("\u001e")
-        RowAction(f.getOrNull(0)?.toIntOrNull() ?: 0, f.getOrNull(1) ?: "", f.getOrNull(2) ?: "", f.getOrNull(3) == "d")
+        RowAction(f.getOrNull(0)?.toIntOrNull() ?: 0, f.getOrNull(1) ?: "", f.getOrNull(2) ?: "", f.getOrNull(3) == "d", f.getOrNull(5) == "1",
+            f.getOrNull(4) ?: "", f.getOrNull(6) ?: "")
     }
 
 /** A concatenated Text's spans: `length:flags[:r,g,b,a]` per run, ";" between (flags ⊂ b i m u s t). */
@@ -3726,15 +3942,7 @@ private fun IsoContextMenuBox(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     // the box (a list row's selection), which a click handler here stole.
     Box(m.onLongPressObserving { open = true }) {
         for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (item in items) {
-                DropdownMenuItem(
-                    text = { Text(item.title, color = if (item.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = Symbols.named(item.symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
-                    onClick = { open = false; events.send(id, "${item.index}") },
-                )
-            }
-        }
+        IsoDropdown(open, items, params.str("ctxlayout"), { open = false }) { events.send(id, "${it.index}") }
     }
 }
 
@@ -4092,6 +4300,10 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     fun at(slot: Int) = if (reversed) rows.size - 1 - slot else slot
     val state = rememberLazyListState()
     val applied = remember { arrayOf("") }
+    // Where the views named by `.id` are, for a request to one inside a row.
+    val outerTargets = LocalScrollTargets.current
+    val targets = remember(outerTargets) { outerTargets ?: HashMap() }
+    val box = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Lazy rows: a row not built this frame is a placeholder the height it
     // last had (by the row's identity), and the rows shown go back to the
     // guest ("first,last") so it builds around them.
@@ -4211,6 +4423,30 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
             }
             val slot = at(index)
             state.scrollToItem(slot)
+            if (!isScrollTarget(rows[index], parts[0])) {
+                // A view inside the row: it is what comes to the anchor. The
+                // row may take a frame or two to land.
+                repeat(10) {
+                    withFrameNanos { }
+                    val inner = targets[parts[0]]
+                    val list = box[0]
+                    if (inner != null && inner.isAttached && list != null && list.isAttached) {
+                        val r = list.localBoundingBoxOf(inner, clipBounds = false)
+                        val top = state.layoutInfo.beforeContentPadding.let { if (reversed) state.layoutInfo.afterContentPadding else it }
+                        val bottom = list.size.height - (if (reversed) state.layoutInfo.beforeContentPadding else state.layoutInfo.afterContentPadding)
+                        val up = when (parts[2]) {
+                            "bottom" -> r.bottom - bottom
+                            "top" -> r.top - top
+                            "center" -> r.center.y - (top + bottom) / 2f
+                            else -> if (r.top < top) r.top - top else if (r.bottom > bottom) r.bottom - bottom else 0f
+                        }
+                        if (up != 0f) state.scrollBy(if (reversed) -up else up)
+                        if (reversed) pinned = !state.canScrollBackward
+                        return@LaunchedEffect
+                    }
+                }
+                return@LaunchedEffect
+            }
             withFrameNanos { }
             val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == slot } ?: return@LaunchedEffect
             val viewport = state.layoutInfo.viewportEndOffset - state.layoutInfo.viewportStartOffset
@@ -4242,9 +4478,9 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
         LocalSidebarList provides (params?.str("listStyle") == "sidebar"),
         LocalListMinRowHeight provides (params?.str("minRowHeight")?.toFloatOrNull() ?: if (grouped) 56f else 44f),
         LocalSafeArea provides EdgeInsets(), LocalChrome provides EdgeInsets(), LocalEdgeScroll provides null,
-        LocalInScroll provides true,
+        LocalInScroll provides true, LocalScrollTargets provides targets,
     ) {
-    LazyColumn(if (grouped) m.background(groupedGround()) else m, state = state, horizontalAlignment = Alignment.Start,
+    LazyColumn((if (grouped) m.background(groupedGround()) else m).onGloballyPositioned { box[0] = it }, state = state, horizontalAlignment = Alignment.Start,
         reverseLayout = reversed,
         // `.scrollDisabled(true)`: laid out the same, not scrollable.
         userScrollEnabled = params?.str("scrollDisabled") != "1",
@@ -4306,7 +4542,9 @@ private fun textFontFamily(params: Params?, weight: Int = 400): FontFamily? {
 private fun rowInsetsPadding(params: Params, vertical: Float, horizontal: Float): PaddingValues {
     val parts = params.str("rowInsets").split(",")
     fun side(i: Int, standard: Float) = if (parts.size == 4) parts[i].toFloatOrNull() ?: standard else standard
-    return PaddingValues(start = side(1, horizontal).dp, top = side(0, vertical).dp, end = side(3, horizontal).dp, bottom = side(2, vertical).dp)
+    // In an outline: a level further in for each group around it.
+    val indent = 20f * (params.str("level").toFloatOrNull() ?: 0f)
+    return PaddingValues(start = (side(1, horizontal) + indent).dp, top = side(0, vertical).dp, end = side(3, horizontal).dp, bottom = side(2, vertical).dp)
 }
 
 /** Where a grouped list's row sits in its group: its corners. */
@@ -4482,6 +4720,18 @@ private val LocalListSeparators = compositionLocalOf { true }
 /** The least a row of the list being drawn is tall: the platform's 44, or
  *  the list's `\.defaultMinListRowHeight` (its `minRowHeight` param). */
 private val LocalListMinRowHeight = compositionLocalOf { 44f }
+
+/** Whether `.id(target)` names the row itself: on its node or the wrappers
+ *  just inside it. */
+private fun isScrollTarget(row: UNode, target: String): Boolean {
+    var node: UNode? = row
+    repeat(5) {
+        val n = node ?: return false
+        if (n.attrs.params.str("vid") == target) return true
+        node = n.children.singleOrNull()
+    }
+    return false
+}
 
 /** Whether the subtree holds the view `.id(target)` names. */
 private fun holdsScrollTarget(n: UNode, target: String): Boolean {
@@ -4884,6 +5134,28 @@ private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = compo
         .clickable(interactionSource = source, indication = null) { events.send(id, "") }
 }
 
+/** A button whose style shows its press itself: told of it ("1" down, "0" let
+ *  go or taken by a scroll), with no ripple. */
+private fun Modifier.reportedPress(id: String, press: String, events: IsoEvents): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    ReportPress(source, press, events)
+    this.clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+@Composable
+private fun ReportPress(source: androidx.compose.foundation.interaction.InteractionSource, press: String, events: IsoEvents) {
+    val id by rememberUpdatedState(press)
+    LaunchedEffect(source) {
+        source.interactions.collect {
+            when (it) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> events.send(id, "1")
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> events.send(id, "0")
+            }
+        }
+    }
+}
+
 /** How far a pressed plain button's label fades. */
 private const val PLAIN_PRESSED_ALPHA = 0.35f
 
@@ -4891,10 +5163,12 @@ private const val PLAIN_PRESSED_ALPHA = 0.35f
  *  N19): a press outside it isn't taken, and a pressed button shows
  *  Material's pressed state layer (the content colour at 10%) in the shape
  *  rather than a ripple across the view's rectangle; a plain one dims its
- *  label, as `plainPress`. The label isn't clipped: SwiftUI's content shape
+ *  label, as `plainPress`, and a style that shows its press is told of it
+ *  (`press`, its handler). The label isn't clipped: SwiftUI's content shape
  *  changes where a tap lands, not what is drawn. */
-private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, plain: Boolean): Modifier = composed {
+private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, plain: Boolean, press: String): Modifier = composed {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    if (press.isNotEmpty()) ReportPress(source, press, events)
     val pressed by source.collectIsPressedAsState()
     val layer by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, label = "contentShapePress")
     val tint = LocalContentColor.current
@@ -4908,7 +5182,9 @@ private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, p
             }
         }
         .then(
-            if (plain) {
+            if (press.isNotEmpty()) {
+                Modifier
+            } else if (plain) {
                 Modifier.graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
             } else {
                 Modifier.drawWithContent {

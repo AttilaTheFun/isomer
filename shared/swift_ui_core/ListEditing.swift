@@ -108,7 +108,7 @@ extension _MovableRows: _IndexedRows {
         }
         let rows = indexed.indexedRows()
         guard let action else { return rows }
-        return _ForEachRows(count: rows.count, id: rows.id, view: { offset in
+        return _ForEachRows(count: rows.count, id: rows.id, tag: rows.tag, view: { offset in
             _MovableRow(content: AnyView(rows.view(offset)), offset: offset, count: rows.count, move: action)
         })
     }

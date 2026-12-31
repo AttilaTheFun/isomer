@@ -87,14 +87,14 @@ extension ProgressViewStyle where Self == CircularProgressViewStyle {
 }
 
 /// The style in scope: a built-in kind, or an app's style's body. Equal by
-/// kind and the style's type (for reuse; its closure isn't compared).
+/// kind and the style's value (for reuse; its closure isn't compared).
 struct _ProgressViewStyleChoice: Equatable {
     var kind: String
     var custom: (@MainActor (ProgressViewStyleConfiguration) -> AnyView)?
-    var customType: ObjectIdentifier?
+    var customValue: Any?
 
     static func == (a: _ProgressViewStyleChoice, b: _ProgressViewStyleChoice) -> Bool {
-        a.kind == b.kind && a.customType == b.customType
+        a.kind == b.kind && _sameAppStyle(a.customValue, b.customValue)
     }
 }
 
@@ -111,8 +111,8 @@ extension View {
         } else {
             choice = _ProgressViewStyleChoice(
                 kind: "",
-                custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
-                customType: ObjectIdentifier(S.self))
+                custom: { configuration in _styled(by: style) { $0.makeBody(configuration: configuration) } },
+                customValue: style)
         }
         return _EnvironmentModifier(child: self, descend: "pstyle") { env in env[_ProgressViewStyleKey.self] = choice }
     }

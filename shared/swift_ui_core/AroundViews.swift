@@ -1,0 +1,381 @@
+// A modifier over several views. SwiftUI's rule (measured on iOS 27.2, in a
+// List, a Form and in stacks): a Group's, a ForEach's, an `if`'s or a
+// Section's views stay the views of what they are in, and
+//
+// - what draws or places (`.padding`, `.background`, `.opacity`), what takes a
+//   gesture and what sets a style is each view's;
+// - `.onAppear`, `.onDisappear` and `.task` are once for all of them: they
+//   appear with the first of them and disappear with the last;
+// - `.onChange`, a title and what presents (a sheet, an alert) are once as
+//   well, and nothing of the views: a title or a sheet while there is a view,
+//   a change always, its `initial:` as the first view comes. (A sheet is each view's on iOS: they all
+//   present it, and none stays up. Here it is shown.) A toolbar's items are
+//   there once a view, as on iOS.
+//
+// Stacks and other containers follow it through `_severalViews`, a List as it
+// finds its rows (`collectRowSlots`, Scroll.swift).
+
+/// One of our views around another: a modifier.
+protocol _AroundViews: _AroundOneView {
+    /// The modifier around one of the views its content stands for. `all`:
+    /// the place of the whole.
+    @MainActor func _around(_ view: any View, all: String) -> any View
+    /// A `.once` around no view, to do its work; `shown`: whether there is a
+    /// view in its content. Without one most do nothing.
+    @MainActor func _alone(shown: Bool) -> (any View)?
+    var _rule: _AroundRule { get }
+    /// Where a modifier that changes only what its content is built in (the
+    /// environment, a style) has it built; nil for any other.
+    @MainActor func _within(_ ctx: BuildContext) -> BuildContext?
+}
+
+enum _AroundRule {
+    /// Each view's.
+    case each
+    /// Each view's, and what a `.once` shows takes it too: a style or an
+    /// environment, in effect while a view in it is built.
+    case style
+    /// Its work is its own, once, whatever it is around.
+    case once
+    /// Around one view whatever its content is.
+    case one
+}
+
+extension _AroundViews {
+    var _rule: _AroundRule { .each }
+    @MainActor func _within(_ ctx: BuildContext) -> BuildContext? { nil }
+    @MainActor func _alone(shown: Bool) -> (any View)? { shown ? _around(EmptyView(), all: "") : nil }
+}
+
+/// A modifier around several views, and the place of them all.
+struct _Around {
+    let modifier: any _AroundViews
+    let all: String
+}
+
+extension [_Around] {
+    /// `view` in these modifiers, the first innermost.
+    @MainActor
+    func apply(to view: any View) -> any View {
+        reduce(view) { $1.modifier._around($0, all: $1.all) }
+    }
+
+    /// Those a section's header and footer take: a row's menu and its swipe
+    /// actions are its rows' alone.
+    var ofHeaders: [_Around] {
+        filter { !["ctxmenu", "swipe"].contains(($0.modifier as? _ModifiedView)?.descend) }
+    }
+
+    /// Those what a sheet shows takes.
+    var styles: [_Around] { filter { $0.modifier._rule == .style } }
+}
+
+/// The views a modifier's content stands for.
+struct _SeveralViews {
+    /// Each with its place under the content's.
+    var views: [(place: String, view: any View)] = []
+    /// The modifiers in it that work once, around nothing.
+    var once: [(place: String, view: any View)] = []
+    /// How many modifiers are around them (each has its own place).
+    var depth = 0
+
+    /// Those of a view at `place`, too.
+    mutating func add(_ other: _SeveralViews, under place: String) {
+        views += other.views.map { (place + "/" + $0.place, $0.view) }
+        once += other.once.map { (place + "/" + $0.place, $0.view) }
+    }
+
+    /// Each in `modifier`, itself at `path`.
+    @MainActor
+    func around(_ modifier: any _AroundViews, at path: String) -> _SeveralViews {
+        var out = self
+        out.depth += 1
+        let place = "around\(depth)"
+        switch modifier._rule {
+        case .once:
+            if let alone = modifier._alone(shown: !views.isEmpty) { out.once.append((place, alone)) }
+            return out
+        case .style:
+            out.once = once.map { ($0.place, modifier._around($0.view, all: path)) }
+        case .each, .one:
+            break
+        }
+        out.views = views.map { ($0.place, modifier._around($0.view, all: path + "/" + place)) }
+        return out
+    }
+}
+
+/// The views `view` stands for in a container when it is a TupleView, a Group,
+/// an `if` or a ForEach, or modifiers over one, or an app's own view whose
+/// body is several; nil for a single view. `ctx`: its place, and what it is in.
+@MainActor
+func _severalViews(_ view: any View, _ ctx: BuildContext) -> _SeveralViews? {
+    // What the view is, known once per type: a cast the type answers no to
+    // is a scan of every conformance the first time (a modifier's content
+    // is most often an app's own view).
+    let kind = _viewKind(view)
+    if kind.contains(.multi), let multi = view as? _MultiView {
+        var out = _SeveralViews()
+        for entry in multi.childViews() {
+            if let nested = _severalViews(entry.view, ctx.descend(entry.suffix)) {
+                out.add(nested, under: entry.suffix)
+            } else {
+                out.views.append((entry.suffix, entry.view))
+            }
+        }
+        return out
+    }
+    if kind.contains(.around), let modifier = view as? _AroundViews, modifier._rule != .one {
+        // (An app's view in it reads the environment it sets.)
+        var inner = ctx
+        if let env = modifier._within(ctx)?.env { inner.env = env }
+        return _severalViews(modifier._oneView, inner)?.around(modifier, at: ctx.path)
+    }
+    // Its body is made here, each time, where its type says that it is
+    // several views. One that may be one view (an `if`) is built as one, and
+    // kept: a view that reads its state is then built again alone.
+    if kind.isComposite, _bodyIsSeveral(type(of: view)) {
+        let body = _trackingObservation(at: ctx.path) { _connectedBody(of: view, ctx: ctx) }
+        let place = typeName(view)
+        guard let nested = _severalViews(body, ctx.descend(place)) else { return nil }
+        var out = _SeveralViews()
+        out.add(nested, under: place)
+        return out
+    }
+    return nil
+}
+
+/// Whether the body of a view of the app's own is several views, by its type.
+@MainActor
+private func _bodyIsSeveral(_ type: any View.Type) -> Bool {
+    let id = ObjectIdentifier(type)
+    if let known = _bodiesOfSeveral[id] { return known }
+    func several<V: View>(_ type: V.Type) -> Bool { V.Body.self != Never.self && _standsForSeveral(V.Body.self) }
+    let answer = several(type)
+    _bodiesOfSeveral[id] = answer
+    return answer
+}
+
+@MainActor private var _bodiesOfSeveral: [ObjectIdentifier: Bool] = [:]
+
+/// Whether a view of the type is always several.
+@MainActor
+func _standsForSeveral(_ type: any View.Type) -> Bool {
+    if let multi = type as? any (_MultiView & View).Type { return multi._isSeveral }
+    return _bodyIsSeveral(type)
+}
+
+// MARK: - Appearing together
+
+extension Runtime {
+    /// A view of those at `all` came on screen, at `path`.
+    func partAppeared(_ path: String, of all: String, _ first: (() -> Void)?) {
+        let isFirst = appearedParts[all] == nil
+        appearedParts[all, default: []].insert(path)
+        if isFirst { first?() }
+    }
+
+    /// And went.
+    func partDisappeared(_ path: String, of all: String, _ last: (() -> Void)?) {
+        appearedParts[all]?.remove(path)
+        guard appearedParts[all]?.isEmpty == true else { return }
+        appearedParts[all] = nil
+        last?()
+    }
+}
+
+// MARK: - The modifiers
+
+extension _ModifiedView: _AroundViews {
+    var _oneView: any View { child }
+    func _around(_ view: any View, all: String) -> any View {
+        var one = _ModifiedView(child: view, descend: descend, pure: pure, configure: configure)
+        one.all = self.all ?? all
+        return one
+    }
+}
+
+extension _EnvironmentModifier: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .style }
+    func _within(_ ctx: BuildContext) -> BuildContext? {
+        var sub = ctx.descend(descend)
+        transform(&sub.env)
+        return sub
+    }
+    func _around(_ view: any View, all: String) -> any View {
+        _EnvironmentModifier(child: view, descend: descend, preferred: preferred, transform: transform)
+    }
+}
+
+extension _ListRowTrait: _AroundViews {
+    var _oneView: any View { child }
+    func _around(_ view: any View, all: String) -> any View {
+        _ListRowTrait(child: view, descend: descend, trait: trait, transform: transform)
+    }
+}
+
+extension _TaskModifier: _AroundViews {
+    func _around(_ view: any View, all: String) -> any View {
+        _TaskModifier<AnyView>(child: AnyView(view), id: id, priority: priority, action: action, all: self.all ?? all)
+    }
+}
+
+extension _AnimationValueModifier: _AroundViews {
+    var _rule: _AroundRule { .style }
+    func _around(_ view: any View, all: String) -> any View {
+        _AnimationValueModifier(child: view, animation: animation, value: value)
+    }
+}
+
+extension _AnimatableEnvModifier: _AroundViews {
+    var _rule: _AroundRule { .style }
+    func _around(_ view: any View, all: String) -> any View {
+        _AnimatableEnvModifier(child: view, descend: descend, apply: apply)
+    }
+}
+
+extension _AnimatableBoxModifier: _AroundViews {
+    func _around(_ view: any View, all: String) -> any View {
+        _AnimatableBoxModifier(child: view, descend: descend, configure: configure)
+    }
+}
+
+extension _GestureModifier: _AroundViews {
+    func _around(_ view: any View, all: String) -> any View {
+        _GestureModifier<AnyView, G>(child: AnyView(view), gesture: gesture, enabled: enabled)
+    }
+}
+
+extension _AlignmentGuide: _AroundViews {
+    func _around(_ view: any View, all: String) -> any View {
+        _AlignmentGuide<AnyView>(content: AnyView(view), horizontal: horizontal, vertical: vertical, compute: compute)
+    }
+}
+
+extension _StackScopedView: _AroundViews {
+    var _rule: _AroundRule { .style }
+    func _around(_ view: any View, all: String) -> any View {
+        _StackScopedView<AnyView, Value>(content: AnyView(view), keyPath: keyPath, value: value)
+    }
+}
+
+extension _PickerStyleView: _AroundViews {
+    var _oneView: any View { content }
+    var _rule: _AroundRule { .style }
+    func _around(_ view: any View, all: String) -> any View { _PickerStyleView<AnyView>(content: AnyView(view), style: style) }
+}
+
+extension _ControlGroupStyleView: _AroundViews {
+    var _oneView: any View { content }
+    var _rule: _AroundRule { .style }
+    func _around(_ view: any View, all: String) -> any View {
+        _ControlGroupStyleView<AnyView>(content: AnyView(view), option: option)
+    }
+}
+
+extension AnyView: _AroundViews {
+    var _rule: _AroundRule { .style }
+    func _within(_ ctx: BuildContext) -> BuildContext? { ctx.descend("any") }
+    func _around(_ view: any View, all: String) -> any View { view }
+}
+
+/// What an app's own modifier modifies.
+extension _ViewModifier_Content: _AroundViews {
+    var _oneView: any View { view.wrapped }
+    var _rule: _AroundRule { .style }
+    func _within(_ ctx: BuildContext) -> BuildContext? { ctx.descend("content") }
+    func _around(_ view: any View, all: String) -> any View { view }
+}
+
+extension _TaggedView: _AroundViews {
+    func _around(_ view: any View, all: String) -> any View { _TaggedView<V, AnyView>(value: value, inner: AnyView(view)) }
+}
+
+// Once.
+
+extension _OnChangeView: _AroundViews {
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View {
+        _OnChangeView<AnyView, V>(child: AnyView(view), value: value, initial: initial, action: action)
+    }
+    func _alone(shown: Bool) -> (any View)? {
+        _OnChangeView<EmptyView, V>(child: EmptyView(), value: value, initial: initial, action: action, shown: shown)
+    }
+}
+
+extension _PresentationModifier: _AroundViews {
+    /// (A popover hangs from the view it is around.)
+    var _rule: _AroundRule {
+        if case .popover = style { return .one }
+        return .once
+    }
+    func _around(_ view: any View, all: String) -> any View {
+        _PresentationModifier(
+            child: view, isPresented: isPresented, style: style, makeContent: makeContent, onDismiss: onDismiss,
+            popoverAttachment: popoverAttachment, popoverArrowEdge: popoverArrowEdge)
+    }
+}
+
+extension _PickerRequest: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View {
+        _PickerRequest<AnyView>(child: AnyView(view), isPresented: isPresented, kind: kind, params: params, onResult: onResult)
+    }
+}
+
+extension _NavigationTitleView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _NavigationTitleView(child: view, title: title) }
+}
+
+extension _NavigationSubtitleView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _NavigationSubtitleView(child: view, subtitle: subtitle) }
+}
+
+extension _NavigationDestinationView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _NavigationDestinationView(child: view, type: type, make: make) }
+}
+
+extension _PresentedDestinationView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View {
+        _PresentedDestinationView(child: view, item: item, dismiss: dismiss, make: make)
+    }
+}
+
+extension _ToolbarView: _AroundViews {
+    var _oneView: any View { child }
+    func _around(_ view: any View, all: String) -> any View { _ToolbarView(child: view, content: content) }
+}
+
+extension _BackButtonHiddenView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _BackButtonHiddenView(child: view, hidden: hidden) }
+}
+
+extension _ToolbarBackgroundView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _ToolbarBackgroundView(child: view, visibility: visibility, bars: bars) }
+}
+
+extension _ToolbarVisibilityView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _ToolbarVisibilityView(child: view, visibility: visibility, bars: bars) }
+}
+
+extension _ToolbarTitleDisplayModeView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View { _ToolbarTitleDisplayModeView(child: view, mode: mode) }
+}

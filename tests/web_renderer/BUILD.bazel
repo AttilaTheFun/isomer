@@ -173,6 +173,29 @@ js_test(
     entry_point = "sheet_bar_test.mjs",
 )
 
+# How often a web page is loaded while an inspector beside it and sheets over
+# it come and go, in the frames the Swift side makes of them.
+js_test(
+    name = "page_loads_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+        "//tests/renderer:mock_renderer_check",
+        "//tests/renderer:run_renderer_test.sh",
+    ],
+    entry_point = "page_loads_test.mjs",
+    no_copy_to_bin = ["//tests/renderer:run_renderer_test.sh"],
+)
+
+# A desktop sheet is as tall as its content, the tallest column's in a split.
+js_test(
+    name = "sheet_height_test",
+    size = "small",
+    data = [":modules"],
+    entry_point = "sheet_height_test.mjs",
+)
+
 # A `Link` is an <a href>, a heading an <h1>…<h6>.
 js_test(
     name = "links_headings_test",
@@ -193,6 +216,17 @@ js_test(
         ":modules",
     ],
     entry_point = "disabled_picker_test.mjs",
+)
+
+# A `DatePicker`'s label, beside its fields or hidden.
+js_test(
+    name = "date_picker_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "date_picker_test.mjs",
 )
 
 # `.frame(maxWidth: .infinity, maxHeight: .infinity)` in a scroll and out of one.

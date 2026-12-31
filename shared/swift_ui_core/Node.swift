@@ -53,6 +53,8 @@ struct HostViewSpec {
     /// Option labels for list-style widgets (Picker).
     var options: [String]
     var onChange: ((String) -> Void)?
+    /// A `Menu`'s, for a bar, which has only its label and its rows.
+    var menu: MenuContents? = nil
 }
 
 package final class RenderNode {
@@ -262,13 +264,18 @@ package final class RenderNode {
     /// A NavigationLink that is a List's row: the list moves its tap onto
     /// the row's cell, so the whole row opens it, as in SwiftUI.
     var isRowLink = false
-    /// The action the list's cell took from this link (its `tapAction` is
-    /// gone then): the next cell made round the same link takes it too.
-    var rowLinkAction: (() -> Void)?
+    /// The tap the list's cell took from this link (its `tapAction` is gone
+    /// then): the next cell made round the same link takes it too.
+    var rowLinkTap: _RowTap?
+    /// What the link presents, for `NavigationLink(value:)`: a list whose
+    /// selection is of its type chooses it instead.
+    var rowLinkValue: AnyHashable?
     /// `.controlSize` on a progress view ("small"/"large"/"mini"), regular when nil.
     var controlSize: String?
     /// `.contextMenu`: the items a long press (or secondary click) offers.
     var contextMenuItems: [RowActionItem] = []
+    /// Its lines, headings, submenus and checkmarks, if it has any.
+    var contextMenuLayout: [MenuContents.Part]?
     /// `.swipeActions`: the buttons a horizontal swipe reveals on this row.
     var swipeItems: [(edge: HorizontalEdge, fullSwipe: Bool, item: RowActionItem)] = []
     /// `.ignoresSafeArea()`: under component-system renderers the host owns
@@ -414,6 +421,17 @@ package final class RenderNode {
     /// it (params "rowInsets", "rowBg" on its cell).
     var listRowInsets: EdgeInsets?
     var listRowBackground: Color?
+    /// On a list row (or a Form's): how deep it is in an outline, in the
+    /// disclosure groups around it (param "level"): the host starts the row,
+    /// and the line under it, `outlineIndent` further in for each.
+    var outlineLevel = 0
+    /// On a disclosure group's own row: whether it is open (param "outline").
+    var outlineExpanded: Bool?
+    /// On a disclosure group's own row: what opens and closes it, for its
+    /// cell's tap where that chooses nothing.
+    var outlineToggle: (() -> Void)?
+    /// On a disclosure group in a row: its parts, for a Form's section.
+    var disclosure: _DisclosureParts?
     /// On a list row: `.listRowBackground` with a view (a ZStack of the
     /// cell's fill and a highlight), built: drawn behind the cell's content
     /// in place of the host's own fill and selection (param "rowOwnBg").
@@ -435,6 +453,9 @@ package final class RenderNode {
     /// `.onHover`: told when a pointer comes over it and leaves (param
     /// "hover", the handler's id; "1" in, "0" out).
     var hoverAction: ((Bool) -> Void)?
+    /// A button whose style shows its press: held down or let go (param
+    /// "press", the handler's id; "1" down, "0" up or off it).
+    var pressChanged: ((Bool) -> Void)?
     /// What the hosts that can use them read and the others leave (params
     /// as they are: "blur", "help", "shortcut").
     var hostHints: [(String, String)] = []
@@ -481,6 +502,8 @@ package final class RenderNode {
     /// `_withBottomBar`), for hosts that have a bottom toolbar of their own
     /// (param "bottomBar").
     var bottomBarItems: String?
+    /// A `ControlGroup` in a toolbar: each of its buttons is a bar item.
+    var isBarGroup = false
     /// `Grid`: the column count, on the column of lines it builds (param
     /// "grid"). Its `GridRow`s are row stacks (`isGridRow`, param
     /// "gridRow"); every line carries its index (param "gridLine") so hosts
@@ -699,6 +722,7 @@ final class _EnvironmentStorage {
     var textFieldStyle: String?
     var listStyle: String?
     var listRowSeparators: Bool = true
+    var outlineLevel: Int = 0
     var labelsHidden: Bool = false
     var listRowInsets: EdgeInsets?
     var listRowBackground: Color?
@@ -757,6 +781,7 @@ final class _EnvironmentStorage {
         textFieldStyle = other.textFieldStyle
         listStyle = other.listStyle
         listRowSeparators = other.listRowSeparators
+        outlineLevel = other.outlineLevel
         labelsHidden = other.labelsHidden
         listRowInsets = other.listRowInsets
         listRowBackground = other.listRowBackground
@@ -879,6 +904,11 @@ public struct EnvironmentValues {
     var listStyle: String? {
         get { _storage.listStyle }
         set { _makeUnique(); _storage.listStyle = newValue }
+    }
+    /// How many disclosure groups a list's row being built is in.
+    var outlineLevel: Int {
+        get { _storage.outlineLevel }
+        set { _makeUnique(); _storage.outlineLevel = newValue }
     }
     /// `.listRowSeparator`: false hides the lines between a list's rows.
     var listRowSeparators: Bool {
@@ -1224,7 +1254,7 @@ struct _ViewKind: OptionSet {
     static let shape = _ViewKind(rawValue: 4)
     static let multi = _ViewKind(rawValue: 16)
     static let environment = _ViewKind(rawValue: 32)
-    static let modified = _ViewKind(rawValue: 64)
+    static let around = _ViewKind(rawValue: 64)
 
     /// Neither a primitive nor a shape: an app's own view (or one of ours)
     /// with a body.
@@ -1285,6 +1315,7 @@ private func _viewKindByCasts(_ view: any View) -> _ViewKind {
         if _mayConform(type, .primitiveView), let primitive = view as? _PrimitiveView {
             kind.insert(.primitive)
             if Swift.type(of: primitive)._isReusableBuild { kind.insert(.reusable) }
+            if Swift.type(of: primitive)._isAroundViews { kind.insert(.around) }
             if _verifyViewKinds, (view is _ReusableBuild) != kind.contains(.reusable) {
                 _viewKindMismatches.append("reusable \(type)")
             }
@@ -1297,7 +1328,6 @@ private func _viewKindByCasts(_ view: any View) -> _ViewKind {
     // fewer for each of our types.
     if !kind.contains(.primitive), _mayConform(type, .shape), view is any Shape { kind.insert(.shape) }
     if view is _EnvironmentModifier { kind.insert(.environment) }
-    if view is _ModifiedView { kind.insert(.modified) }
     return kind
 }
 
@@ -1383,19 +1413,30 @@ func appendChildrenByKind(
     if kind.contains(.environment), let environment = view as? _EnvironmentModifier {
         var sub = ctx.descend(environment.descend)
         environment.transform(&sub.env)
+        let before = result.count
         appendChildren(of: environment.child, ctx: &sub, into: &result)
+        environment.noteScheme(sub.env.colorScheme, around: ctx.env.colorScheme, on: result[before...])
         return
     }
     // Any other modifier over several views (`controls.padding(…)` where the
     // controls are a ViewBuilder's several views) applies to each of them,
-    // which stay the container's children, as in SwiftUI.
-    if kind.contains(.modified), let modified = view as? _ModifiedView, let parts = _modifiedParts(modified.child), parts.count != 1 {
-        for (suffix, part) in parts {
-            var sub = ctx.descend(suffix)
-            let each = _ModifiedView(child: part, descend: modified.descend, pure: modified.pure, configure: modified.configure)
-            appendChildren(of: each, ctx: &sub, into: &result)
+    // which stay the container's children, as in SwiftUI (AroundViews.swift).
+    if kind.contains(.around), let modifier = view as? _AroundViews {
+        if var sub = modifier._within(ctx) {
+            appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
+            return
         }
-        return
+        if let several = _severalViews(view, ctx) {
+            for (place, once) in several.once.reversed() {
+                var sub = ctx.descend(place)
+                _ = buildNode(view: once, ctx: &sub)
+            }
+            for (place, each) in several.views {
+                var sub = ctx.descend(place)
+                appendChildren(of: each, ctx: &sub, into: &result)
+            }
+            return
+        }
     }
     // An app's own view whose body is several views (two Sections, an `if`
     // beside another) is those views in the container, as SwiftUI's is:
@@ -1426,34 +1467,6 @@ func appendChildrenByKind(
         return
     }
     result.append(buildNode(view: view, ctx: &ctx))
-}
-
-/// The views a modifier's content stands for when it is several (a
-/// TupleView, a Group, nested modifiers over one), each to take the
-/// modifier itself; nil for a single view.
-private func _modifiedParts(_ view: any View) -> [(String, any View)]? {
-    // What the view is, known once per type: a cast the type answers no to
-    // is a scan of every conformance the first time (a modifier's content
-    // is most often an app's own view).
-    let kind = _viewKind(view)
-    if kind.contains(.multi), let multi = view as? _MultiView {
-        var parts: [(String, any View)] = []
-        for entry in multi.childViews() {
-            if let nested = _modifiedParts(entry.view) {
-                parts += nested.map { (entry.suffix + "/" + $0.0, $0.1) }
-            } else {
-                parts.append((entry.suffix, entry.view))
-            }
-        }
-        return parts
-    }
-    if kind.contains(.modified), let modified = view as? _ModifiedView, let parts = _modifiedParts(modified.child) {
-        return parts.map { ($0.0, _ModifiedView(child: $0.1, descend: modified.descend, pure: modified.pure, configure: modified.configure)) }
-    }
-    if kind.contains(.environment), let environment = view as? _EnvironmentModifier, let parts = _modifiedParts(environment.child) {
-        return parts.map { ($0.0, _EnvironmentModifier(child: $0.1, descend: environment.descend, preferred: environment.preferred, transform: environment.transform)) }
-    }
-    return nil
 }
 
 /// A multi-view outside a stack container (e.g. an `if` at the top of a

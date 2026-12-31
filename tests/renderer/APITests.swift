@@ -1265,16 +1265,17 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
     let encoder = FlatTreeEncoder()
     let decoder = FlatTreeDecoder { _, _ in }
     var retained: RenderNode?
-    let cases: [(Image.Scale, String?, Bool)] = [
+    let cases: [(Image.Scale?, String?, Bool)] = [
         (.small, "small", true), (.large, "large", false),
-        (.medium, nil, true), (.medium, nil, false)
+        (.medium, "medium", true), (nil, nil, false)
     ]
     for (scale, encodedScale, tabular) in cases {
         Runtime.shared.installRootView {
             Label {
                 Text("42").font(tabular ? Font.body.monospacedDigit() : .body)
             } icon: {
-                Image(systemName: "antenna.radiowaves.left.and.right").imageScale(scale)
+                let image = Image(systemName: "antenna.radiowaves.left.and.right")
+                if let scale { image.imageScale(scale) } else { image }
             }
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 760)
@@ -1286,9 +1287,9 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
             let titles = flatNodes(flat) { $0.kind == .text && $0.v == "42" }
             expect(images.count == 1 && titles.count == 1, "label parts survive \(phase)")
             expect(images.first.map { param($0, "imageScale") == encodedScale } == true,
-                   "label image scale survives \(phase) at \(scale)")
+                   "label image scale survives \(phase) at \(encodedScale ?? "none")")
             expect(titles.first.map { param($0, "tnum") == (tabular ? "1" : nil) } == true,
-                   "label tabular digits survive \(phase) at \(scale)")
+                   "label tabular digits survive \(phase) at \(encodedScale ?? "none")")
         }
         let bytes = FlatTreeEncoder().encode(root: root)
         check(bytes, "encoding")
@@ -2601,6 +2602,25 @@ func checkNamedRuns(_ mock: MockRenderer) {
     expect(named == 2 && runs.contains(":red"), "interpolated runs name their system colours, nested too (\(runs))")
 }
 
+/// Highlighted Swift on a pane with a background of its own: the plain pieces
+/// take the colour given, the others keep their theme's.
+@MainActor
+func checkHighlighterPlainColor(_ mock: MockRenderer) {
+    func runs(_ text: Text) -> [String] {
+        Runtime.shared.installRootView { text }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let node = flatNodes(lastFlatTree(mock)) { $0.kind == .text }.first
+        return (node.flatMap { param($0, "runs") } ?? "").split(separator: ";").map(String.init)
+    }
+    let source = "let speed = 4"
+    let usual = runs(SwiftHighlighter.text(source, dark: true))
+    let own = runs(SwiftHighlighter.text(source, dark: true, plainColor: .red))
+    let plain = usual.indices.filter { usual[$0].hasSuffix(":primary") }
+    expect(!plain.isEmpty && plain.count < usual.count, "the listing has plain and coloured pieces (\(usual))")
+    expect(own.count == usual.count && usual.indices.allSatisfy { plain.contains($0) ? own[$0].hasSuffix(":red") : own[$0] == usual[$0] },
+           "only the plain pieces take the colour given (\(own))")
+}
+
 // MARK: onScrollPhaseChange
 
 nonisolated(unsafe) var phaseChanges: [String] = []
@@ -2802,9 +2822,14 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkComponentStyleBinding()
     checkToggleStyles(mock)
     checkGroupBoxes(mock)
+    checkControlGroups(mock)
+    checkOutlineRows(mock)
+    checkAroundViews(mock)
+    checkRowsChosenByID(mock)
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()
+    checkHighlighterPlainColor(mock)
     checkDisabledSegmentHitTesting()
     checkSwiftButtons()
     checkSwiftSegments()
@@ -3008,7 +3033,12 @@ func checkToggleStyles(_ mock: MockRenderer) {
            "the button-style toggle builds its enclosing ButtonStyle once")
     checkAppStyledToggles(mock)
     checkNestedPrimitiveToggleStyles(mock)
+    checkStyledTogglePress(mock)
     checkKeptToggleStyles(mock)
+    checkKeptControlStyles(mock)
+    checkButtonPresses(mock)
+    checkStyleProperties(mock)
+    checkStylePropertiesReadLater()
     // Host evidence must distinguish a button-style toggle from an
     // ordinary button of the same appearance, even after a partial update.
     struct Buttons: View {
@@ -3118,6 +3148,513 @@ private func checkNestedPrimitiveToggleStyles(_ mock: MockRenderer) {
     Runtime.shared.hostViewEvent(id: keys[2], value: "")
     expect(probe.writes == [true] && probe.actions == ["sibling", "outside"],
            "the Toggle leaves sibling actions independent")
+}
+
+@MainActor
+private func checkAppStyledToggles(_ mock: MockRenderer) {
+    struct Painted: ButtonStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(marker) }
+        }
+    }
+    struct Delegate: PrimitiveButtonStyle {
+        let trigger: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Button(trigger) { configuration.trigger() } }
+        }
+    }
+    struct Inert: PrimitiveButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+    struct Samples: View {
+        @State private var selected = false
+        var body: some View {
+            VStack {
+                VStack {
+                    Toggle("Custom", isOn: $selected).toggleStyle(.button)
+                    Toggle("Inner", isOn: $selected).toggleStyle(.button).buttonStyle(.plain)
+                    Button("Sibling") {}
+                }
+                .buttonStyle(Painted(marker: selected ? "paint on" : "paint off"))
+                Toggle("Primitive", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Delegate(trigger: "Trigger")).buttonStyle(.borderless)
+                Toggle("Inert", isOn: $selected).toggleStyle(.button).buttonStyle(Inert())
+                Toggle("Locked", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Painted(marker: "locked style")).disabled(true)
+                Toggle("Locked primitive", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Delegate(trigger: "Locked trigger")).disabled(true)
+                Toggle("Fixed", isOn: .constant(false)).toggleStyle(.button)
+                    .buttonStyle(Painted(marker: "fixed style"))
+            }
+        }
+    }
+    Runtime.shared.installRootView { Samples() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func frame() -> HostFrame { HostFrame(mock.lastTree!) }
+    func toggles(_ frame: HostFrame) -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "buttonToggle") != nil } }
+    let initial = frame()
+    let items = toggles(initial)
+    expect(items.count == 7 && items.compactMap { param($0, "toggleButtonStyle") } == ["plain"] &&
+           items.compactMap { param($0, "button") } == ["bordered"],
+           "an explicit inner style wins and only the built-in toggle uses native chrome")
+    expect(flatNodes(initial.root) { param($0, "button") == "borderless" && findText($0, "Trigger") }.count == 1,
+           "a primitive's nested Button takes the next enclosing style")
+    expect(initial.tapTarget("Primitive") == nil && initial.tapTarget("Trigger") != nil &&
+           initial.tapTarget("Inert") == nil, "only the primitive's own trigger activates it")
+    expect(items.filter { param($0, "pressable") == "1" }.count == 3 &&
+           items.contains { param($0, "disabled") == "1" && findText($0, "locked style") },
+           "app-styled buttons keep a single tap and disabled state")
+    func checkSelection(_ selected: Bool) {
+        let now = frame()
+        let current = toggles(now)
+        let marker = selected ? "paint on" : "paint off"
+        expect(countFlatTexts(now.root, marker) == 2 && now.tapTarget("Sibling") == initial.tapTarget("Sibling"),
+               "the custom toggle and its ordinary sibling each build the current style")
+        expect(current.map(\.key) == items.map(\.key) && current.map(\.tap) == items.map(\.tap) &&
+               now.tapTarget("Trigger") == initial.tapTarget("Trigger"), "selection preserves keys and tap targets")
+        expect(current.compactMap { param($0, "buttonToggle") } == Array(repeating: selected ? "1" : "0", count: 6) + ["0"],
+               "only writable bindings change selection")
+    }
+    checkSelection(false)
+    for label in ["Locked", "Locked trigger", "Fixed"] {
+        expect(frame().tap(label), "disabled and fixed controls have testable actions")
+        checkSelection(false)
+    }
+    for label in ["Custom", "Trigger"] {
+        let before = frame()
+        guard let tap = before.tapTarget(label) else { return expect(false, "missing custom action") }
+        Runtime.shared.installTreeHandlers(before.encoder.handlers)
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+        Runtime.shared.renderFrame()
+        checkSelection(false)
+        frame().tap(label)
+        checkSelection(true)
+        frame().tap(label)
+        checkSelection(false)
+    }
+
+    struct Inherited: View {
+        @State private var locked = true
+        @State private var selected = false
+        var body: some View {
+            VStack {
+                Button("Change lock") { locked.toggle() }
+                VStack {
+                    Toggle("Inherited", isOn: $selected)
+                        .toggleStyle(.button)
+                        .buttonStyle(Painted(marker: "inherited style"))
+                }
+                .disabled(locked)
+            }
+        }
+    }
+    Runtime.shared.installRootView { Inherited() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func checkInherited(locked: Bool, selected: Bool) {
+        let nodes = toggles(frame())
+        expect(nodes.count == 1 && nodes.contains { node in
+            param(node, "pressable") == "1" && findText(node, "inherited style") &&
+                (param(node, "disabled") == "1") == locked &&
+                param(node, "buttonToggle") == (selected ? "1" : "0")
+        }, "a custom toggle inherits the container's disabled state and keeps its selection")
+    }
+    checkInherited(locked: true, selected: false)
+    expect(frame().tap("Inherited"), "a disabled descendant has a testable action")
+    checkInherited(locked: true, selected: false)
+    frame().tap("Change lock")
+    checkInherited(locked: false, selected: false)
+    frame().tap("Inherited")
+    checkInherited(locked: false, selected: true)
+    frame().tap("Change lock")
+    checkInherited(locked: true, selected: true)
+    frame().tap("Inherited")
+    checkInherited(locked: true, selected: true)
+}
+
+/// The style sees the press on this Toggle alone. A release off the control
+/// leaves the binding alone. A release with an action changes it once.
+@MainActor
+private func checkStyledTogglePress(_ mock: MockRenderer) {
+    struct ShowsPress: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(configuration.isPressed ? "holding" : "resting") }
+        }
+    }
+    let runtime = Runtime.shared
+    var writes: [Bool] = []
+    let selection = Binding(get: { writes.last ?? false }, set: { writes.append($0) })
+    runtime.installRootView {
+        VStack {
+            Toggle("First", isOn: selection).toggleStyle(.button)
+            Toggle("Other", isOn: .constant(false)).toggleStyle(.button)
+        }.buttonStyle(ShowsPress())
+    }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    var frame = HostFrame(mock.lastTree!)
+    func target(_ label: String) -> IsoFlat_Node? {
+        flatNodes(frame.root) { param($0, "buttonToggle") != nil && findText($0, label) }.first
+    }
+    guard let first = target("First"), let press = param(first, "press"), let tap = first.tap else {
+        return expect(false, "a styled button toggle sends its press and activation separately")
+    }
+    func event(_ key: String, _ value: String) {
+        runtime.installTreeHandlers(frame.encoder.handlers)
+        runtime.hostViewEvent(id: key, value: value)
+        runtime.renderFrame()
+        frame = HostFrame(mock.lastTree!)
+    }
+    func verify(_ down: Bool, _ changes: [Bool]) {
+        let selected = changes.last ?? false
+        expect(writes == changes && target("First").map {
+            param($0, "press") == press && param($0, "buttonToggle") == (selected ? "1" : "0") &&
+                findText($0, down ? "holding" : "resting")
+        } == true, "a style observes press changes independently of selection")
+        expect(target("Other").map { findText($0, "resting") } == true, "the other Toggle stays up")
+    }
+    verify(false, [])
+    event(press, "1")
+    verify(true, [])
+    event(press, "0")
+    verify(false, [])
+    event(press, "1")
+    verify(true, [])
+    event(tap, "")
+    verify(true, [true])
+    event(press, "0")
+    verify(false, [true])
+}
+
+
+/// `configuration.isPressed`: read by a style or by a view it makes, true
+/// from the host's "1" to its "0", in that button alone; and by the renderers
+/// that draw themselves, as the pointer goes off the button and back.
+@MainActor
+private func checkButtonPresses(_ mock: MockRenderer) {
+    struct Shows: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(configuration.isPressed ? "down" : "up") }
+        }
+    }
+    struct ShowsInside: ButtonStyle {
+        struct Inside: View {
+            @Environment(\.isEnabled) var enabled
+            let configuration: Configuration
+            var body: some View {
+                HStack { configuration.label; Text(enabled ? (configuration.isPressed ? "down inside" : "up inside") : "off inside") }
+            }
+        }
+        func makeBody(configuration: Configuration) -> some View { Inside(configuration: configuration) }
+    }
+    struct Reads: ButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Text(enabled && configuration.isPressed ? "down reading" : "up reading") }
+    }
+    struct Plain: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label.padding(4) }
+    }
+    var actions: [String] = []
+    var locked = false
+    var builds = 0
+    let runtime = Runtime.shared
+    runtime.installRootView {
+        builds += 1
+        return VStack(spacing: 0) {
+            Button("First") { actions.append("First") }.buttonStyle(Shows()).frame(width: 200, height: 40)
+            Button("Second") { actions.append("Second") }.buttonStyle(Shows()).frame(width: 200, height: 40)
+            Button("Third") { actions.append("Third") }.buttonStyle(ShowsInside()).disabled(locked).frame(width: 200, height: 40)
+            Button("Fourth") {}.buttonStyle(Reads()).frame(width: 200, height: 40)
+            Button("Fifth") {}.buttonStyle(Plain()).frame(width: 200, height: 40)
+        }
+    }
+    runtime.start(host: StubHost(), width: 200, height: 200)
+    var frame = HostFrame(mock.lastTree!)
+    func buttons() -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "pressable") == "1" } }
+    func says(_ words: String...) -> [Int] { words.map { countFlatTexts(frame.root, $0) } }
+    expect(buttons().map { param($0, "press") != nil } == [true, true, true, true, false],
+           "the host is asked about the press where the style shows it")
+    func press(_ index: Int, _ value: String) {
+        runtime.installTreeHandlers(frame.encoder.handlers)
+        runtime.hostViewEvent(id: param(buttons()[index], "press") ?? "", value: value)
+        runtime.renderFrame()
+        frame = HostFrame(mock.lastTree!)
+    }
+    expect(says("down", "up", "down inside", "up inside", "up reading") == [0, 2, 0, 1, 1], "at rest")
+    // (The check of a partial frame builds a whole one.)
+    let verify = runtime.verifyPartialFrames
+    runtime.verifyPartialFrames = false
+    let before = builds
+    press(0, "1")
+    expect(says("down", "up") == [1, 1], "the button held down, not the other of its style")
+    press(0, "0")
+    expect(says("down", "up") == [0, 2], "and let go")
+    press(2, "1")
+    expect(says("down inside", "up inside") == [1, 0], "a view the style makes reads it")
+    press(3, "1")
+    expect(says("down reading") == [1], "a style with properties of its own too")
+    press(3, "0")
+    expect(builds == before, "nothing around the button is built for its press")
+    runtime.verifyPartialFrames = verify
+    // Disabled while it is held: it isn't pressed, and its release counts.
+    locked = true
+    runtime.setNeedsRender(); runtime.renderFrame(); frame = HostFrame(mock.lastTree!)
+    expect(says("off inside") == [1], "disabled while it is held")
+    press(2, "0")
+    locked = false
+    runtime.setNeedsRender(); runtime.renderFrame(); frame = HostFrame(mock.lastTree!)
+    expect(says("down inside", "up inside") == [0, 1], "enabled again, it is up")
+
+    // Drawn by Isomer: from the pointer, off the button and back on it.
+    let tree = mock.lastTree!
+    let drawn = Runtime()
+    for decoded in [false, true] {
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let shown = decoded ? decoder.decode(bytes: encoder.encode(root: tree)) : tree
+        func pointer(_ kind: Int, _ y: Double) -> Bool {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: 100, y: y) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+            runtime.renderFrame()
+            return findTextInTree(mock.lastTree!, "down")
+        }
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 200, height: 200)
+            drawn.drawTree(root: decoded ? decoder.prepareForDrawing(shown) : shown)
+        }
+        actions = []
+        expect([pointer(0, 20), pointer(2, 25), pointer(2, 90), pointer(2, 22), pointer(1, 22)] == [true, true, false, true, false],
+               "the pointer's way over a drawn button (decoded: \(decoded))")
+        expect(actions == ["First"], "and its action, once: \(actions)")
+        expect([pointer(0, 20), pointer(3, 20)] == [true, false], "a press the system takes ends (decoded: \(decoded))")
+        expect(actions == ["First"], "without its action")
+    }
+    drawn.shutdown()
+}
+
+/// What an app's style reads and keeps is the control's it makes: the
+/// environment there, as a view in the same place reads it, and a state of
+/// its own.
+@MainActor
+private func checkStyleProperties(_ mock: MockRenderer) {
+    struct Said: View {
+        let name: String
+        let enabled: Bool
+        var body: some View { Text(name + (enabled ? " on" : " off")) }
+    }
+    struct Plain: ButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "button", enabled: enabled) }
+    }
+    struct Primitive: PrimitiveButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "primitive", enabled: enabled) }
+    }
+    struct Switch: ToggleStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "toggle", enabled: enabled) }
+    }
+    struct Words: LabelStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "label", enabled: enabled) }
+    }
+    struct Box: GroupBoxStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "box", enabled: enabled) }
+    }
+    struct Bar: ProgressViewStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "progress", enabled: enabled) }
+    }
+    struct Row: ControlGroupStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "group", enabled: enabled) }
+    }
+    struct Opens: GroupBoxStyle {
+        @State var open = false
+        func makeBody(configuration: Configuration) -> some View {
+            VStack {
+                Button("Turn") { open.toggle() }
+                if open { configuration.content }
+            }
+        }
+    }
+    struct Screen: View {
+        @State var locked = true
+        var body: some View {
+            VStack {
+                Button("Lock") { locked.toggle() }
+                VStack {
+                    Button("b") {}.buttonStyle(Plain())
+                    Button("p") {}.buttonStyle(Primitive())
+                    Toggle("t", isOn: .constant(true)).toggleStyle(Switch())
+                    Label("l", systemImage: "star").labelStyle(Words())
+                    GroupBox { Text("g") }.groupBoxStyle(Box())
+                    ProgressView(value: 0.5).progressViewStyle(Bar())
+                    ControlGroup { Button("c") {} }.controlGroupStyle(Row())
+                }
+                .disabled(locked)
+                // One style, two controls: each keeps its own state.
+                VStack {
+                    GroupBox { Text("first inside") }
+                    GroupBox { Text("second inside") }
+                }
+                .groupBoxStyle(Opens())
+            }
+        }
+    }
+    Runtime.shared.installRootView { Screen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    var frame = HostFrame(mock.lastTree!)
+    for word in [" off", " on", " off"] {
+        for name in ["button", "primitive", "toggle", "label", "box", "progress", "group"] {
+            expect(findText(frame.root, name + word), "the \(name)'s style reads isEnabled at its control (\(name + word))")
+        }
+        _ = frame.tap("Lock")
+        frame = HostFrame(mock.lastTree!)
+    }
+    expect(!findText(frame.root, "first inside") && !findText(frame.root, "second inside"), "a style's state starts as it says")
+    _ = frame.tap("Turn")
+    frame = HostFrame(mock.lastTree!)
+    expect(findText(frame.root, "first inside") && !findText(frame.root, "second inside"), "a style's state is its control's own")
+}
+
+/// One style for two controls, one of them disabled: what each reads when it
+/// appears, after both were built, is what it read while it was built.
+@MainActor
+private func checkStylePropertiesReadLater() {
+    struct Probe: ButtonStyle {
+        @Environment(\.isEnabled) private var enabled
+        let record: (ButtonRole?, Bool, Bool) -> Void
+        func makeBody(configuration: Configuration) -> some View {
+            let built = enabled
+            configuration.label.onAppear { record(configuration.role, built, enabled) }
+        }
+    }
+    for disabledFirst in [true, false] {
+        let root = Runtime(), mock = MockRenderer()
+        Runtime.run(in: root) {
+            defer { root.shutdown() }
+            Renderer.bind(mock)
+            var enabled = [Bool](), disabled = [Bool]()
+            let style = Probe { role, built, appeared in
+                if role == .cancel { enabled += [built, appeared] } else { disabled += [built, appeared] }
+            }
+            root.installRootView {
+                VStack {
+                    if disabledFirst { Button("Off") {}.disabled(true) }
+                    Button("On", role: .cancel) {}
+                    if !disabledFirst { Button("Off") {}.disabled(true) }
+                }
+                .buttonStyle(style)
+            }
+            root.start(host: StubHost(), width: 390, height: 844)
+            root.fireTreeAppearances(HostFrame(mock.lastTree!).encoder.appearances)
+            expect(enabled == [true, true], "the enabled button's style reads \(enabled), disabled first \(disabledFirst)")
+            expect(disabled == [false, false], "the disabled button's style reads \(disabled), disabled first \(disabledFirst)")
+        }
+    }
+}
+
+/// An app's label, group box, progress view and control group styles, given another value: a
+/// control on screen, one behind a style that passes it on, and one that a
+/// kept view shows only later.
+@MainActor
+private func checkKeptControlStyles(_ mock: MockRenderer) {
+    struct MarkLabel: LabelStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { HStack { Text(marker); configuration.title } }
+    }
+    struct MarkBox: GroupBoxStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { VStack { Text(marker); configuration.content } }
+    }
+    struct ForwardBox: GroupBoxStyle {
+        func makeBody(configuration: Configuration) -> some View { GroupBox { configuration.content } }
+    }
+    struct MarkProgress: ProgressViewStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { Text(marker) }
+    }
+    struct MarkGroup: ControlGroupStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { HStack { Text(marker); configuration.content } }
+    }
+    enum Kind { case label, box, progress, group }
+    struct Child: View {
+        @MainActor static var shown = [String: Binding<Bool>]()
+        @MainActor static var builds = 0
+        let name: String
+        let kind: Kind
+        @State var shows: Bool
+        var body: some View {
+            let _ = (Self.shown[name] = $shows, Self.builds += 1)
+            VStack {
+                if shows {
+                    switch kind {
+                    case .label: Label("Title", systemImage: "star")
+                    case .box: GroupBox { Text("Inside") }
+                    case .progress: ProgressView(value: 0.5)
+                    case .group: ControlGroup { Button("Press") {} }
+                    }
+                } else {
+                    Text("nothing yet")
+                }
+            }
+        }
+    }
+    struct Styled: View {
+        let marker: String
+        let shows: Bool
+        var body: some View {
+            VStack {
+                Child(name: "label", kind: .label, shows: shows).labelStyle(MarkLabel(marker: "L" + marker))
+                Child(name: "box", kind: .box, shows: shows).groupBoxStyle(MarkBox(marker: "B" + marker))
+                Child(name: "behind", kind: .box, shows: shows)
+                    .groupBoxStyle(ForwardBox()).groupBoxStyle(MarkBox(marker: "F" + marker))
+                Child(name: "progress", kind: .progress, shows: shows)
+                    .progressViewStyle(MarkProgress(marker: "P" + marker))
+                Child(name: "group", kind: .group, shows: shows).controlGroupStyle(MarkGroup(marker: "G" + marker))
+            }
+        }
+    }
+    var marker = "1"
+    let runtime = Runtime.shared
+    let reuse = runtime.subtreeReuseEnabled
+    let verify = runtime.verifyPartialFrames
+    defer {
+        Child.shown.removeAll()
+        runtime.subtreeReuseEnabled = reuse
+        runtime.verifyPartialFrames = verify
+    }
+    // The frames as they are drawn: the check builds a changed one afresh.
+    runtime.verifyPartialFrames = false
+    runtime.subtreeReuseEnabled = true
+    for shows in [true, false] {
+        marker = "1"
+        runtime.installRootView { Styled(marker: marker, shows: shows).id(shows) }
+        runtime.start(host: StubHost(), width: 390, height: 844)
+        for value in ["1", "2", "2"] {
+            let equal = marker == value
+            marker = value
+            Child.builds = 0
+            runtime.setNeedsRender()
+            runtime.renderFrame()
+            if equal { expect(shows || Child.builds == 0, "equal styles keep the views under them (\(Child.builds) built)") }
+        }
+        if !shows {
+            for name in ["label", "box", "behind", "progress", "group"] { Child.shown[name]?.wrappedValue = true }
+            runtime.renderFrame()
+        }
+        let root = HostFrame(mock.lastTree!).root
+        for letter in ["L", "B", "F", "P", "G"] {
+            expect(findText(root, letter + "2") && !findText(root, letter + "1"),
+                   "\(letter): the style's new value is drawn (\(shows ? "on screen" : "shown later"))")
+        }
+    }
 }
 
 @MainActor
@@ -3273,129 +3810,6 @@ private func checkKeptToggleStyles(_ mock: MockRenderer) {
         expect(returned.hidden.isEmpty && top.shows("Level") && top.shows("First") && !top.shows("Second")
                && root.navigationLevelMismatches == 0, "the root is visible again, still editing under the original style")
     }
-}
-
-@MainActor
-private func checkAppStyledToggles(_ mock: MockRenderer) {
-    struct Painted: ButtonStyle {
-        let marker: String
-        func makeBody(configuration: Configuration) -> some View {
-            HStack { configuration.label; Text(marker) }
-        }
-    }
-    struct Delegate: PrimitiveButtonStyle {
-        let trigger: String
-        func makeBody(configuration: Configuration) -> some View {
-            HStack { configuration.label; Button(trigger) { configuration.trigger() } }
-        }
-    }
-    struct Inert: PrimitiveButtonStyle {
-        func makeBody(configuration: Configuration) -> some View { configuration.label }
-    }
-    struct Samples: View {
-        @State private var selected = false
-        var body: some View {
-            VStack {
-                VStack {
-                    Toggle("Custom", isOn: $selected).toggleStyle(.button)
-                    Toggle("Inner", isOn: $selected).toggleStyle(.button).buttonStyle(.plain)
-                    Button("Sibling") {}
-                }
-                .buttonStyle(Painted(marker: selected ? "paint on" : "paint off"))
-                Toggle("Primitive", isOn: $selected).toggleStyle(.button)
-                    .buttonStyle(Delegate(trigger: "Trigger")).buttonStyle(.borderless)
-                Toggle("Inert", isOn: $selected).toggleStyle(.button).buttonStyle(Inert())
-                Toggle("Locked", isOn: $selected).toggleStyle(.button)
-                    .buttonStyle(Painted(marker: "locked style")).disabled(true)
-                Toggle("Locked primitive", isOn: $selected).toggleStyle(.button)
-                    .buttonStyle(Delegate(trigger: "Locked trigger")).disabled(true)
-                Toggle("Fixed", isOn: .constant(false)).toggleStyle(.button)
-                    .buttonStyle(Painted(marker: "fixed style"))
-            }
-        }
-    }
-    Runtime.shared.installRootView { Samples() }
-    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
-    func frame() -> HostFrame { HostFrame(mock.lastTree!) }
-    func toggles(_ frame: HostFrame) -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "buttonToggle") != nil } }
-    let initial = frame()
-    let items = toggles(initial)
-    expect(items.count == 7 && items.compactMap { param($0, "toggleButtonStyle") } == ["plain"] &&
-           items.compactMap { param($0, "button") } == ["bordered"],
-           "an explicit inner style wins and only the built-in toggle uses native chrome")
-    expect(flatNodes(initial.root) { param($0, "button") == "borderless" && findText($0, "Trigger") }.count == 1,
-           "a primitive's nested Button takes the next enclosing style")
-    expect(initial.tapTarget("Primitive") == nil && initial.tapTarget("Trigger") != nil &&
-           initial.tapTarget("Inert") == nil, "only the primitive's own trigger activates it")
-    expect(items.filter { param($0, "pressable") == "1" }.count == 3 &&
-           items.contains { param($0, "disabled") == "1" && findText($0, "locked style") },
-           "app-styled buttons keep a single tap and disabled state")
-    func checkSelection(_ selected: Bool) {
-        let now = frame()
-        let current = toggles(now)
-        let marker = selected ? "paint on" : "paint off"
-        expect(countFlatTexts(now.root, marker) == 2 && now.tapTarget("Sibling") == initial.tapTarget("Sibling"),
-               "the custom toggle and its ordinary sibling each build the current style")
-        expect(current.map(\.key) == items.map(\.key) && current.map(\.tap) == items.map(\.tap) &&
-               now.tapTarget("Trigger") == initial.tapTarget("Trigger"), "selection preserves keys and tap targets")
-        expect(current.compactMap { param($0, "buttonToggle") } == Array(repeating: selected ? "1" : "0", count: 6) + ["0"],
-               "only writable bindings change selection")
-    }
-    checkSelection(false)
-    for label in ["Locked", "Locked trigger", "Fixed"] {
-        expect(frame().tap(label), "disabled and fixed controls have testable actions")
-        checkSelection(false)
-    }
-    for label in ["Custom", "Trigger"] {
-        let before = frame()
-        guard let tap = before.tapTarget(label) else { return expect(false, "missing custom action") }
-        Runtime.shared.installTreeHandlers(before.encoder.handlers)
-        Runtime.shared.hostViewEvent(id: tap, value: "")
-        Runtime.shared.hostViewEvent(id: tap, value: "")
-        Runtime.shared.renderFrame()
-        checkSelection(false)
-        frame().tap(label)
-        checkSelection(true)
-        frame().tap(label)
-        checkSelection(false)
-    }
-
-    struct Inherited: View {
-        @State private var locked = true
-        @State private var selected = false
-        var body: some View {
-            VStack {
-                Button("Change lock") { locked.toggle() }
-                VStack {
-                    Toggle("Inherited", isOn: $selected)
-                        .toggleStyle(.button)
-                        .buttonStyle(Painted(marker: "inherited style"))
-                }
-                .disabled(locked)
-            }
-        }
-    }
-    Runtime.shared.installRootView { Inherited() }
-    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
-    func checkInherited(locked: Bool, selected: Bool) {
-        let nodes = toggles(frame())
-        expect(nodes.count == 1 && nodes.contains { node in
-            param(node, "pressable") == "1" && findText(node, "inherited style") &&
-                (param(node, "disabled") == "1") == locked &&
-                param(node, "buttonToggle") == (selected ? "1" : "0")
-        }, "a custom toggle inherits the container's disabled state and keeps its selection")
-    }
-    checkInherited(locked: true, selected: false)
-    expect(frame().tap("Inherited"), "a disabled descendant has a testable action")
-    checkInherited(locked: true, selected: false)
-    frame().tap("Change lock")
-    checkInherited(locked: false, selected: false)
-    frame().tap("Inherited")
-    checkInherited(locked: false, selected: true)
-    frame().tap("Change lock")
-    checkInherited(locked: true, selected: true)
-    frame().tap("Inherited")
-    checkInherited(locked: true, selected: true)
 }
 
 // MARK: accessibility
@@ -3576,6 +3990,25 @@ func checkPathArcs() {
     expect(abs(box.minX) < 0.05 && abs(box.maxX - 40) < 0.05 && abs(box.minY) < 0.05 && abs(box.maxY - 20) < 0.05,
            "Path(CGPath) keeps a capsule's bounds (\(box))")
     expect(fromCG.cgPath.boundingBoxOfPath.width > 39.9, "and goes back to a CGPath")
+    // An ellipse stays one, wherever it starts; what only looks like one doesn't.
+    let oval = CGRect(x: 3, y: 15, width: 60, height: 30)
+    expect(Path(CGPath(ellipseIn: oval, transform: nil)) == Path(ellipseIn: oval), "Path(CGPath) keeps an ellipse")
+    var quarterTurn = CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0)
+    expect(Path(CGPath(ellipseIn: oval, transform: &quarterTurn)) == Path(ellipseIn: CGRect(x: 15, y: 3, width: 30, height: 60)),
+           "and one that starts elsewhere and goes the other way")
+    for (name, transform) in [("a turned one", CGAffineTransform(rotationAngle: 0.5)), ("a skewed one", CGAffineTransform(a: 1, b: 0.3, c: 0, d: 1, tx: 0, ty: 0))] {
+        var transform = transform
+        let turned = Path(CGPath(ellipseIn: oval, transform: &transform))
+        expect(turned != Path(ellipseIn: turned.boundingRect), "\(name) isn't an ellipse of its box")
+    }
+    let drop = CGMutablePath()
+    drop.move(to: CGPoint(x: 10, y: 0))
+    for (to, c1, c2) in [((0, 10), (10, 5.522847498), (5.522847498, 10)), ((-10, 0), (-5.522847498, 10), (-10, 5.522847498)),
+                         ((0, -10), (-10, -2), (-2, -10)), ((10, 0), (5.522847498, -10), (10, -5.522847498))] as [((CGFloat, CGFloat), (CGFloat, CGFloat), (CGFloat, CGFloat))] {
+        drop.addCurve(to: CGPoint(x: to.0, y: to.1), control1: CGPoint(x: c1.0, y: c1.1), control2: CGPoint(x: c2.0, y: c2.1))
+    }
+    drop.closeSubpath()
+    expect(Path(drop) != Path(ellipseIn: CGRect(x: -10, y: -10, width: 20, height: 20)), "nor is one flatter in a quarter")
 }
 
 // MARK: DragGesture's prediction
@@ -4526,6 +4959,86 @@ func checkDatePickerValue(_ mock: MockRenderer) {
 
 private var pickedDate = Date(timeIntervalSince1970: 0)
 
+/// A DatePicker's range: what is shown and picked is never outside it, and the
+/// hosts are told its limits.
+@MainActor
+func checkDatePickerRange(_ mock: MockRenderer) {
+    func date(_ text: String) -> Date { DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: text)! }
+    let binding = Binding(get: { pickedDate }, set: { pickedDate = $0 })
+    /// What the host is told, and what it does with a pick.
+    func built<Label: View>(_ picker: DatePicker<Label>) -> (told: IsoFlat_Node?, pick: (String) -> Void) {
+        Runtime.shared.installRootView { VStack { picker } }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let encoder = FlatTreeEncoder()
+        let node = flatNodes(lastFlatTree(mock, encoder)) { $0.view == "datepicker" }.first
+        return (node, { value in
+            Runtime.shared.installTreeHandlers(encoder.handlers)
+            if let edit = node?.edit { Runtime.shared.hostViewEvent(id: edit, value: value) }
+        })
+    }
+    func shown(_ picker: (told: IsoFlat_Node?, pick: (String) -> Void)) -> [String] {
+        guard let node = picker.told else { return [] }
+        return [node.v ?? ""] + ["time", "minDate", "minTime", "maxDate", "maxTime"].map { param(node, $0) ?? "" }
+    }
+    let first = date("2026-03-10T09:15"), last = date("2026-03-20T17:45")
+    pickedDate = date("2026-03-12T12:00")
+    let both = built(DatePicker("Due", selection: binding, in: first...last))
+    expect(shown(both) == ["2026-03-12", "12:00", "2026-03-10", "", "2026-03-20", ""], "a day between them has every time: \(shown(both))")
+    // A picked day keeps the time, unless that is before the range on that day.
+    both.pick("2026-03-10")
+    expect(pickedDate == date("2026-03-10T12:00"), "the first day is in it")
+    let onFirst = built(DatePicker("Due", selection: binding, in: first...last))
+    expect(shown(onFirst) == ["2026-03-10", "12:00", "2026-03-10", "09:15", "2026-03-20", ""], "whose times start at its own: \(shown(onFirst))")
+    onFirst.pick("time:08:00")
+    expect(pickedDate == first, "an earlier one is the first there is")
+    onFirst.pick("2026-04-01")
+    expect(pickedDate == last, "and a later day the last")
+    // A date outside it is shown inside it, and the app's left alone until one is picked.
+    pickedDate = date("2020-01-01T00:00")
+    var after = built(DatePicker("Due", selection: binding, in: first...))
+    expect(shown(after) == ["2026-03-10", "09:15", "2026-03-10", "09:15", "", ""], "from a date on: \(shown(after))")
+    expect(pickedDate == date("2020-01-01T00:00"), "showing it writes nothing")
+    after.pick("2030-01-01")
+    expect(pickedDate == date("2030-01-01T09:15"), "a pick starts from the date shown: \(pickedDate)")
+    after = built(DatePicker("Due", selection: binding, in: ...last))
+    expect(shown(after) == ["2026-03-20", "17:45", "", "", "2026-03-20", "17:45"], "up to a date: \(shown(after))")
+    expect(shown(built(DatePicker("Due", selection: binding))) == ["2030-01-01", "09:15", "", "", "", ""], "and without a range, any")
+}
+
+/// Where a control's label is more than words it is the app's own, beside the
+/// control, which has its words for a screen reader alone.
+@MainActor
+func checkControlLabels(_ previous: MockRenderer) {
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    let day = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-03-12T12:00")!
+    struct Seen: Equatable { var words: Int, symbol: Bool, expands: Bool }
+    func seen<V: View>(_ words: String, @ViewBuilder _ view: @escaping () -> V) -> Seen? {
+        Runtime.shared.installRootView(view)
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return drawing.lastTree.map(HostFrame.init).map { frame in
+            let nodes = flatNodes(frame.root) { _ in true }
+            return Seen(words: nodes.filter { $0.v == words }.count,
+                        symbol: nodes.contains { param($0, "symbol") == "calendar" },
+                        expands: nodes.contains { $0.expandW || $0.kind == .spacer })
+        }
+    }
+    func picker<L: View>(@ViewBuilder _ label: () -> L) -> DatePicker<L> {
+        DatePicker(selection: .constant(day), in: day..., displayedComponents: .date, label: label)
+    }
+    expect(seen("When") { VStack { picker { Label("When", systemImage: "calendar") } } } == Seen(words: 1, symbol: true, expands: true),
+           "a date's label with a symbol: \(String(describing: seen("When") { VStack { picker { Label("When", systemImage: "calendar") } } }))")
+    expect(seen("When") { VStack { picker { Text("When") } } } == Seen(words: 1, symbol: false, expands: true), "one of words")
+    expect(seen("When") { VStack { picker { Label("When", systemImage: "calendar") }.labelsHidden() } }
+           == Seen(words: 0, symbol: false, expands: false), "hidden, neither")
+    let choice = Picker("Sky", systemImage: "calendar", selection: .constant(0)) { Text("Clear").tag(0); Text("Rain").tag(1) }
+    expect(seen("Sky") { Form { choice } } == Seen(words: 1, symbol: true, expands: true), "a picker's, in a Form's row")
+    expect(seen("Sky") { Form { Picker("Sky", selection: .constant(0)) { Text("Clear").tag(0) } } }
+           == Seen(words: 1, symbol: false, expands: true), "and one of words there")
+    expect(seen("Sky") { VStack { choice } }?.words == 0, "elsewhere a picker shows its value alone")
+}
+
 /// A drawn switch has its tint while it is on.
 @MainActor
 func checkDrawnSwitchTint(_ previous: MockRenderer) {
@@ -4542,6 +5055,18 @@ func checkDrawnSwitchTint(_ previous: MockRenderer) {
     }
     expect(tinted(true) && tinted(true, disabled: true), "a switch that is on has its tint")
     expect(!tinted(false), "one that is off doesn't")
+
+    /// Whether its label is drawn, and whether anything fills the width.
+    func shown(labelsHidden: Bool) -> [Bool]? {
+        Runtime.shared.installRootView {
+            let toggle = Toggle("Lamp", isOn: .constant(true))
+            return VStack { if labelsHidden { toggle.labelsHidden() } else { toggle } }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return drawing.lastTree.map(HostFrame.init).map { [$0.shows("Lamp"), !flatNodes($0.root) { $0.expandW }.isEmpty] }
+    }
+    expect(shown(labelsHidden: false) == [true, true], "a Toggle is a row with its label")
+    expect(shown(labelsHidden: true) == [false, false], "with .labelsHidden() it is the switch alone")
 }
 
 /// A drawn DatePicker shows and changes the parts it was asked for.
@@ -4553,12 +5078,16 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
     // Each a view of its own: no pop-up of the one before stays open.
     var round = 0
-    func show(_ components: DatePickerComponents, labelsHidden: Bool = false) -> HostFrame? {
+    var days: ClosedRange<Date>?
+    func show(_ components: DatePickerComponents, labelsHidden: Bool = false, disabled: Bool = false) -> HostFrame? {
         round += 1
+        let days = days
         pickedDate = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-01-31T07:59")!
         Runtime.shared.installRootView {
-            let picker = DatePicker("When", selection: Binding(get: { pickedDate }, set: { pickedDate = $0 }), displayedComponents: components)
-            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.id(round)
+            let binding = Binding(get: { pickedDate }, set: { pickedDate = $0 })
+            let picker = days.map { DatePicker("When", selection: binding, in: $0, displayedComponents: components) }
+                ?? DatePicker("When", selection: binding, displayedComponents: components)
+            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.disabled(disabled).id(round)
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
         settle()
@@ -4569,6 +5098,11 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     expect(time?.shows("07:59") == true && time?.shows("2026-01-31") == false && time?.shows("When") == true, "the time alone")
     expect(both?.shows("2026-01-31") == true && both?.shows("07:59") == true, "both")
     expect(show(.date, labelsHidden: true)?.shows("When") == false, "a hidden label isn't drawn")
+    let off = show(.date, disabled: true)
+    let layers = drawing.layers.count
+    _ = off?.tap("2026-01-31")
+    settle()
+    expect(off?.shows("2026-01-31") == true && drawing.layers.count == layers, "a disabled one shows its date and doesn't open")
 
     // The time's own pop-up: its first + is the hour's; then the date's year.
     func step(_ face: String) -> DatePickerValue {
@@ -4582,6 +5116,19 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     let hour = step("07:59"), year = step("2026-01-31")
     expect(hour.time == "08:59" && hour.date == "2026-01-31", "an hour on, the date kept (\(hour.date) \(hour.time))")
     expect(year.time == "07:59" && year.date == "2027-01-31", "a year on, the time kept (\(year.date) \(year.time))")
+
+    // In a range the steps stop at its ends.
+    let start = pickedDate
+    func at(_ text: String) -> Date { DatePickerValue.date(start, changedBy: text)! }
+    days = at("2026-01-10")...at("2026-06-30")
+    let within = step("2026-01-31")
+    expect(within.date == "2026-06-30", "a year on, the last day there is (\(within.date))")
+    days = at("2026-01-31T07:00")...at("2026-01-31T08:20")
+    let late = step("07:59")
+    expect(late.time == "08:20", "an hour on, the last time there is (\(late.time))")
+    days = at("2026-01-31T07:00")...at("2026-01-31T07:59")
+    let stays = step("07:59")
+    expect(stays.time == "07:59", "at the end already, nowhere (\(stays.time))")
 }
 @MainActor
 func checkDocumentLayout() {

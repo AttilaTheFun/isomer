@@ -8,21 +8,29 @@
 //
 //   swiftc -O -o proof_write tools/ci/proof_write.swift
 //   proof_write <out> --app <App> --version <version> --repository <owner/name>
-//               --commit <sha> [--run <id>] <folder>…
+//               --commit <sha> [--run <id>] [--tests <item.json>] <folder>…
 //
 // Each folder is searched for review-*/manifest.json and for screens/. The
 // ids:
 //   review-ios-storybook         ios/phone/<story>
 //   review-ios-storybook-isomer  ios/phone-isomer/<story> (the iPhone
 //                                Storybook compiled against Isomer's
-//                                frameworks), and tests/parity-ios: its
-//                                stories that differ from Apple's
+//                                frameworks)
 //   review-macos-storybook       macos/window/<story>
 //   review-android-storybook     android/phone/<story>
 //   review-web-storybook         web/desktop/<story>
 //   review-linux-storybook       linux/window/<story>
 //   review-windows-storybook     windows/window/<story>
-// <out> gets proof.json, screens/<id>.png and logs/.
+// --tests: a tests item as it stands (tools/proof/iphone_parity's: that
+// Storybook held to Apple's); its log is in <out>/logs/ already.
+// <out> gets proof.json and screens/<id>.png.
+//
+//   proof_write --refused <folder> <platform>…
+//
+// prints one line, always: how many pictures the platforms' apps were
+// refused at first, of which stories, and how long it took, from the
+// refused-<platform>.json files proof.py leaves under the folder. A CI
+// warning where there is one, or where a platform left no file.
 import Foundation
 
 func fail(_ message: String) -> Never {
@@ -30,9 +38,46 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+struct Refused: Decodable {
+    struct Refusal: Decodable {
+        var story: String
+        var seconds: Double
+    }
+    var platform: String
+    var refusals: [Refusal]
+}
+
+func refusedLine(in folder: URL, platforms: [String]) -> String {
+    var found: [String: [Refused.Refusal]] = [:]
+    for case let url as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) ?? .init()
+    where url.lastPathComponent.hasPrefix("refused-") && url.pathExtension == "json" {
+        guard let data = try? Data(contentsOf: url), let refused = try? JSONDecoder().decode(Refused.self, from: data) else { continue }
+        found[refused.platform, default: []] += refused.refusals
+    }
+    var stories: [(name: String, times: Int)] = []
+    for platform in found.keys.sorted() {
+        for (story, all) in Dictionary(grouping: found[platform]!, by: \.story).sorted(by: { $0.key < $1.key }) {
+            stories.append(("\(platform)/\(story)", all.count))
+        }
+    }
+    let seconds = found.values.joined().reduce(0) { $0 + $1.seconds }
+    let unknown = platforms.filter { found[$0] == nil }
+    var line = "Pictures refused: \(stories.count)"
+    if !stories.isEmpty {
+        line += " (" + stories.map { $0.times == 1 ? $0.name : "\($0.name) \($0.times) times" }.joined(separator: ", ") + ")"
+        line += ", \(Int(seconds.rounded())) s of refusals altogether"
+    }
+    if !unknown.isEmpty { line += "; not known for \(unknown.joined(separator: ", ")), whose pictures didn't finish" }
+    return stories.isEmpty && unknown.isEmpty ? line : "::warning::" + line
+}
+
 var arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--refused", arguments.count > 1 {
+    print(refusedLine(in: URL(fileURLWithPath: arguments[1]), platforms: Array(arguments.dropFirst(2))))
+    exit(0)
+}
 guard !arguments.isEmpty else {
-    fail("usage: proof_write <out> --app <App> --version <v> --repository <r> --commit <sha> [--run <id>] <folder>…")
+    fail("usage: proof_write <out> --app <App> --version <v> --repository <r> --commit <sha> [--run <id>] [--tests <item.json>] <folder>…")
 }
 let out = URL(fileURLWithPath: arguments.removeFirst())
 var options: [String: String] = [:]
@@ -94,6 +139,11 @@ func valid(_ id: String) -> Bool {
 
 var screens: [String: [String: Any]] = [:]
 var tests: [[String: Any]] = []
+if let file = options["tests"] {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
+          let item = try? JSONSerialization.jsonObject(with: data) as? [String: Any], item["id"] is String else { fail("\(file) is no tests item") }
+    tests.append(item)
+}
 
 /// One picture, an item.
 func add(id: String, title: String?, picture: URL) {
@@ -128,8 +178,6 @@ for folder in folders {
             guard let data = try? Data(contentsOf: url),
                   let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let items = manifest["items"] as? [[String: Any]] else { fail("\(url.path) is no manifest") }
-            var parity: [(String, Int)] = []
-            var compared = 0
             for entry in items {
                 // The item's name is the story's title ("Text styles"); its
                 // capture is named by the story's id (text.styles.png), which
@@ -139,23 +187,6 @@ for folder in folders {
                 guard files.fileExists(atPath: picture.path) else { continue }
                 let story = URL(fileURLWithPath: capture).deletingPathExtension().lastPathComponent
                 add(id: "\(device)/\(story.lowercased())", title: name, picture: picture)
-                if entry["parity"] != nil {
-                    compared += 1
-                    if let changed = entry["changed_px"] as? Int, changed > 0 { parity.append((story, changed)) }
-                }
-            }
-            // The iPhone Storybook on Isomer's frameworks held to Apple's:
-            // a tests item, its failures the stories that differ.
-            if cell == "ios-storybook-isomer", compared > 0 {
-                let log = "logs/parity-ios.txt"
-                let lines = parity.map { "\($0.0): \($0.1) pixels differ" }
-                try? files.createDirectory(at: out.appendingPathComponent("logs"), withIntermediateDirectories: true)
-                try? (lines.isEmpty ? "every story matches Apple's SwiftUI\n" : lines.joined(separator: "\n") + "\n")
-                    .write(to: out.appendingPathComponent(log), atomically: true, encoding: .utf8)
-                tests.append(["id": "tests/parity-ios", "kind": "tests",
-                              "title": "The iPhone Storybook on Isomer against Apple's SwiftUI",
-                              "result": parity.isEmpty ? "passed" : "failed", "tests": compared,
-                              "failures": parity.count, "log": log])
             }
         }
         // Pictures tests took: screens/<id>.png.

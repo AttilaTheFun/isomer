@@ -90,15 +90,19 @@ struct SiteLayout<Introduction: View, Media: View, Start: View, Guide: View, Exa
         }.buttonStyle(.plain)
     }
 
-    private func tabs(_ compact: Bool, narrow: Bool = false) -> some View {
-        let size: CGFloat = narrow ? 12 : (compact ? 13 : 15)
+    /// Over the whole of a narrow window, whose width is given.
+    private func tabs(over width: CGFloat? = nil) -> some View {
+        let compact = width != nil
+        // On one line in a 320 point window too, in a wide font (Linux's,
+        // where the words and their gaps take 310 points at 12, 334 at 13).
+        let size: CGFloat = width.map { $0 < 316 ? 11 : $0 < 336 ? 12 : 13 } ?? 15
         return HStack(spacing: compact ? 0 : 28) {
             link("Quick Start", "quick-start/", size: size, active: site.page == .quickStart)
-            if compact { Spacer(minLength: 2) }
+            if compact { Spacer(minLength: 6) }
             link("Documentation", "documentation/", size: size, active: site.page == .documentation)
-            if compact { Spacer(minLength: 2) }
+            if compact { Spacer(minLength: 6) }
             link("Examples", "examples/", size: size, active: site.page == .examples)
-            if compact { Spacer(minLength: 2) }
+            if compact { Spacer(minLength: 6) }
             link("GitHub", repository, size: size)
         }
     }
@@ -107,9 +111,9 @@ struct SiteLayout<Introduction: View, Media: View, Start: View, Guide: View, Exa
         VStack(spacing: 0) {
             if width < 600 {
                 brand.padding(.top, 10)
-                tabs(true, narrow: width < 320).padding(.vertical, 6)
+                tabs(over: width).padding(.vertical, 6)
             } else {
-                HStack { brand; Spacer(); tabs(false) }.frame(height: 86)
+                HStack { brand; Spacer(); tabs() }.frame(height: 86)
             }
             line
         }

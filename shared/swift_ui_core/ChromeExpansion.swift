@@ -177,12 +177,20 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         let selected = Int(value) ?? 0
         let label = spec.options.indices.contains(selected)
             ? spec.options[selected] : (spec.params["title"] ?? "")
-        return DrawnPopUpList(
+        let list = DrawnPopUpList(
             label: label,
-            rows: spec.options,
+            rows: spec.options.map { DrawnPopUpList.Row(title: $0) },
             selectedIndex: selected,
             onSelect: { onChange?(String($0)) }
         ).disabled(spec.params["disabled"] == "1")
+        // In a Form's row its title leads and its value trails.
+        guard spec.params["formRow"] == "1", spec.params["labelsHidden"] != "1",
+              let title = spec.params["title"], !title.isEmpty else { return list }
+        return HStack(spacing: 8) {
+            Text(title).foregroundColor(.primary)
+            Spacer(minLength: 0)
+            list
+        }
     case "menu":
         // The drawn button reuses the label. Expand its own controls and
         // native image nodes before the button takes the menu's place.
@@ -193,18 +201,36 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             menuStyle: spec.params["menuStyle"] ?? "automatic",
             menuLabel: child.children.first,
             hideIndicator: spec.params["indicator"] == "hidden",
-            rows: Array(spec.options.dropFirst()),
+            rows: menuRows(spec),
+            layout: spec.params["layout"].map(MenuContents.decoded),
             selectedIndex: nil,
             onSelect: { onChange?(String($0 + 1)) }
         )
     case "datepicker":
-        return DrawnDatePicker(spec: spec)
+        return DrawnDatePicker(spec: spec).disabled(spec.params["disabled"] == "1")
     case "webview" where Runtime.shared.host?.embedsWebViews == true:
         return nil
     case "webview", "video":
         return DrawnMediaPlaceholder(kind: spec.kind, url: value)
     default:
         return nil
+    }
+}
+
+/// A menu's buttons, from what its node says of them on the wire: a feature's
+/// tree has nothing else.
+@MainActor private func menuRows(_ spec: HostViewSpec) -> [DrawnPopUpList.Row] {
+    func list(_ key: String) -> [Substring] {
+        (spec.params[key] ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+    }
+    let symbols = list("symbols"), subtitles = list("subtitles"), tints = list("tints")
+    let roles = list("roles"), disabled = list("disabledItems")
+    func at(_ list: [Substring], _ index: Int) -> String { index < list.count ? String(list[index]) : "" }
+    return spec.options.dropFirst().enumerated().map { index, title in
+        DrawnPopUpList.Row(
+            title: title, subtitle: at(subtitles, index), symbol: at(symbols, index),
+            tint: wireColor(at(tints, index)),
+            destructive: at(roles, index) == "destructive", disabled: at(disabled, index) == "1")
     }
 }
 

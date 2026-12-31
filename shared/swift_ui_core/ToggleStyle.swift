@@ -25,12 +25,7 @@ struct ToggleStyleOption: Equatable {
     static let `switch` = ToggleStyleOption(name: "switch")
 
     static func == (a: ToggleStyleOption, b: ToggleStyleOption) -> Bool {
-        guard a.name == b.name, a.customType == b.customType else { return false }
-        switch (a.customValue, b.customValue) {
-        case (nil, nil): return true
-        case let (x?, y?): return reuseEqual(x, y)
-        default: return false
-        }
+        a.name == b.name && a.customType == b.customType && _sameAppStyle(a.customValue, b.customValue)
     }
 }
 
@@ -139,7 +134,7 @@ extension View {
     nonisolated public func toggleStyle<S: ToggleStyle>(_ style: S) -> some View {
         let option = (style as? _BuiltInToggleStyle)?._option ?? ToggleStyleOption(
             name: "custom",
-            custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
+            custom: { configuration in _styled(by: style) { $0.makeBody(configuration: configuration) } },
             customType: ObjectIdentifier(S.self), customValue: style)
         return _StackScopedView(content: self, keyPath: \.toggleStyleStack, value: option)
     }

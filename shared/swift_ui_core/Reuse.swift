@@ -236,15 +236,34 @@ func _sameEffect(_ parts: AnyHashable?...) -> AnyHashable { AnyHashable(parts) }
 struct _BuildStyleStacks {
     private let buttons: [ButtonStyleOption]
     private let toggles: [ToggleStyleOption]
+    private let labels: [LabelStyleOption]
+    private let groupBoxes: [GroupBoxStyleOption]
+    private let controlGroups: [ControlGroupStyleOption]
 
     init(_ runtime: Runtime) {
         buttons = runtime.buttonStyleStack
         toggles = runtime.toggleStyleStack
+        labels = runtime.labelStyleStack
+        groupBoxes = runtime.groupBoxStyleStack
+        controlGroups = runtime.controlGroupStyleStack
     }
 
     func matches(_ runtime: Runtime) -> Bool {
         buttons == runtime.buttonStyleStack
             && toggles == runtime.toggleStyleStack
+            && labels == runtime.labelStyleStack
+            && groupBoxes == runtime.groupBoxStyleStack
+            && controlGroups == runtime.controlGroupStyleStack
+    }
+}
+
+/// Whether two of an app's styles make the same: the same type, and equal
+/// inputs (a tint it was given). Nil is a style of Isomer's own.
+func _sameAppStyle(_ a: Any?, _ b: Any?) -> Bool {
+    switch (a, b) {
+    case (nil, nil): return true
+    case let (a?, b?): return type(of: a) == type(of: b) && reuseEqual(a, b)
+    default: return false
     }
 }
 
@@ -338,11 +357,9 @@ extension Runtime {
         if let reuseContextCache { return reuseContextCache }
         var s = ""
         s += textAlignmentStack.last.map { "\($0)" } ?? "-"; s += "|"
-        // Button and Toggle styles are compared by value in _BuildStyleStacks.
+        // (Styles an app can write are compared by value, _BuildStyleStacks.)
         s += controlSizeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += buttonBorderShapeStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += labelStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += groupBoxStyleStack.last.map { "\($0)\(groupBoxDepth)" } ?? "-"; s += "|"
         s += pickerStyleStack.last ?? "-"; s += "|"
         s += tabViewStyleStack.last ?? "-"; s += "|"
         s += "\(tabCustomizationStack.count)"
@@ -444,6 +461,7 @@ extension Runtime {
         listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
+        outlineRowPaths = []
         listCells = [:]
         listCellsTouched = []
         listRowTargets = [:]
@@ -588,7 +606,11 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
     _ = runtime.popFrameEffects()
     // Read by a view that is several rows: the view around it reads it.
     let reads = runtime.stateReadStack.removeLast()
-    if !runtime.stateReadStack.isEmpty { runtime.stateReadStack[runtime.stateReadStack.count - 1] += reads }
+    if runtime.stateReadStack.isEmpty {
+        runtime.keysReadOutsideBuild.formUnion(reads)
+    } else {
+        runtime.stateReadStack[runtime.stateReadStack.count - 1] += reads
+    }
     // Its volatile builds are the view's around it.
     let path = runtime.compositePathStack.removeLast()
     if runtime.volatileOwnersBuilding.remove(path) != nil {
@@ -604,6 +626,9 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
 /// and tuples field by field. Closures, class instances and anything else
 /// that cannot be compared are never the same (the view rebuilds).
 func reuseEqual(_ a: Any, _ b: Any, depth: Int = 0) -> Bool {
+    // Different views in an erased input can have identical fields and
+    // still build different content.
+    guard type(of: a) == type(of: b) else { return false }
     // A struct, by its type's plan (ReusePlan.swift): no reflection.
     if let planned = _plannedReuseEqual(a, b, depth: depth) { return planned }
     switch _generalComparison(of: type(of: a)) {
@@ -743,7 +768,7 @@ extension EnvironmentValues {
               (onSubmit == nil) == (other.onSubmit == nil),
               (refresh == nil) == (other.refresh == nil),
               textFieldStyle == other.textFieldStyle, listStyle == other.listStyle,
-              listRowSeparators == other.listRowSeparators,
+              listRowSeparators == other.listRowSeparators, outlineLevel == other.outlineLevel,
               listRowInsets == other.listRowInsets, listRowBackground == other.listRowBackground,
               // A view can't be compared: an environment holding one is
               // never taken to be the same.
@@ -805,6 +830,13 @@ struct _ListBuildWindow {
     }
 }
 
+/// What a list cell's tap does: looked up when tapped, so a cell kept from an
+/// earlier frame does what its row does now.
+final class _RowTap {
+    var action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+}
+
 /// A List row's cell as built last frame, and what it was built from.
 struct _ListCell {
     let content: RenderNode?
@@ -815,6 +847,8 @@ struct _ListCell {
     let cell: RenderNode
     /// The exact NavigationLink whose action belongs to this cell.
     let link: RenderNode?
+    /// What a tap on it selects, set to the list's selection of today.
+    var select: _RowTap? = nil
     /// A span's rows (its cell's `rowSpan`), by their places.
     var spanPaths: [String]? = nil
 }

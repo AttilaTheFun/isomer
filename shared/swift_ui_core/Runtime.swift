@@ -139,6 +139,8 @@ struct TapRegion {
     let id: String
     /// `action` told where the window was tapped (`RenderNode.tapAt`).
     var actionAt: ((CGPoint) -> Void)?
+    /// Held down or let go (`RenderNode.pressChanged`).
+    var pressed: ((Bool) -> Void)?
 }
 
 struct TextFieldRegion {
@@ -795,6 +797,11 @@ package final class Runtime {
     var toggleStyleStack: [ToggleStyleOption] = [] { didSet { reuseContextCache = nil } }
     /// `.groupBoxStyle` scopes (GroupBox.swift).
     var groupBoxStyleStack: [GroupBoxStyleOption] = [] { didSet { reuseContextCache = nil } }
+    /// `.controlGroupStyle` scopes (ControlGroup.swift).
+    var controlGroupStyleStack: [ControlGroupStyleOption] = [] { didSet { reuseContextCache = nil } }
+    /// What is built is a toolbar item's content: a `ControlGroup` in it is
+    /// its controls, each a bar item.
+    var buildingBarItems = false
     /// `.tabViewCustomization` bindings in effect during the build.
     var tabCustomizationStack: [Binding<TabViewCustomization>?] = [] { didSet { reuseContextCache = nil } }
     /// Where `@AppStorage` keeps what names no store of its own: the
@@ -808,34 +815,15 @@ package final class Runtime {
     /// Which NavigationSplitView column is building ("sidebar" / "content"),
     /// so a `List(selection:)` inside can report its current selection…
     var splitColumnBuilding: String?
-    /// …here (the value, nil = no selection; compared, not described: a
-    /// description of an app's own type is made by reflection, and each
-    /// frame of a sidebar made one).
-    var splitSelectionSnapshot: AnyHashable?
-    /// Clears the selection of the List a split column being built holds
-    /// (what returning past that column does in a compact split).
-    var splitSelectionClearer: (() -> Void)?
-    /// Per split view + column: the last selection seen, and a tick that
-    /// advances when a column's selection CHANGES to a value — compact hosts
-    /// move to the next pane on it (a row tap or a programmatic selection,
-    /// the way SwiftUI's split view shows the detail on a phone).
-    var splitSelections: [String: AnyHashable?] = [:]
+    /// …here.
+    var splitSelection: CompactSplit.Selection?
     /// A tap on a List row that was already selected (see `List(selection:)`):
     /// the next split build advances even though the selection is unchanged.
     var splitReselectRequested = false
-    var splitAdvanceTicks: [String: Int] = [:]
-    var splitAdvanceTargets: [String: String] = [:]
     // Unbound regular-width splits remember visibility per split, separately
     // from the compact column selected by navigation.
     var hiddenSidebars: Set<String> = []
     var openOverlaySidebars: Set<String> = []
-    /// Self-drawing hosts at compact width: which column each split view
-    /// shows ("sidebar" / "content" / "detail"); advances on selection, and
-    /// the shown column's bar gets a Back to the previous one.
-    var drawnSplitColumn: [String: String] = [:]
-    /// The column a drawn compact split went back to, whose selection is
-    /// cleared as it is built next.
-    var drawnSplitClearing: [String: String] = [:]
     /// Set while a compact split view builds a column that has a previous
     /// column to go back to: the column's root NavigationStack shows Back.
     var compactSplitBack: (() -> Void)?
@@ -1007,6 +995,9 @@ package final class Runtime {
     var renderingTree = false
     /// `.task(id:)` ids by build path (a change restarts the task).
     var taskIDs: [String: AnyEquatableBox] = [:]
+    /// The views on screen of those that appear together, by the place of
+    /// them all (AroundViews.swift).
+    var appearedParts: [String: Set<String>] = [:]
     /// The latest `ScrollViewProxy.scrollTo`: every ScrollView carries it on
     /// the wire (`scrollTo=<id>|<tick>|<anchor>[|a]`); the host that finds
     /// the `.id` inside itself scrolls there, eased when the request was made
@@ -1117,7 +1108,15 @@ package final class Runtime {
     /// The map node owning the current drag (engaged past the tap slop,
     /// exactly like drag-scrolling, so taps on overlaid controls still fire).
     var mapDragID: String?
-    var pressedTap: TapRegion?
+    var pressedTap: TapRegion? {
+        didSet {
+            guard pressHeld, oldValue?.id != pressedTap?.id else { return }
+            pressHeld = false
+            oldValue?.pressed?(false)
+        }
+    }
+    /// Whether `pressedTap`'s style was told that it is held down.
+    private var pressHeld = false
     /// Region whose host press-feedback is currently shown (so it can be released).
     var activePressFeedback: TapRegion?
     var activeSlider: SliderRegion?
@@ -1777,6 +1776,20 @@ package final class Runtime {
     var listVisibleAnchor: [String: String] = [:]
     public internal(set) var listEpochs: [String: Int] = [:]
     var multiRowViewPaths: Set<String> = []
+    /// The rows of a List's `ForEach` that turned out to hold a disclosure
+    /// group, by their places: looked into as the rows are collected, so the
+    /// group's rows are counted among the list's (how many it has, and which
+    /// of them the host shows).
+    var outlineRowPaths: Set<String> = []
+    /// How many disclosure groups the lists have met (a row being built
+    /// tells by it whether it held one), and the list being built.
+    var outlineGroupsMet = 0
+    var listBuilding: String?
+    /// Which tags the list being built can choose a row by: those of its
+    /// selection's type (nil: it has no selection). And, while a row of a
+    /// `ForEach` is found or built, that element's id if it is one.
+    var listAcceptsTag: ((AnyHashable) -> Bool)?
+    var rowTagAround: AnyHashable?
     var listCells: [String: _ListCell] = [:]
     /// Per list, the row that last held each `.id` (for scroll requests).
     var listRowTargets: [String: [String: String]] = [:]
@@ -2681,9 +2694,11 @@ package final class Runtime {
             if let tap = pressedTap, tap.feedback != .none, activeDrag == nil {
                 showPressFeedback(tap, at: point)
             }
+            if activeDrag == nil { holdPress(at: point) }
 
         case 2:
             guard pointerIsDown, pagingDocument == nil else { return }
+            holdPress(at: point)
             if fieldDrag != nil { return dragField(to: point) }
             if let drag = documentDrag, let host,
                let offset = drag.field.document?.index(at: point, host: host),
@@ -2975,6 +2990,15 @@ package final class Runtime {
             style: tap.feedback, start: animationTime, released: false)
         setNeedsRender()
         activePressFeedback = tap
+    }
+
+    /// Tells a button's style whether the pointer that went down on it is on
+    /// it: off it the button is let go, and back on it held again.
+    private func holdPress(at point: CGPoint) {
+        guard let tap = pressedTap, let pressed = tap.pressed, pressHeld != tap.rect.contains(point) else { return }
+        pressHeld.toggle()
+        pressed(pressHeld)
+        setNeedsRender()
     }
 
     /// Release any in-flight press feedback (lift, cancel, or drag take-over).
@@ -3364,7 +3388,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             pass.tapRegions.append(TapRegion(
                 rect: rect, action: node.tapAction ?? {},
                 feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id,
-                actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } }))
+                actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } },
+                pressed: node.buttonDisabled ? nil : node.pressChanged))
         }
         if let gesture = node.dragGesture {
             let hit = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame

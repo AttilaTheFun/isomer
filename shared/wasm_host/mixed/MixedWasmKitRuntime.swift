@@ -477,6 +477,11 @@ public final class MixedWasmKitRuntime: WasmRuntime {
         ffi?.dependencies = pendingDependencies
     }
 
+    /// False drops what the guest's tasks queue when it comes due: for a
+    /// test that compares two runtimes' frames byte for byte, where what a
+    /// page draws on its own depends on the time.
+    @_spi(Testing) public var runsGuestTasks = true
+
     /// Launches `wasm`, the runtime module, on the guest's thread. The
     /// native part is one a process: held by another runtime, launch throws
     /// `alreadyRunning`; held by a released one, launch waits for its
@@ -488,7 +493,12 @@ public final class MixedWasmKitRuntime: WasmRuntime {
         self.hostImports = hostImports
         let ffi = SwiftFFIHostRuntime(engine: Adapter(runtime: self))
         ffi.dependencies = pendingDependencies
-        ffi.jobScheduler = { work in DispatchQueue.main.async(execute: work) }
+        ffi.jobScheduler = { [weak self] work in
+            DispatchQueue.main.async {
+                guard let self, self.runsGuestTasks, !self.lifecycle.isReleased else { return }
+                work()
+            }
+        }
         ffi.onJobsDrained = { [weak self] in self?.renderPending() }
         self.ffi = ffi
         var standard: [String: SwiftFFIImport] = [:]
@@ -620,11 +630,14 @@ public final class MixedWasmKitRuntime: WasmRuntime {
 
     /// swift_ffi's view of this engine, on the main thread.
     private final class Adapter: SwiftFFIWasmEngine {
-        unowned let runtime: MixedWasmKitRuntime
+        /// Weak: work the guest's tasks queued may still be on the main queue
+        /// when the runtime goes. It then calls nothing.
+        weak var runtime: MixedWasmKitRuntime?
         init(runtime: MixedWasmKitRuntime) { self.runtime = runtime }
         func instantiate(wasm: [UInt8], swiftFFIImports: [SwiftFFIImport]) throws {}
         func call(_ name: String, _ args: [SwiftFFIScalar]) throws -> SwiftFFIScalar? {
             MainActor.assumeIsolated {
+                guard let runtime else { return nil }
                 do {
                     return try runtime.call(name, args)
                 } catch {
@@ -633,8 +646,10 @@ public final class MixedWasmKitRuntime: WasmRuntime {
                 }
             }
         }
-        func readBytes(_ ptr: UInt32, _ len: UInt32) -> [UInt8] { MainActor.assumeIsolated { runtime.readBytes(ptr, len) } }
-        func writeBytes(_ ptr: UInt32, _ bytes: [UInt8]) { MainActor.assumeIsolated { runtime.writeBytes(ptr, bytes) } }
+        func readBytes(_ ptr: UInt32, _ len: UInt32) -> [UInt8] {
+            MainActor.assumeIsolated { runtime?.readBytes(ptr, len) ?? [] }
+        }
+        func writeBytes(_ ptr: UInt32, _ bytes: [UInt8]) { MainActor.assumeIsolated { runtime?.writeBytes(ptr, bytes) } }
     }
 }
 

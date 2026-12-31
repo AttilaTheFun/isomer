@@ -1,0 +1,54 @@
+load("@isomer//swift_ffi/rules:swift_wasm_reactor.bzl", "transition_binary")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library")
+
+# Built against the slim SwiftUI, as Shaker's projects are, not the
+# toolchain's implicit one (docs/hermetic_toolchains.md, "Isomer's frameworks
+# without a dependency").
+package(
+    default_visibility = ["//visibility:public"],
+    features = ["swift.no_toolchain_implicit_deps"],
+)
+
+# A guest of nothing but a `.task` that sleeps (Ticker.swift), with the
+# bridge for hosts that speak swift_ffi: what the engine tests run with no
+# service granted.
+swift_library(
+    name = "ticker_lib",
+    srcs = ["Ticker.swift"],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "Ticker",
+    tags = ["manual"],
+    deps = ["@isomer//wasm/libraries/hot_swift_ui"],
+)
+
+swift_binary(
+    name = "ticker_reactor",
+    linkopts = [
+        "-Xlinker",
+        "--gc-sections",
+        "-Xlinker",
+        "--strip-all",
+        "-Xlinker",
+        "--export=_initialize",
+        "-Xlinker",
+        "-z",
+        "-Xlinker",
+        "stack-size=16777216",
+    ],
+    linkshared = True,
+    module_name = "ticker_reactor",
+    tags = ["manual"],
+    deps = [
+        ":ticker_lib",
+        "@isomer//wasm/libraries/hot_swift_ui",
+        "@isomer//wasm/libraries/hot_swift_ui:hot_bridge_network",
+    ],
+)
+
+transition_binary(
+    name = "ticker.wasm",
+    binary = ":ticker_reactor",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1",
+    tags = ["manual"],
+)

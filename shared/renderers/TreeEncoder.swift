@@ -1235,6 +1235,7 @@ package final class FlatTreeEncoder {
                     out.params = (out.params ?? []) + [("rowInsets", value)]
                 }
                 if let background = node.listRowBackground { out.params = (out.params ?? []) + [("rowBg", hexColor(background))] }
+                out.params = (out.params ?? []) + Self.outlineParams(node)
                 // A view behind the row (its background layer): the host
                 // draws neither its cell fill nor its selection.
                 if node.listRowBackgroundNode != nil { out.params = (out.params ?? []) + [("rowOwnBg", "1")] }
@@ -1627,10 +1628,21 @@ package final class FlatTreeEncoder {
             // A pending scroll request, and a lazy list's epoch and row
             // count, are read live: the subtree is cached while they hold.
             let lazyList = node.lazyRows ? node.identityPath : nil
+            // A scroll is handed a request only for a target inside it (the
+            // host acts on the scroll holding it): an `.id` within, however
+            // deep in a row; or a lazy list's row, built or not.
+            let holdsTarget: (String) -> Bool = { target in
+                if let lazyList {
+                    let runtime = Runtime.shared
+                    if runtime.listHoldsScrollTarget(lazyList) { return true }
+                    if runtime.isInHiddenNavigationLevel(lazyList) { return false }
+                }
+                return scrollTargets.contains(target)
+            }
             let readScroll: () -> String = {
                 let runtime = Runtime.shared
                 var value = ""
-                if let pending = runtime.pendingScroll, lazyList.map(runtime.listHoldsScrollTarget) ?? scrollTargets.contains(pending.target) {
+                if let pending = runtime.pendingScroll, holdsTarget(pending.target) {
                     value = "\(pending.target)|\(pending.tick)|\(pending.anchor)|\(pending.animated)"
                 }
                 if let list = lazyList {
@@ -1644,11 +1656,7 @@ package final class FlatTreeEncoder {
             // The existing handler identity follows keyed views across moves,
             // unlike a child index, and stays stable across attribute patches.
             var scrollParams: [(String, String)] = [("scrollID", handle())]
-            // A scroll is handed a request only for a target inside it (the
-            // host acts on the scroll holding it): a lazy list, for a row it
-            // has (built or not); another scroll, for an `.id` within.
-            if let pending = Runtime.shared.pendingScroll,
-               lazyList.map(Runtime.shared.listHoldsScrollTarget) ?? scrollTargets.contains(pending.target) {
+            if let pending = Runtime.shared.pendingScroll, holdsTarget(pending.target) {
                 scrollParams.append(("scrollTo", "\(pending.target)|\(pending.tick)|\(pending.anchor)" + (pending.animated ? "|a" : "")))
             }
             // `.defaultScrollAnchor(.bottom)`: hosts start the scroll at the
@@ -1795,6 +1803,7 @@ package final class FlatTreeEncoder {
             let items = node.contextMenuItems
             register(id, { raw in if let i = Int(raw), items.indices.contains(i) { items[i].action() } })
             out.params = (out.params ?? []) + [("ctxmenu", id), ("ctxitems", encodeRowActions(items))]
+            if let layout = node.contextMenuLayout { out.params?.append(("ctxlayout", MenuContents.encoded(layout))) }
         }
         if !node.swipeItems.isEmpty {
             let id = "\(handle()).swipe"
@@ -1920,6 +1929,11 @@ package final class FlatTreeEncoder {
             register(id, { value in hover(value == "1") })
             out.params = (out.params ?? []) + [("hover", id)]
         }
+        if let press = node.pressChanged {
+            let id = "\(handle()).press"
+            register(id, { value in press(value == "1") })
+            out.params = (out.params ?? []) + [("press", id)]
+        }
         if !node.hostHints.isEmpty { out.params = (out.params ?? []) + node.hostHints }
         // `.textSelection`: "1" the text inside is selectable, "0" it isn't.
         if let selectable = node.textSelection {
@@ -1936,7 +1950,9 @@ package final class FlatTreeEncoder {
             out.params = (out.params ?? []) + params
         }
         if node.isLabel { out.params = (out.params ?? []) + [("label", "1")] }
-        if let role = node.formRole { out.params = (out.params ?? []) + [("form", role)] }
+        if let role = node.formRole {
+            out.params = (out.params ?? []) + [("form", role)] + (role == "row" ? Self.outlineParams(node) : [])
+        }
         if let width = node.columnWidth {
             var params: [(String, String)] = [("colWidth", String(Int(width.ideal)))]
             if let min = width.min { params.append(("colWidthMin", String(Int(min)))) }
@@ -2194,6 +2210,16 @@ package final class FlatTreeEncoder {
             }
             out.append(flat)
         }
+        return out
+    }
+
+    /// A row in an outline: "level", how many disclosure groups it is in
+    /// (each starts it `outlineIndent` further in); "outline", on a group's
+    /// own row, "1" while it is open, else "0".
+    static func outlineParams(_ node: RenderNode) -> [(String, String)] {
+        var out: [(String, String)] = []
+        if node.outlineLevel > 0 { out.append(("level", String(node.outlineLevel))) }
+        if let expanded = node.outlineExpanded { out.append(("outline", expanded ? "1" : "0")) }
         return out
     }
 
@@ -2543,12 +2569,34 @@ func wireHexColor(_ value: Color) -> String {
     return "#" + pair(value.red) + pair(value.green) + pair(value.blue) + pair(value.alpha)
 }
 
+/// "#rrggbbaa" (`wireHexColor`'s) as a colour.
+package func wireColor(_ text: String) -> Color? {
+    let digits = Array(text.utf8.dropFirst())
+    guard text.hasPrefix("#"), digits.count == 8 else { return nil }
+    func nibble(_ c: UInt8) -> Int? {
+        switch c {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"): return Int(c - UInt8(ascii: "0"))
+        case UInt8(ascii: "a")...UInt8(ascii: "f"): return Int(c - UInt8(ascii: "a")) + 10
+        case UInt8(ascii: "A")...UInt8(ascii: "F"): return Int(c - UInt8(ascii: "A")) + 10
+        default: return nil
+        }
+    }
+    var parts: [Double] = []
+    for i in stride(from: 0, to: 8, by: 2) {
+        guard let high = nibble(digits[i]), let low = nibble(digits[i + 1]) else { return nil }
+        parts.append(Double(high * 16 + low) / 255)
+    }
+    return Color(red: parts[0], green: parts[1], blue: parts[2], opacity: parts[3])
+}
+
 /// Row actions as a param: per item its index (the event's value), title,
 /// symbol, "d" when destructive and its tint ("#rrggbbaa", or empty), the
 /// fields record-separated and the items unit-separated.
 func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil) -> String {
     zip(indices ?? Array(items.indices), items).map { index, item in
-        [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "", item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}")
+        [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "",
+         item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}")
+            + (item.disabled || item.subtitle != nil ? "\u{1E}" + (item.disabled ? "1" : "") : "") + (item.subtitle.map { "\u{1E}" + $0 } ?? "")
     }.joined(separator: "\u{1F}")
 }
 

@@ -28,6 +28,7 @@ export class FakeNode {
     node.parentNode = null;
     return node;
   }
+  replaceChildren(...nodes) { while (this.childNodes.length) this.removeChild(this.childNodes[0]); nodes.forEach((node) => this.appendChild(node)); }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   contains(node) { return !!node && (node === this || this.contains(node.parentNode)); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -56,6 +57,8 @@ export class FakeNode {
    *  class, a tag) finds nothing. */
   matches(selector) {
     return selector.split(",").some((one) => {
+      const name = /^\s*\.([\w-]+)\s*$/.exec(one);
+      if (name) return String(this.className ?? this.attributes.className ?? "").split(" ").includes(name[1]);
       const parts = /^\s*\[([\w-]+)(?:="(.*)")?\]\s*$/.exec(one);
       return !!parts && parts[1] in this.attributes && (parts[2] === undefined || this.attributes[parts[1]] === parts[2]);
     });

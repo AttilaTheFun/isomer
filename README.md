@@ -437,9 +437,9 @@ in portable shared code.
 | `LazyVStack` / `LazyHStack` | ✅ | ✅ | ✅ | ✅ | ✅ | Lazy API; eager layout in the reimplementation |
 | `ScrollView` | ✅ | ✅ | ✅ | ✅ | ✅ | Wheel + drag, clipping, scroll indicators |
 | `List` | ✅ | ✅ | ✅ | ✅ | ✅ | Plain style: insets, separators, `id`/`Identifiable` |
-| `List(selection:)` (single) | ✅ | ✅ | ✅ | ✅ | ✅ | Rows carry their value via `.tag(_:)`; the selected row is highlighted |
+| `List(selection:)` (single) | ✅ | ✅ | ✅ | ✅ | ✅ | Rows are chosen by their `.tag(_:)`, their id in a `ForEach`, or the value of the `NavigationLink` they are; the selected row is highlighted |
 | `Form` / `Section` | ✅ | ✅ | ✅ | ✅ | ✅ | Grouped, inset-rounded sections (the iOS grouped-list look) with optional headers/footers |
-| `DisclosureGroup` / `OutlineGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | Expandable rows and a recursive tree (children via a `KeyPath`) |
+| `DisclosureGroup` / `OutlineGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | Expandable rows and a recursive tree (children via a `KeyPath`); in a `List` or a `Form` each child is a row; `List(_:children:)` |
 | `ForEach` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `Button` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `Toggle` | ✅ | ✅ | ✅ | ✅ | ✅ | |
@@ -462,7 +462,7 @@ in portable shared code.
 | `onAppear` / `onDisappear` | ✅ | ✅ | ✅ | ✅ | ✅ | Diffed by structural identity each frame |
 | `.onChange(of:)` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `Picker` | ✅ | ✅ | ✅ | ✅ | ✅ | Native widget: `Spinner` (Android), `<select>` (Web), a Win32 drop-down `COMBOBOX` (**Windows**); **Linux** opens a host-drawn drop-down list (scrolls long lists, opens at the selection) |
-| `DatePicker` | ✅ | ✅ | ✅ | ✅ | ✅ | Native widget: dialog (Android), `<input type=date>` (Web), `SysDateTimePick32` (**Windows**); **Linux** opens a host-drawn month calendar (prev/next month, tap a day) |
+| `DatePicker` | ✅ | ✅ | ✅ | ✅ | ✅ | The date, the time or both, of any date or a range's, its label any view. Native widget: dialog (Android), `<input type=date>` (Web); **Linux** and **Windows** draw it, a pop-up stepping year, month and day |
 | `Menu` | ✅ | ✅ | ✅ | ✅ | ✅ | Native pop-up: `Spinner` (Android), `<select>` (Web), a Win32 `COMBOBOX` (**Windows**); **Linux** opens a host-drawn drop-down list |
 | `ProgressView` | ✅ | ✅ | ✅ | ✅ | ✅ | Determinate bar + indeterminate spinner |
 | `GeometryReader` | ✅ | ✅ | ✅ | ✅ | ✅ | Container-relative everywhere: component-system renderers (DOM, Compose, SwiftUI) measure the reader's box and report it back, so `proxy.size` is the CONTAINER's size, not the canvas. Until the first measurement lands the content builds against the canvas size |

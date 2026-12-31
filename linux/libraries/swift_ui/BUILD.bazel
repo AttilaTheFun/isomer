@@ -41,9 +41,23 @@ cc_library(
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         ":desktop_scheme",
+        ":main_work",
         ":text_lines",
         ":webview_gtk",
     ],
+)
+
+# The main queue's work ends the wait for a window's event (its test: tests/).
+cc_library(
+    name = "main_work",
+    srcs = ["main_work.c"],
+    hdrs = ["main_work.h"],
+    copts = ["-std=gnu11"],
+    linkopts = [
+        "-lSDL2",
+        "-lpthread",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
 )
 
 # Finds a text's lines without drawing it (its test: tests/).

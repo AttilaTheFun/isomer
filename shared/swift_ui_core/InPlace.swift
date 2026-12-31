@@ -129,6 +129,7 @@ struct _BuildStacks {
     let labelStyle: [LabelStyleOption]
     let toggleStyle: [ToggleStyleOption]
     let groupBoxStyle: [GroupBoxStyleOption]
+    let controlGroupStyle: [ControlGroupStyleOption]
     let tabCustomization: [Binding<TabViewCustomization>?]
     let splitColumn: String?
     let compactSplitBack: (() -> Void)?
@@ -149,7 +150,7 @@ extension Runtime {
                 tabViewStyle: tabViewStyleStack, pickerStyle: pickerStyleStack, buttonStyle: buttonStyleStack,
                 controlSize: controlSizeStack, buttonBorderShape: buttonBorderShapeStack,
                 textAlignment: textAlignmentStack, labelStyle: labelStyleStack,
-                toggleStyle: toggleStyleStack, groupBoxStyle: groupBoxStyleStack, tabCustomization: tabCustomizationStack, splitColumn: splitColumnBuilding,
+                toggleStyle: toggleStyleStack, groupBoxStyle: groupBoxStyleStack, controlGroupStyle: controlGroupStyleStack, tabCustomization: tabCustomizationStack, splitColumn: splitColumnBuilding,
                 compactSplitBack: compactSplitBack)
         }
         set {
@@ -162,6 +163,7 @@ extension Runtime {
             labelStyleStack = newValue.labelStyle
             toggleStyleStack = newValue.toggleStyle
             groupBoxStyleStack = newValue.groupBoxStyle
+            controlGroupStyleStack = newValue.controlGroupStyle
             tabCustomizationStack = newValue.tabCustomization
             splitColumnBuilding = newValue.splitColumn
             compactSplitBack = newValue.compactSplitBack
@@ -409,6 +411,10 @@ extension Runtime {
                 noteBuiltWhole("\(typeName(site.view)) registers for the frame (a presentation, a stack, the scheme)")
                 return false
             }
+            guard moveRowLinkTap(from: old, to: node) else {
+                noteBuiltWhole("\(typeName(site.view)) is a list row's link that gained or lost its tap")
+                return false
+            }
             // Retarget the header only after all checks pass, with no
             // second site that could still force a whole build.
             if let nav = ctx.navigation, nav.changesTitleScroll(replacing: old, with: node) {
@@ -651,6 +657,7 @@ func _sameLayout(_ a: RenderNode, _ b: RenderNode) -> Bool {
         && a.spacerAxis == b.spacerAxis && a.scrollTarget == b.scrollTarget
         && a.ownsNavigation == b.ownsNavigation && a.hidesRowSeparator == b.hidesRowSeparator
         && a.isRowPlaceholder == b.isRowPlaceholder && a.isList == b.isList
+        && a.formRole == b.formRole
 }
 
 // MARK: - Verifying partial frames

@@ -410,8 +410,15 @@ in one container that has everything it needs, and neither leases a machine
   proposed for release, tools/ci/draft_release.sh: the one run with all of
   them), `run: experiment` (the Storybook Lab), and the small ones the
   workflow's own input lists. When a release is published, the same job
-  deploys its site to GitHub Pages and does nothing else (`run: pages`, by
-  hand).
+  deploys its site to GitHub Pages, compares every file there with the
+  release's (tools/ci/published_site_check.swift) and does nothing else
+  (`run: pages`, by hand).
+
+The site needs no look by hand: `//isomer/tests/site` (in the examples) opens
+every page of the archive a release carries in headless Chrome, in a wide
+window and a phone's, and fails on what a visitor would meet: a console error,
+a file or picture that doesn't come, a dead link, a page wider than its
+window, Metal not drawn. A new page is found by itself.
 
 Drafts are CI's; an agent proposes by running the workflow on
 main, never by making a draft or a tag. The proof is the full set by

@@ -13,8 +13,23 @@ public protocol ViewModifier {
 public struct _ViewModifier_Content<Modifier: ViewModifier> {
     let view: AnyView
 
-    public var body: some View { view }
+    public typealias Body = Never
 }
+
+extension _ViewModifier_Content: _PrimitiveView {
+    /// Built as a primitive, statically, as `AnyView` is.
+    @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
+    }
+
+    @MainActor
+    func makeNode(_ ctx: inout BuildContext) -> RenderNode {
+        var sub = ctx.descend("content")
+        return buildNode(view: view.wrapped, ctx: &sub)
+    }
+}
+
+extension _ViewModifier_Content: _ReusableBuild {}
 
 /// A view with a modifier applied.
 public struct ModifiedContent<Content: View, Modifier: ViewModifier> {

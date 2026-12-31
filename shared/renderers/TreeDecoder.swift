@@ -213,7 +213,7 @@ package final class FlatTreeDecoder {
                 case "symbol": out.symbolName = pair.value
                 case "symbolImage": out.symbolIsImage = pair.value == "1"
                 case "imageScale":
-                    if let scale = pair.value, scale == "small" || scale == "large" {
+                    if let scale = pair.value, ["small", "medium", "large"].contains(scale) {
                         out.hostHints.append(("imageScale", scale))
                     }
                 case "symbol2": out.symbolSecondary = pair.value.flatMap(Self.hexColor)
@@ -414,6 +414,9 @@ package final class FlatTreeDecoder {
         if let tap = n.tap {
             let route = self.send
             out.tapAction = { route(tap, "") }
+            if let press = n.params.first(where: { $0.key == "press" })?.value {
+                out.pressChanged = { route(press, $0 ? "1" : "0") }
+            }
             if let count = n.params.first(where: { $0.key == "tapCount" })?.value {
                 out.tapCount = Int(count) ?? 1
             }
@@ -614,25 +617,7 @@ package final class FlatTreeDecoder {
         return result
     }
 
-    /// "#rrggbbaa" (the encoder's `wireHexColor`) as a colour.
-    static func hexColor(_ text: String) -> Color? {
-        let digits = Array(text.utf8.dropFirst())
-        guard text.hasPrefix("#"), digits.count == 8 else { return nil }
-        func nibble(_ c: UInt8) -> Int? {
-            switch c {
-            case UInt8(ascii: "0")...UInt8(ascii: "9"): return Int(c - UInt8(ascii: "0"))
-            case UInt8(ascii: "a")...UInt8(ascii: "f"): return Int(c - UInt8(ascii: "a")) + 10
-            case UInt8(ascii: "A")...UInt8(ascii: "F"): return Int(c - UInt8(ascii: "A")) + 10
-            default: return nil
-            }
-        }
-        var parts: [Double] = []
-        for i in stride(from: 0, to: 8, by: 2) {
-            guard let high = nibble(digits[i]), let low = nibble(digits[i + 1]) else { return nil }
-            parts.append(Double(high * 16 + low) / 255)
-        }
-        return Color(red: parts[0], green: parts[1], blue: parts[2], opacity: parts[3])
-    }
+    static func hexColor(_ text: String) -> Color? { wireColor(text) }
 
     // A guest may run on a different platform. Keep semantic window
     // grounds distinct from literal fills of the same RGB value.

@@ -651,6 +651,108 @@ private func checkReplacedRowLink() {
     }
 }
 
+/// The same tagged subtree can survive a list entering and leaving selection.
+/// The selection must use today's binding and tag, and its row still opens
+/// its link, as SwiftUI's does; left, the row only opens it.
+@MainActor
+private func checkSwitchingRowLink() {
+    for leaves in [false, true] { checkSwitchingRowLink(leaves: leaves) }
+}
+
+@MainActor
+private func checkSwitchingRowLink(leaves: Bool) {
+    let runtime = Runtime(), mock = MockRenderer()
+    Runtime.run(in: runtime) {
+        Renderer.bind(mock)
+        var first: Int?, second: Int?
+        var selection: Binding<Int?>?
+        var tag = 1
+        runtime.installRootView {
+            NavigationStack {
+                List(selection: selection) { PaddedLinkContent().tag(tag) }
+            }
+        }
+        runtime.start(host: StubHost(), width: 320, height: 300)
+        expect(HostFrame(mock.lastTree!).tapTarget("Open padded") != nil, "starts navigable")
+        selection = Binding(get: { first }, set: { first = $0 })
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let selected = HostFrame(mock.lastTree!)
+        expect(flatNodes(selected.root, where: { $0.tap != nil && findText($0, "Open padded") }).count == 1,
+               "the row selects, and the link in it takes no tap of its own")
+        selection = leaves ? nil : Binding(get: { second }, set: { second = $0 })
+        tag = 2
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        let selecting = HostFrame(mock.lastTree!)
+        guard let cell = flatNodes(selecting.root, where: { param($0, "cell") == "row" }).first,
+              flatNodes(cell, where: { $0.tap != nil }).count == 1,
+              selecting.send(cell.tap) else { return expect(false, "the row has one tap") }
+        expect(second == (leaves ? nil : 2) && first == nil,
+               leaves ? "without a selection the row chooses nothing" : "the new binding and tag alone receive the cell tap")
+        expect(HostFrame(mock.lastTree!).shows("Padded destination"), "the link opens")
+    }
+}
+
+private struct ChangingRowLink: View {
+    let capture: @MainActor (Binding<Int>) -> Void
+    @State private var route = 1
+
+    var body: some View {
+        let _ = capture($route)
+        let value = route
+        NavigationLink { Text("Route \(value)") } label: { Text("Row \(value)") }
+            .disabled(value == 0)
+    }
+}
+
+/// Change the actual child below the padding. A retained cell cannot keep
+/// opening route 1 once that child disables itself or changes destination.
+@MainActor
+private func checkChangingRowLink() {
+    for partial in [false, true] {
+        let runtime = Runtime(), mock = MockRenderer()
+        Runtime.run(in: runtime) {
+            Renderer.bind(mock)
+            runtime.partialFramesEnabled = partial
+            runtime.verifyPartialFrames = false
+            var route: Binding<Int>?
+            runtime.installRootView {
+                NavigationStack {
+                    List { ChangingRowLink(capture: { route = $0 }).padding(.vertical, 4).tag(1) }
+                }
+            }
+            runtime.start(host: StubHost(), width: 320, height: 300)
+            guard let route, HostFrame(mock.lastTree!).tapTarget("Row 1") != nil else {
+                return expect(false, "missing initial stateful link")
+            }
+            route.wrappedValue = 0
+            runtime.renderFrame()
+            let disabled = HostFrame(mock.lastTree!)
+            expect(disabled.shows("Row 0") && disabled.tapTarget("Row 0") == nil,
+                   "disabled row has no old tap, partial enabled \(partial)")
+            route.wrappedValue = 2
+            runtime.renderFrame()
+            let ready = HostFrame(mock.lastTree!)
+            guard let cell = flatNodes(ready.root, where: { param($0, "cell") == "row" }).first,
+                  findText(cell, "Row 2") else { return expect(false, "missing updated link") }
+            expect(flatNodes(cell, where: { $0.tap != nil }).count == 1, "one action, partial enabled \(partial)")
+            // Another destination alone: built in place where that is on.
+            let before = runtime.partialFrameCount
+            route.wrappedValue = 3
+            runtime.renderFrame()
+            expect(runtime.partialFrameCount == before + (partial ? 1 : 0), "the link alone is built again")
+            let moved = HostFrame(mock.lastTree!)
+            guard let row = flatNodes(moved.root, where: { param($0, "cell") == "row" }).first, findText(row, "Row 3") else {
+                return expect(false, "missing the link's new label")
+            }
+            expect(flatNodes(row, where: { $0.tap != nil }).count == 1, "still one action, partial enabled \(partial)")
+            expect(moved.send(row.tap) && HostFrame(mock.lastTree!).shows("Route 3"),
+                   "the whole row opens its current destination, partial enabled \(partial)")
+        }
+    }
+}
+
 /// A List's sections with footers, as Releases' build page has them (the
 /// footer says why an install did not go through).
 struct ListFooterScreen: View {
@@ -828,6 +930,133 @@ func checkInspectorPlacement(_ mock: MockRenderer) {
     expect(!presented(width: 1024, height: 768), "an iPad's inspector is a column")
     expect(presented(width: 760, height: 390), "a phone's in landscape is a sheet")
     expect(presented(width: 390, height: 760), "and in portrait")
+}
+
+@MainActor private var inspectedMade = 0
+
+/// Names itself once: a view built again has another name.
+struct InspectedPage: View {
+    @State private var name = { inspectedMade += 1; return "Page \(inspectedMade)" }()
+    var body: some View { Text(name) }
+}
+
+struct InspectorOpens: View {
+    let open: Binding<Bool>
+    var body: some View {
+        NavigationStack { InspectedPage() }.inspector(isPresented: open) { Text("Details") }
+    }
+}
+
+/// The view beside an inspector is the same one, in the same place, while
+/// the inspector opens, closes and becomes a sheet.
+@MainActor
+func checkInspectedViewStays(_ mock: MockRenderer) {
+    inspectedMade = 0
+    var open = false
+    Runtime.shared.installRootView { InspectorOpens(open: Binding(get: { open }, set: { open = $0 })) }
+    Runtime.shared.start(host: StubHost(), width: 1024, height: 768)
+    /// The kinds and places from the root to the page's text.
+    func place() -> String {
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return "no tree" }
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: tree))
+        let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+        func find(_ node: IsoFlat_Node, _ path: String) -> String? {
+            if let words = node.v, words.hasPrefix("Page") { return "\(path) \(words)" }
+            for (index, child) in node.ch.enumerated() {
+                if let found = find(child, path + "/\(child.kind) \(index) \(child.key ?? "") \(child.view ?? "")") { return found }
+            }
+            return nil
+        }
+        return find(root, "") ?? "no page"
+    }
+    let closed = place()
+    expect(closed.hasSuffix("Page 1"), "the inspected page shows: \(closed)")
+    open = true
+    let column = place()
+    expect(column == closed, "an open inspector leaves the page where it was: \(column), not \(closed)")
+    Runtime.shared.resize(width: 390, height: 844)
+    let sheet = place()
+    // (A sheet is beside the whole page, the two in a box of their own.)
+    expect(sheet.hasSuffix(closed), "and one that became a sheet: \(sheet), not \(closed)")
+    open = false
+    let small = place()
+    expect(small == closed, "and a closed one on a phone: \(small), not \(closed)")
+}
+
+/// A web page in a screen, an inspector beside it and two sheets over it.
+struct PageScreen: View {
+    let shown: Set<String>
+    var body: some View {
+        func asked(_ name: String) -> Binding<Bool> { .constant(shown.contains(name)) }
+        return NavigationStack {
+            WebView(url: URL(string: "https://example.org/")).navigationTitle("Page")
+        }
+        .sheet(isPresented: asked("sheet")) { Text("Sheet").sheet(isPresented: asked("second")) { Text("Second") } }
+        .inspector(isPresented: asked("inspector")) { Text("Details") }
+    }
+}
+
+/// The page as a split view's detail, a row beside it chosen.
+struct PageSplit: View {
+    let hidden: Bool
+    @State private var chosen: Int? = 1
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(hidden ? .detailOnly : .all)) {
+            List(selection: $chosen) { Text("Row").tag(1) }.navigationTitle("Rows")
+        } detail: {
+            WebView(url: URL(string: "https://example.org/")).navigationTitle("Page")
+        }
+    }
+}
+
+/// `--page-frames`: the frames a web host is sent of PageScreen while its
+/// inspector and its sheets come and go, then of PageSplit as its window
+/// gets narrow and wide, a line each, "<name> <window's width> <the bytes in
+/// hex>": tests/web_renderer/page_loads_test.mjs draws them and counts how
+/// often the page is loaded.
+@MainActor
+func printPageFrames(_ mock: MockRenderer) {
+    let host = StubHost(), wide = (1280, 832), narrow = (390, 844)
+    let steps: [(name: String, shown: Set<String>, window: (width: Int, height: Int))] = [
+        ("closed", [], wide),
+        ("inspector", ["inspector"], wide),
+        ("inspector-closed", [], wide),
+        ("inspector-again", ["inspector"], wide),
+        ("inspector-as-sheet", ["inspector"], narrow),
+        ("inspector-wide-again", ["inspector"], wide),
+        ("sheet-beside-inspector", ["inspector", "sheet"], wide),
+        ("second-sheet", ["inspector", "sheet", "second"], wide),
+        ("one-sheet-again", ["inspector", "sheet"], wide),
+        ("all-closed", [], wide),
+        ("closed-narrow", [], narrow),
+        ("sheet-narrow", ["sheet"], narrow),
+        ("closed-narrow-again", [], narrow),
+    ]
+    var shown: Set<String> = []
+    Runtime.shared.installRootView { PageScreen(shown: shown) }
+    Runtime.shared.start(host: host, width: 1280, height: 832)
+    for step in steps {
+        shown = step.shown
+        Runtime.shared.resize(width: Double(step.window.width), height: Double(step.window.height))
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return expect(false, "a page renders") }
+        let hex = FlatTreeEncoder().encode(root: tree).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+        print(step.name, step.window.width, hex)
+    }
+    var hidden = false
+    Runtime.shared.installRootView { PageSplit(hidden: hidden) }
+    for (name, width, hides) in [("split", 1280, false), ("split-narrow", 590, false), ("split-wide-again", 880, false),
+                                 ("split-detail-only", 1280, true), ("split-phone", 390, true), ("split-back", 1280, false)] {
+        hidden = hides
+        Runtime.shared.resize(width: Double(width), height: 832)
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return expect(false, "a split view renders") }
+        print(name, width, FlatTreeEncoder().encode(root: tree).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined())
+    }
 }
 
 /// A sheet whose stack's toolbar puts it away with `dismiss`, as Visor's
@@ -1019,6 +1248,85 @@ struct ObservingRow: View {
 
 nonisolated(unsafe) var reuseThread: [ThreadScreen.Message] = (0..<30).map { .init(id: "r\($0)", text: "Row \($0)") }
 nonisolated(unsafe) var reuseLarge = false
+
+/// A new concrete type inside an erased input changes the body even when
+/// every field compares equal. The surrounding view keeps its own state.
+@MainActor
+private func checkErasedChildReuse() {
+    struct First: View { var body: some View { Text("First") } }
+    struct Second: View { var body: some View { Text("Second") } }
+    struct FirstLink: View {
+        let id: Int
+        var body: some View { NavigationLink("Open \(id)") { Text("First \(id)") } }
+    }
+    struct SecondLink: View {
+        let id: Int
+        var body: some View { NavigationLink("Open \(id)") { Text("Second \(id)") } }
+    }
+    enum Left { case value(Int) }
+    enum Right { case value(Int) }
+    struct Typed: View {
+        let input: Any
+        var body: some View { Text(input is Left ? "Left" : "Right") }
+    }
+    struct Holder: View {
+        let child: AnyView
+        @State var count = 0
+        var body: some View {
+            VStack {
+                Button("Count \(count)") { count += 1 }
+                NavigationStack { child }
+            }
+        }
+    }
+
+    for reuse in [false, true] {
+        let runtime = Runtime(), mock = MockRenderer()
+        Runtime.run(in: runtime) {
+            defer { runtime.shutdown() }
+            runtime.subtreeReuseEnabled = reuse
+            Renderer.bind(mock)
+            var child = AnyView(First())
+            runtime.installRootView { VStack { Holder(child: child) } }
+            runtime.start(host: StubHost(), width: 320, height: 480)
+            @MainActor func show(_ label: String) {
+                expect(HostFrame(mock.lastTree!).shows(label),
+                       "erased child, reuse \(reuse), expected \(label), got \(fullDescribe(mock.lastTree!))")
+            }
+            @MainActor func replace(_ next: AnyView) {
+                child = next
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+            }
+            @MainActor func visit(_ detail: String) {
+                expect(HostFrame(mock.lastTree!).tap("Open 7"), "open \(detail)")
+                show(detail)
+                expect(runtime.handleBackButton(), "back from \(detail)")
+                runtime.renderFrame()
+                show("Open 7")
+            }
+
+            show("First")
+            let before = runtime.reusedSubtrees
+            replace(AnyView(First()))
+            expect((runtime.reusedSubtrees > before) == reuse, "unchanged erased child, reuse \(reuse)")
+            expect(HostFrame(mock.lastTree!).tap("Count 0"), "increment the holder")
+            show("Count 1")
+            replace(AnyView(Second()))
+            show("Second")
+            replace(AnyView(Typed(input: Left.value(7))))
+            show("Left")
+            replace(AnyView(Typed(input: Right.value(7))))
+            show("Right")
+            // Same label and id. Only the tap reveals a stale destination.
+            replace(AnyView(FirstLink(id: 7)))
+            visit("First 7")
+            replace(AnyView(SecondLink(id: 7)))
+            visit("Second 7")
+            show("Count 1")
+        }
+    }
+}
 
 /// A view whose inputs are unchanged is not rebuilt: an update to one row of
 /// a list rebuilds that row; a row's own state rebuilds only it; rows that
@@ -3058,6 +3366,146 @@ struct SplitPathSubpage: View {
     }
 }
 
+/// A phone's split under an app that writes its column and its selections.
+@Observable final class CompactColumnModel {
+    var column: NavigationSplitViewColumn = .sidebar
+    var side: String?
+    var middle: String?
+    var keepsSide = false
+    init(_ column: NavigationSplitViewColumn = .sidebar, side: String? = nil, middle: String? = nil, keepsSide: Bool = false) {
+        self.column = column; self.side = side; self.middle = middle; self.keepsSide = keepsSide
+    }
+}
+
+struct CompactColumnScreen: View {
+    @Bindable var model: CompactColumnModel
+    let three: Bool
+    var constant = false
+    private var column: Binding<NavigationSplitViewColumn> { constant ? .constant(.detail) : $model.column }
+    private var sidebar: some View {
+        List(selection: Binding(get: { model.side }, set: { if $0 != nil || !model.keepsSide { model.side = $0 } })) {
+            Text("Side a").tag("a")
+            Text("Side b").tag("b")
+        }
+    }
+    @ViewBuilder var body: some View {
+        if three {
+            NavigationSplitView(preferredCompactColumn: column) { sidebar } content: {
+                List(selection: $model.middle) { Text("Middle x").tag("x") }
+            } detail: { Text("Main") }
+        } else {
+            NavigationSplitView(preferredCompactColumn: column) { sidebar } detail: { Text("Main") }
+        }
+    }
+}
+
+/// What a phone shows of a split view, step by step as SwiftUI does on iOS
+/// 27.2: the furthest column the app's column or a selection asks for; Back
+/// clears the selections from the column it goes to. Under hosts with their
+/// own navigation, and drawn.
+@MainActor
+func checkCompactColumns(_ mock: MockRenderer) {
+    typealias Step = (what: String, change: (CompactColumnModel) -> Void, shows: String, column: String, side: String?, middle: String?)
+    let back = "the user goes back"
+    let two: [Step] = [
+        ("start", { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        ("the app writes sidebar", { $0.column = .sidebar }, "sidebar", "sidebar", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a", { $0.side = "a" }, "detail", "sidebar", "a", nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", "a", nil),
+        ("the app writes sidebar", { $0.column = .sidebar }, "detail", "sidebar", "a", nil),
+        ("the app selects b", { $0.side = "b" }, "detail", "sidebar", "b", nil),
+        ("the app selects nothing", { $0.side = nil }, "sidebar", "sidebar", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        ("the app selects b", { $0.side = "b" }, "detail", "detail", "b", nil),
+        ("the app selects nothing", { $0.side = nil }, "detail", "detail", nil, nil),
+        ("the app selects a and writes sidebar", { $0.side = "a"; $0.column = .sidebar }, "detail", "sidebar", "a", nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a and writes detail", { $0.side = "a"; $0.column = .detail }, "detail", "detail", "a", nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+    ]
+    let three: [Step] = [
+        ("start", { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a", { $0.side = "a" }, "content", "sidebar", "a", nil),
+        ("the app selects x", { $0.middle = "x" }, "detail", "sidebar", "a", "x"),
+        ("the app writes content", { $0.column = .content }, "detail", "content", "a", "x"),
+        ("the app writes sidebar", { $0.column = .sidebar }, "detail", "sidebar", "a", "x"),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", "a", "x"),
+        (back, { _ in }, "content", "content", "a", nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app writes content", { $0.column = .content }, "content", "content", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        ("the app writes sidebar", { $0.column = .sidebar }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a and x", { $0.side = "a"; $0.middle = "x" }, "detail", "sidebar", "a", "x"),
+        ("the app clears x", { $0.middle = nil }, "content", "sidebar", "a", nil),
+        ("the app clears a", { $0.side = nil }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a", { $0.side = "a" }, "content", "sidebar", "a", nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", "a", nil),
+        ("the app writes content", { $0.column = .content }, "content", "content", "a", nil),
+        ("the app clears a", { $0.side = nil }, "content", "content", nil, nil),
+    ]
+    // How a split starts, and where one Back leaves it.
+    let launches: [(name: String, three: Bool, constant: Bool, model: () -> CompactColumnModel, start: String, back: String, column: String, side: String?)] = [
+        ("a row chosen at launch", false, false, { .init(side: "a") }, "detail", "sidebar", "sidebar", nil),
+        ("three columns, a chosen at launch", true, false, { .init(side: "a") }, "content", "sidebar", "sidebar", nil),
+        ("three columns, a and x chosen at launch", true, false, { .init(side: "a", middle: "x") }, "detail", "content", "sidebar", "a"),
+        ("the detail at launch, nothing chosen", false, false, { .init(.detail) }, "detail", "sidebar", "sidebar", nil),
+        ("the detail at launch, a chosen", false, false, { .init(.detail, side: "a") }, "detail", "sidebar", "sidebar", nil),
+        ("an app that keeps its selection", false, false, { .init(side: "a", keepsSide: true) }, "detail", "sidebar", "sidebar", "a"),
+        ("a constant column", false, true, { .init() }, "detail", "sidebar", "sidebar", nil),
+        ("a constant column and a selection kept", false, true, { .init(side: "a", keepsSide: true) }, "detail", "sidebar", "sidebar", "a"),
+        ("a constant column, asked again as the selection goes", false, true, { .init(side: "a") }, "detail", "detail", "sidebar", nil),
+    ]
+    let drawing = DrawingMockRenderer()
+    defer { Renderer.bind(mock) }
+    for drawn in [false, true] {
+        Renderer.bind(drawn ? drawing : mock)
+        func frame() -> HostFrame { HostFrame((drawn ? drawing.lastTree : mock.lastTree)!) }
+        func shown() -> String {
+            let now = frame()
+            guard drawn else { return now.hostViews("navsplit").first.map { flatParam($0, "compact") ?? "sidebar" } ?? "no split" }
+            return now.shows("Main") ? "detail" : now.shows("Middle x") ? "content" : "sidebar"
+        }
+        func start(_ model: CompactColumnModel, three: Bool, constant: Bool = false) {
+            Runtime.shared.installRootView { CompactColumnScreen(model: model, three: three, constant: constant).id(ObjectIdentifier(model)) }
+            Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        }
+        func goBack(three: Bool) {
+            let now = frame()
+            if drawn { expect(now.send(now.hostViews("navbar").last?.edit, "back"), "drawn: the bar takes Back"); return }
+            let to = shown() == "detail" && three ? "content" : "sidebar"
+            expect(now.send(now.hostViews("navsplit").first?.edit, "compact:\(to):back"), "the split takes the host's Back")
+        }
+        for launch in launches {
+            let model = launch.model(), label = "\(drawn ? "drawn" : "hosted"), \(launch.name)"
+            start(model, three: launch.three, constant: launch.constant)
+            expect(shown() == launch.start, "\(label): starts on \(shown()), not \(launch.start)")
+            goBack(three: launch.three)
+            Runtime.shared.renderFrame()
+            expect(shown() == launch.back && columnName(model.column) == launch.column && model.side == launch.side,
+                   "\(label): Back shows \(shown()), column \(columnName(model.column)), \(model.side ?? "nil"), not \(launch.back)")
+        }
+        for (name, steps) in [("two columns", two), ("three columns", three)] {
+            let model = CompactColumnModel(), isThree = name == "three columns"
+            start(model, three: isThree)
+            for (index, step) in steps.enumerated() {
+                let tick = frame().hostViews("navsplit").first.flatMap { flatParam($0, "compactTick") }
+                let before = shown()
+                if step.what == back { goBack(three: isThree) } else { step.change(model); Runtime.shared.renderFrame() }
+                let found = "\(shown()), column \(columnName(model.column)), \(model.side ?? "nil") \(model.middle ?? "nil")"
+                let wanted = "\(step.shows), column \(step.column), \(step.side ?? "nil") \(step.middle ?? "nil")"
+                expect(found == wanted, "\(drawn ? "drawn" : "hosted"), \(name), step \(index + 1), \(step.what): shows \(found), not \(wanted)")
+                if !drawn {
+                    let now = frame().hostViews("navsplit").first.flatMap { flatParam($0, "compactTick") }
+                    expect((now != tick) == (before != step.shows), "\(name), step \(index + 1): a host is asked to move only to another column")
+                }
+            }
+        }
+    }
+}
+
 /// A frame as a host sees it: the flat tree, and the handlers its taps and
 /// edits go to.
 @MainActor
@@ -3235,11 +3683,11 @@ func checkSplitDetailPath(_ mock: MockRenderer) {
         (.split("compact:sidebar:back"), "depth 0 Chat: Chat body | sidebar | compact sidebar / sidebar nil", [],
          "the split's Back goes to the sidebar and clears its selection"),
         (.tap("Session"), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [], "a row opens the detail"),
-        (.split("compact:detail"), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [], "the host shows it"),
-        (.tap("Fork"), "depth 1 Fork 1: Fork 1 body | sidebar | compact detail / detail Session", [.fork(1)], "pushed again"),
-        (.systemBack(true), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [],
+        (.split("compact:detail"), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [], "the host shows it"),
+        (.tap("Fork"), "depth 1 Fork 1: Fork 1 body | sidebar | compact detail / sidebar Session", [.fork(1)], "pushed again"),
+        (.systemBack(true), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [],
          "the system's Back returns to the chat, as the bar's does"),
-        (.systemBack(false), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [],
+        (.systemBack(false), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [],
          "and then is the split's, as the bar's is"),
     ])
 }
@@ -3280,9 +3728,9 @@ func checkDrawnSplitDetailPath(_ previous: MockRenderer) {
         (.tap("Fork"), "back 1 Fork 1: Fork 1 body / detail Session", [.fork(1)], "a route appended by a button's action pushes"),
         (.back, "back 1 Chat: Chat body / detail Session", [], "Back returns to the chat, whose Back is the sidebar's"),
         (.back, "back - -: Session / sidebar nil", [], "the next Back goes to the sidebar and clears its selection"),
-        (.tap("Session"), "back 1 Chat: Chat body / detail Session", [], "a row opens the detail again"),
-        (.tap("Fork"), "back 1 Fork 1: Fork 1 body / detail Session", [.fork(1)], "pushed again"),
-        (.systemBack(true), "back 1 Chat: Chat body / detail Session", [], "the system's Back returns to the chat, as the bar's does"),
+        (.tap("Session"), "back 1 Chat: Chat body / sidebar Session", [], "a row opens the detail again"),
+        (.tap("Fork"), "back 1 Fork 1: Fork 1 body / sidebar Session", [.fork(1)], "pushed again"),
+        (.systemBack(true), "back 1 Chat: Chat body / sidebar Session", [], "the system's Back returns to the chat, as the bar's does"),
         (.systemBack(true), "back - -: Session / sidebar nil", [], "and then goes to the sidebar, as the bar's does"),
     ])
 }
@@ -3482,6 +3930,83 @@ func checkScrollToUnbuiltRow(_ mock: MockRenderer) {
     proxy.scrollTo(100)
     Runtime.shared.renderFrame()
     expect(findTextInTree(mock.lastTree!, "Target 100"), "scrolling to it builds the row, in a reused view")
+}
+
+/// A view in a scheme of its own: hosts that resolve the system's colours by
+/// name are told it, on the node around everything the view draws.
+struct SchemeBadgeScreen: View {
+    struct Badge: View {
+        @Environment(\.colorScheme) private var colorScheme
+        var body: some View {
+            Text("Badge").padding(10)
+                .background(colorScheme == .dark ? Color.black : Color.white)
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.4)))
+        }
+    }
+    var body: some View {
+        VStack {
+            Badge().environment(\.colorScheme, .dark)
+            Badge().environment(\.colorScheme, .light)
+        }
+    }
+}
+
+@MainActor
+func checkSchemeOfOverlay(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SchemeBadgeScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 480)
+    let badges = HostFrame(mock.lastTree!).root.ch
+    expect(badges.count == 2 && flatParam(badges[0], "scheme") == "dark" && flatParam(badges[1], "scheme") == nil,
+           "in a stack too, a view's own scheme is on its node, and only where it differs (\(badges.map { flatParam($0, "scheme") }))")
+    expect(badges.first.map { !flatNodes($0, where: { flatParam($0, "strokeName") == "secondary@0.40" }).isEmpty } == true,
+           "its border is inside it, by name")
+}
+
+/// `scrollTo` a view deep in a list's row (a disclosure group's stack of
+/// files): the list holding it is handed the request, and no other list is.
+struct ScrollIntoRowScreen: View {
+    var body: some View {
+        ScrollViewReader { proxy in
+            let _ = (scrollPaneProxy = proxy)
+            HStack {
+                List {
+                    DisclosureGroup("Files", isExpanded: .constant(true)) {
+                        VStack(alignment: .leading) {
+                            ForEach(0..<120, id: \.self) { index in Text("File \(index)").id("file-\(index)") }
+                        }
+                    }
+                }
+                List { Text("Elsewhere") }
+            }
+        }
+    }
+}
+
+@MainActor
+func checkScrollIntoRow(_ mock: MockRenderer) {
+    scrollPaneProxy = nil
+    Runtime.shared.installRootView { ScrollIntoRowScreen() }
+    Runtime.shared.start(host: StubHost(), width: 640, height: 480)
+    func requests() -> [String?] {
+        var found: [String?] = []
+        func walk(_ node: IsoFlat_Node) {
+            if node.kind == .scroll { found.append(flatParam(node, "scrollTo")) }
+            for child in node.ch { walk(child) }
+        }
+        walk(HostFrame(mock.lastTree!).root)
+        return found
+    }
+    for (turn, file) in [119, 3].enumerated() {
+        scrollPaneProxy?.scrollTo("file-\(file)", anchor: .center)
+        Runtime.shared.renderFrame()
+        let got = requests()
+        expect(got.count == 2 && got[0]?.hasPrefix("file-\(file)|") == true && got[0]?.hasSuffix("|center") == true && got[1] == nil,
+               "request \(turn + 1), to a view deep in a row, goes to its list alone (\(got))")
+    }
+    scrollPaneProxy?.scrollTo("no such file")
+    Runtime.shared.renderFrame()
+    expect(requests().allSatisfy { $0 == nil }, "a target nowhere goes to no list")
 }
 
 /// A navigation stack inside a view that is reused: a push marks the
@@ -3785,6 +4310,214 @@ func checkNativeChrome(_ mock: MockRenderer) {
     expect(bar == "search\nfixed\nbutton", "the bottom bar names its items (got \(bar ?? "nil"))")
     expect(split["style"] == "balanced" && split["sidebarWidth"] == "300" && split["sidebarWidthMin"] == "240"
            && split["sidebarWidthMax"] == "440", "the split carries its style and the sidebar's bounds (got \(split))")
+}
+
+/// The same buttons in a context menu, in swipe actions and in a menu, each
+/// with something else around it.
+nonisolated(unsafe) var modifiedButtonTaps: [String] = []
+
+struct ModifiedButtonsScreen: View {
+    struct Quiet: ViewModifier {
+        func body(content: Content) -> some View { content.tint(.orange).accessibilityHint("Quiet") }
+    }
+    struct OwnButton: View {
+        @Environment(\.isEnabled) private var isEnabled
+        var body: some View { Button(isEnabled ? "Own" : "Off") { modifiedButtonTaps.append("own") } }
+    }
+    @ViewBuilder var buttons: some View {
+        Button(role: .destructive) { modifiedButtonTaps.append("delete") } label: { Label("Delete", systemImage: "trash") }
+            .accessibilityLabel("Delete Counter")
+        Button("Quiet") { modifiedButtonTaps.append("quiet") }.modifier(Quiet())
+        Button("Padded") { modifiedButtonTaps.append("padded") }.padding(4).accessibilityIdentifier("padded")
+            .tag(1).animation(.default, value: 1).onChange(of: 1) {}.task {}.rotationEffect(.degrees(0)).onLongPressGesture {}
+        AnyView(Button("Wrapped") { modifiedButtonTaps.append("wrapped") })
+        Section { OwnButton() }
+        Button("Hidden") { modifiedButtonTaps.append("hidden") }.hidden()
+        Button("Clear") { modifiedButtonTaps.append("clear") }.opacity(0)
+        OwnButton().disabled(true)
+    }
+    var body: some View {
+        VStack {
+            List { Text("Row").contextMenu { buttons } }
+            List { Text("Row").swipeActions { buttons } }
+            Menu("More") { buttons }
+        }
+    }
+}
+
+@MainActor
+func checkModifiedButtonsInMenus(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { ModifiedButtonsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: encoder.encode(root: mock.lastTree!))
+    let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    // As SwiftUI on iOS 27.2: a hidden button is left out, a transparent one isn't.
+    let titles = ["Delete", "Quiet", "Padded", "Wrapped", "Own", "Clear", "Off"]
+    func check(_ place: String, _ found: [String], first: Int, id: String?) {
+        expect(found == titles, "\(place): every button is there, whatever is around it (got \(found))")
+        modifiedButtonTaps = []
+        for index in titles.indices { encoder.handlers[id ?? ""]?("\(index + first)") }
+        expect(modifiedButtonTaps == ["delete", "quiet", "padded", "wrapped", "own", "clear"],
+               "\(place): each does its own, a disabled one nothing (got \(modifiedButtonTaps))")
+    }
+    for (place, key, list) in [("context menu", "ctxmenu", "ctxitems"), ("swipe actions", "swipe", "swipeTrailing")] {
+        // Per item: its index, title, symbol, "d" for destructive, tint, "1" when disabled.
+        let items = (findParam(root, key: list) ?? "").split(separator: "\u{1F}")
+            .map { $0.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init) }
+        check(place, items.map { $0[1] }, first: 0, id: findParam(root, key: key))
+        guard items.count == titles.count else { continue }
+        expect(items[0][2] == "trash" && items.map { $0[3] } == ["d", "", "", "", "", "", ""],
+               "\(place): the symbol and the role of a button with an accessibility label (got \(items))")
+        expect(items[1][4].hasPrefix("#") && items[2][4].isEmpty, "\(place): the tint an app's own modifier sets, on its button alone (got \(items))")
+        expect(items.map { $0.count > 5 ? $0[5] : "" } == ["", "", "", "", "", "", "1"], "\(place): the disabled one says so (got \(items))")
+    }
+    var menu: IsoFlat_Node?
+    func findMenu(_ node: IsoFlat_Node) {
+        if node.kind == .hostview, node.view == "menu" { menu = node }
+        for i in 0..<node.ch.count { findMenu(node.ch[i]) }
+    }
+    findMenu(root)
+    // The first option is the menu's own label.
+    check("menu", (0..<(menu?.options.count ?? 0)).dropFirst().map { menu!.options[$0] ?? "" }, first: 1, id: menu?.edit)
+    expect(menu?.params.first { $0.key == "roles" }?.value?.hasPrefix("destructive\n") == true, "menu: the role")
+    expect(menu?.params.first { $0.key == "disabledItems" }?.value == "\n\n\n\n\n\n1", "menu: the disabled one")
+}
+
+/// Everything a menu can hold besides buttons, in a menu and in a context
+/// menu.
+struct MenuPartsScreen: View {
+    @State private var on = true
+    @State private var off = false
+    @State private var pick = 2
+    @ViewBuilder var parts: some View {
+        Button("First") {}
+        Section("Titled") { Button("In titled") {}; Button("Second in titled") {} }
+        Section { Button("In plain") {} } header: { Label("Head label", systemImage: "leaf") } footer: { Text("Foot") }
+        Section("Empty") { if off { Button("Never") {} } }
+        Divider()
+        Divider()
+        Toggle("On", isOn: $on)
+        Toggle(isOn: $off) { Label("Off", systemImage: "leaf") }
+        Picker("Pick", selection: $pick) { Text("One").tag(1); Label("Two", systemImage: "leaf").tag(2) }
+        more
+    }
+    @ViewBuilder var more: some View {
+        Picker("Pick menu", selection: $pick) { Text("One").tag(1); Text("Two").tag(2) }.pickerStyle(.menu).disabled(true)
+        Menu("Inner") { Button("x") {}; Divider(); Menu { Button("y") {} } label: { Label("Deeper", systemImage: "leaf") } }
+        Text("Just text")
+        Label("Just label", systemImage: "leaf")
+        Button {} label: { Text("Two lines"); Text("The second") }
+        Divider()
+    }
+    var body: some View {
+        VStack {
+            Text("Row").contextMenu { parts }
+            Menu("More") { parts }.tint(.purple)
+            Menu("Plain") { Button("Only") {} }
+            Text("On \(on ? 1 : 0) off \(off ? 1 : 0) pick \(pick)")
+        }
+    }
+}
+
+@MainActor
+func checkMenuParts(_ mock: MockRenderer) {
+    // What SwiftUI's own menu has (its UIMenu on iOS 27.2) for this: a "-" is
+    // a line, "[ ]" and "[x]" can have a checkmark, "(dead)" does nothing.
+    let expected = """
+        First
+        -
+        # Titled
+        In titled
+        Second in titled
+        -
+        # Head label
+        In plain
+        -
+        [x] On
+        [ ] Off <leaf>
+        -
+        [ ] One
+        [x] Two <leaf>
+        -
+        > Pick menu
+          [ ] One (dead)
+          [x] Two (dead)
+        > Inner
+          x
+          -
+          > Deeper <leaf>
+            y
+        Just text (dead)
+        Just label <leaf> (dead)
+        Two lines / The second
+        """
+    func drawn(_ layout: String?, _ items: [(title: String, symbol: String, dead: Bool, subtitle: String)]) -> String {
+        var out: [String] = [], depth = 0
+        for part in (layout ?? "").split(separator: "\u{1F}", omittingEmptySubsequences: false) {
+            let fields = part.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+            var line = ""
+            switch fields[0] {
+            case "i":
+                guard let index = Int(fields[1]), items.indices.contains(index) else { line = "?"; break }
+                let item = items[index]
+                line = (fields.count > 2 ? fields[2] == "1" ? "[x] " : "[ ] " : "") + item.title
+                    + (item.subtitle.isEmpty ? "" : " / " + item.subtitle) + (item.symbol.isEmpty ? "" : " <\(item.symbol)>") + (item.dead ? " (dead)" : "")
+            case "l": line = "-"
+            case "h": line = "# " + fields[1]
+            case "m": line = "> " + fields[1] + (fields[2].isEmpty ? "" : " <\(fields[2])>")
+            default: depth -= 1; continue
+            }
+            out.append(String(repeating: "  ", count: depth) + line)
+            if fields[0] == "m" { depth += 1 }
+        }
+        return out.joined(separator: "\n")
+    }
+    Runtime.shared.installRootView { MenuPartsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: encoder.encode(root: mock.lastTree!))
+    let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    let inContext = (findParam(root, key: "ctxitems") ?? "").split(separator: "\u{1F}").map { item in
+        let f = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+        return (title: f[1], symbol: f[2], dead: f.count > 5 && f[5] == "1", subtitle: f.count > 6 ? f[6] : "")
+    }
+    expect(drawn(findParam(root, key: "ctxlayout"), inContext) == expected,
+           "a context menu's parts are SwiftUI's (got \(drawn(findParam(root, key: "ctxlayout"), inContext)))")
+    var menus: [IsoFlat_Node] = []
+    func findMenus(_ node: IsoFlat_Node) {
+        if node.kind == .hostview, node.view == "menu" { menus.append(node) }
+        for i in 0..<node.ch.count { findMenus(node.ch[i]) }
+    }
+    findMenus(root)
+    guard menus.count == 2 else { return expect(false, "both menus are there (got \(menus.count))") }
+    func list(_ key: String) -> [String] {
+        (menus[0].params.first { $0.key == key }?.value ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+    let titles = (0..<menus[0].options.count).dropFirst().map { menus[0].options[$0] ?? "" }
+    let symbols = list("symbols"), dead = list("disabledItems"), subtitles = list("subtitles")
+    guard symbols.count == titles.count, dead.count == titles.count, subtitles.count == titles.count else {
+        return expect(false, "the menu's lists are as long as its items")
+    }
+    let inMenu = titles.indices.map { (title: titles[$0], symbol: symbols[$0], dead: dead[$0] == "1", subtitle: subtitles[$0]) }
+    let layout = menus[0].params.first { $0.key == "layout" }?.value
+    expect(drawn(layout, inMenu) == expected, "a menu's parts are SwiftUI's (got \(drawn(layout, inMenu)))")
+    expect(list("tints").count == titles.count && list("tints")[0].hasPrefix("#"), "the menu's tint is its symbols'")
+    expect(!menus[1].params.contains { $0.key == "layout" }, "buttons alone need no layout")
+    // A toggle turns, a picker's choice is taken, from the menu and from the
+    // context menu.
+    encoder.handlers[menus[0].edit ?? ""]?("\(titles.firstIndex(of: "Off")! + 1)")
+    encoder.handlers[menus[0].edit ?? ""]?("\(titles.firstIndex(of: "One")! + 1)")
+    encoder.handlers[findParam(root, key: "ctxmenu") ?? ""]?("\(titles.firstIndex(of: "On")!)")
+    Runtime.shared.renderFrame()
+    var after = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    var words: [String] = []
+    func collect(_ n: IsoFlat_Node) {
+        if n.kind == .text, let v = n.v { words.append(v) }
+        for i in 0..<n.ch.count { collect(n.ch[i]) }
+    }
+    collect(getRoot(byteBuffer: &after) as IsoFlat_Node)
+    expect(words.contains("On 0 off 1 pick 1"), "a toggle and a picker's choice act (got \(words))")
 }
 
 /// A string literal given to Text is a LocalizedStringKey: its markdown
@@ -4376,6 +5109,7 @@ struct Main {
         // What kind of view each type is, read from its `Body`, checked
         // against the casts it replaced.
         _verifyViewKinds = true
+        if CommandLine.arguments.contains("--page-frames") { return printPageFrames(mock) }
         Runtime.shared.installRootView { ToggleScreen() }
         Runtime.shared.start(host: StubHost(), width: 320, height: 480)
 
@@ -4413,6 +5147,7 @@ struct Main {
         checkDiffAwarePatches(mock)
         checkKeyedList(mock)
         checkSubtreeReuse(mock)
+        checkErasedChildReuse()
         checkSizeClassResize(mock)
         checkLazyRows(mock)
         checkTaskCancellation(mock)
@@ -4422,10 +5157,13 @@ struct Main {
         checkButtonRoles(mock)
         checkDisabledBarItems(mock)
         checkInspectorPlacement(mock)
+        checkInspectedViewStays(mock)
         checkDismissFromSheetToolbar(mock)
         checkRewrappedRowLink()
         checkKeptRowLinkDrawn()
         checkReplacedRowLink()
+        checkSwitchingRowLink()
+        checkChangingRowLink()
         checkPickerInFormRow(mock)
         checkDisabledPicker(mock)
         checkValueNavigation(mock)
@@ -4439,6 +5177,8 @@ struct Main {
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)
+        checkDatePickerRange(mock)
+        checkControlLabels(mock)
         checkDrawnDatePicker(mock)
         checkDrawnSwitchTint(mock)
         checkItemDialogs(mock)
@@ -4453,6 +5193,8 @@ struct Main {
         checkListEditing(mock)
         checkEditActions(mock)
         checkEditActionsSelection(mock)
+        checkIdentifiedSelection(mock)
+        checkPickerLabels(mock)
         checkListSectionFooter(mock)
         checkAlignmentGuideInOverlay(mock)
         checkFloatingProbeBuilds(mock)
@@ -4461,6 +5203,7 @@ struct Main {
         checkScrollEdgeStyle(mock)
         checkProgressTint(mock)
         checkHeadlessControlRoot(mock)
+        checkDrawnRowHeights(mock)
         checkDecodedControlRoot(mock)
         checkImageRoot(mock)
         checkDecodedImageRoot(mock)
@@ -4491,6 +5234,8 @@ struct Main {
         checkCappedScrollGreediness(mock)
         checkScrollPhaseOnAppear(mock)
         checkNativeChrome(mock)
+        checkModifiedButtonsInMenus(mock)
+        checkMenuParts(mock)
         checkMarkdownLiteral(mock)
         checkLiteralTitles(mock)
         checkObservation(mock)
@@ -4505,6 +5250,9 @@ struct Main {
         checkAPIAdditions(mock)
         checkCompactSplitBack(mock)
         checkCompactSplitSheet(mock)
+        checkScrollIntoRow(mock)
+        checkSchemeOfOverlay(mock)
+        checkCompactColumns(mock)
         checkSplitDetailPath(mock)
         checkDrawnSplitDetailPath(mock)
         checkFieldOnPathScreen(mock)
@@ -5727,6 +6475,34 @@ func checkStateLifetime(_ mock: MockRenderer) {
 
 
 // MARK: - Why a frame is built whole
+
+/// A drawn Toggle and a DisclosureGroup are as tall as they are: a Spacer
+/// below them takes the height that is left, as below a Text.
+@MainActor
+func checkDrawnRowHeights(_ previous: MockRenderer) {
+    let headless = HeadlessLikeRenderer()
+    Renderer.bind(headless)
+    defer { Renderer.bind(previous) }
+    func top<V: View>(_ what: String, _ row: @escaping () -> V) {
+        let runtime = Runtime.shared
+        runtime.installRootView {
+            VStack(spacing: 0) {
+                row()
+                Spacer()
+                Text("End").accessibilityIdentifier("end")
+            }
+        }
+        runtime.start(host: StubHost(), width: 390, height: 844)
+        guard let tree = headless.lastTree else { return expect(false, "\(what) laid out") }
+        let views = laidOutViews(tree)
+        let label = views.first { $0.label == "Row" }?.frame ?? .zero
+        let end = views.first { $0.identifier == "end" }?.frame ?? .zero
+        expect(!label.isEmpty && label.maxY < 60, "\(what) is at the top, above the Spacer (\(label))")
+        expect(end.maxY > 780, "and what is below the Spacer at the bottom (\(end))")
+    }
+    top("a Toggle") { Toggle("Row", isOn: .constant(false)) }
+    top("a DisclosureGroup") { DisclosureGroup("Row") { Text("Inside") } }
+}
 
 /// Headless layout reads drawn segments. The driver still sees the Picker.
 @MainActor

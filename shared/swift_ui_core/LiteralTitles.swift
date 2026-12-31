@@ -82,6 +82,18 @@ extension GroupBox where Label == Text {
     }
 }
 
+extension ControlGroup {
+    nonisolated public init<C: View>(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Text> {
+        self.init(content: content) { Text(titleKey) }
+    }
+
+    nonisolated public init<C: View>(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Label<Text, Image>> {
+        self.init(content: content) { Label(titleKey, systemImage: systemImage) }
+    }
+}
+
 extension NavigationLink where Label == Text {
     public init<Destination: View>(_ titleKey: LocalizedStringKey, @ViewBuilder destination: @escaping () -> Destination) {
         label = Text(titleKey)
@@ -92,6 +104,18 @@ extension NavigationLink where Label == Text {
 extension Menu where Label == Text {
     public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
         self.init(content: content) { Text(titleKey) }
+    }
+}
+
+extension Menu where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { _SymbolLabel(titleKey, systemImage: systemImage) }
+    }
+}
+
+extension Toggle where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { _SymbolLabel(titleKey, systemImage: systemImage) }
     }
 }
 
@@ -117,15 +141,33 @@ extension ContentUnavailableView<Label<Text, Image>, Text?, EmptyView> {
 
 // MARK: Titles a host has the characters of
 
-extension Picker {
+extension Picker where Label == Text {
     public init(_ titleKey: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
-        self.init(Text(titleKey).content, selection: selection, content: content)
+        self.init(selection: selection, content: content) { Text(titleKey) }
+    }
+}
+
+extension Picker where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+        self.init(selection: selection, content: content) { _SymbolLabel(titleKey, systemImage: systemImage) }
     }
 }
 
 extension DatePicker where Label == Text {
     public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
-        self.init(Text(titleKey).content, selection: selection, displayedComponents: displayedComponents)
+        self.init(selection: selection, displayedComponents: displayedComponents) { Text(titleKey) }
+    }
+
+    public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(titleKey) }
+    }
+
+    public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(titleKey) }
+    }
+
+    public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeThrough<Date>, displayedComponents: DatePicker<Label>.Components = [.hourAndMinute, .date]) {
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(titleKey) }
     }
 }
 

@@ -7,7 +7,8 @@
 // does, from the type's field records.
 //
 // A modifier's own properties (a `ViewModifier` stored in the view) are the
-// view's, under "<label>." as with Mirror. Types whose fields this cannot
+// view's, under "<label>." as with Mirror; so are an app's style's, in the
+// view it makes a control in. Types whose fields this cannot
 // read in place (a class, an enum) keep the Mirror path.
 //
 // The field records are FieldRecords.swift's.
@@ -62,9 +63,44 @@ private func _collectDynamicProperties(
             // every field, each one not a modifier scanned the conformances.)
             guard _collectDynamicProperties(of: fieldType, offset: fieldOffset, prefix: prefix + label + ".", into: &fields)
             else { return false }
+        } else if let held = fieldType as? _HeldAppStyle.Type {
+            guard _collectDynamicProperties(of: held._styleType, offset: fieldOffset, prefix: prefix + label + ".", into: &fields)
+            else { return false }
         }
     }
     return true
+}
+
+// MARK: - An app's style's properties
+
+/// A style in the view that makes a control from it (`_AppStyleBody`), whose
+/// properties are that view's.
+protocol _HeldAppStyle {
+    static var _styleType: Any.Type { get }
+    var _style: Any { get }
+}
+
+struct _AppStyle<Style>: _HeldAppStyle {
+    var style: Style
+    static var _styleType: Any.Type { Style.self }
+    var _style: Any { style }
+}
+
+/// The view an app's style makes, in a view of its own: what the style reads
+/// (`@Environment(\.isEnabled)`) and keeps (`@State`) is connected at the
+/// control it makes, before its `makeBody` runs.
+private struct _AppStyleBody<Style, Made: View>: View {
+    var held: _AppStyle<Style>
+    let make: @MainActor (Style) -> Made
+    var body: some View { make(held.style) }
+}
+
+/// What an app's `style` makes of a control. (A style without such properties
+/// needs no view of its own.)
+@MainActor
+func _styled<Style, Made: View>(by style: Style, @ViewBuilder _ make: @escaping @MainActor (Style) -> Made) -> AnyView {
+    if let layout = _dynamicPropertyLayout(of: Style.self), layout.fields.isEmpty { return AnyView(make(style)) }
+    return AnyView(_AppStyleBody(held: _AppStyle(style: style), make: make))
 }
 
 /// Whether a struct holds a property wrapper anywhere in its fields (and so

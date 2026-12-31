@@ -88,56 +88,22 @@ extension Section: _PrimitiveView {
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var sub = ctx.descend("section")
         sub.env.formRow = true
-        let rows = buildChildren(of: content, ctx: &sub)
-
-        // Rounded white card of rows separated by inset dividers.
-        let group = RenderNode(kind: .stack(.vertical))
-        group.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
-        group.stackSpacing = 0
-        group.expandsWidth = true
-        for (index, row) in rows.enumerated() {
-            let cell = RenderNode.box(child: row)
-            cell.padding = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
-            cell.minHeight = 44
-            cell.expandsWidth = true
-            cell.alignment = .leading
-            cell.formRole = "row"
-            group.children.append(cell)
-            if index < rows.count - 1 {
-                let separator = RenderNode(kind: .divider)
-                separator.color = Color.separator
-                // Inset from both edges, as iOS 26's and the Mac's are.
-                let inset = RenderNode.box(child: separator)
-                inset.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
-                inset.expandsWidth = true
-                inset.formRole = "separator"
-                group.children.append(inset)
-            }
-        }
-        let card = RenderNode.box(child: group)
-        card.background = [formFill(ctx.env.inSheet ? Color.elevatedSecondaryBackground : Color.secondaryBackground)]
-        card.cornerRadius = 10
-        card.expandsWidth = true
-        card.formRole = "card"
-
-        let column = RenderNode(kind: .stack(.vertical))
-        column.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
-        column.stackSpacing = 6
-        column.expandsWidth = true
+        let column = formSection(outlinedRows(buildChildren(of: content, ctx: &sub)), ctx: ctx)
         if let header {
             var hsub = ctx.descend("header")
+            hsub.env.formRow = false
             hsub.env.font = .footnote
             hsub.env.foregroundColor = Color.secondary
             let box = RenderNode.box(child: buildNode(view: header, ctx: &hsub))
             box.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
             box.formRole = "header"
-            column.children.append(box)
+            column.children.insert(box, at: 0)
         }
-        column.children.append(card)
         if let footer {
             // Footnote, secondary — applied through the environment so the
             // footer's own Text picks it up (a style on the wrapper would not).
             var fsub = ctx.descend("footer")
+            fsub.env.formRow = false
             fsub.env.font = .footnote
             fsub.env.foregroundColor = Color.secondary
             let footerNode = buildNode(view: footer, ctx: &fsub)
@@ -149,9 +115,58 @@ extension Section: _PrimitiveView {
             box.formRole = "footer"
             column.children.append(box)
         }
-        column.formRole = "section"
         return column
     }
+}
+
+/// A Form's section of `rows`, without a header or a footer: a rounded white
+/// card of them, separated by inset dividers.
+@MainActor
+private func formSection(_ rows: [RenderNode], ctx: BuildContext) -> RenderNode {
+    let group = RenderNode(kind: .stack(.vertical))
+    group.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
+    group.stackSpacing = 0
+    group.expandsWidth = true
+    for (index, row) in rows.enumerated() {
+        let cell = RenderNode.box(child: row)
+        let indent = CGFloat(row.outlineLevel) * outlineIndent
+        cell.padding = EdgeInsets(top: 11, leading: 16 + indent, bottom: 11, trailing: 16)
+        cell.outlineLevel = row.outlineLevel
+        cell.outlineExpanded = row.outlineExpanded
+        // A disclosure group's row opens it from anywhere in the row.
+        if let toggle = row.outlineToggle {
+            cell.tapAction = toggle
+            cell.pressFeedback = .ripple
+        }
+        cell.minHeight = 44
+        cell.expandsWidth = true
+        cell.alignment = .leading
+        cell.formRole = "row"
+        group.children.append(cell)
+        if index < rows.count - 1 {
+            let separator = RenderNode(kind: .divider)
+            separator.color = Color.separator
+            // Inset from both edges, as iOS 26's and the Mac's are.
+            let inset = RenderNode.box(child: separator)
+            inset.padding = EdgeInsets(top: 0, leading: 16 + indent, bottom: 0, trailing: 16)
+            inset.expandsWidth = true
+            inset.formRole = "separator"
+            group.children.append(inset)
+        }
+    }
+    let card = RenderNode.box(child: group)
+    card.background = [formFill(ctx.env.inSheet ? Color.elevatedSecondaryBackground : Color.secondaryBackground)]
+    card.cornerRadius = 10
+    card.expandsWidth = true
+    card.formRole = "card"
+
+    let column = RenderNode(kind: .stack(.vertical))
+    column.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
+    column.stackSpacing = 6
+    column.expandsWidth = true
+    column.children.append(card)
+    column.formRole = "section"
+    return column
 }
 
 public struct Form<Content: View> {
@@ -175,7 +190,22 @@ extension Form: _PrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var sub = ctx.descend("form")
-        let sections = buildChildren(of: content, ctx: &sub)
+        sub.env.formRow = true
+        // Rows outside any Section are in one of their own, as in SwiftUI.
+        var sections: [RenderNode] = [], loose: [RenderNode] = []
+        func endLoose() {
+            if !loose.isEmpty { sections.append(formSection(loose, ctx: ctx)) }
+            loose = []
+        }
+        for child in outlinedRows(buildChildren(of: content, ctx: &sub)) {
+            if isFormSection(child) {
+                endLoose()
+                sections.append(child)
+            } else {
+                loose.append(child)
+            }
+        }
+        endLoose()
 
         let column = RenderNode(kind: .stack(.vertical))
         column.stackAlignment = Alignment(horizontal: .leading, vertical: .center)
@@ -206,6 +236,13 @@ extension Form: _PrimitiveView {
         backdrop.formRole = "form"
         return backdrop
     }
+}
+
+/// Whether a Form's child is a section, whatever is around it.
+private func isFormSection(_ node: RenderNode) -> Bool {
+    if node.formRole == "section" { return true }
+    guard case .box = node.kind, node.formRole == nil, node.children.count == 1 else { return false }
+    return isFormSection(node.children[0])
 }
 
 private func formFill(_ color: Color) -> RenderNode {

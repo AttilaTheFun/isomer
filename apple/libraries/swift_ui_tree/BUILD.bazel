@@ -20,6 +20,7 @@ swift_library(
     module_name = "IsomerTree",
     visibility = ["//visibility:public"],
     deps = [
+        "//apple/libraries/isomer_map_kit",
         "//shared/guest_access",
         "//shared/isomer_swift_ui:beside_own_swift_ui",
     ],
