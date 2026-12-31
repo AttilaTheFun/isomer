@@ -4099,6 +4099,10 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
     fun at(slot: Int) = if (reversed) rows.size - 1 - slot else slot
     val state = rememberLazyListState()
     val applied = remember { arrayOf("") }
+    // Where the views named by `.id` are, for a request to one inside a row.
+    val outerTargets = LocalScrollTargets.current
+    val targets = remember(outerTargets) { outerTargets ?: HashMap() }
+    val box = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Lazy rows: a row not built this frame is a placeholder the height it
     // last had (by the row's identity), and the rows shown go back to the
     // guest ("first,last") so it builds around them.
@@ -4218,6 +4222,30 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
             }
             val slot = at(index)
             state.scrollToItem(slot)
+            if (!isScrollTarget(rows[index], parts[0])) {
+                // A view inside the row: it is what comes to the anchor. The
+                // row may take a frame or two to land.
+                repeat(10) {
+                    withFrameNanos { }
+                    val inner = targets[parts[0]]
+                    val list = box[0]
+                    if (inner != null && inner.isAttached && list != null && list.isAttached) {
+                        val r = list.localBoundingBoxOf(inner, clipBounds = false)
+                        val top = state.layoutInfo.beforeContentPadding.let { if (reversed) state.layoutInfo.afterContentPadding else it }
+                        val bottom = list.size.height - (if (reversed) state.layoutInfo.beforeContentPadding else state.layoutInfo.afterContentPadding)
+                        val up = when (parts[2]) {
+                            "bottom" -> r.bottom - bottom
+                            "top" -> r.top - top
+                            "center" -> r.center.y - (top + bottom) / 2f
+                            else -> if (r.top < top) r.top - top else if (r.bottom > bottom) r.bottom - bottom else 0f
+                        }
+                        if (up != 0f) state.scrollBy(if (reversed) -up else up)
+                        if (reversed) pinned = !state.canScrollBackward
+                        return@LaunchedEffect
+                    }
+                }
+                return@LaunchedEffect
+            }
             withFrameNanos { }
             val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == slot } ?: return@LaunchedEffect
             val viewport = state.layoutInfo.viewportEndOffset - state.layoutInfo.viewportStartOffset
@@ -4249,9 +4277,9 @@ private fun IsoLazyList(n: UNode, column: UNode, m: Modifier, bw: Boolean) {
         LocalSidebarList provides (params?.str("listStyle") == "sidebar"),
         LocalListMinRowHeight provides (params?.str("minRowHeight")?.toFloatOrNull() ?: if (grouped) 56f else 44f),
         LocalSafeArea provides EdgeInsets(), LocalChrome provides EdgeInsets(), LocalEdgeScroll provides null,
-        LocalInScroll provides true,
+        LocalInScroll provides true, LocalScrollTargets provides targets,
     ) {
-    LazyColumn(if (grouped) m.background(groupedGround()) else m, state = state, horizontalAlignment = Alignment.Start,
+    LazyColumn((if (grouped) m.background(groupedGround()) else m).onGloballyPositioned { box[0] = it }, state = state, horizontalAlignment = Alignment.Start,
         reverseLayout = reversed,
         // `.scrollDisabled(true)`: laid out the same, not scrollable.
         userScrollEnabled = params?.str("scrollDisabled") != "1",
@@ -4489,6 +4517,18 @@ private val LocalListSeparators = compositionLocalOf { true }
 /** The least a row of the list being drawn is tall: the platform's 44, or
  *  the list's `\.defaultMinListRowHeight` (its `minRowHeight` param). */
 private val LocalListMinRowHeight = compositionLocalOf { 44f }
+
+/** Whether `.id(target)` names the row itself: on its node or the wrappers
+ *  just inside it. */
+private fun isScrollTarget(row: UNode, target: String): Boolean {
+    var node: UNode? = row
+    repeat(5) {
+        val n = node ?: return false
+        if (n.attrs.params.str("vid") == target) return true
+        node = n.children.singleOrNull()
+    }
+    return false
+}
 
 /** Whether the subtree holds the view `.id(target)` names. */
 private fun holdsScrollTarget(n: UNode, target: String): Boolean {

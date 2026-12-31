@@ -1653,12 +1653,13 @@ struct ListBody: View {
 
     /// The guest's `scrollTo` ("<id>|<tick>|<anchor>[|a]") in the native
     /// list, to the row it names by its key — among the rows as they are
-    /// now (a closure kept from an earlier body holds earlier rows). A
-    /// request for a row of another scroll is not this list's.
+    /// now (a closure kept from an earlier body holds earlier rows); a view
+    /// deep in a row is named by its own `.id`.
     private func listScrollTo(_ request: String?, proxy: ScrollViewProxy) {
         guard let request else { return }
         let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard let target = parts.first, !target.isEmpty, let key = scrollKey(target) else { return }
+        guard let target = parts.first, !target.isEmpty else { return }
+        let key = scrollKey(target) ?? target
         hostScrollTo(([key] + parts.dropFirst()).joined(separator: "|"), proxy: proxy)
     }
 

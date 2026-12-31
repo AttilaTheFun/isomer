@@ -3565,6 +3565,52 @@ func checkScrollToUnbuiltRow(_ mock: MockRenderer) {
     expect(findTextInTree(mock.lastTree!, "Target 100"), "scrolling to it builds the row, in a reused view")
 }
 
+/// `scrollTo` a view deep in a list's row (a disclosure group's stack of
+/// files): the list holding it is handed the request, and no other list is.
+struct ScrollIntoRowScreen: View {
+    var body: some View {
+        ScrollViewReader { proxy in
+            let _ = (scrollPaneProxy = proxy)
+            HStack {
+                List {
+                    DisclosureGroup("Files", isExpanded: .constant(true)) {
+                        VStack(alignment: .leading) {
+                            ForEach(0..<120, id: \.self) { index in Text("File \(index)").id("file-\(index)") }
+                        }
+                    }
+                }
+                List { Text("Elsewhere") }
+            }
+        }
+    }
+}
+
+@MainActor
+func checkScrollIntoRow(_ mock: MockRenderer) {
+    scrollPaneProxy = nil
+    Runtime.shared.installRootView { ScrollIntoRowScreen() }
+    Runtime.shared.start(host: StubHost(), width: 640, height: 480)
+    func requests() -> [String?] {
+        var found: [String?] = []
+        func walk(_ node: IsoFlat_Node) {
+            if node.kind == .scroll { found.append(flatParam(node, "scrollTo")) }
+            for child in node.ch { walk(child) }
+        }
+        walk(HostFrame(mock.lastTree!).root)
+        return found
+    }
+    for (turn, file) in [119, 3].enumerated() {
+        scrollPaneProxy?.scrollTo("file-\(file)", anchor: .center)
+        Runtime.shared.renderFrame()
+        let got = requests()
+        expect(got.count == 2 && got[0]?.hasPrefix("file-\(file)|") == true && got[0]?.hasSuffix("|center") == true && got[1] == nil,
+               "request \(turn + 1), to a view deep in a row, goes to its list alone (\(got))")
+    }
+    scrollPaneProxy?.scrollTo("no such file")
+    Runtime.shared.renderFrame()
+    expect(requests().allSatisfy { $0 == nil }, "a target nowhere goes to no list")
+}
+
 /// A navigation stack inside a view that is reused: a push marks the
 /// stack changed, so the pushed screen is built.
 nonisolated(unsafe) var stackPaneBuilds = 0
@@ -4587,6 +4633,7 @@ struct Main {
         checkAPIAdditions(mock)
         checkCompactSplitBack(mock)
         checkCompactSplitSheet(mock)
+        checkScrollIntoRow(mock)
         checkCompactSplitColumnWrites(mock)
         checkSplitDetailPath(mock)
         checkDrawnSplitDetailPath(mock)
