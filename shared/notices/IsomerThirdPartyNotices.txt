@@ -84,7 +84,7 @@ Lucide
 
 Version: 1.61.0
 For: the drawings of the symbols where there are no SF Symbols (tools/symbols)
-In apps for: web, Android
+In apps for: web, Android, Linux, Windows
 License: ISC License; the icons from Feather MIT License
 
 ISC License
