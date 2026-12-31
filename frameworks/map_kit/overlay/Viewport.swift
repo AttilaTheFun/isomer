@@ -78,6 +78,15 @@ package struct MapViewport {
         let world = 256 * exp2(oldZoom)
         let dx: Double, dy: Double
         switch parts[0] {
+        case "camera" where values.count == 5 && !modes.isEmpty:
+            // Where a host's own map view was moved to: what `modes` allow
+            // of it. A pinch moves the centre too, to keep what is under it.
+            let level = modes.contains(.zoom) ? min(19, max(1, values[2])) : oldZoom
+            guard modes.contains(.pan) || level != oldZoom else { return nil }
+            camera.centerCoordinate = .init(latitude: latitude(values[0]), longitude: values[1])
+            camera.distance = metresAtZoomZero(values[0]) / exp2(level)
+            let moved = clamped(camera)
+            return moved == resolve(position) ? nil : .userCamera(moved)
         case "pan" where modes.contains(.pan) && values.count == 2:
             dx = -values[0]
             dy = -values[1]

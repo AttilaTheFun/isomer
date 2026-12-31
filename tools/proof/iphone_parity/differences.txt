@@ -7,12 +7,17 @@
 #
 # This list only gets shorter. The proof says which line can go; a new one
 # needs its reason here and in the pull request. What changes from run to run
-# is masks.txt's instead, and isn't compared: also the Map story's map, which
-# Isomer's iPhone host doesn't draw yet.
+# is masks.txt's instead, and isn't compared.
+#
+# Half-pixel ties: both apps lay the view out at the same place, exactly
+# between two pixels, and the last bit of the sums decides which it gets.
+# Apple's own app answers either way: an invisible GeometryReader behind its
+# views, or two more lines of code above them, moves its Reset button and most
+# of its symbols to where Isomer has them. A changed page may flip one.
 
-images.symbols 4400 some symbols sit a third of a point low
+images.symbols 4400 half-pixel ties: some symbols sit a third of a point low
 navigation.links 600 the word "Earth" sits a third of a point off
-state.appstorage 2000 the Reset button sits a third of a point high
+state.appstorage 2000 a half-pixel tie: the Reset button sits a third of a point high
 shapes.arcs 500 slanted edges are smoothed a little differently
 shapes.rotation 200 slanted edges are smoothed a little differently
 shapes.materials 3800 the text on a material is up to 10 levels off

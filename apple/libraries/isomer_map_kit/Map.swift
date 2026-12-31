@@ -65,6 +65,12 @@ public struct MapColor: Equatable, Sendable {
         self.blue = blue
         self.alpha = alpha
     }
+
+    #if canImport(SwiftMap)
+    fileprivate init(engineColor: SwiftMap.MapColor) {
+        self.init(red: engineColor.red, green: engineColor.green, blue: engineColor.blue, alpha: engineColor.alpha)
+    }
+    #endif
 }
 
 /// A point marker: a colored dot with a white halo, drawn screen-sized and
@@ -98,17 +104,12 @@ public struct MapAnnotation: Equatable, Sendable {
         )
     }
 
-    fileprivate init(engineAnnotation: SwiftMap.MapAnnotation) {
+    init(engineAnnotation: SwiftMap.MapAnnotation) {
         self.init(
             id: engineAnnotation.id,
             latitude: engineAnnotation.coordinate.latitude,
             longitude: engineAnnotation.coordinate.longitude,
-            color: MapColor(
-                red: engineAnnotation.color.red,
-                green: engineAnnotation.color.green,
-                blue: engineAnnotation.color.blue,
-                alpha: engineAnnotation.color.alpha
-            ),
+            color: MapColor(engineColor: engineAnnotation.color),
             radius: engineAnnotation.radius,
             title: engineAnnotation.title
         )
@@ -141,6 +142,15 @@ public struct MapPolyline: Equatable, Sendable {
             },
             color: SwiftMap.MapColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha),
             width: width
+        )
+    }
+
+    init(enginePolyline: SwiftMap.MapPolyline) {
+        self.init(
+            id: enginePolyline.id,
+            coordinates: enginePolyline.coordinates.map { [$0.latitude, $0.longitude] },
+            color: MapColor(engineColor: enginePolyline.color),
+            width: enginePolyline.width
         )
     }
     #endif
@@ -176,6 +186,16 @@ public struct MapPolygon: Equatable, Sendable {
                 SwiftMap.MapColor(red: $0.red, green: $0.green, blue: $0.blue, alpha: $0.alpha)
             },
             strokeWidth: strokeWidth
+        )
+    }
+
+    init(enginePolygon: SwiftMap.MapPolygon) {
+        self.init(
+            id: enginePolygon.id,
+            coordinates: enginePolygon.coordinates.map { [$0.latitude, $0.longitude] },
+            fillColor: MapColor(engineColor: enginePolygon.fillColor),
+            strokeColor: enginePolygon.strokeColor.map(MapColor.init(engineColor:)),
+            strokeWidth: enginePolygon.strokeWidth
         )
     }
     #endif

@@ -19,10 +19,9 @@ ios-storybook-isomer-controls.progressstyle 100 2128 80 80
 
 # The Map story's map: OpenStreetMap's live tiles until the proof launched
 # its apps with ISO_MAP_TILES=none (no tiles: the map's background and its
-# markers alone). Painted over until a proof shows the map holds still
-# without them (TODO.md); its markers too.
-ios-storybook-isomer.map 108 2028 992 594
-ios-storybook-isomer-isomer.map 108 2028 992 594
+# markers alone). The Mac's is painted over until a proof shows it holds
+# still without them (TODO.md), its markers too; the iPhone's counts, and is
+# held to the app's on Apple's SwiftUI.
 macos-storybook-isomer.map 176 520 696 298
 
 # The VideoPlayer story's video: a remote video until it became a clip the
