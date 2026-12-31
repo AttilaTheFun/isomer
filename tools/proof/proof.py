@@ -491,15 +491,45 @@ def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook")
     return shots
 
 
-def shoot_apps(review, platform, device, orientation, launcher, story_list, waits, switcher=None):
+def shoot_apps(review, platform, device, orientation, launcher, story_list, waits, switcher=None, more=None):
     """The Storybook on one platform. `launcher(app, environment, wait, path)`
     launches the app afresh with `environment`, waits, and shoots `path`.
     `waits`: seconds after a launch: open (the app's opening screen),
-    story. `switcher`: the Storybook's stories in one launch (Switcher)."""
+    story. `switcher`: the Storybook's stories in one launch (Switcher).
+    `more(out)`: pictures taken after them."""
     if "storybook" in CHOSEN:
         out = review.dir(f"{platform}-storybook")
         shots = storybook_shots(out, story_list, launcher, waits, switcher)
+        if more:
+            shots += more(out)
         review.cell(f"{platform}-storybook", "storybook", device, orientation, shots)
+
+
+# Taken in dark too, on the iPhone, in both apps: the system's colours, a
+# view with a scheme of its own, and materials. (Every story in dark would
+# take as long as the light ones do, and showed nothing they don't.)
+DARK_STORIES = ["shapes.colors", "shapes.materials", "state.environment"]
+
+
+def dark_shots(out, story_list, switcher, launcher, simulator, app):
+    """The app's DARK_STORIES, into `out` as <story>.dark.png, the system
+    dark while they are taken: (title, capture) pairs."""
+    shots = []
+    simulator.appearance("dark")
+    try:
+        for story, title in story_list:
+            if story not in DARK_STORIES:
+                continue
+            capture = f"{story}.dark.png"
+            try:
+                if not (switcher and switcher.show(story, os.path.join(out, capture))):
+                    launcher(app, {"ISO_STORYBOOK_STORY": story}, 4, os.path.join(out, capture))
+            except Exception as error:
+                log(f"{app} {story} in dark: {error}")
+            shots.append((f"{title} (dark)", capture))
+    finally:
+        simulator.appearance("light")
+    return shots
 
 
 # --- iOS (a simulator lease: since Shireworks put its `ios` leases in
@@ -554,7 +584,10 @@ class LeasedSimulator:
     def prepare(self):
         # Light, as every platform's shots are. (The status bar: Shireworks
         # holds every ios lease's at 9:41 from the start.)
-        self.simctl("ui", "booted", "appearance", "light", check=False)
+        self.appearance("light")
+
+    def appearance(self, name):
+        self.simctl("ui", "booted", "appearance", name, check=False)
 
     def terminate(self, bundle):
         self.simctl("terminate", "booted", bundle, retrying=f"terminate {bundle}")   # not running: fine
@@ -608,7 +641,10 @@ class LocalSimulator:
         sh(["xcrun", "simctl", "status_bar", self.udid, "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
             "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--operatorName", "",
             "--batteryState", "charged", "--batteryLevel", "100"], check=False)
-        sh(["xcrun", "simctl", "ui", self.udid, "appearance", "light"], check=False)
+        self.appearance("light")
+
+    def appearance(self, name):
+        sh(["xcrun", "simctl", "ui", self.udid, "appearance", name], check=False)
 
     def terminate(self, bundle):
         sh_retrying(["xcrun", "simctl", "terminate", self.udid, bundle], f"terminate {bundle}")   # not running: fine
@@ -737,15 +773,19 @@ def ios(review, story_list, builds):
                             request=request, shown=shown, shoot=simulator.screenshot)
 
         waits = {"open": 5, "story": 4}
-        shoot_apps(review, "ios", "iPhone (simulator)", "portrait", launcher, story_list, waits, switcher("storybook"))
+        in_apple = switcher("storybook")
+        shoot_apps(review, "ios", "iPhone (simulator)", "portrait", launcher, story_list, waits, in_apple,
+                   more=lambda out: dark_shots(out, story_list, in_apple, launcher, simulator, "storybook"))
         # The Storybook compiled against Isomer's frameworks, each story
         # beside the one just shot with Apple's SwiftUI.
         if "storybook" in CHOSEN:
             native = review.dir("ios-storybook")
             out = review.dir("ios-storybook-isomer")
             shots = []
-            for title, capture in storybook_shots(out, story_list, launcher, waits, switcher("storybook-isomer"),
-                                                  app="storybook-isomer"):
+            in_isomers = switcher("storybook-isomer")
+            taken = storybook_shots(out, story_list, launcher, waits, in_isomers, app="storybook-isomer")
+            taken += dark_shots(out, story_list, in_isomers, launcher, simulator, "storybook-isomer")
+            for title, capture in taken:
                 reference = capture.replace(".png", ".reference.png")
                 if os.path.exists(os.path.join(native, capture)):
                     shutil.copyfile(os.path.join(native, capture), os.path.join(out, reference))

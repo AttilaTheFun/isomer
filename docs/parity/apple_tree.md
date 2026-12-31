@@ -9,8 +9,8 @@ composite the core builds where Apple has a control.
 
 A difference fails the proof, so no release is proposed with one, unless
 [differences.txt](../../tools/proof/iphone_parity/differences.txt) knows the story: with
-the most pixels that may differ, and why. The list only gets shorter. Only light pictures
-are taken. A proof can be held to it again on Linux: unpack its `screens`, name Apple's
+the most pixels that may differ, and why. The list only gets shorter. The pictures
+are light, and three stories' dark too (`DARK_STORIES` in proof.py). A proof can be held to it again on Linux: unpack its `screens`, name Apple's
 pictures `<story>.reference.png` beside Isomer's, and
 
     bazel run //tools/proof/iphone_parity -- <pictures> --list tools/proof/iphone_parity/differences.txt --log /tmp/parity.txt

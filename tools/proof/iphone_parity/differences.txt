@@ -1,5 +1,6 @@
 # The iPhone Storybook's stories that Isomer draws otherwise than Apple's
-# SwiftUI, light: `<story> <pixels> <why>`. A story that isn't here, or
+# SwiftUI: `<story> <pixels> <why>` (a story in dark is <story>.dark, where
+# proof.py takes one, DARK_STORIES). A story that isn't here, or
 # differs in more pixels than its line says, fails the proof
 # (tools/ci/proof.sh). Two runs count the same to a pixel or two; the numbers
 # here are rounded up.
@@ -15,6 +16,7 @@ state.appstorage 2000 the Reset button sits a third of a point high
 shapes.arcs 500 slanted edges are smoothed a little differently
 shapes.rotation 200 slanted edges are smoothed a little differently
 shapes.materials 3800 the text on a material is up to 10 levels off
+shapes.materials.dark 3800 the text on a material is up to 10 levels off
 shapes.gradients 20 single pixels, up to 7 levels off
 images.async 280000 Apple's AsyncImage never loads the story's data: address
 stories 9000 Apple's app has a gear button in its toolbar

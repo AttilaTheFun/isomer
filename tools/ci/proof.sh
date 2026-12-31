@@ -157,6 +157,10 @@ compare() {
         bazel run --experimental_convenience_symlinks=ignore --noshow_progress //tools/proof/iphone_parity -- "$pictures" \
             --list "$ROOT/tools/proof/iphone_parity/differences.txt" --log "$proof/logs/parity-ios.txt" --item "$work/iphone.json" || status=1
         [ ! -f "$work/iphone.json" ] || iphone=(--tests "$work/iphone.json")
+        # What differs, and which line of the list can go, where it is seen.
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$proof/logs/parity-ios.txt" ]; then
+            { echo "### The iPhone's Storybook on Isomer against Apple's SwiftUI"; echo '```'; cat "$proof/logs/parity-ios.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        fi
     elif [[ " $PLATFORMS " == *" ios "* ]]; then
         echo "::error::no picture of the iPhone's Storybook on Isomer's frameworks"
         status=1
