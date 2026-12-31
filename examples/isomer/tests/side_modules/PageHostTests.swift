@@ -80,7 +80,7 @@ final class PageHostTests: XCTestCase {
         // A tap on the Storybook page draws it, not the corpus page (both
         // done drawing on their own first).
         try await quiet { storybookFrames.count + corpusFrames.count }
-        let id = try XCTUnwrap(TapTargets.ids(storybookFrames).first, "no tap target on the Storybook page")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(storybookFrames), "no tap target on the Storybook page")
         let before = (storybookFrames.count, corpusFrames.count)
         first?.send(id: id, value: "")
         try await settle { storybookFrames.count > before.0 }
@@ -141,7 +141,7 @@ final class PageHostTests: XCTestCase {
         let a = FrameLog(), b = FrameLog()
         let pageA = try await host.open(page: storybook, width: 1024, height: 768) { a.bytes += $0 }
         try await quiet { a.bytes.count }
-        let id = try XCTUnwrap(TapTargets.ids(a.bytes).first, "no tap target")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(a.bytes), "no tap target")
         let before = a.bytes.count
 
         let opening = Task { try await host.open(page: corpus, width: 390, height: 844) { b.bytes += $0 } }
@@ -179,7 +179,7 @@ final class PageHostTests: XCTestCase {
         XCTAssertEqual(page?.phase, 0, "shown again: active")
         XCTAssertEqual(page?.handle, handle, "the same feature, not a new one")
 
-        let id = try XCTUnwrap(TapTargets.ids(frames).first, "no tap target")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(frames), "no tap target")
         let before = frames.count
         page?.send(id: id, value: "")
         try await settle { frames.count > before }
@@ -204,7 +204,7 @@ final class PageHostTests: XCTestCase {
         XCTAssertNotEqual(pageA.handle, pageB.handle)
         XCTAssertEqual(host.modulesLoaded, 1, "one module for both pages")
         try await quiet { a.bytes.count + b.bytes.count }
-        let id = try XCTUnwrap(TapTargets.ids(a.bytes).first, "no tap target")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(a.bytes), "no tap target")
         let before = (a.bytes.count, b.bytes.count)
         pageA.send(id: id, value: "")
         try await settle { a.bytes.count > before.0 }

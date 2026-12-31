@@ -447,7 +447,7 @@ extension DatePicker: _PrimitiveView {
         var shown: [String] = []
         if components.contains(.date) { shown.append("date") }
         if components.contains(.hourAndMinute) { shown.append("time") }
-        let spec = HostViewSpec(
+        var spec = HostViewSpec(
             id: ctx.path,
             kind: "datepicker",
             params: [
@@ -462,8 +462,14 @@ extension DatePicker: _PrimitiveView {
                 }
             }
         )
+        if !ctx.env.isEnabled {
+            spec.params["disabled"] = "1"
+            spec.onChange = nil
+        }
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
+        // A phone's label leads and its value trails, over the width there is.
+        node.expandsWidth = Runtime.shared.compactWidth && !ctx.env.labelsHidden && !titleKey.isEmpty
         return node
     }
 }

@@ -3137,6 +3137,146 @@ struct SplitPathSubpage: View {
     }
 }
 
+/// A phone's split under an app that writes its column and its selections.
+@Observable final class CompactColumnModel {
+    var column: NavigationSplitViewColumn = .sidebar
+    var side: String?
+    var middle: String?
+    var keepsSide = false
+    init(_ column: NavigationSplitViewColumn = .sidebar, side: String? = nil, middle: String? = nil, keepsSide: Bool = false) {
+        self.column = column; self.side = side; self.middle = middle; self.keepsSide = keepsSide
+    }
+}
+
+struct CompactColumnScreen: View {
+    @Bindable var model: CompactColumnModel
+    let three: Bool
+    var constant = false
+    private var column: Binding<NavigationSplitViewColumn> { constant ? .constant(.detail) : $model.column }
+    private var sidebar: some View {
+        List(selection: Binding(get: { model.side }, set: { if $0 != nil || !model.keepsSide { model.side = $0 } })) {
+            Text("Side a").tag("a")
+            Text("Side b").tag("b")
+        }
+    }
+    @ViewBuilder var body: some View {
+        if three {
+            NavigationSplitView(preferredCompactColumn: column) { sidebar } content: {
+                List(selection: $model.middle) { Text("Middle x").tag("x") }
+            } detail: { Text("Main") }
+        } else {
+            NavigationSplitView(preferredCompactColumn: column) { sidebar } detail: { Text("Main") }
+        }
+    }
+}
+
+/// What a phone shows of a split view, step by step as SwiftUI does on iOS
+/// 27.2: the furthest column the app's column or a selection asks for; Back
+/// clears the selections from the column it goes to. Under hosts with their
+/// own navigation, and drawn.
+@MainActor
+func checkCompactColumns(_ mock: MockRenderer) {
+    typealias Step = (what: String, change: (CompactColumnModel) -> Void, shows: String, column: String, side: String?, middle: String?)
+    let back = "the user goes back"
+    let two: [Step] = [
+        ("start", { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        ("the app writes sidebar", { $0.column = .sidebar }, "sidebar", "sidebar", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a", { $0.side = "a" }, "detail", "sidebar", "a", nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", "a", nil),
+        ("the app writes sidebar", { $0.column = .sidebar }, "detail", "sidebar", "a", nil),
+        ("the app selects b", { $0.side = "b" }, "detail", "sidebar", "b", nil),
+        ("the app selects nothing", { $0.side = nil }, "sidebar", "sidebar", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        ("the app selects b", { $0.side = "b" }, "detail", "detail", "b", nil),
+        ("the app selects nothing", { $0.side = nil }, "detail", "detail", nil, nil),
+        ("the app selects a and writes sidebar", { $0.side = "a"; $0.column = .sidebar }, "detail", "sidebar", "a", nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a and writes detail", { $0.side = "a"; $0.column = .detail }, "detail", "detail", "a", nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+    ]
+    let three: [Step] = [
+        ("start", { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a", { $0.side = "a" }, "content", "sidebar", "a", nil),
+        ("the app selects x", { $0.middle = "x" }, "detail", "sidebar", "a", "x"),
+        ("the app writes content", { $0.column = .content }, "detail", "content", "a", "x"),
+        ("the app writes sidebar", { $0.column = .sidebar }, "detail", "sidebar", "a", "x"),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", "a", "x"),
+        (back, { _ in }, "content", "content", "a", nil),
+        (back, { _ in }, "sidebar", "sidebar", nil, nil),
+        ("the app writes content", { $0.column = .content }, "content", "content", nil, nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", nil, nil),
+        ("the app writes sidebar", { $0.column = .sidebar }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a and x", { $0.side = "a"; $0.middle = "x" }, "detail", "sidebar", "a", "x"),
+        ("the app clears x", { $0.middle = nil }, "content", "sidebar", "a", nil),
+        ("the app clears a", { $0.side = nil }, "sidebar", "sidebar", nil, nil),
+        ("the app selects a", { $0.side = "a" }, "content", "sidebar", "a", nil),
+        ("the app writes detail", { $0.column = .detail }, "detail", "detail", "a", nil),
+        ("the app writes content", { $0.column = .content }, "content", "content", "a", nil),
+        ("the app clears a", { $0.side = nil }, "content", "content", nil, nil),
+    ]
+    // How a split starts, and where one Back leaves it.
+    let launches: [(name: String, three: Bool, constant: Bool, model: () -> CompactColumnModel, start: String, back: String, column: String, side: String?)] = [
+        ("a row chosen at launch", false, false, { .init(side: "a") }, "detail", "sidebar", "sidebar", nil),
+        ("three columns, a chosen at launch", true, false, { .init(side: "a") }, "content", "sidebar", "sidebar", nil),
+        ("three columns, a and x chosen at launch", true, false, { .init(side: "a", middle: "x") }, "detail", "content", "sidebar", "a"),
+        ("the detail at launch, nothing chosen", false, false, { .init(.detail) }, "detail", "sidebar", "sidebar", nil),
+        ("the detail at launch, a chosen", false, false, { .init(.detail, side: "a") }, "detail", "sidebar", "sidebar", nil),
+        ("an app that keeps its selection", false, false, { .init(side: "a", keepsSide: true) }, "detail", "sidebar", "sidebar", "a"),
+        ("a constant column", false, true, { .init() }, "detail", "sidebar", "sidebar", nil),
+        ("a constant column and a selection kept", false, true, { .init(side: "a", keepsSide: true) }, "detail", "sidebar", "sidebar", "a"),
+        ("a constant column, asked again as the selection goes", false, true, { .init(side: "a") }, "detail", "detail", "sidebar", nil),
+    ]
+    let drawing = DrawingMockRenderer()
+    defer { Renderer.bind(mock) }
+    for drawn in [false, true] {
+        Renderer.bind(drawn ? drawing : mock)
+        func frame() -> HostFrame { HostFrame((drawn ? drawing.lastTree : mock.lastTree)!) }
+        func shown() -> String {
+            let now = frame()
+            guard drawn else { return now.hostViews("navsplit").first.map { flatParam($0, "compact") ?? "sidebar" } ?? "no split" }
+            return now.shows("Main") ? "detail" : now.shows("Middle x") ? "content" : "sidebar"
+        }
+        func start(_ model: CompactColumnModel, three: Bool, constant: Bool = false) {
+            Runtime.shared.installRootView { CompactColumnScreen(model: model, three: three, constant: constant).id(ObjectIdentifier(model)) }
+            Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        }
+        func goBack(three: Bool) {
+            let now = frame()
+            if drawn { expect(now.send(now.hostViews("navbar").last?.edit, "back"), "drawn: the bar takes Back"); return }
+            let to = shown() == "detail" && three ? "content" : "sidebar"
+            expect(now.send(now.hostViews("navsplit").first?.edit, "compact:\(to):back"), "the split takes the host's Back")
+        }
+        for launch in launches {
+            let model = launch.model(), label = "\(drawn ? "drawn" : "hosted"), \(launch.name)"
+            start(model, three: launch.three, constant: launch.constant)
+            expect(shown() == launch.start, "\(label): starts on \(shown()), not \(launch.start)")
+            goBack(three: launch.three)
+            Runtime.shared.renderFrame()
+            expect(shown() == launch.back && columnName(model.column) == launch.column && model.side == launch.side,
+                   "\(label): Back shows \(shown()), column \(columnName(model.column)), \(model.side ?? "nil"), not \(launch.back)")
+        }
+        for (name, steps) in [("two columns", two), ("three columns", three)] {
+            let model = CompactColumnModel(), isThree = name == "three columns"
+            start(model, three: isThree)
+            for (index, step) in steps.enumerated() {
+                let tick = frame().hostViews("navsplit").first.flatMap { flatParam($0, "compactTick") }
+                let before = shown()
+                if step.what == back { goBack(three: isThree) } else { step.change(model); Runtime.shared.renderFrame() }
+                let found = "\(shown()), column \(columnName(model.column)), \(model.side ?? "nil") \(model.middle ?? "nil")"
+                let wanted = "\(step.shows), column \(step.column), \(step.side ?? "nil") \(step.middle ?? "nil")"
+                expect(found == wanted, "\(drawn ? "drawn" : "hosted"), \(name), step \(index + 1), \(step.what): shows \(found), not \(wanted)")
+                if !drawn {
+                    let now = frame().hostViews("navsplit").first.flatMap { flatParam($0, "compactTick") }
+                    expect((now != tick) == (before != step.shows), "\(name), step \(index + 1): a host is asked to move only to another column")
+                }
+            }
+        }
+    }
+}
+
 /// A frame as a host sees it: the flat tree, and the handlers its taps and
 /// edits go to.
 @MainActor
@@ -3314,11 +3454,11 @@ func checkSplitDetailPath(_ mock: MockRenderer) {
         (.split("compact:sidebar:back"), "depth 0 Chat: Chat body | sidebar | compact sidebar / sidebar nil", [],
          "the split's Back goes to the sidebar and clears its selection"),
         (.tap("Session"), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [], "a row opens the detail"),
-        (.split("compact:detail"), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [], "the host shows it"),
-        (.tap("Fork"), "depth 1 Fork 1: Fork 1 body | sidebar | compact detail / detail Session", [.fork(1)], "pushed again"),
-        (.systemBack(true), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [],
+        (.split("compact:detail"), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [], "the host shows it"),
+        (.tap("Fork"), "depth 1 Fork 1: Fork 1 body | sidebar | compact detail / sidebar Session", [.fork(1)], "pushed again"),
+        (.systemBack(true), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [],
          "the system's Back returns to the chat, as the bar's does"),
-        (.systemBack(false), "depth 0 Chat: Chat body | sidebar | compact detail / detail Session", [],
+        (.systemBack(false), "depth 0 Chat: Chat body | sidebar | compact detail / sidebar Session", [],
          "and then is the split's, as the bar's is"),
     ])
 }
@@ -3359,9 +3499,9 @@ func checkDrawnSplitDetailPath(_ previous: MockRenderer) {
         (.tap("Fork"), "back 1 Fork 1: Fork 1 body / detail Session", [.fork(1)], "a route appended by a button's action pushes"),
         (.back, "back 1 Chat: Chat body / detail Session", [], "Back returns to the chat, whose Back is the sidebar's"),
         (.back, "back - -: Session / sidebar nil", [], "the next Back goes to the sidebar and clears its selection"),
-        (.tap("Session"), "back 1 Chat: Chat body / detail Session", [], "a row opens the detail again"),
-        (.tap("Fork"), "back 1 Fork 1: Fork 1 body / detail Session", [.fork(1)], "pushed again"),
-        (.systemBack(true), "back 1 Chat: Chat body / detail Session", [], "the system's Back returns to the chat, as the bar's does"),
+        (.tap("Session"), "back 1 Chat: Chat body / sidebar Session", [], "a row opens the detail again"),
+        (.tap("Fork"), "back 1 Fork 1: Fork 1 body / sidebar Session", [.fork(1)], "pushed again"),
+        (.systemBack(true), "back 1 Chat: Chat body / sidebar Session", [], "the system's Back returns to the chat, as the bar's does"),
         (.systemBack(true), "back - -: Session / sidebar nil", [], "and then goes to the sidebar, as the bar's does"),
     ])
 }
@@ -3561,6 +3701,83 @@ func checkScrollToUnbuiltRow(_ mock: MockRenderer) {
     proxy.scrollTo(100)
     Runtime.shared.renderFrame()
     expect(findTextInTree(mock.lastTree!, "Target 100"), "scrolling to it builds the row, in a reused view")
+}
+
+/// A view in a scheme of its own: hosts that resolve the system's colours by
+/// name are told it, on the node around everything the view draws.
+struct SchemeBadgeScreen: View {
+    struct Badge: View {
+        @Environment(\.colorScheme) private var colorScheme
+        var body: some View {
+            Text("Badge").padding(10)
+                .background(colorScheme == .dark ? Color.black : Color.white)
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.4)))
+        }
+    }
+    var body: some View {
+        VStack {
+            Badge().environment(\.colorScheme, .dark)
+            Badge().environment(\.colorScheme, .light)
+        }
+    }
+}
+
+@MainActor
+func checkSchemeOfOverlay(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SchemeBadgeScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 480)
+    let badges = HostFrame(mock.lastTree!).root.ch
+    expect(badges.count == 2 && flatParam(badges[0], "scheme") == "dark" && flatParam(badges[1], "scheme") == nil,
+           "in a stack too, a view's own scheme is on its node, and only where it differs (\(badges.map { flatParam($0, "scheme") }))")
+    expect(badges.first.map { !flatNodes($0, where: { flatParam($0, "strokeName") == "secondary@0.40" }).isEmpty } == true,
+           "its border is inside it, by name")
+}
+
+/// `scrollTo` a view deep in a list's row (a disclosure group's stack of
+/// files): the list holding it is handed the request, and no other list is.
+struct ScrollIntoRowScreen: View {
+    var body: some View {
+        ScrollViewReader { proxy in
+            let _ = (scrollPaneProxy = proxy)
+            HStack {
+                List {
+                    DisclosureGroup("Files", isExpanded: .constant(true)) {
+                        VStack(alignment: .leading) {
+                            ForEach(0..<120, id: \.self) { index in Text("File \(index)").id("file-\(index)") }
+                        }
+                    }
+                }
+                List { Text("Elsewhere") }
+            }
+        }
+    }
+}
+
+@MainActor
+func checkScrollIntoRow(_ mock: MockRenderer) {
+    scrollPaneProxy = nil
+    Runtime.shared.installRootView { ScrollIntoRowScreen() }
+    Runtime.shared.start(host: StubHost(), width: 640, height: 480)
+    func requests() -> [String?] {
+        var found: [String?] = []
+        func walk(_ node: IsoFlat_Node) {
+            if node.kind == .scroll { found.append(flatParam(node, "scrollTo")) }
+            for child in node.ch { walk(child) }
+        }
+        walk(HostFrame(mock.lastTree!).root)
+        return found
+    }
+    for (turn, file) in [119, 3].enumerated() {
+        scrollPaneProxy?.scrollTo("file-\(file)", anchor: .center)
+        Runtime.shared.renderFrame()
+        let got = requests()
+        expect(got.count == 2 && got[0]?.hasPrefix("file-\(file)|") == true && got[0]?.hasSuffix("|center") == true && got[1] == nil,
+               "request \(turn + 1), to a view deep in a row, goes to its list alone (\(got))")
+    }
+    scrollPaneProxy?.scrollTo("no such file")
+    Runtime.shared.renderFrame()
+    expect(requests().allSatisfy { $0 == nil }, "a target nowhere goes to no list")
 }
 
 /// A navigation stack inside a view that is reused: a push marks the
@@ -4541,6 +4758,7 @@ struct Main {
         checkScrollEdgeStyle(mock)
         checkProgressTint(mock)
         checkHeadlessControlRoot(mock)
+        checkDrawnRowHeights(mock)
         checkDecodedControlRoot(mock)
         checkImageRoot(mock)
         checkDecodedImageRoot(mock)
@@ -4585,6 +4803,9 @@ struct Main {
         checkAPIAdditions(mock)
         checkCompactSplitBack(mock)
         checkCompactSplitSheet(mock)
+        checkScrollIntoRow(mock)
+        checkSchemeOfOverlay(mock)
+        checkCompactColumns(mock)
         checkSplitDetailPath(mock)
         checkDrawnSplitDetailPath(mock)
         checkFieldOnPathScreen(mock)
@@ -5807,6 +6028,34 @@ func checkStateLifetime(_ mock: MockRenderer) {
 
 
 // MARK: - Why a frame is built whole
+
+/// A drawn Toggle and a DisclosureGroup are as tall as they are: a Spacer
+/// below them takes the height that is left, as below a Text.
+@MainActor
+func checkDrawnRowHeights(_ previous: MockRenderer) {
+    let headless = HeadlessLikeRenderer()
+    Renderer.bind(headless)
+    defer { Renderer.bind(previous) }
+    func top<V: View>(_ what: String, _ row: @escaping () -> V) {
+        let runtime = Runtime.shared
+        runtime.installRootView {
+            VStack(spacing: 0) {
+                row()
+                Spacer()
+                Text("End").accessibilityIdentifier("end")
+            }
+        }
+        runtime.start(host: StubHost(), width: 390, height: 844)
+        guard let tree = headless.lastTree else { return expect(false, "\(what) laid out") }
+        let views = laidOutViews(tree)
+        let label = views.first { $0.label == "Row" }?.frame ?? .zero
+        let end = views.first { $0.identifier == "end" }?.frame ?? .zero
+        expect(!label.isEmpty && label.maxY < 60, "\(what) is at the top, above the Spacer (\(label))")
+        expect(end.maxY > 780, "and what is below the Spacer at the bottom (\(end))")
+    }
+    top("a Toggle") { Toggle("Row", isOn: .constant(false)) }
+    top("a DisclosureGroup") { DisclosureGroup("Row") { Text("Inside") } }
+}
 
 /// Headless layout reads drawn segments. The driver still sees the Picker.
 @MainActor

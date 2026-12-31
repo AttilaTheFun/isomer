@@ -195,6 +195,17 @@ js_test(
     entry_point = "disabled_picker_test.mjs",
 )
 
+# A `DatePicker`'s label, beside its fields or hidden.
+js_test(
+    name = "date_picker_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "date_picker_test.mjs",
+)
+
 # `.frame(maxWidth: .infinity, maxHeight: .infinity)` in a scroll and out of one.
 js_test(
     name = "filled_frames_test",
