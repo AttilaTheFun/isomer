@@ -78,13 +78,26 @@ struct MenuContents {
         case item(Int, on: Bool?)
         case line
         case heading(String)
-        /// The next `count` buttons are a `ControlGroup`'s: the first three
-        /// stand side by side, each its symbol over its title, and the others
-        /// in rows of their own; or all of them do, symbols alone.
-        case together(Int, symbolsAlone: Bool)
+        /// The next `count` buttons and submenus are a `ControlGroup`'s.
+        case together(Int, Together)
         /// A submenu, up to its `close`.
         case open(title: String, symbol: String?)
         case close
+    }
+
+    /// How a `ControlGroup`'s buttons stand side by side.
+    enum Together: String {
+        /// The first three, each its symbol over its title; the others are
+        /// rows like any.
+        case titled = "0"
+        /// All of them, symbols alone, of equal width.
+        case compact = "1"
+        /// As `compact`, with as much room at the ends as between them.
+        case palette = "2"
+
+        /// How many stand on a line. (SwiftUI's palette scrolls when it has
+        /// more; the ones Isomer draws go on in another line.)
+        static let line = 6
     }
 
     var items: [RowActionItem] = []
@@ -110,20 +123,20 @@ struct MenuContents {
     }
 
     /// A `ControlGroup`'s controls, between two lines (a palette stands with
-    /// what is around it) and under its label. Only buttons go side by side:
-    /// a group with a menu in it is rows.
+    /// what is around it) and under its label. Buttons and menus go side by
+    /// side; a group with anything more in it (a picker) is rows.
     mutating func addControlGroup(_ style: ControlGroupStyleOption, heading: String?, _ fill: (inout MenuContents) -> Void) {
         let heading = heading ?? ""
-        let apart = style.name != "palette" || !heading.isEmpty
-        if apart { parts.append(.line) }
+        let palette = style.name == "palette"
+        if !palette || !heading.isEmpty { parts.append(.line) }
         if !heading.isEmpty { parts.append(.heading(heading)) }
         let start = parts.count
         fill(&self)
-        let count = parts.count - start
-        if count > 0, parts[start...].allSatisfy({ if case .item = $0 { true } else { false } }) {
-            parts.insert(.together(count, symbolsAlone: style.symbolsAlone), at: start)
+        let top = Self.parts(of: Array(parts[start...])).map(\.part)
+        if !top.isEmpty, top.allSatisfy({ switch $0 { case .item, .open: true; default: false } }) {
+            parts.insert(.together(top.count, palette ? .palette : style.name == "compactMenu" ? .compact : .titled), at: start)
         }
-        if apart { parts.append(.line) }
+        if !palette { parts.append(.line) }
     }
 
     mutating func addSubmenu(_ words: MenuWords, _ fill: (inout MenuContents) -> Void) {
@@ -225,7 +238,7 @@ struct MenuContents {
             case .item(let index, let on): ["i", String(index)] + (on.map { [$0 ? "1" : "0"] } ?? [])
             case .line: ["l"]
             case .heading(let title): ["h", title]
-            case .together(let count, let symbolsAlone): ["t", String(count)] + (symbolsAlone ? ["1"] : [])
+            case .together(let count, let how): ["t", String(count), how.rawValue]
             case .open(let title, let symbol): ["m", title, symbol ?? ""]
             case .close: ["e"]
             }
@@ -239,7 +252,7 @@ struct MenuContents {
             case ("i", 2...): return Int(fields[1]).map { .item($0, on: fields.count > 2 ? fields[2] == "1" : nil) }
             case ("l", _): return .line
             case ("h", 2...): return .heading(fields[1])
-            case ("t", 2...): return Int(fields[1]).map { .together($0, symbolsAlone: fields.count > 2) }
+            case ("t", 2...): return Int(fields[1]).map { .together($0, fields.count > 2 ? Together(rawValue: fields[2]) ?? .titled : .titled) }
             case ("m", 3...): return .open(title: fields[1], symbol: fields[2].isEmpty ? nil : fields[2])
             case ("e", _): return .close
             default: return nil

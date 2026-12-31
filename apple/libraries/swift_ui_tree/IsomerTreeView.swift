@@ -1575,16 +1575,14 @@ struct MenuRows: View {
             switch rows[at] {
             case .item(let index, let on):
                 item(index, on: on)
-            case .together(let together, let symbolsAlone):
-                let group = ControlGroup {
-                    ForEach(together.indices, id: \.self) { item(together[$0].index, on: together[$0].on) }
-                }
-                if !symbolsAlone {
-                    group
-                } else if #available(iOS 17.0, macOS 14.0, tvOS 17.0, *) {
-                    group.controlGroupStyle(.palette)
+            case .together(let together, let how):
+                let group = ControlGroup { AnyView(self.rows(together)) }
+                if how == "2", #available(iOS 17.0, macOS 14.0, tvOS 17.0, *) {
+                    AnyView(group.controlGroupStyle(.palette))
+                } else if how != "0", #available(iOS 16.4, macOS 13.3, tvOS 17.0, *) {
+                    AnyView(group.controlGroupStyle(.compactMenu))
                 } else {
-                    group
+                    AnyView(group)
                 }
             case .menu(let title, let symbol, let inner):
                 AnyView(Menu { MenuRows(items: items, groups: inner, choose: choose) } label: { MenuGroup.label(title, symbol) })
@@ -1600,8 +1598,9 @@ struct MenuGroup {
         /// A button, by its index among the menu's; on or off, or neither.
         case item(Int, on: Bool?)
         case menu(title: String, symbol: String, [MenuGroup])
-        /// A `ControlGroup`'s buttons, symbols alone or with their titles.
-        case together([(index: Int, on: Bool?)], symbolsAlone: Bool)
+        /// A `ControlGroup`'s buttons and menus: with their titles ("0"),
+        /// symbols alone ("1"), or as a palette ("2").
+        case together([Row], how: String)
     }
 
     var heading = ""
@@ -1616,32 +1615,33 @@ struct MenuGroup {
 
     private static func groups(_ parts: [[String]], _ at: inout Int) -> [MenuGroup] {
         var out = [MenuGroup()]
-        // How many of the next buttons are a control group's.
+        // How many of the next rows are a control group's.
         var left = 0
+        func add(_ row: Row) {
+            let group = out.count - 1
+            if left > 0, case .together(let rows, let how)? = out[group].rows.last {
+                left -= 1
+                out[group].rows[out[group].rows.count - 1] = .together(rows + [row], how: how)
+            } else {
+                out[group].rows.append(row)
+            }
+        }
         while at < parts.count {
             let part = parts[at]
             func field(_ index: Int) -> String { index < part.count ? part[index] : "" }
             at += 1
             switch field(0) {
             case "i":
-                guard let index = Int(field(1)) else { break }
-                let on = part.count > 2 ? field(2) == "1" : nil
-                if left > 0, case .together(var items, let symbolsAlone) = out[out.count - 1].rows.last {
-                    left -= 1
-                    items.append((index, on))
-                    out[out.count - 1].rows[out[out.count - 1].rows.count - 1] = .together(items, symbolsAlone: symbolsAlone)
-                } else {
-                    out[out.count - 1].rows.append(.item(index, on: on))
-                }
+                if let index = Int(field(1)) { add(.item(index, on: part.count > 2 ? field(2) == "1" : nil)) }
             case "t":
                 left = Int(field(1)) ?? 0
-                out[out.count - 1].rows.append(.together([], symbolsAlone: part.count > 2))
+                out[out.count - 1].rows.append(.together([], how: field(2)))
             case "l":
                 out.append(MenuGroup())
             case "h":
                 out[out.count - 1].heading = field(1)
             case "m":
-                out[out.count - 1].rows.append(.menu(title: field(1), symbol: field(2), groups(parts, &at)))
+                add(.menu(title: field(1), symbol: field(2), groups(parts, &at)))
             case "e":
                 return out
             default:

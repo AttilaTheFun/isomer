@@ -568,6 +568,13 @@ extension Toggle where Label == Text {
     }
 }
 
+extension Toggle where Label == _SymbolLabel {
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { _SymbolLabel(title, systemImage: systemImage) }
+    }
+}
+
 extension Toggle: _AnyToggle {
     var _toggleLabel: any View { label }
     var _toggleIsOn: Binding<Bool> { isOn }

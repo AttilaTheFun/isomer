@@ -3760,17 +3760,17 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       while (at < parts.length) {
         const [kind, a, b] = parts[at++];
         const last = out[out.length - 1];
-        if (kind === "i" && items[Number(a)]) {
-          const row = { item: b === undefined ? items[Number(a)] : { ...items[Number(a)], checked: b === "1", toggles: true }, at: Number(a) };
+        const add = (row) => {
           const group = last.rows[last.rows.length - 1];
           if (group?.left > 0) { group.left -= 1; group.together.push(row); } else last.rows.push(row);
-        }
-        // A `ControlGroup`'s buttons, side by side: three of them, the rest in
-        // rows of their own, or all, symbols alone.
-        else if (kind === "t") last.rows.push({ together: [], left: b ? Number(a) : Math.min(Number(a), 3), alone: !!b });
+        };
+        if (kind === "i" && items[Number(a)]) add({ item: b === undefined ? items[Number(a)] : { ...items[Number(a)], checked: b === "1", toggles: true }, at: Number(a) });
+        // A `ControlGroup`'s buttons, side by side: three of them ("0"), the
+        // rest in rows of their own, or all, symbols alone.
+        else if (kind === "t") last.rows.push({ together: [], left: b === "0" ? Math.min(Number(a), 3) : Number(a), how: b });
         else if (kind === "l") out.push({ rows: [] });
         else if (kind === "h") last.heading = a;
-        else if (kind === "m") last.rows.push({ item: { title: a, symbol: b }, inner: groups() });
+        else if (kind === "m") add({ item: { title: a, symbol: b }, inner: groups() });
         else if (kind === "e") return out;
       }
       return out;
@@ -3794,13 +3794,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       row.isoChoose = true;
       row.onclick = (e) => { e.stopPropagation(); if (!item.disabled) choose(row); };
     };
-    const addTogether = ({ together, alone }) => {
-      const line = element("div", "display:flex;padding:0 8px;");
+    const addTogether = (together, how, opens) => {
+      const alone = how !== "0";
+      // (As much room at a palette's ends as between its symbols.)
+      const line = element("div", `display:flex;padding:0 calc(8px + ${how === "2" ? 50 / (together.length + 1) : 0}%);`);
       line.setAttribute("role", "group");
-      for (const { item, at } of together) {
+      for (const { item, at, inner } of together) {
         const cell = element("div", "flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;box-sizing:border-box;padding:12px 4px;border-radius:14px;font-size:12px;font-weight:500;cursor:pointer;user-select:none;"
           + (item.checked ? "background:rgba(120,120,128,0.28);" : "") + (item.destructive && !item.disabled ? "color:#ff383c;" : "") + (item.disabled ? "opacity:0.3;cursor:default;" : ""));
-        choice(cell, item, () => { closePopMenu(); onPick(at); });
+        choice(cell, item, inner ? opens(item, inner) : () => { closePopMenu(); onPick(at); });
+        if (inner) cell.setAttribute("aria-haspopup", "menu");
         const icon = item.symbol ? symbolElement(item.symbol, 22, item.disabled ? undefined : item.tint) : null;
         if (icon) cell.appendChild(icon);
         if (icon && alone) cell.setAttribute("aria-label", item.title);
@@ -3830,22 +3833,21 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     groups.filter((group) => group.rows.length).forEach((group, i) => {
       if (i > 0) panel.appendChild(line());
       if (group.heading) panel.appendChild(element("div", `padding:6px 18px 4px ${checks ? 38 : 18}px;font-size:13px;font-weight:600;opacity:0.45;`, group.heading));
-      for (const row of group.rows) {
-        if (row.together) { if (row.together.length) addTogether(row); continue; }
-        const { item, at, inner } = row;
-        const go = (row) => {
-          fillPopMenu(panel, inner, onPick, { title: item.title, go: () => { fillPopMenu(panel, groups, onPick, back); keepOnScreen(panel); focusRow(panel, item.title); } });
-          keepOnScreen(panel);
-          focusRow(panel);
-        };
-        addRow(item, inner ? go : () => { closePopMenu(); onPick(at); }, inner ? "menu" : undefined);
+      const opens = (item, inner) => () => {
+        fillPopMenu(panel, inner, onPick, { title: item.title, go: () => { fillPopMenu(panel, groups, onPick, back); keepOnScreen(panel); focusRow(panel, item.title); } });
+        keepOnScreen(panel);
+        focusRow(panel);
+      };
+      for (const { item, at, inner, together, how } of group.rows) {
+        if (together) for (let i = 0; i < together.length; i += 6) addTogether(together.slice(i, i + 6), how, opens);
+        else addRow(item, inner ? opens(item, inner) : () => { closePopMenu(); onPick(at); }, inner ? "menu" : undefined);
       }
     });
   }
   /// The chosen row, or the one named, or the first that can be chosen.
   function focusRow(panel, title) {
     const rows = menuRows(panel);
-    const wanted = title === undefined ? rows.find((row) => row.getAttribute("aria-checked") === "true") : rows.find((row) => row.textContent.replace("✓", "") === title);
+    const wanted = title === undefined ? rows.find((row) => row.getAttribute("aria-checked") === "true") : rows.find((row) => (row.getAttribute("aria-label") ?? row.textContent.replace("✓", "")) === title);
     (wanted || rows[panel.isoBack && rows.length > 1 && title === undefined ? 1 : 0])?.focus();
   }
   // Below the anchor (or at the pointer), kept on screen.

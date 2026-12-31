@@ -162,7 +162,7 @@ public struct MenuControlGroupStyle: ControlGroupStyle {
     }
 }
 
-/// As `.menu`, its controls symbols alone.
+/// As `.menu`, its controls symbols alone in the menu.
 public struct CompactMenuControlGroupStyle: ControlGroupStyle {
     nonisolated public init() {}
     nonisolated public func makeBody(configuration: Configuration) -> some View {
@@ -170,7 +170,8 @@ public struct CompactMenuControlGroupStyle: ControlGroupStyle {
     }
 }
 
-/// A row of symbols alone in a menu.
+/// A row of symbols alone in a menu, with no line around it; on a page, a
+/// button with the group's label that opens a menu of its controls.
 public struct PaletteControlGroupStyle: ControlGroupStyle {
     nonisolated public init() {}
     nonisolated public func makeBody(configuration: Configuration) -> some View {
@@ -201,9 +202,6 @@ struct ControlGroupStyleOption: Equatable, CustomStringConvertible {
     /// An app's style: the group made from its configuration.
     var custom: (@MainActor (ControlGroupStyleConfiguration) -> AnyView)? = nil
     var customType: ObjectIdentifier? = nil
-
-    /// Symbols without their titles where the group is in a menu.
-    var symbolsAlone: Bool { name == "compactMenu" || name == "palette" }
 
     static func == (a: ControlGroupStyleOption, b: ControlGroupStyleOption) -> Bool {
         a.name == b.name && a.customType == b.customType
@@ -326,9 +324,16 @@ extension ControlGroup: _PrimitiveView {
         var sub = ctx.descend("controlgroup")
         switch style.name {
         case "menu", "compactMenu", "palette":
-            let row = ControlGroup<AnyView> { AnyView(controls) }._controlGroupStyle(style)
             let name = label.map { AnyView($0) } ?? AnyView(EmptyView())
-            return buildNode(view: Menu { row } label: { name }, ctx: &sub)
+            return buildNode(view: Menu {
+                // (A palette is one only inside a menu: by itself it opens
+                // ordinary rows.)
+                if style.name == "palette" {
+                    AnyView(controls)
+                } else {
+                    ControlGroup<AnyView> { AnyView(controls) }._controlGroupStyle(style)
+                }
+            } label: { name }, ctx: &sub)
         case "navigation":
             return buildNode(view: HStack { AnyView(controls) }, ctx: &sub)
         default:
@@ -386,6 +391,7 @@ private struct _ControlSegment: View {
                 Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundColor(ink)
             }
         }
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: ControlGroupMetrics.drawn)
         .contentShape(Rectangle())

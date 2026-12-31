@@ -107,6 +107,18 @@ extension Menu where Label == Text {
     }
 }
 
+extension Menu where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { _SymbolLabel(titleKey, systemImage: systemImage) }
+    }
+}
+
+extension Toggle where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { _SymbolLabel(titleKey, systemImage: systemImage) }
+    }
+}
+
 extension ProgressView where Label == Text {
     public init(_ titleKey: LocalizedStringKey) {
         self.value = nil

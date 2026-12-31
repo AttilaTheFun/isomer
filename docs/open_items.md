@@ -284,13 +284,21 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   its label) shows its title alone beside the hosts' own pickers
   (shared/swift_ui_core/PlatformViews.swift); in a menu it has both.
 
+- **A `ControlGroup` on a page does more than SwiftUI's** (0.89;
+  shared/swift_ui_core/ControlGroup.swift). iOS 27.2 draws it as a segmented
+  control of its buttons, and a toggle or a menu in it as a segment that is
+  off; Isomer's turns the toggle and opens the menu (Apple's own host shows
+  SwiftUI's when there is no menu in it). With `.fixedSize()` SwiftUI's
+  segments are as wide as the widest, Isomer's each as wide as its content.
+
 - **What a menu still lacks** (0.89; `Menu`, `.contextMenu`, a toolbar's):
-  `ControlGroup`, which SwiftUI draws as a row of symbols over small titles
-  between two lines. SwiftUI also disables a toggle whose style is `.switch`
-  in a menu; Isomer's stays on. On iOS 27.2 the rest is the same: a section's
-  lines and heading (its footer is not shown), dividers, submenus, toggles and
-  a picker's choices with a checkmark, `Text` alone dimmed, a second `Text`
-  under the first (shared/swift_ui_core/RowActions.swift, `MenuContents`).
+  SwiftUI disables a toggle whose style is `.switch` in a menu; Isomer's stays
+  on. On iOS 27.2 the rest is the same: a section's lines and heading (its
+  footer is not shown), dividers, submenus, toggles and a picker's choices with
+  a checkmark, `Text` alone dimmed, a second `Text` under the first, and a
+  `ControlGroup`'s buttons side by side (shared/swift_ui_core/RowActions.swift,
+  `MenuContents`). A palette of more than six goes on in a second line where
+  SwiftUI's scrolls.
   A menu that is a whole window (no stack around it) is not drawn by the
   self-drawing renderers (Linux, Windows).
   A context menu's symbol with a `.tint(.green)` of its own is up to 8 of 255

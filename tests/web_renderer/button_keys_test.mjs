@@ -207,26 +207,30 @@ for (const [name, node] of [
   // A `ControlGroup`'s buttons in a menu: three side by side and the rest in
   // rows, or all of them, symbols alone. The arrows go along them too.
   const press = async (name) => { document.dispatchEvent({ type: "keydown", key: name, target: document.activeElement, preventDefault() {}, stopPropagation() {} }); await committed(); };
-  const items = ["Cut", "Copy", "Bold", "Share", "After", "Star", "Moon"];
-  const layout = ["t\x1e4", "i\x1e0", "i\x1e1", "i\x1e2\x1e1", "i\x1e3", "l", "i\x1e4", "t\x1e2\x1e1", "i\x1e5", "i\x1e6"].join("\x1f");
+  const items = ["Cut", "Copy", "Bold", "Share", "After", "Star", "Moon", "Inside"];
+  const layout = ["t\x1e4\x1e0", "i\x1e0", "i\x1e1", "i\x1e2\x1e1", "i\x1e3", "l", "i\x1e4", "t\x1e3\x1e2", "i\x1e5", "i\x1e6", "m\x1eMore\x1eleaf", "i\x1e7", "e"].join("\x1f");
   const container = body.appendChild(new FakeNode("div"));
   events.length = 0;
   createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) }).render({ k: "stack", axis: "v", ch: [
-    { k: "hostView", view: "menu", v: "0", edit: "edit", options: ["Menu", ...items], params: { label: "Menu", layout, symbols: "\n\n\n\n\nstar\nmoon", disabledItems: "\n1\n\n\n\n\n" } }] });
+    { k: "hostView", view: "menu", v: "0", edit: "edit", options: ["Menu", ...items], params: { label: "Menu", layout, symbols: "\n\n\n\n\nstar\nmoon\n", disabledItems: "\n1\n\n\n\n\n\n" } }] });
   await committed();
   const button = container.all().find((element) => element.localName === "button");
   const panel = () => body.children.at(-1);
   const name = (row) => read(row, "aria-label") ?? row.textContent.replace("✓", "");
   const shown = () => panel().children.map((row) => read(row, "role") === "separator" ? "-" : read(row, "role") === "group" ? row.children.map(name) : name(row));
   send(button, "click", { detail: 0 }); await committed();
-  check("a control group's buttons stand side by side", shown(), [["Cut", "Copy", "Bold"], "Share", "-", "After", ["Star", "Moon"]]);
+  check("a control group's buttons stand side by side", shown(), [["Cut", "Copy", "Bold"], "Share", "-", "After", ["Star", "Moon", "More"]]);
   check("one that is on says so", panel().children[0].children.map((cell) => read(cell, "aria-checked")), [null, null, "true"]);
   check("the focus is on it", name(document.activeElement), "Bold");
   await press("ArrowLeft");
   check("the left arrow goes along them, over a disabled one", name(document.activeElement), "Cut");
   await press("ArrowRight"); await press("ArrowRight");
   check("the right arrow too, and stays on their line", name(document.activeElement), "Bold");
-  await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown"); await press("ArrowRight"); await press("Enter");
+  await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown"); await press("ArrowRight"); await press("ArrowRight"); await press("Enter");
+  check("a menu among them opens", shown(), ["More", "-", "Inside"]);
+  await press("ArrowLeft");
+  check("and goes back to where it was", name(document.activeElement), "More");
+  await press("ArrowLeft"); await press("Enter");
   check("and a chosen one is the menu's, by its place", events, [["edit", "7"]]);
 }
 {

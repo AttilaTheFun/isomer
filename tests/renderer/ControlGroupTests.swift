@@ -72,7 +72,9 @@ func checkControlGroups(_ mock: MockRenderer) {
     if menus.count == 3 {
         frame.send(menus[0].edit, "1")
         expect(pressed.last == "Two", "a menu in a group chooses: \(pressed)")
-        expect(param(menus[1], "layout") == "t\u{1E}3\u{1F}i\u{1E}0\u{1F}i\u{1E}1\u{1F}i\u{1E}2", "its buttons side by side: \((param(menus[1], "layout") ?? "none").debugDescription)")
+        expect(param(menus[1], "layout") == "t\u{1E}3\u{1E}0\u{1F}i\u{1E}0\u{1F}i\u{1E}1\u{1F}i\u{1E}2", "its buttons side by side: \((param(menus[1], "layout") ?? "none").debugDescription)")
+        frame.send(menus[1].edit, "3")
+        expect(pressed.last == "Words", "and each does what it does")
         expect(param(menus[2], "layout")?.hasPrefix("t\u{1E}3\u{1E}1\u{1F}") == true, "symbols alone: \((param(menus[2], "layout") ?? "none").debugDescription)")
     }
     expect(groups(frame).count == 1 && frame.shows("Mine") && frame.shows("end"), "an app's style draws round the platform's group: \(groups(frame).count)")
@@ -85,17 +87,21 @@ func checkControlGroups(_ mock: MockRenderer) {
     }
     func check(_ name: String, _ found: String, _ expected: String) { expect(found == expected, "\(name): \(found), not \(expected)") }
     check("between two lines, under its label", layout(Group { Button("Before") {}; ControlGroup("Edit") { three() }; Button("After") {} }),
-          "i 0, l, h Edit, t 3, i 1, i 2, i 3, l, i 4")
+          "i 0, l, h Edit, t 3 0, i 1, i 2, i 3, l, i 4")
     check("a palette stands with what follows", layout(Group { ControlGroup { three() }.controlGroupStyle(.palette); Button("After") {} }),
-          "t 3 1, i 0, i 1, i 2, i 3")
+          "t 3 2, i 0, i 1, i 2, i 3")
     check("a compact one apart from it", layout(Group { ControlGroup { three() }.controlGroupStyle(.compactMenu); Button("After") {} }),
           "t 3 1, i 0, i 1, i 2, l, i 3")
-    check("a group with a menu in it is rows", layout(Group { ControlGroup { Button("One") {}; Menu("In") { Button("Two") {} } }; Button("After") {} }),
-          "i 0, m In , i 1, e, l, i 2")
+    check("one with a label has a line before it", layout(Group { Button("Before") {}; ControlGroup("Edit") { three() }.controlGroupStyle(.palette); Button("After") {} }),
+          "i 0, l, h Edit, t 3 2, i 1, i 2, i 3, i 4")
+    check("a menu stands beside a button", layout(Group { ControlGroup { Button("One") {}; Menu("In") { Button("Two") {} } }; Button("After") {} }),
+          "t 2 0, i 0, m In , i 1, e, l, i 2")
+    check("a group with a picker in it is rows", layout(ControlGroup { Button("One") {}; Picker("P", selection: .constant(1)) { Text("A").tag(1) } }),
+          "i 0, l, i 1 1")
     check("in a submenu", layout(Menu("In") { ControlGroup { Toggle("Bold", isOn: .constant(true)) }; Button("After") {} }),
-          "m In , t 1, i 0 1, l, i 1, e")
+          "m In , t 1 0, i 0 1, l, i 1, e")
     check("by an app's style", layout(Group { ControlGroup("Mine") { Button("One") {} }.controlGroupStyle(WithMore()); Button("After") {} }),
-          "h Mine, t 1, i 0, l, i 1, i 2")
+          "h Mine, t 1 0, i 0, l, i 1, i 2")
 
     // In a toolbar each button is an item.
     frame = show(NavigationStack {

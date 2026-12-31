@@ -2344,9 +2344,11 @@ private fun IsoMenu(n: UNode, m: Modifier) {
 internal class MenuGroup(var heading: String = "", val rows: MutableList<MenuRow> = mutableListOf())
 internal sealed class MenuRow {
     class Item(val index: Int, val on: Boolean?) : MenuRow()
-    /** A `ControlGroup`'s buttons side by side, `symbolsAlone` or over their
-     *  titles; `left` is how many of the next buttons are among them. */
-    class Together(val symbolsAlone: Boolean, var left: Int, val items: MutableList<Item> = mutableListOf()) : MenuRow()
+    /** A `ControlGroup`'s buttons and menus side by side: over their titles
+     *  (`how` "0"), symbols alone ("1"), or those with as much room at the
+     *  ends as between them ("2"). `left` is how many of the next are among
+     *  them. */
+    class Together(val how: String, var left: Int, val cells: MutableList<MenuRow> = mutableListOf()) : MenuRow()
     class Menu(val title: String, val symbol: String, val groups: List<MenuGroup>) : MenuRow()
 }
 
@@ -2358,28 +2360,28 @@ internal fun parseMenuLayout(layout: String, count: Int): List<MenuGroup> {
     var at = 0
     fun groups(): List<MenuGroup> {
         val out = mutableListOf(MenuGroup())
+        fun add(row: MenuRow) {
+            val group = out.last().rows.lastOrNull() as? MenuRow.Together
+            if (group != null && group.left > 0) {
+                group.left -= 1
+                group.cells.add(row)
+            } else {
+                out.last().rows.add(row)
+            }
+        }
         while (at < parts.size) {
             val part = parts[at]
             at += 1
             when (part[0]) {
-                "i" -> part.getOrNull(1)?.toIntOrNull()?.let {
-                    val item = MenuRow.Item(it, part.getOrNull(2)?.let { on -> on == "1" })
-                    val group = out.last().rows.lastOrNull() as? MenuRow.Together
-                    if (group != null && group.left > 0) {
-                        group.left -= 1
-                        group.items.add(item)
-                    } else {
-                        out.last().rows.add(item)
-                    }
-                }
+                "i" -> part.getOrNull(1)?.toIntOrNull()?.let { add(MenuRow.Item(it, part.getOrNull(2)?.let { on -> on == "1" })) }
                 // Three with their titles, the rest in rows of their own.
                 "t" -> part.getOrNull(1)?.toIntOrNull()?.let { all ->
-                    val alone = part.size > 2
-                    out.last().rows.add(MenuRow.Together(alone, if (alone) all else all.coerceAtMost(3)))
+                    val how = part.getOrNull(2) ?: "0"
+                    out.last().rows.add(MenuRow.Together(how, if (how == "0") all.coerceAtMost(3) else all))
                 }
                 "l" -> out.add(MenuGroup())
                 "h" -> out.last().heading = part.getOrNull(1) ?: ""
-                "m" -> out.last().rows.add(MenuRow.Menu(part.getOrNull(1) ?: "", part.getOrNull(2) ?: "", groups()))
+                "m" -> add(MenuRow.Menu(part.getOrNull(1) ?: "", part.getOrNull(2) ?: "", groups()))
                 "e" -> return out
             }
         }
@@ -2393,13 +2395,15 @@ internal fun parseMenuLayout(layout: String, count: Int): List<MenuGroup> {
 @Composable
 private fun IsoDropdown(open: Boolean, items: List<RowAction>, layout: String, close: () -> Unit, choose: (RowAction) -> Unit) {
     val groups = remember(layout, items.size) { parseMenuLayout(layout, items.size) }
-    // The menus gone into since it opened, by their place.
-    var path by remember(open) { mutableStateOf(emptyList<Pair<Int, Int>>()) }
+    // The menus gone into since it opened, by their place: their group's,
+    // their row's, and theirs among those side by side in it.
+    var path by remember(open) { mutableStateOf(emptyList<Triple<Int, Int, Int>>()) }
     DropdownMenu(expanded = open, onDismissRequest = close) {
         var shown = groups
         var title: String? = null
-        for ((group, row) in path) {
-            val inner = shown.getOrNull(group)?.rows?.getOrNull(row) as? MenuRow.Menu ?: break
+        for ((group, row, cell) in path) {
+            val place = shown.getOrNull(group)?.rows?.getOrNull(row)
+            val inner = (if (place is MenuRow.Together) place.cells.getOrNull(cell) else place) as? MenuRow.Menu ?: break
             shown = inner.groups
             title = inner.title
         }
@@ -2422,12 +2426,12 @@ private fun IsoDropdown(open: Boolean, items: List<RowAction>, layout: String, c
                     is MenuRow.Item -> items.getOrNull(row.index)?.let { item ->
                         IsoMenuItem(item, row.on) { close(); choose(item) }
                     }
-                    is MenuRow.Together -> IsoMenuGroup(row, items) { close(); choose(it) }
+                    is MenuRow.Together -> IsoMenuGroup(row, items, { path = path + Triple(g, r, it) }) { close(); choose(it) }
                     is MenuRow.Menu -> DropdownMenuItem(
                         text = { Text(row.title) },
                         leadingIcon = Symbols.named(row.symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
                         trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                        onClick = { path = path + (g to r) },
+                        onClick = { path = path + Triple(g, r, 0) },
                     )
                 }
             }
@@ -2438,10 +2442,18 @@ private fun IsoDropdown(open: Boolean, items: List<RowAction>, layout: String, c
 /** A `ControlGroup`'s buttons in a menu, of equal width beside each other:
  *  the symbol over a small title, on a ground of its own while on. */
 @Composable
-private fun IsoMenuGroup(group: MenuRow.Together, items: List<RowAction>, choose: (RowAction) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        for (part in group.items) {
-            val item = items.getOrNull(part.index) ?: continue
+private fun IsoMenuGroup(group: MenuRow.Together, items: List<RowAction>, enter: (Int) -> Unit, choose: (RowAction) -> Unit) {
+    val cells = group.cells.withIndex().toList()
+    // (SwiftUI's palette scrolls when it has more than six.)
+    for (line in cells.chunked(6)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        if (group.how == "2") Spacer(Modifier.weight(0.5f))
+        for ((at, part) in line) {
+            val item = when (part) {
+                is MenuRow.Item -> items.getOrNull(part.index) ?: continue
+                is MenuRow.Menu -> RowAction(0, part.title, part.symbol, false)
+                is MenuRow.Together -> continue
+            }
+            val on = (part as? MenuRow.Item)?.on
             val enabled = !item.disabled
             val symbol = Symbols.named(item.symbol)
             val ink = when {
@@ -2451,22 +2463,23 @@ private fun IsoMenuGroup(group: MenuRow.Together, items: List<RowAction>, choose
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .background(if (part.on == true) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable(enabled = enabled, role = Role.Button) { choose(item) }
+                    .background(if (on == true) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .clickable(enabled = enabled, role = Role.Button) { if (part is MenuRow.Menu) enter(at) else choose(item) }
                     .semantics(mergeDescendants = true) {
-                        if (part.on != null) selected = part.on
-                        if (symbol != null && group.symbolsAlone) contentDescription = item.title
+                        if (on != null) selected = on
+                        if (symbol != null && group.how != "0") contentDescription = item.title
                     }
                     .padding(horizontal = 4.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (symbol != null) Icon(symbolVector(symbol), contentDescription = null, tint = (if (enabled) hexColorOf(item.tint) else null) ?: ink)
-                if (symbol == null || !group.symbolsAlone) {
+                if (symbol == null || group.how == "0") {
                     Text(item.title, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+        if (group.how == "2") Spacer(Modifier.weight(0.5f))
     }
 }
 
