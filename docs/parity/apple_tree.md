@@ -30,7 +30,7 @@ At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their
 | A tab's content at its top-leading corner | navigation.tabs | centred |
 | Live content and the platform's own name | isomer.video, controls.progressstyle, isomer.platform | masked alike in both pictures |
 | `.bold()` sent as weight 700 (iOS draws `.fontWeight(.bold)` heavier) | text.weights, text.decoration, layout.grid, scrolling.horizontal | `.bold()` its own trait (`boldTrait`), drawn with `Text.bold()` |
-| Content exactly 1 px off (identity opacity, scale and offset wrappers?) | images.symbols, controls.inline, layout.geometry, gestures.tap, state.appstorage | open |
+| Content exactly 1 px off | images.symbols, state.appstorage (controls.inline, layout.geometry and gestures.tap are equal since the identity effects went) | stays: the views are at the same place in both apps, exactly between two pixels, and the last bit of the sums decides. Not the opacity wrapper, the stacks or the page's slide; Apple's own app answers the other way with an invisible GeometryReader behind the views |
 | The core's own Stepper, labelled ProgressView, DisclosureGroup, ContentUnavailableView | controls.stepper, controls.progress, lists.outline, lists.empty | tagged with their roles (`native`, parts by `part`) and drawn as the system's: the Stepper, a labelled ProgressView, ContentUnavailableView; DisclosureGroup and OutlineGroup open (in a List they are rows of their own) |
 | `underline(color:)`, `strikethrough(color:)` colours dropped | text.decoration | kept (`runLines`) |
 | `Text(Image(systemName:))` inline as a Unicode glyph | text.format | the run names its symbol (`runSymbols`), drawn as the system's |
@@ -46,7 +46,7 @@ After #183's verify (19 stories), what the pictures showed and part 4's answers:
 
 | Cause | Stories | State |
 | --- | --- | --- |
-| Identity `.scaleEffect(1)` / `.offset(0,0)` on every view: a half-pixel centring rounded the other way (+1 px), and a label centred over a wider line truncated (2048's "BEST" over 100 to 109 drawn "BE…": Apple's SwiftUI does the same to a Text inside those two identity effects; layout.centred holds it) | layout.lazygrid, controls.progressstyle, animation.transforms, layout.centred, and likely images.symbols, controls.inline, layout.geometry, gestures.tap, state.appstorage | applied only where the app's view has them (`fx`: "r", "s", "o") |
+| Identity `.scaleEffect(1)` / `.offset(0,0)` on every view: a half-pixel centring rounded the other way (+1 px), and a label centred over a wider line truncated (2048's "BEST" over 100 to 109 drawn "BE…": Apple's SwiftUI does the same to a Text inside those two identity effects; layout.centred holds it) | layout.lazygrid, controls.progressstyle, animation.transforms, layout.centred, controls.inline, layout.geometry, gestures.tap | applied only where the app's view has them (`fx`: "r", "s", "o") |
 | No video player in the tree renderer (a placeholder outside the masked frame) | isomer.video | AVKit's, as the Isomer module's |
 | Rotation rounded to two decimals of a radian | animation.transforms | full precision |
 | `Color.gradient` as Isomer's guessed two stops | shapes.elliptical | the colour (`anyName`/`anyColor`), drawn as the system's own `.gradient` |
