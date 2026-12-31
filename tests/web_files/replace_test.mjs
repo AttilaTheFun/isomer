@@ -1,9 +1,5 @@
 // `files.replace` (file_system.js): a file replaced only if what is stored is
-<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
-// still what the caller began from, and `files.refresh`, which reads what is
-=======
 // still what the caller began from, `files.replaceAll`, several or none, and `files.refresh`, which reads what is
->>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
 // stored and writes nothing, with several tabs of one app open. Each
 // tab is a fresh import of file_system.js; IndexedDB and localStorage are
 // theirs together, as an origin's are. The IndexedDB here, in memory, runs
@@ -245,8 +241,6 @@ check("a deletion that fails is an error", await c.replace("the last word", null
 check("with the file as it was", [c.read(), await stored()], ["the last word", "the last word"]);
 check("data left out is an error, not a deletion", await c.files.replace(PATH, { expected: encode("the last word") }).catch((error) => error.name), "TypeError");
 
-<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
-=======
 // Several files, all or none.
 await settled();
 const at = (name) => `/home/app/Documents/${name}`;
@@ -281,7 +275,6 @@ check("a path twice, no entries, or one without its data", await Promise.all([[[
 check("write nothing", show(await open()), ["list", "app", "chat"]);
 localStorage.setItem(`isomer-files:${KEY}`, '{"Documents/Other.txt":null}');
 
->>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
 // What can't be stored.
 await settled();
 fake.fail = 1;
