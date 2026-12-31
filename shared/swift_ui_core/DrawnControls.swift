@@ -24,10 +24,14 @@ struct DrawnPopUpList {
     let rows: [String]
     /// The rows that can't be chosen, by index.
     var disabledRows: Set<Int> = []
+    /// The rows' sections, submenus and checkmarks, if they have any.
+    var layout: [MenuContents.Part]? = nil
     /// Index of the check-marked row, or nil (menus have no selection).
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
     @_PlainState private var open = false
+    /// The submenus gone into since it opened, by their places in the layout.
+    @_PlainState private var inside: [Int] = []
 
     @MainActor @ViewBuilder private var content: some View {
         if let menuLabel {
@@ -38,7 +42,7 @@ struct DrawnPopUpList {
     }
 
     @MainActor var body: some View {
-        Button(action: { open = true }) {
+        Button(action: { inside = []; open = true }) {
             // Automatic menus occupy just their label on iPad. Pickers
             // and explicitly bordered menus keep their button chrome.
             if menuStyle == nil || menuStyle == "button" {
@@ -62,30 +66,55 @@ struct DrawnPopUpList {
         }
         .popover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(0 ..< rows.count) { index in
-                    Button(action: {
-                        open = false
-                        onSelect(index)
-                    }) {
-                        HStack(spacing: 8) {
-                            Text(rows[index]).foregroundColor(.primary)
-                            Spacer(minLength: 12)
-                            if index == selectedIndex {
-                                Text("\u{2713}") // ✓ (in DejaVu Sans too)
-                                    .foregroundColor(.accentColor)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .disabled(disabledRows.contains(index))
-                    if index < rows.count - 1 {
+                if let layout {
+                    if let menu = inside.last, case .open(let title, _) = layout[menu] {
+                        row(title, mark: "\u{2039}") { inside.removeLast() } // ‹
                         Divider()
+                    }
+                    ForEach(MenuContents.parts(of: layout, in: inside.last), id: \.at) { at, part in
+                        switch part {
+                        case .item(let index, let on): item(index, on: on ?? false)
+                        case .line: Divider()
+                        case .heading(let title):
+                            Text(title).font(.footnote).foregroundColor(.secondary)
+                                .padding(.horizontal, 14).padding(.top, 8)
+                        case .open(let title, _): row(title, mark: "\u{203A}") { inside.append(at) } // ›
+                        case .close: EmptyView()
+                        }
+                    }
+                } else {
+                    ForEach(0 ..< rows.count) { index in
+                        item(index, on: index == selectedIndex)
+                        if index < rows.count - 1 {
+                            Divider()
+                        }
                     }
                 }
             }
             .frame(width: 240)
+        }
+    }
+
+    @MainActor private func item(_ index: Int, on: Bool) -> some View {
+        row(rows[index], mark: on ? "\u{2713}" : nil) { // ✓ (in DejaVu Sans too)
+            open = false
+            onSelect(index)
+        }
+        .disabled(disabledRows.contains(index))
+    }
+
+    @MainActor private func row(_ title: String, mark: String?, _ choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            HStack(spacing: 8) {
+                Text(title).foregroundColor(.primary)
+                Spacer(minLength: 12)
+                if let mark {
+                    Text(mark).foregroundColor(.accentColor)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

@@ -1802,6 +1802,7 @@ package final class FlatTreeEncoder {
             let items = node.contextMenuItems
             register(id, { raw in if let i = Int(raw), items.indices.contains(i) { items[i].action() } })
             out.params = (out.params ?? []) + [("ctxmenu", id), ("ctxitems", encodeRowActions(items))]
+            if let layout = node.contextMenuLayout { out.params?.append(("ctxlayout", MenuContents.encoded(layout))) }
         }
         if !node.swipeItems.isEmpty {
             let id = "\(handle()).swipe"
@@ -2556,7 +2557,8 @@ func wireHexColor(_ value: Color) -> String {
 func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil) -> String {
     zip(indices ?? Array(items.indices), items).map { index, item in
         [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "",
-         item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}") + (item.disabled ? "\u{1E}1" : "")
+         item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}")
+            + (item.disabled || item.subtitle != nil ? "\u{1E}" + (item.disabled ? "1" : "") : "") + (item.subtitle.map { "\u{1E}" + $0 } ?? "")
     }.joined(separator: "\u{1F}")
 }
 

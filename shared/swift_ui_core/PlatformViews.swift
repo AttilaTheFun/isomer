@@ -176,7 +176,7 @@ extension Picker: _PrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         // Collect the tagged options from the content.
-        var tags: [(key: String, label: String, value: SelectionValue)] = []
+        var tags: [PickerOption<SelectionValue>] = []
         collectPickerOptions(content, ctx: &ctx, into: &tags)
 
         let selectedKey = "\(selection.wrappedValue)"
@@ -206,6 +206,19 @@ extension Picker: _PrimitiveView {
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
         return node
+    }
+}
+
+extension Picker: _AnyPicker {
+    var _pickerTitle: String { titleKey }
+
+    func _pickerChoices(_ ctx: inout BuildContext) -> [(title: String, symbol: String?, chosen: Bool, choose: () -> Void)] {
+        var options: [PickerOption<SelectionValue>] = []
+        collectPickerOptions(content, ctx: &ctx, into: &options)
+        let selected = "\(selection.wrappedValue)", binding = selection
+        return options.map { option in
+            (option.label, option.symbol, option.key == selected, { binding.wrappedValue = option.value })
+        }
     }
 }
 
@@ -299,6 +312,17 @@ struct _PickerStyleView<Content: View> {
     var body: Never { fatalError("primitive view") }
 }
 
+/// The style and the view it is for, whatever that view is.
+protocol _AnyPickerStyleView {
+    var _pickerStyle: String { get }
+    var _styledContent: any View { get }
+}
+
+extension _PickerStyleView: _AnyPickerStyleView {
+    var _pickerStyle: String { style }
+    var _styledContent: any View { content }
+}
+
 extension _PickerStyleView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
@@ -309,20 +333,26 @@ extension _PickerStyleView: _InternalPrimitiveView {
     }
 }
 
+/// One of a picker's choices.
+private struct PickerOption<Value> {
+    /// The tag's description, what the selection is compared by.
+    let key: String
+    let label: String
+    let symbol: String?
+    let value: Value
+}
+
 /// Walks a Picker's content, pulling out each tagged row's (tag, label).
 @MainActor
 private func collectPickerOptions<SelectionValue: Hashable>(
     _ view: any View,
     ctx: inout BuildContext,
-    into tags: inout [(key: String, label: String, value: SelectionValue)]
+    into tags: inout [PickerOption<SelectionValue>]
 ) {
     if let tagged = view as? _AnyTaggedView {
         if let value = tagged.tagValue as? SelectionValue {
-            tags.append((
-                key: "\(tagged.tagValue)",
-                label: firstText(of: tagged.content, ctx: &ctx),
-                value: value
-            ))
+            let words = optionWords(tagged.content, ctx: &ctx)
+            tags.append(PickerOption(key: "\(tagged.tagValue)", label: words.title, symbol: words.symbol, value: value))
         }
         return
     }
@@ -335,30 +365,19 @@ private func collectPickerOptions<SelectionValue: Hashable>(
     }
     // A non-tagged view (e.g. a plain Text in a ForEach over Hashable data):
     // use its rendered text as both label and tag.
-    let label = firstText(of: view, ctx: &ctx)
-    if let value = label as? SelectionValue {
-        tags.append((key: label, label: label, value: value))
+    let words = optionWords(view, ctx: &ctx)
+    if let value = words.title as? SelectionValue {
+        tags.append(PickerOption(key: words.title, label: words.title, symbol: words.symbol, value: value))
     }
 }
 
-/// Renders a view to a node and returns the first text run it contains.
+/// An option's words (a `Label`'s title, not its symbol's glyph) and its
+/// symbol.
 @MainActor
-private func firstText(of view: any View, ctx: inout BuildContext) -> String {
+private func optionWords(_ view: any View, ctx: inout BuildContext) -> (title: String, symbol: String?) {
     var sub = ctx.descend("opt")
     let node = buildNode(view: view, ctx: &sub)
-    return firstTextNode(node) ?? ""
-}
-
-private func firstTextNode(_ node: RenderNode) -> String? {
-    if case .text(let string) = node.kind {
-        return string
-    }
-    for child in node.children {
-        if let found = firstTextNode(child) {
-            return found
-        }
-    }
-    return nil
+    return (firstTextIn(node) ?? "", firstSymbolIn(node))
 }
 
 // MARK: - tag()

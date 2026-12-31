@@ -1453,39 +1453,138 @@ func gradientPaint(_ json: String) -> AnyShapeStyle? {
 
 // MARK: - Host views (semantic chrome)
 
-/// A menu's actions: index 0 of the options is the label, 1... the
-/// actions, each with its icon when it has one.
+/// A menu's rows: index 0 of the options is its label, 1... its buttons,
+/// each with its symbol, role and tint, laid out as the guest laid them out.
 struct MenuItems: View {
     let node: IsoFlat_Node
     let send: (String, String) -> Void
 
     var body: some View {
-        let rows = node.options.compactMap { $0 }
-        let symbols = list("symbols")
-        let roles = list("roles")
-        let disabled = list("disabledItems")
-        ForEach(1..<max(rows.count, 1), id: \.self) { index in
-            let symbol = index - 1 < symbols.count ? symbols[index - 1] : ""
-            let role: ButtonRole? = switch index - 1 < roles.count ? roles[index - 1] : "" {
-            case "destructive": .destructive
-            case "cancel": .cancel
-            default: nil
-            }
-            Group {
-                if symbol.isEmpty {
-                    Button(rows[index], role: role) { if let edit = node.edit { send(edit, String(index)) } }
-                } else {
-                    Button(role: role) { if let edit = node.edit { send(edit, String(index)) } } label: {
-                        Label(rows[index], systemImage: symbol)
-                    }
-                }
-            }
-            .disabled(index - 1 < disabled.count && disabled[index - 1] == "1")
+        MenuRows(items: items, layout: value("layout")) { index in
+            if let edit = node.edit { send(edit, String(index + 1)) }
         }
     }
 
+    private var items: [RowAction] {
+        let symbols = list("symbols"), roles = list("roles"), tints = list("tints"), disabled = list("disabledItems")
+        let subtitles = list("subtitles")
+        func at(_ list: [String], _ index: Int) -> String { index < list.count ? list[index] : "" }
+        return node.options.compactMap { $0 }.dropFirst().enumerated().map { index, title in
+            RowAction(index: String(index + 1), title: title, subtitle: at(subtitles, index), symbol: at(symbols, index),
+                      role: at(roles, index) == "destructive" ? .destructive : at(roles, index) == "cancel" ? .cancel : nil,
+                      tint: colorFromHex(at(tints, index)), disabled: at(disabled, index) == "1")
+        }
+    }
+
+    private func value(_ key: String) -> String? { node.params.first { $0.key == key }?.value }
+
     private func list(_ key: String) -> [String] {
-        (node.params.first { $0.key == key }?.value ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        (value(key) ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+}
+
+/// The rows of a menu or a context menu as the system's own controls: buttons
+/// in sections, toggles, and menus of their own. Without a layout (a guest
+/// from before it), the buttons one after another.
+struct MenuRows: View {
+    let items: [RowAction]
+    let groups: [MenuGroup]
+    let choose: (Int) -> Void
+
+    init(items: [RowAction], layout: String?, choose: @escaping (Int) -> Void) {
+        self.items = items
+        self.groups = layout.map(MenuGroup.parse) ?? [MenuGroup(rows: items.indices.map { .item($0, on: nil) })]
+        self.choose = choose
+    }
+
+    private init(items: [RowAction], groups: [MenuGroup], choose: @escaping (Int) -> Void) {
+        self.items = items
+        self.groups = groups
+        self.choose = choose
+    }
+
+    var body: some View {
+        if groups.count == 1, groups[0].heading.isEmpty {
+            rows(groups[0].rows)
+        } else {
+            ForEach(groups.indices, id: \.self) { index in
+                if groups[index].heading.isEmpty {
+                    Section { rows(groups[index].rows) }
+                } else {
+                    Section { rows(groups[index].rows) } header: { Text(groups[index].heading) }
+                }
+            }
+        }
+    }
+
+    private func rows(_ rows: [MenuGroup.Row]) -> some View {
+        ForEach(rows.indices, id: \.self) { at in
+            switch rows[at] {
+            case .item(let index, let on):
+                if items.indices.contains(index) {
+                    if let on {
+                        items[index].tinted(Toggle(isOn: Binding(get: { on }, set: { _ in choose(index) })) { items[index].label })
+                    } else {
+                        items[index].button { choose(index) }
+                    }
+                }
+            case .menu(let title, let symbol, let inner):
+                AnyView(Menu { MenuRows(items: items, groups: inner, choose: choose) } label: { MenuGroup.label(title, symbol) })
+            }
+        }
+    }
+}
+
+/// The rows between two lines of a menu, under a heading if they have one
+/// (the guest's `MenuContents`).
+struct MenuGroup {
+    enum Row {
+        /// A button, by its index among the menu's; on or off, or neither.
+        case item(Int, on: Bool?)
+        case menu(title: String, symbol: String, [MenuGroup])
+    }
+
+    var heading = ""
+    var rows: [Row] = []
+
+    static func parse(_ layout: String) -> [MenuGroup] {
+        let parts = layout.split(separator: "\u{1F}", omittingEmptySubsequences: false)
+            .map { $0.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init) }
+        var at = 0
+        return groups(parts, &at)
+    }
+
+    private static func groups(_ parts: [[String]], _ at: inout Int) -> [MenuGroup] {
+        var out = [MenuGroup()]
+        while at < parts.count {
+            let part = parts[at]
+            func field(_ index: Int) -> String { index < part.count ? part[index] : "" }
+            at += 1
+            switch field(0) {
+            case "i":
+                if let index = Int(field(1)) { out[out.count - 1].rows.append(.item(index, on: part.count > 2 ? field(2) == "1" : nil)) }
+            case "l":
+                out.append(MenuGroup())
+            case "h":
+                out[out.count - 1].heading = field(1)
+            case "m":
+                out[out.count - 1].rows.append(.menu(title: field(1), symbol: field(2), groups(parts, &at)))
+            case "e":
+                return out
+            default:
+                break
+            }
+        }
+        return out
+    }
+
+    /// A row's words, with its symbol if there is one here.
+    @ViewBuilder static func label(_ title: String, _ symbol: String) -> some View {
+        if symbol.isEmpty || !symbolExists(symbol) {
+            Text(title)
+        } else {
+            Label(title, systemImage: symbol)
+        }
     }
 }
 
@@ -2187,8 +2286,8 @@ struct NavStackBody: View {
         let trailingSymbols = labels("trailingSymbols", count: trailing.count)
         let leadingDisabled = labels("leadingDisabled", count: leading.count)
         let trailingDisabled = labels("trailingDisabled", count: trailing.count)
-        let leadingMenus = menus("leadingMenus", count: leading.count)
-        let trailingMenus = menus("trailingMenus", count: trailing.count)
+        let leadingMenus = menus("leading", count: leading.count)
+        let trailingMenus = menus("trailing", count: trailing.count)
         let leadingFonts = labels("leadingFonts", count: leading.count)
         let trailingFonts = labels("trailingFonts", count: trailing.count)
         content
@@ -2255,8 +2354,8 @@ struct NavStackBody: View {
     /// disabled as the guest's button is (the system greys it).
     @ViewBuilder
     private func barButton(_ title: String, symbol: String, label: String, disabled: Bool, event: String,
-                           menu: [String] = [], menuEvent: String = "", font: String = "") -> some View {
-        if menu.isEmpty {
+                           menu: BarMenu? = nil, menuEvent: String = "", font: String = "") -> some View {
+        if menu == nil {
             Button {
                 if let edit = node.edit { send(edit, event) }
             } label: {
@@ -2268,8 +2367,8 @@ struct NavStackBody: View {
             // A toolbar Menu: the system's, its actions reported by index
             // ("<side>Menu:<item>:<index>").
             Menu {
-                ForEach(menu.indices, id: \.self) { j in
-                    Button(menu[j]) { if let edit = node.edit { send(edit, "\(menuEvent):\(j)") } }
+                MenuRows(items: menu?.items ?? [], layout: menu?.layout) { index in
+                    if let edit = node.edit { send(edit, "\(menuEvent):\(index)") }
                 }
             } label: {
                 BarItemContent(title: title, symbol: symbol, font: font)
@@ -2279,10 +2378,28 @@ struct NavStackBody: View {
         }
     }
 
-    /// Each item's menu actions (the "leadingMenus" / "trailingMenus" param:
-    /// U+001F-joined per item), empty for an item that isn't a menu.
-    private func menus(_ key: String, count: Int) -> [[String]] {
-        labels(key, count: count).map { $0.isEmpty ? [] : $0.components(separatedBy: "\u{1F}") }
+    private struct BarMenu {
+        var items: [RowAction]
+        var layout: String?
+    }
+
+    /// Each item's menu, nil for an item that isn't one: the "leadingMenuItems"
+    /// / "trailingMenuItems" param (its rows, and their layout after U+001D),
+    /// or, from a guest before it, the rows' titles ("leadingMenus").
+    private func menus(_ side: String, count: Int) -> [BarMenu?] {
+        if let whole = param(side + "MenuItems"), !whole.isEmpty {
+            return labels(side + "MenuItems", count: count).map { menu in
+                guard !menu.isEmpty else { return nil }
+                let parts = menu.components(separatedBy: "\u{1D}")
+                return BarMenu(items: RowAction.parse(parts[0]), layout: parts.count > 1 ? parts[1] : nil)
+            }
+        }
+        return labels(side + "Menus", count: count).map { menu in
+            guard !menu.isEmpty else { return nil }
+            return BarMenu(items: menu.components(separatedBy: "\u{1F}").enumerated().map { index, title in
+                RowAction(index: String(index), title: title, subtitle: "", symbol: "", role: nil, tint: nil, disabled: false)
+            })
+        }
     }
 
     /// Each item's placement name ("" when the guest sent none).
@@ -3167,9 +3284,7 @@ struct TapDecorations: ViewModifier, NodeDecorating {
         if let menu = paramValue("ctxmenu") {
             let items = RowAction.parse(paramValue("ctxitems"))
             view = AnyView(view.contextMenu {
-                ForEach(items) { item in
-                    item.button { send(menu, item.index) }
-                }
+                MenuRows(items: items, layout: paramValue("ctxlayout")) { send(menu, items[$0].index) }
             })
         }
         return view
@@ -3599,40 +3714,43 @@ private func hostAutocapitalization(_ name: String) -> TextInputAutocapitalizati
 // MARK: - Row actions
 
 /// One row action on the wire: index, title, symbol, "d" when destructive,
-/// tint ("#rrggbbaa"), "1" when disabled; fields record-separated, items
+/// tint ("#rrggbbaa"), "1" when disabled, the line under its title; fields record-separated, items
 /// unit-separated.
 struct RowAction: Identifiable {
     let index: String
     let title: String
+    let subtitle: String
     let symbol: String
-    let destructive: Bool
+    let role: ButtonRole?
     let tint: Color?
     let disabled: Bool
     var id: String { index }
+    @ViewBuilder var label: some View {
+        MenuGroup.label(title, symbol)
+        if !subtitle.isEmpty { Text(subtitle) }
+    }
 
     static func parse(_ value: String?) -> [RowAction] {
         guard let value, !value.isEmpty else { return [] }
         return value.split(separator: "\u{1F}", omittingEmptySubsequences: false).map { item in
             let fields = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
             func field(_ i: Int) -> String { i < fields.count ? fields[i] : "" }
-            return RowAction(index: field(0), title: field(1), symbol: field(2), destructive: field(3) == "d",
+            return RowAction(index: field(0), title: field(1), subtitle: field(6), symbol: field(2), role: field(3) == "d" ? .destructive : nil,
                              tint: colorFromHex(field(4)), disabled: field(5) == "1")
         }
     }
 
     /// The action as the system's button: a `Label` when it has a symbol.
-    @ViewBuilder func button(_ action: @escaping () -> Void) -> some View {
-        let button = Button(role: destructive ? .destructive : nil, action: action) {
-            if symbol.isEmpty || !symbolExists(symbol) {
-                Text(title)
-            } else {
-                Label(title, systemImage: symbol)
-            }
-        }
+    func button(_ action: @escaping () -> Void) -> some View {
+        tinted(Button(role: role, action: action) { label })
+    }
+
+    /// The control with the action's tint, if it has one, and disabled if it is.
+    @ViewBuilder func tinted(_ control: some View) -> some View {
         if let tint {
-            button.tint(tint).disabled(disabled)
+            control.tint(tint).disabled(disabled)
         } else {
-            button.disabled(disabled)
+            control.disabled(disabled)
         }
     }
 }
