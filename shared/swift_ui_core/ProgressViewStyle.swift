@@ -111,7 +111,7 @@ extension View {
         } else {
             choice = _ProgressViewStyleChoice(
                 kind: "",
-                custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
+                custom: { configuration in _styled(by: style) { $0.makeBody(configuration: configuration) } },
                 customValue: style)
         }
         return _EnvironmentModifier(child: self, descend: "pstyle") { env in env[_ProgressViewStyleKey.self] = choice }

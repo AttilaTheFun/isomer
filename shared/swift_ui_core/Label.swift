@@ -174,7 +174,7 @@ extension View {
         let option = (style as? _BuiltInLabelStyle)?._option ?? LabelStyleOption(
             kind: .custom,
             custom: { title, icon in
-                AnyView(style.makeBody(configuration: LabelStyleConfiguration(titleView: title, iconView: icon)))
+                _styled(by: style) { $0.makeBody(configuration: LabelStyleConfiguration(titleView: title, iconView: icon)) }
             },
             customValue: style)
         return _StackScopedView(content: self, keyPath: \.labelStyleStack, value: option)

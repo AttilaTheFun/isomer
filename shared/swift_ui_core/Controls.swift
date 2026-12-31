@@ -414,8 +414,10 @@ extension View {
         let option = (style as? _BuiltInButtonStyle)?._option ?? ButtonStyleOption(
             name: "plain",
             custom: { label, role, action in
-                AnyView(style.makeBody(configuration: PrimitiveButtonStyleConfiguration(
-                    label: .init(content: label), role: role, action: action)))
+                _styled(by: style) {
+                    $0.makeBody(configuration: PrimitiveButtonStyleConfiguration(
+                        label: .init(content: label), role: role, action: action))
+                }
             },
             customTriggers: true,
             customType: ObjectIdentifier(S.self),
@@ -428,8 +430,10 @@ extension View {
         let option = ButtonStyleOption(
             name: "plain",
             custom: { label, role, _ in
-                AnyView(style.makeBody(configuration: ButtonStyleConfiguration(
-                    label: .init(content: label), isPressed: false, role: role)))
+                _styled(by: style) {
+                    $0.makeBody(configuration: ButtonStyleConfiguration(
+                        label: .init(content: label), isPressed: false, role: role))
+                }
             },
             customTriggers: false,
             customType: ObjectIdentifier(S.self),
