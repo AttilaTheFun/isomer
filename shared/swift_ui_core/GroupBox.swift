@@ -120,7 +120,7 @@ extension View {
     /// The style of every GroupBox in the subtree (innermost wins).
     nonisolated public func groupBoxStyle<S: GroupBoxStyle>(_ style: S) -> some View {
         let option = style is DefaultGroupBoxStyle ? GroupBoxStyleOption() : GroupBoxStyleOption(
-            custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
+            custom: { configuration in _styled(by: style) { $0.makeBody(configuration: configuration) } },
             customValue: style)
         return _StackScopedView(content: self, keyPath: \.groupBoxStyleStack, value: option)
     }

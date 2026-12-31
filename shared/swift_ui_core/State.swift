@@ -524,6 +524,8 @@ private func connectDynamicProperties(
             property._connect(storage: storage, key: prefix + label, env: env)
         } else if child.value is any ViewModifier {
             connectDynamicProperties(ofValue: child.value, prefix: prefix + label + ".", storage: storage, env: env, owner: owner)
+        } else if let held = child.value as? _HeldAppStyle {
+            connectDynamicProperties(ofValue: held._style, prefix: prefix + label + ".", storage: storage, env: env, owner: owner)
         }
         index += 1
     }

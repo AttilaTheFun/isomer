@@ -3038,6 +3038,8 @@ func checkToggleStyles(_ mock: MockRenderer) {
     }
     checkKeptToggleStyles(mock)
     checkKeptControlStyles(mock)
+    checkStyleProperties(mock)
+    checkStylePropertiesReadLater()
     // Host evidence must distinguish a button-style toggle from an
     // ordinary button of the same appearance, even after a partial update.
     struct Buttons: View {
@@ -3088,6 +3090,125 @@ func checkToggleStyles(_ mock: MockRenderer) {
         frame.tap("Bold")
     }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
+}
+
+/// What an app's style reads and keeps is the control's it makes: the
+/// environment there, as a view in the same place reads it, and a state of
+/// its own.
+@MainActor
+private func checkStyleProperties(_ mock: MockRenderer) {
+    struct Said: View {
+        let name: String
+        let enabled: Bool
+        var body: some View { Text(name + (enabled ? " on" : " off")) }
+    }
+    struct Plain: ButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "button", enabled: enabled) }
+    }
+    struct Primitive: PrimitiveButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "primitive", enabled: enabled) }
+    }
+    struct Switch: ToggleStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "toggle", enabled: enabled) }
+    }
+    struct Words: LabelStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "label", enabled: enabled) }
+    }
+    struct Box: GroupBoxStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "box", enabled: enabled) }
+    }
+    struct Bar: ProgressViewStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "progress", enabled: enabled) }
+    }
+    struct Opens: GroupBoxStyle {
+        @State var open = false
+        func makeBody(configuration: Configuration) -> some View {
+            VStack {
+                Button("Turn") { open.toggle() }
+                if open { configuration.content }
+            }
+        }
+    }
+    struct Screen: View {
+        @State var locked = true
+        var body: some View {
+            VStack {
+                Button("Lock") { locked.toggle() }
+                VStack {
+                    Button("b") {}.buttonStyle(Plain())
+                    Button("p") {}.buttonStyle(Primitive())
+                    Toggle("t", isOn: .constant(true)).toggleStyle(Switch())
+                    Label("l", systemImage: "star").labelStyle(Words())
+                    GroupBox { Text("g") }.groupBoxStyle(Box())
+                    ProgressView(value: 0.5).progressViewStyle(Bar())
+                }
+                .disabled(locked)
+                // One style, two controls: each keeps its own state.
+                VStack {
+                    GroupBox { Text("first inside") }
+                    GroupBox { Text("second inside") }
+                }
+                .groupBoxStyle(Opens())
+            }
+        }
+    }
+    Runtime.shared.installRootView { Screen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    var frame = HostFrame(mock.lastTree!)
+    for word in [" off", " on", " off"] {
+        for name in ["button", "primitive", "toggle", "label", "box", "progress"] {
+            expect(findText(frame.root, name + word), "the \(name)'s style reads isEnabled at its control (\(name + word))")
+        }
+        _ = frame.tap("Lock")
+        frame = HostFrame(mock.lastTree!)
+    }
+    expect(!findText(frame.root, "first inside") && !findText(frame.root, "second inside"), "a style's state starts as it says")
+    _ = frame.tap("Turn")
+    frame = HostFrame(mock.lastTree!)
+    expect(findText(frame.root, "first inside") && !findText(frame.root, "second inside"), "a style's state is its control's own")
+}
+
+/// One style for two controls, one of them disabled: what each reads when it
+/// appears, after both were built, is what it read while it was built.
+@MainActor
+private func checkStylePropertiesReadLater() {
+    struct Probe: ButtonStyle {
+        @Environment(\.isEnabled) private var enabled
+        let record: (ButtonRole?, Bool, Bool) -> Void
+        func makeBody(configuration: Configuration) -> some View {
+            let built = enabled
+            configuration.label.onAppear { record(configuration.role, built, enabled) }
+        }
+    }
+    for disabledFirst in [true, false] {
+        let root = Runtime(), mock = MockRenderer()
+        Runtime.run(in: root) {
+            defer { root.shutdown() }
+            Renderer.bind(mock)
+            var enabled = [Bool](), disabled = [Bool]()
+            let style = Probe { role, built, appeared in
+                if role == .cancel { enabled += [built, appeared] } else { disabled += [built, appeared] }
+            }
+            root.installRootView {
+                VStack {
+                    if disabledFirst { Button("Off") {}.disabled(true) }
+                    Button("On", role: .cancel) {}
+                    if !disabledFirst { Button("Off") {}.disabled(true) }
+                }
+                .buttonStyle(style)
+            }
+            root.start(host: StubHost(), width: 390, height: 844)
+            root.fireTreeAppearances(HostFrame(mock.lastTree!).encoder.appearances)
+            expect(enabled == [true, true], "the enabled button's style reads \(enabled), disabled first \(disabledFirst)")
+            expect(disabled == [false, false], "the disabled button's style reads \(disabled), disabled first \(disabledFirst)")
+        }
+    }
 }
 
 /// An app's label, group box and progress view styles, given another value: a

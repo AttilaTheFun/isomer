@@ -132,7 +132,7 @@ extension View {
     nonisolated public func toggleStyle<S: ToggleStyle>(_ style: S) -> some View {
         let option = (style as? _BuiltInToggleStyle)?._option ?? ToggleStyleOption(
             name: "custom",
-            custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
+            custom: { configuration in _styled(by: style) { $0.makeBody(configuration: configuration) } },
             customType: ObjectIdentifier(S.self), customValue: style)
         return _StackScopedView(content: self, keyPath: \.toggleStyleStack, value: option)
     }
