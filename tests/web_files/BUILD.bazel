@@ -34,3 +34,12 @@ js_test(
     data = [":runtime"],
     entry_point = "blocks_test.mjs",
 )
+
+# A file replaced only if it is still what the caller began from
+# (`files.replace`), with two tabs of one app open.
+js_test(
+    name = "replace_test",
+    size = "small",
+    data = [":runtime"],
+    entry_point = "replace_test.mjs",
+)
