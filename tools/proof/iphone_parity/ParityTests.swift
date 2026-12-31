@@ -18,6 +18,22 @@ func picture(_ other: [(x: Int, y: Int, red: UInt8)] = [], width: Int = 4) -> Pi
     #expect(Difference(picture(), picture(width: 5)) == nil)
 }
 
+@Test func theClosestToFailingComeFirst() throws {
+    func off(_ red: UInt8, _ count: Int = 1) throws -> Compared {
+        .differs(try #require(Difference(picture(), picture((0..<count).map { ($0, 0, red) }))))
+    }
+    let verdict = try Verdict(
+        ["even": off(100), "near": off(103), "far": off(101), "half": off(0, 2), "most": off(0, 3), "over": off(0, 4)],
+        list: [Known(story: "half", pixels: 4, why: "why"), Known(story: "most", pixels: 4, why: "why"), Known(story: "over", pixels: 3, why: "why")])
+    #expect(verdict.closest == [
+        "near: off by up to 3 of 255, 3 allowed",
+        "most: 3 of the list's 4 pixels",
+        "half: 2 of the list's 4 pixels",
+        "far: off by up to 1 of 255, 3 allowed",
+        "even: off by up to 0 of 255, 3 allowed",
+    ])
+}
+
 @Test func anAppThatDrewNothingFailsByName() throws {
     /// White, a status bar with a clock, and something in the middle or not.
     func page(_ middle: UInt8?) -> Picture {

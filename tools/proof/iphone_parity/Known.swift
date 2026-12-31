@@ -58,8 +58,13 @@ package struct Verdict: Equatable {
     package var known: [String] = []
     /// Lines of the list to take out: their stories are Apple's now.
     package var settled: [String] = []
+    /// The stories that pass, the closest to failing first, a line each.
+    package var closest: [String] = []
 
     package init(_ stories: [String: Compared], list: [Known]) {
+        // How much of what it may differ a story does: its pixels of the
+        // list's, or, for one that isn't listed, its levels of the tolerance.
+        var used: [(share: Double, line: String)] = []
         for (story, compared) in stories.sorted(by: { $0.key < $1.key }) {
             let listed = list.first { $0.story == story }
             switch compared {
@@ -67,6 +72,8 @@ package struct Verdict: Equatable {
                 faults.append("\(story): not compared: \(why)")
             case .differs(let difference) where difference.pixels == 0:
                 if listed != nil { settled.append(story) }
+                used.append((Double(difference.most) / Double(Difference.tolerance),
+                             "\(story): off by up to \(difference.most) of 255, \(Difference.tolerance) allowed"))
             case .differs(let difference):
                 guard let listed else {
                     faults.append("\(story): \(difference)")
@@ -76,8 +83,11 @@ package struct Verdict: Equatable {
                     faults.append("\(story): \(difference); the list allows \(listed.pixels) (\(listed.why))")
                 } else {
                     known.append("\(story): \(difference) (\(listed.why))")
+                    used.append((Double(difference.pixels) / Double(listed.pixels),
+                                 "\(story): \(difference.pixels) of the list's \(listed.pixels) pixels"))
                 }
             }
         }
+        closest = used.enumerated().sorted { ($1.element.share, $0.offset) < ($0.element.share, $1.offset) }.map(\.element.line)
     }
 }

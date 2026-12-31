@@ -239,17 +239,40 @@ def cut_corners(path):
 SLOW_STORIES = {"images.async": 4, "isomer.webview": 5, "isomer.map": 5, "isomer.video": 4}
 
 
+def alike(path, again):
+    """Whether two shots of one screen are the same, what masks.txt paints
+    over in its picture (review-<cell>/<item>.png) left out."""
+    if open(path, "rb").read() == open(again, "rb").read():
+        return True
+    cell = os.path.basename(os.path.dirname(path)).removeprefix("review-")
+    regions = MASKS.get(f"{cell}-{os.path.splitext(os.path.basename(path))[0]}")
+    if not regions:
+        return False
+    try:
+        from PIL import Image, ImageChops
+        with Image.open(path) as one, Image.open(again) as two:
+            if one.size != two.size:
+                return False
+            differs = ImageChops.difference(one.convert("RGB"), two.convert("RGB"))
+        for x, y, width, height in regions:
+            differs.paste((0, 0, 0), (x, y, x + width, y + height))
+        return differs.getbbox() is None
+    except ImportError:
+        return False
+
+
 def steady_shot(shoot, path, tries=6, pause=2.0):
     """`shoot(path)` again until two shots in a row are the same, at most
     `tries` more: what was still settling as the screen came up (iOS's
     glass toolbar of a build that just started) settles before it counts.
-    Whether they were: a screen that moves (a spinner, a video) never is."""
+    Whether they were: a screen that moves never is, but where masks.txt
+    paints it over (a spinner, a video)."""
     shoot(path)
     again = path + ".again.png"
     for _ in range(tries):
         time.sleep(pause)
         shoot(again)
-        same = open(path, "rb").read() == open(again, "rb").read()
+        same = alike(path, again)
         os.replace(again, path)
         if same:
             return True
@@ -479,9 +502,16 @@ def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook")
     for story, title in story_list:
         capture = os.path.join(out, f"{story}.png")
         try:
-            if not (switcher and switcher.show(story, capture)):
-                if switcher:
-                    log(f"{app} {story}: didn't open in place; launched to")
+            in_place = False
+            if switcher:
+                try:
+                    in_place = switcher.show(story, capture)
+                    why = "didn't open in place"
+                except Exception as error:   # no picture of it, say
+                    why = str(error)
+                if not in_place:
+                    log(f"{app} {story}: {why}; launched to")
+            if not in_place:
                 if switcher and switcher.launch:
                     switcher.launch(story, capture)
                 else:
@@ -925,11 +955,12 @@ def macos_here(review, story_list, builds):
         return sh(["osascript", "-l", "JavaScript", script, str(pid)], check=False).stdout.strip() if pid else ""
 
     def shoot(path, app="storybook"):
-        # A flat capture is taken again, as on a slot. So is a refused one ("could not create image from window"), for 20 s:
-        # a boot's first window can be listed seconds before the window server has it on the screen. The window is looked
-        # up anew each time.
-        flats, deadline = 0, time.time() + 20
+        # A flat capture is taken again, as on a slot. So is a refused one ("could not create image from window"), for 20 s
+        # and five times at least (a refusal can take ten seconds itself): a boot's first window can be listed seconds
+        # before the window server has it on the screen. The window is looked up anew each time.
+        flats, refused, deadline = 0, 0, time.time() + 20
         while True:
+            began = time.time()
             number = window()
             command = ["screencapture", "-x", "-o", "-l", number, path]
             result = sh(command, check=False) if number else None
@@ -940,12 +971,15 @@ def macos_here(review, story_list, builds):
                 log(f"macos {os.path.basename(path)}: a flat capture (try {flats} of 3)")
                 if flats == 3:
                     break
-            elif time.time() > deadline:
+            elif time.time() > deadline and refused >= 4:
+                log(f"macos {os.path.basename(path)}: given up; the app {'runs' if running.get('pid') and alive(running['pid']) else 'has ended'}")
                 if not number:
                     raise RuntimeError(f"no window of {APPS[app]['name']} on the screen")
                 raise failed(command, result)
             else:
-                log(f"macos {os.path.basename(path)}: no picture yet ({result.stderr.strip() if result else 'no window'}), taken again")
+                refused += 1
+                log(f"macos {os.path.basename(path)}: no picture yet ({result.stderr.strip() if result else 'no window'}, "
+                    f"after {time.time() - began:.1f} s), taken again")
             time.sleep(2)
         cut_corners(path)
 

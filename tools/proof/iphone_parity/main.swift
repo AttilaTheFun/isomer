@@ -72,6 +72,7 @@ var lines = ["\(compared.count) stories compared, a pixel counted when a channel
 func section(_ title: String, _ of: [String]) { if !of.isEmpty { lines += ["", title] + of.map { "  " + $0 } } }
 section("Not Apple's, and not in \(listFile.lastPathComponent):", verdict.faults)
 section("Known to differ:", verdict.known)
+section("The five closest to their limit that pass:", Array(verdict.closest.prefix(5)))
 section("Apple's now; take out of \(listFile.lastPathComponent):", verdict.settled)
 let text = lines.joined(separator: "\n") + "\n"
 print(text, terminator: "")
