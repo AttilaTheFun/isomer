@@ -273,6 +273,12 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   shader effects; Metal 4; a MapKit subset for `Map`; `URLSession` and
   `FileManager` over the web's own APIs; a separate `IsomerServer`; SwiftPM.
 
+- **An iPad's inspector looks plainer than SwiftUI's.** On iPadOS 27.2 its
+  column is 280 points wide and glass, tinted by what is behind it, and a
+  `List` in it has translucent rows. Isomer's is 300 points of the bar's
+  colour with an ordinary list (shared/swift_ui_core/Inspector.swift). Where
+  it opens, closes and becomes a sheet is the same.
+
 - **What a menu still lacks** (0.89; `Menu`, `.contextMenu`, a toolbar's):
   `ControlGroup`, which SwiftUI draws as a row of symbols over small titles
   between two lines, and a picker's label as a view (Isomer's `Picker` has a
