@@ -104,6 +104,18 @@ def log(message):
         print(f"[proof {name}] {message}", flush=True)
 
 
+# Every time an app's picture didn't come (screencapture's or simctl's
+# refusal, or no window to picture): (platform, picture, seconds it took).
+# Told at the proof's end whatever became of it, so that a picture tried
+# again hides nothing (Review.finish, proof_write --refused).
+refusals = []
+
+
+def refused(platform, path, seconds):
+    with lock:
+        refusals.append((platform, os.path.splitext(os.path.basename(path))[0], seconds))
+
+
 def failed(command, result):
     """A command's failure, for the log: its output, less any password
     (a failed lease's answer may carry its passwords, and CI's log is
@@ -239,17 +251,40 @@ def cut_corners(path):
 SLOW_STORIES = {"images.async": 4, "isomer.webview": 5, "isomer.map": 5, "isomer.video": 4}
 
 
+def alike(path, again):
+    """Whether two shots of one screen are the same, what masks.txt paints
+    over in its picture (review-<cell>/<item>.png) left out."""
+    if open(path, "rb").read() == open(again, "rb").read():
+        return True
+    cell = os.path.basename(os.path.dirname(path)).removeprefix("review-")
+    regions = MASKS.get(f"{cell}-{os.path.splitext(os.path.basename(path))[0]}")
+    if not regions:
+        return False
+    try:
+        from PIL import Image, ImageChops
+        with Image.open(path) as one, Image.open(again) as two:
+            if one.size != two.size:
+                return False
+            differs = ImageChops.difference(one.convert("RGB"), two.convert("RGB"))
+        for x, y, width, height in regions:
+            differs.paste((0, 0, 0), (x, y, x + width, y + height))
+        return differs.getbbox() is None
+    except ImportError:
+        return False
+
+
 def steady_shot(shoot, path, tries=6, pause=2.0):
     """`shoot(path)` again until two shots in a row are the same, at most
     `tries` more: what was still settling as the screen came up (iOS's
     glass toolbar of a build that just started) settles before it counts.
-    Whether they were: a screen that moves (a spinner, a video) never is."""
+    Whether they were: a screen that moves never is, but where masks.txt
+    paints it over (a spinner, a video)."""
     shoot(path)
     again = path + ".again.png"
     for _ in range(tries):
         time.sleep(pause)
         shoot(again)
-        same = open(path, "rb").read() == open(again, "rb").read()
+        same = alike(path, again)
         os.replace(again, path)
         if same:
             return True
@@ -258,7 +293,8 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
 
 def drawn_below_status_bar(path):
     """Whether a phone's picture shows anything under its status bar: not
-    the black of an app that hasn't drawn yet (Pillow; True without it)."""
+    the one colour, black or white, of an app that hasn't drawn yet (Pillow;
+    True without it)."""
     try:
         from PIL import Image
     except ImportError:
@@ -266,7 +302,7 @@ def drawn_below_status_bar(path):
     with Image.open(path) as image:
         width, height = image.size
         darkest, brightest = image.convert("L").crop((0, height // 10, width, height - height // 10)).getextrema()
-    return brightest > 40
+    return brightest - darkest > 40
 
 
 def wait_until(check, seconds):
@@ -297,11 +333,12 @@ class Switcher:
     `request(story)` asks for a story; `shown()` says which story it last
     opened (None where it can't say: then a fixed wait); `shoot(path)`.
     `launch(story, path)`: a launch afresh to a story that didn't open in
-    place (None: the platform's launcher)."""
+    place (None: the platform's launcher). `logs`: what the app writes
+    (AppLogs)."""
 
-    def __init__(self, start, request, shoot, shown=None, settle=1.0, launch=None):
+    def __init__(self, start, request, shoot, shown=None, settle=1.0, launch=None, logs=None):
         self.start, self.request, self.shoot, self.shown, self.settle = start, request, shoot, shown, settle
-        self.launch = launch
+        self.launch, self.logs = launch, logs
 
     def show(self, story, path):
         """The story shot in place: False when it didn't open."""
@@ -314,6 +351,35 @@ class Switcher:
         if not steady_shot(self.shoot, path, tries=10, pause=0.5):
             log(f"{story} was still moving after 10 more pictures: its last one is taken")
         return True
+
+
+class AppLogs:
+    """What an app writes on its standard output and error, a file a launch;
+    kept with the pictures (logs/ in the review, then in the proof) for a
+    story that needed a launch of its own or has no picture."""
+
+    def __init__(self, folder, name, within=None):
+        self.folder, self.name = folder, name
+        self.work = tempfile.mkdtemp(prefix=f"proof-{name}-logs-", dir=within)
+        self.path, self.launched = None, None
+
+    def begin(self, what):
+        """The file for a launch to start with."""
+        self.launched = f"launched for {what} at {time.strftime('%H:%M:%SZ', time.gmtime())}"
+        self.path = os.path.join(os.path.realpath(self.work), f"{len(os.listdir(self.work))}.log")
+        open(self.path, "w").close()
+        return self.path
+
+    def keep(self, story, why):
+        if not self.path:
+            return
+        try:
+            written = open(self.path, errors="replace").read()
+        except OSError as error:
+            return log(f"{self.name} {story}: no log of the app ({error})")
+        os.makedirs(self.folder, exist_ok=True)
+        with open(os.path.join(self.folder, f"{self.name}-{story}.log"), "a") as file:
+            file.write(f"== {why}: the app {self.launched} wrote {'this' if written.strip() else 'nothing'}\n{written}\n")
 
 
 # --- Shireworks (its API through tools/ci/shireworks.sh)
@@ -434,6 +500,18 @@ class Review:
             manifest["scope"] = "quick"
         return manifest
 
+    def logs(self, name, within=None):
+        """The logs of `name`'s app (one folder a platform's part), written
+        in the folder `within` while it runs."""
+        return AppLogs(os.path.join(self.folder, "logs"), name, within)
+
+    def finish(self, platforms):
+        """What the proof's last line is made of, there with no refusal too."""
+        for platform in platforms:
+            told = [{"story": story, "seconds": round(seconds, 1)} for name, story, seconds in refusals if name == platform]
+            with open(os.path.join(self.folder, f"refused-{platform}.json"), "w") as file:
+                json.dump({"platform": platform, "refusals": told}, file)
+
     def dir(self, name):
         path = os.path.join(self.folder, f"review-{name}")
         os.makedirs(path, exist_ok=True)
@@ -475,18 +553,33 @@ def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook")
             launcher(app, {}, waits["open"], os.path.join(out, "stories.png"))
     except Exception as error:
         log(f"{app} stories: {error}")
+        if switcher and switcher.logs:
+            switcher.logs.keep("stories", "no picture")
     for story, title in story_list:
         capture = os.path.join(out, f"{story}.png")
+        afresh = False
         try:
-            if not (switcher and switcher.show(story, capture)):
-                if switcher:
-                    log(f"{app} {story}: didn't open in place; launched to")
+            in_place = False
+            if switcher:
+                try:
+                    in_place = switcher.show(story, capture)
+                    why = "didn't open in place"
+                except Exception as error:   # no picture of it, say
+                    why = str(error)
+                if not in_place:
+                    log(f"{app} {story}: {why}; launched to")
+                    afresh = True
+                    if switcher.logs:
+                        switcher.logs.keep(story, "before a launch afresh")
+            if not in_place:
                 if switcher and switcher.launch:
                     switcher.launch(story, capture)
                 else:
                     launcher(app, {"ISO_STORYBOOK_STORY": story}, waits["story"] + SLOW_STORIES.get(story, 0), capture)
         except Exception as error:
             log(f"{app} {story}: {error}")
+        if switcher and switcher.logs and (afresh or not os.path.exists(capture)):
+            switcher.logs.keep(story, "launched afresh" if os.path.exists(capture) else "no picture")
         shots.append((title, f"{story}.png"))
     return shots
 
@@ -523,6 +616,8 @@ def dark_shots(out, story_list, switcher, launcher, simulator, app):
             capture = f"{story}.dark.png"
             try:
                 if not (switcher and switcher.show(story, os.path.join(out, capture))):
+                    if switcher and switcher.logs:
+                        switcher.logs.keep(f"{story}.dark", "before a launch afresh")
                     launcher(app, {"ISO_STORYBOOK_STORY": story}, 4, os.path.join(out, capture))
             except Exception as error:
                 log(f"{app} {story} in dark: {error}")
@@ -592,7 +687,7 @@ class LeasedSimulator:
     def terminate(self, bundle):
         self.simctl("terminate", "booted", bundle, retrying=f"terminate {bundle}")   # not running: fine
 
-    def launch(self, bundle, environment):
+    def launch(self, bundle, environment, output=None):
         result = self.simctl("launch", "booted", bundle, environment=environment, retrying=f"launch {bundle}")
         if result.returncode != 0:
             log(f"launch {bundle}: {result.stdout[-500:]}{result.stderr[-500:]}")
@@ -635,6 +730,11 @@ class LocalSimulator:
     def install(self, app):
         sh(["xcrun", "simctl", "install", self.udid, app])
 
+    def data(self):
+        """The simulator's own files, on this Mac: its /tmp is tmp/ in it."""
+        home = sh(["xcrun", "simctl", "getenv", self.udid, "HOME"]).stdout.strip()
+        return os.path.realpath(home)
+
     def prepare(self):
         # The status bar held still, as every snapshot here holds it (~/Developer/AGENTS.md):
         # 9:41, full Wi-Fi and signal, a full battery, no carrier.
@@ -649,16 +749,25 @@ class LocalSimulator:
     def terminate(self, bundle):
         sh_retrying(["xcrun", "simctl", "terminate", self.udid, bundle], f"terminate {bundle}")   # not running: fine
 
-    def launch(self, bundle, environment):
+    def launch(self, bundle, environment, output=None):
+        """`output`: the file its standard output and error go to, in the
+        simulator's own /tmp: simctl takes its path as the simulator sees it."""
         variables = dict(os.environ)
         for key, value in environment.items():
             variables["SIMCTL_CHILD_" + key] = value
-        result = sh_retrying(["xcrun", "simctl", "launch", self.udid, bundle], f"launch {bundle}", env=variables)
+        seen = output and "/tmp/" + output.split("/data/tmp/", 1)[1]
+        to = [f"--stdout={seen}", f"--stderr={seen}"] if output else []
+        result = sh_retrying(["xcrun", "simctl", "launch", *to, self.udid, bundle], f"launch {bundle}", env=variables)
         if result.returncode != 0:
             log(f"launch {bundle}: {result.stdout[-500:]}{result.stderr[-500:]}")
 
     def screenshot(self, path):
-        sh(["xcrun", "simctl", "io", self.udid, "screenshot", "--mask=black", path])
+        began = time.time()
+        try:
+            sh(["xcrun", "simctl", "io", self.udid, "screenshot", "--mask=black", path])
+        except RuntimeError:
+            refused("ios", path, time.time() - began)
+            raise
 
     def control(self, app):
         """The control file in the app's own data container (simctl's
@@ -744,14 +853,17 @@ def ios(review, story_list, builds):
                 simulator.terminate(other["bundle"])
             if ask:
                 ask()   # now that no earlier launch can answer
-            simulator.launch(bundle, {**HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment})
+            simulator.launch(bundle, {**HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment},
+                             output=logs[app].begin(os.path.splitext(os.path.basename(path))[0]) if app in logs else None)
             if ready:
                 ready()
             time.sleep(wait)
             # Drawn first: an agent-sim phone can take longer than `wait`
             # to draw a fresh launch, and its black screen is as steady as
             # any (nine of a proof's stories were pictured black).
-            wait_until(lambda: (simulator.screenshot(path), drawn_below_status_bar(path))[1], 40)
+            # One that never draws fails here, by its story's name.
+            if not wait_until(lambda: (simulator.screenshot(path), drawn_below_status_bar(path))[1], 40):
+                raise RuntimeError(f"{app}, {os.path.basename(path)}: nothing but one colour under the status bar after 40 seconds")
             steady_shot(simulator.screenshot, path)
 
         # On agent-sim's phones (Linux), a story opened in place can lose its
@@ -760,6 +872,11 @@ def ios(review, story_list, builds):
         # did. A Mac's simulator opens them in place; PROOF_IN_PLACE=1 asks
         # for it anywhere.
         in_place = sys.platform == "darwin" or os.environ.get("PROOF_IN_PLACE") == "1"
+        # Only a Mac's simctl is known to write an app's output to a file.
+        logs = {}
+        if local and sys.platform == "darwin":
+            within = os.path.join(simulator.data(), "tmp")
+            logs = {app: review.logs("ios-" + app, within) for app in ("storybook", "storybook-isomer")}
 
         def switcher(app):
             if not in_place:
@@ -770,7 +887,7 @@ def ios(review, story_list, builds):
                 launcher(app, {"ISO_STORYBOOK_CONTROL": control}, 5 + SLOW_STORIES.get(story, 0), path,
                          ask=lambda: request(story), ready=lambda: require_shown(shown, story))
             return Switcher(start=lambda path: launch("stories", path), launch=launch,
-                            request=request, shown=shown, shoot=simulator.screenshot)
+                            request=request, shown=shown, shoot=simulator.screenshot, logs=logs.get(app))
 
         waits = {"open": 5, "story": 4}
         in_apple = switcher("storybook")
@@ -906,6 +1023,7 @@ def macos_here(review, story_list, builds):
         sh(["ditto", "-x", "-k", archive, work])
         bundles[app] = os.path.join(work, f"{APPS[app]['name']}.app")
     running = {}
+    logs = review.logs("macos-storybook")
 
     def alive(pid):
         return subprocess.run(["kill", "-0", str(pid)], capture_output=True).returncode == 0
@@ -922,11 +1040,14 @@ def macos_here(review, story_list, builds):
         return sh(["osascript", "-l", "JavaScript", script, str(pid)], check=False).stdout.strip() if pid else ""
 
     def shoot(path, app="storybook"):
-        # A flat capture is taken again, as on a slot. So is a refused one ("could not create image from window"), for 20 s:
-        # a boot's first window can be listed seconds before the window server has it on the screen. The window is looked
-        # up anew each time.
-        flats, deadline = 0, time.time() + 20
+        # A flat capture is taken again, as on a slot. So is a refused one ("could not create image from window"), for 20 s
+        # and five times at least (a refusal can take ten seconds itself): a boot's first window can be listed seconds
+        # before the window server has it on the screen. The window is looked up anew each time.
+        # Five tries, not two, only until the refusals' cause is mended in CI's
+        # macOS: each is counted, and told at the proof's end (refusals).
+        flats, tries, deadline = 0, 0, time.time() + 20
         while True:
+            began = time.time()
             number = window()
             command = ["screencapture", "-x", "-o", "-l", number, path]
             result = sh(command, check=False) if number else None
@@ -937,12 +1058,17 @@ def macos_here(review, story_list, builds):
                 log(f"macos {os.path.basename(path)}: a flat capture (try {flats} of 3)")
                 if flats == 3:
                     break
-            elif time.time() > deadline:
+                time.sleep(2)
+                continue
+            refused("macos", path, time.time() - began)
+            if time.time() > deadline and tries >= 4:
+                log(f"macos {os.path.basename(path)}: given up; the app {'runs' if running.get('pid') and alive(running['pid']) else 'has ended'}")
                 if not number:
                     raise RuntimeError(f"no window of {APPS[app]['name']} on the screen")
                 raise failed(command, result)
-            else:
-                log(f"macos {os.path.basename(path)}: no picture yet ({result.stderr.strip() if result else 'no window'}), taken again")
+            tries += 1
+            log(f"macos {os.path.basename(path)}: no picture yet ({result.stderr.strip() if result else 'no window'}, "
+                f"after {time.time() - began:.1f} s), taken again")
             time.sleep(2)
         cut_corners(path)
 
@@ -954,7 +1080,8 @@ def macos_here(review, story_list, builds):
         executable = sh(["plutil", "-extract", "CFBundleExecutable", "raw", "-o", "-",
                          os.path.join(bundle, "Contents", "Info.plist")]).stdout.strip()
         binary = os.path.join(bundle, "Contents", "MacOS", executable)
-        command = ["open", "-n", "-a", bundle]
+        output = logs.begin(os.path.splitext(os.path.basename(path))[0])
+        command = ["open", "-n", "-a", bundle, "--stdout", output, "--stderr", output]
         for key, value in {"CFFIXED_USER_HOME": home, **HELD_ENVIRONMENT, **APP_ENVIRONMENT, **environment}.items():
             command += ["--env", f"{key}={value}"]
         sh(command + ["--args", *MAC_ARGUMENTS, "-AppleShowScrollBars", "WhenScrolling",
@@ -991,7 +1118,7 @@ def macos_here(review, story_list, builds):
     version = sh(["sw_vers", "-productVersion"]).stdout.strip()
     try:
         switcher = Switcher(start=lambda path: launch("stories", path), launch=launch,
-                            request=request, shown=shown, shoot=shoot)
+                            request=request, shown=shown, shoot=shoot, logs=logs)
         shoot_apps(review, "macos", f"Mac (macOS {version})", "landscape", launcher, story_list,
                    {"open": 6, "story": 4}, switcher)
     finally:
@@ -1626,6 +1753,7 @@ def main():
     threads = [threading.Thread(target=run, args=(name,), name=name) for name in args.platforms]
     for thread in threads: thread.start()
     for thread in threads: thread.join()
+    review.finish(args.platforms)
     log("done" if not failures else f"{len(failures)} missing or failed: {failures}")
     sys.exit(1 if failures else 0)
 

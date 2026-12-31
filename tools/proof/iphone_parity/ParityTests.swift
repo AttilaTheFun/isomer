@@ -18,6 +18,43 @@ func picture(_ other: [(x: Int, y: Int, red: UInt8)] = [], width: Int = 4) -> Pi
     #expect(Difference(picture(), picture(width: 5)) == nil)
 }
 
+@Test func theClosestToFailingComeFirst() throws {
+    func off(_ red: UInt8, _ count: Int = 1) throws -> Compared {
+        .differs(try #require(Difference(picture(), picture((0..<count).map { ($0, 0, red) }))))
+    }
+    let verdict = try Verdict(
+        ["even": off(100), "near": off(103), "far": off(101), "half": off(0, 2), "most": off(0, 3), "over": off(0, 4)],
+        list: [Known(story: "half", pixels: 4, why: "why"), Known(story: "most", pixels: 4, why: "why"), Known(story: "over", pixels: 3, why: "why")])
+    #expect(verdict.closest == [
+        "near: off by up to 3 of 255, 3 allowed",
+        "most: 3 of the list's 4 pixels",
+        "half: 2 of the list's 4 pixels",
+        "far: off by up to 1 of 255, 3 allowed",
+        "even: off by up to 0 of 255, 3 allowed",
+    ])
+}
+
+@Test func anAppThatDrewNothingFailsByName() throws {
+    /// White, a status bar with a clock, and something in the middle or not.
+    func page(_ middle: UInt8?) -> Picture {
+        var rgba = [UInt8](repeating: 255, count: 10 * 20 * 4)
+        rgba[(1 * 10 + 2) * 4] = 0
+        if let middle { for channel in 0..<3 { rgba[(9 * 10 + 5) * 4 + channel] = middle } }
+        return Picture(width: 10, height: 20, rgba: rgba)
+    }
+    #expect(page(nil).showsNothing && page(230).showsNothing && !page(0).showsNothing)
+    let list = [Known(story: "listed", pixels: 1000, why: "why")]
+    let verdict = Verdict([
+        "both": compared(isomer: page(nil), apple: page(nil)),
+        "listed": compared(isomer: page(nil), apple: page(0)),
+        "drawn": compared(isomer: page(0), apple: page(0)),
+    ], list: list)
+    #expect(verdict.faults == [
+        "both: not compared: Apple's app shows nothing but one colour",
+        "listed: not compared: Isomer's app shows nothing but one colour",
+    ])
+}
+
 @Test func aPNGIsRead() throws {
     // 2 by 1: red, then half-clear blue.
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8Dwn4HhfwMAD3oDfgvLLrEAAAAASUVORK5CYII="

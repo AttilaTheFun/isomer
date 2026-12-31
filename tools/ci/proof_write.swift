@@ -24,6 +24,13 @@
 // --tests: a tests item as it stands (tools/proof/iphone_parity's: that
 // Storybook held to Apple's); its log is in <out>/logs/ already.
 // <out> gets proof.json and screens/<id>.png.
+//
+//   proof_write --refused <folder> <platform>…
+//
+// prints one line, always: how many pictures the platforms' apps were
+// refused at first, of which stories, and how long it took, from the
+// refused-<platform>.json files proof.py leaves under the folder. A CI
+// warning where there is one, or where a platform left no file.
 import Foundation
 
 func fail(_ message: String) -> Never {
@@ -31,7 +38,44 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+struct Refused: Decodable {
+    struct Refusal: Decodable {
+        var story: String
+        var seconds: Double
+    }
+    var platform: String
+    var refusals: [Refusal]
+}
+
+func refusedLine(in folder: URL, platforms: [String]) -> String {
+    var found: [String: [Refused.Refusal]] = [:]
+    for case let url as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) ?? .init()
+    where url.lastPathComponent.hasPrefix("refused-") && url.pathExtension == "json" {
+        guard let data = try? Data(contentsOf: url), let refused = try? JSONDecoder().decode(Refused.self, from: data) else { continue }
+        found[refused.platform, default: []] += refused.refusals
+    }
+    var stories: [(name: String, times: Int)] = []
+    for platform in found.keys.sorted() {
+        for (story, all) in Dictionary(grouping: found[platform]!, by: \.story).sorted(by: { $0.key < $1.key }) {
+            stories.append(("\(platform)/\(story)", all.count))
+        }
+    }
+    let seconds = found.values.joined().reduce(0) { $0 + $1.seconds }
+    let unknown = platforms.filter { found[$0] == nil }
+    var line = "Pictures refused: \(stories.count)"
+    if !stories.isEmpty {
+        line += " (" + stories.map { $0.times == 1 ? $0.name : "\($0.name) \($0.times) times" }.joined(separator: ", ") + ")"
+        line += ", \(Int(seconds.rounded())) s of refusals altogether"
+    }
+    if !unknown.isEmpty { line += "; not known for \(unknown.joined(separator: ", ")), whose pictures didn't finish" }
+    return stories.isEmpty && unknown.isEmpty ? line : "::warning::" + line
+}
+
 var arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--refused", arguments.count > 1 {
+    print(refusedLine(in: URL(fileURLWithPath: arguments[1]), platforms: Array(arguments.dropFirst(2))))
+    exit(0)
+}
 guard !arguments.isEmpty else {
     fail("usage: proof_write <out> --app <App> --version <v> --repository <r> --commit <sha> [--run <id>] [--tests <item.json>] <folder>…")
 }
