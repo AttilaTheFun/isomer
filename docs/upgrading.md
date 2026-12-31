@@ -819,3 +819,14 @@ own changes, and this page gathers them.
 - **A page that names the web runtime's files itself** serves
   `runtime/field_text.js` too: `dom_renderer.js` and `boot.js` import it, and
   without it the page stays blank. `isomer_web_app`'s sites have it.
+
+## From 0.88 to 0.89
+
+- **A row that is selected when the app opens shows its detail at once on a
+  phone**, as in SwiftUI's `NavigationSplitView`. An app that restores a
+  selection and should still open on its list starts with the selection `nil`
+  on a phone.
+- **`preferredCompactColumn` counts only while no row is selected**, as in
+  SwiftUI: choosing a row no longer writes it, and writing `.sidebar` while a
+  row is selected does nothing. Setting the selection to `nil` goes back to the
+  list.
