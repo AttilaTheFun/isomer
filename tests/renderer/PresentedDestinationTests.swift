@@ -411,3 +411,22 @@ func checkEditActionsSelection(_ mock: MockRenderer) {
     let swipes = flatNodes(tree) { param($0, "swipeTrailing") != nil }
     expect(swipes.count == 2, "editActions with selection: each row still deletes (\(swipes.count))")
 }
+
+// `List(names, id: \.self, selection:)`: rows select by the key path's id.
+
+nonisolated(unsafe) var chosenName: String? = "Bo"
+
+@MainActor
+func checkIdentifiedSelection(_ mock: MockRenderer) {
+    chosenName = "Bo"
+    Runtime.shared.installRootView {
+        List(["Ann", "Bo"], id: \.self, selection: Binding(get: { chosenName }, set: { chosenName = $0 })) { Text($0) }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    let encoder = FlatTreeEncoder()
+    let rows = flatNodes(lastFlatTree(mock, encoder)) { param($0, "cell") == "row" }
+    expect(rows.map { param($0, "selected") } == [nil, "1"], "id with selection: the selected id's row (\(rows.map { param($0, "selected") ?? "-" }))")
+    Runtime.shared.installTreeHandlers(encoder.handlers)
+    if let tap = rows.first?.tap { Runtime.shared.hostViewEvent(id: tap, value: "") }
+    expect(chosenName == "Ann", "id with selection: a tap selects its row's id (\(String(describing: chosenName)))")
+}
