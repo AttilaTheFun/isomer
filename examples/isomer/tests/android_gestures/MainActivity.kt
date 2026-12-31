@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.dp
 import dev.isomer.runtime.*
 
 // Touches on a view inside or above a moved one (`.offset`), while the app
@@ -31,13 +34,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val shown = remember { mutableStateOf<UNode?>(null) }
+            // The width it is given, in points; null, the window's.
+            val side = remember { mutableStateOf<Int?>(null) }
             val sent = remember { ArrayList<String>() }
             val events = remember { IsoEvents().apply { sink = { id, value -> sent += "$id=${if (value.toDoubleOrNull() != null) "number" else value.substringBefore(':')}" } } }
             val center = remember { arrayOf(Offset.Zero) }
             Box(Modifier.fillMaxSize().onGloballyPositioned {
                 center[0] = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f)
             }, contentAlignment = Alignment.Center) {
-                shown.value?.let { key(it) { IsoRoot(it, events) } }
+                val wide = side.value
+                Box(if (wide == null) Modifier else Modifier.requiredWidth(wide.dp), contentAlignment = Alignment.Center) {
+                    shown.value?.let { key(it) { IsoRoot(it, events) } }
+                }
             }
             LaunchedEffect(Unit) {
                 val density = resources.displayMetrics.density
@@ -94,8 +102,18 @@ class MainActivity : ComponentActivity() {
                 case("slider, tapped", slider("editing" to "1"), edit) { down(); up() }
                 case("slider, taken away", slider("editing" to "1"), edit) { down(); move(30f, 0f); move(60f, 0f); cancel() }
                 case("slider, an app that doesn't ask", slider(), listOf("slider=number")) { down(); move(30f, 0f); up() }
-                // Not a gesture, but this app is where CI runs the renderers'
-                // Kotlin by itself (TextColors.kt).
+                // Not gestures, but this app is where CI runs the renderers'
+                // Kotlin by itself: a split view whose window gets narrow and
+                // wide, and the texts' colours (TextColors.kt).
+                shown.value = splitView()
+                for ((width, pane) in listOf(900 to "both", 400 to "the detail alone", 900 to "both again", 650 to "the detail again")) {
+                    side.value = width
+                    frames()
+                    say("split, $width points wide, $pane: detail made ${made["detail"]} time(s), ${live["detail"]} there, ${live["sidebar"]} sidebar(s)")
+                    if (made["detail"] != 1 || live["detail"] != 1) wrong += "split at $width: its detail was made ${made["detail"]} times, ${live["detail"]} there"
+                    if (live["sidebar"] != (if (width < 700) 0 else 1)) wrong += "split at $width: ${live["sidebar"]} sidebar(s)"
+                }
+                side.value = null
                 val textColors = textColorFaults()
                 say("coloured text: ${textColors.ifEmpty { "as it should be" }}")
                 wrong += textColors
@@ -124,6 +142,29 @@ class MainActivity : ComponentActivity() {
             event.recycle()
         }
     }
+}
+
+/** How often the split view's columns were made, and how many are there. */
+private val made = HashMap<String, Int>()
+private val live = HashMap<String, Int>()
+
+/** A sidebar and a detail, narrow windows showing the detail. */
+private fun splitView(): UNode {
+    for (name in listOf("sidebar", "detail")) {
+        made[name] = 0
+        live[name] = 0
+        AppHostViews.factories["counted:$name"] = { _, modifier, _ ->
+            DisposableEffect(Unit) {
+                made[name] = made.getValue(name) + 1
+                live[name] = live.getValue(name) + 1
+                onDispose { live[name] = live.getValue(name) - 1 }
+            }
+            Box(modifier)
+        }
+    }
+    fun column(name: String) = UNode(NodeAttrs().apply { kind = "hostView"; view = "counted:$name" }, emptyList())
+    return UNode(NodeAttrs().apply { kind = "hostView"; view = "navsplit"; params = Params.of("compact" to "detail", "compactTick" to "1") },
+                 listOf(column("sidebar"), column("detail")))
 }
 
 private suspend fun frames() = repeat(4) { withFrameNanos { } }

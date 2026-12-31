@@ -279,12 +279,6 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   colour with an ordinary list (shared/swift_ui_core/Inspector.swift). Where
   it opens, closes and becomes a sheet is the same.
 
-- **On Android a split view's detail starts again when its window crosses
-  700 dp** (a foldable, a window being resized): the narrow split is
-  composed apart from the wide one (`IsoNavSplit`, ComposeRenderer.kt), so a
-  web page in the detail reloads. The web keeps it
-  (tests/web_renderer/page_loads_test.mjs).
-
 - **What a menu still lacks** (0.89; `Menu`, `.contextMenu`, a toolbar's):
   `ControlGroup`, which SwiftUI draws as a row of symbols over small titles
   between two lines, and a picker's label as a view (Isomer's `Picker` has a
