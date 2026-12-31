@@ -111,6 +111,16 @@ MAP = {
     "thermometer.sun": "thermometer-sun", "bell.badge": "bell-dot", "personalhotspot": "link",
     "cube": "box", "books.vertical": "library", "arrow.uturn.forward": "redo-2",
     "dot.radiowaves.left.and.right": "radio", "rectangle.topthird.inset.filled": "panel-top",
+    # An editor's: its canvas, its files and its panes.
+    "viewfinder": "scan", "barcode.viewfinder": "scan-barcode", "qrcode.viewfinder": "scan-qr-code", "text.viewfinder": "scan-text",
+    "faceid": "scan-face", "plus.magnifyingglass": "zoom-in", "minus.magnifyingglass": "zoom-out", "move.3d": "move-3d", "rotate.3d": "rotate-3d",
+    "scale.3d": "scale-3d", "cylinder": "cylinder", "cone": "cone", "pyramid": "pyramid", "ruler": "ruler",
+    "cable.connector": "cable", "chevron.left.forwardslash.chevron.right": "code-xml", "doc.badge.plus": "file-plus", "doc.zipper": "file-archive",
+    "list.bullet.indent": "list-tree", "macwindow.on.rectangle": "app-window", "pencil.slash": "pencil-off", "play.rectangle": "square-play",
+    "puzzlepiece": "puzzle", "puzzlepiece.extension": "puzzle", "rectangle.on.rectangle": "copy", "rectangle.stack": "gallery-vertical-end",
+    "rectangle.righthalf.inset.filled": "panel-right", "rectangle.lefthalf.inset.filled": "panel-left",
+    "square.and.arrow.down.on.square": "download", "figure.snowboarding": "snowflake", "scroll": "scroll", "hand.tap": "pointer",
+    "hand.draw": "pointer", "character.cursor.ibeam": "text-cursor-input", "arrow.right.square": "square-arrow-right",
 }
 FILLED_OK = {"circle", "square", "star", "heart", "bell", "flame", "drop", "bolt", "trash", "play", "stop", "pause",
              "cloud", "hand.raised", "shippingbox", "checkmark.seal", "xmark.circle", "plus.circle", "checkmark.circle",
@@ -121,7 +131,8 @@ FILLED_OK = {"circle", "square", "star", "heart", "bell", "flame", "drop", "bolt
              "safari", "gearshape", "square.grid.2x2", "map", "location", "bell.badge", "chevron.right.circle",
              "cloud.rain", "cloud.sun", "cloud.bolt", "cloud.bolt.rain", "cloud.snow", "cloud.sun.rain", "cloud.drizzle",
              "cloud.heavyrain", "cloud.fog", "cloud.moon", "cloud.moon.rain", "thermometer.sun",
-             "pin", "lock.open", "stop.circle", "arrow.left.circle", "arrow.right.circle", "questionmark.bubble", "paperplane"}
+             "pin", "lock.open", "stop.circle", "arrow.left.circle", "arrow.right.circle", "questionmark.bubble", "paperplane",
+             "cube", "diamond", "backward.end", "forward.end", "backward", "forward"}
 
 # How the parts of an icon make its filled symbol, where one filled outline
 # with the rest cut out of it isn't what SF Symbols draws: the elements that
@@ -139,6 +150,7 @@ FILLED_PARTS = {
     "cloud-rain-wind": ([0], [1, 2, 3], []), "cloud-fog": ([0], [1, 2], []), "cloud-moon": ([0, 1], [], []),
     "cloud-moon-rain": ([1, 2], [0, 3], []), "thermometer-sun": ([3], [0, 1, 2, 4, 5], []),
     "tag": ([0], [], [1]), "trash-2": ([2], [3, 4], [0, 1]), "user": ([0, 1], [], []), "video": ([0, 1], [], []),
+    "skip-back": ([0], [1], []), "skip-forward": ([1], [0], []),
 }
 # What Lucide's outline leaves open and a filled symbol needs: the hand
 # between its fingers and its palm. Twice, as the fingers run the other way
