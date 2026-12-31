@@ -4155,6 +4155,142 @@ func checkModifiedButtonsInMenus(_ mock: MockRenderer) {
     expect(menu?.params.first { $0.key == "disabledItems" }?.value == "\n\n\n\n\n\n1", "menu: the disabled one")
 }
 
+/// Everything a menu can hold besides buttons, in a menu and in a context
+/// menu.
+struct MenuPartsScreen: View {
+    @State private var on = true
+    @State private var off = false
+    @State private var pick = 2
+    @ViewBuilder var parts: some View {
+        Button("First") {}
+        Section("Titled") { Button("In titled") {}; Button("Second in titled") {} }
+        Section { Button("In plain") {} } header: { Label("Head label", systemImage: "leaf") } footer: { Text("Foot") }
+        Section("Empty") { if off { Button("Never") {} } }
+        Divider()
+        Divider()
+        Toggle("On", isOn: $on)
+        Toggle(isOn: $off) { Label("Off", systemImage: "leaf") }
+        Picker("Pick", selection: $pick) { Text("One").tag(1); Label("Two", systemImage: "leaf").tag(2) }
+        more
+    }
+    @ViewBuilder var more: some View {
+        Picker("Pick menu", selection: $pick) { Text("One").tag(1); Text("Two").tag(2) }.pickerStyle(.menu).disabled(true)
+        Menu("Inner") { Button("x") {}; Divider(); Menu { Button("y") {} } label: { Label("Deeper", systemImage: "leaf") } }
+        Text("Just text")
+        Label("Just label", systemImage: "leaf")
+        Button {} label: { Text("Two lines"); Text("The second") }
+        Divider()
+    }
+    var body: some View {
+        VStack {
+            Text("Row").contextMenu { parts }
+            Menu("More") { parts }.tint(.purple)
+            Menu("Plain") { Button("Only") {} }
+            Text("On \(on ? 1 : 0) off \(off ? 1 : 0) pick \(pick)")
+        }
+    }
+}
+
+@MainActor
+func checkMenuParts(_ mock: MockRenderer) {
+    // What SwiftUI's own menu has (its UIMenu on iOS 27.2) for this: a "-" is
+    // a line, "[ ]" and "[x]" can have a checkmark, "(dead)" does nothing.
+    let expected = """
+        First
+        -
+        # Titled
+        In titled
+        Second in titled
+        -
+        # Head label
+        In plain
+        -
+        [x] On
+        [ ] Off <leaf>
+        -
+        [ ] One
+        [x] Two <leaf>
+        -
+        > Pick menu
+          [ ] One (dead)
+          [x] Two (dead)
+        > Inner
+          x
+          -
+          > Deeper <leaf>
+            y
+        Just text (dead)
+        Just label <leaf> (dead)
+        Two lines / The second
+        """
+    func drawn(_ layout: String?, _ items: [(title: String, symbol: String, dead: Bool, subtitle: String)]) -> String {
+        var out: [String] = [], depth = 0
+        for part in (layout ?? "").split(separator: "\u{1F}", omittingEmptySubsequences: false) {
+            let fields = part.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+            var line = ""
+            switch fields[0] {
+            case "i":
+                guard let index = Int(fields[1]), items.indices.contains(index) else { line = "?"; break }
+                let item = items[index]
+                line = (fields.count > 2 ? fields[2] == "1" ? "[x] " : "[ ] " : "") + item.title
+                    + (item.subtitle.isEmpty ? "" : " / " + item.subtitle) + (item.symbol.isEmpty ? "" : " <\(item.symbol)>") + (item.dead ? " (dead)" : "")
+            case "l": line = "-"
+            case "h": line = "# " + fields[1]
+            case "m": line = "> " + fields[1] + (fields[2].isEmpty ? "" : " <\(fields[2])>")
+            default: depth -= 1; continue
+            }
+            out.append(String(repeating: "  ", count: depth) + line)
+            if fields[0] == "m" { depth += 1 }
+        }
+        return out.joined(separator: "\n")
+    }
+    Runtime.shared.installRootView { MenuPartsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: encoder.encode(root: mock.lastTree!))
+    let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    let inContext = (findParam(root, key: "ctxitems") ?? "").split(separator: "\u{1F}").map { item in
+        let f = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+        return (title: f[1], symbol: f[2], dead: f.count > 5 && f[5] == "1", subtitle: f.count > 6 ? f[6] : "")
+    }
+    expect(drawn(findParam(root, key: "ctxlayout"), inContext) == expected,
+           "a context menu's parts are SwiftUI's (got \(drawn(findParam(root, key: "ctxlayout"), inContext)))")
+    var menus: [IsoFlat_Node] = []
+    func findMenus(_ node: IsoFlat_Node) {
+        if node.kind == .hostview, node.view == "menu" { menus.append(node) }
+        for i in 0..<node.ch.count { findMenus(node.ch[i]) }
+    }
+    findMenus(root)
+    guard menus.count == 2 else { return expect(false, "both menus are there (got \(menus.count))") }
+    func list(_ key: String) -> [String] {
+        (menus[0].params.first { $0.key == key }?.value ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+    let titles = (0..<menus[0].options.count).dropFirst().map { menus[0].options[$0] ?? "" }
+    let symbols = list("symbols"), dead = list("disabledItems"), subtitles = list("subtitles")
+    guard symbols.count == titles.count, dead.count == titles.count, subtitles.count == titles.count else {
+        return expect(false, "the menu's lists are as long as its items")
+    }
+    let inMenu = titles.indices.map { (title: titles[$0], symbol: symbols[$0], dead: dead[$0] == "1", subtitle: subtitles[$0]) }
+    let layout = menus[0].params.first { $0.key == "layout" }?.value
+    expect(drawn(layout, inMenu) == expected, "a menu's parts are SwiftUI's (got \(drawn(layout, inMenu)))")
+    expect(list("tints").count == titles.count && list("tints")[0].hasPrefix("#"), "the menu's tint is its symbols'")
+    expect(!menus[1].params.contains { $0.key == "layout" }, "buttons alone need no layout")
+    // A toggle turns, a picker's choice is taken, from the menu and from the
+    // context menu.
+    encoder.handlers[menus[0].edit ?? ""]?("\(titles.firstIndex(of: "Off")! + 1)")
+    encoder.handlers[menus[0].edit ?? ""]?("\(titles.firstIndex(of: "One")! + 1)")
+    encoder.handlers[findParam(root, key: "ctxmenu") ?? ""]?("\(titles.firstIndex(of: "On")!)")
+    Runtime.shared.renderFrame()
+    var after = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    var words: [String] = []
+    func collect(_ n: IsoFlat_Node) {
+        if n.kind == .text, let v = n.v { words.append(v) }
+        for i in 0..<n.ch.count { collect(n.ch[i]) }
+    }
+    collect(getRoot(byteBuffer: &after) as IsoFlat_Node)
+    expect(words.contains("On 0 off 1 pick 1"), "a toggle and a picker's choice act (got \(words))")
+}
+
 /// A string literal given to Text is a LocalizedStringKey: its markdown
 /// styles the text and its links (bracketed and bare) are links; a String
 /// variable stays as it is, and so does what is interpolated.
@@ -4862,6 +4998,7 @@ struct Main {
         checkScrollPhaseOnAppear(mock)
         checkNativeChrome(mock)
         checkModifiedButtonsInMenus(mock)
+        checkMenuParts(mock)
         checkMarkdownLiteral(mock)
         checkLiteralTitles(mock)
         checkObservation(mock)

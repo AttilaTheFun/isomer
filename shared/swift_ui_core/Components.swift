@@ -649,12 +649,13 @@ extension Menu: _PrimitiveView {
 
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        var items: [RowActionItem] = []
+        var menu = MenuContents()
         // A toolbar's Labels are icons alone, but a menu's rows have their
         // titles wherever the menu is.
         let styles = Runtime.shared.labelStyleStack
         if styles.last?.kind == .iconOnly { Runtime.shared.labelStyleStack = [] }
-        collectRowActions(content, ctx: &ctx, into: &items)
+        collectRowActions(content, ctx: &ctx, into: &menu)
+        let items = menu.items
         if styles.last?.kind == .iconOnly { Runtime.shared.labelStyleStack = styles }
 
         // The label, built once: its words name the menu; a label that is
@@ -684,6 +685,17 @@ extension Menu: _PrimitiveView {
         if items.contains(where: \.disabled) {
             params["disabledItems"] = items.map { $0.disabled ? "1" : "" }.joined(separator: "\n")
         }
+        // The lines under their titles, "" for none.
+        if items.contains(where: { $0.subtitle != nil }) {
+            params["subtitles"] = items.map { $0.subtitle ?? "" }.joined(separator: "\n")
+        }
+        // Their tints (a symbol's colour, the menu's own among them), as
+        // the wire's colours, "" for none.
+        if items.contains(where: { $0.tint != nil }) {
+            params["tints"] = items.map { $0.tint.map(wireHexColor) ?? "" }.joined(separator: "\n")
+        }
+        // Lines, headings, submenus and checkmarks (`MenuContents`).
+        if let layout = menu.layout { params["layout"] = MenuContents.encoded(layout) }
         // `.menuIndicator(.hidden)`: no chevron beside the label.
         if ctx.env.menuIndicatorHidden { params["indicator"] = "hidden" }
         // `.menuStyle(.button)` / `(.borderlessButton)`: the button's look.
@@ -701,7 +713,8 @@ extension Menu: _PrimitiveView {
                 if let idx = Int(raw), idx >= 1, idx - 1 < actions.count {
                     actions[idx - 1].action()
                 }
-            }
+            },
+            menu: menu
         )
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
@@ -715,6 +728,11 @@ extension Menu: _PrimitiveView {
         node.identityPath = ctx.path
         return node
     }
+}
+
+extension Menu: _AnyMenu {
+    var _menuLabel: any View { label }
+    var _menuContent: any View { content }
 }
 
 /// Exposes a Button's action and label for collection inside a menu

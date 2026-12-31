@@ -28,6 +28,7 @@ export class FakeNode {
     node.parentNode = null;
     return node;
   }
+  replaceChildren(...nodes) { while (this.childNodes.length) this.removeChild(this.childNodes[0]); nodes.forEach((node) => this.appendChild(node)); }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   contains(node) { return !!node && (node === this || this.contains(node.parentNode)); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
