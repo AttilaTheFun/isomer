@@ -830,3 +830,13 @@ own changes, and this page gathers them.
   SwiftUI: choosing a row no longer writes it, and writing `.sidebar` while a
   row is selected does nothing. Setting the selection to `nil` goes back to the
   list.
+- **What is in a `DisclosureGroup` or an `OutlineGroup` in a `List` is rows of
+  the list**, as in SwiftUI, each with its own height, line and insets; it was
+  one tall row. A `Form`'s section shows them the same way. In a
+  `List(selection:)` a tap on a group with a tag chooses it, and its chevron
+  opens it.
+- **A row in a `ForEach` is chosen by its element's id**, as in SwiftUI, in a
+  `List(selection:)` or a `Picker` whose selection is of the id's type; it
+  needed a `.tag`. A row that is a `NavigationLink(value:)` is chosen by its
+  value where the selection is of that type, and isn't opened then: the detail
+  follows the selection. A tag of another type chooses nothing.

@@ -92,13 +92,14 @@ extension DisclosureGroup: _PrimitiveView {
         headerBox.expandsWidth = true
         headerBox.padding = EdgeInsets(top: 7, leading: 0, bottom: 7, trailing: 0)
         let binding = isExpanded
-        headerBox.tapAction = {
+        let toggle: () -> Void = {
             if let binding {
                 binding.wrappedValue.toggle()
             } else {
                 Runtime.shared.disclosureExpanded[path] = !expanded
             }
         }
+        headerBox.tapAction = ctx.env.isEnabled ? toggle : nil
         headerBox.pressFeedback = .highlight
 
         let column = RenderNode(kind: .stack(.vertical))
@@ -109,6 +110,7 @@ extension DisclosureGroup: _PrimitiveView {
         column.hostHints.append(("native", "disclosure"))
         column.hostHints.append(("expanded", expanded ? "1" : "0"))
 
+        var rows: [RenderNode] = [], widened: [RenderNode] = []
         if expanded {
             var csub = ctx.descend("dgcontent")
             let kids = buildChildren(of: content, ctx: &csub)
@@ -120,7 +122,11 @@ extension DisclosureGroup: _PrimitiveView {
             // itself a leading-aligned child takes its content's width and
             // runs past the group — a long single-line title was cut off at
             // the pane's edge instead of ending in an ellipsis.
-            for kid in kids where kid.fixedWidth == nil { kid.expandsWidth = true }
+            for kid in kids where kid.fixedWidth == nil && !kid.expandsWidth {
+                kid.expandsWidth = true
+                widened.append(kid)
+            }
+            rows = kids
             contentStack.children = kids
             let indented = RenderNode.box(child: contentStack)
             indented.padding = EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 0)
@@ -128,11 +134,148 @@ extension DisclosureGroup: _PrimitiveView {
             indented.hostHints.append(("part", "content"))
             column.children.append(indented)
         }
+        // (A row of a Form is several of its section's: Form.swift.)
+        if ctx.env.formRow {
+            column.disclosure = _DisclosureParts(
+                label: labelNode, rows: rows, widened: widened, isExpanded: expanded, toggle: toggle, ctx: ctx)
+        }
         return column
     }
 }
 
+// MARK: - Rows of a List or a Form
+
+/// How much further in each level of an outline's rows starts (measured on
+/// iOS 27.2: 20 points a level, the line under the row too).
+let outlineIndent: CGFloat = 20
+
+/// A disclosure group as a List sees it: its own row, and its content's.
+protocol _DisclosureRows {
+    @MainActor var _rowLabel: any View { get }
+    @MainActor var _rowContent: any View { get }
+    @MainActor func _expansion(at path: String) -> _Expansion
+}
+
+/// Whether a group is open, and what opens and closes it.
+struct _Expansion {
+    let isExpanded: Bool
+    let toggle: () -> Void
+}
+
+/// The app's binding, else what the group at `path` was last set to.
+@MainActor
+func _disclosureExpansion(_ binding: Binding<Bool>?, at path: String) -> _Expansion {
+    if let binding {
+        return _Expansion(isExpanded: binding.wrappedValue, toggle: { binding.wrappedValue.toggle() })
+    }
+    let expanded = Runtime.shared.disclosureExpanded[path] ?? false
+    // (The whole list is built again: the rows under it are the list's.)
+    let list = Runtime.shared.listBuilding
+    return _Expansion(isExpanded: expanded, toggle: {
+        Runtime.shared.disclosureExpanded[path] = !expanded
+        Runtime.shared.stateDidChange(key: (list ?? path) + "#outline")
+        Runtime.shared.requestFrame()
+    })
+}
+
+extension DisclosureGroup: _DisclosureRows {
+    var _rowLabel: any View { label }
+    var _rowContent: any View { content }
+    func _expansion(at path: String) -> _Expansion { _disclosureExpansion(isExpanded, at: path) }
+}
+
+/// A disclosure group's own row: its label, and at the trailing edge a
+/// chevron, down while it is open, in the label's colour (as measured on
+/// iOS 27.2). `ownTap`: a tap on the row chooses it, so the chevron takes
+/// its own.
+@MainActor
+func disclosureHeader(
+    _ labelNode: RenderNode, expanded: Bool, toggle: @escaping () -> Void, ownTap: Bool, ctx: BuildContext
+) -> RenderNode {
+    if !labelNode.hostHints.contains(where: { $0.0 == "part" }) { labelNode.hostHints.append(("part", "label")) }
+
+    var csub = ctx.descend("dgchevron")
+    csub.env.outlineLevel = 0
+    let symbol = buildNode(
+        view: Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 13, weight: .semibold)), ctx: &csub)
+    let chevron = RenderNode.box(child: symbol)
+    chevron.padding = EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 0)
+    chevron.hostHints.append(("part", "chevron"))
+
+    let gap = RenderNode(kind: .spacer(nil))
+    gap.spacerAxis = .horizontal
+    let row = RenderNode(kind: .stack(.horizontal))
+    row.stackSpacing = 0
+    row.stackAlignment = .center
+    row.expandsWidth = true
+    row.children = [labelNode, gap, chevron]
+    guard ctx.env.isEnabled else { return row }
+    row.outlineToggle = toggle
+    if ownTap {
+        chevron.tapAction = toggle
+        chevron.pressFeedback = .highlight
+    }
+    return row
+}
+
+/// A disclosure group as built outside a List, for a Form's section to take
+/// its rows from: its label, its content's rows while it is open.
+struct _DisclosureParts {
+    let label: RenderNode
+    let rows: [RenderNode]
+    /// The rows given the group's width, which a section's rows aren't.
+    let widened: [RenderNode]
+    let isExpanded: Bool
+    let toggle: () -> Void
+    let ctx: BuildContext
+}
+
+/// The rows a Form's section shows for `rows`: a disclosure group among them
+/// is its own row and, while it is open, its content's, a level further in.
+@MainActor
+func outlinedRows(_ rows: [RenderNode], level: Int = 0) -> [RenderNode] {
+    rows.flatMap { row -> [RenderNode] in
+        guard let group = row.disclosure else {
+            row.outlineLevel = level
+            return [row]
+        }
+        for row in group.widened { row.expandsWidth = false }
+        let header = disclosureHeader(
+            group.label, expanded: group.isExpanded, toggle: group.toggle, ownTap: false, ctx: group.ctx)
+        header.outlineLevel = level
+        header.outlineExpanded = group.isExpanded
+        return [header] + outlinedRows(group.rows, level: level + 1)
+    }
+}
+
 // MARK: - OutlineGroup (recursive)
+
+/// An outline as a List sees it: its rows, and theirs.
+protocol _OutlineRows {
+    @MainActor func _eachRow(_ body: (_OutlineElement) -> Void)
+}
+
+struct _OutlineElement {
+    let id: String
+    let tag: AnyHashable
+    let view: () -> any View
+    /// The rows under it (none in it yet, too: it opens to nothing); nil for
+    /// a row that doesn't open.
+    let children: (any _OutlineRows)?
+}
+
+extension OutlineGroup: _OutlineRows {
+    func _eachRow(_ body: (_OutlineElement) -> Void) {
+        for element in data {
+            let id = element[keyPath: idKey]
+            body(_OutlineElement(
+                id: "\(id)", tag: AnyHashable(id), view: { leaf(element) },
+                children: element[keyPath: childrenKey].map {
+                    OutlineGroup(element: $0, idKey: idKey, childrenKey: childrenKey, leaf: leaf)
+                }))
+        }
+    }
+}
 
 public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Leaf: View> {
     let data: Data

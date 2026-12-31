@@ -13,6 +13,9 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
 struct _ForEachRows {
     let count: Int
     let id: (Int) -> String
+    /// The element's id itself: what a row without a `.tag` is chosen by,
+    /// in a List or a Picker whose selection is of its type.
+    var tag: ((Int) -> AnyHashable)? = nil
     let view: (Int) -> any View
 }
 
@@ -29,7 +32,8 @@ extension ForEach where Data == Range<Int>, ID == Int {
     public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) {
         currentData = { data }
         rows = {
-            _ForEachRows(count: data.count, id: { String(data.lowerBound + $0) }, view: { content(data.lowerBound + $0) })
+            _ForEachRows(count: data.count, id: { String(data.lowerBound + $0) }, tag: { AnyHashable(data.lowerBound + $0) },
+                         view: { content(data.lowerBound + $0) })
         }
     }
 }
@@ -39,29 +43,13 @@ extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID {
         currentData = { data }
         rows = {
             let element = { (offset: Int) in data[data.index(data.startIndex, offsetBy: offset)] }
-            return _ForEachRows(count: data.count, id: { "\(element($0).id)" }, view: { content(element($0)) })
+            return _ForEachRows(count: data.count, id: { "\(element($0).id)" }, tag: { AnyHashable(element($0).id) },
+                                view: { content(element($0)) })
         }
-    }
-
-    /// Rows tagged with their elements' ids, as a selectable List's are
-    /// (`List(items, selection:)`): the row collector reads a row's tag.
-    init(taggingRowsOf data: Data, content: @escaping (Data.Element) -> Content) {
-        self.init(taggingRowsOf: data, id: \.id, content: content)
     }
 }
 
 extension ForEach {
-    /// The same by the ids a key path gives (`List(items, id:, selection:)`).
-    init(taggingRowsOf data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
-        currentData = { data }
-        rows = {
-            let element = { (offset: Int) in data[data.index(data.startIndex, offsetBy: offset)] }
-            return _ForEachRows(count: data.count, id: { "\(element($0)[keyPath: id])" }, view: {
-                let row = element($0)
-                return _TaggedView(value: row[keyPath: id], inner: content(row))
-            })
-        }
-    }
 
     public init(
         _ data: Data,
@@ -71,7 +59,8 @@ extension ForEach {
         currentData = { data }
         rows = {
             let element = { (offset: Int) in data[data.index(data.startIndex, offsetBy: offset)] }
-            return _ForEachRows(count: data.count, id: { "\(element($0)[keyPath: id])" }, view: { content(element($0)) })
+            return _ForEachRows(count: data.count, id: { "\(element($0)[keyPath: id])" },
+                                tag: { AnyHashable(element($0)[keyPath: id]) }, view: { content(element($0)) })
         }
     }
 }
@@ -133,6 +122,7 @@ extension ForEach where Data: MutableCollection & RandomAccessCollection {
             let collection = data.wrappedValue
             let element = { (offset: Int) in collection[collection.index(collection.startIndex, offsetBy: offset)] }
             return _ForEachRows(count: collection.count, id: { "\(element($0)[keyPath: id])" },
+                                tag: { AnyHashable(element($0)[keyPath: id]) },
                                 view: { content(_elementBinding(data, at: $0, id: id)) })
         }
     }
@@ -174,7 +164,7 @@ extension _DeletableRows: _IndexedRows {
         }
         let rows = indexed.indexedRows()
         guard let action else { return rows }
-        return _ForEachRows(count: rows.count, id: rows.id, view: { offset in
+        return _ForEachRows(count: rows.count, id: rows.id, tag: rows.tag, view: { offset in
             // A swipe deletes it; while editing (ListEditing.swift), a red
             // minus before it does.
             _DeletableEditingRow(content: AnyView(rows.view(offset)), delete: { action(IndexSet(integer: offset)) })

@@ -325,12 +325,13 @@ public func _stateNil<T>(of _: () -> T) -> T? { nil }
 
 /// A state's value read: by the view whose build is running (InPlace.swift's
 /// readers), or, in a GeometryReader's content built while the tree is
-/// encoded, by no view the core can name (its owner rebuilds instead).
+/// encoded, or a row of a List with no view around it, by no view the core
+/// can name (its owner rebuilds instead).
 func _noteStateRead(_ key: String) {
     let runtime = Runtime.shared
     if !runtime.stateReadStack.isEmpty {
         runtime.stateReadStack[runtime.stateReadStack.count - 1].append(key)
-    } else if runtime.geometryBuildDepth > 0 {
+    } else if runtime.geometryBuildDepth > 0 || runtime.listBuilding != nil {
         runtime.keysReadOutsideBuild.insert(key)
     }
 }

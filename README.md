@@ -437,9 +437,9 @@ in portable shared code.
 | `LazyVStack` / `LazyHStack` | ✅ | ✅ | ✅ | ✅ | ✅ | Lazy API; eager layout in the reimplementation |
 | `ScrollView` | ✅ | ✅ | ✅ | ✅ | ✅ | Wheel + drag, clipping, scroll indicators |
 | `List` | ✅ | ✅ | ✅ | ✅ | ✅ | Plain style: insets, separators, `id`/`Identifiable` |
-| `List(selection:)` (single) | ✅ | ✅ | ✅ | ✅ | ✅ | Rows carry their value via `.tag(_:)`; the selected row is highlighted |
+| `List(selection:)` (single) | ✅ | ✅ | ✅ | ✅ | ✅ | Rows are chosen by their `.tag(_:)`, their id in a `ForEach`, or the value of the `NavigationLink` they are; the selected row is highlighted |
 | `Form` / `Section` | ✅ | ✅ | ✅ | ✅ | ✅ | Grouped, inset-rounded sections (the iOS grouped-list look) with optional headers/footers |
-| `DisclosureGroup` / `OutlineGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | Expandable rows and a recursive tree (children via a `KeyPath`) |
+| `DisclosureGroup` / `OutlineGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | Expandable rows and a recursive tree (children via a `KeyPath`); in a `List` or a `Form` each child is a row; `List(_:children:)` |
 | `ForEach` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `Button` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `Toggle` | ✅ | ✅ | ✅ | ✅ | ✅ | |

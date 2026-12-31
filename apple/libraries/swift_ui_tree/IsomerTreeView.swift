@@ -1857,26 +1857,48 @@ struct ListBody: View {
         let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
         guard let target = parts.first, !target.isEmpty else { return }
         let key = scrollKey(target) ?? target
-        hostScrollTo(([key] + parts.dropFirst()).joined(separator: "|"), proxy: proxy)
+        let named = ([key] + parts.dropFirst()).joined(separator: "|")
+        hostScrollTo(named, proxy: proxy)
+        // (An outline's rows have their own kind of name.)
+        hostScrollTo(named, proxy: proxy) { OutlineItem.ID(key: $0) }
     }
 
     @ViewBuilder private func rows(_ indices: [Int], cells: [PatchedNode]) -> some View {
         let hideAll = param("separators") == "0"
-        // Each row by its own identity — its ForEach id where it has one
-        // (which `scrollTo` names), else its place in the content — not by
-        // its index: rows put in above are an insert, and the rows on
-        // screen stay on screen.
-        ForEach(indices.map { RowRef(index: $0, id: rowKey(cells[$0])) }) { ref in
-            let index = ref.index
-            let cell = cells[index]
-            row(cell)
-                .tag(Self.identity(cell))
-                .modifier(RowSeparatorModifier(hidden: hideAll || Self.param(cell, "noSeparator") == "1"))
-                .modifier(RowChromeModifier(insets: Self.param(cell, "rowInsets"), background: Self.param(cell, "rowBg"),
-                                            backgroundView: rowBackground(cell)))
-                .onAppear { rowShown(index, true, count: cells.count) }
-                .onDisappear { rowShown(index, false, count: cells.count) }
+        // An outline's rows, in the system's disclosure groups again: they
+        // draw the chevrons, the indents and the motion.
+        if indices.contains(where: { Self.param(cells[$0], "outline") != nil }) {
+            OutlineRows(items: OutlineItem.nested(indices.map { ($0, cells[$0]) }), send: send) { item in
+                dressed(rowContent(item.cell), item.index, cells: cells, hideAll: hideAll)
+            } label: { item in
+                dressed(OutlineLabel(item: item, send: send), item.index, cells: cells, hideAll: hideAll)
+            }
+        } else {
+            // Each row by its own identity — its ForEach id where it has one
+            // (which `scrollTo` names), else its place in the content — not
+            // by its index: rows put in above are an insert, and the rows on
+            // screen stay on screen.
+            ForEach(indices.map { RowRef(index: $0, id: rowKey(cells[$0])) }) { ref in
+                dressed(rowContent(cells[ref.index]), ref.index, cells: cells, hideAll: hideAll)
+            }
         }
+    }
+
+    /// A row's selection tag, for the native list.
+    private func rowContent(_ cell: PatchedNode) -> some View {
+        row(cell).tag(Self.identity(cell))
+    }
+
+    /// A row as the app dressed it (its line, insets and background), and
+    /// told when it is on screen.
+    private func dressed(_ content: some View, _ index: Int, cells: [PatchedNode], hideAll: Bool) -> some View {
+        let cell = cells[index]
+        return content
+            .modifier(RowSeparatorModifier(hidden: hideAll || Self.param(cell, "noSeparator") == "1"))
+            .modifier(RowChromeModifier(insets: Self.param(cell, "rowInsets"), background: Self.param(cell, "rowBg"),
+                                        backgroundView: rowBackground(cell)))
+            .onAppear { rowShown(index, true, count: cells.count) }
+            .onDisappear { rowShown(index, false, count: cells.count) }
     }
 
     /// A cell's content, without the cell box: the native row is the cell
@@ -2031,6 +2053,93 @@ struct ListBody: View {
             return isDividerBox(node.children[0])
         }
         return false
+    }
+}
+
+/// A row of an outline with the rows under it, made again from the guest's
+/// flat rows by how deep each is ("level").
+struct OutlineItem: Identifiable {
+    /// A type of its own, not the row's key: a ForEach's id is its rows'
+    /// selection tag where they have none, and a group that chooses nothing
+    /// is to open when it is tapped, not to be chosen.
+    struct ID: Hashable { let key: String }
+
+    let id: ID
+    let index: Int
+    let cell: PatchedNode
+    var children: [OutlineItem] = []
+
+    static func param(_ node: PatchedNode, _ key: String) -> String? {
+        node.flat.params.first { $0.key == key }?.value
+    }
+
+    /// Whether it is open; nil for a row that is no group's.
+    var expanded: Bool? { Self.param(cell, "outline").map { $0 == "1" } }
+
+    func part(_ name: String) -> PatchedNode? {
+        cell.children.first { Self.param($0, "layer") == nil }?.children.first { Self.param($0, "part") == name }
+    }
+
+    /// A tap on the row chooses it: its chevron has the tap that opens it.
+    var picks: Bool { part("chevron")?.flat.tap != nil }
+    var toggle: String? { part("chevron")?.flat.tap ?? cell.flat.tap }
+
+    static func nested(_ rows: [(index: Int, cell: PatchedNode)]) -> [OutlineItem] {
+        func level(_ row: (index: Int, cell: PatchedNode)) -> Int { param(row.cell, "level").flatMap { Int($0) } ?? 0 }
+        var out: [OutlineItem] = []
+        var at = 0
+        while at < rows.count {
+            let own = level(rows[at])
+            var end = at + 1
+            while end < rows.count, level(rows[end]) > own { end += 1 }
+            var item = OutlineItem(id: ID(key: rows[at].cell.key ?? String(rows[at].index)), index: rows[at].index, cell: rows[at].cell)
+            item.children = nested(Array(rows[(at + 1)..<end]))
+            out.append(item)
+            at = end
+        }
+        return out
+    }
+}
+
+/// An outline's rows as the system's disclosure groups.
+struct OutlineRows<Row: View, Label: View>: View {
+    let items: [OutlineItem]
+    let send: (String, String) -> Void
+    @ViewBuilder let row: (OutlineItem) -> Row
+    @ViewBuilder let label: (OutlineItem) -> Label
+
+    var body: some View {
+        ForEach(items) { item in
+            if let expanded = item.expanded {
+                let group = DisclosureGroup(isExpanded: Binding(
+                    get: { expanded },
+                    set: { wanted in
+                        if wanted != expanded, let toggle = item.toggle { send(toggle, "") }
+                    })) {
+                    OutlineRows(items: item.children, send: send, row: row, label: label)
+                } label: {
+                    label(item)
+                }
+                if item.picks { group.tag(item.id.key) } else { group }
+            } else {
+                row(item)
+            }
+        }
+    }
+}
+
+/// What a disclosure group's own row says, without the guest's chevron.
+struct OutlineLabel: View {
+    let item: OutlineItem
+    let send: (String, String) -> Void
+
+    var body: some View {
+        if let label = item.part("label") {
+            NodeView(pnode: label, send: send)
+        } else {
+            // (Off screen, not built: its place alone.)
+            Color.clear.frame(height: 22)
+        }
     }
 }
 
@@ -3733,9 +3842,14 @@ struct RemoteImageView: View {
 // MARK: - Text-input and scroll helpers
 
 private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy) {
+    hostScrollTo(request, proxy: proxy) { $0 }
+}
+
+private func hostScrollTo<ID: Hashable>(_ request: String?, proxy: ScrollViewProxy, named id: (String) -> ID) {
     guard let request else { return }
     let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     guard let target = parts.first, !target.isEmpty else { return }
+    let row = id(target)
     let anchor: UnitPoint?
     switch parts.count > 2 ? parts[2] : "auto" {
     case "top": anchor = .top
@@ -3745,9 +3859,9 @@ private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy) {
     }
     // Eased only when the app scrolled inside `withAnimation` ("a").
     if parts.count > 3, parts[3] == "a" {
-        withAnimation { proxy.scrollTo(target, anchor: anchor) }
+        withAnimation { proxy.scrollTo(row, anchor: anchor) }
     } else {
-        proxy.scrollTo(target, anchor: anchor)
+        proxy.scrollTo(row, anchor: anchor)
     }
 }
 
@@ -4386,7 +4500,8 @@ struct FormBody: View {
     struct Part: Identifiable {
         let id: Int
         let header: PatchedNode?
-        let rows: [PatchedNode]
+        /// Its rows: the cells, each around a row's content.
+        let cells: [PatchedNode]
         let footer: PatchedNode?
     }
 
@@ -4430,7 +4545,7 @@ struct FormBody: View {
         var out: [Part] = []
         var loose: [PatchedNode] = []
         func flushLoose() {
-            if !loose.isEmpty { out.append(Part(id: out.count, header: nil, rows: loose, footer: nil)) }
+            if !loose.isEmpty { out.append(Part(id: out.count, header: nil, cells: loose, footer: nil)) }
             loose = []
         }
         for wrapped in column.children {
@@ -4444,17 +4559,17 @@ struct FormBody: View {
             flushLoose()
             var header: PatchedNode?
             var footer: PatchedNode?
-            var rows: [PatchedNode] = []
+            var cells: [PatchedNode] = []
             for piece in child.children {
                 switch role(piece) {
                 case "header": header = piece.children.first.flatMap { isEmpty($0) ? nil : $0 }
                 case "footer": footer = piece.children.first.flatMap { isEmpty($0) ? nil : $0 }
                 case "card":
-                    rows = (piece.children.first?.children ?? []).filter { role($0) == "row" }.compactMap(\.children.first)
+                    cells = (piece.children.first?.children ?? []).filter { role($0) == "row" && !$0.children.isEmpty }
                 default: break
                 }
             }
-            out.append(Part(id: out.count, header: header, rows: rows, footer: footer))
+            out.append(Part(id: out.count, header: header, cells: cells, footer: footer))
         }
         flushLoose()
         return out
@@ -4466,9 +4581,22 @@ struct FormSectionView: View {
     let send: (String, String) -> Void
 
     @ViewBuilder private var rows: some View {
-        ForEach(0..<part.rows.count, id: \.self) { index in
-            NodeView(pnode: part.rows[index], send: send)
+        if part.cells.contains(where: { OutlineItem.param($0, "outline") != nil }) {
+            OutlineRows(items: OutlineItem.nested(part.cells.enumerated().map { ($0.offset, $0.element) }), send: send) { item in
+                content(item.cell)
+            } label: { item in
+                OutlineLabel(item: item, send: send)
+            }
+        } else {
+            ForEach(0..<part.cells.count, id: \.self) { index in
+                content(part.cells[index])
+            }
         }
+    }
+
+    /// A row's content (a row outside any section is its own).
+    private func content(_ cell: PatchedNode) -> some View {
+        NodeView(pnode: FormBody.role(cell) == "row" ? cell.children[0] : cell, send: send)
     }
 
     var body: some View {

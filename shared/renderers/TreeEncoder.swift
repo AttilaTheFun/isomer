@@ -1235,6 +1235,7 @@ package final class FlatTreeEncoder {
                     out.params = (out.params ?? []) + [("rowInsets", value)]
                 }
                 if let background = node.listRowBackground { out.params = (out.params ?? []) + [("rowBg", hexColor(background))] }
+                out.params = (out.params ?? []) + Self.outlineParams(node)
                 // A view behind the row (its background layer): the host
                 // draws neither its cell fill nor its selection.
                 if node.listRowBackgroundNode != nil { out.params = (out.params ?? []) + [("rowOwnBg", "1")] }
@@ -1944,7 +1945,9 @@ package final class FlatTreeEncoder {
             out.params = (out.params ?? []) + params
         }
         if node.isLabel { out.params = (out.params ?? []) + [("label", "1")] }
-        if let role = node.formRole { out.params = (out.params ?? []) + [("form", role)] }
+        if let role = node.formRole {
+            out.params = (out.params ?? []) + [("form", role)] + (role == "row" ? Self.outlineParams(node) : [])
+        }
         if let width = node.columnWidth {
             var params: [(String, String)] = [("colWidth", String(Int(width.ideal)))]
             if let min = width.min { params.append(("colWidthMin", String(Int(min)))) }
@@ -2202,6 +2205,16 @@ package final class FlatTreeEncoder {
             }
             out.append(flat)
         }
+        return out
+    }
+
+    /// A row in an outline: "level", how many disclosure groups it is in
+    /// (each starts it `outlineIndent` further in); "outline", on a group's
+    /// own row, "1" while it is open, else "0".
+    static func outlineParams(_ node: RenderNode) -> [(String, String)] {
+        var out: [(String, String)] = []
+        if node.outlineLevel > 0 { out.append(("level", String(node.outlineLevel))) }
+        if let expanded = node.outlineExpanded { out.append(("outline", expanded ? "1" : "0")) }
         return out
     }
 

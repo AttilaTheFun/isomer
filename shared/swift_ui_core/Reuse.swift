@@ -431,6 +431,7 @@ extension Runtime {
         listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
+        outlineRowPaths = []
         listCells = [:]
         listCellsTouched = []
         listRowTargets = [:]
@@ -575,7 +576,11 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
     _ = runtime.popFrameEffects()
     // Read by a view that is several rows: the view around it reads it.
     let reads = runtime.stateReadStack.removeLast()
-    if !runtime.stateReadStack.isEmpty { runtime.stateReadStack[runtime.stateReadStack.count - 1] += reads }
+    if runtime.stateReadStack.isEmpty {
+        runtime.keysReadOutsideBuild.formUnion(reads)
+    } else {
+        runtime.stateReadStack[runtime.stateReadStack.count - 1] += reads
+    }
     // Its volatile builds are the view's around it.
     let path = runtime.compositePathStack.removeLast()
     if runtime.volatileOwnersBuilding.remove(path) != nil {
@@ -733,7 +738,7 @@ extension EnvironmentValues {
               (onSubmit == nil) == (other.onSubmit == nil),
               (refresh == nil) == (other.refresh == nil),
               textFieldStyle == other.textFieldStyle, listStyle == other.listStyle,
-              listRowSeparators == other.listRowSeparators,
+              listRowSeparators == other.listRowSeparators, outlineLevel == other.outlineLevel,
               listRowInsets == other.listRowInsets, listRowBackground == other.listRowBackground,
               // A view can't be compared: an environment holding one is
               // never taken to be the same.

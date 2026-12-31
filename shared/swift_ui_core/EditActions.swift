@@ -119,23 +119,19 @@ extension ForEach {
     ) where Data == IndexedIdentifierCollection<C, ID>, Content == EditableCollectionContent<R, C>,
         C: MutableCollection, C: RandomAccessCollection, R: View, C.Index: Hashable
     {
-        self.init(editing: data, id: id, editActions: editActions, taggingRows: false, content: content)
+        self.init(editing: data, id: id, editActions: editActions, content: content)
     }
 
-    /// The rows tagged with their elements' ids when `taggingRows`, as a
-    /// selectable List's are.
+    /// The rows deleted and moved as `editActions` says.
     init<C, R>(
         editing data: Binding<C>,
         id: KeyPath<C.Element, ID>,
         editActions: EditActions<C>,
-        taggingRows: Bool,
         content: @escaping (Binding<C.Element>) -> R
     ) where Data == IndexedIdentifierCollection<C, ID>, Content == EditableCollectionContent<R, C>,
         C: MutableCollection, C: RandomAccessCollection, R: View
     {
-        var editable: any DynamicViewContent = taggingRows
-            ? ForEach<C, ID, _TaggedView<ID, R>>(data, id: id) { _TaggedView(value: $0.wrappedValue[keyPath: id], inner: content($0)) }
-            : ForEach<C, ID, R>(data, id: id, content: content)
+        var editable: any DynamicViewContent = ForEach<C, ID, R>(data, id: id, content: content)
         if editActions.deletes {
             editable = editable.onDelete { offsets in
                 data.wrappedValue = _removing(data.wrappedValue, at: offsets)
@@ -190,7 +186,7 @@ extension List {
         RowContent: View, Data.Element: Identifiable, Data.Index: Hashable
     {
         self.init(selection: selection) {
-            ForEach(editing: data, id: \.id, editActions: editActions, taggingRows: true, content: rowContent)
+            ForEach(editing: data, id: \.id, editActions: editActions, content: rowContent)
         }
     }
 }
