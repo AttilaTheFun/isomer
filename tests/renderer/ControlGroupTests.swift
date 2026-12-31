@@ -19,6 +19,19 @@ func checkControlGroups(_ mock: MockRenderer) {
             Button("Added") {}
         }
     }
+    /// The same, from a style with a property of its own.
+    struct WithMoreWhenEnabled: ControlGroupStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View {
+            ControlGroup(configuration)
+            if enabled { Button("Added") {} }
+        }
+    }
+    /// The platform's group, from a style with a property of its own.
+    struct Reads: ControlGroupStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { if enabled { ControlGroup(configuration) } }
+    }
     var pressed: [String] = []
     @ViewBuilder func three() -> some View {
         Button("Cut", systemImage: "scissors") { pressed.append("Cut") }
@@ -105,8 +118,18 @@ func checkControlGroups(_ mock: MockRenderer) {
           "m In , t 1 0, i 0 1, l, i 1, e")
     check("by an app's style", layout(Group { ControlGroup("Mine") { Button("One") {} }.controlGroupStyle(WithMore()); Button("After") {} }),
           "h Mine, t 1 0, i 0, l, i 1, i 2")
+    check("by an app's style that reads the environment",
+          layout(Group { ControlGroup("Mine") { Button("One") {} }.controlGroupStyle(WithMoreWhenEnabled()); Button("After") {} }),
+          "h Mine, t 1 0, i 0, l, i 1, i 2")
 
     // In a toolbar each button is an item.
+    let styled = show(NavigationStack {
+        Text("Page").toolbar {
+            ToolbarItem(placement: .topBarLeading) { ControlGroup { Button("One") {}; Button("Two") {} }.controlGroupStyle(Reads()) }
+        }
+    })
+    let items = flatNodes(styled.root) { param($0, "leading") != nil }.first.flatMap { param($0, "leading") } ?? "none"
+    expect(items == "One\nTwo", "also from an app's style: \(items.debugDescription)")
     frame = show(NavigationStack {
         Text("Page").navigationTitle("Title").toolbar {
             ToolbarItem(placement: .topBarLeading) { ControlGroup("Edit") { three() } }

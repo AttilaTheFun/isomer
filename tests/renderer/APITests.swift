@@ -3126,6 +3126,10 @@ private func checkStyleProperties(_ mock: MockRenderer) {
         @Environment(\.isEnabled) var enabled
         func makeBody(configuration: Configuration) -> some View { Said(name: "progress", enabled: enabled) }
     }
+    struct Row: ControlGroupStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Said(name: "group", enabled: enabled) }
+    }
     struct Opens: GroupBoxStyle {
         @State var open = false
         func makeBody(configuration: Configuration) -> some View {
@@ -3147,6 +3151,7 @@ private func checkStyleProperties(_ mock: MockRenderer) {
                     Label("l", systemImage: "star").labelStyle(Words())
                     GroupBox { Text("g") }.groupBoxStyle(Box())
                     ProgressView(value: 0.5).progressViewStyle(Bar())
+                    ControlGroup { Button("c") {} }.controlGroupStyle(Row())
                 }
                 .disabled(locked)
                 // One style, two controls: each keeps its own state.
@@ -3162,7 +3167,7 @@ private func checkStyleProperties(_ mock: MockRenderer) {
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     var frame = HostFrame(mock.lastTree!)
     for word in [" off", " on", " off"] {
-        for name in ["button", "primitive", "toggle", "label", "box", "progress"] {
+        for name in ["button", "primitive", "toggle", "label", "box", "progress", "group"] {
             expect(findText(frame.root, name + word), "the \(name)'s style reads isEnabled at its control (\(name + word))")
         }
         _ = frame.tap("Lock")
@@ -3211,7 +3216,7 @@ private func checkStylePropertiesReadLater() {
     }
 }
 
-/// An app's label, group box and progress view styles, given another value: a
+/// An app's label, group box, progress view and control group styles, given another value: a
 /// control on screen, one behind a style that passes it on, and one that a
 /// kept view shows only later.
 @MainActor
@@ -3231,7 +3236,11 @@ private func checkKeptControlStyles(_ mock: MockRenderer) {
         let marker: String
         func makeBody(configuration: Configuration) -> some View { Text(marker) }
     }
-    enum Kind: String, CaseIterable { case label, box, progress }
+    struct MarkGroup: ControlGroupStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View { HStack { Text(marker); configuration.content } }
+    }
+    enum Kind { case label, box, progress, group }
     struct Child: View {
         @MainActor static var shown = [String: Binding<Bool>]()
         @MainActor static var builds = 0
@@ -3246,6 +3255,7 @@ private func checkKeptControlStyles(_ mock: MockRenderer) {
                     case .label: Label("Title", systemImage: "star")
                     case .box: GroupBox { Text("Inside") }
                     case .progress: ProgressView(value: 0.5)
+                    case .group: ControlGroup { Button("Press") {} }
                     }
                 } else {
                     Text("nothing yet")
@@ -3264,6 +3274,7 @@ private func checkKeptControlStyles(_ mock: MockRenderer) {
                     .groupBoxStyle(ForwardBox()).groupBoxStyle(MarkBox(marker: "F" + marker))
                 Child(name: "progress", kind: .progress, shows: shows)
                     .progressViewStyle(MarkProgress(marker: "P" + marker))
+                Child(name: "group", kind: .group, shows: shows).controlGroupStyle(MarkGroup(marker: "G" + marker))
             }
         }
     }
@@ -3292,11 +3303,11 @@ private func checkKeptControlStyles(_ mock: MockRenderer) {
             if equal { expect(shows || Child.builds == 0, "equal styles keep the views under them (\(Child.builds) built)") }
         }
         if !shows {
-            for name in ["label", "box", "behind", "progress"] { Child.shown[name]?.wrappedValue = true }
+            for name in ["label", "box", "behind", "progress", "group"] { Child.shown[name]?.wrappedValue = true }
             runtime.renderFrame()
         }
         let root = HostFrame(mock.lastTree!).root
-        for letter in ["L", "B", "F", "P"] {
+        for letter in ["L", "B", "F", "P", "G"] {
             expect(findText(root, letter + "2") && !findText(root, letter + "1"),
                    "\(letter): the style's new value is drawn (\(shows ? "on screen" : "shown later"))")
         }

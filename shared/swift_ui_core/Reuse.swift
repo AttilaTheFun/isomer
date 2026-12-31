@@ -238,12 +238,14 @@ struct _BuildStyleStacks {
     private let toggles: [ToggleStyleOption]
     private let labels: [LabelStyleOption]
     private let groupBoxes: [GroupBoxStyleOption]
+    private let controlGroups: [ControlGroupStyleOption]
 
     init(_ runtime: Runtime) {
         buttons = runtime.buttonStyleStack
         toggles = runtime.toggleStyleStack
         labels = runtime.labelStyleStack
         groupBoxes = runtime.groupBoxStyleStack
+        controlGroups = runtime.controlGroupStyleStack
     }
 
     func matches(_ runtime: Runtime) -> Bool {
@@ -251,6 +253,7 @@ struct _BuildStyleStacks {
             && toggles == runtime.toggleStyleStack
             && labels == runtime.labelStyleStack
             && groupBoxes == runtime.groupBoxStyleStack
+            && controlGroups == runtime.controlGroupStyleStack
     }
 }
 
@@ -357,7 +360,6 @@ extension Runtime {
         // (Styles an app can write are compared by value, _BuildStyleStacks.)
         s += controlSizeStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += buttonBorderShapeStack.last.map { "\($0)" } ?? "-"; s += "|"
-        s += controlGroupStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += pickerStyleStack.last ?? "-"; s += "|"
         s += tabViewStyleStack.last ?? "-"; s += "|"
         s += "\(tabCustomizationStack.count)"
