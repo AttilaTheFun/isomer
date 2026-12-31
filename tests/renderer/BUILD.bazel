@@ -9,6 +9,7 @@ swift_binary(
     package_name = "isomer",
     srcs = [
         "APITests.swift",
+        "ControlGroupTests.swift",
         "DragBench.swift",
         "FieldEditorTests.swift",
         "ListRowSpanTests.swift",

@@ -57,6 +57,8 @@ export class FakeNode {
    *  class, a tag) finds nothing. */
   matches(selector) {
     return selector.split(",").some((one) => {
+      const name = /^\s*\.([\w-]+)\s*$/.exec(one);
+      if (name) return String(this.className ?? this.attributes.className ?? "").split(" ").includes(name[1]);
       const parts = /^\s*\[([\w-]+)(?:="(.*)")?\]\s*$/.exec(one);
       return !!parts && parts[1] in this.attributes && (parts[2] === undefined || this.attributes[parts[1]] === parts[2]);
     });

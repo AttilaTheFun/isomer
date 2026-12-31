@@ -329,6 +329,7 @@ extension Runtime {
         s += labelStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += toggleStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += groupBoxStyleStack.last.map { "\($0)\(groupBoxDepth)" } ?? "-"; s += "|"
+        s += controlGroupStyleStack.last.map { "\($0)" } ?? "-"; s += "|"
         s += pickerStyleStack.last ?? "-"; s += "|"
         s += tabViewStyleStack.last ?? "-"; s += "|"
         s += "\(tabCustomizationStack.count)"

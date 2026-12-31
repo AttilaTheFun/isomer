@@ -179,6 +179,9 @@ struct NodeView: View, Equatable {
         } else if nodeParam("native") == "groupbox" {
             // The core's GroupBox: the system's, from its parts.
             NativeGroupBox(pnode: pnode, send: send)
+        } else if nodeParam("native") == "controlgroup" {
+            // The core's ControlGroup: the system's, from its buttons.
+            NativeControlGroup(pnode: pnode, send: send)
         } else {
             kindContent
         }
@@ -1053,6 +1056,42 @@ struct NativeGroupBox: View {
     }
 }
 
+/// The core's ControlGroup, as the system's: what its buttons say is on its
+/// node ("cgItems", as a menu's; "cgOn", which toggles are on), what each
+/// does is the tap of the segment drawn in its place.
+struct NativeControlGroup: View {
+    let pnode: PatchedNode
+    let send: (String, String) -> Void
+
+    private static func taps(in node: PatchedNode) -> [String?] {
+        if node.flat.params.contains(where: { $0.key == "part" && $0.value == "segment" }) { return [tap(in: node)] }
+        return node.children.flatMap { taps(in: $0) }
+    }
+
+    private static func tap(in node: PatchedNode) -> String? {
+        node.flat.tap ?? node.children.lazy.compactMap { tap(in: $0) }.first
+    }
+
+    private func param(_ key: String) -> String? { pnode.flat.params.first { $0.key == key }?.value }
+
+    var body: some View {
+        let items = RowAction.parse(param("cgItems"))
+        let on = (param("cgOn") ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        let taps = Self.taps(in: pnode)
+        ControlGroup {
+            ForEach(items.indices, id: \.self) { at in
+                let press: () -> Void = { if at < taps.count, let tap = taps[at] { send(tap, "") } }
+                if at < on.count, !on[at].isEmpty {
+                    items[at].tinted(Toggle(isOn: Binding(get: { on[at] == "1" }, set: { _ in press() })) { items[at].label })
+                } else {
+                    items[at].button(press)
+                }
+            }
+        }
+        .disabled(param("cgOff") == "1")
+    }
+}
+
 /// The core's ProgressView with a label, as the system's.
 struct NativeLabelledProgress: View {
     let bar: PatchedNode
@@ -1517,16 +1556,29 @@ struct MenuRows: View {
         }
     }
 
+    @ViewBuilder private func item(_ index: Int, on: Bool?) -> some View {
+        if items.indices.contains(index) {
+            if let on {
+                items[index].tinted(Toggle(isOn: Binding(get: { on }, set: { _ in choose(index) })) { items[index].label })
+            } else {
+                items[index].button { choose(index) }
+            }
+        }
+    }
+
     private func rows(_ rows: [MenuGroup.Row]) -> some View {
         ForEach(rows.indices, id: \.self) { at in
             switch rows[at] {
             case .item(let index, let on):
-                if items.indices.contains(index) {
-                    if let on {
-                        items[index].tinted(Toggle(isOn: Binding(get: { on }, set: { _ in choose(index) })) { items[index].label })
-                    } else {
-                        items[index].button { choose(index) }
-                    }
+                item(index, on: on)
+            case .together(let together, let how):
+                let group = ControlGroup { AnyView(self.rows(together)) }
+                if how == "2", #available(iOS 17.0, macOS 14.0, tvOS 17.0, *) {
+                    AnyView(group.controlGroupStyle(.palette))
+                } else if how != "0", #available(iOS 16.4, macOS 13.3, tvOS 17.0, *) {
+                    AnyView(group.controlGroupStyle(.compactMenu))
+                } else {
+                    AnyView(group)
                 }
             case .menu(let title, let symbol, let inner):
                 AnyView(Menu { MenuRows(items: items, groups: inner, choose: choose) } label: { MenuGroup.label(title, symbol) })
@@ -1542,6 +1594,9 @@ struct MenuGroup {
         /// A button, by its index among the menu's; on or off, or neither.
         case item(Int, on: Bool?)
         case menu(title: String, symbol: String, [MenuGroup])
+        /// A `ControlGroup`'s buttons and menus: with their titles ("0"),
+        /// symbols alone ("1"), or as a palette ("2").
+        case together([Row], how: String)
     }
 
     var heading = ""
@@ -1556,19 +1611,33 @@ struct MenuGroup {
 
     private static func groups(_ parts: [[String]], _ at: inout Int) -> [MenuGroup] {
         var out = [MenuGroup()]
+        // How many of the next rows are a control group's.
+        var left = 0
+        func add(_ row: Row) {
+            let group = out.count - 1
+            if left > 0, case .together(let rows, let how)? = out[group].rows.last {
+                left -= 1
+                out[group].rows[out[group].rows.count - 1] = .together(rows + [row], how: how)
+            } else {
+                out[group].rows.append(row)
+            }
+        }
         while at < parts.count {
             let part = parts[at]
             func field(_ index: Int) -> String { index < part.count ? part[index] : "" }
             at += 1
             switch field(0) {
             case "i":
-                if let index = Int(field(1)) { out[out.count - 1].rows.append(.item(index, on: part.count > 2 ? field(2) == "1" : nil)) }
+                if let index = Int(field(1)) { add(.item(index, on: part.count > 2 ? field(2) == "1" : nil)) }
+            case "t":
+                left = Int(field(1)) ?? 0
+                out[out.count - 1].rows.append(.together([], how: field(2)))
             case "l":
                 out.append(MenuGroup())
             case "h":
                 out[out.count - 1].heading = field(1)
             case "m":
-                out[out.count - 1].rows.append(.menu(title: field(1), symbol: field(2), groups(parts, &at)))
+                add(.menu(title: field(1), symbol: field(2), groups(parts, &at)))
             case "e":
                 return out
             default:

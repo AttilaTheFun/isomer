@@ -82,6 +82,18 @@ extension GroupBox where Label == Text {
     }
 }
 
+extension ControlGroup {
+    nonisolated public init<C: View>(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Text> {
+        self.init(content: content) { Text(titleKey) }
+    }
+
+    nonisolated public init<C: View>(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Label<Text, Image>> {
+        self.init(content: content) { Label(titleKey, systemImage: systemImage) }
+    }
+}
+
 extension NavigationLink where Label == Text {
     public init<Destination: View>(_ titleKey: LocalizedStringKey, @ViewBuilder destination: @escaping () -> Destination) {
         label = Text(titleKey)
@@ -92,6 +104,18 @@ extension NavigationLink where Label == Text {
 extension Menu where Label == Text {
     public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
         self.init(content: content) { Text(titleKey) }
+    }
+}
+
+extension Menu where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { _SymbolLabel(titleKey, systemImage: systemImage) }
+    }
+}
+
+extension Toggle where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { _SymbolLabel(titleKey, systemImage: systemImage) }
     }
 }
 

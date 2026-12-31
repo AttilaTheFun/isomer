@@ -640,6 +640,13 @@ extension Menu where Label == Text {
     }
 }
 
+extension Menu where Label == _SymbolLabel {
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { _SymbolLabel(title, systemImage: systemImage) }
+    }
+}
+
 extension Menu: _PrimitiveView {
     /// Built as a primitive, statically, through its own `_makeView`
     /// (View.swift): the requirement every view has, Apple's included.

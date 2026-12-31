@@ -795,6 +795,11 @@ package final class Runtime {
     var toggleStyleStack: [ToggleStyleOption] = [] { didSet { reuseContextCache = nil } }
     /// `.groupBoxStyle` scopes (GroupBox.swift).
     var groupBoxStyleStack: [GroupBoxStyleOption] = [] { didSet { reuseContextCache = nil } }
+    /// `.controlGroupStyle` scopes (ControlGroup.swift).
+    var controlGroupStyleStack: [ControlGroupStyleOption] = [] { didSet { reuseContextCache = nil } }
+    /// What is built is a toolbar item's content: a `ControlGroup` in it is
+    /// its controls, each a bar item.
+    var buildingBarItems = false
     /// `.tabViewCustomization` bindings in effect during the build.
     var tabCustomizationStack: [Binding<TabViewCustomization>?] = [] { didSet { reuseContextCache = nil } }
     /// Where `@AppStorage` keeps what names no store of its own: the

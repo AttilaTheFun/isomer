@@ -2200,21 +2200,27 @@ func _withBottomBar(_ content: RenderNode, nav: NavigationState, ctx: inout Buil
             if !spacer.fixed { row.children.append(buildNode(view: Spacer(), ctx: &itemCtx)) }
             kinds.append(spacer.fixed ? "fixed" : "flex")
         } else {
-            let node = buildNode(view: AnyView(item).labelStyle(.iconOnly).foregroundColor(.primary), ctx: &itemCtx)
-            if firstTapAction(node) != nil, firstSymbolName(node) != nil, firstText(node) == nil {
-                // A bar button: a glass circle.
-                let circle = RenderNode.box(child: node)
-                circle.fixedWidth = 44
-                circle.fixedHeight = 44
-                circle.alignment = .center
-                circle.background = [RenderNode(kind: .gradient(.circle, Material.thin.resolvePaint()))]
-                row.children.append(circle)
-                kinds.append("button")
-            } else {
-                node.pinRebuildSite()
-                node.expandsWidth = true
-                row.children.append(node)
-                kinds.append("view")
+            let within = Runtime.shared.buildingBarItems
+            Runtime.shared.buildingBarItems = true
+            let built = buildNode(view: AnyView(item).labelStyle(.iconOnly).foregroundColor(.primary), ctx: &itemCtx)
+            Runtime.shared.buildingBarItems = within
+            // A ControlGroup's buttons are buttons of the bar's.
+            for node in barGroup(built)?.children ?? [built] {
+                if firstTapAction(node) != nil, firstSymbolName(node) != nil, firstText(node) == nil {
+                    // A bar button: a glass circle.
+                    let circle = RenderNode.box(child: node)
+                    circle.fixedWidth = 44
+                    circle.fixedHeight = 44
+                    circle.alignment = .center
+                    circle.background = [RenderNode(kind: .gradient(.circle, Material.thin.resolvePaint()))]
+                    row.children.append(circle)
+                    kinds.append("button")
+                } else {
+                    node.pinRebuildSite()
+                    node.expandsWidth = true
+                    row.children.append(node)
+                    kinds.append("view")
+                }
             }
         }
     }
@@ -2586,6 +2592,11 @@ extension ToolbarItem: _PrimitiveView {
         }
         var probe = ctx.descend("item")
         let node = buildToolbarContent(content, ctx: &probe)
+        // A ControlGroup: its buttons are items beside each other.
+        if barGroup(node) != nil {
+            placeBarItems(of: node, placement: placement, ctx: &ctx)
+            return RenderNode(kind: .box)
+        }
         var item: _BarItem?
         if let picker = firstHostView(node, kind: "picker") {
             // A Picker in the bar becomes a segmented control (hosts with a
@@ -2676,37 +2687,50 @@ extension ToolbarItemGroup: _PrimitiveView {
             return RenderNode(kind: .box)
         }
         var probe = ctx.descend("group")
-        let node = buildToolbarContent(content, ctx: &probe)
-        for (index, (button, label)) in barTargets(node).enumerated() {
-            var item: _BarItem
-            if case .hostView(let menu) = button.kind, menu.kind == "menu" {
-                let path = ctx.path + "#\(index)"
-                item = _menuBarItem(menu, in: button, path: path)
-                _presentBarMenu(item, path: path, ctx: &ctx)
-            } else {
+        placeBarItems(of: buildToolbarContent(content, ctx: &probe), placement: placement, ctx: &ctx)
+        return RenderNode(kind: .box)
+    }
+}
+
+/// The `ControlGroup` that is a bar item's content, whatever modifiers there
+/// are around it.
+private func barGroup(_ node: RenderNode) -> RenderNode? {
+    if node.isBarGroup { return node }
+    return node.children.count == 1 ? barGroup(node.children[0]) : nil
+}
+
+/// Every button and menu in `node` as an item of the bar, in the placement's
+/// slot, in order.
+@MainActor
+private func placeBarItems(of node: RenderNode, placement: ToolbarItemPlacement, ctx: inout BuildContext) {
+    for (index, (button, label)) in barTargets(node).enumerated() {
+        var item: _BarItem
+        if case .hostView(let menu) = button.kind, menu.kind == "menu" {
+            let path = ctx.path + "#\(index)"
+            item = _menuBarItem(menu, in: button, path: path)
+            _presentBarMenu(item, path: path, ctx: &ctx)
+        } else {
             guard let action = button.tapAction else { continue }
             let symbol = firstSymbolName(button)
             let words = firstText(button)
             item = _BarItem(title: words ?? symbolGlyphIn(button) ?? "•", action: action,
-                                accessibilityLabel: label ?? firstAccessibilityLabel(button) ?? (symbol != nil ? words : nil),
-                                symbolName: words == nil ? symbol : nil,
-                                prominent: firstButtonRole(button) == .confirm,
-                                disabled: button.buttonDisabled)
+                            accessibilityLabel: label ?? firstAccessibilityLabel(button) ?? (symbol != nil ? words : nil),
+                            symbolName: words == nil ? symbol : nil,
+                            prominent: firstButtonRole(button) == .confirm,
+                            disabled: button.buttonDisabled)
             if words != nil { item.font = firstTextFont(button) }
-            }
-            _placeBarItem(&item, from: button)
-            let nav = ctx.navigation, slot = placement.slot
-            Runtime.shared.registerFrameEffect(chrome: true) {
-                switch slot {
-                case .leading: nav?.leadingItems.append(item)
-                case .principal:
-                    nav?.principalIndex = nav?.trailingItems.count ?? 0
-                    nav?.trailingItems.append(item)
-                default: nav?.trailingItems.append(item)
-                }
+        }
+        _placeBarItem(&item, from: button)
+        let nav = ctx.navigation, slot = placement.slot, placed = item
+        Runtime.shared.registerFrameEffect(chrome: true) {
+            switch slot {
+            case .leading: nav?.leadingItems.append(placed)
+            case .principal:
+                nav?.principalIndex = nav?.trailingItems.count ?? 0
+                nav?.trailingItems.append(placed)
+            default: nav?.trailingItems.append(placed)
             }
         }
-        return RenderNode(kind: .box)
     }
 }
 
@@ -3297,6 +3321,9 @@ func buildToolbarContent<V: View>(_ content: V, ctx: inout BuildContext) -> Rend
     let pushed = Runtime.shared.labelStyleStack.isEmpty
     if pushed { Runtime.shared.labelStyleStack.append(.iconOnly) }
     defer { if pushed { Runtime.shared.labelStyleStack.removeLast() } }
+    let within = Runtime.shared.buildingBarItems
+    Runtime.shared.buildingBarItems = true
+    defer { Runtime.shared.buildingBarItems = within }
     return buildNode(view: content, ctx: &ctx)
 }
 

@@ -79,9 +79,11 @@ struct DrawnPopUpList {
                         row(Row(title: title), mark: "\u{2039}") { inside.removeLast() } // ‹
                         Divider()
                     }
-                    ForEach(MenuContents.parts(of: layout, in: menu), id: \.at) { at, part in
-                        switch part {
+                    ForEach(lines(of: layout, in: menu), id: \.at) { line in
+                        let at = line.at
+                        switch line.part {
                         case .item(let index, let on): item(index, on: on ?? false)
+                        case .together(_, let how): together(line.together, how)
                         case .line: Divider()
                         case .heading(let title):
                             Text(title).font(.footnote).foregroundColor(.secondary)
@@ -102,6 +104,71 @@ struct DrawnPopUpList {
             }
             .frame(width: 240)
         }
+    }
+
+    /// A part of the menu shown, and the buttons that stand side by side
+    /// where it is a `ControlGroup`'s row.
+    private struct Line {
+        let at: Int
+        let part: MenuContents.Part
+        var together: [(at: Int, part: MenuContents.Part)] = []
+    }
+
+    private func lines(of layout: [MenuContents.Part], in menu: Int?) -> [Line] {
+        var out: [Line] = [], left = 0
+        for (at, part) in MenuContents.parts(of: layout, in: menu) {
+            if left > 0 {
+                left -= 1
+                out[out.count - 1].together.append((at, part))
+                continue
+            }
+            if case .together(let count, let how) = part { left = how == .titled ? min(count, 3) : count }
+            out.append(Line(at: at, part: part))
+        }
+        return out
+    }
+
+    /// Buttons of equal width beside each other, a symbol over a small title
+    /// (iOS 27.2's sizes), the one that is on over a grey ground.
+    @MainActor private func together(_ buttons: [(at: Int, part: MenuContents.Part)], _ how: MenuContents.Together) -> some View {
+        let lines = stride(from: 0, to: buttons.count, by: MenuContents.Together.line).map { Array(buttons[$0..<min($0 + MenuContents.Together.line, buttons.count)]) }
+        return ForEach(lines.indices, id: \.self) { line in
+            // As much room at a palette's ends as between its symbols: half a
+            // symbol's each, the other half being in its own.
+            let ends = how == .palette ? 224 / Double(lines[line].count + 1) / 2 : 0
+            HStack(spacing: 0) {
+                ForEach(lines[line], id: \.at) { at, part in
+                    switch part {
+                    case .item(let index, let on) where rows.indices.contains(index):
+                        cell(rows[index], on: on ?? false, how) { open = false; onSelect(index) }
+                    case .open(let title, let symbol):
+                        cell(Row(title: title, symbol: symbol ?? ""), on: false, how) { inside.append(at) }
+                    default: EmptyView()
+                    }
+                }
+            }
+            .padding(.horizontal, 8 + ends)
+            .padding(.vertical, 2)
+        }
+    }
+
+    @MainActor private func cell(_ row: Row, on: Bool, _ how: MenuContents.Together, _ choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            VStack(spacing: 6) {
+                if !row.symbol.isEmpty {
+                    Image(systemName: row.symbol).foregroundColor(row.destructive ? .red : row.tint ?? .primary)
+                }
+                if how == .titled || row.symbol.isEmpty {
+                    Text(row.title).font(.system(size: 12, weight: .medium)).lineLimit(1).foregroundColor(row.destructive ? .red : .primary)
+                }
+            }
+            .opacity(row.disabled ? 0.4 : 1)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.5, opacity: on ? 0.25 : 0)))
+        }
+        .disabled(row.disabled)
+        .accessibilityLabel(row.title)
     }
 
     /// The submenu shown, unless the menu changed under it.
