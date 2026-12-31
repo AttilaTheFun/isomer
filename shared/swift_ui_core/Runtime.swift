@@ -995,6 +995,9 @@ package final class Runtime {
     var renderingTree = false
     /// `.task(id:)` ids by build path (a change restarts the task).
     var taskIDs: [String: AnyEquatableBox] = [:]
+    /// The views on screen of those that appear together, by the place of
+    /// them all (AroundViews.swift).
+    var appearedParts: [String: Set<String>] = [:]
     /// The latest `ScrollViewProxy.scrollTo`: every ScrollView carries it on
     /// the wire (`scrollTo=<id>|<tick>|<anchor>[|a]`); the host that finds
     /// the `.id` inside itself scrolls there, eased when the request was made

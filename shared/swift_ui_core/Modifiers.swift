@@ -136,6 +136,8 @@ package struct _ModifiedView {
     /// The configuration only shapes the node (no runtime state read or
     /// registered): subtrees holding it can be reused (Reuse.swift).
     let pure: Bool
+    /// Around one of several views (AroundViews.swift): the place of them all.
+    var all: String?
 
     package init(child: any View, descend: String, pure: Bool = false, configure: @escaping @MainActor (RenderNode, inout BuildContext) -> RenderNode) {
         self.child = child
@@ -155,6 +157,12 @@ extension _ModifiedView: _PrimitiveView {
         let inner = buildNode(view: child, ctx: &sub)
         var outer = ctx
         let node = configure(inner, &outer)
+        // One of several that appear together (`.onAppear`, `.onDisappear`).
+        if let all, descend == "appear" || descend == "disappear", let path = node.identityPath {
+            let (appear, disappear) = (node.onAppear, node.onDisappear)
+            node.onAppear = { Runtime.shared.partAppeared(path, of: all, appear) }
+            node.onDisappear = { Runtime.shared.partDisappeared(path, of: all, disappear) }
+        }
         // Changed in place: made again on the node a view built alone builds
         // (InPlace.swift).
         if node === inner {
@@ -1147,6 +1155,8 @@ extension View {
 /// goes when that node leaves the tree).
 struct _OnChangeValue {
     let value: Any
+    /// Whether what it is on was there.
+    var shown = true
     weak var node: RenderNode?
 }
 
@@ -1155,6 +1165,9 @@ struct _OnChangeView<Child: View, V: Equatable> {
     let value: V
     let initial: Bool
     let action: (V, V) -> Void
+    /// On its own, for several views (AroundViews.swift): whether there is
+    /// one. Nil around a view.
+    var shown: Bool?
 
     typealias Body = Never
     var body: Never { fatalError("primitive view") }
@@ -1164,8 +1177,14 @@ extension _OnChangeView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let key = ctx.path + "/onchange"
-        let previous = Runtime.shared.onChangeStore[key]?.value as? V
-        Runtime.shared.onChangeStore[key] = _OnChangeValue(value: value)
+        let last = Runtime.shared.onChangeStore[key]
+        let previous = last?.value as? V
+        Runtime.shared.onChangeStore[key] = _OnChangeValue(value: value, shown: shown ?? true)
+        // On its own no view of the tree holds its value: it stays as an
+        // app view's state does, while its place is built (State.swift).
+        if shown != nil {
+            Runtime.shared.noteStateOwner(key, type: ObjectIdentifier(_OnChangeValue.self), storage: ctx.storage)
+        }
         let action = self.action
         let value = self.value
         // Queued during a frame's build, an action runs in the build passes
@@ -1176,9 +1195,9 @@ extension _OnChangeView: _InternalPrimitiveView {
         // Outside any frame, a frame is asked for.
         let runtime = Runtime.shared
         var pending: (() -> Void)?
-        if let previous {
-            if previous != value { pending = { action(previous, value) } }
-        } else if initial {
+        if let previous, previous != value {
+            pending = { action(previous, value) }
+        } else if initial, shown != false, previous == nil || last?.shown == false {
             pending = { action(value, value) }
         }
         if let pending {
@@ -1397,6 +1416,9 @@ struct _TaskModifier<Child: View> {
     let id: AnyEquatableBox?
     let priority: TaskPriority
     let action: @Sendable () async -> Void
+    /// Around one of several views (AroundViews.swift): the place of them
+    /// all, whose one task it is.
+    var all: String?
 
     typealias Body = Never
     var body: Never { fatalError("primitive view") }
@@ -1408,16 +1430,24 @@ extension _TaskModifier: _InternalPrimitiveView {
         // The task belongs to the view at this build path: started when it
         // appears, cancelled when it disappears, and — with an id — cancelled
         // and started again when the id changes while the view is up.
-        let key = ctx.path + "#task"
+        let key = (all ?? ctx.path) + "#task"
         var sub = ctx.descend("task")
         let box = RenderNode.box(child: buildNode(view: child, ctx: &sub))
         box.identityPath = ctx.path + "/task"
         let action = self.action
         let priority = self.priority
-        box.onAppear = { Runtime.shared.startViewTask(key: key, priority: priority, action) }
-        box.onDisappear = {
+        let start = { Runtime.shared.startViewTask(key: key, priority: priority, action) }
+        let end = {
             Runtime.shared.endViewTask(key: key)
             Runtime.shared.taskIDs[key] = nil
+        }
+        if let all {
+            let path = ctx.path
+            box.onAppear = { Runtime.shared.partAppeared(path, of: all, start) }
+            box.onDisappear = { Runtime.shared.partDisappeared(path, of: all, end) }
+        } else {
+            box.onAppear = start
+            box.onDisappear = end
         }
         if let id {
             let previous = Runtime.shared.taskIDs[key]

@@ -840,3 +840,9 @@ own changes, and this page gathers them.
   needed a `.tag`. A row that is a `NavigationLink(value:)` is chosen by its
   value where the selection is of that type, and isn't opened then: the detail
   follows the selection. A tag of another type chooses nothing.
+- **A modifier around several views acts as SwiftUI's does.** `.onAppear`,
+  `.onDisappear` and `.task` on a `Group` or a `ForEach` in a stack or a list
+  run once for all its views, as the first appears and the last goes; in a
+  stack the first two ran once a view. With no view in the group they don't
+  run: put one on the stack or list itself if it is to load what the group
+  shows.

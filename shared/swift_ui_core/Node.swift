@@ -1254,7 +1254,7 @@ struct _ViewKind: OptionSet {
     static let shape = _ViewKind(rawValue: 4)
     static let multi = _ViewKind(rawValue: 16)
     static let environment = _ViewKind(rawValue: 32)
-    static let modified = _ViewKind(rawValue: 64)
+    static let around = _ViewKind(rawValue: 64)
 
     /// Neither a primitive nor a shape: an app's own view (or one of ours)
     /// with a body.
@@ -1315,6 +1315,7 @@ private func _viewKindByCasts(_ view: any View) -> _ViewKind {
         if _mayConform(type, .primitiveView), let primitive = view as? _PrimitiveView {
             kind.insert(.primitive)
             if Swift.type(of: primitive)._isReusableBuild { kind.insert(.reusable) }
+            if Swift.type(of: primitive)._isAroundViews { kind.insert(.around) }
             if _verifyViewKinds, (view is _ReusableBuild) != kind.contains(.reusable) {
                 _viewKindMismatches.append("reusable \(type)")
             }
@@ -1327,7 +1328,6 @@ private func _viewKindByCasts(_ view: any View) -> _ViewKind {
     // fewer for each of our types.
     if !kind.contains(.primitive), _mayConform(type, .shape), view is any Shape { kind.insert(.shape) }
     if view is _EnvironmentModifier { kind.insert(.environment) }
-    if view is _ModifiedView { kind.insert(.modified) }
     return kind
 }
 
@@ -1420,14 +1420,23 @@ func appendChildrenByKind(
     }
     // Any other modifier over several views (`controls.padding(…)` where the
     // controls are a ViewBuilder's several views) applies to each of them,
-    // which stay the container's children, as in SwiftUI.
-    if kind.contains(.modified), let modified = view as? _ModifiedView, let parts = _modifiedParts(modified.child), parts.count != 1 {
-        for (suffix, part) in parts {
-            var sub = ctx.descend(suffix)
-            let each = _ModifiedView(child: part, descend: modified.descend, pure: modified.pure, configure: modified.configure)
-            appendChildren(of: each, ctx: &sub, into: &result)
+    // which stay the container's children, as in SwiftUI (AroundViews.swift).
+    if kind.contains(.around), let modifier = view as? _AroundViews {
+        if var sub = modifier._within(ctx) {
+            appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
+            return
         }
-        return
+        if let several = _severalViews(view, at: ctx.path) {
+            for (place, once) in several.once.reversed() {
+                var sub = ctx.descend(place)
+                _ = buildNode(view: once, ctx: &sub)
+            }
+            for (place, each) in several.views {
+                var sub = ctx.descend(place)
+                appendChildren(of: each, ctx: &sub, into: &result)
+            }
+            return
+        }
     }
     // An app's own view whose body is several views (two Sections, an `if`
     // beside another) is those views in the container, as SwiftUI's is:
@@ -1458,34 +1467,6 @@ func appendChildrenByKind(
         return
     }
     result.append(buildNode(view: view, ctx: &ctx))
-}
-
-/// The views a modifier's content stands for when it is several (a
-/// TupleView, a Group, nested modifiers over one), each to take the
-/// modifier itself; nil for a single view.
-private func _modifiedParts(_ view: any View) -> [(String, any View)]? {
-    // What the view is, known once per type: a cast the type answers no to
-    // is a scan of every conformance the first time (a modifier's content
-    // is most often an app's own view).
-    let kind = _viewKind(view)
-    if kind.contains(.multi), let multi = view as? _MultiView {
-        var parts: [(String, any View)] = []
-        for entry in multi.childViews() {
-            if let nested = _modifiedParts(entry.view) {
-                parts += nested.map { (entry.suffix + "/" + $0.0, $0.1) }
-            } else {
-                parts.append((entry.suffix, entry.view))
-            }
-        }
-        return parts
-    }
-    if kind.contains(.modified), let modified = view as? _ModifiedView, let parts = _modifiedParts(modified.child) {
-        return parts.map { ($0.0, _ModifiedView(child: $0.1, descend: modified.descend, pure: modified.pure, configure: modified.configure)) }
-    }
-    if kind.contains(.environment), let environment = view as? _EnvironmentModifier, let parts = _modifiedParts(environment.child) {
-        return parts.map { ($0.0, _EnvironmentModifier(child: $0.1, descend: environment.descend, preferred: environment.preferred, transform: environment.transform)) }
-    }
-    return nil
 }
 
 /// A multi-view outside a stack container (e.g. an `if` at the top of a

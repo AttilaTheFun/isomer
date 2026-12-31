@@ -84,12 +84,19 @@ protocol _PrimitiveView {
     /// open): made afresh by each whole build, kept by a partial frame that
     /// doesn't build it, so it isn't built again every frame (InPlace.swift).
     static var _impureBuildRegistersForFrame: Bool { get }
+    /// Whether the view is an `_AroundViews`, answered the same way.
+    static var _isAroundViews: Bool { get }
 }
 
 extension _PrimitiveView {
     static var _isReusableBuild: Bool { false }
     func _buildIsPure(_ ctx: BuildContext) -> Bool { false }
     static var _impureBuildRegistersForFrame: Bool { false }
+    static var _isAroundViews: Bool { false }
+}
+
+extension _PrimitiveView where Self: _AroundViews {
+    static var _isAroundViews: Bool { true }
 }
 
 extension _PrimitiveView where Self: _ReusableBuild {

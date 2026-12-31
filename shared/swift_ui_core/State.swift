@@ -730,6 +730,7 @@ extension Runtime {
             }
             storage.children[owner] = nil
             storage.keptBy[owner] = nil
+            onChangeStore[owner] = nil
             buildCache[owner] = nil
             noteStateReads(path: owner, [])
             volatileOwners.remove(owner)

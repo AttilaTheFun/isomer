@@ -285,12 +285,14 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   its label) shows its title alone beside the hosts' own pickers
   (shared/swift_ui_core/PlatformViews.swift); in a menu it has both.
 
-- **A `DisclosureGroup` behind a modifier is one row of its `List`** (0.89;
-  `collectRowSlots`, shared/swift_ui_core/Scroll.swift). On its own, tagged,
-  or under a modifier that only changes the environment (`.font`, `.tint`,
-  `.listRowBackground`), its content's rows are the list's, as in SwiftUI;
-  behind `.contextMenu`, `.swipeActions` or `.padding` it is still drawn in
-  one row, its chevron first. A group in a `Form` outside any `Section` too.
+- **An app's own view of several, behind a modifier in a stack, is one view**
+  (0.89; `_severalViews`, shared/swift_ui_core/AroundViews.swift). With
+  `struct Rows: View { var body: some View { Text("A"); Text("B") } }`,
+  `Rows().padding()` in an `HStack` is two views in SwiftUI, and in Isomer one
+  with both in it. In a `List` they are two rows, and a `Group` or a
+  `@ViewBuilder` property behind a modifier is several in both.
+- **A `DisclosureGroup` in a `Form` outside any `Section`** is one row, its
+  content in it.
 - **A `ControlGroup` on a page does more than SwiftUI's** (0.89;
   shared/swift_ui_core/ControlGroup.swift). iOS 27.2 draws it as a segmented
   control of its buttons, and a toggle or a menu in it as a segment that is
