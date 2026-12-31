@@ -143,7 +143,7 @@ final class SideModuleRenderTests: XCTestCase {
         let corpusBefore = trees[corpus, default: []].count
 
         // A tap in the Storybook: a frame for it, none for the corpus.
-        let id = try XCTUnwrap(TapTargets.ids(storybookTree).first, "no tap target in the Storybook's frame")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(storybookTree), "no tap target in the Storybook's frame")
         let idBytes = Array(id.utf8)
         let idPointer = try runtime.call("iso_hot_alloc", [.i32(Int32(idBytes.count))])?.u32Value ?? 0
         runtime.writeBytes(idPointer, idBytes)
