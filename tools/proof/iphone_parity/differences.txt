@@ -1,0 +1,20 @@
+# The iPhone Storybook's stories that Isomer draws otherwise than Apple's
+# SwiftUI, light: `<story> <pixels> <why>`. A story that isn't here, or
+# differs in more pixels than its line says, fails the proof
+# (tools/ci/proof.sh). Two runs count the same to a pixel or two; the numbers
+# here are rounded up.
+#
+# This list only gets shorter. The proof says which line can go; a new one
+# needs its reason here and in the pull request. What changes from run to run
+# is masks.txt's instead, and isn't compared: also the Map story's map, which
+# Isomer's iPhone host doesn't draw yet.
+
+images.symbols 4400 some symbols sit a third of a point low
+navigation.links 600 the word "Earth" sits a third of a point off
+state.appstorage 2000 the Reset button sits a third of a point high
+shapes.arcs 500 slanted edges are smoothed a little differently
+shapes.rotation 200 slanted edges are smoothed a little differently
+shapes.materials 3800 the text on a material is up to 10 levels off
+shapes.gradients 20 single pixels, up to 7 levels off
+images.async 280000 Apple's AsyncImage never loads the story's data: address
+stories 9000 Apple's app has a gear button in its toolbar

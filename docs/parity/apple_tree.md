@@ -7,6 +7,14 @@ two pictures should be the same, pixel for pixel (the owner, 2026-11-13). A stor
 differs is Isomer's: a param the encoder drops, or the tree renderer ignores, or a
 composite the core builds where Apple has a control.
 
+A difference fails the proof, so no release is proposed with one, unless
+[differences.txt](../../tools/proof/iphone_parity/differences.txt) knows the story: with
+the most pixels that may differ, and why. The list only gets shorter. Only light pictures
+are taken. A proof can be held to it again on Linux: unpack its `screens`, name Apple's
+pictures `<story>.reference.png` beside Isomer's, and
+
+    bazel run //tools/proof/iphone_parity -- <pictures> --list tools/proof/iphone_parity/differences.txt --log /tmp/parity.txt
+
 At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their causes, and where each stands:
 
 | Cause | Stories | State |

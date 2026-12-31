@@ -9,7 +9,8 @@
 # release to release (ios/phone/<story>, ios/phone-isomer/<story>,
 # macos/window/<story>, android/phone/<story>, web/desktop/<story>), the
 # iPhone Storybook on Isomer's frameworks held to Apple's a tests item
-# (tests/parity-ios). Nothing is compared across versions here: Reviews
+# (tests/parity-ios: tools/proof/iphone_parity, which fails the proof for a
+# difference it doesn't know). Nothing is compared across versions here: Reviews
 # compares a release's proof with the release before it.
 #
 # In stages, as CI runs it on GitHub's own machines (free for a public
@@ -39,7 +40,8 @@
 # The proof, in <dir>: proof.json (format 2) and its files, screens/<id>.png
 # and logs/; the `proof` artifact of the run, and, zipped, the proof.zip a
 # proposal's draft carries (alpha). The script fails when the apps don't
-# build or a picture doesn't come back.
+# build, a picture doesn't come back, or the iPhone's differ from Apple's
+# otherwise than tools/proof/iphone_parity/differences.txt says.
 #
 # The builds are proof.py's (--build-to), with Bazel's settings
 # tools/ci/ci_bazel.sh wrote for the job. Linux's and Windows' pictures
@@ -149,8 +151,18 @@ compare() {
             status=1
         fi
     done
+    local iphone=() pictures
+    pictures="$(find "$@" -maxdepth 2 -type d -name review-ios-storybook-isomer 2> /dev/null | head -1 || true)"
+    if [ -n "$pictures" ]; then
+        bazel run --experimental_convenience_symlinks=ignore --noshow_progress //tools/proof/iphone_parity -- "$pictures" \
+            --list "$ROOT/tools/proof/iphone_parity/differences.txt" --log "$proof/logs/parity-ios.txt" --item "$work/iphone.json" || status=1
+        [ ! -f "$work/iphone.json" ] || iphone=(--tests "$work/iphone.json")
+    elif [[ " $PLATFORMS " == *" ios "* ]]; then
+        echo "::error::no picture of the iPhone's Storybook on Isomer's frameworks"
+        status=1
+    fi
     "$work/proof_write" "$proof" --app Storybook --version "$version" --repository "$repo" --commit "$commit" \
-        ${GITHUB_RUN_ID:+--run "$GITHUB_RUN_ID"} "$@" | tee "$work/summary.md"
+        ${GITHUB_RUN_ID:+--run "$GITHUB_RUN_ID"} ${iphone[@]+"${iphone[@]}"} "$@" | tee "$work/summary.md"
     [ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$work/summary.md" >> "$GITHUB_STEP_SUMMARY"
     phase "done: $(find "$proof/screens" -name '*.png' | wc -l | tr -d ' ') pictures"
 }
