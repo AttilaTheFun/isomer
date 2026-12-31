@@ -2602,6 +2602,25 @@ func checkNamedRuns(_ mock: MockRenderer) {
     expect(named == 2 && runs.contains(":red"), "interpolated runs name their system colours, nested too (\(runs))")
 }
 
+/// Highlighted Swift on a pane with a background of its own: the plain pieces
+/// take the colour given, the others keep their theme's.
+@MainActor
+func checkHighlighterPlainColor(_ mock: MockRenderer) {
+    func runs(_ text: Text) -> [String] {
+        Runtime.shared.installRootView { text }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let node = flatNodes(lastFlatTree(mock)) { $0.kind == .text }.first
+        return (node.flatMap { param($0, "runs") } ?? "").split(separator: ";").map(String.init)
+    }
+    let source = "let speed = 4"
+    let usual = runs(SwiftHighlighter.text(source, dark: true))
+    let own = runs(SwiftHighlighter.text(source, dark: true, plainColor: .red))
+    let plain = usual.indices.filter { usual[$0].hasSuffix(":primary") }
+    expect(!plain.isEmpty && plain.count < usual.count, "the listing has plain and coloured pieces (\(usual))")
+    expect(own.count == usual.count && usual.indices.allSatisfy { plain.contains($0) ? own[$0].hasSuffix(":red") : own[$0] == usual[$0] },
+           "only the plain pieces take the colour given (\(own))")
+}
+
 // MARK: onScrollPhaseChange
 
 nonisolated(unsafe) var phaseChanges: [String] = []
@@ -2806,6 +2825,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()
+    checkHighlighterPlainColor(mock)
     checkDisabledSegmentHitTesting()
     checkSwiftButtons()
     checkSwiftSegments()
