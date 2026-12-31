@@ -6,8 +6,9 @@ import Testing
 
 /// A guest's button in a style of its own, pressed with the mouse: a real
 /// button, held as long as it takes and let go off it, whose style is told
-/// of the press when it shows it.
-@MainActor
+/// of the press when it shows it. (One at a time: each needs its window in
+/// front.)
+@MainActor @Suite(.serialized)
 struct ButtonHostTests {
     /// Where the pointer goes: down, on the button and off it, and up.
     enum Step { case down, on, off, up, upOff }
@@ -18,11 +19,13 @@ struct ButtonHostTests {
         ([.down, .off, .upOff], ["press=1", "press=0"]),
     ])
     func press(_ steps: [Step], _ expected: [String]) async throws {
-        #expect(try await events(of: steps, params: ["pressable": "1", "press": "press"]) == expected)
+        let events = try await events(of: steps, params: ["pressable": "1", "press": "press"])
+        #expect(events == expected)
     }
 
     @Test func pressNotShown() async throws {
-        #expect(try await events(of: [.down, .up], params: ["pressable": "1"]) == ["tap="])
+        let events = try await events(of: [.down, .up], params: ["pressable": "1"])
+        #expect(events == ["tap="])
     }
 
     private final class Log { var events: [String] = [] }
