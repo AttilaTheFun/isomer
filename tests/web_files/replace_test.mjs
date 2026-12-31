@@ -215,6 +215,32 @@ check("a closed page's journal counts", await b.refresh(), "left it");
 localStorage.removeItem(`isomer-files:${KEY}`);
 check("put as it was", await c.replace("typed meanwhile", "the last word"), "replaced");
 
+// Deleted only if unchanged.
+const large = "x".repeat(200_000);
+check("grown over several blocks", await c.replace("the last word", large), "replaced");
+await b.refresh();
+check("an edit another tab stored isn't deleted", [await c.replace(large, large + "!"), await b.replace(large, null), await stored()], ["replaced", { current: large + "!" }, large + "!"]);
+check("and is this tab's copy now", b.read(), large + "!");
+check("deleted once it is what was read", [await b.replace(large + "!", null), b.read(), await stored()], ["replaced", null, null]);
+check("with every block", [...fake.records.keys()].filter((text) => JSON.parse(text)[1] === REL), []);
+check("the tab still showing it is told", [await c.replace(large + "!", "typed on"), c.read()], [{ current: null }, null]);
+check("what isn't there is deleted already", await c.replace(null, null), "replaced");
+check("nor is that taken for something else", await c.replace("something", null), { current: null });
+await b.replace(null, "again");
+await c.refresh();
+check("a deletion and an edit at once: one of them", (await Promise.all([b.replace("again", null), c.replace("again", "edited")])).filter((x) => x === "replaced").length, 1);
+await c.refresh();
+await c.replace(c.read(), "left alone");
+journal({ type: "file", size: 7, mtime: 3, blocks: { 0: btoa("left it") } });
+check("a closed page's journal counts for a deletion", await c.replace("left alone", null), { current: "left it" });
+check("and goes with the file", [await c.replace("left it", null), await stored(), localStorage.getItem(`isomer-files:${KEY}`)], ["replaced", null, '{"Documents/Other.txt":null}']);
+await settled();
+await c.replace(null, "the last word");
+fake.fail = 1;
+check("a deletion that fails is an error", await c.replace("the last word", null).catch((error) => error.message), "QuotaExceededError");
+check("with the file as it was", [c.read(), await stored()], ["the last word", "the last word"]);
+check("data left out is an error, not a deletion", await c.files.replace(PATH, { expected: encode("the last word") }).catch((error) => error.name), "TypeError");
+
 // What can't be stored.
 await settled();
 fake.fail = 1;

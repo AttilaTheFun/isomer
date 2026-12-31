@@ -655,6 +655,11 @@ async function createAppFiles(key) {
   async function replaceStored(path, expected, data) {
     const stored = await withStored(path, "readwrite", (found, store) => {
       if (!sameBytes(found.bytes, expected)) return { ...found, replaced: false };
+      if (!data) {
+        store.delete([key, path]);
+        store.delete(blocksFrom(path, 0));
+        return { bytes: null, whole: false, replaced: true };
+      }
       const file = makeNode(REGULAR_FILE);
       file.data = data;
       file.size = data.length;
@@ -725,12 +730,12 @@ async function createAppFiles(key) {
       const relative = pathUnderHome(path);
       return inTurn(() => refreshStored(relative));
     },
-    /** Replaces the file at `path` ("/home/app/…") with `data`, if what is
-     *  stored there is still `expected`: the bytes the caller began from, or
+    /** Replaces the file at `path` ("/home/app/…") with `data`, or deletes
+     *  it when `data` is null, if what is stored there is still `expected`: the bytes the caller began from, or
      *  null for no file. Another tab with the same app has its own copy of
      *  the files, read when it opened, and an ordinary write replaces what
      *  the other tab stored since; this one reads, compares and writes in one
-     *  transaction. Answers `{ replaced: true }` once the bytes are in
+     *  transaction. Answers `{ replaced: true }` once that is in
      *  IndexedDB, or `{ replaced: false, current }` with the bytes stored
      *  now (null: there is no file), nothing written; `read(path)` then gives
      *  the same as is stored. Rejects when nothing could be stored, this
@@ -738,12 +743,12 @@ async function createAppFiles(key) {
      *  from replacing each other's: a guest's own writes don't. */
     async replace(path, { expected, data } = {}) {
       const relative = pathUnderHome(path);
-      if (!(data instanceof Uint8Array) || !(expected === null || expected instanceof Uint8Array)) {
-        throw new TypeError("replace takes { expected: a Uint8Array or null, data: a Uint8Array }");
+      if (![expected, data].every((bytes) => bytes === null || bytes instanceof Uint8Array)) {
+        throw new TypeError("replace takes { expected, data }, each a Uint8Array or null for no file");
       }
       // Copies: the caller may go on writing in its own.
       const before = expected && expected.slice();
-      const after = data.slice();
+      const after = data && data.slice();
       return inTurn(() => replaceStored(relative, before, after));
     },
     // `node` and everything in it (a directory moving).
