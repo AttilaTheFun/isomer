@@ -993,9 +993,19 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // until its release, a run of keys until the key comes up, and any other
   // change (a screen reader's) on its own. Only a guest that asks is told
   // (param "editing"): another reads "begin" as a value.
+  //
+  // A finger's is read here, not by the browser, whose slider jumps to where
+  // it lands even when it goes on to scroll the page (and does both when it
+  // moves askew). As on the iPhone, one put down on the thumb or just beside
+  // it moves the thumb from where it was, and never the page; anywhere else
+  // on the track it is the page's.
+  // How far beside it, in points (measured in iOS 27.2's simulator).
+  const BESIDE_THUMB = 16;
   function SliderInput({ n, length, props }) {
     const node = R.useRef(n), edit = R.useRef(null), keyDown = R.useRef(false);
+    const input = R.useRef(null), touch = R.useRef(null), steps = R.useRef(0);
     node.current = n;
+    steps.current = Number((n.params || {}).steps) || 0;
     const send = (value) => { if (node.current.edit) sendEvent(node.current.edit, value); };
     const begin = (by) => {
       if (edit.current || (node.current.params || {}).editing !== "1") return;
@@ -1009,22 +1019,63 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (current.stop) current.stop();
       send("end");
     };
-    R.useEffect(() => () => { if (edit.current && edit.current.stop) edit.current.stop(); }, []);
+    R.useEffect(() => {
+      const el = input.current;
+      const track = () => {
+        const box = el.getBoundingClientRect();
+        const thumb = parseFloat(getComputedStyle(el).getPropertyValue("--thumb-w")) || 0;
+        return { box, thumb: thumb * (box.width / el.offsetWidth || 1) };
+      };
+      const start = (e) => {
+        const at = Math.min(1, Math.max(0, Number(node.current.v) || 0));
+        // A second finger leaves the first one's drag as it is.
+        if (!node.current.edit || touch.current?.id != null) return;
+        const { identifier: id, clientX: x } = e.changedTouches[0];
+        const { box, thumb } = track();
+        const grabbed = Math.abs(x - (box.left + thumb / 2 + (box.width - thumb) * at)) <= thumb / 2 + BESIDE_THUMB;
+        touch.current = { id, x, at, sent: at, grabbed };
+        end();
+      };
+      const move = (e) => {
+        const { current } = touch, finger = current && [...e.changedTouches].find((t) => t.identifier === current.id);
+        if (!finger || !current.grabbed) return;
+        // The page's scroll, which hasn't begun, doesn't.
+        if (e.cancelable) e.preventDefault();
+        begin("press");
+        const { box, thumb } = track();
+        let to = Math.min(1, Math.max(0, current.at + (finger.clientX - current.x) / Math.max(1, box.width - thumb)));
+        if (steps.current) to = Math.min(Math.round(to * steps.current), Math.floor(steps.current + 1e-6)) / steps.current;
+        if (to === current.sent) return;
+        current.sent = to;
+        send(String(to));
+      };
+      const stop = (e) => {
+        const { current } = touch;
+        if (!current || ![...e.changedTouches].some((t) => t.identifier === current.id)) return;
+        end("press");
+        // The browser's own slider says it changed just after.
+        current.id = null;
+        setTimeout(() => { if (touch.current === current) touch.current = null; }, 0);
+      };
+      el.addEventListener("touchstart", start, { passive: true });
+      el.addEventListener("touchmove", move, { passive: false });
+      for (const type of ["touchend", "touchcancel"]) el.addEventListener(type, stop);
+      return () => { if (edit.current && edit.current.stop) edit.current.stop(); };
+    }, []);
     const also = (name, handler) => {
       const before = props[name];
       return (e) => { handler(e); if (before) before(e); };
     };
     return h("input", {
       ...props,
+      ref: input,
       onPointerDown: also("onPointerDown", (e) => {
-        if (!n.edit || e.button > 0) return;
+        if (!n.edit || e.button > 0 || e.pointerType === "touch") return;
         end();
         begin("press");
         if (!edit.current) return;
-        // The release may be anywhere on the page. A touch ends with its
-        // touch: its pointer is cancelled where the browser moves the
-        // slider itself.
-        const ends = e.pointerType === "touch" ? ["touchend", "touchcancel"] : ["pointerup", "pointercancel"];
+        // The release may be anywhere on the page.
+        const ends = ["pointerup", "pointercancel"];
         const release = () => end("press");
         for (const type of ends) window.addEventListener(type, release);
         edit.current.stop = () => { for (const type of ends) window.removeEventListener(type, release); };
@@ -1033,6 +1084,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       onKeyUp: also("onKeyUp", () => { keyDown.current = false; end("key"); }),
       onBlur: also("onBlur", () => { keyDown.current = false; end(); }),
       onChange: (e) => {
+        if (touch.current) return;
         const alone = !edit.current && !keyDown.current;
         begin(keyDown.current ? "key" : "change");
         send(String(Number(e.target.value) / length));

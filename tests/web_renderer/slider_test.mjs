@@ -48,15 +48,12 @@ async function draw(node) {
   const { said } = await draw({ params: { editing: "1" } });
   const press = (pointerType, end) => said(({ send, input, set }) => {
     send(input, "pointerdown", { pointerType });
-    set("0.6"); set("0.7");
-    if (pointerType === "touch") send(window, "pointercancel");
-    set("0.8");
+    set("0.6"); set("0.7"); set("0.8");
     send(window, end);
     send(window, end);
   });
   check("a drag begins and ends once", press("mouse", "pointerup"), ["begin", "0.6", "0.7", "0.8", "end"]);
   check("a cancelled one too", press("mouse", "pointercancel"), ["begin", "0.6", "0.7", "0.8", "end"]);
-  check("a finger's ends with the touch", press("touch", "touchend"), ["begin", "0.6", "0.7", "0.8", "end"]);
   check("a held key is one edit", said(({ send, input, set }) => {
     send(input, "keydown"); set("0.81"); send(input, "keydown"); set("0.82"); send(input, "keyup");
   }), ["begin", "0.81", "0.82", "end"]);
@@ -71,6 +68,33 @@ async function draw(node) {
     send(input, "pointerdown", { pointerType: "mouse" }); set("0.6"); send(window, "pointerup"); set("0.7");
   }), ["0.6", "0.7"]);
 }
+/** A finger put down at `from` on a slider 100 long whose thumb is at 50, and
+ *  moved by each of `moves`, the browser's own slider jumping under it: what
+ *  the guest hears, and how many moves the page could not scroll with. */
+async function finger(from, moves, { lift = "touchend", node = {} } = {}) {
+  const { said } = await draw({ ...node, params: { editing: "1", ...node.params } });
+  let kept = 0;
+  const found = said(({ send, input, set }) => {
+    const touch = (type, x, y) => send(input, type, { cancelable: true, preventDefault() { kept += 1; }, changedTouches: [{ identifier: 7, clientX: from + x, clientY: y }] });
+    send(input, "pointerdown", { pointerType: "touch" });
+    touch("touchstart", 0, 0);
+    set("0.1");
+    for (const [x, y] of moves) { touch("touchmove", x, y); set("0.2"); }
+    touch(lift, 0, 0);
+    set("0.3");
+  });
+  return [found, kept];
+}
+check("a finger moves the thumb from where it was", await finger(50, [[10, 1], [20, 30]]), [["begin", "0.6", "0.7", "end"], 2]);
+check("and from just beside it", await finger(60, [[10, 1], [20, 30]]), [["begin", "0.6", "0.7", "end"], 2]);
+check("no further than its end", await finger(50, [[80, 1], [90, 1]]), [["begin", "1", "end"], 2]);
+check("one that is taken away ends it too", await finger(50, [[10, 1]], { lift: "touchcancel" }), [["begin", "0.6", "end"], 1]);
+check("straight up, the page doesn't scroll", await finger(50, [[0, -30]]), [["begin", "end"], 1]);
+check("one on the track is the page's", await finger(5, [[3, -30], [60, -40]]), [[], 0]);
+check("a tap does nothing", await finger(5, []), [[], 0]);
+check("with steps, a step at a time", await finger(50, [[10, 1], [20, 1], [30, 1]], { node: { params: { steps: "4.0" } } }), [["begin", "0.75", "end"], 3]);
+check("a disabled one stays", await finger(50, [[10, 1]], { node: { edit: undefined } }), [[], 0]);
+
 check("a disabled one", (await draw({ edit: undefined })).off, true);
 
 console.log(failures ? `${failures} failed` : "all passed");
