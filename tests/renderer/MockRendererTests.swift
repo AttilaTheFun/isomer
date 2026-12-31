@@ -5179,6 +5179,7 @@ struct Main {
         checkDatePickerValue(mock)
         checkDatePickerRange(mock)
         checkControlLabels(mock)
+        checkDatePickerStyle(mock)
         checkDrawnDatePicker(mock)
         checkDrawnSwitchTint(mock)
         checkItemDialogs(mock)

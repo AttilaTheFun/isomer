@@ -1772,6 +1772,11 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             "navsplit" -> IsoNavSplit(n, m, bw, bh)
             "tabs" -> IsoTabs(n, m, bw, bh)
             "menu" -> IsoMenu(n, m)
+            // `.datePickerStyle(.graphical)`: the month in it, which the core
+            // draws (Material's own needs 360 dp, more than a card has).
+            "datepicker" -> n.children.firstOrNull()?.let { month ->
+                Box(m.fillMaxWidth(), propagateMinConstraints = true) { IsoNode(month, Modifier) }
+            } ?: IsoHostView(j, m)
             else -> IsoHostView(j, m)
         }
         "presentation" -> IsoPresentation(n)

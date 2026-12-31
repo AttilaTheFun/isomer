@@ -3,5 +3,5 @@
 # "Changing pictures on purpose"). It counts only for the pull request that
 # changes this file, so replace what an earlier one left.
 
-# A third date, whose label has a symbol and whose dates start at a day.
-changed controls.date
+# `.datePickerStyle(.graphical)`.
+new controls.datestyle

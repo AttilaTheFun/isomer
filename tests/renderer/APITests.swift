@@ -4772,6 +4772,83 @@ func checkDatePickerRange(_ mock: MockRenderer) {
     expect(shown(built(DatePicker("Due", selection: binding))) == ["2030-01-01", "09:15", "", "", "", ""], "and without a range, any")
 }
 
+/// `.datePickerStyle`: a month in place, and an app's own style.
+@MainActor
+func checkDatePickerStyle(_ previous: MockRenderer) {
+    // A month's days, against Foundation's calendar.
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.timeZone = TimeZone(secondsFromGMT: 0)!
+    var wrong: [String] = []
+    for count in stride(from: 1899 * 12, to: 2101 * 12, by: 1) {
+        let month = CalendarMonth(of: "2026-01-31")!.stepped(by: count - 2026 * 12)
+        let first = gregorian.date(from: DateComponents(year: month.year, month: month.month, day: 1))!
+        let length = gregorian.range(of: .day, in: .month, for: first)!.count, weekday = gregorian.component(.weekday, from: first) - 1
+        if month.length != length || month.firstWeekday != weekday { wrong.append(month.title) }
+    }
+    expect(wrong.isEmpty, "every month from 1899 to 2100 has its days: \(wrong.prefix(3))")
+    expect(CalendarMonth(of: "2026-01-31")?.stepped(by: -1).title == "December 2025" && CalendarMonth(of: "nonsense") == nil, "a month steps over a year")
+
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
+    func at(_ text: String) -> Date { DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: text)! }
+    let binding = Binding(get: { pickedDate }, set: { pickedDate = $0; Runtime.shared.setNeedsRender() })
+    var round = 0
+    func show<V: View>(@ViewBuilder _ view: @escaping () -> V) {
+        round += 1
+        let id = round
+        Runtime.shared.installRootView { VStack { view() }.id(id) }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        settle()
+    }
+    func frame() -> HostFrame { HostFrame(drawing.lastTree!) }
+    func tap(_ words: String) { expect(frame().tap(words), "\(words) can be tapped"); settle() }
+
+    pickedDate = at("2026-03-12T08:00")
+    show { DatePicker("Due", selection: binding, in: at("2026-03-10T09:15")...at("2026-04-20T17:45")).datePickerStyle(.graphical) }
+    expect(["March 2026", "SUN", "1", "31", "Time", "08:00"].allSatisfy(frame().shows) && !frame().shows("2026-03-12"), "the month in place, and the time")
+    tap("15")
+    expect(pickedDate == at("2026-03-15T08:00"), "a day keeps the time")
+    tap("9")
+    expect(pickedDate == at("2026-03-15T08:00"), "one before the range does nothing")
+    tap("10")
+    expect(pickedDate == at("2026-03-10T09:15"), "on the first day the time is the range's")
+    // The months beside it, as far as the range goes; a date the app sets shows its own month.
+    tap("March 2026")
+    expect(frame().shows("2026") && frame().shows("Apr") && !frame().shows("31"), "its name opens the year's months")
+    tap("Apr")
+    expect(frame().shows("April 2026") && !frame().shows("31") && pickedDate == at("2026-03-10T09:15"), "turning picks nothing")
+    tap("20")
+    expect(pickedDate == at("2026-04-20T09:15") && frame().shows("April 2026"), "a day of the month turned to")
+    pickedDate = at("2026-03-11T10:00")
+    Runtime.shared.setNeedsRender()
+    settle()
+    expect(frame().shows("March 2026"), "the app's date shows its month")
+
+    show { DatePicker("Due", selection: binding, displayedComponents: .hourAndMinute).datePickerStyle(.graphical) }
+    expect(frame().shows("10:00") && !frame().shows("March 2026"), "a time alone has no month")
+    show { DatePicker("Due", selection: binding, displayedComponents: .date).datePickerStyle(.compact) }
+    expect(frame().shows("2026-03-11") && !frame().shows("March 2026"), "the compact one its field")
+
+    // An app's own, which makes the platform's from what it is given.
+    struct Framed: DatePickerStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            VStack {
+                configuration.label
+                Text(configuration.minimumDate == nil ? "any" : "from")
+                Text(configuration.displayedComponents == .date ? "a date" : "both")
+                Button("Next") { configuration.selection += 86_400 }
+                GraphicalDatePickerStyle().makeBody(configuration: configuration)
+            }
+        }
+    }
+    show { DatePicker("Due", selection: binding, in: at("2026-03-01")..., displayedComponents: .date).datePickerStyle(Framed()) }
+    expect(["Due", "from", "a date", "March 2026"].allSatisfy(frame().shows), "an app's style has the picker's parts")
+    tap("Next")
+    expect(pickedDate == at("2026-03-12T10:00"), "and its date")
+}
+
 /// Where a control's label is more than words it is the app's own, beside the
 /// control, which has its words for a screen reader alone.
 @MainActor

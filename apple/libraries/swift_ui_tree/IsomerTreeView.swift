@@ -1732,6 +1732,7 @@ struct HostViewBody: View {
                 onChange: { value in
                     if let edit = node.edit { send(edit, value) }
                 })
+                .modifier(HostDatePickerStyle(name: param("style")))
                 .modifier(LabelsHiddenModifier(hidden: param("labelsHidden") == "1"))
                 .disabled(param("disabled") == "1")
         case "search":
@@ -4664,6 +4665,22 @@ struct HostPickerStyle: ViewModifier {
         case "inline": content.pickerStyle(.inline)
         #if os(iOS)
         case "wheel": content.pickerStyle(.wheel)
+        #endif
+        default: content
+        }
+    }
+}
+
+/// `.datePickerStyle` from the guest (none for the platform's automatic one).
+struct HostDatePickerStyle: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        switch name {
+        case "graphical": content.datePickerStyle(.graphical)
+        case "compact": content.datePickerStyle(.compact)
+        #if os(iOS)
+        case "wheel": content.datePickerStyle(.wheel)
         #endif
         default: content
         }

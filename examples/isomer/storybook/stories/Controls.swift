@@ -35,6 +35,11 @@ extension StoryCatalog {
             summary: "A date, a time, or both, in the platform's own picker; from a range of dates, with any label."
         ) { DatePickerStory() },
         Story(
+            "controls.datestyle", "DatePickerStyle",
+            height: 420,
+            summary: "The month in place with .graphical: its days, the months beside it, and the time under it."
+        ) { DatePickerStyleStory() },
+        Story(
             "controls.progress", "ProgressView",
             summary: "Work under way: a spinner when its length is unknown, a bar when it is."
         ) { ProgressStory() },
@@ -206,6 +211,19 @@ struct DatePickerStory: View {
                 Label("Due", systemImage: "calendar")
             }
         }
+    }
+}
+// end story
+
+// story: controls.datestyle
+struct DatePickerStyleStory: View {
+    // A fixed day, so the page looks the same each time it is opened.
+    @State private var date = Date(timeIntervalSince1970: 1_794_139_200)
+    private let first = Date(timeIntervalSince1970: 1_793_534_400)
+
+    var body: some View {
+        DatePicker("Due", selection: $date, in: first...)
+            .datePickerStyle(.graphical)
     }
 }
 // end story
