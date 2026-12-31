@@ -3565,6 +3565,37 @@ func checkScrollToUnbuiltRow(_ mock: MockRenderer) {
     expect(findTextInTree(mock.lastTree!, "Target 100"), "scrolling to it builds the row, in a reused view")
 }
 
+/// A view in a scheme of its own: hosts that resolve the system's colours by
+/// name are told it, on the node around everything the view draws.
+struct SchemeBadgeScreen: View {
+    struct Badge: View {
+        @Environment(\.colorScheme) private var colorScheme
+        var body: some View {
+            Text("Badge").padding(10)
+                .background(colorScheme == .dark ? Color.black : Color.white)
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.4)))
+        }
+    }
+    var body: some View {
+        VStack {
+            Badge().environment(\.colorScheme, .dark)
+            Badge().environment(\.colorScheme, .light)
+        }
+    }
+}
+
+@MainActor
+func checkSchemeOfOverlay(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { SchemeBadgeScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 480)
+    let badges = HostFrame(mock.lastTree!).root.ch
+    expect(badges.count == 2 && flatParam(badges[0], "scheme") == "dark" && flatParam(badges[1], "scheme") == nil,
+           "in a stack too, a view's own scheme is on its node, and only where it differs (\(badges.map { flatParam($0, "scheme") }))")
+    expect(badges.first.map { !flatNodes($0, where: { flatParam($0, "strokeName") == "secondary@0.40" }).isEmpty } == true,
+           "its border is inside it, by name")
+}
+
 /// `scrollTo` a view deep in a list's row (a disclosure group's stack of
 /// files): the list holding it is handed the request, and no other list is.
 struct ScrollIntoRowScreen: View {
@@ -4634,6 +4665,7 @@ struct Main {
         checkCompactSplitBack(mock)
         checkCompactSplitSheet(mock)
         checkScrollIntoRow(mock)
+        checkSchemeOfOverlay(mock)
         checkCompactSplitColumnWrites(mock)
         checkSplitDetailPath(mock)
         checkDrawnSplitDetailPath(mock)

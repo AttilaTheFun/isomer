@@ -179,16 +179,21 @@ extension _EnvironmentModifier: _InternalPrimitiveView {
         var sub = ctx.descend(descend)
         transform(&sub.env)
         let node = buildNode(view: child, ctx: &sub)
-        // `.environment(\.colorScheme, …)` other than its surroundings': the
-        // subtree's scheme (host hint "scheme"), for hosts that resolve the
-        // system's colours by name (Apple's, in that scheme). The app's own
-        // (`.preferredColorScheme`) is its surroundings' too, so it counts
-        // when it isn't the system's.
-        let around = preferred ? Runtime.shared.systemColorScheme : ctx.env.colorScheme
-        if sub.env.colorScheme != around, !node.hostHints.contains(where: { $0.0 == "scheme" }) {
-            node.hostHints.append(("scheme", sub.env.colorScheme == .dark ? "dark" : "light"))
-        }
+        noteScheme(sub.env.colorScheme, around: ctx.env.colorScheme, on: [node])
         return node
+    }
+
+    /// `.environment(\.colorScheme, …)` other than its surroundings': the
+    /// subtree's scheme (host hint "scheme"), for hosts that resolve the
+    /// system's colours by name (Apple's, in that scheme). The app's own
+    /// (`.preferredColorScheme`) is its surroundings' too, so it counts
+    /// when it isn't the system's.
+    @MainActor
+    func noteScheme(_ scheme: ColorScheme, around: ColorScheme, on nodes: some Sequence<RenderNode>) {
+        guard scheme != (preferred ? Runtime.shared.systemColorScheme : around) else { return }
+        for node in nodes where !node.hostHints.contains(where: { $0.0 == "scheme" }) {
+            node.hostHints.append(("scheme", scheme == .dark ? "dark" : "light"))
+        }
     }
 }
 

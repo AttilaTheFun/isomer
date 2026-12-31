@@ -1383,7 +1383,9 @@ func appendChildrenByKind(
     if kind.contains(.environment), let environment = view as? _EnvironmentModifier {
         var sub = ctx.descend(environment.descend)
         environment.transform(&sub.env)
+        let before = result.count
         appendChildren(of: environment.child, ctx: &sub, into: &result)
+        environment.noteScheme(sub.env.colorScheme, around: ctx.env.colorScheme, on: result[before...])
         return
     }
     // Any other modifier over several views (`controls.padding(…)` where the
