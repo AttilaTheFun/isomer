@@ -87,10 +87,13 @@ func fix(_ latitude: Double, _ longitude: Double, accuracy: Double = 5, at time:
     IsomerLocationFix(latitude: latitude, longitude: longitude, horizontalAccuracy: accuracy, timestamp: time)
 }
 
-/// Lets what was scheduled on the main actor run.
+/// Lets what was scheduled on the main actor run: a task scheduled there as
+/// the managers' are comes after theirs, and each round lets what those
+/// scheduled in turn run too. (`Task.yield()` keeps no such order: under load
+/// twenty of them could pass before the first of the managers' tasks.)
 @MainActor
 func settle() async {
-    for _ in 0..<20 { await Task.yield() }
+    for _ in 0..<20 { await Task { @MainActor in }.value }
 }
 
 @MainActor
