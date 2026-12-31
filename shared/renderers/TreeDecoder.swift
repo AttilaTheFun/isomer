@@ -213,7 +213,7 @@ package final class FlatTreeDecoder {
                 case "symbol": out.symbolName = pair.value
                 case "symbolImage": out.symbolIsImage = pair.value == "1"
                 case "imageScale":
-                    if let scale = pair.value, scale == "small" || scale == "large" {
+                    if let scale = pair.value, ["small", "medium", "large"].contains(scale) {
                         out.hostHints.append(("imageScale", scale))
                     }
                 case "symbol2": out.symbolSecondary = pair.value.flatMap(Self.hexColor)

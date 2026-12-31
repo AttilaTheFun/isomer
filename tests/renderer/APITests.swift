@@ -1265,16 +1265,17 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
     let encoder = FlatTreeEncoder()
     let decoder = FlatTreeDecoder { _, _ in }
     var retained: RenderNode?
-    let cases: [(Image.Scale, String?, Bool)] = [
+    let cases: [(Image.Scale?, String?, Bool)] = [
         (.small, "small", true), (.large, "large", false),
-        (.medium, nil, true), (.medium, nil, false)
+        (.medium, "medium", true), (nil, nil, false)
     ]
     for (scale, encodedScale, tabular) in cases {
         Runtime.shared.installRootView {
             Label {
                 Text("42").font(tabular ? Font.body.monospacedDigit() : .body)
             } icon: {
-                Image(systemName: "antenna.radiowaves.left.and.right").imageScale(scale)
+                let image = Image(systemName: "antenna.radiowaves.left.and.right")
+                if let scale { image.imageScale(scale) } else { image }
             }
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 760)
@@ -1286,9 +1287,9 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
             let titles = flatNodes(flat) { $0.kind == .text && $0.v == "42" }
             expect(images.count == 1 && titles.count == 1, "label parts survive \(phase)")
             expect(images.first.map { param($0, "imageScale") == encodedScale } == true,
-                   "label image scale survives \(phase) at \(scale)")
+                   "label image scale survives \(phase) at \(encodedScale ?? "none")")
             expect(titles.first.map { param($0, "tnum") == (tabular ? "1" : nil) } == true,
-                   "label tabular digits survive \(phase) at \(scale)")
+                   "label tabular digits survive \(phase) at \(encodedScale ?? "none")")
         }
         let bytes = FlatTreeEncoder().encode(root: root)
         check(bytes, "encoding")

@@ -418,9 +418,11 @@ struct NodeView: View, Equatable {
             // row's separator starts at its text, not at the symbol); a
             // `Text(Image(…))` on its own is text.
             if nodeParam("symbolImage") == "1" {
-                // `.imageScale` in the app: the symbol's size beside its font.
-                let scale: Image.Scale = nodeParam("imageScale") == "small" ? .small : nodeParam("imageScale") == "large" ? .large : .medium
-                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont).imageScale(scale)
+                // `.imageScale` in the app: the symbol's size beside its
+                // font. Without one the container's: a List draws a Label's
+                // symbol large.
+                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont)
+                    .modifier(HostImageScale(name: nodeParam("imageScale")))
                 if let color { return AnyView(image.foregroundColor(color)) }
                 return AnyView(image)
             }
@@ -1077,6 +1079,20 @@ struct NativeProgressStyle: ViewModifier {
         switch style {
         case "circular": content.progressViewStyle(.circular)
         case "linear": content.progressViewStyle(.linear)
+        default: content
+        }
+    }
+}
+
+/// A symbol's `.imageScale` from the guest (absent: the container's).
+struct HostImageScale: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        switch name {
+        case "small": content.imageScale(.small)
+        case "medium": content.imageScale(.medium)
+        case "large": content.imageScale(.large)
         default: content
         }
     }
