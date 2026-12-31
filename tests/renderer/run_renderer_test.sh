@@ -19,4 +19,4 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
-exec "${BIN}"
+exec "${BIN}" "$@"

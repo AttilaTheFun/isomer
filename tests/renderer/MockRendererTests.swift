@@ -830,6 +830,108 @@ func checkInspectorPlacement(_ mock: MockRenderer) {
     expect(presented(width: 390, height: 760), "and in portrait")
 }
 
+@MainActor private var inspectedMade = 0
+
+/// Names itself once: a view built again has another name.
+struct InspectedPage: View {
+    @State private var name = { inspectedMade += 1; return "Page \(inspectedMade)" }()
+    var body: some View { Text(name) }
+}
+
+struct InspectorOpens: View {
+    let open: Binding<Bool>
+    var body: some View {
+        NavigationStack { InspectedPage() }.inspector(isPresented: open) { Text("Details") }
+    }
+}
+
+/// The view beside an inspector is the same one, in the same place, while
+/// the inspector opens, closes and becomes a sheet.
+@MainActor
+func checkInspectedViewStays(_ mock: MockRenderer) {
+    inspectedMade = 0
+    var open = false
+    Runtime.shared.installRootView { InspectorOpens(open: Binding(get: { open }, set: { open = $0 })) }
+    Runtime.shared.start(host: StubHost(), width: 1024, height: 768)
+    /// The kinds and places from the root to the page's text.
+    func place() -> String {
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return "no tree" }
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: tree))
+        let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+        func find(_ node: IsoFlat_Node, _ path: String) -> String? {
+            if let words = node.v, words.hasPrefix("Page") { return "\(path) \(words)" }
+            for (index, child) in node.ch.enumerated() {
+                if let found = find(child, path + "/\(child.kind) \(index) \(child.key ?? "") \(child.view ?? "")") { return found }
+            }
+            return nil
+        }
+        return find(root, "") ?? "no page"
+    }
+    let closed = place()
+    expect(closed.hasSuffix("Page 1"), "the inspected page shows: \(closed)")
+    open = true
+    let column = place()
+    expect(column == closed, "an open inspector leaves the page where it was: \(column), not \(closed)")
+    Runtime.shared.resize(width: 390, height: 844)
+    let sheet = place()
+    // (A sheet is beside the whole page, the two in a box of their own.)
+    expect(sheet.hasSuffix(closed), "and one that became a sheet: \(sheet), not \(closed)")
+    open = false
+    let small = place()
+    expect(small == closed, "and a closed one on a phone: \(small), not \(closed)")
+}
+
+/// A web page in a screen, an inspector beside it and two sheets over it.
+struct PageScreen: View {
+    let shown: Set<String>
+    var body: some View {
+        func asked(_ name: String) -> Binding<Bool> { .constant(shown.contains(name)) }
+        return NavigationStack {
+            WebView(url: URL(string: "https://example.org/")).navigationTitle("Page")
+        }
+        .sheet(isPresented: asked("sheet")) { Text("Sheet").sheet(isPresented: asked("second")) { Text("Second") } }
+        .inspector(isPresented: asked("inspector")) { Text("Details") }
+    }
+}
+
+/// `--page-frames`: the frames of PageScreen a web host is sent while its
+/// inspector and its sheets come and go, a line each, "<name> <window's
+/// width> <the bytes in hex>": tests/web_renderer/page_loads_test.mjs draws
+/// them and counts how often the page is loaded.
+@MainActor
+func printPageFrames(_ mock: MockRenderer) {
+    let host = StubHost(), wide = (1280, 832), narrow = (390, 844)
+    let steps: [(name: String, shown: Set<String>, window: (width: Int, height: Int))] = [
+        ("closed", [], wide),
+        ("inspector", ["inspector"], wide),
+        ("inspector-closed", [], wide),
+        ("inspector-again", ["inspector"], wide),
+        ("inspector-as-sheet", ["inspector"], narrow),
+        ("inspector-wide-again", ["inspector"], wide),
+        ("sheet-beside-inspector", ["inspector", "sheet"], wide),
+        ("second-sheet", ["inspector", "sheet", "second"], wide),
+        ("one-sheet-again", ["inspector", "sheet"], wide),
+        ("all-closed", [], wide),
+        ("closed-narrow", [], narrow),
+        ("sheet-narrow", ["sheet"], narrow),
+        ("closed-narrow-again", [], narrow),
+    ]
+    var shown: Set<String> = []
+    Runtime.shared.installRootView { PageScreen(shown: shown) }
+    Runtime.shared.start(host: host, width: 1280, height: 832)
+    for step in steps {
+        shown = step.shown
+        Runtime.shared.resize(width: Double(step.window.width), height: Double(step.window.height))
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return expect(false, "a page renders") }
+        let hex = FlatTreeEncoder().encode(root: tree).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+        print(step.name, step.window.width, hex)
+    }
+}
+
 /// A sheet whose stack's toolbar puts it away with `dismiss`, as Visor's
 /// question sheet does with Skip and Send.
 struct DismissSheetScreen: View {
@@ -4155,6 +4257,142 @@ func checkModifiedButtonsInMenus(_ mock: MockRenderer) {
     expect(menu?.params.first { $0.key == "disabledItems" }?.value == "\n\n\n\n\n\n1", "menu: the disabled one")
 }
 
+/// Everything a menu can hold besides buttons, in a menu and in a context
+/// menu.
+struct MenuPartsScreen: View {
+    @State private var on = true
+    @State private var off = false
+    @State private var pick = 2
+    @ViewBuilder var parts: some View {
+        Button("First") {}
+        Section("Titled") { Button("In titled") {}; Button("Second in titled") {} }
+        Section { Button("In plain") {} } header: { Label("Head label", systemImage: "leaf") } footer: { Text("Foot") }
+        Section("Empty") { if off { Button("Never") {} } }
+        Divider()
+        Divider()
+        Toggle("On", isOn: $on)
+        Toggle(isOn: $off) { Label("Off", systemImage: "leaf") }
+        Picker("Pick", selection: $pick) { Text("One").tag(1); Label("Two", systemImage: "leaf").tag(2) }
+        more
+    }
+    @ViewBuilder var more: some View {
+        Picker("Pick menu", selection: $pick) { Text("One").tag(1); Text("Two").tag(2) }.pickerStyle(.menu).disabled(true)
+        Menu("Inner") { Button("x") {}; Divider(); Menu { Button("y") {} } label: { Label("Deeper", systemImage: "leaf") } }
+        Text("Just text")
+        Label("Just label", systemImage: "leaf")
+        Button {} label: { Text("Two lines"); Text("The second") }
+        Divider()
+    }
+    var body: some View {
+        VStack {
+            Text("Row").contextMenu { parts }
+            Menu("More") { parts }.tint(.purple)
+            Menu("Plain") { Button("Only") {} }
+            Text("On \(on ? 1 : 0) off \(off ? 1 : 0) pick \(pick)")
+        }
+    }
+}
+
+@MainActor
+func checkMenuParts(_ mock: MockRenderer) {
+    // What SwiftUI's own menu has (its UIMenu on iOS 27.2) for this: a "-" is
+    // a line, "[ ]" and "[x]" can have a checkmark, "(dead)" does nothing.
+    let expected = """
+        First
+        -
+        # Titled
+        In titled
+        Second in titled
+        -
+        # Head label
+        In plain
+        -
+        [x] On
+        [ ] Off <leaf>
+        -
+        [ ] One
+        [x] Two <leaf>
+        -
+        > Pick menu
+          [ ] One (dead)
+          [x] Two (dead)
+        > Inner
+          x
+          -
+          > Deeper <leaf>
+            y
+        Just text (dead)
+        Just label <leaf> (dead)
+        Two lines / The second
+        """
+    func drawn(_ layout: String?, _ items: [(title: String, symbol: String, dead: Bool, subtitle: String)]) -> String {
+        var out: [String] = [], depth = 0
+        for part in (layout ?? "").split(separator: "\u{1F}", omittingEmptySubsequences: false) {
+            let fields = part.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+            var line = ""
+            switch fields[0] {
+            case "i":
+                guard let index = Int(fields[1]), items.indices.contains(index) else { line = "?"; break }
+                let item = items[index]
+                line = (fields.count > 2 ? fields[2] == "1" ? "[x] " : "[ ] " : "") + item.title
+                    + (item.subtitle.isEmpty ? "" : " / " + item.subtitle) + (item.symbol.isEmpty ? "" : " <\(item.symbol)>") + (item.dead ? " (dead)" : "")
+            case "l": line = "-"
+            case "h": line = "# " + fields[1]
+            case "m": line = "> " + fields[1] + (fields[2].isEmpty ? "" : " <\(fields[2])>")
+            default: depth -= 1; continue
+            }
+            out.append(String(repeating: "  ", count: depth) + line)
+            if fields[0] == "m" { depth += 1 }
+        }
+        return out.joined(separator: "\n")
+    }
+    Runtime.shared.installRootView { MenuPartsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: encoder.encode(root: mock.lastTree!))
+    let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    let inContext = (findParam(root, key: "ctxitems") ?? "").split(separator: "\u{1F}").map { item in
+        let f = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+        return (title: f[1], symbol: f[2], dead: f.count > 5 && f[5] == "1", subtitle: f.count > 6 ? f[6] : "")
+    }
+    expect(drawn(findParam(root, key: "ctxlayout"), inContext) == expected,
+           "a context menu's parts are SwiftUI's (got \(drawn(findParam(root, key: "ctxlayout"), inContext)))")
+    var menus: [IsoFlat_Node] = []
+    func findMenus(_ node: IsoFlat_Node) {
+        if node.kind == .hostview, node.view == "menu" { menus.append(node) }
+        for i in 0..<node.ch.count { findMenus(node.ch[i]) }
+    }
+    findMenus(root)
+    guard menus.count == 2 else { return expect(false, "both menus are there (got \(menus.count))") }
+    func list(_ key: String) -> [String] {
+        (menus[0].params.first { $0.key == key }?.value ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+    let titles = (0..<menus[0].options.count).dropFirst().map { menus[0].options[$0] ?? "" }
+    let symbols = list("symbols"), dead = list("disabledItems"), subtitles = list("subtitles")
+    guard symbols.count == titles.count, dead.count == titles.count, subtitles.count == titles.count else {
+        return expect(false, "the menu's lists are as long as its items")
+    }
+    let inMenu = titles.indices.map { (title: titles[$0], symbol: symbols[$0], dead: dead[$0] == "1", subtitle: subtitles[$0]) }
+    let layout = menus[0].params.first { $0.key == "layout" }?.value
+    expect(drawn(layout, inMenu) == expected, "a menu's parts are SwiftUI's (got \(drawn(layout, inMenu)))")
+    expect(list("tints").count == titles.count && list("tints")[0].hasPrefix("#"), "the menu's tint is its symbols'")
+    expect(!menus[1].params.contains { $0.key == "layout" }, "buttons alone need no layout")
+    // A toggle turns, a picker's choice is taken, from the menu and from the
+    // context menu.
+    encoder.handlers[menus[0].edit ?? ""]?("\(titles.firstIndex(of: "Off")! + 1)")
+    encoder.handlers[menus[0].edit ?? ""]?("\(titles.firstIndex(of: "One")! + 1)")
+    encoder.handlers[findParam(root, key: "ctxmenu") ?? ""]?("\(titles.firstIndex(of: "On")!)")
+    Runtime.shared.renderFrame()
+    var after = ByteBuffer(bytes: FlatTreeEncoder().encode(root: mock.lastTree!))
+    var words: [String] = []
+    func collect(_ n: IsoFlat_Node) {
+        if n.kind == .text, let v = n.v { words.append(v) }
+        for i in 0..<n.ch.count { collect(n.ch[i]) }
+    }
+    collect(getRoot(byteBuffer: &after) as IsoFlat_Node)
+    expect(words.contains("On 0 off 1 pick 1"), "a toggle and a picker's choice act (got \(words))")
+}
+
 /// A string literal given to Text is a LocalizedStringKey: its markdown
 /// styles the text and its links (bracketed and bare) are links; a String
 /// variable stays as it is, and so does what is interpolated.
@@ -4744,6 +4982,7 @@ struct Main {
         // What kind of view each type is, read from its `Body`, checked
         // against the casts it replaced.
         _verifyViewKinds = true
+        if CommandLine.arguments.contains("--page-frames") { return printPageFrames(mock) }
         Runtime.shared.installRootView { ToggleScreen() }
         Runtime.shared.start(host: StubHost(), width: 320, height: 480)
 
@@ -4791,6 +5030,7 @@ struct Main {
         checkButtonRoles(mock)
         checkDisabledBarItems(mock)
         checkInspectorPlacement(mock)
+        checkInspectedViewStays(mock)
         checkDismissFromSheetToolbar(mock)
         checkRewrappedRowLink()
         checkKeptRowLinkDrawn()
@@ -4862,6 +5102,7 @@ struct Main {
         checkScrollPhaseOnAppear(mock)
         checkNativeChrome(mock)
         checkModifiedButtonsInMenus(mock)
+        checkMenuParts(mock)
         checkMarkdownLiteral(mock)
         checkLiteralTitles(mock)
         checkObservation(mock)

@@ -52,10 +52,7 @@ func compare(_ story: String) -> Compared {
     guard stories.contains(story) else { return .not("no picture on Isomer's frameworks") }
     guard references.contains(story) else { return .not("no picture on Apple's SwiftUI") }
     guard let isomer = picture(story), let apple = picture(story + ".reference") else { return .not("a picture can't be read") }
-    guard let difference = Difference(apple, isomer) else {
-        return .not("\(isomer.width) by \(isomer.height) pixels, Apple's \(apple.width) by \(apple.height)")
-    }
-    return .differs(difference)
+    return IPhoneParity.compared(isomer: isomer, apple: apple)
 }
 
 let compared = await withTaskGroup(of: (String, Compared).self) { group in
@@ -75,6 +72,7 @@ var lines = ["\(compared.count) stories compared, a pixel counted when a channel
 func section(_ title: String, _ of: [String]) { if !of.isEmpty { lines += ["", title] + of.map { "  " + $0 } } }
 section("Not Apple's, and not in \(listFile.lastPathComponent):", verdict.faults)
 section("Known to differ:", verdict.known)
+section("The five closest to their limit that pass:", Array(verdict.closest.prefix(5)))
 section("Apple's now; take out of \(listFile.lastPathComponent):", verdict.settled)
 let text = lines.joined(separator: "\n") + "\n"
 print(text, terminator: "")

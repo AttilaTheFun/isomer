@@ -18,9 +18,6 @@
 images.symbols 4400 half-pixel ties: some symbols sit a third of a point low
 navigation.links 600 the word "Earth" sits a third of a point off
 state.appstorage 2000 a half-pixel tie: the Reset button sits a third of a point high
-shapes.arcs 500 slanted edges are smoothed a little differently
-shapes.rotation 200 slanted edges are smoothed a little differently
-shapes.materials 3800 the text on a material is up to 10 levels off
 shapes.materials.dark 3800 the text on a material is up to 10 levels off
 shapes.gradients 20 single pixels, up to 7 levels off
 images.async 280000 Apple's AsyncImage never loads the story's data: address

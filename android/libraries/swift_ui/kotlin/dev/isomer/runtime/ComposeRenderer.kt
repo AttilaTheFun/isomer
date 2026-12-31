@@ -128,6 +128,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
@@ -210,6 +211,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.contentDescription
@@ -1280,13 +1282,13 @@ private fun Modifier.barItemPadding(top: Float, leading: Float, bottom: Float, t
  *  tints it with its label's colour (the bar's when it has none). */
 @Composable
 private fun IsoBarItem(title: String, symbol: String, label: String, prominent: Boolean = false, disabled: Boolean = false,
-                       menu: List<String> = emptyList(), onMenu: (Int) -> Unit = {}, font: String = "",
+                       menu: BarMenu? = null, onMenu: (Int) -> Unit = {}, font: String = "",
                        style: BarItemStyle? = null, onClick: () -> Unit) {
     val entry = if (symbol.isNotEmpty()) Symbols.named(symbol) else null
     // A toolbar Menu: the item opens Material's dropdown of its actions,
     // anchored to it; a choice is reported by its index.
     var expanded by remember { mutableStateOf(false) }
-    val press = if (menu.isEmpty()) onClick else ({ expanded = true })
+    val press = if (menu == null) onClick else ({ expanded = true })
     var place: Modifier = Modifier
     style?.padding?.takeIf { it.size == 4 && it.any { v -> v != 0f } }?.let { (top, leading, bottom, trailing) ->
         place = place.barItemPadding(top, leading, bottom, trailing)
@@ -1326,20 +1328,24 @@ private fun IsoBarItem(title: String, symbol: String, label: String, prominent: 
                 tinted { Text(title, fontWeight = if (prominent) FontWeight.Bold else FontWeight.Medium) }
             }
         }
-        if (menu.isNotEmpty()) {
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                menu.forEachIndexed { j, action ->
-                    DropdownMenuItem(text = { Text(action) }, onClick = { expanded = false; onMenu(j) })
-                }
-            }
-        }
+        if (menu != null) IsoDropdown(expanded, menu.items, menu.layout, { expanded = false }) { onMenu(it.index) }
     }
 }
 
-/** The bar's menus param ("leadingMenus" / "trailingMenus"): per item, its
- *  actions' titles (U+001F-joined); empty for an item that isn't a menu. */
-private fun barMenus(p: Params, key: String): List<List<String>> =
-    p.str(key).split("\n").map { if (it.isEmpty()) emptyList() else it.split("\u001f") }
+private class BarMenu(val items: List<RowAction>, val layout: String)
+
+/** Each bar item's menu, null for an item that isn't one ("leadingMenuItems"
+ *  / "trailingMenuItems": its rows, and their layout after U+001D); from a
+ *  guest before that param, the rows' titles ("leadingMenus"). */
+private fun barMenus(p: Params, side: String): List<BarMenu?> {
+    val whole = p.str(side + "MenuItems")
+    if (whole.isNotEmpty()) return whole.split("\n").map { menu ->
+        if (menu.isEmpty()) null else BarMenu(decodeRowActions(menu.substringBefore("\u001d")), menu.substringAfter("\u001d", ""))
+    }
+    return p.str(side + "Menus").split("\n").map { menu ->
+        if (menu.isEmpty()) null else BarMenu(menu.split("\u001f").mapIndexed { i, title -> RowAction(i, title, "", false) }, "")
+    }
+}
 
 private fun alignV(n: NodeAttrs): Alignment.Vertical = when (n.alignV) {
     "top" -> Alignment.Top
@@ -2319,29 +2325,118 @@ private fun IsoMenu(n: UNode, m: Modifier) {
                 }
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val symbols = j.params.str("symbols").split("\n")
-            val roles = j.params.str("roles").split("\n")
-            val disabled = j.params.str("disabledItems").split("\n")
-            items.forEachIndexed { index, title ->
-                IsoMenuItem(title, symbols.getOrNull(index) ?: "", roles.getOrNull(index) == "destructive",
-                    disabled.getOrNull(index) != "1") {
-                    open = false
-                    events.send(edit, "${index + 1}")
+        val symbols = j.params.str("symbols").split("\n")
+        val roles = j.params.str("roles").split("\n")
+        val tints = j.params.str("tints").split("\n")
+        val disabled = j.params.str("disabledItems").split("\n")
+        val subtitles = j.params.str("subtitles").split("\n")
+        val rows = items.mapIndexed { index, title ->
+            RowAction(index + 1, title, symbols.getOrNull(index) ?: "", roles.getOrNull(index) == "destructive",
+                disabled.getOrNull(index) == "1", tints.getOrNull(index) ?: "", subtitles.getOrNull(index) ?: "")
+        }
+        IsoDropdown(open, rows, j.params.str("layout"), { open = false }) { events.send(edit, "${it.index}") }
+    }
+}
+
+/** A menu's rows between two lines, under a heading if they have one (the
+ *  guest's `MenuContents`): buttons, by their index among the menu's, on or
+ *  off or neither, and menus of their own. */
+internal class MenuGroup(var heading: String = "", val rows: MutableList<MenuRow> = mutableListOf())
+internal sealed class MenuRow {
+    class Item(val index: Int, val on: Boolean?) : MenuRow()
+    class Menu(val title: String, val symbol: String, val groups: List<MenuGroup>) : MenuRow()
+}
+
+/** The layout as the guest encodes it; without one, `count` buttons in a
+ *  plain list. */
+internal fun parseMenuLayout(layout: String, count: Int): List<MenuGroup> {
+    if (layout.isEmpty()) return listOf(MenuGroup(rows = MutableList(count) { MenuRow.Item(it, null) }))
+    val parts = layout.split("\u001f").map { it.split("\u001e") }
+    var at = 0
+    fun groups(): List<MenuGroup> {
+        val out = mutableListOf(MenuGroup())
+        while (at < parts.size) {
+            val part = parts[at]
+            at += 1
+            when (part[0]) {
+                "i" -> part.getOrNull(1)?.toIntOrNull()?.let { out.last().rows.add(MenuRow.Item(it, part.getOrNull(2)?.let { on -> on == "1" })) }
+                "l" -> out.add(MenuGroup())
+                "h" -> out.last().heading = part.getOrNull(1) ?: ""
+                "m" -> out.last().rows.add(MenuRow.Menu(part.getOrNull(1) ?: "", part.getOrNull(2) ?: "", groups()))
+                "e" -> return out
+            }
+        }
+        return out
+    }
+    return groups()
+}
+
+/** The drop-down of a menu or a context menu. A menu inside it takes its
+ *  place, with a row on top that goes back. */
+@Composable
+private fun IsoDropdown(open: Boolean, items: List<RowAction>, layout: String, close: () -> Unit, choose: (RowAction) -> Unit) {
+    val groups = remember(layout, items.size) { parseMenuLayout(layout, items.size) }
+    // The menus gone into since it opened, by their place.
+    var path by remember(open) { mutableStateOf(emptyList<Pair<Int, Int>>()) }
+    DropdownMenu(expanded = open, onDismissRequest = close) {
+        var shown = groups
+        var title: String? = null
+        for ((group, row) in path) {
+            val inner = shown.getOrNull(group)?.rows?.getOrNull(row) as? MenuRow.Menu ?: break
+            shown = inner.groups
+            title = inner.title
+        }
+        if (title != null) {
+            DropdownMenuItem(
+                text = { Text(title, fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                onClick = { path = path.dropLast(1) },
+            )
+            HorizontalDivider()
+        }
+        shown.forEachIndexed { g, group ->
+            if (g > 0) HorizontalDivider()
+            if (group.heading.isNotEmpty()) {
+                Text(group.heading, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
+            group.rows.forEachIndexed { r, row ->
+                when (row) {
+                    is MenuRow.Item -> items.getOrNull(row.index)?.let { item ->
+                        IsoMenuItem(item, row.on) { close(); choose(item) }
+                    }
+                    is MenuRow.Menu -> DropdownMenuItem(
+                        text = { Text(row.title) },
+                        leadingIcon = Symbols.named(row.symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
+                        trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                        onClick = { path = path + (g to r) },
+                    )
                 }
             }
         }
     }
 }
 
-/** One row of a menu: its title, its symbol when it has one, red when
- *  destructive, dimmed and dead when disabled. */
+/** One row of a menu: its title, its symbol when it has one (in its tint),
+ *  red when destructive, dimmed and dead when disabled, a checkmark when it
+ *  is a toggle that is on or a picker's choice. */
 @Composable
-private fun IsoMenuItem(title: String, symbol: String, destructive: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun IsoMenuItem(item: RowAction, on: Boolean?, onClick: () -> Unit) {
+    val enabled = !item.disabled
     DropdownMenuItem(
-        text = { Text(title, color = if (destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified) },
-        leadingIcon = Symbols.named(symbol)?.let { sym -> { Icon(symbolVector(sym), contentDescription = null) } },
+        text = {
+            Column {
+                Text(item.title, color = if (item.destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified)
+                if (item.subtitle.isNotEmpty()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        leadingIcon = Symbols.named(item.symbol)?.let { sym -> {
+            val tint = if (enabled) hexColorOf(item.tint) else null
+            if (tint == null) Icon(symbolVector(sym), contentDescription = null) else Icon(symbolVector(sym), contentDescription = null, tint = tint)
+        } },
+        trailingIcon = if (on == true) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null,
         enabled = enabled,
+        modifier = if (on == null) Modifier else Modifier.semantics { selected = on },
         onClick = onClick,
     )
 }
@@ -3170,12 +3265,12 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                         val symbols = p.str("leadingSymbols").split("\n")
                         val labels = p.str("leadingLabels").split("\n")
                         val disabled = p.str("leadingDisabled").split("\n")
-                        val menus = barMenus(p, "leadingMenus")
+                        val menus = barMenus(p, "leading")
                         val fonts = p.str("leadingFonts").split("\n")
                         val styles = barItemStyles(p, "leading")
                         leading.split("\n").forEachIndexed { i, title ->
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", disabled = disabled.getOrNull(i) == "1",
-                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
+                                menu = menus.getOrNull(i), onMenu = { j -> events.send(edit, "leadingMenu:$i:$j") },
                                 font = fonts.getOrNull(i) ?: "", style = styles.getOrNull(i)) { events.send(edit, "leading:$i") }
                         }
                     }
@@ -3192,7 +3287,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                     val prominent = p.str("prominent").split("\n")
                     val disabled = p.str("trailingDisabled").split("\n")
                     val principal = p.str("principal").toIntOrNull() ?: -1
-                    val menus = barMenus(p, "trailingMenus")
+                    val menus = barMenus(p, "trailing")
                     val fonts = p.str("trailingFonts").split("\n")
                     val styles = barItemStyles(p, "trailing")
                     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3200,7 +3295,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                             // The principal item sits in the title slot (its own view, or its words).
                             if (i == principal) return@forEachIndexed
                             IsoBarItem(title, symbols.getOrNull(i) ?: "", labels.getOrNull(i) ?: "", prominent.getOrNull(i) == "1", disabled.getOrNull(i) == "1",
-                                menu = menus.getOrNull(i) ?: emptyList(), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") },
+                                menu = menus.getOrNull(i), onMenu = { j -> events.send(edit, "trailingMenu:$i:$j") },
                                 font = fonts.getOrNull(i) ?: "", style = styles.getOrNull(i)) { events.send(edit, "trailingItem:$i") }
                         }
                     }
@@ -3695,15 +3790,17 @@ internal fun symbolVector(symbol: Symbol, glyph: Color = Color.White, badge: Col
 }
 
 
-/** One row action as the guest encodes it: index␞title␞symbol␞d?␞tint␞1? (disabled) per item, ␟ between. */
+/** One row action as the guest encodes it: index␞title␞symbol␞d?␞tint␞1? (disabled)␞subtitle? per item, ␟ between. */
 internal data class RowAction(
     val index: Int, val title: String, val symbol: String, val destructive: Boolean, val disabled: Boolean = false,
+    val tint: String = "", val subtitle: String = "",
 )
 
 internal fun decodeRowActions(text: String): List<RowAction> =
     text.split("\u001f").filter { it.isNotEmpty() }.map { part ->
         val f = part.split("\u001e")
-        RowAction(f.getOrNull(0)?.toIntOrNull() ?: 0, f.getOrNull(1) ?: "", f.getOrNull(2) ?: "", f.getOrNull(3) == "d", f.getOrNull(5) == "1")
+        RowAction(f.getOrNull(0)?.toIntOrNull() ?: 0, f.getOrNull(1) ?: "", f.getOrNull(2) ?: "", f.getOrNull(3) == "d", f.getOrNull(5) == "1",
+            f.getOrNull(4) ?: "", f.getOrNull(6) ?: "")
     }
 
 /** A concatenated Text's spans: `length:flags[:r,g,b,a]` per run, ";" between (flags ⊂ b i m u s t). */
@@ -3754,14 +3851,7 @@ private fun IsoContextMenuBox(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     // the box (a list row's selection), which a click handler here stole.
     Box(m.onLongPressObserving { open = true }) {
         for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, boxChildModifier(c), bw, bh) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (item in items) {
-                IsoMenuItem(item.title, item.symbol, item.destructive, !item.disabled) {
-                    open = false
-                    events.send(id, "${item.index}")
-                }
-            }
-        }
+        IsoDropdown(open, items, params.str("ctxlayout"), { open = false }) { events.send(id, "${it.index}") }
     }
 }
 

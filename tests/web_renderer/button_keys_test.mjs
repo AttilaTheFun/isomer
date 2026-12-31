@@ -130,7 +130,7 @@ for (const [name, node] of [
 {
   // A `Menu`'s and a `.contextMenu`'s items: symbols, a red one, disabled ones.
   const press = (name) => document.dispatchEvent({ type: "keydown", key: name, target: document.activeElement, preventDefault() {}, stopPropagation() {} });
-  const looks = (rows) => rows.map((row) => [row.children[0].textContent, row.children.length, String(row.style.cssText).includes("#ff383c"),
+  const looks = (rows) => rows.map((row) => [row.textContent, row.children.length, String(row.style.cssText).includes("#ff383c"),
                                              String(row.style.cssText).includes("opacity"), read(row, "aria-disabled")]);
   const expected = [["Off", 1, false, true, "true"], ["Rename", 2, false, false, null], ["Gone", 1, false, true, "true"], ["Delete", 2, true, false, null]];
   events.length = 0;
@@ -157,6 +157,51 @@ for (const [name, node] of [
   rows[2].click();
   rows[1].click();
   check("and do", events, [["edit", "4"], ["ctx", "1"]]);
+}
+{
+  // A menu's sections, submenus and checkmarks, and the same in the bar.
+  const press = async (name) => { document.dispatchEvent({ type: "keydown", key: name, target: document.activeElement, preventDefault() {}, stopPropagation() {} }); await committed(); };
+  const items = ["First", "On", "Off", "Inside", "Deeper", "Last"];
+  const layout = ["i\x1e0", "l", "h\x1eHeading", "i\x1e1\x1e1", "i\x1e2\x1e0", "l", "m\x1eMore\x1eleaf", "i\x1e3", "m\x1eEven more\x1e", "i\x1e4", "e", "e", "i\x1e5"].join("\x1f");
+  const container = body.appendChild(new FakeNode("div"));
+  events.length = 0;
+  createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) }).render({ k: "stack", axis: "v", ch: [
+    { k: "hostView", view: "menu", v: "0", edit: "edit", options: ["Menu", ...items], params: { label: "Menu", layout, subtitles: "\n\n\n\n\nUnder it", tints: "\n#ff0000ff\n\n\n\n", symbols: "\ntrash\n\n\n\n" } },
+    { k: "hostView", view: "navbar", edit: "bar", params: { title: "Title", back: "0", trailingItems: "Plain\nMenu", trailingMenuItems: "\n" + items.map((title, i) => `${i}\x1e${title}\x1e\x1e\x1e`).join("\x1f") + "\x1d" + layout } }] });
+  await committed();
+  const button = (title) => container.all().find((element) => element.localName === "button" && element.textContent.startsWith(title));
+  const panel = () => body.children.at(-1);
+  const shown = () => panel().children.map((row) => read(row, "role") === "separator" ? "-"
+    : read(row, "role") ? (read(row, "aria-checked") === "true" ? "✓" : "") + (row.children.find((part) => String(part.style.cssText).includes("flex:1"))?.textContent) + (read(row, "aria-haspopup") ? " >" : "") : `# ${row.textContent}`);
+  const outer = ["First", "-", "# Heading", "✓On", "Off", "-", "More >", "LastUnder it"];
+  button("Menu").focus();
+  send(button("Menu"), "click", { detail: 0 });
+  await committed();
+  check("a menu has its lines, its heading, its checkmark and its submenu", shown(), outer);
+  check("a toggle says that it is one", panel().children.filter((row) => read(row, "role") === "menuitemcheckbox").length, 2);
+  check("a symbol has its row's tint", panel().children[3].children.some((part) => String(part.style.cssText).includes("#ff0000ff")), true);
+  check("the focus is on what is on", document.activeElement.textContent.includes("On"), true);
+  await press("ArrowDown"); await press("ArrowDown"); await press("ArrowRight");
+  check("a submenu takes its place, with a way back", shown(), ["More >", "-", "Inside", "Even more >"]);
+  check("the focus is on its first row", document.activeElement.textContent, "Inside");
+  await press("ArrowDown"); await press("Enter");
+  check("and another in it", shown(), ["Even more >", "-", "Deeper"]);
+  await press("ArrowLeft"); await press("ArrowLeft");
+  check("the left arrow goes back, to where it was", [shown(), document.activeElement.textContent], [outer, "More"]);
+  await press("ArrowLeft");
+  check("and stays in the outermost", shown(), outer);
+  panel().children[6].click(); await committed();
+  panel().children[3].click(); await committed();
+  panel().children[2].click();
+  check("what is chosen in it is the menu's, by its place in all of it", events, [["edit", "5"]]);
+  send(button("Menu"), "click", { detail: 1 }); await committed();
+  panel().children[0].click();
+  const bar = container.all().filter((element) => element.localName === "button" && read(element, "aria-haspopup") === "menu").at(-1);
+  send(bar, "click", { detail: 1 }); await committed();
+  check("the bar's menu is the same", shown().slice(0, 7), outer.slice(0, 7));
+  panel().children[3].click();
+  send(button("Plain"), "click", { detail: 1 });
+  check("and reports its row; a plain item is itself", events.slice(-2), [["bar", "trailingMenu:1:1"], ["bar", "trailingItem:0"]]);
 }
 {
   // What a button's key presents has the focus, and gives it back to the

@@ -132,6 +132,15 @@ cleanup() {
     local status=$?
     # The exit's status stands: nothing here may end it otherwise.
     set +e
+    # The proof's last line, however it went: what was refused a picture at
+    # first (proof.py), so that a picture tried again hides nothing.
+    if [ "$stage" = compare ] && [ -x "$work/proof_write" ]; then
+        local line
+        # shellcheck disable=SC2086
+        line="$("$work/proof_write" --refused "$parts" $PLATFORMS)"
+        [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "${line#::warning::}" >> "$GITHUB_STEP_SUMMARY"
+        echo "$line"
+    fi
     for pid in $children; do kill_tree "$pid"; done
     rm -rf "$work"
     exit "$status"
@@ -165,6 +174,9 @@ compare() {
         echo "::error::no picture of the iPhone's Storybook on Isomer's frameworks"
         status=1
     fi
+    # What an app wrote, of a story launched afresh or with no picture.
+    mkdir -p "$proof/logs"
+    find "$@" -maxdepth 2 -path '*/logs/*.log' -exec cp {} "$proof/logs/" \; 2> /dev/null || true
     "$work/proof_write" "$proof" --app Storybook --version "$version" --repository "$repo" --commit "$commit" \
         ${GITHUB_RUN_ID:+--run "$GITHUB_RUN_ID"} ${iphone[@]+"${iphone[@]}"} "$@" | tee "$work/summary.md"
     [ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$work/summary.md" >> "$GITHUB_STEP_SUMMARY"

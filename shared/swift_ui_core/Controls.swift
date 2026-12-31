@@ -568,6 +568,11 @@ extension Toggle where Label == Text {
     }
 }
 
+extension Toggle: _AnyToggle {
+    var _toggleLabel: any View { label }
+    var _toggleIsOn: Binding<Bool> { isOn }
+}
+
 extension Toggle: _PrimitiveView {
     /// Built as a primitive, statically, through its own `_makeView`
     /// (View.swift): the requirement every view has, Apple's included.
