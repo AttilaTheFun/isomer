@@ -815,8 +815,8 @@ public struct Path: Equatable, Sendable {
     }
 
     /// A Core Graphics path (Isomer's CoreGraphics, or Apple's): its moves
-    /// and lines as they are, its curves (arcs and ellipses are curves
-    /// there) as the lines they are drawn with here.
+    /// and lines as they are, its curves (arcs are curves there) as the
+    /// lines they are drawn with here. An ellipse stays one, as in SwiftUI.
     public init(_ path: CGPath) {
         var elements: [(CGPathElementType, [CGPoint])] = []
         path.applyWithBlock { element in
@@ -830,6 +830,7 @@ public struct Path: Equatable, Sendable {
             }
             elements.append((type, (0..<count).map { element.pointee.points[$0] }))
         }
+        if let box = Path.ellipse(elements) { addEllipse(in: box); return }
         for (type, points) in elements {
             switch type {
             case .moveToPoint: move(to: points[0])
@@ -843,6 +844,35 @@ public struct Path: Equatable, Sendable {
 
     public init(_ path: CGMutablePath) {
         self.init(path as CGPath)
+    }
+
+    /// The box of the ellipse a Core Graphics path is: four curves, each a
+    /// quarter of it, from any of its extremes and either way round.
+    private static func ellipse(_ elements: [(CGPathElementType, [CGPoint])]) -> CGRect? {
+        guard elements.count == 6, elements[0].0 == .moveToPoint, elements[5].0 == .closeSubpath,
+              elements[1...4].allSatisfy({ $0.0 == .addCurveToPoint }) else { return nil }
+        let ends = [elements[0].1[0]] + elements[1...4].map { $0.1[2] }
+        let xs = ends.map(\.x), ys = ends.map(\.y)
+        let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let center = CGPoint(x: box.midX, y: box.midY)
+        func same(_ a: CGPoint, _ b: CGPoint) -> Bool {
+            abs(a.x - b.x) <= box.width * 1e-6 && abs(a.y - b.y) <= box.height * 1e-6
+        }
+        guard same(ends[4], ends[0]), same(ends[2], CGPoint(x: 2 * center.x - ends[0].x, y: 2 * center.y - ends[0].y)),
+              same(ends[3], CGPoint(x: 2 * center.x - ends[1].x, y: 2 * center.y - ends[1].y)) else { return nil }
+        // How far a quarter's control points are toward its box's corner.
+        let k: CGFloat = 0.5522847498
+        for quarter in 0..<4 {
+            let from = ends[quarter], to = ends[quarter + 1], controls = elements[quarter + 1].1
+            let alongX = same(from, CGPoint(x: from.x, y: center.y)) && same(to, CGPoint(x: center.x, y: to.y))
+            let alongY = same(from, CGPoint(x: center.x, y: from.y)) && same(to, CGPoint(x: to.x, y: center.y))
+            guard alongX || alongY else { return nil }
+            let corner = CGPoint(x: from.x + to.x - center.x, y: from.y + to.y - center.y)
+            guard same(controls[0], CGPoint(x: from.x + k * (corner.x - from.x), y: from.y + k * (corner.y - from.y))),
+                  same(controls[1], CGPoint(x: to.x + k * (corner.x - to.x), y: to.y + k * (corner.y - to.y))) else { return nil }
+        }
+        return box
     }
 
     /// The path as Core Graphics': each part as `forEach` gives it.

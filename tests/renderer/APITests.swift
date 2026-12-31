@@ -3263,6 +3263,25 @@ func checkPathArcs() {
     expect(abs(box.minX) < 0.05 && abs(box.maxX - 40) < 0.05 && abs(box.minY) < 0.05 && abs(box.maxY - 20) < 0.05,
            "Path(CGPath) keeps a capsule's bounds (\(box))")
     expect(fromCG.cgPath.boundingBoxOfPath.width > 39.9, "and goes back to a CGPath")
+    // An ellipse stays one, wherever it starts; what only looks like one doesn't.
+    let oval = CGRect(x: 3, y: 15, width: 60, height: 30)
+    expect(Path(CGPath(ellipseIn: oval, transform: nil)) == Path(ellipseIn: oval), "Path(CGPath) keeps an ellipse")
+    var quarterTurn = CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0)
+    expect(Path(CGPath(ellipseIn: oval, transform: &quarterTurn)) == Path(ellipseIn: CGRect(x: 15, y: 3, width: 30, height: 60)),
+           "and one that starts elsewhere and goes the other way")
+    for (name, transform) in [("a turned one", CGAffineTransform(rotationAngle: 0.5)), ("a skewed one", CGAffineTransform(a: 1, b: 0.3, c: 0, d: 1, tx: 0, ty: 0))] {
+        var transform = transform
+        let turned = Path(CGPath(ellipseIn: oval, transform: &transform))
+        expect(turned != Path(ellipseIn: turned.boundingRect), "\(name) isn't an ellipse of its box")
+    }
+    let drop = CGMutablePath()
+    drop.move(to: CGPoint(x: 10, y: 0))
+    for (to, c1, c2) in [((0, 10), (10, 5.522847498), (5.522847498, 10)), ((-10, 0), (-5.522847498, 10), (-10, 5.522847498)),
+                         ((0, -10), (-10, -2), (-2, -10)), ((10, 0), (5.522847498, -10), (10, -5.522847498))] as [((CGFloat, CGFloat), (CGFloat, CGFloat), (CGFloat, CGFloat))] {
+        drop.addCurve(to: CGPoint(x: to.0, y: to.1), control1: CGPoint(x: c1.0, y: c1.1), control2: CGPoint(x: c2.0, y: c2.1))
+    }
+    drop.closeSubpath()
+    expect(Path(drop) != Path(ellipseIn: CGRect(x: -10, y: -10, width: 20, height: 20)), "nor is one flatter in a quarter")
 }
 
 // MARK: DragGesture's prediction
