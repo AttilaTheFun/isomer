@@ -79,6 +79,12 @@ struct _SeveralViews {
     /// How many modifiers are around them (each has its own place).
     var depth = 0
 
+    /// Those of a view at `place`, too.
+    mutating func add(_ other: _SeveralViews, under place: String) {
+        views += other.views.map { (place + "/" + $0.place, $0.view) }
+        once += other.once.map { (place + "/" + $0.place, $0.view) }
+    }
+
     /// Each in `modifier`, itself at `path`.
     @MainActor
     func around(_ modifier: any _AroundViews, at path: String) -> _SeveralViews {
@@ -100,10 +106,10 @@ struct _SeveralViews {
 }
 
 /// The views `view` stands for in a container when it is a TupleView, a Group,
-/// an `if` or a ForEach, or modifiers over one; nil for a single view.
-/// `path`: its place.
+/// an `if` or a ForEach, or modifiers over one, or an app's own view whose
+/// body is several; nil for a single view. `ctx`: its place, and what it is in.
 @MainActor
-func _severalViews(_ view: any View, at path: String) -> _SeveralViews? {
+func _severalViews(_ view: any View, _ ctx: BuildContext) -> _SeveralViews? {
     // What the view is, known once per type: a cast the type answers no to
     // is a scan of every conformance the first time (a modifier's content
     // is most often an app's own view).
@@ -111,9 +117,8 @@ func _severalViews(_ view: any View, at path: String) -> _SeveralViews? {
     if kind.contains(.multi), let multi = view as? _MultiView {
         var out = _SeveralViews()
         for entry in multi.childViews() {
-            if let nested = _severalViews(entry.view, at: path + "/" + entry.suffix) {
-                out.views += nested.views.map { (entry.suffix + "/" + $0.place, $0.view) }
-                out.once += nested.once.map { (entry.suffix + "/" + $0.place, $0.view) }
+            if let nested = _severalViews(entry.view, ctx.descend(entry.suffix)) {
+                out.add(nested, under: entry.suffix)
             } else {
                 out.views.append((entry.suffix, entry.view))
             }
@@ -121,9 +126,43 @@ func _severalViews(_ view: any View, at path: String) -> _SeveralViews? {
         return out
     }
     if kind.contains(.around), let modifier = view as? _AroundViews, modifier._rule != .one {
-        return _severalViews(modifier._oneView, at: path)?.around(modifier, at: path)
+        // (An app's view in it reads the environment it sets.)
+        var inner = ctx
+        if let env = modifier._within(ctx)?.env { inner.env = env }
+        return _severalViews(modifier._oneView, inner)?.around(modifier, at: ctx.path)
+    }
+    // Its body is made here, each time, where its type says that it is
+    // several views. One that may be one view (an `if`) is built as one, and
+    // kept: a view that reads its state is then built again alone.
+    if kind.isComposite, _bodyIsSeveral(type(of: view)) {
+        let body = _trackingObservation(at: ctx.path) { _connectedBody(of: view, ctx: ctx) }
+        let place = typeName(view)
+        guard let nested = _severalViews(body, ctx.descend(place)) else { return nil }
+        var out = _SeveralViews()
+        out.add(nested, under: place)
+        return out
     }
     return nil
+}
+
+/// Whether the body of a view of the app's own is several views, by its type.
+@MainActor
+private func _bodyIsSeveral(_ type: any View.Type) -> Bool {
+    let id = ObjectIdentifier(type)
+    if let known = _bodiesOfSeveral[id] { return known }
+    func several<V: View>(_ type: V.Type) -> Bool { V.Body.self != Never.self && _standsForSeveral(V.Body.self) }
+    let answer = several(type)
+    _bodiesOfSeveral[id] = answer
+    return answer
+}
+
+@MainActor private var _bodiesOfSeveral: [ObjectIdentifier: Bool] = [:]
+
+/// Whether a view of the type is always several.
+@MainActor
+func _standsForSeveral(_ type: any View.Type) -> Bool {
+    if let multi = type as? any (_MultiView & View).Type { return multi._isSeveral }
+    return _bodyIsSeveral(type)
 }
 
 // MARK: - Appearing together

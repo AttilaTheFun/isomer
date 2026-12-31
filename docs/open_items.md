@@ -285,12 +285,12 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   its label) shows its title alone beside the hosts' own pickers
   (shared/swift_ui_core/PlatformViews.swift); in a menu it has both.
 
-- **An app's own view of several, behind a modifier in a stack, is one view**
-  (0.89; `_severalViews`, shared/swift_ui_core/AroundViews.swift). With
-  `struct Rows: View { var body: some View { Text("A"); Text("B") } }`,
-  `Rows().padding()` in an `HStack` is two views in SwiftUI, and in Isomer one
-  with both in it. In a `List` they are two rows, and a `Group` or a
-  `@ViewBuilder` property behind a modifier is several in both.
+- **An app's own view that may be several, behind a modifier in a stack, is
+  one view** (0.89; `_severalViews`, shared/swift_ui_core/AroundViews.swift).
+  Where its body's type says it is several (`Text("A"); Text("B")`) each takes
+  the modifier, as in SwiftUI. With a body of an `if` around several, or of
+  several with a modifier of their own, it is one with them in it. In a `List`
+  they are rows in every case.
 - **A `ControlGroup` on a page does more than SwiftUI's** (0.89;
   shared/swift_ui_core/ControlGroup.swift). iOS 27.2 draws it as a segmented
   control of its buttons, and a toggle or a menu in it as a segment that is

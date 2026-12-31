@@ -132,9 +132,17 @@ func buildPrimitive<P: _PrimitiveView>(_ primitive: P, ctx: inout BuildContext) 
 /// content, ...). Containers flatten these when collecting children.
 protocol _MultiView {
     func childViews() -> [(suffix: String, view: any View)]
+    /// Whether it is several views by its type (a ForEach's count aside);
+    /// an `if` is one, or none, or what is in it.
+    @MainActor static var _isSeveral: Bool { get }
+}
+
+extension _MultiView {
+    @MainActor static var _isSeveral: Bool { true }
 }
 
 extension EmptyView: _MultiView {
+    @MainActor static var _isSeveral: Bool { false }
     /// The views it stands for, built where it is (View.swift's `buildMulti`).
     @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
         _ViewOutputs(node: buildMulti(view.value, ctx: &inputs.context.pointee))
@@ -193,6 +201,7 @@ public struct _ConditionalContent<TrueContent, FalseContent> {
 }
 
 extension _ConditionalContent: _MultiView where TrueContent: View, FalseContent: View {
+    @MainActor static var _isSeveral: Bool { _standsForSeveral(TrueContent.self) && _standsForSeveral(FalseContent.self) }
     /// The views it stands for, built where it is (View.swift's `buildMulti`).
     @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
         _ViewOutputs(node: buildMulti(view.value, ctx: &inputs.context.pointee))
@@ -212,6 +221,7 @@ extension Optional: View where Wrapped: View {
 }
 
 extension Optional: _MultiView where Wrapped: View {
+    @MainActor static var _isSeveral: Bool { false }
     /// The views it stands for, built where it is (View.swift's `buildMulti`).
     @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
         _ViewOutputs(node: buildMulti(view.value, ctx: &inputs.context.pointee))
@@ -237,6 +247,7 @@ public struct Group<Content: View> {
 }
 
 extension Group: _MultiView {
+    @MainActor static var _isSeveral: Bool { _standsForSeveral(Content.self) }
     /// The views it stands for, built where it is (View.swift's `buildMulti`).
     @MainActor public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
         _ViewOutputs(node: buildMulti(view.value, ctx: &inputs.context.pointee))

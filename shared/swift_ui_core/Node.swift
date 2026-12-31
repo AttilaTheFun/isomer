@@ -1426,7 +1426,7 @@ func appendChildrenByKind(
             appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
             return
         }
-        if let several = _severalViews(view, at: ctx.path) {
+        if let several = _severalViews(view, ctx) {
             for (place, once) in several.once.reversed() {
                 var sub = ctx.descend(place)
                 _ = buildNode(view: once, ctx: &sub)

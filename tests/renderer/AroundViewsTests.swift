@@ -76,7 +76,33 @@ func checkAroundViews(_ mock: MockRenderer) {
     several("toolbar", two.toolbar { Button("B") {} })
     several("AnyView", AnyView(two))
     several("a modifier of the app's", two.modifier(Padded()))
+    struct Pair: View { var body: some View { Text("One"); Text("Two") } }
+    struct Outer: View { var body: some View { Group { Pair() } } }
+    several("a view of several's padding", Pair().padding(3))
+    several("one's in a view of its own", Outer().task {}.opacity(0.5))
     several("one on another", two.task {}.padding(3).buttonStyle(.bordered).onChange(of: 1) {}.opacity(0.5))
+
+    // An app's view of several under a modifier keeps its state, and reads
+    // the environment set around it.
+    struct Counting: View {
+        @State private var count = 0
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            Text("count \(count) \(enabled ? "on" : "off")")
+            Text("More").onTapGesture { count += 1 }
+        }
+    }
+    struct Holding: View {
+        @ObservedObject var model: Around
+        var body: some View { HStack { Text("key \(model.key)"); Counting().disabled(model.shown).padding(3) } }
+    }
+    let holding = Around()
+    var frame = show(Holding(model: holding))
+    for change in [{ flatNodes(frame.root) { $0.tap != nil && findText($0, "More") }.last.map { frame.send($0.tap!) } }, { holding.key += 1 }, { holding.shown = true }] as [() -> Void] {
+        change()
+        frame = settled()
+    }
+    expect(frame.shows("count 1 off") && frame.shows("key 1"), "a view of several under a modifier keeps its state")
 
     // What each does as the group has no view, one, two, one, none and one
     // again, and as a value beside it changes: as measured on iOS 27.2.
