@@ -12,17 +12,21 @@
 
 /// The toggle style in effect: the switch Isomer draws, or an app's style
 /// (and `.button`, which is made as one is).
-struct ToggleStyleOption: Equatable, CustomStringConvertible {
+struct ToggleStyleOption: Equatable {
     let name: String
     /// An app's style: the toggle made from its configuration.
     var custom: (@MainActor (ToggleStyleConfiguration) -> AnyView)? = nil
     var customType: ObjectIdentifier? = nil
+    /// Compare the style's inputs, since two instances of the same style
+    /// can produce different views.
+    var customValue: Any? = nil
 
     static let automatic = ToggleStyleOption(name: "automatic")
     static let `switch` = ToggleStyleOption(name: "switch")
 
-    static func == (a: ToggleStyleOption, b: ToggleStyleOption) -> Bool { a.name == b.name && a.customType == b.customType }
-    var description: String { customType.map { "custom\($0.hashValue)" } ?? name }
+    static func == (a: ToggleStyleOption, b: ToggleStyleOption) -> Bool {
+        a.name == b.name && a.customType == b.customType && _sameAppStyle(a.customValue, b.customValue)
+    }
 }
 
 /// A toggle's look and interaction: Apple's protocol. An app's style makes
@@ -129,7 +133,7 @@ extension View {
         let option = (style as? _BuiltInToggleStyle)?._option ?? ToggleStyleOption(
             name: "custom",
             custom: { configuration in AnyView(style.makeBody(configuration: configuration)) },
-            customType: ObjectIdentifier(S.self))
+            customType: ObjectIdentifier(S.self), customValue: style)
         return _StackScopedView(content: self, keyPath: \.toggleStyleStack, value: option)
     }
 }
